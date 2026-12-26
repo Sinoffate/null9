@@ -156,6 +156,7 @@ class CallPerson {
     required this.isMuted,
     required this.isEncrypted,
     this.isConnected = true,
+    this.deviceKey,
     this.isTalking = false,
     this.volume = 1,
   });
@@ -179,6 +180,10 @@ class CallPerson {
   /// is normal for a moment when someone joins or leaves. If it lasts, they may be
   /// listening in secret.
   final bool isConnected;
+
+  /// The public key of their device in the keys of the call, as text. The same device
+  /// keeps it for as long as it is in the call. Null while they have no keys.
+  final String? deviceKey;
 
   /// Whether this app has seen encryption work on everything they send.
   final bool isEncrypted;

@@ -7,6 +7,7 @@ import '../permissions/parts.dart' show attempt;
 import '../permissions/person_menu.dart';
 import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
+import '../state/code_checks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
@@ -182,6 +183,7 @@ class _InCall extends StatelessWidget {
                     person: person,
                     state: state,
                     volumes: volumes,
+                    checks: session.codeChecks,
                   ),
                 CallLimits(session: session, channel: channel),
               ],
@@ -223,6 +225,7 @@ class _Person extends StatelessWidget {
     required this.person,
     required this.state,
     required this.volumes,
+    required this.checks,
   });
 
   final Session session;
@@ -230,6 +233,7 @@ class _Person extends StatelessWidget {
   final CallPerson person;
   final CallState state;
   final CallVolumes volumes;
+  final CodeChecks checks;
 
   @override
   Widget build(BuildContext context) {
@@ -246,10 +250,16 @@ class _Person extends StatelessWidget {
         session.muteReason(channel)
       else if (caller?.isMuted ?? false)
         'Muted by a moderator'
-      else if (person.isMuted && !(person.isMe && state.isDeafened))
+      else if (person.isMuted &&
+          person.isConnected &&
+          !(person.isMe && state.isDeafened))
         'Muted',
       if (CallLimits.isFor(channel) && (caller?.isBeingRemoved ?? false))
         'Not yet removed',
+      if (!person.isConnected) 'Can listen, but is not connected',
+      if (checks.code != null && person.deviceKey == null)
+        'Can not listen yet, no keys',
+      if (checks.isNew(person)) 'New device',
       if (!person.isEncrypted && !person.isMuted)
         'Blocked until encryption is checked',
       if (volume != 100) 'Volume $volume%',
@@ -278,7 +288,7 @@ class _Person extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  person.isMe ? '${person.name} (you)' : person.name,
+                  person.isMe ? '${person.name} (you)' : checks.nameOf(person),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,

@@ -859,6 +859,7 @@ class LiveKitCallService implements CallService {
         me: _me,
         senders: people.map(_describe),
         withKeys: keys?.people ?? const [],
+        deviceKeys: keys?.deviceKeys ?? const {},
         nameOf: keys?.channel.nameOf,
         volumes: _volumes,
         isMuted: _isMuted,

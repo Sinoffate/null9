@@ -8,6 +8,7 @@ import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import 'call_code.dart';
 
 bool canShare(CallService calls) =>
     calls.shareSupport.screens || calls.shareSupport.windows;
@@ -163,7 +164,7 @@ class CallBar extends StatelessWidget {
             onTap: () => attemptCall(context, session.leaveCall),
           ),
         ];
-        final about = InkWell(
+        final opener = InkWell(
           onTap: onOpen,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -189,6 +190,14 @@ class CallBar extends StatelessWidget {
               ],
             ],
           ),
+        );
+        final about = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            opener,
+            CodeSign(checks: session.codeChecks),
+          ],
         );
         return Semantics(
           container: true,
