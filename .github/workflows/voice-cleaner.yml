@@ -33,6 +33,13 @@ jobs:
           rustup default "$RUST_VERSION"
       - name: Check formatting
         run: cargo fmt --check
+      # The build checks its hash. Without it, the build downloads it.
+      - name: Keep the noise model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/voice_cleaner/rust/model
+          key: noise-model-${{ hashFiles('app/packages/voice_cleaner/rust/build.rs') }}
+          enableCrossOsArchive: true
       - name: Check for mistakes
         run: cargo clippy --release --locked --all-targets -- -D warnings
       # The model is far too slow without --release.
