@@ -224,6 +224,24 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<String> createChannel(
+    String serverId, {
+    required String name,
+    required ChannelKind kind,
+  }) => _get(
+    _ask(
+      'POST',
+      '/servers/$serverId/channels',
+      body: {'name': name, 'kind': kind.name},
+    ),
+    (json) => json['id'] as String,
+  );
+
+  @override
+  Future<Message> message(String messageId) =>
+      _get(_ask('GET', '/messages/$messageId'), Message.fromJson);
+
+  @override
   Future<MessagePage> messages(
     String channelId, {
     int? before,
@@ -243,14 +261,42 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<MessagePage> replies(String rootId, {int? before}) => _get(
+  Future<MessagePage> replies(String rootId, {int? before, int? after}) => _get(
     _ask(
       'GET',
       '/messages/$rootId/replies',
-      query: {if (before != null) 'before': '$before'},
+      query: {
+        if (before != null) 'before': '$before',
+        if (after != null) 'after': '$after',
+      },
     ),
     MessagePage.fromJson,
   );
+
+  @override
+  Future<MessagePage> search(String serverId, String query, {int? before}) =>
+      _get(
+        _ask(
+          'POST',
+          '/servers/$serverId/search',
+          body: {'query': query, 'before': ?before},
+        ),
+        MessagePage.fromJson,
+      );
+
+  @override
+  Future<ThreadPage> threads(String serverId, {int? before}) => _get(
+    _ask(
+      'GET',
+      '/servers/$serverId/threads',
+      query: {if (before != null) 'before': '$before'},
+    ),
+    ThreadPage.fromJson,
+  );
+
+  @override
+  Future<void> follow(String rootId, {required bool isFollowing}) =>
+      _ask('PUT', '/messages/$rootId/follow', body: {'following': isFollowing});
 
   @override
   Future<Message> send(

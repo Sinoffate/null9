@@ -10,6 +10,8 @@ fi
 exec < "$1"
 files=${2:+$(realpath "$2")}
 cd "$(dirname "$0")"
+exec 9< files
+flock -n 9 || { echo "Error: clear-files.sh or another restore is running." >&2; exit 1; }
 
 in_database() {
     docker compose exec -T database "$@"
