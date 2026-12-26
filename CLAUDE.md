@@ -35,6 +35,8 @@ deploy/test.sh
 # After a change in release/. Needs minisign, apksigner, keytool and the files from an
 # App builds run.
 python3 -I release/test_release.py <folder with the files>
+# After a change in tests/noise/. Set up first, as its README says.
+(cd tests/noise && .venv/bin/python -m unittest)
 ```
 
 For changes in `server/`, run these there. The tests need `DATABASE_URL` to name a
