@@ -108,6 +108,10 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
+- `lib/files/` shows, saves and sends the files that people share. Open pictures only with
+  `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
+  time and camera out of photos before they are sent, or has the person decide.
+- `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
