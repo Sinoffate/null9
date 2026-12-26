@@ -41,3 +41,11 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 cargo deny check
 ```
+
+For changes in `app/`, run these there:
+
+```sh
+dart format --output=none --set-exit-if-changed .
+flutter analyze
+flutter test
+```

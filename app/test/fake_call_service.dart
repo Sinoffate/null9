@@ -1,0 +1,97 @@
+import 'package:flutter/widgets.dart';
+import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/share_support.dart';
+
+/// A call with no sound, pictures or network.
+class FakeCallService implements CallService {
+  FakeCallService({
+    this.shareSupport = const ShareSupport(screens: true, windows: true),
+  });
+
+  @override
+  final ValueNotifier<CallState> state = ValueNotifier(const CallState());
+
+  @override
+  final ShareSupport shareSupport;
+
+  CallException? joinError;
+  CallException? shareError;
+  AudioDevice? microphone;
+  AudioDevice? speaker;
+  ShareSource? shared;
+  int? sharedFrameRate;
+  List<AudioDevice> microphoneList = const [
+    AudioDevice(id: 'm1', name: 'Desk microphone'),
+    AudioDevice(id: 'm2', name: 'Headset microphone'),
+  ];
+
+  static const me = CallPerson(
+    id: 'me',
+    name: 'Ana',
+    isMe: true,
+    isMuted: false,
+    isEncrypted: true,
+  );
+
+  @override
+  Future<void> join(CallAccess access) async {
+    if (joinError case final error?) throw error;
+    state.value = const CallState(phase: CallPhase.inCall, people: [me]);
+  }
+
+  @override
+  Future<void> leave() async => state.value = const CallState();
+
+  @override
+  Future<void> setMuted(bool muted) async => state.value = CallState(
+    phase: state.value.phase,
+    isMuted: muted,
+    people: state.value.people,
+  );
+
+  @override
+  Future<List<AudioDevice>> microphones() async => microphoneList;
+
+  @override
+  Future<List<AudioDevice>> speakers() async => const [
+    AudioDevice(id: 's1', name: 'Desk speakers'),
+    AudioDevice(id: 's2', name: 'Headset speakers'),
+  ];
+
+  @override
+  Future<void> useMicrophone(AudioDevice device) async => microphone = device;
+
+  @override
+  Future<void> useSpeaker(AudioDevice device) async => speaker = device;
+
+  @override
+  Future<List<ShareSource>> shareSources() async => [
+    const ShareSource(id: '0', name: 'Screen 1', kind: ShareKind.screen),
+    if (shareSupport.windows)
+      const ShareSource(id: '7', name: 'Notes', kind: ShareKind.window),
+  ];
+
+  @override
+  Future<void> startShare(ShareSource source, {required int frameRate}) async {
+    if (shareError case final error?) throw error;
+    shared = source;
+    sharedFrameRate = frameRate;
+    state.value = CallState(
+      phase: CallPhase.inCall,
+      people: state.value.people,
+      shares: const [
+        CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),
+      ],
+    );
+  }
+
+  @override
+  Future<void> stopShare() async => state.value = CallState(
+    phase: CallPhase.inCall,
+    people: state.value.people,
+  );
+
+  @override
+  Widget pictureOf(CallShare share) => Text('picture ${share.id}');
+}
