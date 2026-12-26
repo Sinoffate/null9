@@ -44,6 +44,8 @@ The app then asks for:
 - `lib/ui/` has the screens.
 - `lib/message_body/` draws the text of a message with its formatting. No screen uses it
   yet. `web_link.dart` decides which links may be opened.
+- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+  there that uses the system's notifications. Nothing starts it yet.
 - `lib/updates/` has the Updates page.
 
 ## Patch notes

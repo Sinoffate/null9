@@ -15,6 +15,8 @@ would warn us.
 | markdown | 7.4.0 | BSD 3-Clause | None found on pub.dev | Reads the formatting in messages. By the Dart team. Our code picks the rules, so its HTML, images and link definitions stay off |
 | url_launcher | 6.3.3 | BSD 3-Clause | None found on pub.dev | Opens a clicked link in the browser. By the Flutter team. Only `openInBrowser` may call it |
 | connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
+| flutter_local_notifications_linux | 9.0.0 | BSD 3-Clause | Not in a database we could reach | Shows desktop notifications. Brings in `dbus` (MPL 2.0) |
+| flutter_local_notifications_windows | 4.1.0 | BSD 3-Clause | Not in a database we could reach | The same on Windows. Brings in `timezone` (BSD 2-Clause) and `xml` (MIT) |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
