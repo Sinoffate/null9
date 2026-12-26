@@ -1,0 +1,124 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+
+import 'open_app.dart';
+
+Finder _menu(String label) => find.descendant(
+  of: find.byWidgetPredicate(
+    (w) => w is InputDecorator && w.decoration.labelText == label,
+  ),
+  matching: find.byType(DropdownButton<int?>),
+);
+
+int? _chosen(WidgetTester tester, String label) =>
+    tester.widget<DropdownButton<int?>>(_menu(label)).value;
+
+Future<void> _choose(WidgetTester tester, String label, String choice) async {
+  await tapOn(tester, _menu(label));
+  await tester.tap(find.text(choice).last);
+  await tester.pumpAndSettle();
+}
+
+const _picture = 'Largest picture';
+const _rate = 'Most frames per second';
+const _speed = 'Fastest for each shared screen';
+
+void main() {
+  testDesktop('renames the server, and leaves the limits alone', (
+    tester,
+  ) async {
+    final it = OpenApp();
+    await it.openSettings(tester, 'Server');
+    expect(find.byIcon(Icons.dns_outlined), findsOneWidget);
+    expect(isEnabled(tester, 'Save'), isFalse);
+    await tester.enterText(field('Server name'), '  ');
+    await tester.pump();
+    expect(isEnabled(tester, 'Save'), isFalse);
+    await tester.enterText(field('Server name'), ' Section ');
+    await tester.pump();
+    it.api.serverList = [serverWith(name: 'Section')];
+    await tapOn(tester, find.text('Save'));
+    expect(it.api.log, contains('change server {"name":"Section"}'));
+    expect(find.text('Section settings'), findsOneWidget);
+    expect(isEnabled(tester, 'Save'), isFalse);
+  });
+
+  testDesktop('sets one limit and keeps the others', (tester) async {
+    final it = OpenApp();
+    // Not one that the menu offers.
+    const speed = 7500;
+    it.api.serverList = [
+      serverWith(screenLimits: const ScreenLimits(maxKbps: speed)),
+    ];
+    await it.openSettings(tester, 'Server');
+    expect(find.text('7.5 megabits per second'), findsOneWidget);
+    await _choose(tester, _picture, '1080p');
+    await _choose(tester, _rate, '60');
+    await _choose(tester, _rate, 'No limit');
+    it.api.serverList = [
+      serverWith(
+        screenLimits: const ScreenLimits(maxHeight: 1080, maxKbps: speed),
+      ),
+    ];
+    await tapOn(tester, find.text('Save'));
+    expect(
+      it.api.log,
+      contains(
+        'change server '
+        '{"limits":{"max_height":1080,"max_fps":null,"max_kbps":7500}}',
+      ),
+    );
+    expect(isEnabled(tester, 'Save'), isFalse);
+  });
+
+  testDesktop('follows what others change, except where someone is choosing', (
+    tester,
+  ) async {
+    final it = OpenApp();
+    await it.openSettings(tester, 'Server');
+    await _choose(tester, _picture, '720p');
+    it.api.serverList = [
+      serverWith(
+        seq: 101,
+        name: 'Renamed',
+        screenLimits: const ScreenLimits(maxHeight: 1440, maxKbps: 5000),
+      ),
+    ];
+    it.live.event('server_updated', 101);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Renamed'), findsOneWidget);
+    expect(_chosen(tester, _picture), 720);
+    expect(_chosen(tester, _speed), 5000);
+  });
+
+  testDesktop('keeps the choices when saving does not work', (tester) async {
+    final it = OpenApp();
+    await it.openSettings(tester, 'Server');
+    await _choose(tester, _picture, '720p');
+    it.permissions.refusal = const ApiException(ApiProblem.offline, 'No.');
+    await tapOn(tester, find.text('Save'));
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(_chosen(tester, _picture), 720);
+    expect(isEnabled(tester, 'Save'), isTrue);
+  });
+
+  testDesktop('only shows it to people who may manage the server', (
+    tester,
+  ) async {
+    final it = OpenApp();
+    it.api.serverList = [
+      serverWith(held: {'view_channel', 'manage_roles'}),
+    ];
+    await it.openSettings(tester, 'Roles');
+    expect(find.byIcon(Icons.dns_outlined), findsNothing);
+  });
+
+  testWidgets('fits on a phone', (tester) async {
+    final it = OpenApp();
+    await it.openSettings(tester, 'Server', size: phone);
+    expect(tester.takeException(), isNull);
+    expect(field('Server name'), findsOneWidget);
+  });
+}

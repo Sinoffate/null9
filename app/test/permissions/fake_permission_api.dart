@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/permission_api.dart';
@@ -38,6 +39,15 @@ class FakePermissionApi implements PermissionApi {
       '${place.isGroup ? 'group' : 'channel'} ${place.id}';
 
   static String _sorted(Set<String> names) => ([...names]..sort()).join(' ');
+
+  @override
+  Future<void> updateServer(
+    String serverId, {
+    String? name,
+    ScreenLimits? screenLimits,
+  }) async => _save(
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits})}',
+  );
 
   @override
   Future<void> createRole(
