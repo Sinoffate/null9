@@ -32,6 +32,8 @@ permissions! {
     CONNECT = 10, "connect";
     SPEAK = 11, "speak";
     SHARE_SCREEN = 12, "share_screen";
+    // 13 to 15 and 17 are taken by work that has not landed yet.
+    TIME_OUT_MEMBERS = 16, "time_out_members";
 }
 
 impl Permissions {
@@ -51,8 +53,16 @@ impl Permissions {
         Self::DEFAULT.0 | Self::MANAGE_ROLES.0 | Self::MANAGE_CHANNELS.0 | Self::MANAGE_MESSAGES.0,
     );
 
+    /// All that is left to someone during a timeout.
+    pub const TIMED_OUT: Self = Self::VIEW_CHANNEL;
+
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
+    }
+
+    /// Each permission in the set, with its name.
+    pub fn each(self) -> impl Iterator<Item = (Self, &'static str)> {
+        Self::NAMES.iter().copied().filter(move |(bit, _)| self.contains(*bit))
     }
 
     pub fn is_empty(self) -> bool {
@@ -90,9 +100,7 @@ impl Not for Permissions {
 
 impl Serialize for Permissions {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(
-            Self::NAMES.iter().filter(|(bit, _)| self.contains(*bit)).map(|(_, name)| name),
-        )
+        serializer.collect_seq(self.each().map(|(_, name)| name))
     }
 }
 

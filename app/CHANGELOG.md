@@ -6,11 +6,16 @@ The first version of the app, for testing calls between a few people.
 
 ### New
 
+- Sign in to a Null9 server, make an account from an invite, and make servers of your own.
+- Write in text channels, reply in threads, mention people, and edit or delete your
+  messages. What you write while offline is sent once the connection is back.
+- Stay in a voice channel while you read and write elsewhere.
 - Join a call that is encrypted between the people in it. Everyone types the same test
   key for now.
 - Choose your microphone and speaker, and mute yourself.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out.
+- Null9 has its own icon on Windows and Android.
 
 ### Known problems
 

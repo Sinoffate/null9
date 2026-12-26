@@ -11,5 +11,6 @@ decision, and what follows from it.
 | [0001](0001-build-on-livekit.md) | Build on LiveKit with a Flutter app and Rust services | Accepted |
 | [0002](0002-call-keys-with-mls.md) | Agree call keys with MLS, using OpenMLS | Proposed |
 | [0003](0003-number-every-change.md) | Number every change so that apps can catch up | Proposed |
+| [0004](0004-permissions-from-ranked-roles.md) | Build permissions from ranked roles, groups and exceptions | Accepted |
 | [0005](0005-android-notifications-own-connection.md) | Notify Android phones over the app's own connection | Proposed |
 | [0006](0006-signed-updates.md) | Sign every release, and let the app install updates | Accepted |

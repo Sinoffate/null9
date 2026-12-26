@@ -134,6 +134,12 @@ pub async fn list(
     load_page(&mut db, channel_id, None, page).await.map(Json)
 }
 
+/// One message, such as the one that started the thread of a reply found by searching.
+pub async fn show(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Json<Message>> {
+    let mut db = app.db.acquire().await?;
+    Ok(Json(find_visible(&mut db, id, caller.user_id).await?.0))
+}
+
 /// The replies in a thread.
 pub async fn replies(
     app: State,
