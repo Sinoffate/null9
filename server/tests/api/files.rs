@@ -21,7 +21,7 @@ fn on_disk(dir: &Path) -> Vec<String> {
     found
 }
 
-async fn wait_until_empty(dir: &Path) {
+pub async fn wait_until_empty(dir: &Path) {
     for _ in 0..100 {
         if on_disk(dir).is_empty() {
             return;

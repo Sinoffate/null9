@@ -183,7 +183,7 @@ pub async fn unban(
 
 /// Returns false if they were not a member. Their invites go too, so that they
 /// cannot use one to come straight back.
-async fn remove_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<bool> {
+pub async fn remove_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<bool> {
     let removed = sqlx::query("DELETE FROM members WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)
