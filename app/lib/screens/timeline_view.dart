@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../message_body/message_copying.dart';
 import '../files/attach_files.dart';
 import '../files/outgoing_file.dart';
 import '../permissions/timeouts.dart';
@@ -388,7 +389,7 @@ class _TimelineViewState extends State<TimelineView>
             ),
       );
     }
-    return SelectionArea(child: _messages());
+    return SelectionArea(child: CopiedMessages(child: _messages()));
   }
 
   @override

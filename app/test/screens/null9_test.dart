@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1379,6 +1380,75 @@ void main() {
       await tapOn(tester, find.text('Threads'));
       expect(find.text('notes.pdf'), findsOneWidget);
       expect(find.byTooltip('Stop following'), findsOneWidget);
+    });
+
+    _testDesktop(
+      'lets a screen reader reach every button in a followed thread',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final root = api.post('netcode', 'root');
+        api
+          ..post('netcode', 'reply', root: root.id)
+          ..followed.add(root.id);
+        await open(tester);
+        await tapOn(tester, find.text('Threads'));
+        expect(
+          find.semantics.byPredicate(
+            (node) =>
+                !node.isMergedIntoParent &&
+                node.tooltip == 'Stop following' &&
+                !node.label.contains('root') &&
+                node.getSemanticsData().hasAction(SemanticsAction.tap),
+          ),
+          findsOne,
+        );
+        tester.semantics.tap(find.semantics.byLabel(RegExp('root')));
+        await tester.pumpAndSettle();
+        expect(find.text('in netcode'), findsOneWidget);
+        semantics.dispose();
+      },
+    );
+
+    _testDesktop('copies several messages with line breaks', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      api
+        ..post('netcode', 'first')
+        ..post('netcode', '- **one**\n- two')
+        ..post('netcode', 'last');
+      await open(tester);
+      final mouse = await tester.startGesture(
+        tester.getTopLeft(message('first')) + const Offset(1, 5),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await mouse.moveTo(tester.getCenter(message('last')));
+      await tester.pump();
+      await mouse.moveTo(
+        tester.getBottomRight(message('last')) - const Offset(1, 5),
+      );
+      await tester.pump();
+      await mouse.up();
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pumpAndSettle();
+      expect(copied, 'first\nBen 2:01 PM\n- **one**\n- two\nBen 2:01 PM\nlast');
     });
 
     _testDesktop('lists followed threads and opens one', (tester) async {
