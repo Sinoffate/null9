@@ -59,6 +59,9 @@ These have no pass mark.
 Encoding and decoding use the graphics hardware where the machine has it, and fall
 back to software where it does not. This is [#27](https://github.com/Sinoffate/null9/issues/27).
 
+In step 3, the app can also check a person's computer and connection when they ask,
+and recommend settings that stay smooth. This is [#29](https://github.com/Sinoffate/null9/issues/29), and it builds on #27.
+
 ### Why these numbers
 
 - **Delay.** ITU-T G.114 says most uses feel natural under 150 ms. A small
