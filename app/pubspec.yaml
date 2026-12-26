@@ -44,6 +44,8 @@ flutter:
   assets:
     # The patch notes shown in the app.
     - CHANGELOG.md
+    # The keys that updates must be signed with.
+    - release-keys/
     - fonts/OFL-AtkinsonHyperlegibleNext.txt
     - fonts/OFL-AtkinsonHyperlegibleMono.txt
 
