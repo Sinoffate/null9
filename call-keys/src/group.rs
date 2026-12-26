@@ -18,6 +18,7 @@ use crate::{
 
 const MEDIA_LABEL: &str = "null9 media v1";
 const CODE_LABEL: &str = "null9 call code v1";
+const PERSON_LABEL: &str = "null9 person code v1";
 
 /// This device's place in the group of one call. After any [`Error`] from
 /// [`Group::receive_commit`], or [`Outcome::OutOfStep`], it gives out no more keys, so that
@@ -37,6 +38,14 @@ pub struct Group {
 pub struct Person {
     pub identity: Identity,
     pub device_key: Vec<u8>,
+}
+
+impl Person {
+    /// The user id, the session id and the device key, one after the other.
+    fn entry(&self) -> Vec<u8> {
+        let Identity { user, session } = self.identity;
+        [user.as_bytes(), session.as_bytes(), self.device_key.as_slice()].concat()
+    }
 }
 
 /// A commit for the server, with a welcome if it adds someone. Not `Debug`, so that no log
@@ -207,7 +216,28 @@ impl Group {
 
     /// Six groups of five digits. Two people who see the same code share this group.
     pub fn call_code(&self) -> Result<[u32; 6], Error> {
-        let secret = self.export::<30>(CODE_LABEL, b"")?;
+        self.code(CODE_LABEL, b"")
+    }
+
+    /// Six groups of five digits for this device and one other. Both see the same code only
+    /// if each has the other's true name and device key.
+    pub fn person_code(&self, other: Identity) -> Result<[u32; 6], Error> {
+        let own = Person {
+            identity: self.device.identity,
+            device_key: self.device.signer.to_public_vec(),
+        };
+        let other = self
+            .members()?
+            .into_iter()
+            .find(|person| person.identity == other && *person != own)
+            .ok_or(Error::NotInGroup)?;
+        let mut entries = [own.entry(), other.entry()];
+        entries.sort();
+        self.code(PERSON_LABEL, &entries.concat())
+    }
+
+    fn code(&self, label: &str, context: &[u8]) -> Result<[u32; 6], Error> {
+        let secret = self.export::<30>(label, context)?;
         let mut code = [0; 6];
         for (digits, bytes) in code.iter_mut().zip(secret.as_chunks::<5>().0) {
             let number = bytes.iter().fold(0_u64, |number, byte| number << 8 | u64::from(*byte));

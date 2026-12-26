@@ -1372,6 +1372,7 @@ dependencies = [
  "minisign-verify",
  "null9-call-keys",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
