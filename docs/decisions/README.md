@@ -11,3 +11,4 @@ decision, and what follows from it.
 | [0001](0001-build-on-livekit.md) | Build on LiveKit with a Flutter app and Rust services | Proposed |
 | [0002](0002-call-keys-with-mls.md) | Agree call keys with MLS, using OpenMLS | Proposed |
 | [0003](0003-number-every-change.md) | Number every change so that apps can catch up | Proposed |
+| [0005](0005-android-notifications-own-connection.md) | Notify Android phones over the app's own connection | Proposed |
