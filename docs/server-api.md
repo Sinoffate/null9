@@ -67,12 +67,13 @@ wording:
 | `PUT /servers/{server}/bans/{user}` | `reason`? | `ban_members` |
 | `DELETE /servers/{server}/bans/{user}` | | `ban_members` |
 | `GET /servers/{server}/invites` | | `create_invites`. Others' need `manage_server` |
-| `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1) | `create_invites` |
+| `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1), `role_id`? | `create_invites`. With a role, also being allowed to give it |
 | `DELETE /servers/{server}/invites/{invite}` | | Your own, or `manage_server` |
 | `POST /invites/accept` | `code` | |
 | `GET /servers/{server}/timeouts` | | `time_out_members` |
 | `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
 | `DELETE /servers/{server}/timeouts/{user}` | | `time_out_members` |
+| `GET /servers/{server}/log?before=&actor_id=&user_id=&action=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
@@ -86,6 +87,20 @@ unread replies (`unread`) and unread mentions (`mentioned`).
 
 Members come 200 at a time, ordered by id. For the next ones, pass the last id as
 `after`.
+
+### Invites that give a role
+
+An invite with a `role_id` also gives that role to whoever joins with it.
+
+- Whoever makes one must be allowed to give the role, and still be allowed when it is
+  used. If not, for example because the role has become stronger, the person joins
+  without the role and the log says so.
+- Someone who is already a member does not get the role.
+- In the list of invites, `code` is `null` for anyone who could not give the role.
+- An invite with uses left also works for someone who had the role taken away, left and
+  came back. Delete the invite to prevent that.
+- Deleting the role leaves an ordinary invite. When a member leaves or is removed, the
+  invites they made are deleted.
 
 ### Timeouts
 
@@ -101,6 +116,45 @@ leave, and delete their own messages.
 - `GET /servers/{server}` has `timed_out_until` for the caller, or `null`. No live event
   announces that the time is up, so the app loads the server again at that moment.
 
+### The log
+
+The log says who did what, to whom and when. It covers moderation, and changes to roles,
+permissions, channels, invites and the server itself. Nobody can edit it, and entries are
+deleted after 90 days.
+
+Entries come newest first, 50 at a time, as `entries` and `has_more`. For the next ones,
+pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was about) and
+`action` each narrow it down. An entry has `id`, `created_at`, `actor_id`, `action`,
+`user_id`, `role_id`, `channel_id`, `group_id` and `details`. Ids that do not apply are
+`null`. A role, channel or group may have been deleted since.
+
+| `action` | `details` |
+| --- | --- |
+| `member_kicked`, `member_unbanned`, `timeout_ended`, `owner_changed` | |
+| `member_banned` | `reason` |
+| `timeout_given` | `minutes`, `reason` |
+| `message_deleted` | None. Only when someone deletes another person's message |
+| `role_created`, `role_deleted` | `name`, `permissions` |
+| `role_updated` | Changed: `name`, `position`, `permissions` |
+| `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
+| `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
+| `override_changed` | Changed: `allow`, `deny` |
+| `channel_created` | `name`, `kind` |
+| `channel_updated` | Changed: `name`, `topic`, `moved`, `follows_group` |
+| `group_updated` | Changed: `name` |
+| `channel_deleted`, `group_created`, `group_deleted` | `name` |
+| `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
+| `invite_deleted` | `invite_id`. `user_id` is who made it |
+| `server_updated` | Changed: `name`. Also `screen_limits` as they are now |
+
+A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
+out. The log never holds message text or invite codes.
+
+Entries about a channel or group that the reader cannot see are left out without a trace,
+so an app should always say that such entries are not listed. After a channel or group is
+deleted, its entries stay visible to everyone with `view_log` only if nobody was kept out
+of it. Otherwise only the owner and administrators still see them.
+
 ## Roles and permissions
 
 | Request | Body |
@@ -109,12 +163,17 @@ leave, and delete their own messages.
 | `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `position`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
+| `GET /ready-made-roles` | |
 
-All of these need `manage_roles`. Permissions are lists of names:
+`GET /ready-made-roles` lists roles to offer as a starting point, each with `name` and
+`permissions`. For now that is "Moderator". Adding one is an ordinary `POST`, after which
+it can be changed like any other role.
+
+Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `create_invites` | `view_channel`, `send_messages`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `attach_files`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
@@ -240,7 +299,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages` |
+| `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
@@ -264,10 +323,10 @@ time, because saying it only sometimes would give a hidden channel away.
   `last_reply_by` instead. To open the thread of a reply that search found, ask for the
   message in its `thread_root_id`.
 - **Followed threads.** People follow a thread when someone first replies to their
-  message, when they reply, and when a reply mentions them. They can stop with
-  `follow`, until they reply or are mentioned again. Nobody is told about a thread in a
-  channel that they cannot see. The list puts the thread with the
-  newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
+  message, when they reply, and when a reply mentions them. Editing in a mention counts
+  too. They can stop with `follow`, until they reply or are mentioned again. Nobody is
+  told about a thread in a channel that they cannot see. The list puts the thread with
+  the newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
 - **Deleting** erases the text at once. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
@@ -280,7 +339,7 @@ time, because saying it only sometimes would give a hidden channel away.
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` |
+| `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` and `attach_files` |
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
 | `GET /files/{file}` | | `view_channel` |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |
@@ -344,9 +403,9 @@ see inside encrypted video. Setting `screen_limits` replaces all three.
 **Losing access during a call.** About once a second, the server compares everyone in a
 call with what they may do now:
 
-- Someone who was kicked, banned or signed out, or who lost `connect` or `view_channel`,
-  also through a group, is disconnected. So is everyone in a deleted channel. Coming
-  back with an old token does not last.
+- Someone who was kicked, banned, timed out or signed out, or who lost `connect` or
+  `view_channel`, also through a group, is disconnected. So is everyone in a deleted
+  channel. Coming back with an old token does not last.
 - Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
   LiveKit tells the app about its new permissions. Getting one back works the same way.
 - This also works after either server restarts. While LiveKit cannot be reached, the
@@ -384,13 +443,15 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list |
+| `member_updated` | `user_id` | They have a new display name. Load the members again |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.
 - `seq` skips numbers when something happens that the person may not see.
 - The last four messages in the first table have no number, and are not repeated after
-  a lost connection. Load the server again to get the current unread state.
+  a lost connection. Load the server again to get the current unread state. The server
+  sends `resync` if it had to skip any.
 - An event can arrive twice, so apply it by message id.
 - Answer pings, which WebSocket libraries do by themselves. The server drops an app
   that is silent for 75 seconds.
@@ -430,6 +491,7 @@ start from now. The server then sends:
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
 | Registrations from one address | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
+| New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |

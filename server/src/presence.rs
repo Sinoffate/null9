@@ -52,10 +52,11 @@ pub async fn watch(app: App) {
     let mut calls = Calls::new();
     let mut failures = 0;
     let mut database_failed = false;
+    let mut enforcing_failed = false;
     loop {
         ticks.tick().await;
         if let Some(media) = &app.media {
-            match look(&app, media).await {
+            match look(&app, media, &mut enforcing_failed).await {
                 Ok(now) => {
                     if failures >= FAILURES_ALLOWED {
                         tracing::info!("the media server answers again");
@@ -94,10 +95,20 @@ pub async fn watch(app: App) {
 }
 
 /// Finds everyone in a call, and corrects what they may do there.
-async fn look(app: &App, media: &Media) -> Result<Calls> {
+async fn look(app: &App, media: &Media, failed: &mut bool) -> Result<Calls> {
     let devices = media.devices().await?;
-    if let Err(error) = calls::enforce(app, media, &devices).await {
-        tracing::warn!(?error, "could not bring calls in line with permissions, trying again");
+    match calls::enforce(app, media, &devices).await {
+        Ok(()) if *failed => {
+            tracing::info!("calls are in line with permissions again");
+            *failed = false;
+        }
+        Ok(()) => {}
+        Err(error) => {
+            if !*failed {
+                tracing::warn!(?error, "could not bring calls in line with permissions");
+            }
+            *failed = true;
+        }
     }
     let mut calls = Calls::new();
     for device in devices {

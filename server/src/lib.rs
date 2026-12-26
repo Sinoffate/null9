@@ -21,6 +21,7 @@ use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 mod access;
 pub mod accounts;
 pub mod auth;
+mod batches;
 mod calls;
 mod channels;
 pub mod config;
@@ -32,6 +33,7 @@ mod invites;
 mod layers;
 mod limits;
 mod live;
+mod log;
 mod media;
 mod members;
 mod messages;
@@ -59,6 +61,7 @@ pub struct Shared {
     limits: limits::Limits,
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
+    batches: batches::Batches,
     wakes: broadcast::Sender<events::Wake>,
     media: Option<media::Media>,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -82,6 +85,7 @@ impl App {
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
+            batches: batches::Batches::default(),
             wakes: broadcast::Sender::new(1024),
         }))
     }
@@ -151,8 +155,10 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
+        .route("/servers/{server}/log", get(log::list))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
+        .route("/ready-made-roles", get(roles::ready_made))
         .route("/servers/{server}/roles", post(roles::create))
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
         .route("/servers/{server}/invites", get(invites::list).post(invites::create))
@@ -206,7 +212,7 @@ fn router(app: App) -> Router {
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
-        .layer(middleware::from_fn(log))
+        .layer(middleware::from_fn(log_request))
         .with_state(app)
 }
 
@@ -216,7 +222,7 @@ async fn health(State(app): State<App>) -> error::Result<&'static str> {
 }
 
 /// Logs the route's pattern, never the address itself, a header or a body.
-async fn log(request: Request, next: Next) -> Response {
+async fn log_request(request: Request, next: Next) -> Response {
     let method = request.method().clone();
     let route = request.extensions().get::<MatchedPath>().cloned();
     let started = Instant::now();
