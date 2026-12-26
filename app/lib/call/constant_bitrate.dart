@@ -1,26 +1,16 @@
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
 import 'package:livekit_client/livekit_client.dart';
-import 'package:livekit_client/src/core/engine.dart';
 import 'package:livekit_client/src/core/signal_client.dart';
 import 'package:livekit_client/src/internal/events.dart';
 import 'package:livekit_client/src/support/websocket.dart';
 
-/// Makes a room whose voice packets all have the same size while someone talks, so that
-/// their sizes say nothing about the words. See `docs/voice-settings.md`.
+/// Makes all voice packets the same size while someone talks, so that their sizes say
+/// nothing about the words. See `docs/voice-settings.md`.
 ///
 /// The Opus encoder does this when the other side asks for it, and LiveKit's server never
 /// asks, so this adds it to each of the server's answers.
-Room roomWithConstantBitrate(RoomOptions options) => Room(
-  roomOptions: options,
-  engine: Engine(
-    connectOptions: const ConnectOptions(),
-    roomOptions: options,
-    signalClient: _Signals(),
-  ),
-);
-
-class _Signals extends SignalClient {
-  _Signals() : super(LiveKitWebSocket.connect);
+class ConstantBitrateSignals extends SignalClient {
+  ConstantBitrateSignals() : super(LiveKitWebSocket.connect);
 
   final _edited = _EditedSignals();
 

@@ -8,11 +8,14 @@ import 'package:global_keys/global_keys.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
 import 'call/livekit_call_service.dart';
+import 'notifications/app_notifications.dart';
+import 'notifications/desktop_notices.dart';
 import 'call/microphone_test.dart';
 import 'screens/null9.dart';
 import 'state/app_model.dart';
 import 'state/session_store.dart';
 import 'state/settings.dart';
+import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
@@ -46,7 +49,22 @@ Future<void> main() async {
     connectLive: connectLive,
   );
   final updates = UpdateChecks(settings);
-  runApp(Null9(app: app, settings: settings, updates: updates));
+  final notifications = AppNotifications(
+    app: app,
+    device: settings,
+    system: desktopNotices(),
+  );
+  runApp(
+    Null9(
+      app: app,
+      settings: settings,
+      updates: updates,
+      notifications: notifications,
+    ),
+  );
   unawaited(updates.start());
+  unawaited(
+    makeUpdater(voice.calls).then((updater) => updates.updater = updater),
+  );
   await app.start();
 }

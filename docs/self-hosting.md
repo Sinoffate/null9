@@ -192,6 +192,9 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
+Run `setup.sh` at every update, as above. It keeps the keys you have and adds any that a
+newer version needs, such as the one that apps need to agree on call keys.
+
 ### Shared files
 
 Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with
@@ -268,3 +271,4 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 short call with LiveKit's own test tool, and removes it all again. It uses ports
 18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
 refuses to run while a Null9 server is set up in that folder or running on the machine.
+The test also needs Python 3, which a server does not.

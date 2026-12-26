@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../permissions/models.dart';
+
 /// What the Null9 server sends. See `docs/server-api.md`.
 typedef Json = Map<String, Object?>;
 
@@ -63,7 +65,10 @@ class ServerDetails extends ServerSummary {
     required super.id,
     required super.name,
     super.seq,
+    this.ownerId,
+    this.maxFileBytes,
     this.permissions = const {},
+    this.roles = const [],
     this.groups = const [],
     this.channels = const [],
     this.unreadThreads = 0,
@@ -72,7 +77,10 @@ class ServerDetails extends ServerSummary {
   });
 
   ServerDetails.fromJson(super.json)
-    : permissions = _permissions(json),
+    : ownerId = json['owner_id'] as String,
+      maxFileBytes = json['max_file_bytes'] as int?,
+      permissions = permissionsIn(json['permissions']),
+      roles = listOf(json['roles'], Role.fromJson),
       groups = listOf(json['groups'], Group.fromJson),
       channels = listOf(json['channels'], Channel.fromJson),
       unreadThreads = (json['threads'] as Json)['unread'] as int,
@@ -80,7 +88,16 @@ class ServerDetails extends ServerSummary {
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       super.fromJson();
 
+  final String? ownerId;
+
+  /// The largest file that can be shared, or null if this server shares no files.
+  final int? maxFileBytes;
+
+  /// What the person may do in the server as a whole.
   final Set<String> permissions;
+
+  /// The highest first.
+  final List<Role> roles;
   final List<Group> groups;
   final List<Channel> channels;
 
@@ -93,7 +110,10 @@ class ServerDetails extends ServerSummary {
     id: id,
     name: name,
     seq: seq,
+    ownerId: ownerId,
+    maxFileBytes: maxFileBytes,
     permissions: permissions,
+    roles: roles,
     groups: groups,
     channels: channels,
     unreadThreads: unreadThreads,
@@ -118,20 +138,24 @@ class ScreenLimits {
   final int? maxKbps;
 }
 
-Set<String> _permissions(Json json) => {
-  for (final name in json['permissions'] as List) name as String,
-};
-
 @immutable
 class Group {
-  const Group({required this.id, required this.name});
+  const Group({
+    required this.id,
+    required this.name,
+    this.permissions = const {},
+  });
 
   Group.fromJson(Json json)
     : id = json['id'] as String,
-      name = json['name'] as String;
+      name = json['name'] as String,
+      permissions = permissionsIn(json['permissions']);
 
   final String id;
   final String name;
+
+  /// What the person may do here, and in every channel that follows the group.
+  final Set<String> permissions;
 }
 
 enum ChannelKind { text, voice }
@@ -144,6 +168,7 @@ class Channel {
     required this.kind,
     this.topic = '',
     this.groupId,
+    this.followsGroup = false,
     this.readSeq = 0,
     this.unread = 0,
     this.mentions = 0,
@@ -156,16 +181,20 @@ class Channel {
       kind = ChannelKind.values.byName(json['kind'] as String),
       topic = json['topic'] as String,
       groupId = json['group_id'] as String?,
+      followsGroup = json['follows_group'] as bool,
       readSeq = json['read_seq'] as int,
       unread = json['unread'] as int,
       mentions = json['mentions'] as int,
-      permissions = _permissions(json);
+      permissions = permissionsIn(json['permissions']);
 
   final String id;
   final String name;
   final ChannelKind kind;
   final String topic;
   final String? groupId;
+
+  /// Whether it uses its group's permissions instead of its own.
+  final bool followsGroup;
   final int readSeq;
   final int unread;
   final int mentions;
@@ -179,6 +208,7 @@ class Channel {
     kind: kind,
     topic: topic,
     groupId: groupId,
+    followsGroup: followsGroup,
     readSeq: readSeq ?? this.readSeq,
     unread: unread,
     mentions: mentions,
@@ -192,16 +222,70 @@ class Member {
     required this.id,
     required this.username,
     required this.displayName,
+    this.roleIds = const {},
   });
 
   Member.fromJson(Json json)
     : id = json['id'] as String,
       username = json['username'] as String,
-      displayName = json['display_name'] as String;
+      displayName = json['display_name'] as String,
+      roleIds = {for (final id in json['role_ids'] as List) id as String};
 
   final String id;
   final String username;
   final String displayName;
+
+  /// Without the role that everyone has.
+  final Set<String> roleIds;
+}
+
+/// One kind of reaction to a message.
+@immutable
+class Reaction {
+  const Reaction({
+    required this.emoji,
+    required this.count,
+    this.mine = false,
+    this.people = const [],
+  });
+
+  Reaction.fromJson(Json json)
+    : emoji = json['emoji'] as String,
+      count = json['count'] as int,
+      mine = json['mine'] as bool,
+      people = listOf(
+        json['people'],
+        (person) =>
+            (id: person['user_id'] as String, name: person['name'] as String),
+      );
+
+  final String emoji;
+  final int count;
+
+  /// Whether this person is one of them.
+  final bool mine;
+
+  /// Those who reacted first, or everyone when asked for that.
+  final List<({String id, String name})> people;
+}
+
+/// A file that came with a message.
+@immutable
+class SharedFile {
+  const SharedFile({required this.id, required this.name, required this.size});
+
+  SharedFile.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int;
+
+  final String id;
+
+  /// Chosen by whoever shared it, so never trusted.
+  final String name;
+
+  /// In bytes.
+  final int size;
 }
 
 @immutable
@@ -218,9 +302,11 @@ class Message {
     this.threadRootId,
     this.isEdited = false,
     this.isDeleted = false,
+    this.reactions = const [],
     this.replyCount = 0,
     this.lastReplyAt,
     this.lastReplyBy,
+    this.files = const [],
   });
 
   Message.fromJson(Json json)
@@ -235,12 +321,14 @@ class Message {
       threadRootId = json['thread_root_id'] as String?,
       isEdited = json['edited_at'] != null,
       isDeleted = json['deleted'] as bool,
+      reactions = listOf(json['reactions'] ?? const [], Reaction.fromJson),
       replyCount = json['reply_count'] as int,
       lastReplyAt = switch (json['last_reply_at']) {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
       },
-      lastReplyBy = json['last_reply_by'] as String?;
+      lastReplyBy = json['last_reply_by'] as String?,
+      files = listOf(json['files'], SharedFile.fromJson);
 
   final String id;
   final String channelId;
@@ -259,9 +347,13 @@ class Message {
   final String? threadRootId;
   final bool isEdited;
   final bool isDeleted;
+
+  /// In the order in which they were first used.
+  final List<Reaction> reactions;
   final int replyCount;
   final DateTime? lastReplyAt;
   final String? lastReplyBy;
+  final List<SharedFile> files;
 
   bool mentions(String userId) => body.contains('<@$userId>');
 
@@ -281,9 +373,11 @@ class Message {
       threadRootId: threadRootId,
       isEdited: isEdited,
       isDeleted: isDeleted,
+      reactions: reactions,
       replyCount: replyCount + 1,
       lastReplyAt: reply.createdAt,
       lastReplyBy: reply.authorId,
+      files: files,
     );
   }
 }

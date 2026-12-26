@@ -1,17 +1,20 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../permissions/server_settings.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'server_dialogs.dart';
 
-/// The channels of the server on screen, voice first.
+/// The channels of the server on screen, voice first. Groups come last, each
+/// under its own name.
 class ChannelList extends StatelessWidget {
   const ChannelList({
     super.key,
     required this.session,
     required this.onSelected,
     required this.onThreads,
+    required this.onSettings,
     this.isInThreads = false,
     this.showSelection = true,
   });
@@ -21,6 +24,9 @@ class ChannelList extends StatelessWidget {
 
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
+
+  /// Opens the settings of the server.
+  final VoidCallback onSettings;
   final bool isInThreads;
   final bool showSelection;
 
@@ -57,6 +63,11 @@ class ChannelList extends StatelessWidget {
       onTap: () => onSelected(channel),
     );
 
+    List<Widget> section(String title, List<Channel> channels) => [
+      if (channels.isNotEmpty) heading(title),
+      ...channels.map(row),
+    ];
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
@@ -84,23 +95,29 @@ class ChannelList extends StatelessWidget {
           (ChannelKind.voice, 'Voice'),
           (ChannelKind.text, 'Text'),
         ])
-          if (server.channels.any((channel) => channel.kind == kind)) ...[
-            heading(title),
+          ...section(title, [
             for (final channel in server.channels)
-              if (channel.kind == kind && channel.groupId == null) row(channel),
-            for (final group in server.groups)
-              if (server.channels.any(
-                (channel) =>
-                    channel.kind == kind && channel.groupId == group.id,
-              )) ...[
-                heading('$title, ${group.name}'),
-                for (final channel in server.channels)
-                  if (channel.kind == kind && channel.groupId == group.id)
-                    row(channel),
-              ],
-          ],
+              if (channel.kind == kind && channel.groupId == null) channel,
+          ]),
+        for (final group in server.groups)
+          ...section(group.name, [
+            for (final kind in const [ChannelKind.voice, ChannelKind.text])
+              for (final channel in server.channels)
+                if (channel.kind == kind && channel.groupId == group.id)
+                  channel,
+          ]),
         const SizedBox(height: 18),
-        if (server.permissions.contains('manage_channels'))
+        if (session.serverPlaces.isNotEmpty)
+          ListButton(
+            icon: Icons.settings_outlined,
+            text: 'Server settings',
+            colour: palette.listMuted,
+            onTap: onSettings,
+          ),
+        if (server.permissions.contains('manage_channels') ||
+            server.groups.any(
+              (group) => group.permissions.contains('manage_channels'),
+            ))
           ListButton(
             icon: Icons.add,
             text: 'Make a channel',

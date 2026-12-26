@@ -8,8 +8,10 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_access.dart';
+import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
+import '../permissions/models.dart';
 import '../voice_input/voice_input.dart';
 import 'timeline.dart';
 
@@ -128,6 +130,12 @@ class Session extends ChangeNotifier {
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
+
+  // These run at once, because sending and playing must stop before the server
+  // hears that something changed.
+  final _callMessages = StreamController<Json>.broadcast(sync: true);
+  final _callConnections = StreamController<void>.broadcast(sync: true);
+  final _notificationChanges = StreamController<void>.broadcast();
   final _ended = Completer<void>();
 
   /// New messages from others, as they arrive.
@@ -139,6 +147,10 @@ class Session extends ChangeNotifier {
 
   /// The ids of channels that are gone, or that the person may no longer see.
   Stream<String> get lostChannels => _lostChannels.stream;
+
+  /// When the notification settings on the server may differ from those known
+  /// here: after every new connection, and after a change on another device.
+  Stream<void> get notificationChanges => _notificationChanges.stream;
 
   /// Completes once the person is signed out.
   Future<void> get ended => _ended.future;
@@ -161,6 +173,16 @@ class Session extends ChangeNotifier {
 
   String nameOf(String userId, {String? serverId}) =>
       _members[serverId ?? _serverId]?[userId]?.displayName ?? 'Someone';
+
+  /// Everyone on the server on screen, by name.
+  List<Member> get members => [...?_members[_serverId]?.values]
+    ..sort(
+      (a, b) =>
+          a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+    );
+
+  /// Null for someone who is not on the server on screen.
+  Member? memberOf(String userId) => _members[_serverId]?[userId];
 
   int get memberCount => _members[_serverId]?.length ?? 0;
 
@@ -423,7 +445,13 @@ class Session extends ChangeNotifier {
   void _onUpdate(LiveUpdate update) {
     switch (update) {
       case LiveReady(:final cursors):
+        _notificationChanges.add(null);
         _onReady(cursors);
+        _callConnections.add(null);
+      case LiveCall(:final message):
+        _callMessages.add(message);
+      case LiveNotificationsChanged():
+        _notificationChanges.add(null);
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -480,9 +508,28 @@ class Session extends ChangeNotifier {
     if (serverId != null) await _load(serverId);
   }
 
-  Future<void> createChannel(String name, ChannelKind kind) async {
+  /// Loads the server on screen again, after a change that this app made. Live
+  /// updates do the same, but may be a moment behind or offline.
+  Future<void> reload() async {
+    final serverId = _serverId;
+    if (serverId == null) return;
+    await (_load(serverId), _loadMembers(serverId)).wait;
+  }
+
+  Future<void> createChannel(
+    String name,
+    ChannelKind kind, {
+    String? groupId,
+    List<PermissionOverride> overrides = const [],
+  }) async {
     final serverId = _serverId!;
-    final id = await api.createChannel(serverId, name: name, kind: kind);
+    final id = await api.createChannel(
+      serverId,
+      name: name,
+      kind: kind,
+      groupId: groupId,
+      overrides: overrides,
+    );
     await _load(serverId);
     if (_isDisposed || _serverId != serverId) return;
     if (_channel(server, id) != null) selectChannel(id);
@@ -748,10 +795,10 @@ class Session extends ChangeNotifier {
 
   /// Joins the call in [channel]. If that does not work out, [callNotice] says
   /// why, because the person may have gone elsewhere in the meantime.
-  Future<void> joinCall(Channel channel, {required String testKey}) async {
+  Future<void> joinCall(Channel channel) async {
     _sayOfCall(null);
     try {
-      await _joinCall(channel, testKey);
+      await _joinCall(channel);
     } on ApiException catch (error) {
       _sayOfCall(error.message);
     } on CallAccessException catch (error) {
@@ -761,7 +808,7 @@ class Session extends ChangeNotifier {
     }
   }
 
-  Future<void> _joinCall(Channel channel, String testKey) async {
+  Future<void> _joinCall(Channel channel) async {
     final serverId = _serverId;
     final attempt = ++_callAttempt;
     // Signing out, leaving or losing the channel can happen during any wait.
@@ -773,11 +820,15 @@ class Session extends ChangeNotifier {
 
     final grant = await api.joinCall(channel.id);
     if (isOff()) return;
-    final access = CallAccess.parse(
+    final access = CallAccess.withCallKeys(
       server: grant.url,
       token: grant.token,
-      testKey: testKey,
+      keys: _CallKeyChannel(this, serverId!, channel.id),
     );
+    // Everyone would see us under the name that it holds.
+    if (access.identity.split(':').first != account.id) {
+      throw const CallAccessException('The server gave a broken call token.');
+    }
     if (_isCallOpen) {
       _endCall();
       await calls.leave();
@@ -858,11 +909,42 @@ class Session extends ChangeNotifier {
     for (final timeline in _open) {
       timeline.dispose();
     }
-    for (final stream in [_arrivals, _reads, _deletions, _lostChannels]) {
+    for (final stream in [
+      _arrivals,
+      _reads,
+      _deletions,
+      _lostChannels,
+      _callMessages,
+      _callConnections,
+      _notificationChanges,
+    ]) {
       unawaited(stream.close());
     }
     _ended.complete();
     api.close();
     super.dispose();
   }
+}
+
+/// Carries the key messages of the call in one channel over the live connection.
+class _CallKeyChannel implements KeyChannel {
+  _CallKeyChannel(this._session, this._serverId, this.channelId);
+
+  final Session _session;
+  final String _serverId;
+
+  @override
+  final String channelId;
+
+  @override
+  Stream<Json> get messages => _session._callMessages.stream;
+
+  @override
+  Stream<void> get reconnections => _session._callConnections.stream;
+
+  @override
+  void send(Json message) => _session._live.send(message);
+
+  @override
+  String nameOf(String userId) => _session.nameOf(userId, serverId: _serverId);
 }

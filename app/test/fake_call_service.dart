@@ -31,6 +31,7 @@ class FakeCallService implements CallService {
   AudioDevice? speaker;
   ShareSource? shared;
   int? sharedFrameRate;
+  int? sharedHeight;
   bool isMicrophoneOpen = true;
   ShareLimits shareLimits = const ShareLimits();
   final volumes = <String, double>{};
@@ -60,6 +61,7 @@ class FakeCallService implements CallService {
       phase: CallPhase.inCall,
       isMicrophoneOpen: microphoneOpen,
       people: const [me],
+      notPrivate: null,
     );
   }
 
@@ -87,6 +89,8 @@ class FakeCallService implements CallService {
       delay: old.delay,
       people: people ?? old.people,
       shares: shares ?? old.shares,
+      code: old.code,
+      notPrivate: old.notPrivate,
     );
   }
 
@@ -156,10 +160,15 @@ class FakeCallService implements CallService {
   ];
 
   @override
-  Future<void> startShare(ShareSource source, {required int frameRate}) async {
+  Future<void> startShare(
+    ShareSource source, {
+    required int frameRate,
+    int? height,
+  }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
+    sharedHeight = height;
     _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),

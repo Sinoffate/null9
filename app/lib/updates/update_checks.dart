@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../state/settings.dart';
 import 'release.dart';
 import 'release_source.dart';
+import 'updater.dart';
 
 /// The notes that come with the app, newest first, so they need no network. The
 /// first entry is the installed version: a test keeps it equal to pubspec.yaml.
@@ -30,6 +31,15 @@ class UpdateChecks extends ChangeNotifier {
   final Settings _settings;
   final ReleaseSource _source;
   final DateTime Function() _now;
+
+  Updater? _updater;
+
+  /// Installs updates. Null where the app can't update itself.
+  Updater? get updater => _updater;
+  set updater(Updater? updater) {
+    _updater = updater;
+    notifyListeners();
+  }
 
   /// Whether to look when the app starts. Null until the person has answered.
   bool? get isOn => _settings.choice<bool>(_isOnName);

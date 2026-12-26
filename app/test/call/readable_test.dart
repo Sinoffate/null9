@@ -1,0 +1,81 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
+import 'package:null9/call/readable.dart';
+
+void main() {
+  late Readable readable;
+  setUp(() => readable = Readable());
+
+  bool sound(int packets, int played, {bool isMuted = false}) {
+    readable.update('t', [
+      StatsReport('c', 'codec', 0, {'mimeType': 'audio/opus'}),
+      StatsReport('i', 'inbound-rtp', 0, {
+        'packetsReceived': packets,
+        'jitterBufferEmittedCount': played,
+      }),
+    ], isMuted: isMuted);
+    return readable.isReadable('t');
+  }
+
+  test('sound that arrives and is decoded is readable', () {
+    expect(sound(100, 96000), isTrue);
+    expect(sound(200, 192000), isTrue);
+  });
+
+  test('sound that arrives and is never decoded is not', () {
+    sound(100, 96000);
+    expect(sound(200, 96000), isFalse);
+  });
+
+  test('is readable again once sound is decoded', () {
+    sound(100, 96000);
+    sound(200, 96000);
+    expect(sound(300, 97000), isTrue);
+  });
+
+  test('says nothing new while nothing arrives', () {
+    sound(100, 96000);
+    expect(sound(100, 96000), isTrue);
+    sound(200, 96000);
+    expect(sound(200, 96000), isFalse);
+  });
+
+  test('a packet still on its way to the decoder does not count', () {
+    sound(100, 96000);
+    expect(sound(102, 96000), isTrue);
+  });
+
+  test("the server's silence for a muted person does not count", () {
+    sound(100, 96000);
+    expect(sound(150, 96000, isMuted: true), isTrue);
+    expect(sound(150, 96000), isTrue);
+  });
+
+  test('pictures count by the frames decoded', () {
+    void picture(int packets, int frames) => readable.update('t', [
+      StatsReport('i', 'inbound-rtp', 0, {
+        'packetsReceived': packets,
+        'framesDecoded': frames,
+        'jitterBufferEmittedCount': 5,
+      }),
+    ], isMuted: false);
+    picture(100, 30);
+    picture(200, 60);
+    expect(readable.isReadable('t'), isTrue);
+    picture(300, 60);
+    expect(readable.isReadable('t'), isFalse);
+  });
+
+  test('a stream that starts again counts from its new start', () {
+    sound(1000, 96000);
+    expect(sound(10, 0), isTrue);
+    expect(sound(60, 0), isFalse);
+  });
+
+  test('a track that is gone is forgotten', () {
+    sound(100, 96000);
+    sound(200, 96000);
+    readable.remove('t');
+    expect(readable.isReadable('t'), isTrue);
+  });
+}
