@@ -464,12 +464,15 @@ class Session extends ChangeNotifier {
         }
         if (serverId == _serverId) unawaited(thread?.load());
         unawaited(_load(serverId));
-      case LivePresence(:final serverId, :final calls):
+      case LivePresence(:final serverId, :final online, :final calls):
         if (!_cursors.containsKey(serverId)) return;
+        final wasOnline = _online[serverId];
+        _online[serverId] = online;
         final old = _calls[serverId];
         _calls[serverId] = calls;
         final isSame =
             old != null &&
+            setEquals(wasOnline, online) &&
             old.length == calls.length &&
             calls.entries.every((call) => mapEquals(old[call.key], call.value));
         if (!isSame) notifyListeners();
@@ -573,6 +576,16 @@ class Session extends ChangeNotifier {
   /// By server, then channel, then person.
   final Map<String, Map<String, Map<String, Caller>>> _calls = {};
 
+  final Map<String, Set<String>> _online = {};
+
+  bool isOnline(String userId) => _online[_serverId]?.contains(userId) ?? false;
+
+  /// How many members of the server on screen are online. Null until the server
+  /// said so.
+  int? get onlineCount => _online[_serverId]
+      ?.where((id) => _members[_serverId]?.containsKey(id) ?? false)
+      .length;
+
   /// Who is in the call in a channel of the server on screen.
   Map<String, Caller> callers(String channelId) =>
       _calls[_serverId]?[channelId] ?? const {};
@@ -580,6 +593,7 @@ class Session extends ChangeNotifier {
   void _onReady(Map<String, int> cursors) {
     // The server says it again if there is still a call.
     _calls.clear();
+    _online.clear();
     for (final MapEntry(key: serverId, value: seq) in cursors.entries) {
       // It may have been joined on another device in the meantime.
       if (!_cursors.containsKey(serverId)) unawaited(_join(serverId, seq));
@@ -745,6 +759,7 @@ class Session extends ChangeNotifier {
     _loadLater.remove(serverId)?.cancel();
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
+    _online.remove(serverId);
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);

@@ -28,6 +28,7 @@ The first version of the app, for testing calls between a few people.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. The call bar always says whether others hear you.
+- See who is online, who is in each voice channel, and who shares a screen there.
 - See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out. If you say

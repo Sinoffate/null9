@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../permissions/call_moderation.dart';
 import '../permissions/server_settings.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'parts.dart';
+import 'people_dialog.dart';
 import 'server_dialogs.dart';
 
 /// The channels of the server on screen, voice first. Groups come last, each
@@ -30,6 +33,13 @@ class ChannelList extends StatelessWidget {
   final bool isInThreads;
   final bool showSelection;
 
+  /// Who is in the call in [channel], by name.
+  List<(String, String, Caller)> _callersOf(Channel channel) => [
+    for (final MapEntry(key: id, value: caller)
+        in session.callers(channel.id).entries)
+      (id, session.nameOf(id), caller),
+  ]..sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -55,12 +65,21 @@ class ChannelList extends StatelessWidget {
         ),
       ),
     );
-    Widget row(Channel channel) => _ChannelRow(
-      channel: channel,
-      isSelected:
-          showSelection && !isInThreads && channel.id == session.channel?.id,
-      isInCall: channel.id == session.callChannel?.id,
-      onTap: () => onSelected(channel),
+    Widget row(Channel channel) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _ChannelRow(
+          channel: channel,
+          isSelected:
+              showSelection &&
+              !isInThreads &&
+              channel.id == session.channel?.id,
+          isInCall: channel.id == session.callChannel?.id,
+          onTap: () => onSelected(channel),
+        ),
+        for (final (id, name, caller) in _callersOf(channel))
+          _CallerRow(id: id, name: name, caller: caller, channel: channel),
+      ],
     );
 
     List<Widget> section(String title, List<Channel> channels) => [
@@ -90,6 +109,23 @@ class ChannelList extends StatelessWidget {
               ? _Badge(server.mentionedThreads)
               : null,
           onTap: onThreads,
+        ),
+        ListButton(
+          icon: Icons.people_outline,
+          text: 'People',
+          label: [
+            'People',
+            if (session.onlineCount case final count?) '$count online',
+          ].join(', '),
+          colour: palette.listMuted,
+          trailing: switch (session.onlineCount) {
+            final count? => Text(
+              '$count online',
+              style: TextStyle(fontSize: 13, color: palette.listMuted),
+            ),
+            null => null,
+          },
+          onTap: () => showPeopleDialog(context, session),
         ),
         for (final (kind, title) in const [
           (ChannelKind.voice, 'Voice'),
@@ -177,6 +213,58 @@ class _ChannelRow extends StatelessWidget {
             )
           : null,
       onTap: onTap,
+    );
+  }
+}
+
+/// Someone in the call in a voice channel.
+class _CallerRow extends StatelessWidget {
+  const _CallerRow({
+    required this.id,
+    required this.name,
+    required this.caller,
+    required this.channel,
+  });
+
+  final String id;
+  final String name;
+  final Caller caller;
+  final Channel channel;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
+    Widget sign(IconData icon) =>
+        Icon(icon, size: 16, color: palette.listMuted);
+    return Semantics(
+      container: true,
+      label: [
+        name,
+        'in ${channel.name}',
+        if (caller.isSharing) 'sharing a screen',
+        if (caller.isMuted) 'muted by a moderator',
+        if (isLeaving) 'not yet removed',
+      ].join(', '),
+      excludeSemantics: true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(38, 3, 12, 3),
+        child: Row(
+          spacing: 8,
+          children: [
+            Avatar(id: id, name: name, size: 22),
+            Expanded(
+              child: Text(
+                isLeaving ? '$name, not yet removed' : name,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 15, color: palette.listMuted),
+              ),
+            ),
+            if (caller.isSharing) sign(Icons.screen_share_outlined),
+            if (caller.isMuted) sign(Icons.mic_off_outlined),
+          ],
+        ),
+      ),
     );
   }
 }
