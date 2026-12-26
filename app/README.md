@@ -77,8 +77,8 @@ flutter analyze
 flutter test
 ```
 
-`integration_test/` makes real calls. It needs a desktop, a microphone that hears some sound,
-speakers, and a local media server:
+`integration_test/call_test.dart` makes real calls. It needs a desktop, a microphone that
+hears some sound, speakers, and a local media server:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1
@@ -93,5 +93,15 @@ token() {
 }
 export NULL9_TEST_SERVER=ws://127.0.0.1:7880
 export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
-flutter test integration_test -d linux
+flutter test integration_test/call_test.dart -d linux
+```
+
+`key_agreement_test.dart` agrees on call keys through a real
+[Null9 server](../docs/server-api.md) that has `NULL9_CALL_SIGNING_KEY` set, and needs no
+media server or microphone. Use a server made for this, because the test leaves accounts
+behind. Create the account `ann` with `null9-server create-admin ann`, then:
+
+```sh
+NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD=... \
+  flutter test integration_test/key_agreement_test.dart -d linux
 ```
