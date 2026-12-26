@@ -17,6 +17,10 @@ updates:
     directory: "/tests/media"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "pip"
+    directory: "/tests/noise"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "npm"
     directory: "/tests/media"
     schedule:
