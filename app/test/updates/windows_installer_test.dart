@@ -78,7 +78,7 @@ void main() {
     await find(
       r'C:\Local\Programs\Null9\null9.exe',
       data: r'C:\Local',
-    )!.install(update);
+    )!.start(update);
     expect([await for (final part in update.read()) ...part], program);
 
     await server.close(force: true);

@@ -14,7 +14,7 @@ void main() {
   Future<bool> install(Object? Function(MethodCall call) answer) {
     messenger.setMockMethodCallHandler(channel, (call) async => answer(call));
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    return const AndroidInstaller().install(FakeUpdate());
+    return const AndroidInstaller().start(FakeUpdate());
   }
 
   test('hands over the checked file and passes on the answer', () async {

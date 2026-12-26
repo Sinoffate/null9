@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -11,8 +12,12 @@ import 'update_file.dart';
 abstract interface class UpdateInstaller {
   UpdateSystem get system;
 
-  /// Installs [update]. The app closes right after. False if the person said no.
-  Future<bool> install(CheckedUpdate update);
+  /// Does everything that leaves the running version as it is.
+  Future<void> install(CheckedUpdate update);
+
+  /// Starts the new version. The app closes right after. False if the person
+  /// said no.
+  Future<bool> start(CheckedUpdate update);
 }
 
 const _failed = UpdateException(
@@ -58,7 +63,7 @@ class LinuxInstaller implements UpdateInstaller {
   UpdateSystem get system => UpdateSystem.linux;
 
   @override
-  Future<bool> install(CheckedUpdate update) async {
+  Future<void> install(CheckedUpdate update) async {
     final unpacked = await Directory(_base).createTemp('update.');
     try {
       final tar = await Process.start('tar', [
@@ -77,8 +82,11 @@ class LinuxInstaller implements UpdateInstaller {
       }
       await quiet.wait;
       if (await tar.exitCode != 0) throw _failed;
+      final app = '${unpacked.path}/null9';
+      // The script goes by this version, and the signature by the list's.
+      if (await _versionOf(app) != update.version) throw _failed;
       final script = await Process.run('sh', [
-        '${unpacked.path}/null9/install.sh',
+        '$app/install.sh',
       ], environment: _environment);
       if (script.exitCode != 0) {
         // It says which system libraries are missing.
@@ -91,13 +99,37 @@ class LinuxInstaller implements UpdateInstaller {
       await unpacked.delete(recursive: true);
     }
     await _deleteOld(update.version);
-    await start('$_base/current/null9');
-    return true;
   }
 
-  /// Starts the new version on its own, so that it goes on after this one.
-  Future<void> start(String path) =>
-      Process.start(path, const [], mode: ProcessStartMode.detached);
+  /// Starts it on its own, so that it goes on after this version.
+  @override
+  Future<bool> start(CheckedUpdate update) async {
+    try {
+      await Process.start(
+        '$_base/current/null9',
+        const [],
+        mode: ProcessStartMode.detached,
+      );
+      return true;
+    } on ProcessException {
+      throw const UpdateException(
+        'The update is installed, but could not be started. Close Null9 and '
+        'open it again.',
+      );
+    }
+  }
+
+  static Future<AppVersion?> _versionOf(String app) async {
+    try {
+      final file = File('$app/data/flutter_assets/version.json');
+      return switch (jsonDecode(await file.readAsString())) {
+        {'version': final String version} => AppVersion.tryParse(version),
+        _ => null,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
 
   /// Keeps the new version and the running one, to go back to by hand.
   Future<void> _deleteOld(AppVersion fresh) async {
@@ -140,8 +172,12 @@ class WindowsInstaller implements UpdateInstaller {
   @override
   UpdateSystem get system => UpdateSystem.windows;
 
+  /// Nothing, because the installer closes the app.
   @override
-  Future<bool> install(CheckedUpdate update) async {
+  Future<void> install(CheckedUpdate update) async {}
+
+  @override
+  Future<bool> start(CheckedUpdate update) async {
     try {
       // Nothing can change the file until this app closes, so this starts the
       // one that was checked.
@@ -169,8 +205,12 @@ class AndroidInstaller implements UpdateInstaller {
   @override
   UpdateSystem get system => UpdateSystem.android;
 
+  /// Nothing, because Android closes the app.
   @override
-  Future<bool> install(CheckedUpdate update) async {
+  Future<void> install(CheckedUpdate update) async {}
+
+  @override
+  Future<bool> start(CheckedUpdate update) async {
     try {
       // No other app can reach the folder that the file is in.
       return await _channel.invokeMethod<bool>('install', update.file.path) ??
