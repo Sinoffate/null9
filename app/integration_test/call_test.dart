@@ -3,12 +3,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart';
+// ignore: implementation_imports, invalid_use_of_internal_member
+import 'package:livekit_client/src/internal/events.dart' show SignalOfferEvent;
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/gated_tracks.dart';
+import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/share_support.dart';
 
@@ -38,6 +42,35 @@ extension on LiveKitCallService {
             in await publication.track?.receiver?.getStats() ?? const [])
           if (report.type == 'inbound-rtp') report.values,
   ];
+
+  /// The same, but for the whole connection. This also counts sound that belongs
+  /// to none of the tracks we know.
+  Future<double> allEnergy() async {
+    // ignore: invalid_use_of_internal_member
+    final reports = await room!.engine.subscriber!.pc.getStats();
+    return reports
+        .where((r) => r.type == 'inbound-rtp' && r.values['kind'] == 'audio')
+        .fold<double>(
+          0,
+          (sum, r) => sum + ((r.values['totalAudioEnergy'] as num?) ?? 0),
+        );
+  }
+
+  /// Changes each offer from the server before the app sees it.
+  void changeOffers(String Function(String sdp) change) {
+    // ignore: invalid_use_of_internal_member
+    room!.engine.signalClient.events.on<SignalOfferEvent>((event) {
+      event.sd.sdp = change(event.sd.sdp!);
+    });
+  }
+
+  String get ownMicrophone => room!
+      .localParticipant!
+      .audioTrackPublications
+      .single
+      .track!
+      .mediaStreamTrack
+      .id!;
 
   CallPerson? get other =>
       state.value.people.where((person) => !person.isMe).firstOrNull;
@@ -414,6 +447,165 @@ void main() {
     addTearDown(again.dispose);
     addTearDown(again.disconnect);
     await expectSilence('they came later');
+  });
+
+  testWidgets('sound stays silent whatever number it arrives under', (
+    tester,
+  ) async {
+    await a.join(_access(0));
+    var changed = 0;
+    a.changeOffers(
+      (sdp) => sdp.replaceAllMapped(RegExp(r'a=ssrc:(\d+)'), (match) {
+        changed++;
+        return 'a=ssrc:${int.parse(match[1]!) ^ 12345}';
+      }),
+    );
+    final liar = await _joinWithoutEncrypting(_tokens[1]);
+    addTearDown(liar.dispose);
+    addTearDown(liar.disconnect);
+    await _until('a sees them', () => a.other != null);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    expect(changed, greaterThan(0));
+    expect(await a.allEnergy(), 0);
+    expect(a.other!.isEncrypted, isFalse);
+    // Decryption alone must keep it out too.
+    final track = a
+        .room!
+        .remoteParticipants
+        .values
+        .single
+        .audioTrackPublications
+        .single
+        .track!
+        .mediaStreamTrack;
+    (track as IncomingTrack).isOpen = true;
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await a.allEnergy(), 0);
+  });
+
+  for (final (what, name) in [
+    ('one name for two tracks', (String _) => 'TR_same'),
+    ('the name of our own microphone', (String own) => own),
+  ]) {
+    testWidgets('tells tracks apart when the server uses $what', (
+      tester,
+    ) async {
+      await a.join(_access(0));
+      final own = a.ownMicrophone;
+      a.changeOffers(
+        (sdp) => sdp.replaceAllMapped(
+          RegExp(r'^(a=msid:\S+) \S+', multiLine: true),
+          (match) => '${match[1]} ${name(own)}',
+        ),
+      );
+      await b.join(_access(1));
+      final sources = await b.shareSources();
+      await b.startShare(
+        sources.firstWhere((source) => source.kind == ShareKind.screen),
+        frameRate: 30,
+      );
+      await _until(
+        'a sees the share',
+        () => a.state.value.shares.any((share) => share.isEncrypted),
+      );
+      final names = [
+        for (final publication
+            in a
+                .room!
+                .remoteParticipants
+                .values
+                .single
+                .trackPublications
+                .values)
+          publication.track!.mediaStreamTrack.id,
+      ];
+      expect({...names, own}, hasLength(3));
+    });
+  }
+
+  testWidgets('decrypts a new receiver that takes the place of an old one', (
+    tester,
+  ) async {
+    var decrypted = 0;
+    final connections = CallConnections(decrypt: (_) async => decrypted++);
+    final them = await rtc.createPeerConnection({});
+    final us = await connections.connect({});
+    addTearDown(them.close);
+    addTearDown(us.close);
+    Future<void> agree() async {
+      await them.setLocalDescription(await them.createOffer({}));
+      final offer = (await them.getLocalDescription())!;
+      await us.setRemoteDescription(offer);
+      final answer = await us.createAnswer();
+      await us.setLocalDescription(answer);
+      await them.setRemoteDescription(answer);
+    }
+
+    Future<rtc.RTCRtpTransceiver> add() => them.addTransceiver(
+      kind: rtc.RTCRtpMediaType.RTCRtpMediaTypeAudio,
+      init: rtc.RTCRtpTransceiverInit(
+        direction: rtc.TransceiverDirection.SendOnly,
+        streams: [],
+      ),
+    );
+    final first = await add();
+    await agree();
+    await agree();
+    expect(decrypted, 1);
+    await first.stop();
+    await agree();
+    await add();
+    await agree();
+    expect(decrypted, 2);
+  });
+
+  testWidgets('checks belong to one track, not to its name', (tester) async {
+    await bothJoin();
+    final mine = a.room!.localParticipant!.audioTrackPublications.single;
+    expect(a.encryption!.isWorkingOn(mine), isTrue);
+    final namesake = RemoteTrackPublication(
+      participant: a.room!.remoteParticipants.values.single,
+      // ignore: invalid_use_of_internal_member
+      info: mine.latestInfo!,
+      track: null,
+    );
+    expect(a.encryption!.isWorkingOn(namesake), isFalse);
+  });
+
+  testWidgets('hears and sees people again who come back', (tester) async {
+    await a.join(_access(0));
+    for (var i = 0; i < 3; i++) {
+      await b.join(_access(1));
+      await _until('a hears b', () => a.other?.isEncrypted ?? false);
+      final source = (await b.shareSources()).firstWhere(
+        (source) => source.kind == ShareKind.screen,
+      );
+      for (var j = 0; j < 2; j++) {
+        await b.startShare(source, frameRate: 30);
+        await _until(
+          'a sees share $j of visit $i',
+          () => a.state.value.shares.any((share) => share.isEncrypted),
+        );
+        await b.stopShare();
+        await _until('the share ends', () => a.state.value.shares.isEmpty);
+      }
+      await b.leave();
+      await _until('b is gone', () => a.other == null);
+    }
+  });
+
+  testWidgets('hears someone again after not receiving them for a while', (
+    tester,
+  ) async {
+    await bothJoin();
+    final voice =
+        a.room!.remoteParticipants.values.single.audioTrackPublications.single;
+    for (var i = 0; i < 2; i++) {
+      await voice.unsubscribe();
+      await _until('it stops', () => !a.other!.isEncrypted);
+      await voice.subscribe();
+      await _until('it is back', () => a.other!.isEncrypted);
+    }
   });
 
   testWidgets('a mute by someone else outlasts being deafened', (tester) async {

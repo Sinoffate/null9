@@ -5,6 +5,7 @@ import 'package:livekit_client/livekit_client.dart' show RoomOptions;
 import 'package:livekit_client/src/internal/events.dart';
 import 'package:null9/call/call_room.dart';
 import 'package:null9/call/constant_bitrate.dart';
+import 'package:null9/call/incoming_tracks.dart';
 
 void main() {
   const answer =
@@ -57,7 +58,10 @@ void main() {
   });
 
   test('edits an answer before the kit sees it', () async {
-    final signals = callRoom(const RoomOptions()).engine.signalClient;
+    final signals = callRoom(
+      const RoomOptions(),
+      CallConnections(decrypt: (_) async {}),
+    ).engine.signalClient;
     final sent = RTCSessionDescription(answer, 'answer');
     signals.events.emit(SignalAnswerEvent(sd: sent, offerId: 1));
     // Nobody who listens has been told yet.

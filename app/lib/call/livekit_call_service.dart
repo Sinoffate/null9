@@ -95,6 +95,7 @@ class LiveKitCallService implements CallService {
         RoomOptions(
           encryption: E2EEOptions(keyProvider: encryption.keyProvider),
         ),
+        CallConnections(decrypt: encryption.decrypt),
       );
       encryption
         ..onChanged = _refresh

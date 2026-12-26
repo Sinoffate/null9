@@ -10,13 +10,13 @@ import 'incoming_tracks.dart';
 /// received stays silent until [IncomingTrack.isOpen] says otherwise.
 ///
 /// Connect it with [callConnection].
-Room callRoom(RoomOptions options) => Room(
+Room callRoom(RoomOptions options, CallConnections connections) => Room(
   roomOptions: options,
   engine: Engine(
     connectOptions: callConnection,
     roomOptions: options,
     signalClient: ConstantBitrateSignals(),
-    peerConnectionCreate: connectWithSilentTracks,
+    peerConnectionCreate: connections.connect,
   ),
 );
 
