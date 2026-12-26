@@ -97,7 +97,9 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
   LiveKit.
 - `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
-  `call_key_library.dart`. Calls do not use it yet.
+  `call_key_library.dart`. `key_agreement.dart` agrees on keys through the Null9 server,
+  `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
+  sound that cannot be decrypted. Calls still use the typed test key.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. No screen uses it
