@@ -43,6 +43,7 @@ impl TestServer {
                 dir: files.clone(),
                 max_file_bytes: 200_000,
                 max_total_bytes: 500_000,
+                max_person_bytes: 400_000,
             }),
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();

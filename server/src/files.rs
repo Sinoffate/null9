@@ -2,7 +2,7 @@
 //! sends a message that carries it.
 
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     path::{Path as FilePath, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -42,6 +42,7 @@ type State = axum::extract::State<App>;
 pub const FILES_PER_MESSAGE: usize = 10;
 /// Files one person may have announced or uploaded without sending them yet.
 const WAITING_PER_PERSON: i64 = 20;
+const UPLOADS_PER_PERSON: usize = 5;
 const STALLED: Duration = Duration::from_secs(30);
 
 /// A file as it appears in a message.
@@ -61,9 +62,20 @@ pub struct Announce {
 /// Where files are kept, and which are arriving at this moment.
 pub struct Store {
     pub config: FileConfig,
-    arriving: Mutex<HashSet<Uuid>>,
+    arriving: Mutex<HashMap<Uuid, Upload>>,
     /// Woken when there may be files to remove from disk.
     pub removed: Notify,
+}
+
+#[derive(Clone, Copy)]
+struct Upload {
+    user_id: Uuid,
+    size: i64,
+}
+
+/// Creates a folder that other accounts on the machine cannot look into.
+async fn private_folder(path: &FilePath) -> std::io::Result<()> {
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(path).await
 }
 
 impl Store {
@@ -78,7 +90,7 @@ impl Store {
             if fs::try_exists(&partial).await? {
                 fs::remove_dir_all(&partial).await?;
             }
-            fs::create_dir_all(&partial).await
+            private_folder(&partial).await
         };
         prepared.await.map_err(|error| {
             let folder = self.config.dir.display();
@@ -89,6 +101,12 @@ impl Store {
 
     fn partial(&self) -> PathBuf {
         self.config.dir.join("partial")
+    }
+
+    /// The ids and sizes of the files arriving now.
+    fn arriving(&self) -> (Vec<Uuid>, Vec<i64>) {
+        let arriving = self.arriving.lock().unwrap_or_else(|e| e.into_inner());
+        arriving.iter().map(|(id, upload)| (*id, upload.size)).unzip()
     }
 
     /// Spread over 256 folders. The path never holds anything a person typed.
@@ -108,7 +126,8 @@ pub async fn announce(
     Path(channel_id): Path<Uuid>,
     Json(body): Json<Announce>,
 ) -> Result<(StatusCode, Json<File>)> {
-    let config = &store(&app)?.config;
+    let store = store(&app)?;
+    let config = &store.config;
     let name = file_name(&body.name)?;
     if body.size <= 0 {
         return invalid("The file is empty.");
@@ -128,8 +147,9 @@ pub async fn announce(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))")
         .execute(&mut *tx)
         .await?;
-    let (used, waiting): (i64, i64) = sqlx::query_as(
+    let (used, own, waiting): (i64, i64, i64) = sqlx::query_as(
         "SELECT coalesce(sum(size), 0)::bigint,
+             coalesce(sum(size) FILTER (WHERE uploader_id = $1), 0)::bigint,
              count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL) FROM files",
     )
     .bind(caller.user_id)
@@ -138,7 +158,20 @@ pub async fn announce(
     if waiting >= WAITING_PER_PERSON {
         return Err(Error::Conflict("Send or cancel the files you already added first."));
     }
-    if used.saturating_add(body.size) > config.max_total_bytes {
+    if own.saturating_add(body.size) > config.max_person_bytes {
+        return Err(Error::Conflict("You have used all the space you have for files here."));
+    }
+    // An upload that was cancelled still takes up space until it has stopped.
+    let (ids, sizes) = store.arriving();
+    let cancelled: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(a.size), 0)::bigint FROM unnest($1, $2) AS a (id, size)
+         WHERE NOT EXISTS (SELECT FROM files f WHERE f.id = a.id)",
+    )
+    .bind(ids)
+    .bind(sizes)
+    .fetch_one(&mut *tx)
+    .await?;
+    if used.saturating_add(cancelled).saturating_add(body.size) > config.max_total_bytes {
         return Err(Error::Conflict("This server has no space left for files."));
     }
     let file = sqlx::query_as(
@@ -176,13 +209,21 @@ pub async fn upload(
         // The app did not hear that it had worked, so it tried again.
         return Ok(StatusCode::NO_CONTENT);
     }
-    let _arriving = Arriving::start(store, id)?;
+    let _arriving = Arriving::start(store, id, Upload { user_id: caller.user_id, size })?;
+    // It may have been cancelled just before `announce` could see that it was arriving.
+    let still_there: bool = sqlx::query_scalar("SELECT EXISTS (SELECT FROM files WHERE id = $1)")
+        .bind(id)
+        .fetch_one(&app.db)
+        .await?;
+    if !still_there {
+        return Err(Error::NotFound);
+    }
     let partial = Partial(store.partial().join(id.to_string()));
     receive(&partial.0, request.into_body(), size).await?;
 
     let path = store.path(id);
     if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).await.map_err(disk_error)?;
+        private_folder(folder).await.map_err(disk_error)?;
     }
     fs::rename(&partial.0, &path).await.map_err(disk_error)?;
     let kept = sqlx::query("UPDATE files SET uploaded = true WHERE id = $1")
@@ -218,15 +259,19 @@ async fn receive(path: &FilePath, body: Body, size: i64) -> Result<()> {
     file.sync_all().await.map_err(disk_error)
 }
 
-/// Allows one upload of a file at a time.
+/// Allows one upload of a file at a time, and a few for each person.
 struct Arriving(Arc<Store>, Uuid);
 
 impl Arriving {
-    fn start(store: &Arc<Store>, id: Uuid) -> Result<Self> {
+    fn start(store: &Arc<Store>, id: Uuid, upload: Upload) -> Result<Self> {
         let mut arriving = store.arriving.lock().unwrap_or_else(|e| e.into_inner());
-        if !arriving.insert(id) {
+        if arriving.contains_key(&id) {
             return Err(Error::Conflict("That file is already being uploaded."));
         }
+        if arriving.values().filter(|u| u.user_id == upload.user_id).count() >= UPLOADS_PER_PERSON {
+            return Err(Error::Conflict("Wait for your other uploads to finish first."));
+        }
+        arriving.insert(id, upload);
         Ok(Self(Arc::clone(store), id))
     }
 }

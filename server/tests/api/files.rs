@@ -1,6 +1,6 @@
 use std::{path::Path, time::Duration};
 
-use futures_util::stream;
+use futures_util::{StreamExt, stream};
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -137,17 +137,28 @@ async fn an_upload_must_be_the_size_that_was_announced(db: PgPool) {
 async fn storage_limits_hold_and_freed_space_comes_back(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;
-    let (_, channel) = ann.create_server().await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
     let path = format!("/channels/{channel}/files");
-    let announce = |size: usize| ann.post(&path, json!({ "name": "a", "size": size }));
-    // Space for two and a half of these. Asking at once must not get around it.
-    let (a, b, c, d) =
-        tokio::join!(announce(200_000), announce(200_000), announce(200_000), announce(200_000));
+    let request = |size: usize| json!({ "name": "a", "size": size });
+    let announce = |size: usize| ann.post(&path, request(size));
+    // Space for two and a half of these, and two for each person. Asking at once must
+    // not get around it.
+    let (a, b, c, d) = tokio::join!(
+        announce(200_000),
+        announce(200_000),
+        bob.post(&path, request(200_000)),
+        bob.post(&path, request(200_000))
+    );
     let replies = [a, b, c, d];
     assert_eq!(replies.iter().filter(|r| r.status == 201).count(), 2);
     assert_eq!(replies.iter().filter(|r| r.status == 409).count(), 2);
-    let first = replies.iter().find(|r| r.status == 201).unwrap();
-    ann.delete(&format!("/files/{}", text(&first.body["id"]))).await.ok(204);
+    sqlx::query("DELETE FROM files").execute(&server.db).await.unwrap();
+    announce(200_000).await.ok(201);
+    let second = announce(200_000).await.ok(201);
+    announce(1).await.ok(409);
+    bob.post(&path, request(100_000)).await.ok(201);
+    ann.delete(&format!("/files/{}", text(&second["id"]))).await.ok(204);
     announce(200_000).await.ok(201);
 
     // Files that nobody sends stop counting after a day.
@@ -224,4 +235,59 @@ async fn files_and_database_from_different_moments_still_work(db: PgPool) {
     let next = ann.announce(&channel, "b", 5).await;
     assert_eq!(ann.upload(&next, b"fives".to_vec()).await, 204);
     ann.get(&format!("/files/{next}")).await.ok(200);
+}
+
+#[sqlx::test]
+async fn cancelled_uploads_keep_their_space_until_they_stop(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    // Sends one byte and then waits, until the sender is dropped.
+    let start = async |file: String| {
+        let (sender, receiver) = tokio::sync::oneshot::channel::<()>();
+        let wait = stream::once(async {
+            let _ = receiver.await;
+            Ok(Vec::new())
+        });
+        let parts = stream::iter([Ok::<_, std::io::Error>(vec![0u8])]).chain(wait);
+        let request = ann.raw(Method::PUT, &format!("/files/{file}/content"));
+        let request = request.body(reqwest::Body::wrap_stream(parts)).send();
+        (sender, tokio::spawn(request))
+    };
+    let mut uploads = Vec::new();
+    for _ in 0..2 {
+        let file = ann.announce(&channel, "a", 200_000).await;
+        uploads.push(start(file.clone()).await);
+        while !on_disk(&server.files).contains(&file) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        ann.delete(&format!("/files/{file}")).await.ok(204);
+    }
+    let path = format!("/channels/{channel}/files");
+    ann.post(&path, json!({ "name": "a", "size": 200_000 })).await.ok(409);
+    for (sender, request) in uploads {
+        drop(sender);
+        assert_eq!(request.await.unwrap().unwrap().status(), 400);
+    }
+    ann.post(&path, json!({ "name": "a", "size": 200_000 })).await.ok(201);
+
+    // A few at a time for each person.
+    let mut uploads = Vec::new();
+    for count in 1..=5 {
+        uploads.push(start(ann.announce(&channel, "a", 9).await).await);
+        while on_disk(&server.files).len() < count {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+    let sixth = ann.announce(&channel, "a", 1).await;
+    assert_eq!(ann.upload(&sixth, vec![0]).await, 409);
+    drop(uploads);
+    wait_until_empty(&server.files).await;
+    assert_eq!(ann.upload(&sixth, vec![0]).await, 204);
+
+    #[cfg(unix)]
+    for entry in std::fs::read_dir(&server.files).unwrap().map(Result::unwrap) {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(entry.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    }
 }

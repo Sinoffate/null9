@@ -14,7 +14,9 @@ pub struct Config {
 pub struct FileConfig {
     pub dir: PathBuf,
     pub max_file_bytes: i64,
+    /// For everyone together, and for each person.
     pub max_total_bytes: i64,
+    pub max_person_bytes: i64,
 }
 
 #[derive(Clone)]
@@ -61,6 +63,7 @@ impl Config {
                 dir: dir.into(),
                 max_file_bytes: amount("NULL9_MAX_FILE_MB", 100)? * 1_000_000,
                 max_total_bytes: amount("NULL9_MAX_FILES_GB", 10)? * 1_000_000_000,
+                max_person_bytes: amount("NULL9_MAX_PERSON_FILES_GB", 2)? * 1_000_000_000,
             }),
             None => None,
         };

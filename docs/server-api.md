@@ -177,7 +177,7 @@ All of these need `manage_roles`. Permissions are lists of names:
 To share a file:
 
 1. Announce its name and size. The answer holds its `id`. This fails at once when the
-   file is too large or the server is full.
+   file is too large, or the person or the server has no space left.
 2. Upload the contents, which must be exactly that size. If the connection drops,
    upload again from the beginning.
 3. Send a message with the id in `file_ids`, up to 10 for each message. `body` may then
@@ -185,7 +185,7 @@ To share a file:
 
 - A message lists its `files`, each with `id`, `name` and `size`.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
-  like that for each person, and unsent files are removed after a day.
+  like that for each person, with 5 uploads at once. Unsent files are removed after a day.
 - Deleting a message, channel or server removes its files from the disk.
 - A download can ask for part of a file with `Range`, for example to resume.
 - The server always sends files as unknown data to be saved, whatever they contain. The
@@ -286,6 +286,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_FILES_DIR` | Folder for shared files. File sharing is off without it |
 | `NULL9_MAX_FILE_MB` | Largest file, in MB. 100 unless set |
 | `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
+| `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The same as LiveKit's. The secret needs 32 characters or more |
 
