@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:global_keys/global_keys.dart';
+import 'package:global_keys/src/polling_hotkeys.dart';
 import 'package:global_keys/src/polling_watcher.dart';
 import 'package:global_keys/src/x11_reader.dart';
 import 'package:test/test.dart';
@@ -50,6 +51,24 @@ void main() {
       await xdotool(['mouseup', '8']);
       expect(changes, [true, false]);
       await watcher.stop();
+
+      final hotkeys = PollingHotkeys(X11Reader.open);
+      final presses = <String>[];
+      hotkeys.presses.listen(presses.add);
+      await hotkeys.start({
+        'mute': const Hotkey(HoldKey.m, ctrl: true),
+        'deafen': const Hotkey(HoldKey.m, ctrl: true, shift: true),
+      });
+      await xdotool(['key', 'm']);
+      await xdotool(['key', '--delay', '60', 'alt+m']);
+      expect(presses, isEmpty);
+      await xdotool(['keydown', 'ctrl', 'keydown', 'm']);
+      await xdotool(['keyup', 'm', 'keyup', 'ctrl']);
+      expect(presses, ['mute']);
+      await xdotool(['keydown', 'ctrl', 'keydown', 'shift', 'keydown', 'm']);
+      await xdotool(['keyup', 'm', 'keyup', 'shift', 'keyup', 'ctrl']);
+      expect(presses, ['mute', 'deafen']);
+      await hotkeys.stop();
     },
     skip: ready
         ? false
