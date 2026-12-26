@@ -354,8 +354,14 @@ void main() {
       final packets = sent.fold(0, (sum, now) => sum + now.packets);
       expect(packets, greaterThan(200), reason: 'The microphone hears nothing');
       // Shorter pauses than the test's clip should have mix in the tiny packets of
-      // silence. Constant talking gives 5 packets each time we look.
-      final talking = sent.where((now) => now.packets >= 5);
+      // silence. Constant talking gives 5 packets each time we look. Where a pause
+      // starts or ends, one of the 5 can be silence, so those looks do not count.
+      bool isTalking(int look) => sent[look].packets >= 5;
+      final talking = [
+        for (var look = 1; look < sent.length - 1; look++)
+          if (isTalking(look - 1) && isTalking(look) && isTalking(look + 1))
+            sent[look],
+      ];
       expect({
         for (final now in talking) now.bytes / now.packets,
       }, hasLength(1));
@@ -562,20 +568,24 @@ void main() {
     ) async {
       final mayStop = Completer<void>();
       addTearDown(() => mayStop.isCompleted ? null : mayStop.complete());
+      late final GatedMicrophone slow;
       var opened = 0;
       final call = LiveKitCallService(
         openMicrophone: (isAllowed) async {
           final microphone = await GatedMicrophone.open(isAllowed);
           if (opened++ > 0) return microphone;
-          return _SlowToStop(microphone, isAllowed, mayStop.future);
+          return slow = _SlowToStop(microphone, isAllowed, mayStop.future);
         },
       );
       addTearDown(call.leave);
       await call.join(_access(0));
       final oldRoom = call.room!;
       final oldEncryption = call.encryption!;
+      await _until('it is sending', () => slow.mediaStreamTrack.enabled);
       final ending = end(call);
       await _until('it is ending', () => call.room == null);
+      // Even if it never finishes stopping.
+      expect(slow.mediaStreamTrack.enabled, isFalse);
       await call.leave();
       await call.join(_access(0));
       expect(call.state.value.phase, CallPhase.inCall);

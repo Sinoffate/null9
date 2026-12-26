@@ -19,18 +19,29 @@ abstract interface class KeyChannel {
   /// Without a connection the message is lost. The next one starts by catching up.
   void send(Map<String, Object?> message);
 
+  /// Our device keys on that server.
+  CallDevices get devices;
+
   /// The name to show for someone, by their user id.
   String nameOf(String userId);
 }
 
-/// Our device keys. Each lasts as long as the app runs, so that others can tell that the
-/// same device came back. Signing in again gives a new identity, and so a new key.
+/// Our device key on one server, from signing in to signing out or closing the app. So
+/// others can tell that the same device came back.
 class CallDevices {
   final _kept = <String, CallDevice>{};
 
   /// Our device for one call. Dispose it afterwards, with its unused key packages.
   CallDevice forCall(String identity) =>
       (_kept[identity] ??= CallDevice(identity: identity)).forCall();
+
+  /// Forgets the key. A call that is still ending has its own hold on it.
+  void dispose() {
+    for (final device in _kept.values) {
+      device.dispose();
+    }
+    _kept.clear();
+  }
 }
 
 /// Our place in the keys of one call, from joining to leaving.
@@ -60,7 +71,6 @@ class CallKeyLink {
   static Future<CallKeyLink> open({
     required KeyChannel channel,
     required String me,
-    required CallDevices devices,
     required CallEncryption encryption,
     required void Function() onChanged,
   }) async {
@@ -68,7 +78,7 @@ class CallKeyLink {
     return CallKeyLink._(
       channel,
       me,
-      devices.forCall(me),
+      channel.devices.forCall(me),
       encryption,
       onChanged,
     );

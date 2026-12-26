@@ -20,6 +20,20 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 - An outsider flooding or probing a public server.
 - A harmful or vulnerable third-party library.
 
+## Deleting an account
+
+Deleting an account erases what its server holds about the person, in the database and on
+the disk. A test fails when a new column in the database is not accounted for. These remain:
+
+- What other people wrote, even about the person.
+- Backups that the owner of the server made before, until they delete them.
+- The server's own log files, with random ids and network addresses, until newer lines
+  replace them.
+- What other people's devices saved or remember.
+
+[Decision 0007](decisions/0007-deleted-accounts-leave-no-stand-in.md) says why messages lose
+their author.
+
 ## What the app contacts
 
 The app talks to the servers a person joins. The one other place is GitHub, for the

@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::error::{Error, Result};
 
 const CHANNEL: &str = "null9";
+pub const ACCOUNT_DELETED: &str = "account_deleted";
 
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -80,6 +81,8 @@ pub enum Event {
     MemberLeft(Uuid),
     /// A new display name.
     MemberUpdated(Uuid),
+    /// Everything that someone wrote here was erased. Apps get a `resync` instead.
+    AccountDeleted,
     MessageCreated {
         channel: Uuid,
         message: Uuid,
@@ -99,6 +102,7 @@ impl Event {
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
             Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
+            Event::AccountDeleted => (ACCOUNT_DELETED, None, None),
             Event::MessageCreated { channel, message } => {
                 ("message_created", Some(channel), Some(message))
             }

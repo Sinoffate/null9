@@ -25,6 +25,7 @@ import 'search_view.dart';
 import 'settings_view.dart';
 import 'threads_view.dart';
 import 'timeline_view.dart';
+import 'voice_pages.dart';
 import 'voice_view.dart';
 
 /// What takes the place of the channel.
@@ -171,12 +172,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _session.liveStatus,
       widget.app,
       widget.updates,
+      _session.voice,
     ]),
     builder: (context, _) => Column(
       children: [
         for (final (notice, onDismiss) in [
           (widget.app.notice, widget.app.dismissNotice),
           (_session.callNotice, _session.dismissCallNotice),
+          (_session.voice.notice, _session.voice.dismissNotice),
         ])
           if (notice != null)
             Padding(
@@ -354,7 +357,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _Pane.settings when page != null => (
         page.title,
         '',
-        page.build(widget.settings, _session, widget.notifications),
+        VoiceScope(
+          voice: _session.voice,
+          child: page.build(widget.settings, _session, widget.notifications),
+        ),
       ),
       _ => (null, null, null),
     };

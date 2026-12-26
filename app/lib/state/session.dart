@@ -12,6 +12,7 @@ import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../permissions/models.dart';
+import '../voice_input/voice_input.dart';
 import 'code_checks.dart';
 import 'timeline.dart';
 
@@ -52,7 +53,7 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
-    required this.calls,
+    required this.voice,
     required void Function() onSignedOut,
   }) {
     api.onSignedOut = onSignedOut;
@@ -68,7 +69,8 @@ class Session extends ChangeNotifier {
 
   final ServerAddress address;
   final Null9Api api;
-  final CallService calls;
+  final VoiceInput voice;
+  CallService get calls => voice.calls;
   late final LiveUpdates _live;
   late final CodeChecks codeChecks;
   bool _isDisposed = false;
@@ -134,6 +136,7 @@ class Session extends ChangeNotifier {
 
   // These run at once, because sending and playing must stop before the server
   // hears that something changed.
+  final _callDevices = CallDevices();
   final _callMessages = StreamController<Json>.broadcast(sync: true);
   final _callConnections = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
@@ -841,7 +844,7 @@ class Session extends ChangeNotifier {
     final join = _runningJoin = Object();
     notifyListeners();
     try {
-      await calls.join(access);
+      await voice.join(access, isCancelled: () => _runningJoin != join);
     } on CallException {
       if (_runningJoin != join) return;
       _endCall();
@@ -922,6 +925,7 @@ class Session extends ChangeNotifier {
     ]) {
       unawaited(stream.close());
     }
+    _callDevices.dispose();
     _ended.complete();
     api.close();
     super.dispose();
@@ -946,6 +950,9 @@ class _CallKeyChannel implements KeyChannel {
 
   @override
   void send(Json message) => _session._live.send(message);
+
+  @override
+  CallDevices get devices => _session._callDevices;
 
   @override
   String nameOf(String userId) => _session.nameOf(userId, serverId: _serverId);
