@@ -126,6 +126,7 @@ pub async fn announce(
     Path(channel_id): Path<Uuid>,
     Json(body): Json<Announce>,
 ) -> Result<(StatusCode, Json<File>)> {
+    app.limits.file(caller.user_id)?;
     let store = store(&app)?;
     let config = &store.config;
     let name = file_name(&body.name)?;
@@ -197,45 +198,59 @@ pub async fn upload(
     request: Request,
 ) -> Result<StatusCode> {
     let store = store(&app)?;
-    let (size, uploaded): (i64, bool) = sqlx::query_as(
-        "SELECT size, uploaded FROM files
-         WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL",
+    let size: i64 = sqlx::query_scalar(
+        "SELECT size FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL",
     )
     .bind(id)
     .bind(caller.user_id)
     .fetch_one(&app.db)
     .await?;
+    let arriving = Arriving::start(store, id, Upload { user_id: caller.user_id, size })?;
+    // Only looked up now, because an earlier upload may have just finished, and `announce`
+    // may not have seen that this one was arriving when it was cancelled.
+    let uploaded: bool =
+        sqlx::query_scalar("SELECT uploaded FROM files WHERE id = $1 AND message_id IS NULL")
+            .bind(id)
+            .fetch_one(&app.db)
+            .await?;
     if uploaded {
         // The app did not hear that it had worked, so it tried again.
         return Ok(StatusCode::NO_CONTENT);
     }
-    let _arriving = Arriving::start(store, id, Upload { user_id: caller.user_id, size })?;
-    // It may have been cancelled just before `announce` could see that it was arriving.
-    let still_there: bool = sqlx::query_scalar("SELECT EXISTS (SELECT FROM files WHERE id = $1)")
-        .bind(id)
-        .fetch_one(&app.db)
-        .await?;
-    if !still_there {
-        return Err(Error::NotFound);
-    }
     let partial = Partial(store.partial().join(id.to_string()));
     receive(&partial.0, request.into_body(), size).await?;
 
+    // In a task of its own, so that an app that disconnects cannot stop it halfway.
+    let (db, store) = (app.db.clone(), Arc::clone(store));
+    let finished = tokio::spawn(async move {
+        let _arriving = arriving;
+        keep(&db, &store, id, &partial).await
+    });
+    finished.await.map_err(|e| Error::Internal(e.to_string()))??;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Moves a complete upload into place. Cancelling it at this moment waits for the lock,
+/// so that the file is there to be removed.
+async fn keep(db: &PgPool, store: &Store, id: Uuid, partial: &Partial) -> Result<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query(
+        "SELECT FROM files WHERE id = $1 AND NOT uploaded AND message_id IS NULL FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
     let path = store.path(id);
     if let Some(folder) = path.parent() {
         private_folder(folder).await.map_err(disk_error)?;
     }
     fs::rename(&partial.0, &path).await.map_err(disk_error)?;
-    let kept = sqlx::query("UPDATE files SET uploaded = true WHERE id = $1")
+    sqlx::query("UPDATE files SET uploaded = true WHERE id = $1")
         .bind(id)
-        .execute(&app.db)
+        .execute(&mut *tx)
         .await?;
-    if kept.rows_affected() == 0 {
-        // It was cancelled, or its channel deleted, while it was arriving.
-        fs::remove_file(&path).await.map_err(disk_error)?;
-        return Err(Error::NotFound);
-    }
-    Ok(StatusCode::NO_CONTENT)
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Writes exactly `size` bytes to `path`.
@@ -401,7 +416,7 @@ async fn remove_deleted_once(db: &PgPool, store: &Store) -> Result<()> {
             return Ok(());
         }
         for id in &ids {
-            match fs::remove_file(store.path(*id)).await {
+            match remove(&store.path(*id)).await {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(disk_error(e)),
                 _ => {}
             }
@@ -409,6 +424,12 @@ async fn remove_deleted_once(db: &PgPool, store: &Store) -> Result<()> {
         // Only now, so that a crash in between tries again.
         sqlx::query("DELETE FROM removed_files WHERE id = ANY($1)").bind(&ids).execute(db).await?;
     }
+}
+
+/// Empties the file first. Otherwise a slow download would hold on to its space.
+async fn remove(path: &FilePath) -> std::io::Result<()> {
+    fs::OpenOptions::new().write(true).open(path).await?.set_len(0).await?;
+    fs::remove_file(path).await
 }
 
 fn disk_error(error: std::io::Error) -> Error {

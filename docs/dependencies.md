@@ -11,8 +11,10 @@ would warn us.
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
+| material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
+| connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
-| LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | The fallback client |
+| LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |

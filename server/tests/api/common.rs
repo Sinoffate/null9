@@ -30,6 +30,10 @@ pub struct TestServer {
 
 impl TestServer {
     pub async fn start(db: PgPool) -> Self {
+        Self::start_with_space(db, 200_000).await
+    }
+
+    pub async fn start_with_space(db: PgPool, max_file_bytes: i64) -> Self {
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {
             listen: ([127, 0, 0, 1], 0).into(),
@@ -41,9 +45,9 @@ impl TestServer {
             }),
             files: Some(FileConfig {
                 dir: files.clone(),
-                max_file_bytes: 200_000,
-                max_total_bytes: 500_000,
-                max_person_bytes: 400_000,
+                max_file_bytes,
+                max_total_bytes: max_file_bytes * 5 / 2,
+                max_person_bytes: max_file_bytes * 2,
             }),
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
