@@ -34,9 +34,9 @@ class CallEncryption extends E2EEManager {
     final encryption = CallEncryption._(provider);
     encryption.keys = MediaKeys(
       me: me,
-      write: (sender, slot, key) async {
+      write: (place, slot, key) async {
         final isSet = await provider.keyProvider.setKey(
-          participantId: sender,
+          participantId: place,
           index: slot,
           key: key,
         );
@@ -52,14 +52,14 @@ class CallEncryption extends E2EEManager {
   MediaKeys? keys;
 
   Future<void> _sendWith(int slot) async {
-    for (final MapEntry(key: id, value: sender) in _senders.entries.toList()) {
+    for (final MapEntry(key: track, value: sender) in _own.entries.toList()) {
       var isSet = false;
       try {
-        isSet = await sender.setKeyIndex(slot);
+        isSet = await sender.useSlot(slot);
       } catch (_) {
         // The track may have gone, and then this does not matter.
       }
-      if (!isSet && _senders[id] == sender) {
+      if (!isSet && _own[track] == sender) {
         throw StateError('The media library refused to change keys.');
       }
     }
@@ -77,23 +77,24 @@ class CallEncryption extends E2EEManager {
 
   final _gate = MediaGate();
   final _readable = Readable();
-  final _cryptors = <String, rtc.FrameCryptor>{};
-
-  /// Those of [_cryptors] that encrypt what we send.
-  final _senders = <String, rtc.FrameCryptor>{};
-  final _lastReports = <String, rtc.FrameCryptorState>{};
+  final _own = <Track, _Cryptor>{};
+  final _incoming = <String, _Cryptor>{};
+  final _retired = <_Cryptor>[];
+  final _received = <TrackPublication, Track>{};
   EventsListener<RoomEvent>? _events;
   bool _isStopped = false;
 
   /// Whether a track may be sent or played.
-  bool isWorkingOn(TrackPublication publication) =>
-      _gate.isOpen(publication.sid) && _readable.isReadable(publication.sid);
+  bool isWorkingOn(TrackPublication publication) => switch (publication.track) {
+    final track? => _gate.isOpen(track) && _readable.isReadable(track),
+    null => false,
+  };
 
   /// Checks that what arrives on every open track can be decrypted.
   Future<void> checkReadable(Iterable<TrackPublication> publications) async {
     for (final publication in publications.toList()) {
       final track = publication.track;
-      if (track is! RemoteTrack || !_gate.isOpen(publication.sid)) continue;
+      if (track is! RemoteTrack || !_gate.isOpen(track)) continue;
       final List<rtc.StatsReport> reports;
       try {
         reports = await track.receiver?.getStats() ?? const [];
@@ -101,9 +102,9 @@ class CallEncryption extends E2EEManager {
         continue; // The connection is being rebuilt.
       }
       // The track may have gone while we waited.
-      if (!_gate.isWatching(publication.sid)) continue;
+      if (!_gate.isWatching(track)) continue;
       final before = isWorkingOn(publication);
-      _readable.update(publication.sid, reports, isMuted: publication.muted);
+      _readable.update(track, reports, isMuted: publication.muted);
       if (isWorkingOn(publication) != before) onChanged?.call();
     }
   }
@@ -126,43 +127,116 @@ class CallEncryption extends E2EEManager {
   @override
   Future<void> setup(Room room) async {
     _events = room.createListener()
-      ..on<LocalTrackPublishedEvent>(
-        (event) => _attach(
-          event.publication,
-          () => rtc.frameCryptorFactory.createFrameCryptorForRtpSender(
-            participantId: event.participant.identity,
-            sender: event.publication.track!.sender!,
-            algorithm: rtc.Algorithm.kAesGcm,
-            keyProvider: keyProvider.keyProvider,
-          ),
-        ),
-      )
-      ..on<TrackSubscribedEvent>(
-        (event) => _attach(
-          event.publication,
-          () => rtc.frameCryptorFactory.createFrameCryptorForRtpReceiver(
-            participantId: event.participant.identity,
-            receiver: event.track.receiver!,
-            algorithm: rtc.Algorithm.kAesGcm,
-            keyProvider: keyProvider.keyProvider,
-          ),
-        ),
-      )
-      ..on<LocalTrackUnpublishedEvent>((event) => _detach(event.publication))
-      ..on<TrackUnsubscribedEvent>((event) => _detach(event.publication));
+      ..on<LocalTrackPublishedEvent>((event) => _encrypt(event))
+      ..on<TrackSubscribedEvent>((event) => _receive(event))
+      ..on<LocalTrackUnpublishedEvent>((event) {
+        final track = event.publication.track;
+        if (track == null) return;
+        _gate.remove(track);
+        unawaited(_own.remove(track)?.dispose());
+      })
+      ..on<TrackUnsubscribedEvent>((event) {
+        final track = event.track;
+        track.mediaStreamTrack.enabled = false;
+        _gate.remove(track);
+        _readable.remove(track);
+        _received.remove(event.publication);
+        final receiver = track.receiver?.receiverId;
+        final cryptor = _incoming[receiver];
+        if (cryptor == null || cryptor.track != track) return;
+        cryptor.release();
+        unawaited(keys?.place(receiver!, null));
+      });
+  }
+
+  Future<void> _receive(TrackSubscribedEvent event) async {
+    final track = event.track;
+    final receiver = track.receiver?.receiverId;
+    final cryptor = _incoming[receiver];
+    if (_isStopped || cryptor == null) return;
+    // Only the newest track of a publication is ever opened and closed.
+    if (_received[event.publication] case final old? when old != track) {
+      old.mediaStreamTrack.enabled = false;
+      _gate.remove(old);
+      _readable.remove(old);
+    }
+    _received[event.publication] = track;
+    _gate.add(track);
+    cryptor.release();
+    cryptor.track = track;
+    bool isCurrent() =>
+        !_isStopped &&
+        cryptor.track == track &&
+        _incoming[receiver] == cryptor &&
+        _received[event.publication] == track;
+
+    if (keys case final keys?) {
+      final hadKeys = cryptor.hasHadKeys;
+      cryptor.hasHadKeys = true;
+      await keys.place(receiver!, event.participant.identity);
+      // Its last report was about someone else's keys, and the library does not repeat
+      // it. So wait until something is decoded with these ones.
+      if (hadKeys && !await _isDecoding(track, isCurrent)) return;
+      if (!isCurrent()) return;
+    }
+    cryptor.onReport = (state) =>
+        _onReport(event.publication, track, cryptor, state);
+  }
+
+  /// Waits until [track] has decoded something that arrived after this was called.
+  /// False if the track is no longer wanted.
+  static Future<bool> _isDecoding(
+    Track track,
+    bool Function() isWanted,
+  ) async {
+    // What arrived before may still wait to be played.
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    num? before;
+    while (isWanted()) {
+      try {
+        final now = decodedSoFar(await track.receiver?.getStats() ?? const []);
+        if (before != null && now > before) return true;
+        // It starts again from zero for a new stream.
+        before = now;
+      } catch (_) {
+        // The connection is being rebuilt.
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    return false;
+  }
+
+  /// Puts decryption on a receiver before anything arrives. It stays there, also
+  /// when the receiver carries another track later. Keys come once we know whose it is.
+  Future<void> decrypt(rtc.RTCRtpReceiver receiver) async {
+    if (_isStopped) throw StateError('The call has ended.');
+    // A rebuilt connection uses the same names again. This one starts without keys.
+    await keys?.place(receiver.receiverId, null);
+    final cryptor = _Cryptor(
+      await rtc.frameCryptorFactory.createFrameCryptorForRtpReceiver(
+        participantId: receiver.receiverId,
+        receiver: receiver,
+        algorithm: rtc.Algorithm.kAesGcm,
+        keyProvider: keyProvider.keyProvider,
+      ),
+    );
+    if (_incoming[receiver.receiverId] case final old?) _retired.add(old);
+    _incoming[receiver.receiverId] = cryptor;
+    await cryptor.start(0);
   }
 
   /// Checks that every open track still uses an allowed codec.
   Future<void> checkCodecsAgain(Iterable<TrackPublication> publications) =>
       Future.wait(
         publications.where(isWorkingOn).map((publication) async {
-          if (!await _usesAllowedCodec(publication)) _fail(publication);
+          final track = publication.track!;
+          if (!await _usesAllowedCodec(track)) _fail(publication, track);
         }),
       );
 
-  Future<bool> _usesAllowedCodec(TrackPublication publication) async {
+  Future<bool> _usesAllowedCodec(Track track) async {
     try {
-      final codec = await readCodec(publication.track);
+      final codec = await readCodec(track);
       return codec != null && isAllowedCodec(codec);
     } catch (_) {
       return false;
@@ -186,91 +260,82 @@ class CallEncryption extends E2EEManager {
     // The provider takes no more keys once it is gone.
     await keys?.clear();
     await _events?.dispose();
-    for (final cryptor in _cryptors.values.toList()) {
+    for (final cryptor in [..._own.values, ..._incoming.values, ..._retired]) {
       await cryptor.dispose();
     }
-    _cryptors.clear();
-    _senders.clear();
+    _own.clear();
+    _incoming.clear();
+    _retired.clear();
     await keyProvider.keyProvider.dispose();
   }
 
-  Future<void> _attach(
-    TrackPublication publication,
-    Future<rtc.FrameCryptor> Function() create,
-  ) async {
-    if (_isStopped) return;
-    _gate.add(publication.sid);
-    _readable.remove(publication.sid);
+  Future<void> _encrypt(LocalTrackPublishedEvent event) async {
+    final track = event.publication.track;
+    if (_isStopped || track == null) return;
+    _gate.add(track);
     try {
-      final cryptor = await create();
-      final previous = _cryptors[publication.sid];
-      _cryptors[publication.sid] = cryptor;
-      // Listen before anything else happens. The report comes only once.
-      cryptor.onFrameCryptorStateChanged = (_, state) {
-        if (_cryptors[publication.sid] == cryptor) {
-          _onReport(publication, state);
-        }
-      };
+      final cryptor = _Cryptor(
+        await rtc.frameCryptorFactory.createFrameCryptorForRtpSender(
+          participantId: event.participant.identity,
+          sender: track.sender!,
+          algorithm: rtc.Algorithm.kAesGcm,
+          keyProvider: keyProvider.keyProvider,
+        ),
+      );
+      cryptor.onReport = (state) =>
+          _onReport(event.publication, track, cryptor, state);
+      final previous = _own[track];
+      _own[track] = cryptor;
+      previous?.release();
       await previous?.dispose();
-      if (publication is LocalTrackPublication) {
-        _senders[publication.sid] = cryptor;
-        final slot = keys == null ? 0 : keys!.slot;
-        if (slot == null) throw StateError('There is no key yet.');
-        await cryptor.setKeyIndex(slot);
-      }
-      await cryptor.setEnabled(true);
+      final slot = keys == null ? 0 : keys!.slot;
+      if (slot == null) throw StateError('There is no key yet.');
+      await cryptor.start(slot);
     } catch (_) {
-      _fail(publication);
+      _fail(event.publication, track);
     }
-  }
-
-  Future<void> _detach(TrackPublication publication) async {
-    _gate.remove(publication.sid);
-    _readable.remove(publication.sid);
-    _lastReports.remove(publication.sid);
-    _senders.remove(publication.sid);
-    await _cryptors.remove(publication.sid)?.dispose();
   }
 
   Future<void> _onReport(
     TrackPublication publication,
+    Track track,
+    _Cryptor cryptor,
     rtc.FrameCryptorState state,
   ) async {
-    _lastReports[publication.sid] = state;
     switch (state) {
       case rtc.FrameCryptorState.FrameCryptorStateNew:
       case rtc.FrameCryptorState.FrameCryptorStateKeyRatcheted:
         break;
       case rtc.FrameCryptorState.FrameCryptorStateOk:
-        final isAllowed = await _usesAllowedCodec(publication);
-        if (_lastReports[publication.sid] != state) return;
+        final isAllowed = await _usesAllowedCodec(track);
+        if (cryptor.lastReport != state) return;
         if (!isAllowed) {
-          _fail(publication);
+          _fail(publication, track);
         } else {
-          _gate.confirm(publication.sid);
+          _gate.confirm(track);
           onChanged?.call();
         }
       case rtc.FrameCryptorState.FrameCryptorStateDecryptionFailed:
         // The library dropped something it could not decrypt, such as the
         // silence that the server sends for a muted person.
-        _gate.pause(publication.sid);
+        _gate.pause(track);
         onChanged?.call();
       case rtc.FrameCryptorState.FrameCryptorStateMissingKey
           when publication is RemoteTrackPublication:
         // They may have a new key a moment before we do.
-        _gate.pause(publication.sid);
+        _gate.pause(track);
         onChanged?.call();
       case rtc.FrameCryptorState.FrameCryptorStateMissingKey:
       case rtc.FrameCryptorState.FrameCryptorStateEncryptionFailed:
       case rtc.FrameCryptorState.FrameCryptorStateInternalError:
-        _fail(publication);
+        _fail(publication, track);
     }
   }
 
-  void _fail(TrackPublication publication) {
+  void _fail(TrackPublication publication, Track track) {
     // Problems on a track that has already gone do not matter.
-    if (!_gate.isWatching(publication.sid)) return;
-    _gate.fail(publication.sid);
+    if (!_gate.isWatching(track)) return;
+    _gate.fail(track);
     onChanged?.call();
     if (publication is LocalTrackPublication) onSendingFailed?.call();
   }
@@ -290,6 +355,48 @@ class CallEncryption extends E2EEManager {
     }
     return null;
   }
+}
+
+/// The library's encryption on one sender or receiver. It reports only changes, so
+/// this remembers the last one.
+class _Cryptor {
+  _Cryptor(this._cryptor) {
+    _cryptor.onFrameCryptorStateChanged = (_, state) {
+      lastReport = state;
+      _onReport?.call(state);
+    };
+  }
+
+  final rtc.FrameCryptor _cryptor;
+  rtc.FrameCryptorState? lastReport;
+  void Function(rtc.FrameCryptorState state)? _onReport;
+
+  /// Also gets the last report, if there was one.
+  set onReport(void Function(rtc.FrameCryptorState state)? listener) {
+    _onReport = listener;
+    if (lastReport case final state?) listener?.call(state);
+  }
+
+  /// What a receiver carries now.
+  Track? track;
+
+  /// Whether a receiver has had anyone's keys. [lastReport] can be about those.
+  bool hasHadKeys = false;
+
+  /// Hears nothing more about the current track.
+  void release() {
+    _onReport = null;
+    track = null;
+  }
+
+  Future<bool> useSlot(int slot) => _cryptor.setKeyIndex(slot);
+
+  Future<void> start(int slot) async {
+    await useSlot(slot);
+    await _cryptor.setEnabled(true);
+  }
+
+  Future<void> dispose() => _cryptor.dispose();
 }
 
 /// Keys that no server message can change.

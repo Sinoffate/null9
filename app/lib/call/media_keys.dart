@@ -24,13 +24,20 @@ class MediaKeys {
   static const _forgetAfter = Duration(seconds: 10);
 
   final String me;
-  final Future<void> Function(String sender, int slot, Uint8List key) _write;
+  final Future<void> Function(String place, int slot, Uint8List key) _write;
   final Future<void> Function(int slot) _use;
   final void Function() _onFailed;
 
   /// The keys of each epoch that may still be needed, oldest first.
   final _epochs = <int, Map<String, Uint8List>>{};
   final _timers = <Timer>[];
+
+  /// Whose keys each place in the library holds. We encrypt with the one named after us.
+  /// Each receiver has its own, because it can carry someone else later.
+  late final _places = <String, String>{me: me};
+
+  /// The slots of each place that hold a real key.
+  final _filled = <String, Set<int>>{};
   int? _sending;
 
   /// Counts the groups, because each one starts with the same epoch numbers.
@@ -58,6 +65,25 @@ class MediaKeys {
   /// Everyone can use the keys of this epoch, so there is no need to wait.
   void everyoneHas(int epoch) {
     if (_epochs.containsKey(epoch)) _switchTo(epoch);
+  }
+
+  /// Gives a place in the library to [person], or to nobody. Completes once it holds
+  /// their keys and none of anyone else's.
+  Future<void> place(String place, String? person) {
+    _run(() async {
+      person == null ? _places.remove(place) : _places[place] = person;
+      final keys = {
+        for (final MapEntry(key: epoch, value: keys) in _epochs.entries)
+          epoch % _slots: ?keys[person],
+      };
+      for (final slot in {...?_filled[place]}.difference({...keys.keys})) {
+        await _empty(place, slot);
+      }
+      for (final MapEntry(key: slot, value: key) in keys.entries) {
+        await _fill(place, slot, key);
+      }
+    }, always: true);
+    return _work;
   }
 
   /// Overwrites every key at once, because the group has ended. Completes when the
@@ -96,7 +122,6 @@ class MediaKeys {
     if (keys == null) return;
     _run(() async {
       final slot = epoch % _slots;
-      final random = Random.secure();
       for (final MapEntry(key: sender, value: key) in keys.entries) {
         key.fillRange(0, key.length, 0);
         final isReused = _epochs.entries.any(
@@ -104,10 +129,9 @@ class MediaKeys {
               newer.key % _slots == slot && newer.value.containsKey(sender),
         );
         if (isReused) continue;
-        final junk = Uint8List.fromList([
-          for (var i = 0; i < 32; i++) random.nextInt(256),
-        ]);
-        await _write(sender, slot, junk);
+        for (final place in _placesOf(sender)) {
+          await _empty(place, slot);
+        }
       }
     }, always: true);
   }
@@ -118,13 +142,32 @@ class MediaKeys {
     final epoch = _sending;
     final key = _epochs[epoch]?[me];
     if (epoch == null || key == null) return;
-    _run(() => _write(me, epoch % _slots, key));
+    _run(() => _fill(me, epoch % _slots, key));
   }
 
   Future<void> _writeAll(int epoch, Map<String, Uint8List> keys) async {
     for (final MapEntry(key: sender, value: key) in keys.entries) {
-      await _write(sender, epoch % _slots, key);
+      for (final place in _placesOf(sender)) {
+        await _fill(place, epoch % _slots, key);
+      }
     }
+  }
+
+  List<String> _placesOf(String person) => [
+    for (final MapEntry(key: place, value: owner) in _places.entries)
+      if (owner == person) place,
+  ];
+
+  Future<void> _fill(String place, int slot, Uint8List key) {
+    (_filled[place] ??= {}).add(slot);
+    return _write(place, slot, key);
+  }
+
+  Future<void> _empty(String place, int slot) async {
+    final random = Random.secure();
+    final junk = [for (var i = 0; i < 32; i++) random.nextInt(256)];
+    await _write(place, slot, Uint8List.fromList(junk));
+    _filled[place]?.remove(slot);
   }
 
   /// Runs everything in order. After a failure, or for a group that has ended, it only

@@ -8,9 +8,10 @@ import 'package:livekit_client/livekit_client.dart';
 
 import 'call_access.dart';
 import 'call_encryption.dart';
+import 'call_room.dart';
 import 'call_service.dart';
-import 'constant_bitrate.dart';
 import 'gated_tracks.dart';
+import 'incoming_tracks.dart';
 import 'retry.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
@@ -101,10 +102,11 @@ class LiveKitCallService implements CallService {
       if (isCancelled()) return await encryption.dispose();
       _encryption = encryption;
       // The options mark what we send as encrypted. The manager does the work.
-      room = _room = roomWithConstantBitrate(
+      room = _room = callRoom(
         RoomOptions(
           encryption: E2EEOptions(keyProvider: encryption.keyProvider),
         ),
+        CallConnections(decrypt: encryption.decrypt),
       );
       encryption
         ..onChanged = _refresh
@@ -118,7 +120,7 @@ class LiveKitCallService implements CallService {
       await room.connect(
         access.server,
         access.token,
-        connectOptions: const ConnectOptions(autoSubscribe: false),
+        connectOptions: callConnection,
       );
       if (isCancelled()) return await room.disconnect();
       _receiveAll(room);
@@ -267,11 +269,7 @@ class LiveKitCallService implements CallService {
 
   Future<void> _onReceiving(Room room, TrackSubscribedEvent event) async {
     _onTracksChanged(room);
-    // The kit switches a track on when it starts, so close it again after that.
-    await event.track.start();
     await _applyVolume(event.participant);
-    await Future<void>.delayed(Duration.zero);
-    _refresh();
   }
 
   // Sending
@@ -578,7 +576,13 @@ class LiveKitCallService implements CallService {
         RemoteAudioTrack() => !_isDeafened,
         _ => true,
       };
-      track?.mediaStreamTrack.enabled = _isOpen(publication) && isWanted;
+      final isOpen = _isOpen(publication) && isWanted;
+      switch (track?.mediaStreamTrack) {
+        case final IncomingTrack incoming:
+          incoming.isOpen = isOpen;
+        case final outgoing:
+          outgoing?.enabled = isOpen;
+      }
     }
     state.value = CallState(
       phase: phase ?? state.value.phase,

@@ -43,6 +43,7 @@ void main() {
           use: library.use,
           onFailed: () => failures++,
         );
+        unawaited(keys.place('you', 'you'));
         await body(tester);
         keys.clear();
         await tester.pump();
@@ -183,6 +184,75 @@ void main() {
     expect(library.keys[('me', 0)], 1);
     library.delay = Duration.zero;
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  testKeys('gives a place all the keys of the person it belongs to', (
+    tester,
+  ) async {
+    unawaited(keys.place('r1', 'you'));
+    load(3);
+    load(4);
+    unawaited(keys.place('r2', 'you'));
+    await tester.pump();
+    for (final place in ['r1', 'r2']) {
+      expect(library.keys[(place, 3)], 104);
+      expect(library.keys[(place, 4)], 105);
+    }
+    unawaited(keys.place('r3', 'stranger'));
+    await tester.pump();
+    expect(library.keys.keys.where((key) => key.$1 == 'r3'), isEmpty);
+  });
+
+  testKeys('replaces the keys of a place that goes to someone else', (
+    tester,
+  ) async {
+    unawaited(keys.place('r1', 'you'));
+    load(3);
+    // Ben is new, so he has no key for the epoch before.
+    keys.load(4, {'me': _key(5), 'you': _key(105), 'ben': _key(205)});
+    await tester.pump();
+    var isDone = false;
+    unawaited(keys.place('r1', 'ben').then((_) => isDone = true));
+    await tester.pump();
+    expect(isDone, isTrue);
+    expect(library.keys[('r1', 3)], isNull);
+    expect(library.keys[('r1', 4)], 205);
+    // Later keys of the first person no longer go there.
+    keys.load(5, {'me': _key(6), 'you': _key(106)});
+    await tester.pump();
+    expect(library.keys.containsKey(('r1', 5)), isFalse);
+  });
+
+  testKeys('empties a place that belongs to nobody', (tester) async {
+    unawaited(keys.place('r1', 'you'));
+    load(3);
+    load(4);
+    await tester.pump();
+    expect(library.keys[('r1', 3)], 104);
+    unawaited(keys.place('r1', null));
+    await tester.pump();
+    expect(library.keys[('r1', 3)], isNull);
+    expect(library.keys[('r1', 4)], isNull);
+    final count = library.writes.length;
+    keys.clear();
+    await tester.pump();
+    expect(library.writes.skip(count).map((write) => write.$1), [
+      'me',
+      'you',
+      'me',
+      'you',
+    ]);
+  });
+
+  testKeys('remembers whose a place is after the group has ended', (
+    tester,
+  ) async {
+    load(0);
+    unawaited(keys.place('r1', 'you'));
+    keys.clear();
+    load(0);
+    await tester.pump();
+    expect(library.keys[('r1', 0)], 101);
   });
 
   testKeys('overwrites the copies it was given', (tester) async {

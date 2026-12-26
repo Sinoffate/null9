@@ -8,14 +8,14 @@ class Readable {
   /// Fewer packets than this may still be on their way to the decoder.
   static const _enough = 3;
 
-  final _counts = <String, ({num arrived, num decoded})>{};
-  final _unreadable = <String>{};
+  final _counts = <Object, ({num arrived, num decoded})>{};
+  final _unreadable = <Object>{};
 
-  bool isReadable(String track) => !_unreadable.contains(track);
+  bool isReadable(Object track) => !_unreadable.contains(track);
 
   /// Takes the newest statistics of a track. Call this every few seconds.
   void update(
-    String track,
+    Object track,
     List<StatsReport> reports, {
     required bool isMuted,
   }) {
@@ -24,10 +24,7 @@ class Readable {
       final values = report.values;
       final now = (
         arrived: values['packetsReceived'] as num? ?? 0,
-        decoded:
-            (values['framesDecoded'] ?? values['jitterBufferEmittedCount'])
-                as num? ??
-            0,
+        decoded: decodedSoFar([report]),
       );
       final before = _counts[track];
       _counts[track] = now;
@@ -42,8 +39,19 @@ class Readable {
     }
   }
 
-  void remove(String track) {
+  void remove(Object track) {
     _counts.remove(track);
     _unreadable.remove(track);
   }
+}
+
+/// How many pictures or sound samples of a received track have been decoded.
+num decodedSoFar(List<StatsReport> reports) {
+  final values = reports
+      .where((report) => report.type == 'inbound-rtp')
+      .firstOrNull
+      ?.values;
+  return (values?['framesDecoded'] ?? values?['jitterBufferEmittedCount'])
+          as num? ??
+      0;
 }
