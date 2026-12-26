@@ -43,6 +43,7 @@ The app then asks for:
   use LiveKit.
 - `lib/ui/` has the screens.
 - `lib/updates/` has the Updates page.
+- `icon/` has the app icon.
 
 ## Patch notes
 
