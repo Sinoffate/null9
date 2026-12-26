@@ -28,15 +28,19 @@ agreed targets.
 
 Accounts, servers, channels, roles, text chat with threads and search, file
 sharing, and the real interface. The service behind accounts, channels and chat
-starts alongside step 2. The app also recommends screen
-sharing settings when someone starts a share ([#29](https://github.com/Sinoffate/null9/issues/29)).
+starts alongside step 2.
+
+- **Permissions:** settings for channel groups and single people, timeouts, voice
+  moderation and a log ([#44](https://github.com/Sinoffate/null9/issues/44)).
+- **Screen sharing:** recommended settings when someone starts a share
+  ([#29](https://github.com/Sinoffate/null9/issues/29)).
 
 **Done when:** the group uses it as its main voice app for two weeks.
 
 ## 4. Prepare for the public
 
-Simple server installer, updates, backups, moderation tools, developer
-integrations, load tests and an outside security review. Check the Null9 name
+Simple server installer, updates, backups, any moderation tools still
+missing, developer integrations, load tests and an outside security review. Check the Null9 name
 for trademarks, domains and app stores.
 
 **Done when:** someone outside the group sets up a server using only the

@@ -8,6 +8,8 @@ not ready yet, so for now this is for testing.
 
 - A Linux machine you control, at home or rented, with a public IPv4 address.
   It must be x86-64 or 64-bit ARM.
+  Some internet providers share one address between customers. If `setup.sh` warns
+  about an address between 100.64 and 100.127, ask yours for a public one.
 - Docker Engine with its Compose and Buildx plugins, and Git. The next section
   installs them.
 - A domain name, or a free dynamic DNS name, that points to that address. Apps
@@ -94,7 +96,7 @@ docker compose exec -T server /null9-server create-admin yourname
 | --- | --- |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
-| Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress) |
+| Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress). Give `setup.sh` the same domain, and address if you gave one, as the first time |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
