@@ -33,3 +33,13 @@ deploy/test.sh
 # After a change in tests/media/. Set up first, as its README says.
 (cd tests/media && .venv/bin/python -m unittest)
 ```
+
+For changes in `server/`, run these there. The tests need `DATABASE_URL` to name a
+PostgreSQL server where they may create databases:
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo deny check
+```

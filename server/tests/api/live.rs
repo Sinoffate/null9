@@ -1,0 +1,163 @@
+use crate::common::{TestServer, text};
+use serde_json::json;
+use sqlx::PgPool;
+
+#[sqlx::test]
+async fn messages_arrive_as_they_happen(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mut live = bob.live(json!({})).await;
+    live.next_of("ready").await;
+
+    let sent = ann.say(&channel, "hello").await;
+    let event = live.next_of("message_created").await;
+    assert_eq!((&event["seq"], &event["message"]["body"]), (&sent["seq"], &json!("hello")));
+    let path = format!("/messages/{}", text(&sent["id"]));
+    ann.patch(&path, json!({ "body": "hello again" })).await.ok(200);
+    assert_eq!(live.next_of("message_updated").await["message"]["body"], "hello again");
+    ann.delete(&path).await.ok(204);
+    assert_eq!(live.next_of("message_updated").await["message"]["deleted"], true);
+}
+
+#[sqlx::test]
+async fn an_app_catches_up_on_everything_it_missed_in_order(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let seq = ann.get(&format!("/servers/{id}")).await.ok(200)["seq"].as_i64().unwrap();
+    // More than one batch, sent by several connections at once.
+    let sending = (0..5).map(|_| {
+        let (db, id, channel) = (server.db.clone(), id.clone(), channel.clone());
+        let author = ann.id.clone();
+        tokio::spawn(async move {
+            for _ in 0..50 {
+                sqlx::query(
+                    "WITH s AS (UPDATE servers SET last_event = last_event + 1
+                                WHERE id = $1::uuid RETURNING last_event AS seq),
+                          m AS (INSERT INTO messages (id, channel_id, seq, author_id, body, nonce)
+                                SELECT gen_random_uuid(), $2::uuid, seq, $3::uuid, 'x',
+                                    gen_random_uuid() FROM s RETURNING id, seq)
+                     INSERT INTO events (server_id, seq, kind, channel_id, subject_id)
+                     SELECT $1::uuid, seq, 'message_created', $2::uuid, id FROM m",
+                )
+                .bind(&id)
+                .bind(&channel)
+                .bind(&author)
+                .execute(&db)
+                .await
+                .unwrap();
+            }
+        })
+    });
+    for task in sending.collect::<Vec<_>>() {
+        task.await.unwrap();
+    }
+    let mut live = ann.live(json!({ (id.as_str()): seq })).await;
+    live.next_of("ready").await;
+    for expected in seq + 1..=seq + 250 {
+        assert_eq!(live.next_of("message_created").await["seq"], expected);
+    }
+}
+
+#[sqlx::test]
+async fn an_app_that_missed_too_much_is_told_to_reload(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let newest = ann.say(&channel, "old").await["seq"].clone();
+    sqlx::query("UPDATE events SET created_at = now() - interval '8 days'")
+        .execute(&server.db)
+        .await
+        .unwrap();
+    null9_server::events::clean_up_once(&server.db).await.unwrap();
+
+    for lost in [json!(0), json!(999_999)] {
+        let mut live = ann.live(json!({ (id.as_str()): lost })).await;
+        live.next_of("ready").await;
+        assert_eq!(live.next_of("resync").await["seq"], newest);
+    }
+    let mut live = ann.live(json!({ (id.as_str()): newest })).await;
+    live.next_of("ready").await;
+    ann.say(&channel, "new").await;
+    live.next_of("message_created").await;
+}
+
+#[sqlx::test]
+async fn hidden_channels_stay_silent(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, open) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let roles = ann.get(&format!("/servers/{id}")).await.ok(200)["roles"].clone();
+    let deny = json!([{ "role_id": roles[0]["id"], "deny": ["view_channel"] }]);
+    let body = json!({ "name": "staff", "kind": "text", "overrides": deny });
+    let hidden = text(&ann.post(&format!("/servers/{id}/channels"), body).await.ok(201)["id"]);
+
+    let mut live = bob.live(json!({})).await;
+    live.next_of("ready").await;
+    ann.say(&hidden, "secret").await;
+    ann.say(&open, "public").await;
+    assert_eq!(live.next_of("message_created").await["message"]["body"], "public");
+}
+
+#[sqlx::test]
+async fn joining_and_being_removed_show_up_live(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (first, _) = ann.create_server().await;
+    let (second, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &first, "bob").await;
+    let mut live = bob.live(json!({ (second.as_str()): 1 })).await;
+    live.next_of("ready").await;
+    assert_eq!(live.next_of("removed").await["server_id"], second);
+
+    let code = ann.invite(&second).await;
+    bob.post("/invites/accept", json!({ "code": code })).await.ok(200);
+    assert_eq!(live.next_of("joined").await["server_id"], second);
+    ann.delete(&format!("/servers/{second}/members/{}", bob.id)).await.ok(204);
+    assert_eq!(live.next_of("removed").await["server_id"], second);
+    ann.say(&channel, "bob is gone").await;
+    ann.delete(&format!("/servers/{first}")).await.ok(204);
+    assert_eq!(live.next_of("removed").await["server_id"], first);
+}
+
+#[sqlx::test]
+async fn ending_a_session_closes_its_connection(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let laptop = server.admin("ann").await;
+    let phone = server.sign_in("ann").await;
+    let mut live = phone.live(json!({})).await;
+    live.next_of("ready").await;
+    let sessions = laptop.get("/me/sessions").await.ok(200);
+    let other = sessions.as_array().unwrap().iter().find(|s| s["current"] == false).unwrap();
+    laptop.delete(&format!("/me/sessions/{}", text(&other["id"]))).await.ok(204);
+    assert_eq!(live.next().await, 4001);
+}
+
+#[sqlx::test]
+async fn a_restart_closes_connections_politely(db: PgPool) {
+    let mut server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let mut live = ann.live(json!({})).await;
+    live.next_of("ready").await;
+    server.stop().await;
+    assert_eq!(live.next().await, 1012);
+}
+
+#[sqlx::test]
+async fn nonsense_and_too_many_connections_are_refused(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let mut live = ann.live(json!("nonsense")).await;
+    assert_eq!(live.next().await, 4000);
+    drop(live);
+    let mut open = Vec::new();
+    for _ in 0..19 {
+        let mut live = ann.live(json!({})).await;
+        live.next_of("ready").await;
+        open.push(live);
+    }
+    ann.get("/live").await.ok(400);
+}

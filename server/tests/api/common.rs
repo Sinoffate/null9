@@ -1,0 +1,234 @@
+//! Runs a real server on a free port, against a real database.
+
+use std::net::SocketAddr;
+
+use futures_util::{SinkExt, StreamExt};
+use null9_server::{
+    App, accounts, auth,
+    config::{CallConfig, Config},
+    serve,
+};
+use reqwest::Method;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
+use tokio_tungstenite::{
+    MaybeTlsStream, WebSocketStream, connect_async,
+    tungstenite::{Message, client::IntoClientRequest},
+};
+
+pub const PASSWORD: &str = "a long test password";
+pub const CALL_SECRET: &str = "test-only-secret-that-is-32-chars-or-more";
+
+pub struct TestServer {
+    pub address: SocketAddr,
+    pub db: PgPool,
+    stop: Option<oneshot::Sender<()>>,
+    running: Option<JoinHandle<std::io::Result<()>>>,
+}
+
+impl TestServer {
+    pub async fn start(db: PgPool) -> Self {
+        let config = Config {
+            listen: ([127, 0, 0, 1], 0).into(),
+            trusted_proxies: vec![[127, 0, 0, 1].into()],
+            calls: Some(CallConfig {
+                public_url: "wss://calls.example".into(),
+                api_key: "test-key".into(),
+                api_secret: CALL_SECRET.into(),
+            }),
+        };
+        let listener = TcpListener::bind(config.listen).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, stopped) = oneshot::channel();
+        let app = App::new(db.clone(), config);
+        let running = tokio::spawn(serve(app, listener, async {
+            let _ = stopped.await;
+        }));
+        Self { address, db, stop: Some(stop), running: Some(running) }
+    }
+
+    pub async fn stop(&mut self) {
+        self.stop.take().unwrap().send(()).unwrap();
+        self.running.take().unwrap().await.unwrap().unwrap();
+    }
+
+    pub fn anyone(&self) -> Client {
+        Client { address: self.address, token: None, id: String::new() }
+    }
+
+    /// Creates an account that can create servers, as the command line does.
+    pub async fn admin(&self, username: &str) -> Client {
+        let hash = auth::hash_password_now(PASSWORD).unwrap();
+        let mut db = self.db.acquire().await.unwrap();
+        accounts::insert(&mut db, username, username, &hash, true).await.unwrap();
+        self.sign_in(username).await
+    }
+
+    pub async fn sign_in(&self, username: &str) -> Client {
+        let body = json!({ "username": username, "password": PASSWORD, "device_name": "test" });
+        self.signed_in(self.anyone().post("/sign-in", body).await.ok(200))
+    }
+
+    /// Registers a new person with an invite made by `host`.
+    pub async fn join(&self, host: &Client, server: &str, username: &str) -> Client {
+        let invite = host.invite(server).await;
+        let body = json!({ "invite": invite, "username": username, "password": PASSWORD });
+        self.signed_in(self.anyone().post("/register", body).await.ok(201))
+    }
+
+    pub fn signed_in(&self, reply: Value) -> Client {
+        Client {
+            address: self.address,
+            token: Some(text(&reply["token"])),
+            id: text(&reply["account"]["id"]),
+        }
+    }
+}
+
+pub fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_else(|| panic!("not text: {value}")).to_owned()
+}
+
+#[derive(Clone)]
+pub struct Client {
+    address: SocketAddr,
+    pub token: Option<String>,
+    pub id: String,
+}
+
+pub struct Reply {
+    pub status: u16,
+    pub body: Value,
+}
+
+impl Reply {
+    #[track_caller]
+    pub fn ok(self, status: u16) -> Value {
+        assert_eq!(self.status, status, "{}", self.body);
+        self.body
+    }
+}
+
+impl Client {
+    pub async fn send(&self, method: Method, path: &str, body: Option<Value>) -> Reply {
+        self.send_from("192.0.2.1", method, path, body).await
+    }
+
+    pub async fn send_from(
+        &self,
+        address: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Reply {
+        let mut request = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .request(method, format!("http://{}/api/v1{path}", self.address))
+            .header("x-forwarded-for", address);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        let body = response.text().await.unwrap();
+        Reply { status, body: serde_json::from_str(&body).unwrap_or(Value::String(body)) }
+    }
+
+    pub async fn get(&self, path: &str) -> Reply {
+        self.send(Method::GET, path, None).await
+    }
+    pub async fn post(&self, path: &str, body: Value) -> Reply {
+        self.send(Method::POST, path, Some(body)).await
+    }
+    pub async fn put(&self, path: &str, body: Value) -> Reply {
+        self.send(Method::PUT, path, Some(body)).await
+    }
+    pub async fn patch(&self, path: &str, body: Value) -> Reply {
+        self.send(Method::PATCH, path, Some(body)).await
+    }
+    pub async fn delete(&self, path: &str) -> Reply {
+        self.send(Method::DELETE, path, None).await
+    }
+
+    /// Creates a server and returns its id and the id of its text channel.
+    pub async fn create_server(&self) -> (String, String) {
+        let server = self.post("/servers", json!({ "name": "Test" })).await.ok(201);
+        (text(&server["id"]), text(&server["channels"][0]["id"]))
+    }
+
+    /// The id of the voice channel that a new server starts with.
+    pub async fn voice_channel(&self, server: &str) -> String {
+        let details = self.get(&format!("/servers/{server}")).await.ok(200);
+        let channels = details["channels"].as_array().unwrap();
+        text(&channels.iter().find(|c| c["kind"] == "voice").unwrap()["id"])
+    }
+
+    pub async fn invite(&self, server: &str) -> String {
+        let path = format!("/servers/{server}/invites");
+        text(&self.post(&path, json!({})).await.ok(201)["code"])
+    }
+
+    pub async fn say(&self, channel: &str, body: &str) -> Value {
+        self.post_message(channel, json!({ "body": body })).await.ok(201)
+    }
+
+    pub async fn post_message(&self, channel: &str, mut message: Value) -> Reply {
+        if message["nonce"].is_null() {
+            message["nonce"] = json!(uuid::Uuid::new_v4());
+        }
+        self.post(&format!("/channels/{channel}/messages"), message).await
+    }
+
+    /// Creates a role with these permissions and gives it to `member`.
+    pub async fn give_role(&self, server: &str, member: &Client, permissions: Value) -> String {
+        let body = json!({ "name": "Role", "permissions": permissions });
+        let role = text(&self.post(&format!("/servers/{server}/roles"), body).await.ok(201)["id"]);
+        let path = format!("/servers/{server}/members/{}/roles/{role}", member.id);
+        self.put(&path, Value::Null).await.ok(204);
+        role
+    }
+
+    pub async fn live(&self, cursors: Value) -> Live {
+        let mut request =
+            format!("ws://{}/api/v1/live", self.address).into_client_request().unwrap();
+        let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
+        request.headers_mut().insert("authorization", header);
+        let mut live = Live(connect_async(request).await.unwrap().0);
+        live.say(json!({ "type": "resume", "cursors": cursors })).await;
+        live
+    }
+}
+
+pub struct Live(WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>);
+
+impl Live {
+    pub async fn say(&mut self, message: Value) {
+        self.0.send(Message::text(message.to_string())).await.unwrap();
+    }
+
+    /// The next message, or the close code as a number.
+    pub async fn next(&mut self) -> Value {
+        let wait = std::time::Duration::from_secs(10);
+        loop {
+            let frame = tokio::time::timeout(wait, self.0.next()).await.expect("nothing arrived");
+            match frame {
+                Some(Ok(Message::Text(text))) => return serde_json::from_str(&text).unwrap(),
+                Some(Ok(Message::Close(Some(close)))) => return json!(u16::from(close.code)),
+                Some(Ok(Message::Ping(_))) => {}
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+    }
+
+    pub async fn next_of(&mut self, kind: &str) -> Value {
+        let message = self.next().await;
+        assert!(message["type"] == kind || message["kind"] == kind, "wanted {kind}: {message}");
+        message
+    }
+}

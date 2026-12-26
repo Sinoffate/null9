@@ -1,7 +1,8 @@
 # Architecture
 
-This is the proposed design. Step 2 of the [roadmap](roadmap.md) tests it, so
-nothing below is built or measured yet.
+This is the proposed design, and step 2 of the [roadmap](roadmap.md) tests it. A first
+version of the Null9 server is in `server/`, and its
+[interface](server-api.md) is documented.
 
 | Part | Job | Proposed technology |
 | --- | --- | --- |
@@ -15,7 +16,8 @@ nothing below is built or measured yet.
 1. The app signs in to the Null9 server and asks to join a voice channel.
 2. The Null9 server checks permission and returns a short-lived access token.
 3. The app connects to the media server with that token.
-4. The people in the call agree on encryption keys that the server never sees.
+4. The people in the call agree on [encryption keys](call-keys.md) that the server
+   never sees. The Null9 server passes the key messages between them.
 5. The media server passes encrypted audio and video between them.
 
 ## Rules for the design
@@ -24,10 +26,11 @@ nothing below is built or measured yet.
   that LiveKit can be replaced.
 - All parts run on one Linux machine for a small group. Larger setups may split
   them, but must not need to.
+- Apps catch up on whatever they missed while disconnected
+  ([decision 0003](decisions/0003-number-every-change.md)).
 - Losing the Null9 server must not cut off a call already in progress.
 
 ## Open questions
 
 - Does LiveKit's Flutter kit share screens properly on Linux?
 - Can Opus 1.6 features be used through LiveKit's media library?
-- Which library handles call keys on all three platforms?

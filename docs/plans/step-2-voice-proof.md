@@ -34,7 +34,7 @@ All targets use the same setup, so that results can be compared.
 | Server memory in the load test | 1 GB or less, growing under 10% in an hour | Media server process only |
 | Reconnecting | Voice back within 5 s after a 10 s network cut, with no clicks | Network cut on each platform |
 | One-hour call | No crash, and no one dropped by the app or server | Real call |
-| Privacy | With full control of both servers, no audio or video can be recovered, none can be faked as coming from someone in the call, and nobody can listen without appearing in everyone's list | Security engineer attacks a test call, including by changing what the server tells the apps |
+| Privacy | With full control of both servers, no audio or video can be recovered, none can be faked as coming from someone in the call once people have compared the call code and until the app shows it as not compared, and nobody can listen without appearing in everyone's list | Security engineer attacks a test call, including by changing what the server tells the apps |
 
 Most rows are measured in [#4](https://github.com/Sinoffate/null9/issues/4). The rest come from:
 
@@ -145,7 +145,7 @@ Only four things make one track wait for another:
 | [#3](https://github.com/Sinoffate/null9/issues/3) Load test the server | `network-engineer` | [#1](https://github.com/Sinoffate/null9/issues/1) |
 | [#4](https://github.com/Sinoffate/null9/issues/4) Measure the client against every target | `network-engineer` | [#2](https://github.com/Sinoffate/null9/issues/2), [#3](https://github.com/Sinoffate/null9/issues/3), [#9](https://github.com/Sinoffate/null9/issues/9), [#10](https://github.com/Sinoffate/null9/issues/10), [#27](https://github.com/Sinoffate/null9/issues/27) |
 | [#5](https://github.com/Sinoffate/null9/issues/5) Test Linux screen sharing | `software-engineer` | |
-| [#7](https://github.com/Sinoffate/null9/issues/7) Choose the client kit | `software-engineer` | [#5](https://github.com/Sinoffate/null9/issues/5) |
+| [#7](https://github.com/Sinoffate/null9/issues/7) Choose the client kit | `software-engineer` | [#5](https://github.com/Sinoffate/null9/issues/5), first findings from [#27](https://github.com/Sinoffate/null9/issues/27) |
 | [#8](https://github.com/Sinoffate/null9/issues/8) Hold a call on all three platforms | `software-engineer` | [#7](https://github.com/Sinoffate/null9/issues/7) |
 | [#9](https://github.com/Sinoffate/null9/issues/9) Encrypt calls with the agreed keys | `network-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8), [#12](https://github.com/Sinoffate/null9/issues/12) |
 | [#10](https://github.com/Sinoffate/null9/issues/10) Share a screen from Windows and Linux | `software-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8) |
