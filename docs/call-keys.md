@@ -4,8 +4,7 @@ How the people in a call agree on keys that no server sees. The choice of MLS an
 OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
 for groups and commits, and the app's side of a group, are in `call-keys/`. The app and
 the Null9 server use them for every call. The app keeps its device key until the person
-signs out or the app closes. Whoever comes back with a new one is announced as being on a
-new device.
+signs out. Whoever comes back with a new one is announced as being on a new device.
 
 ## The idea
 
