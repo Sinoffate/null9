@@ -11,11 +11,11 @@ Measured on 2026-12-26 on one core of a 2.1 GHz Intel Xeon virtual machine.
 
 | Suppressor | Added delay | Part of one core | Keyboard | Vacuum cleaner | Dog |
 | --- | --- | --- | --- | --- | --- |
-| Built in, at its "high" level | 7 ms | 0.2% | 6 dB | 12 dB | 1 dB |
-| RNNoise | 20 ms | 6% | 30 dB | 31 dB | 33 dB |
-| DPDFNet-2, 48 kHz | 50 ms | 25% | 35 dB | 40 dB | 33 dB |
-| DeepFilterNet3 | 30 ms | 16% | 30 dB | 34 dB | 26 dB |
-| DeepFilterNet3, low delay | 10 ms | 32% | 24 dB | 29 dB | 33 dB |
+| Built in, at its "high" level | 7 ms | 0.2% | 7 dB | 12 dB | 5 dB |
+| RNNoise | 20 ms | 7% | 29 dB | 32 dB | 24 dB |
+| DPDFNet-2, 48 kHz | 50 ms | 25% | 32 dB | 36 dB | 23 dB |
+| DeepFilterNet3 | 30 ms | 16% | 31 dB | 34 dB | 15 dB |
+| DeepFilterNet3, low delay | 10 ms | 32% | 28 dB | 31 dB | 21 dB |
 
 The last three columns say how much quieter the noise became between words. 10 dB
 sounds about half as loud, and 30 dB about an eighth.
@@ -25,12 +25,12 @@ What a listening panel would probably say, from 1 to 5, by DNSMOS. The voice is 
 
 | Suppressor | Voice, 15 dB | Background, 15 dB | Overall, 15 dB | Voice, 5 dB | Background, 5 dB | Overall, 5 dB |
 | --- | --- | --- | --- | --- | --- | --- |
-| None | 3.59 | 3.21 | 2.86 | 3.28 | 2.55 | 2.42 |
-| Built in | 3.48 | 3.40 | 2.87 | 3.38 | 2.88 | 2.56 |
-| RNNoise | 3.60 | 4.17 | 3.38 | 3.49 | 4.08 | 3.23 |
-| DPDFNet-2 | 3.65 | 4.20 | 3.44 | 3.60 | 4.19 | 3.39 |
-| DeepFilterNet3 | 3.63 | 4.19 | 3.42 | 3.57 | 4.17 | 3.34 |
-| DeepFilterNet3, low delay | 3.66 | 4.18 | 3.43 | 3.58 | 4.10 | 3.32 |
+| None | 3.61 | 3.27 | 2.91 | 3.32 | 2.59 | 2.46 |
+| Built in | 3.50 | 3.51 | 2.95 | 3.41 | 2.86 | 2.57 |
+| RNNoise | 3.59 | 4.18 | 3.37 | 3.49 | 4.09 | 3.24 |
+| DPDFNet-2 | 3.65 | 4.19 | 3.44 | 3.61 | 4.18 | 3.39 |
+| DeepFilterNet3 | 3.61 | 4.17 | 3.39 | 3.57 | 4.16 | 3.34 |
+| DeepFilterNet3, low delay | 3.63 | 4.16 | 3.40 | 3.57 | 4.13 | 3.33 |
 
 What each does to a voice with no noise to remove. "Clean speech" is ViSQOL's score,
 where 4.73 means untouched. "Lost" is the part of the sound that came out over 10 dB too
@@ -38,18 +38,19 @@ quiet.
 
 | Suppressor | Clean speech | Speech lost | Whisper lost | Laughter lost |
 | --- | --- | --- | --- | --- |
-| Built in | 4.20 | 0% | 0% | 0% |
-| RNNoise | 4.21 | 0% | 37% | 27% |
-| DPDFNet-2 | 4.59 | 0% | 34% | 14% |
-| DeepFilterNet3 | 4.57 | 0% | 9% | 28% |
-| DeepFilterNet3, low delay | 4.58 | 0% | 1% | 0% |
+| Built in | 4.17 | 0% | 0% | 0% |
+| RNNoise | 4.23 | 0% | 37% | 27% |
+| DPDFNet-2 | 4.66 | 0% | 34% | 14% |
+| DeepFilterNet3 | 4.63 | 0% | 7% | 27% |
+| DeepFilterNet3, low delay | 4.65 | 0% | 1% | 1% |
 
 ## What they mean
 
-- **The built-in suppressor barely touches keyboards and dogs.** It is made for steady
-  noise. The app already has it, and the call library turns it on by default.
-- **The low-delay DeepFilterNet3 is the best fit.** It is close to the best at removing noise,
-  the only strong one that keeps whispers and laughter, and adds 10 ms. The
+- **The built-in suppressor does little against keyboards and dogs**, 5 to 7 dB. It is made
+  for steady noise. The app already has it, and the call library turns it on by default.
+- **The low-delay DeepFilterNet3 is the best fit.** It removes within
+  5 dB of the best for each noise, is the only strong one that keeps whispers and
+  laughter, and adds 10 ms. The
   [step 2 plan](../../docs/plans/step-2-voice-proof.md) leaves about 37 ms for the
   microphone, the speaker and this. Turning off the built-in one gives back 7 ms.
 - **Its price is processor use**, five times that of RNNoise. Phones have not been
@@ -99,7 +100,7 @@ python3 -m venv .venv
 .venv/bin/python -m noisebench --save sounds
 ```
 
-It takes about four minutes on 4 cores, and leaves every result in `sounds/` to listen
+It takes four to seven minutes on 4 cores, and leaves every result in `sounds/` to listen
 to. The first run downloads about 100 MB and checks it against fixed checksums. `--only`
 picks suppressors. Installing builds `aec-audio-processing` from source, which fetches
 build tools whose versions are not pinned, so do it in a container or a spare machine.
@@ -118,7 +119,10 @@ To change a package, edit the `.in` file, then run
 - **Sounds:** four people from EARS each read for up to nine seconds, mixed with six noises (two of
   each kind) at two levels. They also whisper and laugh with no noise.
 - **Delay:** how late the voice comes out, by matching it against what went in.
-- **Processor use:** average time for 10 ms of sound, with nothing else running.
+- **Fresh start:** each suppressor starts anew for each recording. It hears one second of
+  noise before the person speaks, and that second is not scored.
+- **Processor use:** time taken divided by the length of the sound, from the fastest of three
+  runs with nothing else running.
 - **Built in:** the packaged WebRTC is an older copy that lets us pick the "high" level a call uses.
   LiveKit 1.4.0's Python kit has a current copy, fixed at "moderate". At that level the two agreed on
   delay, and on noise removed to within 0.2 dB, in two checks.

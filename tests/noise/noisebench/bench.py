@@ -69,9 +69,14 @@ def clean_up(engine, group):
     return [heard for heard, _ in engines.ENGINES[engine]([case.mixed() for case in group])]
 
 
+def after_lead(*sounds_with_lead):
+    """The part to score. The lead would otherwise outweigh the short pauses in speech."""
+    return [sound[int(LEAD_SECONDS * sounds.RATE):] for sound in sounds_with_lead]
+
+
 def judge(case, heard, delay):
     """All scores for one sound."""
-    voice, heard = case.voice(), scores.undo_delay(heard, delay)
+    voice, mixed, heard = after_lead(case.voice(), case.mixed(), scores.undo_delay(heard, delay))
     if not case.file:
         found = {"lost": scores.voice_lost(voice, heard)}
         if case.style == "speech":
@@ -90,13 +95,13 @@ def judge(case, heard, delay):
     listeners = onnxruntime.InferenceSession(engines.fetched(LISTENERS), options)
     spoken, background, overall = scores.listener_scores(listeners, heard)
     return {
-        "removed": scores.noise_removed_db(voice, case.mixed(), heard),
+        "removed": scores.noise_removed_db(voice, mixed, heard),
         "voice": spoken, "background": background, "overall": overall,
     }
 
 
 def processor_share(engine):
-    """Part of one core that the engine needs, measured with nothing else running."""
+    """Part of one core that the engine needs: the fastest of three runs, with nothing else."""
     voice = Case("p004", "speech", "keyboard", "1-79711-A-32.wav", 15).mixed()
     seconds = min(took for _, took in engines.ENGINES[engine]([voice] * 3))
     return seconds / (len(voice) / sounds.RATE)

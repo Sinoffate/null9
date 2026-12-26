@@ -124,18 +124,20 @@ def deepfilter(voices, model=None):
     program = fetched(DEEPFILTER)
     program.chmod(0o755)
     choice = ["--model", fetched(model)] if model else []
-    with tempfile.TemporaryDirectory(prefix="null9-noise-") as folder:
-        files = [Path(folder, f"{number}.wav") for number in range(len(voices))]
-        for file, voice in zip(files, voices):
+
+    def one(voice):
+        # One run for each voice, because the program remembers one file into the next.
+        with tempfile.TemporaryDirectory(prefix="null9-noise-") as folder:
+            file = Path(folder, "voice.wav")
             wavfile.write(file, RATE, to_int16(voice))
-        run = subprocess.run(
-            [program, "-v", *choice, "--output-dir", Path(folder, "out"), *files],
-            check=True, capture_output=True, text=True,
-        )
-        log = run.stderr + run.stdout
-        seconds = [float(took) for took in re.findall(r"\.wav in ([\d.]+)", log)]
-        heard = [wavfile.read(Path(folder, "out", file.name))[1] / 32768 for file in files]
-    return list(zip(heard, seconds, strict=True))
+            run = subprocess.run(
+                [program, "-v", *choice, "--output-dir", Path(folder, "out"), file],
+                check=True, capture_output=True, text=True,
+            )
+            (seconds,) = re.findall(r"\.wav in ([\d.]+)", run.stderr + run.stdout)
+            return wavfile.read(Path(folder, "out", file.name))[1] / 32768, float(seconds)
+
+    return [one(voice) for voice in voices]
 
 
 def deepfilter_low_delay(voices):
