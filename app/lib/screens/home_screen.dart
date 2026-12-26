@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../hotkeys/hotkey_choices.dart';
+import '../hotkeys/hotkeys.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
@@ -15,6 +18,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
+import '../ui/raise_window.dart';
 import '../updates/update_checks.dart';
 import 'call_bar.dart';
 import 'call_code.dart';
@@ -65,9 +69,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ServerPlace? _serverPlace;
 
   Session get _session => widget.session;
+  Hotkeys? get _hotkeys => widget.app.hotkeys;
 
   late final StreamSubscription<Message> _fromNotifications;
+  late final StreamSubscription<HotkeyAction>? _fromHotkeys;
   late final CallVolumes _volumes;
+
+  /// Whether the window to pick a share is open.
+  var _isPicking = false;
 
   @override
   void initState() {
@@ -79,12 +88,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       Navigator.of(context).popUntil((route) => route.isFirst);
       unawaited(_openMessage(message));
     });
+    _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
+    FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _volumes = CallVolumes(_session.calls, widget.settings);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     _volumes.dispose();
     super.dispose();
@@ -93,6 +106,72 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _session.tryNow();
+  }
+
+  /// Before the text field that has the focus, or it would take the key.
+  KeyEventResult _onKey(KeyEvent event) {
+    final held = HardwareKeyboard.instance.physicalKeysPressed;
+    return _hotkeys?.pressInWindow(event, held) ?? false
+        ? KeyEventResult.handled
+        : KeyEventResult.ignored;
+  }
+
+  /// Does what the button for [action] does, with the same limits.
+  void _onHotkey(HotkeyAction action) {
+    final call = CallActions(context, _session);
+    switch (action) {
+      case HotkeyAction.talk:
+        // Held, so the microphone choices watch it.
+        break;
+      case HotkeyAction.mute:
+        unawaited(call.mute?.call());
+      case HotkeyAction.deafen:
+        unawaited(call.deafen?.call());
+      case HotkeyAction.leave:
+        unawaited(call.leave());
+      case HotkeyAction.share:
+        if (call.stopSharing case final stop?) {
+          unawaited(stop());
+        } else if (call.share case final share?) {
+          unawaited(_pick(share));
+        }
+      case HotkeyAction.nextChannel:
+        _openNeighbour(1);
+      case HotkeyAction.previousChannel:
+        _openNeighbour(-1);
+      case HotkeyAction.search:
+        if (_isInFront && _session.server != null) _show(_Pane.search);
+    }
+  }
+
+  /// Not behind a dialog, where nobody would see what changed.
+  bool get _isInFront => ModalRoute.of(context)!.isCurrent;
+
+  Future<void> _pick(Future<void> Function() share) async {
+    unawaited(raiseWindow());
+    if (_isPicking) return;
+    _isPicking = true;
+    try {
+      await share();
+    } finally {
+      _isPicking = false;
+    }
+  }
+
+  /// Opens the channel [step] places further down the list, and goes round at its ends.
+  void _openNeighbour(int step) {
+    final server = _session.server;
+    if (!_isInFront || server == null) return;
+    // The list of channels is not there, and changes in progress would be lost.
+    if (_pane == _Pane.settings || _pane == _Pane.server) return;
+    final channels = [
+      for (final (_, channels) in channelSections(server)) ...channels,
+    ];
+    if (channels.isEmpty) return;
+    final open = channels.indexWhere(
+      (channel) => channel.id == _session.channel?.id,
+    );
+    _open(channels[open < 0 ? 0 : (open + step) % channels.length]);
   }
 
   void _show(_Pane pane) => setState(() => _pane = pane);
@@ -359,6 +438,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         '',
         VoiceScope(
           voice: _session.voice,
+          hotkeys: _hotkeys,
           child: page.build(widget.settings, _session, widget.notifications),
         ),
       ),
@@ -404,6 +484,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: _pane == _Pane.server
                       ? ServerSettingsList(session: _session)
                       : SettingsList(
+                          hasHotkeys: _hotkeys != null,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -476,6 +557,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ? ServerSettingsList(session: _session, open: _serverPlace)
                   : _pane == _Pane.settings
                   ? SettingsList(
+                      hasHotkeys: _hotkeys != null,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),

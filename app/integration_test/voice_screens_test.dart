@@ -12,12 +12,16 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/microphone_test.dart';
+import 'package:null9/hotkeys/hotkey_choices.dart';
+import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/state/app_model.dart';
+import 'package:null9/state/saved_hotkeys.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/state/voice_choices.dart';
+import 'package:null9/ui/share_dialog.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
@@ -35,7 +39,9 @@ Future<void> _xdotool(List<String> arguments) async {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('push to talk is set up and used on the screens', (tester) async {
+  testWidgets('push to talk and hotkeys are set up and used on the screens', (
+    tester,
+  ) async {
     Future<void> until(String what, bool Function() isTrue) async {
       final deadline = DateTime.now().add(const Duration(seconds: 20));
       while (!isTrue()) {
@@ -60,14 +66,22 @@ void main() {
     }
 
     final settings = Settings(FakeSettingsStore());
+    final keys = KeySystem.current.createWatchers(
+      appId: 'test',
+      nameOf: (action) => action,
+    )!;
     final voice = VoiceInput(
       calls: LiveKitCallService(),
-      watcher: KeySystem.current
-          .createWatchers(appId: 'test', nameOf: (action) => action)
-          ?.talk,
+      watcher: keys.talk,
       test: LoopbackMicrophoneTest(),
       save: (choices) async => saveVoiceChoices(settings, choices),
       settings: loadVoiceChoices(settings),
+    );
+    final hotkeys = Hotkeys(
+      voice: voice,
+      watchers: keys,
+      save: (choices) => saveHotkeys(settings, choices),
+      choices: loadHotkeys(settings),
     );
     final call = await TestCall.create();
     final me = await call.person();
@@ -82,6 +96,7 @@ void main() {
       makeApi: HttpNull9Api.new,
       connectLive: connectLive,
       settings: settings,
+      hotkeys: hotkeys,
     );
     final otherPerson = await call.person();
     final other = LiveKitCallService();
@@ -91,6 +106,7 @@ void main() {
       await otherPerson.disconnect();
       api.close();
       app.dispose();
+      hotkeys.dispose();
     });
     await tester.pumpWidget(
       Null9(
@@ -118,10 +134,23 @@ void main() {
     });
     await tap(find.text('While I hold a key'));
     expect(shows('Stop the test'), isTrue);
-    await tap(find.text('Shortcuts'));
-    await tap(find.text('Choose a key'));
-    await _xdotool(['key', 'F9']);
-    await until('the key is chosen', () => shows('Hold to talk: F9'));
+    await tap(find.text('Hotkeys'));
+    // The rows are in the order of [HotkeyAction]: push to talk, mute, deafen, leave, share.
+    for (final (keys, label) in [
+      ('F9', 'F9'),
+      ('ctrl+shift+m', 'Ctrl + Shift + M'),
+      ('ctrl+shift+d', 'Ctrl + Shift + D'),
+      ('ctrl+alt+l', 'Ctrl + Alt + L'),
+      ('ctrl+shift+s', 'Ctrl + Shift + S'),
+    ]) {
+      await tap(find.text('Set'));
+      await _xdotool(['key', keys]);
+      await until('$label is chosen', () => shows(label));
+    }
+    expect(
+      loadHotkeys(settings)[HotkeyAction.leave],
+      const Hotkey(HoldKey.l, ctrl: true, alt: true),
+    );
     expect(loadVoiceChoices(settings).talkKey, HoldKey.f9);
     expect(loadVoiceChoices(settings).mode, VoiceMode.pushToTalk);
     await tap(find.byTooltip('Close settings'));
@@ -158,12 +187,41 @@ void main() {
     await _xdotool(['keyup', 'F9']);
     await tap(find.text('Unmute'));
 
+    // One press is one change, although the window and the system both see it.
+    Future<void> press(String keys, String what, bool Function() isSo) async {
+      await _xdotool(['key', '--delay', '80', keys]);
+      await until(what, isSo);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(isSo(), isTrue, reason: '$what, and it stays so');
+      }
+    }
+
+    CallState state() => voice.calls.state.value;
+    await press('ctrl+shift+m', 'the hotkey mutes', () => state().isMuted);
+    await until('the other sees it', () => heard()!.isMuted);
+    await press('ctrl+shift+m', 'it unmutes', () => !state().isMuted);
+    await press('ctrl+shift+d', 'the hotkey deafens', () => state().isDeafened);
+    await press('ctrl+shift+m', 'both end', () {
+      return !state().isDeafened && !state().isMuted;
+    });
+    expect(state().isMicrophoneOpen, isFalse, reason: 'no key is held');
+
+    // Sharing only asks what to share.
+    await press('ctrl+shift+s', 'the hotkey opens the picker', () {
+      return find.byType(ShareDialog).evaluate().length == 1;
+    });
+    expect(state().shares, isEmpty);
+    await tap(find.text('Cancel'));
+
     // Voice activation.
     await voice.change(voice.settings.withMode(VoiceMode.voiceActivation));
     await until('speech opens it', () => shows('Others hear you'));
     await until('the other hears speech', () => heard()!.isTalking);
-    await tap(find.text('Leave'));
-    await until('the call ended', () => heard() == null);
+    await _xdotool(['key', '--delay', '80', 'ctrl+alt+l']);
+    await until('the other sees them leave', () => heard() == null);
+    // The microphone closes first, and the app says so once everything has ended.
+    await until('the call ended', () => state().phase == CallPhase.idle);
     expect(voice.calls.state.value.isMicrophoneOpen, isFalse);
   });
 }

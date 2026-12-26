@@ -13,10 +13,12 @@ import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
 import 'call/microphone_test.dart';
 import 'hotkeys/hotkey_choices.dart';
+import 'hotkeys/hotkeys.dart';
 import 'screens/null9.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/sound_player.dart';
 import 'state/app_model.dart';
+import 'state/saved_hotkeys.dart';
 import 'state/session_store.dart';
 import 'state/settings.dart';
 import 'updates/make_updater.dart';
@@ -57,6 +59,14 @@ Future<void> main() async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
+    hotkeys: keys == null
+        ? null
+        : Hotkeys(
+            voice: voice,
+            watchers: keys,
+            save: (choices) => saveHotkeys(settings, choices),
+            choices: loadHotkeys(settings),
+          ),
   );
   final updates = UpdateChecks(settings);
   final phone = defaultTargetPlatform == TargetPlatform.android
