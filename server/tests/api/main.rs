@@ -19,3 +19,4 @@ mod reactions;
 mod timeouts;
 mod upload_test;
 mod voice;
+mod whispers;

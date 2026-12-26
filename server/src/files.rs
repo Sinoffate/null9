@@ -31,6 +31,7 @@ use crate::{
     auth::Caller,
     channels::Kind,
     config::FileConfig,
+    deletion,
     error::{Error, Result, invalid},
     extract::{Json, Path},
     permissions::Permissions,
@@ -135,6 +136,7 @@ pub async fn announce(
     }
     text::at_most("The file size in bytes", body.size, config.max_file_bytes)?;
     let mut tx = app.db.begin().await?;
+    deletion::hold_off(&mut tx, caller.user_id).await?;
     let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
     let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")

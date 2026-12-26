@@ -291,6 +291,17 @@ async fn screen_limits_are_off_until_a_manager_sets_them(db: PgPool) {
     assert_eq!(limits().await["max_height"], Value::Null);
 }
 
+/// What a call token says, once its signature and times are checked.
+pub fn claims(call: &Value) -> Value {
+    let token = text(&call["token"]);
+    let key = DecodingKey::from_secret(CALL_SECRET.as_bytes()).unwrap();
+    let rules = Validation::new(Algorithm::HS256);
+    let claims = decode::<Value>(&token, &key, &rules).unwrap().claims;
+    let left = claims["exp"].as_u64().unwrap() - get_current_timestamp();
+    assert!((240..=300).contains(&left), "{left}");
+    claims
+}
+
 #[sqlx::test]
 async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     let server = TestServer::start(db).await;
@@ -300,15 +311,6 @@ async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     let channel = ann.voice_channel(&id).await;
     let bob = server.join(&ann, &id, "bob").await;
     let path = format!("/channels/{channel}/call");
-    let claims = |call: &Value| -> Value {
-        let token = text(&call["token"]);
-        let key = DecodingKey::from_secret(CALL_SECRET.as_bytes()).unwrap();
-        let rules = Validation::new(Algorithm::HS256);
-        let claims = decode::<Value>(&token, &key, &rules).unwrap().claims;
-        let left = claims["exp"].as_u64().unwrap() - get_current_timestamp();
-        assert!((240..=300).contains(&left), "{left}");
-        claims
-    };
 
     let call = bob.post(&path, Value::Null).await.ok(200);
     assert_eq!((&call["url"], &call["room"]), (&json!("wss://calls.example"), &json!(channel)));

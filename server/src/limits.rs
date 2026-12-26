@@ -65,6 +65,8 @@ pub struct Limits {
     files: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
     call_changes: Bucket<Uuid>,
+    whisper_messages: Bucket<Uuid>,
+    whisper_changes: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -86,6 +88,9 @@ impl Default for Limits {
             files: Bucket::new(50.0, 1.0),
             call_messages: Bucket::new(60.0, 5.0),
             call_changes: Bucket::new(10.0, 0.1),
+            // Someone may have to set up 10 groups at once, or answer 50 invites.
+            whisper_messages: Bucket::new(200.0, 5.0),
+            whisper_changes: Bucket::new(30.0, 0.2),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -154,6 +159,15 @@ impl Limits {
     /// For messages that can change the keys of everyone in a call.
     pub fn call_change(&self, session: Uuid) -> Result<()> {
         self.call_changes.take(session)
+    }
+
+    pub fn whisper_message(&self, session: Uuid) -> Result<()> {
+        self.whisper_messages.take(session)
+    }
+
+    /// For messages that make others in a whisper group do work.
+    pub fn whisper_change(&self, session: Uuid) -> Result<()> {
+        self.whisper_changes.take(session)
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.
