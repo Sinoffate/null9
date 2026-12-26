@@ -130,6 +130,7 @@ All of these need `manage_roles`. Permissions are lists of names:
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
+| `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
 | `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages` |
 | `PATCH /messages/{message}` | `body` | Being the author |
@@ -152,7 +153,8 @@ All of these need `manage_roles`. Permissions are lists of names:
 - **Mentions** are written `<@user id>`.
 - **Threads.** A reply names the message that started the thread. Replies are not
   in the channel's own list, which shows `reply_count`, `last_reply_at` and
-  `last_reply_by` instead.
+  `last_reply_by` instead. To open the thread of a reply that search found, ask for the
+  message in its `thread_root_id`.
 - **Followed threads.** People follow a thread when someone first replies to their
   message, when they reply, and when a reply mentions them. They can stop with
   `follow`, until they reply or are mentioned again. Nobody is told about a thread in a
@@ -160,7 +162,8 @@ All of these need `manage_roles`. Permissions are lists of names:
   newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
 - **Deleting** erases the text at once. A deleted message that still has replies
-  stays in the list with `deleted` set and an empty `body`.
+  stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
+  by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
