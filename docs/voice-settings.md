@@ -47,7 +47,8 @@ Without it, a person who is unmuted but quiet uses as much as one who is talking
 - The first 100 ms after each pause arrived as clear and as loud with it as without.
 - At 5% loss, the words scored 3.33 with it and 3.46 without.
 - It worked with room noise at -60 and -50 dB, but not at -40 dB. A noisy room therefore
-  saves nothing unless the app removes the noise first, and 65 Mbps stays the worst case.
+  saves nothing unless the app removes the noise first. It does that on Windows and Linux
+  now, but people can turn it off, so 65 Mbps stays the worst case.
 - It shows the server when someone speaks. The server can see that anyway, because each
   packet carries a loudness value ([call keys](call-keys.md)).
 

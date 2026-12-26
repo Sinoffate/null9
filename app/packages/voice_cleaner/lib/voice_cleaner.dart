@@ -1,0 +1,89 @@
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'src/library.dart' as rust;
+
+/// The same order as `Status` in rust/src/cleaner.rs.
+enum CleanerStatus {
+  off,
+
+  /// Loading. Sound passes unchanged until it is done.
+  starting,
+  cleaning,
+
+  /// This device can't keep up, so sound passes unchanged again.
+  tooSlow,
+
+  /// Something went wrong, so sound passes unchanged.
+  failed,
+}
+
+/// Takes noise out of the microphone, on this device, before anything is encrypted or
+/// sent.
+///
+/// The app has one microphone, so every [VoiceCleaner] controls the same one.
+class VoiceCleaner {
+  VoiceCleaner({String? system, this._connect = _connectToWebRtc})
+    : _system = system ?? Platform.operatingSystem;
+
+  final String _system;
+  final bool Function(Pointer<NativeFunction<rust.ProcessFunction>>) _connect;
+  bool _isConnected = false;
+  bool _isStarted = false;
+
+  bool get isSupported => _system == 'linux' || _system == 'windows';
+
+  /// Returns at once. Call this on the main thread, before the microphone opens.
+  void start() {
+    _isStarted = true;
+    _isConnected = _isConnected || _connect(Native.addressOf(rust.process));
+    if (_isConnected) rust.start();
+  }
+
+  /// Does nothing unless this one was started, because another one may be in use.
+  void stop() {
+    if (_isStarted && _isConnected) rust.stop();
+    _isStarted = false;
+  }
+
+  CleanerStatus get status {
+    if (!_isStarted) return CleanerStatus.off;
+    if (!_isConnected) return CleanerStatus.failed;
+    return CleanerStatus.values[rust.status()];
+  }
+
+  /// The longest that 10 ms of sound has taken since the start.
+  Duration get slowest =>
+      _isConnected ? Duration(microseconds: rust.slowest()) : Duration.zero;
+}
+
+bool _connectToWebRtc(Pointer<NativeFunction<rust.ProcessFunction>> process) {
+  try {
+    final glue = DynamicLibrary.open(
+      gluePath(Platform.operatingSystem, Platform.resolvedExecutable),
+    );
+    return glue.lookupFunction<
+      Bool Function(Pointer<NativeFunction<rust.ProcessFunction>>),
+      bool Function(Pointer<NativeFunction<rust.ProcessFunction>>)
+    >('voice_cleaner_connect')(process);
+  } on ArgumentError {
+    return false;
+  }
+}
+
+/// Where native/voice_cleaner_plugin.cc is, for an app whose program is at [program].
+///
+/// A whole path, so that nothing in another folder can take its place.
+@visibleForTesting
+String gluePath(String system, String program) {
+  final isWindows = system == 'windows';
+  final folder = program.substring(
+    0,
+    program.lastIndexOf(isWindows ? r'\' : '/'),
+  );
+  return isWindows
+      ? '$folder\\voice_cleaner_plugin.dll'
+      : '$folder/lib/libvoice_cleaner_plugin.so';
+}
