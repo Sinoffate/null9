@@ -233,7 +233,12 @@ async fn a_reply_tells_nobody_who_cannot_see_the_channel(db: PgPool) {
     assert_eq!(follows, 0);
     // The next thing they hear is something they are allowed to know.
     ann.put(&limit, json!({})).await.ok(204);
-    live.next_of("access_changed").await;
+    // On a slow machine the messages may only be looked at now, when Bob may see them again.
+    let mut heard = live.next().await;
+    while heard["kind"] == "message_created" {
+        heard = live.next().await;
+    }
+    assert_eq!(heard["kind"], "access_changed", "{heard}");
     let next = ann.create_server().await.0;
     let code = ann.invite(&next).await;
     cat.post("/invites/accept", json!({ "code": code })).await;

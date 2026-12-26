@@ -46,6 +46,8 @@ The app then asks for:
 - `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
   `call_key_library.dart`. Calls do not use it yet.
 - `lib/ui/` has the screens.
+- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+  there that uses the system's notifications. Nothing starts it yet.
 - `lib/updates/` has the Updates page.
 
 ## Patch notes

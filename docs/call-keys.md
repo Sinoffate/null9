@@ -302,8 +302,9 @@ From step 3 it also stores each device's public key, next to the session.
 
 - **Whoever runs the server** can see who is in a call, who speaks and when, and packet
   sizes. LiveKit reads a loudness value from each audio packet, so turning off quiet
-  detection would not hide this. A constant bitrate would hide what packet sizes reveal,
-  and step 2 measures its effect on quality.
+  detection would not hide this. A constant bitrate hides what packet sizes reveal, at
+  no measured cost in quality. The app does not use one yet. See
+  [voice settings](voice-settings.md).
 - **A member faking another member.** Everyone in a call can work out every sender's
   key, so someone who also controls the media server could fake another member's audio.
 - **A member disrupting a call.** Someone allowed into a call can interrupt it, with

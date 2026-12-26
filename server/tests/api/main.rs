@@ -6,3 +6,4 @@ mod files;
 mod live;
 mod messages;
 mod permissions;
+mod presence;
