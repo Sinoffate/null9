@@ -306,12 +306,18 @@ again. That is on purpose: a key that outlives its sign-in could be used by whoe
 device next. A server cannot make the app forget whom the person verified.
 
 - **Where:** the system's key store, next to the sign-in token but as an entry of its own.
-  Never in a file, a backup or a log, and never sent anywhere. The app does not copy it to
-  another device.
+  Never in a backup or a log, and never sent anywhere. It is in no file, except where the
+  system's own store is a file that it encrypts for this person, as on Windows. The app
+  does not copy it to another device.
 - **Without a key store,** or if it refuses to save, the key stays in memory until the app
   closes, as today. The app says that others will have to verify this device again.
-- **If the key store has an entry that can't be read,** the app says so and makes a new key
-  only after that. Others would otherwise see a new device, and nobody would know why.
+- **If the key store has lost the key,** the app says so before it makes a new one. Others
+  would otherwise see a new device, and nobody would know why. A damaged store can look
+  empty, because the plugin we use may erase what it can't read. So the app's normal
+  settings note that this sign-in has a device key, and that there are verified devices.
+  The note holds no key, name or number of people. If the note is there and the entry is
+  not, it was lost. The app removes the note when it deletes the entry on purpose. On
+  Android, the plugin's setting that erases everything after an error is off.
 - The key only signs what MLS needs. Key packages are still used once, and nothing else
   about a group is saved.
 - The Rust library checks that a loaded key belongs to its public half. The private half
@@ -328,7 +334,8 @@ other person's name:
 
 - It comes from the MLS exporter, with the label `null9 person code v1`. The context is the
   entries of both devices, the smaller one first when compared byte by byte. An entry is
-  the identity as in the group, 32 bytes, followed by the device key, 32 bytes.
+  64 bytes: the user id and the session id as 16 raw bytes each, not as the text used in
+  the group, and then the device key, 32 bytes.
 - Each app takes its own entry from the key it holds, never from the server.
 - It has six groups of five digits, made as for the call code, and changes with every
   epoch. A code that changed since it was shown does not count.
@@ -349,7 +356,8 @@ All of it is in the key store, for one account on one server, and is never sent 
 - **Seen devices:** the user id, the device key and the day it was last seen in a call. The
   app forgets one after 90 days. This list only serves to notice a new device. Being on it
   is never shown as a sign of trust. The app keeps the newest 1,000, so that a server
-  can't fill the key store.
+  can't fill the key store. It saves this list once for each call, because some key stores
+  write everything again each time.
 
 ### What the app shows
 
@@ -392,7 +400,8 @@ group has person codes too, with the label `null9 whisper person code v1`.
 3. A changed server adds a device of its own and swaps the names of two people for one
    of the apps. Their call codes match, and their person codes do not.
 4. All platforms work out the same person code, whoever is first in the group.
-5. The key store is missing, refuses to save, or holds a damaged entry.
+5. The key store is missing, refuses to save, holds a damaged entry, or comes back empty.
+   The app says each time what was lost.
 6. Signing out, deleting the account, and a sign-in that the server ended leave exactly what
    the table says.
 7. The key is in no log, no file of the app outside the key store, and no message.
