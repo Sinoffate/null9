@@ -1166,14 +1166,14 @@ class LiveKitCallService implements CallService {
     isMe: person is LocalParticipant,
     isMuted:
         person.audioTrackPublications
-            .where((publication) => !Whisper.isName(publication.name))
+            .where((publication) => !_isWhisper(publication))
             .firstOrNull
             ?.muted ??
         true,
     tracks: [
       for (final publication in person.trackPublications.values)
         // The app shows whispers apart from the call.
-        if (!Whisper.isName(publication.name))
+        if (!_isWhisper(publication))
           (
             owner: _ownerOf(person, publication),
             isAudio: publication.kind == TrackType.AUDIO,
@@ -1185,6 +1185,11 @@ class LiveKitCallService implements CallService {
           ),
     ],
   );
+
+  /// Whether a track is a whisper. Its name is only the media server's word, so the keys
+  /// that it uses decide once they are known.
+  bool _isWhisper(TrackPublication publication) =>
+      Whisper.isName(_encryption?.ownerOf(publication) ?? publication.name);
 
   /// Whether a connection is someone in the call. The other ones only send something,
   /// such as a whisper from another channel. Someone with the keys always counts, because

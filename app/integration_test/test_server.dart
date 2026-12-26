@@ -6,7 +6,6 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_key_library.dart';
 import 'package:null9/call/key_agreement.dart';
-import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/whisper_agreement.dart';
 
@@ -73,7 +72,8 @@ class TestCall {
   final String _server;
   final String channel;
 
-  Future<TestPerson> person() async {
+  /// Someone in [at], or in [channel].
+  Future<TestPerson> person({String? at}) async {
     final invite = await ask(
       'POST',
       '/servers/$_server/invites',
@@ -91,7 +91,7 @@ class TestCall {
     );
     final token = (account as Map)['token'] as String;
     final person = TestPerson._(
-      channel,
+      at ?? channel,
       token,
       (account['account'] as Map)['id'] as String,
     );
@@ -209,7 +209,7 @@ class TestPerson implements KeyChannel {
     final me = (await access()).identity;
     final keys = KeyAgreement(
       channelId: channelId,
-      device: CallDevice(identity: me),
+      device: devices.forCall(me),
       keys: MediaKeys(
         me: me,
         write: (_, _, _) async {},

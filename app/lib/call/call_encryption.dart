@@ -116,7 +116,7 @@ class CallEncryption extends E2EEManager {
 
   /// Closes the whisper [name] for good.
   void stopHearing(String name) {
-    _heardWhispers.remove(name);
+    unawaited(_heardWhispers.remove(name)?.keys.clear());
     for (final MapEntry(key: track, value: owner) in _owners.entries.toList()) {
       if (owner == name) _close(track);
     }
