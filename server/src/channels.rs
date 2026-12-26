@@ -290,6 +290,10 @@ pub async fn update(
         let Some(group_id) = group else {
             return invalid("The channel is not in a group.");
         };
+        // Following shows who can get in there, so it takes seeing the group.
+        if !access.can_view(group_id) {
+            return invalid("There is no such channel group.");
+        }
         overrides::follow(&mut tx, &access, channel_id, group_id).await?;
     } else if followed && !follow {
         overrides::stop_following(&mut tx, &[channel_id]).await?;
@@ -425,7 +429,7 @@ async fn manage_group(
 ) -> Result<Access> {
     let access = overrides::lock(db, server_id, caller).await?;
     overrides::require_group(db, server_id, group_id).await?;
-    access.require_in(group_id, Permissions::MANAGE_CHANNELS)?;
+    access.require_managing(group_id)?;
     Ok(access)
 }
 
@@ -441,11 +445,11 @@ async fn manage_one(
     Ok(access)
 }
 
-/// Checks that a channel may be put in this group. A group that the person cannot see
-/// gives the same answer as one that does not exist.
+/// Checks that a channel may be put in this group. A group that is hidden from
+/// the person gives the same answer as one that does not exist.
 async fn enter_group(db: &mut PgConnection, access: &Access, group_id: Uuid) -> Result<()> {
     let found = overrides::require_group(db, access.server_id, group_id).await;
-    match found.and_then(|()| access.require_in(group_id, Permissions::MANAGE_CHANNELS)) {
+    match found.and_then(|()| access.require_managing(group_id)) {
         Err(Error::NotFound) => invalid("There is no such channel group."),
         other => other,
     }

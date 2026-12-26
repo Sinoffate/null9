@@ -122,8 +122,24 @@ impl Access {
     }
 
     /// What they may do in a channel group, and so in every channel that follows it.
+    ///
+    /// Someone whose roles do not let them view channels may still manage the group
+    /// itself, unless its own overrides keep them out. That was so before groups had
+    /// overrides. It does not let them see or change those overrides.
     pub fn group(&self, group_id: Uuid) -> Permissions {
-        self.at(group_id)
+        let layers = self.overrides.get(&group_id).copied().unwrap_or_default();
+        if self.can_view(group_id) || layers.decides(Permissions::VIEW_CHANNEL).is_some() {
+            return self.at(group_id);
+        }
+        layers.apply_unseen(self.server) & Permissions::MANAGE_CHANNELS
+    }
+
+    /// Checks that they may manage a group itself. See `group`.
+    pub fn require_managing(&self, group_id: Uuid) -> Result<()> {
+        if self.group(group_id).contains(Permissions::MANAGE_CHANNELS) {
+            return Ok(());
+        }
+        self.require_in(group_id, Permissions::MANAGE_CHANNELS)
     }
 
     /// Only for the id of a channel or group that is known to be in this server.
@@ -194,15 +210,13 @@ impl Access {
         }
     }
 
-    /// Checks that `target` ranks below this person. Someone who is not a member does.
+    /// Checks that `target` ranks below this person. Someone who is not a member ranks
+    /// like a member without roles, so that leaving never makes anything easier.
     pub async fn require_above_member(&self, db: &mut PgConnection, target: Uuid) -> Result<()> {
-        if let Some(other) = Self::find(db, self.server_id, target).await? {
-            if other.is_owner {
-                return Err(Error::Forbidden("Nobody ranks above the owner."));
-            }
-            self.require_above(other.highest_role)?;
+        match Self::find(db, self.server_id, target).await? {
+            Some(other) if other.is_owner => Err(Error::Forbidden("Nobody ranks above the owner.")),
+            other => self.require_above(other.map_or(0, |other| other.highest_role)),
         }
-        Ok(())
     }
 }
 

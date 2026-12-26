@@ -118,6 +118,9 @@ All of these need `manage_roles`. Permissions are lists of names:
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
+- Managing a group takes seeing it, with one exception: someone whose roles leave out
+  `view_channel` can still rename and delete groups and add channels, unless the group's
+  own overrides keep them out. They cannot see or change its overrides.
 - `position` orders channels and groups. Equal positions fall back to age.
 
 ### Permissions in a channel or group
@@ -158,7 +161,7 @@ Without `view_channel` at the end, nothing in the channel is allowed.
   is not below their own highest role. When following a group would change such an
   override, all of it is refused.
 - **Leaving.** Someone who leaves loses what they were allowed. What they were denied
-  still counts if they come back.
+  still counts if they come back. Until then they rank like a member without roles.
 - **Private channels.** Send `overrides` while creating the channel, so that it is never
   open for a moment: `[{ "role_id": "<everyone>", "deny": ["view_channel"] }]`.
 - Up to 100 people can have an override in one channel or group.
@@ -295,8 +298,8 @@ apply them before a share starts, and again when `server_updated` arrives. They 
 the owner's connection, but a changed app could ignore them: the media server cannot
 see inside encrypted video. Setting `screen_limits` replaces all three.
 
-**Known gap:** kicking or banning someone, or ending their session, does not yet end a
-call they are in, and a token they already hold still works for up to 5 minutes. See
+**Known gap:** kicking or banning someone, ending their session, or taking away `connect`
+or `view_channel`, also through a group, does not yet end a call they are in, and a token they already hold still works for up to 5 minutes. See
 [issue 32](https://github.com/Sinoffate/null9/issues/32).
 
 ## Live updates

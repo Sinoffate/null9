@@ -283,3 +283,77 @@ async fn the_update_changes_nobodys_access(db: PgPool) {
     ];
     assert_eq!(kept, expected);
 }
+
+/// Someone without a ranked role cannot lift a denial, and waiting until the person has
+/// left does not help.
+#[sqlx::test]
+async fn leaving_does_not_make_a_denial_easier_to_lift(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let eve = server.join(&ann, &id, "eve").await;
+    let public = group(&ann, &id).await;
+    let made = channel(&ann, &id, &public).await;
+    let own = |who: &Client| format!("/channels/{made}/overrides/members/{}", who.id);
+    ann.put(&own(&eve), json!({ "deny": ["send_messages"] })).await.ok(204);
+    let run = json!({ "allow": ["manage_roles", "manage_channels"] });
+    ann.put(&own(&bob), run.clone()).await.ok(204);
+    let in_group = format!("/servers/{id}/groups/{public}/overrides/members/{}", bob.id);
+    ann.put(&in_group, run).await.ok(204);
+
+    let follow = json!({ "follows_group": true });
+    for left in [false, true] {
+        if left {
+            eve.delete(&format!("/servers/{id}/members/{}", eve.id)).await.ok(204);
+        }
+        bob.put(&own(&eve), json!({})).await.ok(403);
+        let refused = bob.patch(&format!("/channels/{made}"), follow.clone()).await.ok(403);
+        assert_eq!(refused["error"]["user_id"], eve.id);
+    }
+    eve.post("/invites/accept", json!({ "code": ann.invite(&id).await })).await.ok(200);
+    eve.post_message(&made, json!({ "body": "hi" })).await.ok(403);
+}
+
+/// Before groups had rules, managing channels was enough to manage any group.
+#[sqlx::test]
+async fn managing_groups_does_not_take_seeing_every_channel(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let base = everyone(&ann, &id).await;
+    let role = format!("/servers/{id}/roles/{base}");
+    ann.patch(&role, json!({ "permissions": ["send_messages"] })).await.ok(200);
+    ann.give_role(&id, &bob, json!(["manage_channels", "manage_roles"])).await;
+
+    let made = group(&bob, &id).await;
+    let path = format!("/servers/{id}/groups/{made}");
+    let groups = bob.get(&format!("/servers/{id}")).await.ok(200)["groups"].clone();
+    assert_eq!(
+        (&groups[0]["id"], &groups[0]["permissions"]),
+        (&json!(made), &json!(["manage_channels"]))
+    );
+    let renamed = bob.patch(&path, json!({ "name": "x" })).await.ok(200);
+    assert_eq!(renamed["permissions"], json!(["manage_channels"]));
+    let inside = channel(&bob, &id, &made).await;
+    assert_eq!(status(&bob, &inside).await, 404);
+
+    // Its rules stay closed to him, also through a channel that he runs.
+    bob.get(&format!("{path}/overrides")).await.ok(404);
+    let own = format!("/channels/{inside}/overrides/members/{}", bob.id);
+    ann.put(&own, show()).await.ok(204);
+    let follow = json!({ "follows_group": true });
+    bob.patch(&format!("/channels/{inside}?dry_run=true"), follow).await.ok(400);
+
+    // A group whose own rules keep him out is hidden, as for everybody else.
+    ann.put(&format!("{path}/overrides/{base}"), hide()).await.ok(204);
+    assert_eq!(
+        bob.get(&format!("/servers/{id}")).await.ok(200)["groups"][0]["permissions"],
+        json!([])
+    );
+    bob.patch(&path, json!({ "name": "y" })).await.ok(404);
+    bob.delete(&path).await.ok(404);
+    ann.put(&format!("{path}/overrides/{base}"), json!({})).await.ok(204);
+    bob.delete(&path).await.ok(204);
+}

@@ -31,8 +31,13 @@ impl Layers {
 
     /// What someone may do here whose roles allow `held`.
     pub fn apply(&self, held: Permissions) -> Permissions {
-        let result = self.0.iter().fold(held, |held, (allow, deny)| (held & !*deny) | *allow);
+        let result = self.apply_unseen(held);
         if result.contains(Permissions::VIEW_CHANNEL) { result } else { Permissions::NONE }
+    }
+
+    /// The same, but without the rule that nothing counts for someone who cannot view it.
+    pub fn apply_unseen(&self, held: Permissions) -> Permissions {
+        self.0.iter().fold(held, |held, (allow, deny)| (held & !*deny) | *allow)
     }
 
     /// The layer that settles a permission, and whether it allows it. None when it is up

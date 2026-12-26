@@ -259,8 +259,10 @@ async fn require_control(db: &mut PgConnection, access: &Access, role: &Role) ->
     access.require_above(role.position)?;
     require_grantable(access.server, role.permissions)?;
     let overrides: Vec<(Option<Uuid>, Option<Uuid>, Permissions, Permissions)> = sqlx::query_as(
-        "SELECT channel_id, group_id, allow, deny FROM overrides WHERE role_id = $1",
+        "SELECT channel_id, group_id, allow, deny FROM overrides
+         WHERE server_id = $1 AND role_id = $2",
     )
+    .bind(access.server_id)
     .bind(role.id)
     .fetch_all(db)
     .await?;
