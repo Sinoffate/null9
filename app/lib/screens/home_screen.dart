@@ -7,6 +7,8 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
+import '../permissions/navigation.dart';
+import '../permissions/server_settings.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/session.dart';
@@ -26,7 +28,7 @@ import 'timeline_view.dart';
 import 'voice_view.dart';
 
 /// What takes the place of the channel.
-enum _Pane { channel, threads, search, settings }
+enum _Pane { channel, threads, search, settings, server }
 
 /// Servers, channels and what is open in them.
 class HomeScreen extends StatefulWidget {
@@ -57,6 +59,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// The page of the settings on screen. On a phone, null shows the list.
   SettingsPage? _settingsPage;
+
+  /// What is open in the server's settings. On a phone, null shows the list.
+  ServerPlace? _serverPlace;
 
   Session get _session => widget.session;
 
@@ -111,6 +116,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _settingsPage = isPhone ? null : settingsPages.first;
   });
 
+  void _openServer(ServerPlace? place) => setState(() {
+    _pane = _Pane.server;
+    _serverPlace = place;
+  });
+
+  void _openServerSettings({required bool isPhone}) =>
+      _openServer(isPhone ? null : _session.serverPlaces.firstOrNull);
+
   void _showUpdate() {
     widget.updates.dismiss();
     setState(() {
@@ -142,6 +155,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void _back() {
     if (_pane == _Pane.settings && _settingsPage != null) {
       setState(() => _settingsPage = null);
+    } else if (_pane == _Pane.server && _serverPlace != null) {
+      _openServer(null);
     } else if (_pane != _Pane.channel) {
       _closePane();
     } else if (_session.thread != null) {
@@ -315,7 +330,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget? _paneView({required bool isPhone}) {
     final name = _session.server?.name ?? '';
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
+    final place = _session.server == null ? null : _serverPlace;
     final (title, detail, body) = switch (_pane) {
+      _Pane.server when place != null => (
+        _session.titleOf(place),
+        _session.detailOf(place),
+        ServerSettingsView(session: _session, place: place),
+      ),
       _Pane.threads => (
         'Threads',
         'in $name',
@@ -346,7 +367,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           detail: detail!,
           onBack: isPhone ? _back : null,
           onClose: isPhone ? null : _closePane,
-          closeTooltip: 'Close ${_pane.name}',
+          closeTooltip: _pane == _Pane.server
+              ? 'Close server settings'
+              : 'Close ${_pane.name}',
         ),
         Expanded(child: body!),
       ],
@@ -372,9 +395,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   icon: const Icon(Icons.arrow_back),
                 ),
                 Expanded(
-                  child: SettingsList(
-                    onSelected: (page) => setState(() => _settingsPage = page),
-                  ),
+                  child: _pane == _Pane.server
+                      ? ServerSettingsList(session: _session)
+                      : SettingsList(
+                          onSelected: (page) =>
+                              setState(() => _settingsPage = page),
+                        ),
                 ),
               ],
             ),
@@ -391,6 +417,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 session: _session,
                 onSelected: _open,
                 onThreads: () => _show(_Pane.threads),
+                onSettings: () => _openServerSettings(isPhone: true),
                 showSelection: false,
               ),
       );
@@ -439,7 +466,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: Column(
           children: [
             Expanded(
-              child: _pane == _Pane.settings
+              child: _pane == _Pane.server
+                  ? ServerSettingsList(session: _session, open: _serverPlace)
+                  : _pane == _Pane.settings
                   ? SettingsList(
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
@@ -450,6 +479,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       onSelected: _open,
                       onThreads: () => _show(_Pane.threads),
                       isInThreads: _pane == _Pane.threads,
+                      onSettings: () => _openServerSettings(isPhone: false),
                     ),
             ),
             CallBar(session: _session, onOpen: _openCall),
@@ -508,10 +538,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     return Scaffold(
       body: ListenableBuilder(
         listenable: _session,
-        builder: (context, _) => LayoutBuilder(
-          builder: (context, box) => box.maxWidth < 760
-              ? _phone(palette)
-              : _desktop(palette, box.maxWidth),
+        builder: (context, _) => ServerNavigation(
+          open: _openServer,
+          child: LayoutBuilder(
+            builder: (context, box) => box.maxWidth < 760
+                ? _phone(palette)
+                : _desktop(palette, box.maxWidth),
+          ),
         ),
       ),
     );

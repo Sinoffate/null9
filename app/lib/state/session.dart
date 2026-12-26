@@ -11,6 +11,7 @@ import '../call/call_access.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
+import '../permissions/models.dart';
 import 'code_checks.dart';
 import 'timeline.dart';
 
@@ -173,6 +174,16 @@ class Session extends ChangeNotifier {
 
   String nameOf(String userId, {String? serverId}) =>
       _members[serverId ?? _serverId]?[userId]?.displayName ?? 'Someone';
+
+  /// Everyone on the server on screen, by name.
+  List<Member> get members => [...?_members[_serverId]?.values]
+    ..sort(
+      (a, b) =>
+          a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+    );
+
+  /// Null for someone who is not on the server on screen.
+  Member? memberOf(String userId) => _members[_serverId]?[userId];
 
   int get memberCount => _members[_serverId]?.length ?? 0;
 
@@ -498,9 +509,28 @@ class Session extends ChangeNotifier {
     if (serverId != null) await _load(serverId);
   }
 
-  Future<void> createChannel(String name, ChannelKind kind) async {
+  /// Loads the server on screen again, after a change that this app made. Live
+  /// updates do the same, but may be a moment behind or offline.
+  Future<void> reload() async {
+    final serverId = _serverId;
+    if (serverId == null) return;
+    await (_load(serverId), _loadMembers(serverId)).wait;
+  }
+
+  Future<void> createChannel(
+    String name,
+    ChannelKind kind, {
+    String? groupId,
+    List<PermissionOverride> overrides = const [],
+  }) async {
     final serverId = _serverId!;
-    final id = await api.createChannel(serverId, name: name, kind: kind);
+    final id = await api.createChannel(
+      serverId,
+      name: name,
+      kind: kind,
+      groupId: groupId,
+      overrides: overrides,
+    );
     await _load(serverId);
     if (_isDisposed || _serverId != serverId) return;
     if (_channel(server, id) != null) selectChannel(id);

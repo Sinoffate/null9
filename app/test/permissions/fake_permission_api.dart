@@ -1,0 +1,159 @@
+import 'dart:convert';
+
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/permissions/models.dart';
+import 'package:null9/permissions/permission_api.dart';
+
+import '../fake_null9_api.dart';
+
+/// Answers with what a test sets here, and notes each request in the same log.
+class FakePermissionApi implements PermissionApi {
+  FakePermissionApi(this._server);
+
+  final FakeNull9Api _server;
+
+  List<ReadyMadeRole> offers = const [];
+  Map<Place, List<PermissionOverride>> stored = {};
+  Effect effect = const Effect(check: 'c1');
+  Reasons whyAnswer = const Reasons([]);
+  Preview seen = const Preview();
+
+  /// Thrown by the next save only.
+  ApiException? refusal;
+
+  /// The group and overrides that the last new channel was made with.
+  (String?, List<PermissionOverride>)? madeWith;
+
+  void _note(String what) => _server.check(what);
+
+  void _save(String what) {
+    _note(what);
+    if (refusal case final refusal?) {
+      this.refusal = null;
+      throw refusal;
+    }
+  }
+
+  static String _of(Place place) =>
+      '${place.isGroup ? 'group' : 'channel'} ${place.id}';
+
+  static String _sorted(Set<String> names) => ([...names]..sort()).join(' ');
+
+  @override
+  Future<void> createRole(
+    String serverId, {
+    required String name,
+    Set<String> permissions = const {},
+  }) async => _save('make role $name: ${_sorted(permissions)}');
+
+  @override
+  Future<List<ReadyMadeRole>> readyMadeRoles() async => offers;
+
+  @override
+  Future<void> updateRole(
+    String serverId,
+    String roleId, {
+    String? name,
+    Set<String>? permissions,
+    int? position,
+  }) async => _save(
+    [
+      'change role $roleId',
+      if (name != null) 'name $name',
+      if (permissions != null) 'may ${_sorted(permissions)}',
+      if (position != null) 'to $position',
+    ].join(', '),
+  );
+
+  @override
+  Future<void> deleteRole(String serverId, String roleId) async =>
+      _save('delete role $roleId');
+
+  @override
+  Future<void> setMemberRole(
+    String serverId, {
+    required String userId,
+    required String roleId,
+    required bool isGiven,
+  }) async => _save('${isGiven ? 'give' : 'take'} $roleId $userId');
+
+  @override
+  Future<List<PermissionOverride>> overrides(
+    String serverId,
+    Place place,
+  ) async {
+    _note('overrides ${_of(place)}');
+    return stored[place] ?? const [];
+  }
+
+  @override
+  Future<Effect> tryOverride(
+    String serverId,
+    Place place,
+    PermissionOverride change,
+  ) async {
+    _note('try ${_of(place)} ${jsonEncode(change)}');
+    return effect;
+  }
+
+  @override
+  Future<void> saveOverride(
+    String serverId,
+    Place place,
+    PermissionOverride change, {
+    required String check,
+  }) async {
+    _save('save $check ${_of(place)} ${jsonEncode(change)}');
+    stored[place] = [
+      for (final entry in stored[place] ?? const <PermissionOverride>[])
+        if (entry.subject != change.subject) entry,
+      if (!change.isEmpty) change,
+    ];
+  }
+
+  @override
+  Future<Effect> tryChannel(String channelId, ChannelChange change) async {
+    _note('try $channelId ${jsonEncode(change)}');
+    return effect;
+  }
+
+  @override
+  Future<void> saveChannel(
+    String channelId,
+    ChannelChange change, {
+    String? check,
+  }) async => _save('save $check $channelId ${jsonEncode(change)}');
+
+  @override
+  Future<void> deleteChannel(String channelId) async =>
+      _save('delete channel $channelId');
+
+  @override
+  Future<String> createGroup(String serverId, String name) async {
+    _save('make group $name');
+    return name;
+  }
+
+  @override
+  Future<void> renameGroup(
+    String serverId,
+    String groupId,
+    String name,
+  ) async => _save('rename group $groupId $name');
+
+  @override
+  Future<void> deleteGroup(String serverId, String groupId) async =>
+      _save('delete group $groupId');
+
+  @override
+  Future<Reasons> reasons(String channelId, String userId) async {
+    _note('why $channelId $userId');
+    return whyAnswer;
+  }
+
+  @override
+  Future<Preview> preview(String serverId, Subject subject) async {
+    _note('preview ${subject.id}');
+    return seen;
+  }
+}
