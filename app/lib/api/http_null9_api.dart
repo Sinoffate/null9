@@ -362,7 +362,7 @@ class HttpNull9Api implements Null9Api {
     String emoji, {
     required bool reacted,
     String? userId,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'PUT',
       '/messages/$messageId/reactions',
@@ -372,8 +372,10 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<List<Reaction>> reactions(String messageId) =>
-      _list(_ask('GET', '/messages/$messageId/reactions'), Reaction.fromJson);
+  Future<List<Reaction>> reactions(String messageId) => readAnswers(
+    _ask('GET', '/messages/$messageId/reactions'),
+    Reaction.fromJson,
+  );
 
   @override
   Future<void> markRead(String channelId, int seq) =>
