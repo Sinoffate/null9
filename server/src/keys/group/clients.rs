@@ -63,8 +63,12 @@ impl App {
     }
 
     pub fn build(&self, builder: KeyPackageBuilder) -> Vec<u8> {
+        self.build_for(CIPHERSUITE, builder)
+    }
+
+    pub fn build_for(&self, suite: Ciphersuite, builder: KeyPackageBuilder) -> Vec<u8> {
         let package = builder
-            .build(CIPHERSUITE, &self.provider, &self.signer, self.credential(&self.name))
+            .build(suite, &self.provider, &self.signer, self.credential(&self.name))
             .unwrap();
         bytes(&package.key_package().clone().into())
     }

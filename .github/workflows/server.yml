@@ -94,6 +94,15 @@ jobs:
           tar -xzf /tmp/cargo-deny.tar.gz -C /tmp --strip-components=1
       - name: Check vulnerabilities, licences and sources
         run: /tmp/cargo-deny --locked check
+      # Cargo.lock lists this unmaintained crate because a library below OpenMLS uses it
+      # for proofs. cargo-deny cannot tell, so look at what each system really builds.
+      - name: Check that no build includes proc-macro-error2
+        run: |
+          for system in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            built=$(cargo tree --locked --edges all --prefix none --target "$system")
+            grep -q '^openmls ' <<< "$built"
+            if grep '^proc-macro-error2 ' <<< "$built"; then exit 1; fi
+          done
 
   image:
     needs: changes

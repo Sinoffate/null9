@@ -1,5 +1,6 @@
 //! The server's side of a call against real MLS clients.
 
+use openmls::prelude::{Capabilities, CredentialType};
 use rand::random;
 
 use super::{clients::*, *};
@@ -208,6 +209,17 @@ fn a_key_package_must_be_the_sessions_own_and_usable() {
         refused(add("cy", &marked)),
         Refusal::Invalid("extensions that the design does not use")
     );
+    let other = Ciphersuite::MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519;
+    let basic = &[CredentialType::Basic];
+    // For another cipher suite, by an app that knows ours too or does not.
+    for known in [&[other][..], &[other, CIPHERSUITE]] {
+        let able = Capabilities::new(None, Some(known), None, None, Some(basic));
+        let builder = KeyPackage::builder().leaf_node_capabilities(able);
+        assert_eq!(
+            refused(add("cy", &cy.build_for(other, builder))),
+            Refusal::Invalid("a key package that does not fit the group")
+        );
+    }
     let mut copy = App::new("copy");
     copy.signer = SignatureKeyPair::from_raw(
         SignatureScheme::ED25519,
