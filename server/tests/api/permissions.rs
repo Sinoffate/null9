@@ -339,3 +339,36 @@ async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     bob.post(&format!("/channels/{text_channel}/call"), Value::Null).await.ok(403);
     bob.post_message(&channel, json!({ "body": "hi" })).await.ok(403);
 }
+
+#[sqlx::test]
+async fn a_role_is_not_saved_over_a_change_by_someone_else(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    ann.give_role(&id, &bob, json!(["administrator"])).await;
+    let body = json!({ "name": "Helper", "permissions": ["kick_members", "ban_members"] });
+    let role = ann.post(&format!("/servers/{id}/roles"), body).await.ok(201);
+    let path = format!("/servers/{id}/roles/{}", text(&role["id"]));
+    // Both have loaded the role. The order of the names does not matter.
+    let loaded = json!(["ban_members", "kick_members"]);
+
+    let without_bans =
+        json!({ "permissions": ["kick_members"], "expected_permissions": loaded.clone() });
+    ann.patch(&path, without_bans).await.ok(200);
+    // Bob only adds something, but his list still has what Ann took away.
+    let more = json!({
+        "name": "Bob's", "permissions": ["kick_members", "ban_members", "view_log"],
+        "expected_permissions": loaded,
+    });
+    let refused = bob.patch(&path, more).await.ok(409);
+    assert_eq!(refused["error"]["code"], "conflict");
+    let roles = ann.get(&format!("/servers/{id}")).await.ok(200)["roles"].clone();
+    let now = roles.as_array().unwrap().iter().find(|r| r["id"] == role["id"]).unwrap().clone();
+    assert_eq!((&now["name"], &now["permissions"]), (&json!("Helper"), &json!(["kick_members"])));
+
+    let again = json!({
+        "permissions": ["kick_members", "view_log"], "expected_permissions": ["kick_members"],
+    });
+    bob.patch(&path, again).await.ok(200);
+}
