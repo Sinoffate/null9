@@ -271,3 +271,4 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 short call with LiveKit's own test tool, and removes it all again. It uses ports
 18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
 refuses to run while a Null9 server is set up in that folder or running on the machine.
+The test also needs Python 3, which a server does not.

@@ -30,7 +30,11 @@ class CallScreen extends StatelessWidget {
     if (choice == null || !context.mounted) return;
     await _attempt(
       context,
-      () => calls.startShare(choice.source, frameRate: choice.frameRate),
+      () => calls.startShare(
+        choice.source,
+        frameRate: choice.frameRate,
+        height: choice.height,
+      ),
     );
   }
 

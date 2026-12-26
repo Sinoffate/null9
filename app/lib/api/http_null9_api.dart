@@ -353,6 +353,25 @@ class HttpNull9Api implements Null9Api {
       _ask('DELETE', '/messages/$messageId');
 
   @override
+  Future<Message> react(
+    String messageId,
+    String emoji, {
+    required bool reacted,
+    String? userId,
+  }) => _get(
+    _ask(
+      'PUT',
+      '/messages/$messageId/reactions',
+      body: {'emoji': emoji, 'reacted': reacted, 'user_id': ?userId},
+    ),
+    Message.fromJson,
+  );
+
+  @override
+  Future<List<Reaction>> reactions(String messageId) =>
+      _list(_ask('GET', '/messages/$messageId/reactions'), Reaction.fromJson);
+
+  @override
   Future<void> markRead(String channelId, int seq) =>
       _ask('PUT', '/channels/$channelId/read', body: {'seq': seq});
 

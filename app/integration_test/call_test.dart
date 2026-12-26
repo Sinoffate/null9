@@ -610,16 +610,16 @@ void main() {
   ) async {
     Future<void> expectSilence(String when) async {
       await _until('a sees them', () => a.other != null);
-      // The first sound can take a few seconds.
-      final deadline = DateTime.now().add(const Duration(seconds: 10));
-      var voice = <dynamic, dynamic>{};
-      while ((voice['packetsReceived'] as num? ?? 0) <= 20) {
-        if (DateTime.now().isAfter(deadline)) fail('No sound arrives.');
+      // The first report can take a while.
+      Map<dynamic, dynamic> voice = {};
+      final deadline = DateTime.now().add(const Duration(seconds: 20));
+      while ((voice['packetsReceived'] as num? ?? 0) <= 50) {
+        if (DateTime.now().isAfter(deadline)) {
+          fail('The microphone hears nothing');
+        }
         await Future<void>.delayed(const Duration(milliseconds: 100));
-        voice = (await a.incomingVoice()).firstOrNull ?? voice;
+        voice = (await a.incomingVoice()).singleOrNull ?? {};
       }
-      await Future<void>.delayed(const Duration(seconds: 1));
-      voice = (await a.incomingVoice()).single;
       expect(voice['totalAudioEnergy'], 0, reason: when);
       expect(a.other!.isEncrypted, isFalse);
     }
@@ -858,6 +858,23 @@ void main() {
     );
   });
 
+  /// How high the picture is that b receives.
+  Future<num> receivedHeight() async {
+    final track = b.room!.remoteParticipants.values
+        .expand((person) => person.videoTrackPublications)
+        .firstOrNull
+        ?.track;
+    return (await track?.getReceiverStats())?.frameHeight ?? 0;
+  }
+
+  Future<void> untilHeight(bool Function(num height) isRight) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (!isRight(await receivedHeight())) {
+      if (DateTime.now().isAfter(deadline)) fail('Wrong height');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+  }
+
   testWidgets('a limit set during a share makes it smaller', (tester) async {
     await bothJoin();
     final sources = await a.shareSources();
@@ -865,27 +882,26 @@ void main() {
       sources.firstWhere((source) => source.kind == ShareKind.screen),
       frameRate: 30,
     );
-    Future<num> receivedHeight() async {
-      final track = b.room!.remoteParticipants.values
-          .expand((person) => person.videoTrackPublications)
-          .firstOrNull
-          ?.track;
-      return (await track?.getReceiverStats())?.frameHeight ?? 0;
-    }
-
-    Future<void> untilHeight(bool Function(num height) isRight) async {
-      final deadline = DateTime.now().add(const Duration(seconds: 15));
-      while (!isRight(await receivedHeight())) {
-        if (DateTime.now().isAfter(deadline)) fail('Wrong height');
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      }
-    }
-
     await untilHeight((height) => height > 720);
     await a.limitShare(const ShareLimits(maxHeight: 720, maxKbps: 2000));
     await untilHeight((height) => height > 0 && height <= 720);
     await a.limitShare(const ShareLimits());
     await untilHeight((height) => height > 720);
+  });
+
+  testWidgets('a share has the height that the person chose', (tester) async {
+    await bothJoin();
+    final sources = await a.shareSources();
+    await a.startShare(
+      sources.firstWhere((source) => source.kind == ShareKind.screen),
+      frameRate: 30,
+      height: 540,
+    );
+    await untilHeight((height) => height == 540);
+    // A server that allows more does not change what the person chose.
+    await a.limitShare(const ShareLimits(maxHeight: 720));
+    await Future<void>.delayed(const Duration(seconds: 3));
+    expect(await receivedHeight(), 540);
   });
 
   testWidgets('the other person sees a shared screen until it stops', (

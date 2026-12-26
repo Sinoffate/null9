@@ -76,8 +76,40 @@ void main() {
   test('a share keeps what the person chose when nothing limits it', () {
     final share = const ShareLimits().apply(frameRate: 60, sourceHeight: 2160);
     expect(share.frameRate, 60);
-    expect(share.bitrate, 16000000);
+    expect(share.bitrate, 40000000);
     expect(share.shrinkBy, 1);
+  });
+
+  test('a share is as high as the person chose, but never higher', () {
+    ShareEncoding at(int? height, {int? limit, int? source = 1440}) =>
+        ShareLimits(maxHeight: limit)
+            .apply(frameRate: 30, sourceHeight: source, height: height);
+    expect(at(null).shrinkBy, 1);
+    expect(at(720).shrinkBy, 2);
+    expect(at(2160).shrinkBy, 1);
+    expect(at(1080, limit: 720).shrinkBy, 2);
+    expect(at(720, limit: 1080).shrinkBy, 2);
+    expect(at(720, source: null).shrinkBy, 1);
+  });
+
+  test('a share above 1080 lines gets more data, a small one no less', () {
+    int at(int height, {int frameRate = 30}) => const ShareLimits()
+        .apply(frameRate: frameRate, sourceHeight: height)
+        .bitrate;
+    expect(at(720), 8000000);
+    expect(at(1080), 8000000);
+    expect(at(1440), closeTo(14222222, 1));
+    expect(at(2160), 32000000);
+    expect(at(4320, frameRate: 144), 40000000);
+  });
+
+  test('any whole height from 1 up is accepted, and nothing means full', () {
+    expect(parseHeight('1080'), (1080, true));
+    expect(parseHeight(' 333 '), (333, true));
+    expect(parseHeight(' '), (null, true));
+    for (final text in ['0', '-5', '720p', '10.5']) {
+      expect(parseHeight(text), (null, false), reason: text);
+    }
   });
 
   test('limits lower the rate, the data and the size', () {

@@ -205,7 +205,11 @@ class _UpdateSteps extends StatelessWidget {
               onPressed: updater.download,
               child: const Text('Update'),
             ),
-            const Text('Nothing changes until you restart Null9.'),
+            Text(
+              updater.isAndroid
+                  ? 'Android asks you before anything changes.'
+                  : 'Nothing changes until you restart Null9.',
+            ),
           ],
           UpdatePhase.downloading => [
             LinearProgressIndicator(
@@ -217,10 +221,21 @@ class _UpdateSteps extends StatelessWidget {
           UpdatePhase.ready => [
             FilledButton(
               onPressed: updater.isInCall ? null : updater.restart,
-              child: const Text('Restart to update'),
+              child: Text(
+                updater.isAndroid ? 'Install update' : 'Restart to update',
+              ),
             ),
             if (updater.isInCall)
-              const Text('You can restart when your call has ended.'),
+              Text(
+                updater.isAndroid
+                    ? 'You can install it when your call has ended.'
+                    : 'You can restart when your call has ended.',
+              ),
+            if (updater.isAndroid)
+              const Text(
+                'Null9 closes while Android installs the update. Open it again '
+                'afterwards.',
+              ),
             if (updater.version case final version? when version != newest)
               Text(
                 'This installs $version first, because this version cannot '
