@@ -153,7 +153,7 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
         Ask::CallRejected { group_id, epoch, what } => {
             current.rejected(from, device, (group_id, epoch), what, now)
         }
-        Ask::CallOutOfStep { group_id, .. } => current.out_of_step(from, device, group_id, now),
+        Ask::CallOutOfStep { group_id } => current.out_of_step(from, device, group_id, now),
         Ask::CallResume { group_id, epoch, confirmation_tag } => {
             current.resume(from, device, (group_id, epoch), &confirmation_tag, now);
             Ok(())

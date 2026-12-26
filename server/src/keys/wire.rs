@@ -41,14 +41,38 @@ pub struct FromApp {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[allow(clippy::enum_variant_names)] // The names in the document.
 pub enum Ask {
-    CallJoin { key_package: Bytes },
+    CallJoin {
+        key_package: Bytes,
+    },
     CallLeave,
-    CallGroupCreated { group_id: Uuid, group_info: Bytes },
-    CallCommit { group_id: Uuid, epoch: u64, commit: Bytes, welcome: Option<Bytes> },
-    CallReady { group_id: Uuid, epoch: u64 },
-    CallRejected { group_id: Uuid, epoch: u64, what: What },
-    CallOutOfStep { group_id: Uuid, epoch: u64 },
-    CallResume { group_id: Uuid, epoch: u64, confirmation_tag: Bytes },
+    CallGroupCreated {
+        group_id: Uuid,
+        group_info: Bytes,
+    },
+    CallCommit {
+        group_id: Uuid,
+        epoch: u64,
+        commit: Bytes,
+        welcome: Option<Bytes>,
+    },
+    CallReady {
+        group_id: Uuid,
+        epoch: u64,
+    },
+    CallRejected {
+        group_id: Uuid,
+        epoch: u64,
+        what: What,
+    },
+    /// The app also says at which epoch, but the answer is the same for all of them.
+    CallOutOfStep {
+        group_id: Uuid,
+    },
+    CallResume {
+        group_id: Uuid,
+        epoch: u64,
+        confirmation_tag: Bytes,
+    },
 }
 
 #[derive(Clone, Copy, Deserialize, PartialEq)]

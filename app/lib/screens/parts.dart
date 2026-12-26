@@ -117,6 +117,7 @@ class LabelledField extends StatelessWidget {
     this.keyboardType,
     this.autofillHints,
     this.onSubmitted,
+    this.onChanged,
   });
 
   final String label;
@@ -128,6 +129,7 @@ class LabelledField extends StatelessWidget {
   final TextInputType? keyboardType;
   final Iterable<String>? autofillHints;
   final VoidCallback? onSubmitted;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -151,6 +153,7 @@ class LabelledField extends StatelessWidget {
           textInputAction: onSubmitted == null
               ? TextInputAction.next
               : TextInputAction.done,
+          onChanged: onChanged,
           onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
           decoration: InputDecoration(hintText: hint),
         ),

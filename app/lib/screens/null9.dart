@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_model.dart';
-import '../theme/look.dart';
+import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'home_screen.dart';
 import 'parts.dart';
@@ -9,18 +9,24 @@ import 'welcome_screen.dart';
 
 /// The whole app.
 class Null9 extends StatelessWidget {
-  const Null9({super.key, required this.app, this.look = Look.standard});
+  const Null9({super.key, required this.app, required this.settings});
 
   final AppModel app;
-  final Look look;
+  final Settings settings;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = Palette.of(look);
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: settings,
+    builder: (_, _) => _app(Palette.of(settings.look)),
+  );
+
+  Widget _app(Palette palette) {
     return MaterialApp(
       title: 'Null9',
       debugShowCheckedModeBanner: false,
       theme: palette.theme,
+      // Colors follow the sliders in the settings at once.
+      themeAnimationStyle: AnimationStyle.noAnimation,
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
@@ -39,6 +45,7 @@ class Null9 extends StatelessWidget {
             key: ObjectKey(session),
             app: app,
             session: session,
+            settings: settings,
           );
         },
       ),
