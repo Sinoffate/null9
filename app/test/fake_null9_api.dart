@@ -1,9 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/permissions/models.dart';
+
+import 'permissions/fake_permission_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
@@ -15,6 +20,9 @@ class FakeNull9Api implements Null9Api {
   @override
   void Function()? onSignedOut;
 
+  @override
+  late final FakePermissionApi permissions = FakePermissionApi(this);
+
   static const ann = Account(
     id: 'ann',
     username: 'ann',
@@ -24,6 +32,7 @@ class FakeNull9Api implements Null9Api {
   static const everything = {
     'view_channel',
     'send_messages',
+    'attach_files',
     'add_reactions',
     'manage_messages',
     'connect',
@@ -34,6 +43,7 @@ class FakeNull9Api implements Null9Api {
   Account account = ann;
   List<ServerDetails> serverList = [
     const ServerDetails(
+      maxFileBytes: 25000000,
       id: 's1',
       name: 'nullHybrid',
       seq: 100,
@@ -81,7 +91,14 @@ class FakeNull9Api implements Null9Api {
   Completer<void>? holdServers;
   int pageSize = 50;
   int seq = 100;
-  CallGrant grant = const CallGrant(url: 'wss://calls.example', token: 't');
+  CallGrant grant = CallGrant(
+    url: 'wss://calls.example',
+    token: callToken('${ann.id}:1'),
+  );
+
+  /// Looks like a token for the call server that was given to [identity].
+  static String callToken(String identity) =>
+      'x.${base64Url.encode(utf8.encode(jsonEncode({'sub': identity})))}.x';
 
   /// Puts a message in the history, as if someone had sent it.
   Message post(
@@ -111,6 +128,8 @@ class FakeNull9Api implements Null9Api {
     }
     return message;
   }
+
+  void check(String what) => _check(what);
 
   void _check(String what) {
     log.add(what);
@@ -202,8 +221,12 @@ class FakeNull9Api implements Null9Api {
     String serverId, {
     required int maxUses,
     required int expiresInHours,
+    String? roleId,
   }) async {
-    _check('invite to $serverId for $maxUses, $expiresInHours hours');
+    _check(
+      'invite to $serverId for $maxUses, $expiresInHours hours'
+      '${roleId == null ? '' : ' as $roleId'}',
+    );
     return 'c0de';
   }
 
@@ -299,8 +322,11 @@ class FakeNull9Api implements Null9Api {
     String serverId, {
     required String name,
     required ChannelKind kind,
+    String? groupId,
+    List<PermissionOverride> overrides = const [],
   }) async {
     _check('create $name ${kind.name}');
+    permissions.madeWith = (groupId, overrides);
     serverList = [
       for (final server in serverList)
         if (server.id == serverId)
@@ -320,6 +346,7 @@ class FakeNull9Api implements Null9Api {
     required String body,
     required String nonce,
     String? threadRootId,
+    List<String> fileIds = const [],
   }) async {
     _check('send $body');
     for (final message in posted) {
@@ -331,6 +358,7 @@ class FakeNull9Api implements Null9Api {
       by: account.id,
       nonce: nonce,
       root: threadRootId,
+      files: [for (final id in fileIds) announced.remove(id)!],
     );
   }
 
@@ -432,6 +460,46 @@ class FakeNull9Api implements Null9Api {
   Future<void> markThreadRead(String rootId, int seq) async =>
       _check('read thread $rootId $seq');
 
+  /// Files that no message has yet.
+  final Map<String, SharedFile> announced = {};
+
+  /// Runs before each part of an upload is taken.
+  Future<void> Function()? onUpload;
+
+  @override
+  Future<String> announceFile(
+    String channelId, {
+    required String name,
+    required int size,
+  }) async {
+    _check('announce $name');
+    final id = 'f${++seq}';
+    announced[id] = SharedFile(id: id, name: name, size: size);
+    return id;
+  }
+
+  @override
+  Future<void> uploadFile(
+    String fileId,
+    int size,
+    Stream<List<int>> content,
+  ) async {
+    _check('upload $fileId');
+    final bytes = <int>[];
+    await for (final part in content) {
+      await onUpload?.call();
+      bytes.addAll(part);
+    }
+    if (bytes.length != size) throw StateError('Wrong size');
+    contents[fileId] = bytes;
+  }
+
+  @override
+  Future<void> cancelFile(String fileId) async {
+    _check('cancel $fileId');
+    announced.remove(fileId);
+  }
+
   @override
   Future<void> downloadFile(
     String fileId,
@@ -462,6 +530,43 @@ class FakeNull9Api implements Null9Api {
     _check('call $channelId');
     await holdCall?.future;
     return grant;
+  }
+
+  NotificationSettings notifications = const NotificationSettings();
+
+  /// Holds back the notification settings until it completes.
+  Completer<void>? holdNotifications;
+
+  @override
+  Future<NotificationSettings> notificationSettings() async {
+    _check('notifications');
+    final answer = notifications;
+    await holdNotifications?.future;
+    return answer;
+  }
+
+  @override
+  Future<void> setDoNotDisturb(bool on) async {
+    _check('do not disturb $on');
+    notifications = notifications.copyWith(doNotDisturb: on);
+  }
+
+  @override
+  Future<void> setServerNotifications(
+    String serverId,
+    NotifyLevel level,
+  ) async {
+    _check('notify $serverId ${level.name}');
+    notifications = notifications.withServer(serverId, level);
+  }
+
+  @override
+  Future<void> setChannelNotifications(
+    String channelId,
+    NotifyLevel? level,
+  ) async {
+    _check('notify $channelId ${level?.name}');
+    notifications = notifications.withChannel(channelId, level);
   }
 
   @override

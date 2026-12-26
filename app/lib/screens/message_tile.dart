@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../files/file_list.dart';
 import '../message_body/message_body.dart';
+import '../permissions/person_menu.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
 import '../state/session.dart';
@@ -87,7 +88,7 @@ class _MessageTileState extends State<MessageTile> {
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
-    final items = [
+    final items = <Widget>[
       if (widget.mayReact && !message.isDeleted)
         MenuItemButton(
           onPressed: () => unawaited(_addReaction()),
@@ -103,7 +104,7 @@ class _MessageTileState extends State<MessageTile> {
           onPressed: () => session.openThread(message),
           child: const Text('Reply in a thread'),
         ),
-      if (!message.isDeleted)
+      if (message.body.isNotEmpty)
         MenuItemButton(
           onPressed: () => Clipboard.setData(
             ClipboardData(text: readMentions(message.body, session.usernameOf)),
@@ -115,6 +116,15 @@ class _MessageTileState extends State<MessageTile> {
       if (widget.onDelete case final delete? when !message.isDeleted)
         MenuItemButton(onPressed: delete, child: const Text('Delete')),
     ];
+    final about = personActions(context, session, message.authorId);
+    if (about.isNotEmpty) {
+      items.add(
+        SubmenuButton(
+          menuChildren: about,
+          child: Text(session.nameOf(message.authorId)),
+        ),
+      );
+    }
     if (items.isEmpty) return const SizedBox(width: 40);
     // Nothing hovers over a touch screen.
     final isShown =
@@ -325,7 +335,10 @@ class PendingTile extends StatelessWidget {
       name: 'You',
       time: message.createdAt,
       children: [
-        MessageBody(text: message.body, mentionName: session.nameOf),
+        if (message.body.isNotEmpty)
+          MessageBody(text: message.body, mentionName: session.nameOf),
+        for (final file in message.files)
+          Text('${file.name}, ${sizeText(file.size)}'),
         if (message.problem case final problem?) ...[
           Problem('Not sent. $problem'),
           Wrap(
@@ -335,11 +348,20 @@ class PendingTile extends StatelessWidget {
               TextButton(onPressed: onTakeBack, child: const Text('Change it')),
             ],
           ),
-        ] else
+        ] else ...[
           Text(
-            message.isWaiting ? 'Waiting to send' : 'Sending…',
+            message.isWaiting
+                ? 'Waiting to send'
+                : switch (message.progress) {
+                    final progress? when message.isUploading =>
+                      'Sending… ${(progress * 100).floor()}%',
+                    _ => 'Sending…',
+                  },
             style: TextStyle(fontSize: 14, color: palette.muted),
           ),
+          if (message.isUploading)
+            TextButton(onPressed: onTakeBack, child: const Text('Cancel')),
+        ],
       ],
     );
   }

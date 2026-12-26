@@ -2,6 +2,7 @@
 
 mod accounts;
 mod common;
+mod deletion;
 mod files;
 mod invites;
 mod keys;

@@ -1,0 +1,371 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/permissions/models.dart';
+import 'package:null9/permissions/parts.dart';
+
+import 'open_app.dart';
+
+const _roadmap = Place.channel('roadmap');
+const _staff = Place.group('staff');
+
+void main() {
+  late OpenApp it;
+  setUp(() {
+    it = OpenApp();
+    it.permissions.stored = {
+      _roadmap: const [
+        PermissionOverride(
+          Subject.person('tess'),
+          allow: {'view_channel', 'from_a_newer_server'},
+        ),
+      ],
+      _staff: const [
+        PermissionOverride(Subject.role('all'), deny: {'view_channel'}),
+      ],
+    };
+  });
+
+  Finder row(String permission) =>
+      find.widgetWithText(PermissionRow, permission);
+  Finder choice(String permission, String setting) =>
+      find.descendant(of: row(permission), matching: find.text(setting));
+
+  Future<void> choosePlace(WidgetTester tester, String name) async {
+    await tapOn(tester, find.byType(DropdownButtonFormField<Place>));
+    await tapOn(tester, find.text(name).last);
+  }
+
+  Finder person(String name) => find.widgetWithText(PickRow, name);
+
+  testDesktop('saves one person without losing what it does not know', (
+    tester,
+  ) async {
+    await it.openSettings(tester, 'Channel permissions');
+    await choosePlace(tester, 'roadmap');
+    expect(find.textContaining('has its own settings'), findsOneWidget);
+    await tapOn(tester, person('Tess'));
+    expect(isEnabled(tester, 'Save'), isFalse);
+    await tapOn(tester, choice('Write messages', 'Deny'));
+    expect(find.text('Not saved yet'), findsOneWidget);
+    await tapOn(tester, button('Save'));
+    // Nobody is affected, so it does not ask.
+    expect(
+      it.api.log,
+      contains(
+        'save c1 channel roadmap {"user_id":"tess",'
+        '"allow":["view_channel","from_a_newer_server"],'
+        '"deny":["send_messages"]}',
+      ),
+    );
+    expect(find.text('Not saved yet'), findsNothing);
+    expect(isEnabled(tester, 'Save'), isFalse);
+  });
+
+  testDesktop('shows who a group change affects before saving', (tester) async {
+    it.permissions.effect = const Effect(
+      check: 'c2',
+      channels: ['room'],
+      unchangedChannels: ['roadmap'],
+      people: [
+        AffectedPerson('vee', lost: {'view_channel', 'connect'}),
+        AffectedPerson(
+          'tess',
+          gained: {'speak'},
+          lost: {'from_a_newer_server'},
+        ),
+      ],
+    );
+    await it.openSettings(tester, 'Channel permissions');
+    await choosePlace(tester, 'Staff (group)');
+    await tapOn(tester, person('Builder'));
+    await tapOn(tester, choice('Talk in calls', 'Allow'));
+    await tapOn(tester, button('Save'));
+    expect(find.text('Save changes to Staff?'), findsOneWidget);
+    expect(find.text('1 person loses access'), findsOneWidget);
+    expect(find.text('Nobody gains access'), findsOneWidget);
+    expect(
+      find.text(
+        'Can now: talk in calls. Can no longer: something that this version of '
+        'the app cannot name',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Stays as it is: roadmap, with its own settings.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        'Anyone who may no longer join is taken out of a call in Staff room. '
+        "Channels you can't see are not listed.",
+      ),
+      findsOneWidget,
+    );
+    expect(it.api.log.where((entry) => entry.startsWith('save')), isEmpty);
+    await tapOn(tester, button('Go back'));
+    expect(it.api.log.where((entry) => entry.startsWith('save')), isEmpty);
+    expect(find.text('Not saved yet'), findsOneWidget);
+  });
+
+  testDesktop('shows the new result if something changed meanwhile', (
+    tester,
+  ) async {
+    await it.openSettings(tester, 'Channel permissions');
+    await choosePlace(tester, 'Staff (group)');
+    await tapOn(tester, choice('Talk in calls', 'Deny'));
+    await tapOn(tester, button('Save'));
+    expect(find.text('Nobody loses access'), findsOneWidget);
+    it.permissions
+      ..refusal = const ApiException(ApiProblem.conflict, 'Look again.')
+      ..effect = const Effect(
+        check: 'c3',
+        people: [
+          AffectedPerson('vee', lost: {'view_channel'}),
+        ],
+      );
+    await tapOn(tester, button('Save changes'));
+    expect(find.text('1 person loses access'), findsOneWidget);
+    expect(find.textContaining('changed in the meantime'), findsOneWidget);
+    await tapOn(tester, button('Save changes'));
+    expect(it.api.log.last, isNot(startsWith('try')));
+    expect(
+      it.api.log.where((entry) => entry.startsWith('save c3 group staff')),
+      hasLength(1),
+    );
+  });
+
+  testDesktop('says who was in the way of a change', (tester) async {
+    it.permissions.refusal = const ApiException(
+      ApiProblem.forbidden,
+      'That needs a higher role than yours.',
+      userId: 'mako',
+    );
+    await it.openSettings(tester, 'Channel permissions');
+    await choosePlace(tester, 'roadmap');
+    await tapOn(tester, button('Follow Staff again'));
+    expect(
+      find.text('That needs a higher role than yours. In the way: Mako.'),
+      findsOneWidget,
+    );
+    expect(it.api.log, contains('try roadmap {"follows_group":true}'));
+  });
+
+  testDesktop('shows a channel that follows its group without controls', (
+    tester,
+  ) async {
+    it.permissions.stored[const Place.channel('room')] =
+        it.permissions.stored[_staff]!;
+    await it.openSettings(tester, 'Channel permissions');
+    await choosePlace(tester, 'Staff room');
+    expect(find.textContaining('follows Staff.'), findsOneWidget);
+    expect(find.byType(SettingPicker), findsNothing);
+    expect(
+      find.descendant(
+        of: row('See the channel and read it'),
+        matching: find.text('Denied'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Add a person'), findsNothing);
+    // Only what suits a voice channel.
+    expect(row('Write messages'), findsNothing);
+    await tapOn(tester, button('Give it its own settings'));
+    expect(it.api.log, contains('try room {"follows_group":false}'));
+  });
+
+  testDesktop('makes and removes an exception for one person', (tester) async {
+    await it.openSettings(tester, 'Channel permissions');
+    await choosePlace(tester, 'roadmap');
+    await tapOn(tester, button('Add a person'));
+    // Tess has one already, and Ann cannot make one for herself.
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(PickRow),
+      ),
+      findsNWidgets(2),
+    );
+    await tapOn(tester, person('Vee'));
+    expect(find.text('Vee in roadmap'), findsOneWidget);
+    expect(find.text('Remove this exception'), findsNothing);
+    await tapOn(tester, person('Tess'));
+    await tapOn(tester, button('Remove this exception'));
+    expect(
+      it.api.log,
+      contains(
+        'save c1 channel roadmap {"user_id":"tess","allow":[],"deny":[]}',
+      ),
+    );
+  });
+
+  testDesktop('says what comes out of a permission that is not set', (
+    tester,
+  ) async {
+    it.permissions.whyAnswer = const Reasons([
+      Reason(
+        permission: 'send_messages',
+        isAllowed: true,
+        decidedBy: 'roles',
+        roleIds: ['all'],
+      ),
+      Reason(
+        permission: 'view_channel',
+        isAllowed: false,
+        decidedBy: 'timeout',
+      ),
+    ]);
+    await it.openSettings(tester, 'Channel permissions');
+    await choosePlace(tester, 'roadmap');
+    await tapOn(tester, person('Tess'));
+    expect(
+      find.text('Not set, so Tess can: Allowed by the role Everyone'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Allowed here, but Tess cannot: Tess is timed out'),
+      findsOneWidget,
+    );
+  });
+
+  testDesktop('explains what a lead may not change', (tester) async {
+    it.api.serverList = [
+      serverWith(ownerId: 'mako', held: {'view_channel', 'manage_roles'}),
+    ];
+    it.api.memberList = [
+      ...people.skip(1),
+      const Member(
+        id: 'ann',
+        username: 'ann',
+        displayName: 'Ann',
+        roleIds: {'mod'},
+      ),
+    ];
+    await it.openSettings(tester, 'Channel permissions');
+    await choosePlace(tester, 'roadmap');
+    await tapOn(tester, person('Builder'));
+    expect(find.byType(SettingPicker), findsNWidgets(2));
+    expect(
+      find.text('You cannot give this, because you do not have it'),
+      findsWidgets,
+    );
+    await tapOn(tester, person('Moderator'));
+    expect(find.byType(SettingPicker), findsNothing);
+    expect(find.textContaining('roles below your highest'), findsOneWidget);
+  });
+
+  testDesktop('moves a channel to a group and follows it', (tester) async {
+    await it.openSettings(tester, 'Channel permissions');
+    await choosePlace(tester, 'netcode');
+    await tapOn(tester, find.byTooltip('More for netcode'));
+    await tapOn(tester, find.text('Move to a group'));
+    await tapOn(tester, find.widgetWithText(RadioListTile<String?>, 'Staff'));
+    await tapOn(tester, find.text('Follow the permissions of Staff'));
+    await tapOn(tester, button('Move'));
+    expect(
+      it.api.log,
+      contains('save c1 netcode {"group_id":"staff","follows_group":true}'),
+    );
+  });
+
+  testDesktop('makes, renames and deletes groups', (tester) async {
+    await it.openSettings(tester, 'Channel permissions');
+    await tapOn(tester, find.text('Make a group'));
+    await tapOn(tester, button('Make group'));
+    expect(find.text('Type a name first.'), findsOneWidget);
+    await tester.enterText(field('Group name'), 'Games');
+    await tapOn(tester, button('Make group'));
+    expect(it.api.log, contains('make group Games'));
+    await choosePlace(tester, 'Staff (group)');
+    await tapOn(tester, find.byTooltip('More for Staff'));
+    await tapOn(tester, find.text('Delete'));
+    await tapOn(tester, button('Delete group'));
+    expect(it.api.log, contains('delete group staff'));
+  });
+
+  group('making a channel', () {
+    Future<void> start(WidgetTester tester) async {
+      await it.open(tester);
+      await tapOn(tester, find.text('Make a channel'));
+      await tester.enterText(field('Channel name'), 'plans');
+    }
+
+    testDesktop('is open to everyone unless asked otherwise', (tester) async {
+      await start(tester);
+      await tapOn(tester, button('Make channel'));
+      final (groupId, overrides) = it.permissions.madeWith!;
+      expect(groupId, isNull);
+      expect(overrides, isEmpty);
+    });
+
+    testDesktop('hides it from the start', (tester) async {
+      await start(tester);
+      await tapOn(tester, find.text('Only roles and people you choose'));
+      await tapOn(tester, find.widgetWithText(FilterChip, 'Builder'));
+      await tapOn(tester, button('Make channel'));
+      final (_, overrides) = it.permissions.madeWith!;
+      expect(
+        [for (final entry in overrides) entry.toJson()],
+        [
+          {
+            'role_id': 'all',
+            'allow': <String>[],
+            'deny': ['view_channel'],
+          },
+          {
+            'role_id': 'builder',
+            'allow': ['view_channel'],
+            'deny': <String>[],
+          },
+        ],
+      );
+    });
+
+    testDesktop('says when the group does not allow a private one', (
+      tester,
+    ) async {
+      final server = serverWith(ownerId: 'mako');
+      it.api.serverList = [
+        ServerDetails(
+          id: server.id,
+          name: server.name,
+          seq: server.seq,
+          ownerId: server.ownerId,
+          permissions: server.permissions,
+          roles: server.roles,
+          channels: server.channels,
+          groups: const [
+            Group(
+              id: 'staff',
+              name: 'Staff',
+              permissions: {'view_channel', 'manage_channels'},
+            ),
+          ],
+        ),
+      ];
+      it.api.memberList = [
+        for (final member in people)
+          if (member.id != 'ann') member,
+        const Member(
+          id: 'ann',
+          username: 'ann',
+          displayName: 'Ann',
+          roleIds: {'lead'},
+        ),
+      ];
+      await start(tester);
+      await tapOn(tester, find.text('Only roles and people you choose'));
+      await tapOn(tester, find.text('No group'));
+      await tapOn(tester, find.text('Staff').last);
+      expect(
+        find.textContaining("You can't make a private channel in Staff"),
+        findsOneWidget,
+      );
+      await tapOn(tester, button('Make channel'));
+      final (groupId, overrides) = it.permissions.madeWith!;
+      expect(groupId, 'staff');
+      expect(overrides, isEmpty);
+    });
+  });
+}

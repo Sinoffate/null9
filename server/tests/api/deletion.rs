@@ -1,0 +1,554 @@
+//! Deleting an account has to reach everything that is about the person.
+
+use std::{collections::BTreeSet, time::Duration};
+
+use null9_server::deletion;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{
+    common::{Client, PASSWORD, TestServer, text},
+    files::wait_until_empty,
+};
+
+/// The username of the person who goes, and a word in everything that they write or that
+/// is written about them.
+const NAME: &str = "zanzibar";
+
+/// Every column that says something about a person, and what deleting an account does to
+/// it. **A new column has to be added here or to `OTHERS`,** or the test fails. When it
+/// goes here, also give the person something in it in `fill`.
+const ABOUT_PEOPLE: &[(&str, &str)] = &[
+    ("bans.banned_by", "emptied"),
+    ("bans.reason", "goes with the ban on them. A reason they gave for someone else stays"),
+    ("bans.user_id", "goes with the row"),
+    ("call_limits.set_by", "emptied"),
+    ("call_limits.user_id", "goes with the row"),
+    ("channel_notify.user_id", "goes with the row"),
+    ("events.subject_id", "emptied when it is a person"),
+    ("files.name", "goes with the row"),
+    ("files.uploader_id", "goes with the row, and the file with it"),
+    ("invites.created_by", "goes with the row"),
+    ("log.actor_id", "emptied"),
+    ("log.details", "loses the reason in entries about them"),
+    ("log.user_id", "emptied"),
+    ("member_roles.user_id", "goes with the row"),
+    ("members.user_id", "goes with the row"),
+    ("mentions.user_id", "goes with the row"),
+    ("messages.author_id", "emptied"),
+    ("messages.body", "emptied. Other people's messages stay as they are"),
+    ("messages.search", "follows the body"),
+    ("overrides.user_id", "goes with the row"),
+    ("reactions.user_id", "goes with the row"),
+    ("read_markers.user_id", "goes with the row"),
+    ("sessions.device_name", "goes with the row"),
+    ("sessions.user_id", "goes with the row"),
+    ("thread_follows.user_id", "goes with the row"),
+    ("timeouts.given_by", "emptied"),
+    ("timeouts.reason", "goes with the timeout on them"),
+    ("timeouts.user_id", "goes with the row"),
+    ("users.display_name", "goes with the row"),
+    ("users.id", "goes with the row"),
+    ("users.username", "goes with the row"),
+];
+
+/// Columns that say nothing about a person, or nothing without one from the list above in
+/// the same row. `call_groups.state` names the people in a call, in a form that this test
+/// cannot search. It has a test of its own in `keys.rs`. `servers.owner_id` is never
+/// theirs, because someone who owns a server cannot go.
+const OTHERS: &str = "
+    bans: server_id created_at
+    call_groups: channel_id state
+    call_limits: server_id channel_id kind created_at
+    channel_groups: id server_id name position
+    channel_notify: channel_id server_id level
+    channels: id server_id group_id name topic position created_at kind follows_group
+    events: server_id seq kind channel_id created_at
+    files: id channel_id message_id position size uploaded created_at
+    invites: id code server_id created_at expires_at max_uses uses role_id
+    log: id server_id created_at action role_id channel_id group_id was_open by_server
+    member_roles: server_id role_id
+    members: server_id joined_at joined_seq notify
+    mentions: message_id channel_id seq
+    messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
+    overrides: server_id channel_id group_id role_id allow deny
+    reactions: message_id emoji created_at
+    read_markers: channel_id seq
+    removed_files: id
+    roles: id server_id name position permissions
+    servers: id name owner_id last_event created_at screen_max_height screen_max_fps
+        screen_max_kbps
+    sessions: id token_hash created_at last_used_at expires_at
+    thread_follows: root_id seq
+    timeouts: server_id created_at until
+    users: password_hash is_admin created_at do_not_disturb being_deleted
+";
+
+fn others() -> Vec<String> {
+    let mut table = "";
+    let mut columns = Vec::new();
+    for word in OTHERS.split_whitespace() {
+        match word.strip_suffix(':') {
+            Some(name) => table = name,
+            None => columns.push(format!("{table}.{word}")),
+        }
+    }
+    columns
+}
+
+/// Every column in the database.
+async fn columns(db: &PgPool) -> BTreeSet<String> {
+    let query = "SELECT c.relname || '.' || a.attname FROM pg_attribute a
+         JOIN pg_class c ON c.oid = a.attrelid
+         WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'm')
+             AND a.attnum > 0 AND NOT a.attisdropped AND c.relname <> '_sqlx_migrations'";
+    sqlx::query_scalar(query).fetch_all(db).await.unwrap().into_iter().collect()
+}
+
+/// The columns that hold any of these somewhere.
+async fn holding(db: &PgPool, wanted: &[&str]) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for column in columns(db).await {
+        let (table, name) = column.split_once('.').unwrap();
+        let query = format!(
+            "SELECT EXISTS (SELECT FROM {table} WHERE {name}::text ILIKE ANY(ARRAY(
+                 SELECT '%' || word || '%' FROM unnest($1) AS word)))"
+        );
+        let words: Vec<String> = wanted.iter().map(|&word| word.to_owned()).collect();
+        let query = sqlx::query_scalar(sqlx::AssertSqlSafe(query)).bind(words);
+        if query.fetch_one(db).await.unwrap() {
+            found.insert(column);
+        }
+    }
+    found
+}
+
+async fn delete(person: &Client) {
+    person.post("/me/delete", json!({ "password": PASSWORD })).await.ok(204);
+}
+
+/// Waits until the server has erased everything that they wrote.
+async fn wait_until_gone(db: &PgPool) {
+    for _ in 0..200 {
+        let left = "SELECT count(*) FROM users WHERE being_deleted";
+        if sqlx::query_scalar::<_, i64>(left).fetch_one(db).await.unwrap() == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the account is still there");
+}
+
+#[sqlx::test]
+async fn every_column_is_on_a_list(db: PgPool) {
+    let mut listed: Vec<String> = ABOUT_PEOPLE.iter().map(|(c, _)| c.to_string()).collect();
+    listed.extend(others());
+    let count = listed.len();
+    let listed: BTreeSet<String> = listed.into_iter().collect();
+    assert_eq!(listed.len(), count, "a column is listed twice");
+    assert_eq!(listed, columns(&db).await, "say what deleting an account does to a new column");
+}
+
+/// Gives the person something in every column about people.
+async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
+    zan.patch("/me", json!({ "display_name": "Zanzibar" })).await.ok(200);
+    let everything = json!(["administrator"]);
+    ann.give_role(id, zan, everything).await;
+    let voice = ann.voice_channel(id).await;
+
+    let root = text(&zan.say(channel, "zanzibar was here").await["id"]);
+    let theirs = text(&ann.say(channel, "a thread").await["id"]);
+    let reply = json!({ "body": "zanzibar again", "thread_root_id": theirs });
+    zan.post_message(channel, reply).await.ok(201);
+    // The name too, because the search index splits some ids into pieces.
+    let ask = format!("ask zanzibar, <@{}>", zan.id);
+    let mention = json!({ "body": ask, "thread_root_id": root });
+    ann.post_message(channel, mention).await.ok(201);
+    for (message, person) in [(&theirs, zan), (&root, ann)] {
+        let body = json!({ "emoji": "👍", "reacted": true });
+        person.put(&format!("/messages/{message}/reactions"), body).await.ok(200);
+    }
+    zan.put(&format!("/channels/{channel}/read"), json!({ "seq": 1000 })).await.ok(204);
+    let level = json!({ "level": "all" });
+    zan.put(&format!("/channels/{channel}/notifications"), level).await.ok(204);
+
+    // One file in a message, and one that was not sent yet.
+    let mut files = Vec::new();
+    for name in ["zanzibar.txt", "zanzibar 2.txt"] {
+        let file = zan.announce(channel, name, 5).await;
+        assert_eq!(zan.upload(&file, b"hello".to_vec()).await, 204);
+        files.push(file);
+    }
+    zan.post_message(channel, json!({ "file_ids": [files[0]] })).await.ok(201);
+
+    zan.invite(id).await;
+    let bob = server.join(ann, id, "bob").await;
+    let why = json!({ "minutes": 5, "reason": "spam" });
+    zan.put(&format!("/servers/{id}/timeouts/{}", bob.id), why).await.ok(200);
+    let mute = format!("/channels/{voice}/call/members/{}/mute", bob.id);
+    zan.put(&mute, Value::Null).await.ok(204);
+    let deny = json!({ "deny": ["speak"] });
+    let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
+    ann.put(&exception, deny).await.ok(204);
+    let cat = server.join(ann, id, "cat").await;
+    zan.put(&format!("/servers/{id}/bans/{}", cat.id), json!({ "reason": "spam" })).await.ok(204);
+
+    // What was done to them, in a server that they are not in any more.
+    let (other, _) = ann.create_server().await;
+    let code = ann.invite(&other).await;
+    zan.post("/invites/accept", json!({ "code": code })).await.ok(200);
+    let voice = ann.voice_channel(&other).await;
+    let mute = format!("/channels/{voice}/call/members/{}/mute", zan.id);
+    ann.put(&mute, Value::Null).await.ok(204);
+    let why = json!({ "minutes": 5, "reason": "zanzibar was rude" });
+    ann.put(&format!("/servers/{other}/timeouts/{}", zan.id), why).await.ok(200);
+    let why = json!({ "reason": "zanzibar was rude" });
+    ann.put(&format!("/servers/{other}/bans/{}", zan.id), why).await.ok(204);
+    sqlx::query("UPDATE sessions SET device_name = 'zanzibar' WHERE user_id = $1")
+        .bind(zan.id.parse::<Uuid>().unwrap())
+        .execute(&server.db)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test]
+async fn nothing_about_the_person_is_left(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let zan = server.join(&ann, &id, NAME).await;
+    fill(&server, &ann, &zan, &id, &channel).await;
+
+    let traces = [NAME, zan.id.as_str()];
+    let about: BTreeSet<String> = ABOUT_PEOPLE.iter().map(|(c, _)| c.to_string()).collect();
+    assert_eq!(holding(&db, &traces).await, about, "`fill` has to cover every listed column");
+
+    delete(&zan).await;
+    wait_until_gone(&db).await;
+    // Only what someone else wrote, and its search index.
+    let others_words = ["messages.body", "messages.search"].map(str::to_owned).into();
+    assert_eq!(holding(&db, &traces).await, others_words);
+    let kept: Vec<String> =
+        sqlx::query_scalar("SELECT body FROM messages WHERE body <> '' ORDER BY seq")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
+    wait_until_empty(&server.files).await;
+
+    // What they did to others still holds, and the log keeps both.
+    let limits: i64 =
+        sqlx::query_scalar("SELECT (SELECT count(*) FROM bans) + (SELECT count(*) FROM timeouts)")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(limits, 2);
+    let log = ann.get(&format!("/servers/{id}/log?action=member_banned")).await.ok(200);
+    let entry = &log["entries"][0];
+    assert_eq!((&entry["actor_id"], &entry["by_server"]), (&Value::Null, &json!(false)));
+    assert_eq!(entry["details"]["reason"], "spam");
+}
+
+#[sqlx::test]
+async fn threads_still_make_sense(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let root = text(&bob.say(&channel, "who comes?").await["id"]);
+    bob.say(&channel, "nobody answers this").await;
+    let reply = json!({ "body": "me", "thread_root_id": root });
+    ann.post_message(&channel, reply).await.ok(201);
+
+    delete(&bob).await;
+    wait_until_gone(&db).await;
+    let page = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    assert_eq!(page["messages"].as_array().unwrap().len(), 1);
+    let left = &page["messages"][0];
+    assert_eq!(left["deleted"], true);
+    assert_eq!(left["author_id"], json!(Uuid::nil()));
+    assert_eq!(
+        (&left["author_name"], &left["author_username"]),
+        (&json!("Deleted account"), &json!(""))
+    );
+    assert_eq!(left["reply_count"], 1);
+    let replies = ann.get(&format!("/messages/{root}/replies")).await.ok(200);
+    assert_eq!(replies["messages"][0]["body"], "me");
+    let threads = ann.get(&format!("/servers/{id}/threads")).await.ok(200);
+    assert_eq!(threads["threads"][0]["root"]["author_name"], "Deleted account");
+    ann.delete(&format!("/messages/{root}")).await.ok(204);
+}
+
+#[sqlx::test]
+async fn deleting_needs_the_password_and_ends_the_account_at_once(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let phone = server.sign_in("bob").await;
+    let wrong = json!({ "password": "not the password" });
+    bob.post("/me/delete", wrong.clone()).await.ok(403);
+    server.anyone().post("/me/delete", json!({ "password": PASSWORD })).await.ok(401);
+    bob.get("/me").await.ok(200);
+
+    let mut live = phone.live(json!({})).await;
+    live.next_of("ready").await;
+    delete(&bob).await;
+    for device in [&bob, &phone] {
+        device.get("/me").await.ok(401);
+    }
+    // The other device hears why it was signed out.
+    assert_eq!(live.next().await, 4002);
+    let old = json!({ "username": "bob", "password": PASSWORD });
+    server.anyone().post("/sign-in", old).await.ok(401);
+
+    // Someone else can have the name, and gets nothing with it.
+    let another = server.join(&ann, &id, "bob").await;
+    assert_ne!(another.id, bob.id);
+
+    // Guessing is cut off.
+    for _ in 0..5 {
+        another.post("/me/delete", wrong.clone()).await.ok(403);
+    }
+    another.post("/me/delete", wrong).await.ok(429);
+}
+
+#[sqlx::test]
+async fn nobody_can_sign_in_while_the_messages_are_being_erased(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    server.join(&ann, &id, "bob").await;
+    // Only the first step, as if the server had stopped right after it.
+    let account = deletion::look_up(&db, "bob").await.unwrap();
+    deletion::close(&db, account.id, &account.password_hash, None).await.unwrap();
+    let name: String = sqlx::query_scalar("SELECT username FROM users WHERE being_deleted")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    for username in ["bob", &name] {
+        for password in [PASSWORD, ""] {
+            let body = json!({ "username": username, "password": password });
+            server.anyone().post("/sign-in", body).await.ok(401);
+        }
+    }
+    let invite = ann.invite(&id).await;
+    let body = json!({ "invite": invite, "username": name, "password": PASSWORD });
+    server.anyone().post("/register", body).await.ok(400);
+    // It cannot be started twice.
+    assert!(deletion::close(&db, account.id, "", None).await.is_err());
+
+    // A server that starts again finishes the work.
+    drop(server);
+    let _server = TestServer::start(db.clone()).await;
+    wait_until_gone(&db).await;
+}
+
+#[sqlx::test]
+async fn an_owner_and_the_last_administrator_cannot_go(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let body = json!({ "password": PASSWORD });
+    let refused = ann.post("/me/delete", body.clone()).await.ok(409);
+    assert!(text(&refused["error"]["message"]).contains("last account"), "{refused}");
+
+    server.admin("cat").await;
+    let refused = ann.post("/me/delete", body).await.ok(409);
+    assert!(text(&refused["error"]["message"]).contains("you own"), "{refused}");
+    ann.get(&format!("/servers/{id}")).await.ok(200);
+
+    ann.put(&format!("/servers/{id}/owner"), json!({ "user_id": bob.id })).await.ok(204);
+    delete(&ann).await;
+    assert_eq!(bob.get(&format!("/servers/{id}")).await.ok(200)["owner_id"], json!(bob.id));
+}
+
+#[sqlx::test]
+async fn the_last_two_administrators_cannot_both_go(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let (ann, bob) = (server.admin("ann").await, server.admin("bob").await);
+    let body = json!({ "password": PASSWORD });
+    let (a, b) = tokio::join!(ann.post("/me/delete", body.clone()), bob.post("/me/delete", body));
+    let mut statuses = [a.status, b.status];
+    statuses.sort();
+    assert_eq!(statuses, [204, 409]);
+}
+
+#[sqlx::test]
+async fn others_are_told_to_load_the_server_again(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    bob.say(&channel, "hello").await;
+    let seq = ann.get(&format!("/servers/{id}")).await.ok(200)["seq"].clone();
+    let mut live = ann.live(json!({ (id.as_str()): seq })).await;
+    live.next_of("ready").await;
+
+    delete(&bob).await;
+    // Whether "left" still arrives depends on which is faster.
+    let told = loop {
+        let message = live.next().await;
+        if message["type"] == "resync" {
+            break message;
+        }
+        assert_eq!(message["kind"], "member_left", "{message}");
+    };
+    assert_eq!(told["server_id"], json!(id));
+    wait_until_gone(&db).await;
+    // An app that was away hears it too, and nobody's id.
+    let mut away = ann.live(json!({ (id.as_str()): 0 })).await;
+    away.next_of("ready").await;
+    let page = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    assert_eq!(page["messages"], json!([]));
+    let mut told = false;
+    while !told {
+        let message = away.next().await;
+        assert!(!message.to_string().contains(&bob.id), "{message}");
+        told = message["type"] == "resync";
+    }
+}
+
+#[sqlx::test]
+async fn years_of_messages_go_in_every_server(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let (other, elsewhere) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let code = ann.invite(&other).await;
+    bob.post("/invites/accept", json!({ "code": code })).await.ok(200);
+    for channel in [channel, elsewhere] {
+        // More than fit in one step. Their place in the order does not matter here.
+        sqlx::query(
+            "INSERT INTO messages (id, channel_id, seq, author_id, body, nonce)
+             SELECT gen_random_uuid(), $1, n, $2, 'hello', gen_random_uuid()
+             FROM generate_series(1, 1200) n",
+        )
+        .bind(channel.parse::<Uuid>().unwrap())
+        .bind(bob.id.parse::<Uuid>().unwrap())
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    // They have left one of the servers before.
+    bob.delete(&format!("/servers/{other}/members/{}", bob.id)).await.ok(204);
+    delete(&bob).await;
+    wait_until_gone(&db).await;
+    let left: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM messages WHERE body <> '' OR author_id IS NOT NULL",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Each of these must be refused, or be erased too.
+#[sqlx::test]
+async fn nothing_slips_in_at_the_same_moment(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let (other, _) = ann.create_server().await;
+    for round in 0..8u64 {
+        let bob = server.join(&ann, &id, "bob").await;
+        let code = ann.invite(&other).await;
+        let say = |n: i32| {
+            let (bob, channel) = (bob.clone(), channel.clone());
+            async move {
+                let body = json!({ "body": format!("hello {n}") });
+                let status = bob.post_message(&channel, body).await.status;
+                assert!([201, 401, 404].contains(&status), "{status}");
+            }
+        };
+        let share = async {
+            let body = json!({ "name": "a.txt", "size": 5 });
+            let reply = bob.post(&format!("/channels/{channel}/files"), body).await;
+            assert!([201, 401, 404].contains(&reply.status), "{}", reply.status);
+            if reply.status == 201 {
+                let status = bob.upload(&text(&reply.body["id"]), b"hello".to_vec()).await;
+                assert!([204, 401, 404].contains(&status), "{status}");
+            }
+        };
+        let join = async {
+            let status = bob.post("/invites/accept", json!({ "code": code })).await.status;
+            assert!([200, 401].contains(&status), "{status}");
+        };
+        let invite = async {
+            let status = bob.post(&format!("/servers/{id}/invites"), json!({})).await.status;
+            assert!([201, 401, 403, 404].contains(&status), "{status}");
+        };
+        let go = async {
+            tokio::time::sleep(Duration::from_millis(round * 3)).await;
+            let body = json!({ "password": PASSWORD });
+            let mut status = bob.post("/me/delete", body.clone()).await.status;
+            while status == 409 {
+                // They joined the other server at that very moment.
+                status = bob.post("/me/delete", body.clone()).await.status;
+            }
+            assert_eq!(status, 204);
+        };
+        // A name that comes too late must not replace "Deleted account".
+        let rename = async {
+            for n in 0..6 {
+                let body = json!({ "display_name": format!("Bobby {round} {n}") });
+                let status = bob.patch("/me", body).await.status;
+                assert!([200, 401, 409, 429].contains(&status), "{status}");
+            }
+        };
+        // Checking the password takes a while, so the others start a little later.
+        let rest = async {
+            tokio::time::sleep(Duration::from_millis(15)).await;
+            tokio::join!(say(1), say(2), say(3), say(4), share, join, invite, rename);
+        };
+        tokio::join!(go, rest);
+        wait_until_gone(&db).await;
+        assert_eq!(holding(&db, &[&bob.id]).await, BTreeSet::new());
+        let left: i64 = sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM messages WHERE body <> '')
+                 + (SELECT count(*) FROM files) + (SELECT count(*) FROM members)
+                 + (SELECT count(*) FROM invites WHERE created_by IS NULL)",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        // Ann, in both of her servers.
+        assert_eq!(left, 2);
+    }
+    wait_until_empty(&server.files).await;
+}
+
+#[sqlx::test]
+async fn one_that_cannot_be_erased_does_not_hold_up_the_others(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    for person in [&bob, &cat] {
+        person.say(&channel, "hello").await;
+    }
+    // Bob comes first in the table.
+    let refuse = format!(
+        "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'no'; END $$;
+         CREATE TRIGGER refuse BEFORE DELETE ON users FOR EACH ROW
+             WHEN (OLD.id = '{}') EXECUTE FUNCTION refuse()",
+        bob.id
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(refuse)).execute(&db).await.unwrap();
+    delete(&bob).await;
+    delete(&cat).await;
+    let gone = "SELECT NOT EXISTS (SELECT FROM users WHERE id = $1)";
+    let cat: Uuid = cat.id.parse().unwrap();
+    for _ in 0..100 {
+        if sqlx::query_scalar(gone).bind(cat).fetch_one(&db).await.unwrap() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the second account is still there");
+}

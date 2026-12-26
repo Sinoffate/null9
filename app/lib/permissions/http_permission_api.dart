@@ -1,0 +1,241 @@
+import '../api/models.dart';
+import '../api/null9_api.dart';
+import 'models.dart';
+import 'permission_api.dart';
+
+/// Sends one request and answers with the JSON that came back.
+typedef Ask = Future<Object?> Function(
+  String method,
+  String path, {
+  Json? body,
+  Map<String, String>? query,
+});
+
+class HttpPermissionApi implements PermissionApi {
+  const HttpPermissionApi(this._ask);
+
+  final Ask _ask;
+
+  static const _trial = {'dry_run': 'true'};
+
+  @override
+  Future<void> createRole(
+    String serverId, {
+    required String name,
+    Set<String> permissions = const {},
+  }) => _ask(
+    'POST',
+    '/servers/$serverId/roles',
+    body: {
+      'name': name,
+      'permissions': [...permissions],
+    },
+  );
+
+  @override
+  Future<List<ReadyMadeRole>> readyMadeRoles() =>
+      readAnswers(_ask('GET', '/ready-made-roles'), ReadyMadeRole.fromJson);
+
+  @override
+  Future<void> updateRole(
+    String serverId,
+    String roleId, {
+    String? name,
+    Set<String>? permissions,
+    int? position,
+  }) => _ask(
+    'PATCH',
+    '/servers/$serverId/roles/$roleId',
+    body: {
+      'name': ?name,
+      'permissions': ?permissions?.toList(),
+      'position': ?position,
+    },
+  );
+
+  @override
+  Future<void> deleteRole(String serverId, String roleId) =>
+      _ask('DELETE', '/servers/$serverId/roles/$roleId');
+
+  @override
+  Future<void> setMemberRole(
+    String serverId, {
+    required String userId,
+    required String roleId,
+    required bool isGiven,
+  }) => _ask(
+    isGiven ? 'PUT' : 'DELETE',
+    '/servers/$serverId/members/$userId/roles/$roleId',
+  );
+
+  static String _overrides(String serverId, Place place) => place.isGroup
+      ? '/servers/$serverId/groups/${place.id}/overrides'
+      : '/channels/${place.id}/overrides';
+
+  @override
+  Future<List<PermissionOverride>> overrides(String serverId, Place place) =>
+      readAnswers(
+        _ask('GET', _overrides(serverId, place)),
+        PermissionOverride.fromJson,
+      );
+
+  Future<Object?> _putOverride(
+    String serverId,
+    Place place,
+    PermissionOverride change,
+    Map<String, String> query,
+  ) {
+    final subject = change.subject;
+    return _ask(
+      'PUT',
+      '${_overrides(serverId, place)}/'
+          '${subject.isPerson ? 'members/' : ''}${subject.id}',
+      query: query,
+      body: {
+        'allow': [...change.allow],
+        'deny': [...change.deny],
+      },
+    );
+  }
+
+  @override
+  Future<Effect> tryOverride(
+    String serverId,
+    Place place,
+    PermissionOverride change,
+  ) => readAnswer(
+    _putOverride(serverId, place, change, _trial),
+    Effect.fromJson,
+  );
+
+  @override
+  Future<void> saveOverride(
+    String serverId,
+    Place place,
+    PermissionOverride change, {
+    required String check,
+  }) => _putOverride(serverId, place, change, {'expect': check});
+
+  @override
+  Future<Effect> tryChannel(String channelId, ChannelChange change) =>
+      readAnswer(
+        _ask(
+          'PATCH',
+          '/channels/$channelId',
+          query: _trial,
+          body: change.toJson(),
+        ),
+        Effect.fromJson,
+      );
+
+  @override
+  Future<void> saveChannel(
+    String channelId,
+    ChannelChange change, {
+    String? check,
+  }) => _ask(
+    'PATCH',
+    '/channels/$channelId',
+    query: {'expect': ?check},
+    body: change.toJson(),
+  );
+
+  @override
+  Future<void> deleteChannel(String channelId) =>
+      _ask('DELETE', '/channels/$channelId');
+
+  @override
+  Future<String> createGroup(String serverId, String name) => readAnswer(
+    _ask('POST', '/servers/$serverId/groups', body: {'name': name}),
+    (json) => json['id'] as String,
+  );
+
+  @override
+  Future<void> renameGroup(String serverId, String groupId, String name) =>
+      _ask('PATCH', '/servers/$serverId/groups/$groupId', body: {'name': name});
+
+  @override
+  Future<void> deleteGroup(String serverId, String groupId) =>
+      _ask('DELETE', '/servers/$serverId/groups/$groupId');
+
+  @override
+  Future<Reasons> reasons(String channelId, String userId) => readAnswer(
+    _ask('GET', '/channels/$channelId/access/$userId'),
+    Reasons.fromJson,
+  );
+
+  @override
+  Future<Preview> preview(String serverId, Subject subject) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/preview',
+      query: {(subject.isPerson ? 'user_id' : 'role_id'): subject.id},
+    ),
+    Preview.fromJson,
+  );
+
+  @override
+  Future<List<Timeout>> timeouts(String serverId) =>
+      readAnswers(_ask('GET', '/servers/$serverId/timeouts'), Timeout.fromJson);
+
+  @override
+  Future<void> timeOut(
+    String serverId,
+    String userId, {
+    required int minutes,
+    String reason = '',
+  }) => _ask(
+    'PUT',
+    '/servers/$serverId/timeouts/$userId',
+    body: {'minutes': minutes, 'reason': reason},
+  );
+
+  @override
+  Future<void> endTimeout(String serverId, String userId) =>
+      _ask('DELETE', '/servers/$serverId/timeouts/$userId');
+
+  @override
+  Future<void> removeMember(String serverId, String userId) =>
+      _ask('DELETE', '/servers/$serverId/members/$userId');
+
+  @override
+  Future<List<Ban>> bans(String serverId) =>
+      readAnswers(_ask('GET', '/servers/$serverId/bans'), Ban.fromJson);
+
+  @override
+  Future<void> ban(String serverId, String userId, {String reason = ''}) =>
+      _ask('PUT', '/servers/$serverId/bans/$userId', body: {'reason': reason});
+
+  @override
+  Future<void> undoBan(String serverId, String userId) =>
+      _ask('DELETE', '/servers/$serverId/bans/$userId');
+
+  @override
+  Future<List<Invite>> invites(String serverId) =>
+      readAnswers(_ask('GET', '/servers/$serverId/invites'), Invite.fromJson);
+
+  @override
+  Future<void> deleteInvite(String serverId, String inviteId) =>
+      _ask('DELETE', '/servers/$serverId/invites/$inviteId');
+
+  @override
+  Future<LogPage> log(
+    String serverId, {
+    String? before,
+    String? action,
+    String? actorId,
+    String? userId,
+  }) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/log',
+      query: {
+        'before': ?before,
+        'action': ?action,
+        'actor_id': ?actorId,
+        'user_id': ?userId,
+      },
+    ),
+    LogPage.fromJson,
+  );
+}

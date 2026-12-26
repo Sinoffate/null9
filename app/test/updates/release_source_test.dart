@@ -49,6 +49,10 @@ void main() {
     ),
   );
 
+  test('gets updates from GitHub unless it was built for a trial', () {
+    expect(testUpdates, isNull);
+  });
+
   test('lists released versions, newest first', () async {
     answerWith([_entry('0.9.0'), _entry('0.10.0'), _entry('0.3.0')]);
     final releases = await source().fetch();

@@ -12,7 +12,8 @@ too, so mute, deafen and leave stay in reach on every one of them.
 - Allow, deny and not set are three separate choices, each with a word and an icon.
   "Not set" always says what happens as a result.
 - The app never works out a permission itself. Every "can" and "cannot" is the server's
-  own answer, so a screen cannot disagree with what the server does.
+  own answer, so a screen cannot disagree with what the server does. The app compares
+  ranks only to choose which actions to offer, and the server still decides.
 - Something a person may not change is shown with the reason, not hidden, as long as they
   may see it. Menus leave out actions that the person cannot use.
 - Nothing names or counts a channel that the viewer may not see. Previews, channel counts
@@ -73,8 +74,9 @@ what will happen.
 | The setting that decided it, with a button to open it | The role, group, channel, exception or timeout behind the answer |
 | Preview as a role or a person | The channels that role or person can see, limited to those the viewer can see too |
 
-- A preview shows the channel list and what could be done there. Messages stay the
-  viewer's own, and nothing can be sent.
+- A preview lists the channels, what could be done in each, and which of the viewer's
+  channels are hidden. It is a page of its own, so no messages are in it and nothing can
+  be sent. The picture above shows an earlier idea.
 - A preview never shows someone's unread messages, mentions or anything else private to
   them.
 
@@ -146,3 +148,6 @@ move with buttons, so ordering works by keyboard.
 
 The log always says that entries about channels the viewer can't see are not listed. It
 never holds message text. Entries are deleted after 90 days.
+
+Someone who has deleted their account is shown as "Deleted account" in the muted color, and
+what the server did by itself as "The server".

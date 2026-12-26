@@ -80,8 +80,9 @@ impl Entry {
         let (channel_id, group_id) = self.place.map_or((None, None), Place::ids);
         sqlx::query(
             "INSERT INTO log
-                 (id, server_id, actor_id, action, user_id, role_id, channel_id, group_id, details)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+                 (id, server_id, actor_id, action, user_id, role_id, channel_id, group_id, details,
+                  by_server)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $3 IS NULL)",
         )
         .bind(Uuid::now_v7())
         .bind(server_id)
@@ -147,7 +148,9 @@ pub struct Shown {
     id: Uuid,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+    /// Empty for what the server did by itself, or for someone who deleted their account.
     actor_id: Option<Uuid>,
+    by_server: bool,
     action: String,
     user_id: Option<Uuid>,
     role_id: Option<Uuid>,
@@ -178,7 +181,8 @@ pub async fn list(
         .filter(|id| access.group(*id).contains(Permissions::VIEW_CHANNEL))
         .collect();
     let mut entries: Vec<Shown> = sqlx::query_as(
-        "SELECT id, created_at, actor_id, action, user_id, role_id, channel_id, group_id, details
+        "SELECT id, created_at, actor_id, by_server, action, user_id, role_id, channel_id,
+             group_id, details
          FROM log
          WHERE server_id = $1 AND created_at > now() - interval '90 days'
              AND ($2 OR was_open OR num_nonnulls(channel_id, group_id) = 0
