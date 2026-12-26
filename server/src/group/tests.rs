@@ -1,8 +1,8 @@
 //! The server's side of a call against real MLS clients.
 
 use openmls::prelude::{
-    CredentialWithKey, Lifetime, MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig,
-    PURE_PLAINTEXT_WIRE_FORMAT_POLICY, StagedWelcome,
+    CredentialWithKey, KeyPackageBuilder, Lifetime, MlsGroup, MlsGroupCreateConfig,
+    MlsGroupJoinConfig, PURE_PLAINTEXT_WIRE_FORMAT_POLICY, StagedWelcome,
 };
 use rand::random;
 
@@ -46,8 +46,12 @@ impl App {
     }
 
     fn package_for(&self, lasts: Duration) -> Vec<u8> {
-        let package = KeyPackage::builder()
-            .key_package_lifetime(Lifetime::new(lasts.as_secs()))
+        let lifetime = Lifetime::new(lasts.as_secs());
+        self.build(KeyPackage::builder().key_package_lifetime(lifetime))
+    }
+
+    fn build(&self, builder: KeyPackageBuilder) -> Vec<u8> {
+        let package = builder
             .build(CIPHERSUITE, &self.provider, &self.signer, self.credential(&self.name))
             .unwrap();
         bytes(&package.key_package().clone().into())
@@ -336,6 +340,11 @@ fn a_key_package_must_be_the_sessions_own_and_usable() {
         Refusal::Invalid("a key package that expires too soon")
     );
     assert_eq!(refused(add("cy", &vec![0; KEY_PACKAGE_BYTES + 1])), Refusal::TooLarge);
+    let marked = cy.build(KeyPackage::builder().mark_as_last_resort());
+    assert_eq!(
+        refused(add("cy", &marked)),
+        Refusal::Invalid("extensions that the design does not use")
+    );
     let mut copy = App::new("copy");
     copy.signer = SignatureKeyPair::from_raw(
         SignatureScheme::ED25519,

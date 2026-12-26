@@ -15,9 +15,9 @@ use openmls::{
         MlsMessageIn, MlsMessageOut, OpenMlsCrypto, OpenMlsProvider, ProcessedMessageContent,
         ProposalOrRefType, ProposalStore, ProtocolMessage, ProtocolVersion, PublicGroup, Sender,
         SenderExtensionIndex, SignatureScheme, StagedCommit, VLBytes,
-        tls_codec::{Deserialize as _, Serialize as _},
+        tls_codec::{Deserialize as _, Serialize as _, Size as _},
     },
-    treesync::RatchetTreeIn,
+    treesync::{LeafNode, LeafNodeSource, RatchetTreeIn},
 };
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
@@ -25,7 +25,9 @@ use uuid::Uuid;
 
 const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
 const SERVER_NAME: &[u8] = b"null9-server";
-const KEY_PACKAGE_BYTES: usize = 2 * 1024;
+/// The member tree holds most of each one. With a hundred of this size, a welcome still
+/// fits in `MESSAGE_BYTES`.
+const KEY_PACKAGE_BYTES: usize = 512;
 const MESSAGE_BYTES: usize = 64 * 1024;
 pub const DEVICES: usize = 100;
 /// Nobody new can join once the key package of a member has expired.
@@ -122,6 +124,9 @@ impl Group {
         }
         for member in group.public.members() {
             group.check_encryption_key(&member.encryption_key)?;
+            if let Some(leaf) = group.public.leaf(member.index) {
+                check_leaf(leaf)?;
+            }
         }
         Ok(group)
     }
@@ -261,8 +266,10 @@ impl Group {
         if staged.update_path_leaf_node().is_some_and(|after| {
             after.credential() != before.credential()
                 || after.signature_key() != before.signature_key()
+                || after.capabilities() != before.capabilities()
+                || after.extensions() != before.extensions()
         }) {
-            return rule("a new name or device key");
+            return rule("a member that changes its own entry");
         }
         self.check_welcome(&staged, welcome)?;
         Ok(Checked { sender: name_of(before.credential()), staged })
@@ -312,10 +319,10 @@ impl Group {
         if name_of(leaf.credential()) != name {
             return rule("another name than the session's");
         }
-        let lasts = SystemTime::now() + PACKAGE_LASTS;
-        if package.life_time().validate_with_time(lasts).is_err() {
-            return rule("a key package that expires too soon");
+        if package.extensions().iter().next().is_some() {
+            return rule("extensions that the design does not use");
         }
+        check_leaf(leaf)?;
 
         // With any of these in the group's proposals, no member could make a commit, so
         // one bad device could hold up a removal.
@@ -398,6 +405,22 @@ impl Group {
 fn settings(server: &ServerKey) -> Result<Extensions<GroupContext>> {
     Extensions::single(Extension::ExternalSenders(vec![server.sender()]))
         .map_err(|_| Refusal::Invalid("the server's own settings"))
+}
+
+/// Everyone who joins later has to fetch this and find it valid.
+fn check_leaf(leaf: &LeafNode) -> Result<()> {
+    if leaf.extensions().iter().next().is_some() {
+        return rule("extensions that the design does not use");
+    }
+    if leaf.tls_serialized_len() > KEY_PACKAGE_BYTES {
+        return Err(Refusal::TooLarge);
+    }
+    if let LeafNodeSource::KeyPackage(lifetime) = leaf.leaf_node_source() {
+        lifetime
+            .validate_with_time(SystemTime::now() + PACKAGE_LASTS)
+            .map_err(|_| Refusal::Invalid("a key package that expires too soon"))?;
+    }
+    Ok(())
 }
 
 /// Reads exactly one MLS message.
