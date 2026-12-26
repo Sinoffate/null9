@@ -1,0 +1,259 @@
+//! Asks the media server, LiveKit, who is in its rooms, and takes people out of them.
+
+use std::{collections::BTreeSet, time::Duration};
+
+use futures_util::{StreamExt, TryStreamExt, stream};
+use jsonwebtoken::{EncodingKey, Header, encode, get_current_timestamp};
+use reqwest::{Client, StatusCode, redirect};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::{
+    config::CallConfig,
+    error::{Error, Result},
+    permissions::Permissions,
+};
+
+/// Each request takes well under this on the same machine.
+const PATIENCE: Duration = Duration::from_secs(2);
+const AT_ONCE: usize = 8;
+const TOKEN_SECONDS: u64 = 60;
+/// Room for far more people than a server can hold.
+const ANSWER_BYTES: usize = 16 * 1024 * 1024;
+
+/// One device in a room named after a voice channel.
+pub struct Device {
+    pub channel_id: Uuid,
+    pub identity: String,
+    pub sharing_screen: bool,
+    /// What it may send, in the names that the API uses.
+    may_send: BTreeSet<String>,
+}
+
+impl Device {
+    /// The user and session, when this server made the identity.
+    pub fn owner(&self) -> Option<(Uuid, Uuid)> {
+        let (user, session) = self.identity.split_once(':')?;
+        Some((user.parse().ok()?, session.parse().ok()?))
+    }
+
+    pub fn may_send(&self, sources: &[&str]) -> bool {
+        self.may_send.len() == sources.len()
+            && sources.iter().all(|s| self.may_send.contains(&s.to_uppercase()))
+    }
+}
+
+/// What someone with these permissions may send, in the names that tokens use.
+pub fn sources(permissions: Permissions) -> Vec<&'static str> {
+    let mut sources = Vec::new();
+    if permissions.contains(Permissions::SPEAK) {
+        sources.push("microphone");
+    }
+    if permissions.contains(Permissions::SHARE_SCREEN) {
+        sources.extend(["screen_share", "screen_share_audio"]);
+    }
+    sources
+}
+
+pub struct Media {
+    client: Client,
+    config: CallConfig,
+}
+
+#[derive(Deserialize)]
+struct Rooms {
+    #[serde(default)]
+    rooms: Vec<Room>,
+}
+
+#[derive(Deserialize)]
+struct Room {
+    name: String,
+}
+
+#[derive(Default, Deserialize)]
+struct Participants {
+    #[serde(default)]
+    participants: Vec<Participant>,
+}
+
+#[derive(Deserialize)]
+struct Participant {
+    #[serde(default)]
+    identity: String,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    tracks: Vec<Track>,
+    #[serde(default)]
+    permission: Permission,
+}
+
+#[derive(Default, Deserialize)]
+struct Permission {
+    #[serde(default)]
+    can_publish: bool,
+    #[serde(default)]
+    can_publish_sources: BTreeSet<String>,
+}
+
+#[derive(Deserialize)]
+struct Track {
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    muted: bool,
+}
+
+#[derive(Serialize)]
+struct Grant<'a> {
+    iss: &'a str,
+    nbf: u64,
+    exp: u64,
+    video: Value,
+}
+
+impl Media {
+    pub fn new(config: CallConfig) -> Self {
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(redirect::Policy::none())
+            .timeout(PATIENCE)
+            .build()
+            .expect("the HTTP client has no settings that can fail");
+        Self { client, config }
+    }
+
+    /// Every device in a call.
+    pub async fn devices(&self) -> Result<Vec<Device>> {
+        let rooms: Rooms = self
+            .ask("ListRooms", json!({ "roomList": true }), json!({}))
+            .await?
+            .unwrap_or(Rooms { rooms: Vec::new() });
+        // Rooms are named after their channel. Anything else is not ours.
+        let ids = rooms.rooms.into_iter().filter_map(|room| room.name.parse::<Uuid>().ok());
+        let devices: Vec<Vec<Device>> = stream::iter(ids)
+            .map(async |id| {
+                let grant = json!({ "roomAdmin": true, "room": id });
+                let found: Option<Participants> =
+                    self.ask("ListParticipants", grant, json!({ "room": id })).await?;
+                Ok::<_, Error>(devices_in(id, found.unwrap_or_default()))
+            })
+            .buffer_unordered(AT_ONCE)
+            .try_collect()
+            .await?;
+        Ok(devices.into_iter().flatten().collect())
+    }
+
+    /// Disconnects a device. It does no harm if the device has just left.
+    pub async fn remove(&self, device: &Device) -> Result<()> {
+        let body = json!({
+            "room": device.channel_id,
+            "identity": device.identity,
+            // Tokens from before this moment stop working for this device. LiveKit adds a
+            // minute by default, which would keep out someone who is let back in.
+            "revoke_token_ts": get_current_timestamp(),
+        });
+        self.change("RemoveParticipant", device, body).await
+    }
+
+    /// Sets what a device may send. LiveKit ends whatever it no longer may.
+    pub async fn limit(&self, device: &Device, sources: &[&str]) -> Result<()> {
+        let names: Vec<String> = sources.iter().map(|s| s.to_uppercase()).collect();
+        let body = json!({
+            "room": device.channel_id,
+            "identity": device.identity,
+            // The same as in the token that `calls::join` makes.
+            "permission": {
+                "can_subscribe": true,
+                "can_publish": !sources.is_empty(),
+                "can_publish_data": false,
+                "can_publish_sources": names,
+            },
+        });
+        self.change("UpdateParticipant", device, body).await
+    }
+
+    async fn change(&self, method: &str, device: &Device, body: Value) -> Result<()> {
+        let grant = json!({ "roomAdmin": true, "room": device.channel_id });
+        self.ask::<Value>(method, grant, body).await.map(|_| ())
+    }
+
+    /// `None` when the room has just closed.
+    async fn ask<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        video: Value,
+        body: Value,
+    ) -> Result<Option<T>> {
+        let now = get_current_timestamp();
+        let grant = Grant { iss: &self.config.api_key, nbf: now, exp: now + TOKEN_SECONDS, video };
+        let token = sign(&self.config, &grant)?;
+        let url = format!("{}/twirp/livekit.RoomService/{method}", self.config.url);
+        let failed = |e: reqwest::Error| Error::Internal(format!("{method}: {e}"));
+        let reply = self.client.post(url).bearer_auth(token).json(&body).send().await;
+        let reply = reply.map_err(failed)?;
+        if reply.status() == StatusCode::NOT_FOUND && method != "ListRooms" {
+            return Ok(None);
+        }
+        let mut reply = reply.error_for_status().map_err(failed)?;
+        let mut answer = Vec::new();
+        while let Some(part) = reply.chunk().await.map_err(failed)? {
+            answer.extend_from_slice(&part);
+            if answer.len() > ANSWER_BYTES {
+                return Err(Error::Internal(format!("{method}: the answer is too long")));
+            }
+        }
+        let answer = serde_json::from_slice(&answer);
+        answer.map(Some).map_err(|e| Error::Internal(format!("{method}: {e}")))
+    }
+}
+
+/// Signs what LiveKit calls an access token. The default header is HS256, which is what
+/// it expects.
+pub fn sign(config: &CallConfig, grant: &impl Serialize) -> Result<String> {
+    EncodingKey::from_secret(config.api_secret.as_bytes())
+        .and_then(|key| encode(&Header::default(), grant, &key))
+        .map_err(|e| Error::Internal(format!("could not sign a call token: {e}")))
+}
+
+fn devices_in(channel_id: Uuid, found: Participants) -> Vec<Device> {
+    let present = found.participants.into_iter().filter(|p| p.state != "DISCONNECTED");
+    let device = |p: Participant| Device {
+        channel_id,
+        identity: p.identity,
+        sharing_screen: p.tracks.iter().any(|t| t.source == "SCREEN_SHARE" && !t.muted),
+        may_send: if p.permission.can_publish {
+            p.permission.can_publish_sources
+        } else {
+            BTreeSet::new()
+        },
+    };
+    present.map(device).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{Router, routing::post};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn an_endless_answer_is_cut_off() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let answer = async || format!("{{\"rooms\":[]{}}}", " ".repeat(ANSWER_BYTES));
+        let app = Router::new().route("/twirp/livekit.RoomService/ListRooms", post(answer));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let media = Media::new(CallConfig {
+            public_url: String::new(),
+            url,
+            api_key: "key".into(),
+            api_secret: "test-only-secret-that-is-32-chars-or-more".into(),
+        });
+        let error = media.devices().await.err().unwrap();
+        assert!(format!("{error:?}").contains("too long"), "{error:?}");
+    }
+}

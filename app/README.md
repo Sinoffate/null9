@@ -1,30 +1,40 @@
 # Null9 app
 
-A test client for calls on Windows, Linux and Android. You can join and leave a call,
-mute, choose a microphone and speaker, and share a screen or window. The real screens
-come in step 3 of the [roadmap](../docs/roadmap.md).
+The Null9 app for Windows, Linux and Android. It signs in to a
+[Null9 server](../docs/server-api.md), shows its servers and channels, and has chat with
+threads and calls. Making channels, search, files, roles and the theme maker are not
+there yet.
 
-**For testing only.** Everyone in a call types the same test key, which encrypts it. The
-[real call keys](../docs/call-keys.md) replace this in
+**Calls are for testing only.** Everyone in a call types the same test key, which encrypts
+it. The [real call keys](../docs/call-keys.md) replace this in
 [#9](https://github.com/Sinoffate/null9/issues/9).
 
 ## Run it
 
 You need Flutter 3.50.4 and its
-[tools for your system](https://docs.flutter.dev/get-started/install).
+[tools for your system](https://docs.flutter.dev/get-started/install). On Linux you also
+need `libpulse` and `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on
+Ubuntu, `libpulse libsecret` on Arch.
 
 ```sh
 flutter run
 ```
 
-The app then asks for:
+Sign in with the address of a [Null9 server](../docs/self-hosting.md), or paste an invite.
+An invite is the server's address and a code, such as `voice.example.org#code`. The address
+must use HTTPS. `http://127.0.0.1:8080` works for a server on the same machine.
 
-- **Server address:** `wss://` and the name of a [test server](../docs/self-hosting.md).
-  `ws://` works only for a server on the same machine.
-- **Call token:** from the [Null9 server](../docs/server-api.md), or made by hand with
-  `livekit-server create-join-token`.
-- **Test key:** at least 16 plain letters, numbers or symbols. Agree on it somewhere
-  other than the Null9 server.
+The app keeps its session in the system's key store, such as GNOME Keyring or KWallet on
+Linux. Without one, it works but asks for the password each time it starts. Messages that
+wait for the server are lost if the app is closed.
+
+To try a call without a Null9 server, run the bare test client:
+
+```sh
+flutter run -t lib/main_test_client.dart
+```
+
+It asks for a LiveKit address, a call token and a test key.
 
 ## What works where
 
@@ -38,13 +48,23 @@ The app then asks for:
 
 ## Where things are
 
-- `lib/call/call_service.dart` is the only thing the screens know about calls. It also
-  has deafen, push to talk, volume per person, microphone level and limits on shares,
-  which the test client does not show.
-- `lib/call/livekit_call_service.dart` and `call_encryption.dart` are the only files that
-  use LiveKit.
-- `lib/ui/` has the screens.
+- `lib/theme/` turns the few choices in a `Look` into every colour and size. No screen has
+  colours of its own, apart from the squares with people's initials. Text stays readable
+  whatever the look asks for.
+- `lib/api/` talks to the Null9 server. Only `http_null9_api.dart` and `live_updates.dart`
+  use the network.
+- `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
+  holds the messages of one channel or thread and sends each message once.
+- `lib/screens/` has the screens.
+- `lib/call/call_service.dart` is the only thing the screens know about calls.
+  `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
+  LiveKit.
+- `lib/ui/` has the test client's screens. The app reuses its share window and device
+  menus.
+- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+  there that uses the system's notifications. Nothing starts it yet.
 - `lib/updates/` has the Updates page.
+- `icon/` has the app icon.
 
 ## Patch notes
 
@@ -71,8 +91,8 @@ flutter analyze
 flutter test
 ```
 
-`integration_test/` makes real calls. It needs a desktop, a microphone that hears some sound,
-speakers, and a local media server:
+`integration_test/` makes real calls. It needs a desktop, speakers, a local media
+server, and a microphone that hears someone talk without long pauses:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1
@@ -87,5 +107,16 @@ token() {
 }
 export NULL9_TEST_SERVER=ws://127.0.0.1:7880
 export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
-flutter test integration_test -d linux
+flutter test integration_test/call_test.dart -d linux
+```
+
+`integration_test/server_test.dart` signs in, chats and answers in a thread through a real
+[Null9 server](../docs/server-api.md#running-it). It makes a new server and account each
+time, so use a database that you can throw away. It needs a system key store and an
+account named `ann` made with `create-admin`:
+
+```sh
+export NULL9_TEST_API=http://127.0.0.1:8080
+export NULL9_TEST_PASSWORD="the password of ann"
+flutter test integration_test/server_test.dart -d linux
 ```
