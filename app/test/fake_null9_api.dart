@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -87,6 +89,7 @@ class FakeNull9Api implements Null9Api {
     String by = benId,
     String? nonce,
     String? root,
+    List<SharedFile> files = const [],
   }) {
     final message = Message(
       id: 'm${++seq}',
@@ -98,6 +101,7 @@ class FakeNull9Api implements Null9Api {
       nonce: nonce ?? 'n$seq',
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
+      files: files,
     );
     posted.add(message);
     if (root != null) {
@@ -227,9 +231,86 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
-  Future<MessagePage> replies(String rootId, {int? before}) async {
+  Future<MessagePage> replies(String rootId, {int? before, int? after}) async {
     _check('replies $rootId');
-    return _page(posted.where((m) => m.threadRootId == rootId), before, null);
+    return _page(posted.where((m) => m.threadRootId == rootId), before, after);
+  }
+
+  /// The threads that the person follows, by the message that started them.
+  final Set<String> followed = {};
+  final Map<String, int> threadReads = {};
+
+  FollowedThread _thread(String rootId) {
+    final replies = posted.where((m) => m.threadRootId == rootId);
+    final fresh = replies.where(
+      (m) => m.seq > (threadReads[rootId] ?? 0) && m.authorId != account.id,
+    );
+    return FollowedThread(
+      root: posted.firstWhere((m) => m.id == rootId),
+      lastSeq: replies.last.seq,
+      unread: fresh.length,
+      mentions: fresh.where((m) => m.mentions(account.id)).length,
+    );
+  }
+
+  @override
+  Future<ThreadPage> threads(String serverId, {int? before}) async {
+    _check('threads $serverId');
+    final all = [for (final id in followed) _thread(id)]
+        .where((thread) => thread.lastSeq < (before ?? 1 << 40))
+        .toList();
+    all.sort((a, b) => b.lastSeq - a.lastSeq);
+    return ThreadPage(
+      all.take(pageSize).toList(),
+      hasMore: all.length > pageSize,
+    );
+  }
+
+  @override
+  Future<void> follow(String rootId, {required bool isFollowing}) async {
+    _check('follow $rootId $isFollowing');
+    isFollowing ? followed.add(rootId) : followed.remove(rootId);
+  }
+
+  @override
+  Future<Message> message(String messageId) async {
+    _check('message $messageId');
+    return posted.firstWhere((m) => m.id == messageId);
+  }
+
+  @override
+  Future<MessagePage> search(
+    String serverId,
+    String query, {
+    int? before,
+  }) async {
+    _check('search $query');
+    final page = await _page(
+      posted.where((m) => m.body.contains(query)),
+      before,
+      null,
+    );
+    return MessagePage(page.messages.reversed.toList(), hasMore: page.hasMore);
+  }
+
+  @override
+  Future<String> createChannel(
+    String serverId, {
+    required String name,
+    required ChannelKind kind,
+  }) async {
+    _check('create $name ${kind.name}');
+    serverList = [
+      for (final server in serverList)
+        if (server.id == serverId)
+          server.withChannels([
+            ...server.channels,
+            Channel(id: name, name: name, kind: kind, permissions: everything),
+          ])
+        else
+          server,
+    ];
+    return name;
   }
 
   @override
@@ -292,6 +373,31 @@ class FakeNull9Api implements Null9Api {
   @override
   Future<void> markThreadRead(String rootId, int seq) async =>
       _check('read thread $rootId $seq');
+
+  @override
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  }) async {
+    final content = await readFile(fileId, limit: 1 << 40);
+    onProgress?.call(content.length);
+    target.writeAsBytesSync(content);
+  }
+
+  /// The content of each shared file, by its id.
+  final Map<String, List<int>> contents = {};
+
+  @override
+  Future<Uint8List> readFile(String fileId, {required int limit}) async {
+    _check('read $fileId');
+    final content = contents[fileId];
+    if (content == null) {
+      throw const ApiException(ApiProblem.notFound, 'Not found.');
+    }
+    return Uint8List.fromList(content);
+  }
 
   @override
   Future<CallGrant> joinCall(String channelId) async {

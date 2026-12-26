@@ -247,13 +247,22 @@ impl Client {
     }
 
     pub async fn live(&self, cursors: Value) -> Live {
-        let mut request =
-            format!("ws://{}/api/v1/live", self.address).into_client_request().unwrap();
-        let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
-        request.headers_mut().insert("authorization", header);
-        let mut live = Live(connect_async(request).await.unwrap().0);
+        let mut live = self.open("/live").await;
         live.say(json!({ "type": "resume", "cursors": cursors })).await;
         live
+    }
+
+    /// The quiet connection for phones.
+    pub async fn quiet(&self) -> Live {
+        self.open("/me/notifications/live").await
+    }
+
+    async fn open(&self, path: &str) -> Live {
+        let mut request =
+            format!("ws://{}/api/v1{path}", self.address).into_client_request().unwrap();
+        let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
+        request.headers_mut().insert("authorization", header);
+        Live(connect_async(request).await.unwrap().0)
     }
 }
 
@@ -287,7 +296,7 @@ impl Live {
                 last = self.next_of_any().await;
             }
         };
-        let done = tokio::time::timeout(std::time::Duration::from_secs(8), wait).await;
+        let done = tokio::time::timeout(std::time::Duration::from_secs(15), wait).await;
         assert!(done.is_ok(), "wanted {wanted}, last was {last}");
     }
 

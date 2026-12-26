@@ -8,9 +8,10 @@ import 'package:livekit_client/livekit_client.dart';
 
 import 'call_access.dart';
 import 'call_encryption.dart';
+import 'call_room.dart';
 import 'call_service.dart';
-import 'constant_bitrate.dart';
 import 'gated_tracks.dart';
+import 'incoming_tracks.dart';
 import 'noise_removal.dart';
 import 'retry.dart';
 import 'share_support.dart';
@@ -100,10 +101,11 @@ class LiveKitCallService implements CallService {
       if (isCancelled()) return await encryption.dispose();
       _encryption = encryption;
       // The options mark what we send as encrypted. The manager does the work.
-      room = _room = roomWithConstantBitrate(
+      room = _room = callRoom(
         RoomOptions(
           encryption: E2EEOptions(keyProvider: encryption.keyProvider),
         ),
+        CallConnections(decrypt: encryption.decrypt),
       );
       encryption
         ..onChanged = _refresh
@@ -117,7 +119,7 @@ class LiveKitCallService implements CallService {
       await room.connect(
         access.server,
         access.token,
-        connectOptions: const ConnectOptions(autoSubscribe: false),
+        connectOptions: callConnection,
       );
       if (isCancelled()) return await room.disconnect();
       _receiveAll(room);
@@ -147,8 +149,7 @@ class LiveKitCallService implements CallService {
         if (notice != null) throw CallException(notice);
         return;
       }
-      await _close();
-      state.value = const CallState();
+      await _close(const CallState());
       throw CallException(problem);
     }
     _checks = Timer.periodic(const Duration(seconds: 2), (_) {
@@ -160,19 +161,17 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> leave() async {
-    await _close();
-    state.value = const CallState();
-  }
+  Future<void> leave() => _close(const CallState());
 
   Future<void> _end(String notice) async {
     if (_room == null) return;
-    await _close();
-    state.value = CallState(notice: notice);
+    await _close(CallState(notice: notice));
   }
 
-  Future<void> _close() async {
-    _attempt++;
+  /// Closes everything, and then shows [after]. By then, the person may already
+  /// have left or joined again. Then this says nothing.
+  Future<void> _close(CallState after) async {
+    final attempt = ++_attempt;
     final devices = [_microphone, _share];
     final room = _room;
     final events = _events;
@@ -189,11 +188,13 @@ class LiveKitCallService implements CallService {
     for (final device in devices) {
       await device?.stop();
     }
-    noiseRemoval.stop();
+    // A new call may be using it by now.
+    if (attempt == _attempt) noiseRemoval.stop();
     await events?.dispose();
     await room?.disconnect();
     await encryption?.dispose();
     await room?.dispose();
+    if (attempt == _attempt) state.value = after;
   }
 
   void _listen(Room room) {
@@ -268,11 +269,7 @@ class LiveKitCallService implements CallService {
 
   Future<void> _onReceiving(Room room, TrackSubscribedEvent event) async {
     _onTracksChanged(room);
-    // The kit switches a track on when it starts, so close it again after that.
-    await event.track.start();
     await _applyVolume(event.participant);
-    await Future<void>.delayed(Duration.zero);
-    _refresh();
   }
 
   // Sending
@@ -615,7 +612,13 @@ class LiveKitCallService implements CallService {
         RemoteAudioTrack() => !_isDeafened,
         _ => true,
       };
-      track?.mediaStreamTrack.enabled = _isOpen(publication) && isWanted;
+      final isOpen = _isOpen(publication) && isWanted;
+      switch (track?.mediaStreamTrack) {
+        case final IncomingTrack incoming:
+          incoming.isOpen = isOpen;
+        case final outgoing:
+          outgoing?.enabled = isOpen;
+      }
     }
     state.value = CallState(
       phase: phase ?? state.value.phase,

@@ -1,0 +1,117 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../call/call_service.dart';
+import 'release.dart';
+import 'release_source.dart';
+import 'update_download.dart';
+import 'update_installer.dart';
+
+enum UpdatePhase { idle, downloading, ready, installing }
+
+/// Downloads and installs an update, one press at a time.
+class Updater extends ChangeNotifier {
+  Updater({
+    required this.installed,
+    required this._download,
+    required this._installer,
+    required this._calls,
+    required this._quit,
+    this._source = const GitHubReleases(),
+  }) {
+    _calls.addListener(notifyListeners);
+  }
+
+  final AppVersion installed;
+  final UpdateDownload _download;
+  final UpdateInstaller _installer;
+  final ValueListenable<CallState> _calls;
+  final Future<void> Function() _quit;
+  final ReleaseSource _source;
+
+  UpdatePhase phase = UpdatePhase.idle;
+
+  /// How much of the file is here, from 0 to 1.
+  double progress = 0;
+
+  /// Why the last press did not work.
+  String? problem;
+
+  CheckedUpdate? _update;
+
+  /// The version that is ready to install.
+  AppVersion? get version => _update?.version;
+
+  /// An update must not cut off a call.
+  bool get isInCall => _calls.value.phase != CallPhase.idle;
+
+  Future<void> download() async {
+    if (phase != UpdatePhase.idle) return;
+    _enter(UpdatePhase.downloading);
+    progress = 0;
+    try {
+      final releases = await _source.fetch(downTo: installed);
+      _update = await _download.fetch(
+        [for (final release in releases) release.version],
+        installed: installed,
+        onProgress: _onProgress,
+      );
+      _enter(UpdatePhase.ready);
+    } on UpdateCheckException catch (error) {
+      _enter(UpdatePhase.idle, error.message);
+    } on UpdateException catch (error) {
+      _enter(UpdatePhase.idle, error.message);
+    }
+  }
+
+  /// Installs what was downloaded and starts it in place of this version.
+  Future<void> restart() async {
+    final update = _update;
+    if (phase != UpdatePhase.ready || update == null || isInCall) return;
+    _enter(UpdatePhase.installing);
+    try {
+      await _installer.install(update);
+      // A call may have started meanwhile.
+      if (isInCall) {
+        _enter(UpdatePhase.ready);
+        return;
+      }
+      await _installer.start(update);
+      await _quit();
+    } on Exception catch (error) {
+      debugPrint('Update install: ${error.runtimeType}');
+      _update = null;
+      try {
+        await update.delete();
+      } on FileSystemException {
+        // The next start deletes it.
+      }
+      _enter(
+        UpdatePhase.idle,
+        error is UpdateException
+            ? error.message
+            : 'The update could not be installed.',
+      );
+    }
+  }
+
+  void _onProgress(double part) {
+    // Hundreds of small steps would only keep the screen busy.
+    if (part < 1 && part - progress < 0.01) return;
+    progress = part;
+    notifyListeners();
+  }
+
+  void _enter(UpdatePhase phase, [String? problem]) {
+    this.phase = phase;
+    this.problem = problem;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _calls.removeListener(notifyListeners);
+    super.dispose();
+  }
+}
