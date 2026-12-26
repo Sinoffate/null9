@@ -89,7 +89,7 @@ Each track owns its own files, with two exceptions:
 
 | Track | Lead | Owns | Waits for |
 | --- | --- | --- | --- |
-| A. Call server and measurements | `network-engineer` | `deploy/livekit.yaml`, `tests/media/` | Nothing |
+| A. Call server and measurements | `network-engineer` | `deploy/livekit.yaml`, `tools/callbench/` | Nothing |
 | B. Test client and screen sharing | `software-engineer` | `app/` | Nothing |
 | C. Call encryption | `security-engineer` | `docs/security-model.md`, key design | Nothing |
 | D. Hosting and builds | `infrastructure-engineer` | `deploy/`, `.github/workflows/` | Nothing |
