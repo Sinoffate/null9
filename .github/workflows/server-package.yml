@@ -22,3 +22,27 @@ jobs:
         run: shellcheck deploy/*.sh
       - name: Start a server, restore a backup and place a call
         run: deploy/test.sh
+
+  # GitHub has no Arch machines, so this runs Docker inside an Arch container. The
+  # install command is the one in docs/self-hosting.md.
+  arch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Arch has no versions to pin: everyone who runs it has the latest.
+      - name: Do the same on Arch Linux
+        run: |
+          docker run --rm --privileged -v "$PWD:/null9" -v /var/lib/docker -w /null9 \
+            archlinux:latest sh -euc '
+              install=$(sed -n "s/^sudo \(pacman .*\)/\1 --noconfirm/p" docs/self-hosting.md)
+              $install
+              dockerd > /tmp/dockerd.log 2>&1 &
+              for _ in $(seq 30); do
+                if docker info > /dev/null 2>&1; then exec deploy/test.sh; fi
+                sleep 1
+              done
+              cat /tmp/dockerd.log
+              exit 1'

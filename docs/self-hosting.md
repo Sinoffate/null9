@@ -8,8 +8,8 @@ not ready yet, so for now this is for testing.
 
 - A Linux machine you control, at home or rented, with a public IPv4 address.
   It must be x86-64 or 64-bit ARM.
-- [Docker Engine](https://docs.docker.com/engine/install/) with the Compose
-  plugin.
+- Docker Engine with its Compose and Buildx plugins, and Git. The next section
+  installs them.
 - A domain name, or a free dynamic DNS name, that points to that address. Apps
   need it for a trusted HTTPS connection.
 - These ports open in the firewall, and forwarded if the server is behind a home
@@ -20,6 +20,33 @@ not ready yet, so for now this is for testing.
 | 80 and 443, TCP | Getting the certificate, and everything except media, over HTTPS |
 | 7882, UDP | Voice, video and screen sharing |
 | 7881, TCP | The same, for networks that block UDP |
+
+## Install Docker
+
+Ubuntu and Arch Linux are supported first, and every change to the server package is
+tested on both. Other systems need Docker Engine 25 or newer, installed with
+[Docker's own steps](https://docs.docker.com/engine/install/).
+
+**Ubuntu 24.04 or newer:**
+
+```sh
+sudo apt update
+sudo apt install git docker.io docker-compose-v2 docker-buildx
+```
+
+**Arch Linux:**
+
+```sh
+sudo pacman -Syu git docker docker-compose docker-buildx
+sudo systemctl enable --now docker.service
+```
+
+Run every command below as root, or with `sudo` in front of it. You can also add
+yourself to the `docker` group, but anyone in that group has full control of the
+machine.
+
+**Windows:** not supported yet. Docker Desktop can't give the media server the
+machine's real address, so calls would fail.
 
 ## How much upload speed you need
 
