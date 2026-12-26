@@ -27,6 +27,8 @@ pub struct CallConfig {
     pub url: String,
     pub api_key: String,
     pub api_secret: String,
+    /// Signs what this server asks of the people in a call. It cannot decrypt anything.
+    pub signing_key: Option<[u8; 32]>,
 }
 
 impl Config {
@@ -56,7 +58,8 @@ impl Config {
                     return Err("LIVEKIT_URL must start with http://".into());
                 }
                 let url = url.trim_end_matches('/').to_owned();
-                Some(CallConfig { public_url, url, api_key, api_secret })
+                let signing_key = signing_key()?;
+                Some(CallConfig { public_url, url, api_key, api_secret, signing_key })
             }
             (None, None, None) => None,
             _ => {
@@ -87,6 +90,18 @@ pub fn listen_address() -> Result<SocketAddr> {
 
 pub fn database_url() -> Result<String> {
     setting("DATABASE_URL")?.ok_or_else(|| "Set DATABASE_URL or DATABASE_URL_FILE".into())
+}
+
+fn signing_key() -> Result<Option<[u8; 32]>> {
+    const NAME: &str = "NULL9_CALL_SIGNING_KEY";
+    let Some(value) = setting(NAME)? else { return Ok(None) };
+    let digits = value.as_bytes().chunks(2).map(|pair| {
+        let pair = str::from_utf8(pair).ok().filter(|_| pair.iter().all(u8::is_ascii_hexdigit))?;
+        u8::from_str_radix(pair, 16).ok()
+    });
+    let key = digits.collect::<Option<Vec<u8>>>().filter(|_| value.len() == 64);
+    let key = key.and_then(|key| key.try_into().ok());
+    key.map(Some).ok_or_else(|| format!("{NAME} must be 64 hexadecimal digits"))
 }
 
 fn amount(name: &str, default: i64) -> Result<i64> {

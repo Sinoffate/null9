@@ -4,18 +4,25 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
+import '../api/null9_api.dart';
 import '../state/app_model.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
+import '../updates/update_checks.dart';
 import 'call_bar.dart';
 import 'channel_list.dart';
 import 'parts.dart';
 import 'server_dialogs.dart';
+import 'search_view.dart';
 import 'settings_view.dart';
+import 'threads_view.dart';
 import 'timeline_view.dart';
 import 'voice_view.dart';
+
+/// What takes the place of the channel.
+enum _Pane { channel, threads, search, settings }
 
 /// Servers, channels and what is open in them.
 class HomeScreen extends StatefulWidget {
@@ -24,11 +31,13 @@ class HomeScreen extends StatefulWidget {
     required this.app,
     required this.session,
     required this.settings,
+    required this.updates,
   });
 
   final AppModel app;
   final Session session;
   final Settings settings;
+  final UpdateChecks updates;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -38,8 +47,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// On a phone, whether a channel is open instead of the list.
   bool _isChannelOpen = false;
 
-  /// Whether the settings are open instead of the channels.
-  bool _isInSettings = false;
+  _Pane _pane = _Pane.channel;
 
   /// The page of the settings on screen. On a phone, null shows the list.
   SettingsPage? _settingsPage;
@@ -63,31 +71,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) _session.tryNow();
   }
 
+  void _show(_Pane pane) => setState(() => _pane = pane);
+
+  void _showChannel() => setState(() {
+    _isChannelOpen = true;
+    _pane = _Pane.channel;
+  });
+
   void _open(Channel channel) {
     _session.selectChannel(channel.id);
-    setState(() => _isChannelOpen = true);
+    _showChannel();
   }
 
   void _openCall() {
     _session.showCall();
-    setState(() {
-      _isChannelOpen = true;
-      _isInSettings = false;
-    });
+    _showChannel();
   }
 
   void _openSettings({required bool isPhone}) => setState(() {
-    _isInSettings = true;
+    _pane = _Pane.settings;
     _settingsPage = isPhone ? null : settingsPages.first;
   });
 
-  void _closeSettings() => setState(() => _isInSettings = false);
+  void _showUpdate() {
+    widget.updates.dismiss();
+    setState(() {
+      _pane = _Pane.settings;
+      _settingsPage = updatesPage;
+    });
+  }
+
+  void _closePane() => _show(_Pane.channel);
+
+  Future<void> _openMessage(Message message) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final opening = _session.openAt(message);
+      _showChannel();
+      await opening;
+    } on ApiException catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<void> _openThread(Message root) async {
+    _session
+      ..selectChannel(root.channelId)
+      ..openThread(root);
+    _showChannel();
+  }
 
   void _back() {
-    if (_isInSettings && _settingsPage != null) {
+    if (_pane == _Pane.settings && _settingsPage != null) {
       setState(() => _settingsPage = null);
-    } else if (_isInSettings) {
-      _closeSettings();
+    } else if (_pane != _Pane.channel) {
+      _closePane();
     } else if (_session.thread != null) {
       _session.closeThread();
     } else {
@@ -96,7 +134,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _notices() => ListenableBuilder(
-    listenable: Listenable.merge([_session.liveStatus, widget.app]),
+    listenable: Listenable.merge([
+      _session.liveStatus,
+      widget.app,
+      widget.updates,
+    ]),
     builder: (context, _) => Column(
       children: [
         for (final (notice, onDismiss) in [
@@ -114,6 +156,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
+        if (widget.updates.hasNews)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+            child: Note(
+              icon: Icons.system_update_outlined,
+              text: 'Null9 ${widget.updates.found.first.version} is out.',
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  OutlinedButton(
+                    onPressed: _showUpdate,
+                    child: const Text('See'),
+                  ),
+                  IconButton(
+                    tooltip: 'Not now',
+                    onPressed: widget.updates.dismiss,
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (_session.liveStatus.value
             case LiveStatus(isConnected: false, :final retryAt?)
             when _session.problem == null)
@@ -218,48 +283,75 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _settingsView(SettingsPage page, {required bool isPhone}) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _Header(
-        title: page.title,
-        detail: '',
-        onBack: isPhone ? _back : null,
-        onClose: isPhone ? null : _closeSettings,
-        closeTooltip: 'Close settings',
+  /// What is open instead of a channel. Null on a phone for the list of
+  /// settings, which takes the place of the channels.
+  Widget? _paneView({required bool isPhone}) {
+    final name = _session.server?.name ?? '';
+    final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
+    final (title, detail, body) = switch (_pane) {
+      _Pane.threads => (
+        'Threads',
+        'in $name',
+        ThreadsView(session: _session, onOpen: _openThread),
       ),
-      Expanded(child: page.build(widget.settings)),
-    ],
-  );
+      _Pane.search => (
+        'Search',
+        'in $name',
+        SearchView(
+          key: ValueKey(_session.serverId),
+          session: _session,
+          onOpen: _openMessage,
+        ),
+      ),
+      _Pane.settings when page != null => (
+        page.title,
+        '',
+        page.build(widget.settings),
+      ),
+      _ => (null, null, null),
+    };
+    if (title == null) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Header(
+          title: title,
+          detail: detail!,
+          onBack: isPhone ? _back : null,
+          onClose: isPhone ? null : _closePane,
+          closeTooltip: 'Close ${_pane.name}',
+        ),
+        Expanded(child: body!),
+      ],
+    );
+  }
 
   Widget _phone(Palette palette) {
     final hasThread = _session.thread != null;
-    final isList = !_isChannelOpen && !_isInSettings;
+    final isList = !_isChannelOpen && _pane == _Pane.channel;
     final Widget page;
-    if (_isInSettings) {
-      final open = _settingsPage;
-      page = open != null
-          ? _settingsView(open, isPhone: true)
-          : ColoredBox(
-              color: palette.list,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  IconButton(
-                    tooltip: 'Back',
-                    color: palette.listText,
-                    onPressed: _back,
-                    icon: const Icon(Icons.arrow_back),
+    if (_pane != _Pane.channel) {
+      page =
+          _paneView(isPhone: true) ??
+          ColoredBox(
+            color: palette.list,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IconButton(
+                  tooltip: 'Back',
+                  color: palette.listText,
+                  onPressed: _back,
+                  icon: const Icon(Icons.arrow_back),
+                ),
+                Expanded(
+                  child: SettingsList(
+                    onSelected: (page) => setState(() => _settingsPage = page),
                   ),
-                  Expanded(
-                    child: SettingsList(
-                      onSelected: (page) =>
-                          setState(() => _settingsPage = page),
-                    ),
-                  ),
-                ],
-              ),
-            );
+                ),
+              ],
+            ),
+          );
     } else if (!_isChannelOpen) {
       page = ColoredBox(
         color: palette.list,
@@ -271,6 +363,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             : ChannelList(
                 session: _session,
                 onSelected: _open,
+                onThreads: () => _show(_Pane.threads),
                 showSelection: false,
               ),
       );
@@ -291,6 +384,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               app: widget.app,
               session: _session,
               onSettings: () => _openSettings(isPhone: true),
+              onSearch: () => _show(_Pane.search),
               isPhone: true,
             )
           else
@@ -308,10 +402,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _desktop(Palette palette, double width) {
-    final settingsPage = _isInSettings
-        ? _settingsPage ?? settingsPages.first
-        : null;
-    final hasThread = _session.thread != null && settingsPage == null;
+    final pane = _paneView(isPhone: false);
+    final hasThread = _session.thread != null && pane == null;
     final isThreadBeside = width >= 1040;
     final list = SizedBox(
       width: 300,
@@ -320,13 +412,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: Column(
           children: [
             Expanded(
-              child: settingsPage != null
+              child: _pane == _Pane.settings
                   ? SettingsList(
-                      selected: settingsPage,
+                      selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
                     )
-                  : ChannelList(session: _session, onSelected: _open),
+                  : ChannelList(
+                      session: _session,
+                      onSelected: _open,
+                      onThreads: () => _show(_Pane.threads),
+                      isInThreads: _pane == _Pane.threads,
+                    ),
             ),
             CallBar(session: _session, onOpen: _openCall),
           ],
@@ -338,11 +435,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         children: [
           _notices(),
           Expanded(
-            child: settingsPage != null
-                ? _settingsView(settingsPage, isPhone: false)
-                : hasThread && !isThreadBeside
-                ? _threadView(isPhone: false)
-                : _channelView(isPhone: false),
+            child:
+                pane ??
+                (hasThread && !isThreadBeside
+                    ? _threadView(isPhone: false)
+                    : _channelView(isPhone: false)),
           ),
         ],
       ),
@@ -353,7 +450,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           app: widget.app,
           session: _session,
           onSettings: () => _openSettings(isPhone: false),
-          onServer: _closeSettings,
+          onSearch: () => _show(_Pane.search),
+          onServer: _closePane,
         ),
         Expanded(
           child: Row(
@@ -464,6 +562,7 @@ class _TopBar extends StatelessWidget {
     required this.app,
     required this.session,
     required this.onSettings,
+    required this.onSearch,
     this.onServer,
     this.isPhone = false,
   });
@@ -471,6 +570,7 @@ class _TopBar extends StatelessWidget {
   final AppModel app;
   final Session session;
   final VoidCallback onSettings;
+  final VoidCallback onSearch;
 
   /// Called when a server is chosen.
   final VoidCallback? onServer;
@@ -514,6 +614,13 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
             ),
+            if (session.server != null)
+              IconButton(
+                tooltip: 'Search',
+                color: palette.listText,
+                onPressed: onSearch,
+                icon: const Icon(Icons.search),
+              ),
             MenuAnchor(
               menuChildren: [
                 Padding(

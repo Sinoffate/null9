@@ -81,7 +81,7 @@ void main() {
       ..noteReply(reply)
       ..noteReply(reply);
     expect(timeline.messages.single.replyCount, 1);
-    expect(timeline.messages.single.lastReplyBy, 'ben');
+    expect(timeline.messages.single.lastReplyBy, benId);
   });
 
   test('says why it could not load', () async {
@@ -143,6 +143,60 @@ void main() {
       await timeline.loadOlder();
     }
     expect(bodies(), ['a', 'b', 'missed', 'c']);
+  });
+
+  group('around a message', () {
+    setUp(() {
+      api.pageSize = 3;
+      for (var n = 1; n <= 12; n++) {
+        api.post('netcode', '$n');
+      }
+    });
+
+    test('loads what is before and after it, then the rest', () async {
+      await timeline.load();
+      await timeline.loadAround(api.posted[4]);
+      expect(bodies(), ['3', '4', '5', '6', '7', '8']);
+      expect(timeline.target!.body, '5');
+      expect((timeline.hasOlder, timeline.hasNewer), (true, true));
+      await timeline.loadNewer();
+      await timeline.loadNewer();
+      await timeline.loadOlder();
+      expect(bodies(), [for (var n = 1; n <= 12; n++) '$n']);
+      expect((timeline.hasOlder, timeline.hasNewer), (false, false));
+    });
+
+    test('hides no gap when new messages arrive', () async {
+      await timeline.loadAround(api.posted[4]);
+      final live = api.post('netcode', 'live');
+      timeline.apply(live);
+      expect(bodies().last, '8');
+      await timeline.load();
+      expect(bodies(), ['11', '12', 'live']);
+      expect(timeline.target, isNull);
+    });
+
+    test('stays with what is loaded when it is there', () async {
+      await timeline.load();
+      api.log.clear();
+      await timeline.loadAround(api.posted.last);
+      expect(api.log, isEmpty);
+      expect(timeline.target!.body, '12');
+    });
+
+    test('waits to be asked after newer ones could not load', () async {
+      await timeline.loadAround(api.posted[4]);
+      api.failure = ApiException.offline;
+      await timeline.loadNewer();
+      expect(timeline.newerProblem, ApiException.offline);
+      api
+        ..failure = null
+        ..log.clear();
+      await timeline.loadNewer();
+      expect(api.log, isEmpty);
+      await timeline.retryNewer();
+      expect(bodies().last, '11');
+    });
   });
 
   group('sending', () {

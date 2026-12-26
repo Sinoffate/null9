@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 
+/// Mentions only count with an id like the ones that the server makes.
+const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
+
 /// A Null9 server in memory, as one person sees it.
 class FakeNull9Api implements Null9Api {
   @override
@@ -57,7 +60,7 @@ class FakeNull9Api implements Null9Api {
   ];
   List<Member> memberList = const [
     Member(id: 'ann', username: 'ann', displayName: 'Ann'),
-    Member(id: 'ben', username: 'ben', displayName: 'Ben'),
+    Member(id: benId, username: 'ben', displayName: 'Ben'),
   ];
   final List<Message> posted = [];
   final List<String> log = [];
@@ -81,7 +84,7 @@ class FakeNull9Api implements Null9Api {
   Message post(
     String channelId,
     String body, {
-    String by = 'ben',
+    String by = benId,
     String? nonce,
     String? root,
   }) {
@@ -224,9 +227,86 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
-  Future<MessagePage> replies(String rootId, {int? before}) async {
+  Future<MessagePage> replies(String rootId, {int? before, int? after}) async {
     _check('replies $rootId');
-    return _page(posted.where((m) => m.threadRootId == rootId), before, null);
+    return _page(posted.where((m) => m.threadRootId == rootId), before, after);
+  }
+
+  /// The threads that the person follows, by the message that started them.
+  final Set<String> followed = {};
+  final Map<String, int> threadReads = {};
+
+  FollowedThread _thread(String rootId) {
+    final replies = posted.where((m) => m.threadRootId == rootId);
+    final fresh = replies.where(
+      (m) => m.seq > (threadReads[rootId] ?? 0) && m.authorId != account.id,
+    );
+    return FollowedThread(
+      root: posted.firstWhere((m) => m.id == rootId),
+      lastSeq: replies.last.seq,
+      unread: fresh.length,
+      mentions: fresh.where((m) => m.mentions(account.id)).length,
+    );
+  }
+
+  @override
+  Future<ThreadPage> threads(String serverId, {int? before}) async {
+    _check('threads $serverId');
+    final all = [for (final id in followed) _thread(id)]
+        .where((thread) => thread.lastSeq < (before ?? 1 << 40))
+        .toList();
+    all.sort((a, b) => b.lastSeq - a.lastSeq);
+    return ThreadPage(
+      all.take(pageSize).toList(),
+      hasMore: all.length > pageSize,
+    );
+  }
+
+  @override
+  Future<void> follow(String rootId, {required bool isFollowing}) async {
+    _check('follow $rootId $isFollowing');
+    isFollowing ? followed.add(rootId) : followed.remove(rootId);
+  }
+
+  @override
+  Future<Message> message(String messageId) async {
+    _check('message $messageId');
+    return posted.firstWhere((m) => m.id == messageId);
+  }
+
+  @override
+  Future<MessagePage> search(
+    String serverId,
+    String query, {
+    int? before,
+  }) async {
+    _check('search $query');
+    final page = await _page(
+      posted.where((m) => m.body.contains(query)),
+      before,
+      null,
+    );
+    return MessagePage(page.messages.reversed.toList(), hasMore: page.hasMore);
+  }
+
+  @override
+  Future<String> createChannel(
+    String serverId, {
+    required String name,
+    required ChannelKind kind,
+  }) async {
+    _check('create $name ${kind.name}');
+    serverList = [
+      for (final server in serverList)
+        if (server.id == serverId)
+          server.withChannels([
+            ...server.channels,
+            Channel(id: name, name: name, kind: kind, permissions: everything),
+          ])
+        else
+          server,
+    ];
+    return name;
   }
 
   @override

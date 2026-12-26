@@ -321,6 +321,12 @@ async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     assert_eq!(all["video"]["roomJoin"], true);
     assert_eq!(all["video"]["canPublishData"], false);
 
+    let mute = format!("/channels/{channel}/call/members/{}/mute", bob.id);
+    ann.put(&mute, Value::Null).await.ok(204);
+    let muted = claims(&bob.post(&path, Value::Null).await.ok(200));
+    assert_eq!(muted["video"]["canPublishSources"], json!(["screen_share"]));
+    ann.delete(&mute).await.ok(204);
+
     let base = everyone(&ann, &id).await;
     let limit = format!("/channels/{channel}/overrides/{base}");
     ann.put(&limit, json!({ "deny": ["speak", "share_screen"] })).await.ok(204);

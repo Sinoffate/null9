@@ -468,7 +468,7 @@ void main() {
     expect(changed, greaterThan(0));
     expect(await a.allEnergy(), 0);
     expect(a.other!.isEncrypted, isFalse);
-    // Decryption alone must keep it out too.
+    // Opening the track lets in only what the server announced and we decrypt.
     final track = a
         .room!
         .remoteParticipants

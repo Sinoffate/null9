@@ -1,11 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/screens/null9.dart';
@@ -13,6 +14,9 @@ import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/updates/update_checks.dart';
+
+import '../test/fake_settings_store.dart';
 
 /// Uses the app against a real Null9 server. The README says how to start one.
 void main() {
@@ -43,9 +47,13 @@ void main() {
       makeApi: HttpNull9Api.new,
       connectLive: connectLive,
     );
-    final settings = Settings(FileSettingsStore());
+    final settings = Settings(FakeSettingsStore());
+    // Already answered, so that no question covers the screen.
+    final updates = UpdateChecks(settings)..isOn = false;
     var app = make();
-    await tester.pumpWidget(Null9(app: app, settings: settings));
+    await tester.pumpWidget(
+      Null9(app: app, settings: settings, updates: updates),
+    );
     await app.start();
     await app.signOut();
 
@@ -99,11 +107,27 @@ void main() {
     await tester.tap(replies);
     await waitFor(tester, find.text('A reply', findRichText: true));
 
+    // Replying makes someone follow the thread, and search finds the reply.
+    await app.session!.thread!.send('An answer');
+    await app.session!.createChannel('later', ChannelKind.text);
+    await waitFor(tester, find.text('Nothing here yet.'));
+    await tester.tap(find.text('Threads'));
+    await waitFor(tester, find.text('Hello from Ben', findRichText: true));
+    await tester.tap(find.byTooltip('Search'));
+    await waitFor(tester, field('Words to find'));
+    await tester.enterText(field('Words to find'), 'answer');
+    await tester.tap(find.widgetWithText(FilledButton, 'Search'));
+    final answer = find.text('An answer', findRichText: true);
+    await waitFor(tester, answer);
+    await tester.tap(answer);
+    await waitFor(tester, find.text('Thread'));
+    await waitFor(tester, answer);
+
     // Starting again must not ask for the password.
     app.dispose();
     app = make();
     await tester.pumpWidget(
-      Null9(key: UniqueKey(), app: app, settings: settings),
+      Null9(key: UniqueKey(), app: app, settings: settings, updates: updates),
     );
     await app.start();
     await waitFor(tester, find.text(name));
