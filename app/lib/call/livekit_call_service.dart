@@ -173,7 +173,10 @@ class LiveKitCallService implements CallService {
         RoomOptions(
           encryption: E2EEOptions(keyProvider: encryption.keyProvider),
         ),
-        CallConnections(decrypt: encryption.decrypt),
+        CallConnections(
+          decrypt: encryption.decrypt,
+          encrypt: encryption.encrypt,
+        ),
       );
       await encryption.takeOver(room);
       if (isCancelled()) return;

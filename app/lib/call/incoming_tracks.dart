@@ -22,12 +22,16 @@ class IncomingTrack extends MediaStreamTrackNative {
 }
 
 /// Makes the connections of one call. On them, everything from others passes
-/// through its decryption and starts closed.
+/// through its decryption and starts closed, and everything we send has its
+/// encryption before the server hears of it.
 class CallConnections {
-  CallConnections({required this.decrypt});
+  CallConnections({required this.decrypt, required this.encrypt});
 
   /// Puts decryption on a receiver, which keeps it until its connection closes.
   final Future<void> Function(rtc.RTCRtpReceiver receiver) decrypt;
+
+  /// Puts encryption on a sender, before anything is agreed that it could send.
+  final Future<void> Function(rtc.RTCRtpSender sender) encrypt;
 
   /// Runs just before the kit decides whether to use one of the server's addresses.
   void Function()? beforeAddress;
@@ -68,6 +72,9 @@ class _Connection extends RTCPeerConnectionNative {
   final _decrypted = <String>{};
   Future<void> _lastStep = Future.value();
   bool _isSafe = true;
+
+  /// Senders whose encryption is not ready, or failed.
+  int _unprotected = 0;
 
   /// Runs one step at a time, so that an answer never covers something unchecked.
   Future<T> _inTurn<T>(Future<T> Function() step) {
@@ -141,18 +148,42 @@ class _Connection extends RTCPeerConnectionNative {
     rtc.MediaStreamTrack? track,
     rtc.RTCRtpMediaType? kind,
     rtc.RTCRtpTransceiverInit? init,
-  }) {
+  }) async {
     if (track?.id case final id?) _call._ownTracks.add(id);
-    return super.addTransceiver(track: track, kind: kind, init: init);
+    final added = await super.addTransceiver(
+      track: track,
+      kind: kind,
+      init: init,
+    );
+    if (track != null) await _protect(added.sender);
+    return added;
+  }
+
+  Future<void> _protect(rtc.RTCRtpSender sender) async {
+    _unprotected++;
+    await _call.encrypt(sender);
+    _unprotected--;
+  }
+
+  @override
+  Future<rtc.RTCSessionDescription> createOffer([
+    Map<String, dynamic>? constraints,
+  ]) async {
+    if (_unprotected > 0) {
+      throw StateError('Something would go out unencrypted.');
+    }
+    return super.createOffer(constraints ?? {});
   }
 
   @override
   Future<rtc.RTCRtpSender> addTrack(
     rtc.MediaStreamTrack track, [
     rtc.MediaStream? stream,
-  ]) {
+  ]) async {
     if (track.id case final id?) _call._ownTracks.add(id);
-    return super.addTrack(track, stream);
+    final sender = await super.addTrack(track, stream);
+    await _protect(sender);
+    return sender;
   }
 
   @override

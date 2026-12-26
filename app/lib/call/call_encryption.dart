@@ -55,15 +55,15 @@ class CallEncryption extends E2EEManager {
   bool hasKeys = true;
 
   Future<void> _sendWith(int slot) async {
-    for (final MapEntry(key: track, value: sender) in _own.entries.toList()) {
+    for (final sender in _senders.values.toList()) {
+      if (!sender.mayStart) continue;
       var isSet = false;
       try {
-        // It may have been waiting for the first key.
         isSet = await sender.start(slot);
       } catch (_) {
         // The track may have gone, and then this does not matter.
       }
-      if (!isSet && _own[track] == sender) {
+      if (!isSet && _senders.containsValue(sender)) {
         throw StateError('The media library refused to change keys.');
       }
     }
@@ -81,6 +81,7 @@ class CallEncryption extends E2EEManager {
 
   final _gate = MediaGate();
   final _readable = Readable();
+  final _senders = <String, _Cryptor>{};
   final _own = <Track, _Cryptor>{};
   final _incoming = <String, _Cryptor>{};
   final _retired = <_Cryptor>[];
@@ -137,13 +138,15 @@ class CallEncryption extends E2EEManager {
   @override
   Future<void> setup(Room room) async {
     _events = room.createListener()
-      ..on<LocalTrackPublishedEvent>((event) => _encrypt(event))
+      ..on<LocalTrackPublishedEvent>((event) => _watch(event))
       ..on<TrackSubscribedEvent>((event) => _receive(event))
       ..on<LocalTrackUnpublishedEvent>((event) {
         final track = event.publication.track;
         if (track == null) return;
         _gate.remove(track);
-        unawaited(_own.remove(track)?.dispose());
+        final cryptor = _own.remove(track);
+        _senders.removeWhere((_, sender) => sender == cryptor);
+        unawaited(cryptor?.dispose());
       })
       ..on<TrackUnsubscribedEvent>((event) {
         final track = event.track;
@@ -285,41 +288,80 @@ class CallEncryption extends E2EEManager {
     // The provider takes no more keys once it is gone.
     await keys?.clear();
     await _events?.dispose();
-    for (final cryptor in [..._own.values, ..._incoming.values, ..._retired]) {
+    for (final cryptor in {
+      ..._senders.values,
+      ..._own.values,
+      ..._incoming.values,
+      ..._retired,
+    }) {
       await cryptor.dispose();
     }
+    _senders.clear();
     _own.clear();
     _incoming.clear();
     _retired.clear();
     await keyProvider.keyProvider.dispose();
   }
 
-  Future<void> _encrypt(LocalTrackPublishedEvent event) async {
+  /// Puts encryption on a sender before it can send. On a slot without a key, the
+  /// library drops everything, until [_open].
+  Future<void> encrypt(rtc.RTCRtpSender sender) async {
+    if (_isStopped) throw StateError('The call has ended.');
+    final cryptor = _Cryptor(
+      await rtc.frameCryptorFactory.createFrameCryptorForRtpSender(
+        // With a test key, everyone uses the same one.
+        participantId: keys?.me ?? '',
+        sender: sender,
+        algorithm: rtc.Algorithm.kAesGcm,
+        keyProvider: keyProvider.keyProvider,
+      ),
+    );
+    if (_senders[sender.senderId] case final old?) {
+      old.release();
+      _retired.add(old);
+    }
+    _senders[sender.senderId] = cryptor;
+    if (!await cryptor.start(_noKey)) {
+      throw StateError('The media library refused to encrypt.');
+    }
+    unawaited(_open(cryptor));
+  }
+
+  /// Lets a sender use the real key, after its first moment has been dropped. The
+  /// library starts a closed microphone with a click of what it hears.
+  Future<void> _open(_Cryptor cryptor) async {
+    await cryptor.hasDropped;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (_isStopped || !_senders.containsValue(cryptor)) return;
+    cryptor.mayStart = true;
+    // Without a key yet, [_sendWith] starts it.
+    final slot = keys == null ? 0 : keys!.slot;
+    if (slot == null) return;
+    var isSet = false;
+    try {
+      isSet = await cryptor.start(slot);
+    } catch (_) {
+      // The track may have gone, and then this does not matter.
+    }
+    if (!isSet && _senders.containsValue(cryptor)) onSendingFailed?.call();
+  }
+
+  /// Checks the encryption of what is now being sent.
+  void _watch(LocalTrackPublishedEvent event) {
     final track = event.publication.track;
     if (_isStopped || track == null) return;
     _gate.add(track);
-    try {
-      final cryptor = _Cryptor(
-        await rtc.frameCryptorFactory.createFrameCryptorForRtpSender(
-          participantId: event.participant.identity,
-          sender: track.sender!,
-          algorithm: rtc.Algorithm.kAesGcm,
-          keyProvider: keyProvider.keyProvider,
-        ),
-      );
-      cryptor.onReport = (state) =>
-          _onReport(event.publication, track, cryptor, state);
-      final previous = _own[track];
-      _own[track] = cryptor;
-      previous?.release();
-      await previous?.dispose();
-      final slot = keys == null ? 0 : keys!.slot;
-      // Until then the library sends nothing at all, and [_sendWith] starts it.
-      if (slot == null) return;
-      await cryptor.start(slot);
-    } catch (_) {
-      _fail(event.publication, track);
+    final cryptor = _senders[track.sender?.senderId];
+    if (cryptor == null) return _fail(event.publication, track);
+    final previous = _own[track];
+    _own[track] = cryptor;
+    if (previous != null && previous != cryptor) {
+      _senders.removeWhere((_, sender) => sender == previous);
+      previous.release();
+      _retired.add(previous);
     }
+    cryptor.onReport = (state) =>
+        _onReport(event.publication, track, cryptor, state);
   }
 
   Future<void> _onReport(
@@ -351,6 +393,10 @@ class CallEncryption extends E2EEManager {
         // They may have a new key a moment before we do.
         _gate.pause(track);
         onChanged?.call();
+      case rtc.FrameCryptorState.FrameCryptorStateMissingKey
+          when !cryptor.hasWorked:
+        // A late report from before it had the real key. Nothing is sent without one.
+        break;
       case rtc.FrameCryptorState.FrameCryptorStateMissingKey:
       case rtc.FrameCryptorState.FrameCryptorStateEncryptionFailed:
       case rtc.FrameCryptorState.FrameCryptorStateInternalError:
@@ -388,6 +434,11 @@ class CallEncryption extends E2EEManager {
 class _Cryptor {
   _Cryptor(this._cryptor) {
     _cryptor.onFrameCryptorStateChanged = (_, state) {
+      if (state == rtc.FrameCryptorState.FrameCryptorStateMissingKey &&
+          !_dropped.isCompleted) {
+        _dropped.complete();
+      }
+      hasWorked |= state == rtc.FrameCryptorState.FrameCryptorStateOk;
       lastReport = state;
       _onReport?.call(state);
     };
@@ -402,6 +453,16 @@ class _Cryptor {
     _onReport = listener;
     if (lastReport case final state?) listener?.call(state);
   }
+
+  /// Completes when the library has first dropped something for want of a key.
+  Future<void> get hasDropped => _dropped.future;
+  final _dropped = Completer<void>();
+
+  /// Whether a sender may use the real key.
+  bool mayStart = false;
+
+  /// Whether it has ever encrypted or decrypted anything.
+  bool hasWorked = false;
 
   /// What a receiver carries now.
   Track? track;
@@ -424,6 +485,9 @@ class _Cryptor {
   Future<void> dispose() => _cryptor.dispose();
 }
 
+/// A slot that never gets a key. The call uses those before it.
+const _noKey = 16;
+
 /// Keys that no server message can change.
 class _Keys extends BaseKeyProvider {
   _Keys(super.keyProvider, super.options);
@@ -435,6 +499,7 @@ class _Keys extends BaseKeyProvider {
       ratchetSalt: Uint8List.fromList(defaultRatchetSalt.codeUnits),
       ratchetWindowSize: 0,
       failureTolerance: -1,
+      keyRingSize: _noKey + 1,
       uncryptedMagicBytes: Uint8List.fromList([
         for (var i = 0; i < 32; i++) random.nextInt(256),
       ]),

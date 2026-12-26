@@ -230,6 +230,10 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   that its encryption is attached, uses the current key, and that the codec in use is an
   allowed one. This applies each time a stream starts: first publish, reconnect, republish
   and codec change.
+- **Starting to send:** encryption is attached before the app agrees with the media server
+  to send anything. It starts on a slot that never holds a key, so nothing leaves. It
+  moves to the real key once the first moment of sound or picture has been dropped,
+  because the library starts a closed microphone with a click of what it hears.
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 and anything marked unencrypted.
   LiveKit reports only when decryption starts or stops working. So when a receiver had
