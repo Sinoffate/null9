@@ -189,11 +189,17 @@ async fn taking_someone_out_of_a_call_changes_the_keys_until_they_are_let_back_i
         assert_eq!(phone.hear_of("call_everyone_ready").await["epoch"], 1);
     }
 
+    // Moderators can see that he still has the keys until someone has changed them.
+    let mut watching = ann.live(json!({})).await;
     let removal = format!("/channels/{channel}/call/members/{}/removal", bob.id);
     ann.put(&removal, Value::Null).await.ok(204);
     let ended = bobs.hear_of("call_ended").await;
     assert_eq!(ended["reason"], "removed");
+    let still = json!({ "sharing_screen": false, "muted": false, "being_removed": true });
+    let calls = json!({ (channel.as_str()): { (bob.id.as_str()): still } });
+    watching.wait_for_presence(&id, &[&ann, &bob], calls).await;
     anns.commit().await;
+    watching.wait_for_presence(&id, &[&ann, &bob], json!({})).await;
     assert_eq!(anns.hear_of("call_everyone_ready").await["epoch"], 2);
     assert_ne!(anns.app.tag(), bobs.app.tag());
     // He is still in the server, but not even a new start gets him back in.
