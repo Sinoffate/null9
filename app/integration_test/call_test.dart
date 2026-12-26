@@ -562,6 +562,7 @@ void main() {
       final sent = await _voiceSent(a, const Duration(seconds: 3));
       // Silence takes a few packets too. See the test about muting.
       final packets = sent.fold(0, (sum, now) => sum + now.packets);
+      // A virtual microphone can pause by itself here. The README says how to avoid that.
       expect(packets, greaterThan(50), reason: '$choice');
       expect(levels, greaterThan(100), reason: '$choice');
       expect(b.other!.isEncrypted, isTrue, reason: '$choice');

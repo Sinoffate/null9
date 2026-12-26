@@ -1,9 +1,17 @@
+import '../api/models.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server about roles and permissions.
 ///
 /// Each call throws an `ApiException` when it does not work out.
 abstract interface class PermissionApi {
+  /// Changes only what is given. [screenLimits] replaces all three limits.
+  Future<void> updateServer(
+    String serverId, {
+    String? name,
+    ScreenLimits? screenLimits,
+  });
+
   Future<void> createRole(
     String serverId, {
     required String name,
