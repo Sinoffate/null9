@@ -71,10 +71,11 @@ wording:
 | `POST /invites/accept` | `code` | |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
-`owner_id`, `seq`, `screen_limits`, the caller's `permissions`, `roles`, channel `groups`, and the
+`owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions`, `roles`, channel `groups`, and the
 `channels` they can see. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `permissions`, `read_seq`, `unread` and `mentions`. The
-counts stop at 100.
+counts leave out threads and stop at 100. `threads` says how many followed threads have
+unread replies (`unread`) and unread mentions (`mentioned`).
 
 Members come 200 at a time, ordered by id. For the next ones, pass the last id as
 `after`.
@@ -132,6 +133,9 @@ All of these need `manage_roles`. Permissions are lists of names:
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
+| `GET /servers/{server}/threads?before=&limit=` | | Membership |
+| `PUT /messages/{message}/follow` | `following` | `view_channel` |
+| `PUT /messages/{message}/read` | `seq` | `view_channel` |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
 - **Order.** `seq` orders messages within a server. Page with it: `before` for
@@ -147,6 +151,11 @@ All of these need `manage_roles`. Permissions are lists of names:
 - **Threads.** A reply names the message that started the thread. Replies are not
   in the channel's own list, which shows `reply_count`, `last_reply_at` and
   `last_reply_by` instead.
+- **Followed threads.** People follow a thread when someone first replies to their
+  message, when they reply, and when a reply mentions them. They can stop with
+  `follow`, until they reply or are mentioned again. The list puts the thread with the
+  newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
+  `mentions`. Page with the last thread's `last_seq` as `before`.
 - **Deleting** erases the text at once. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -193,6 +202,9 @@ start from now. The server then sends:
 | `resync` | Too much was missed | Load the server again, and any open channel |
 | `joined` | The person joined `server_id` | Load it |
 | `removed` | They left, or it was deleted | Forget it |
+| `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
+| `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
+| `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
 
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
@@ -203,6 +215,8 @@ start from now. The server then sends:
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.
 - `seq` skips numbers when something happens that the person may not see.
+- The last three messages in the first table have no number, and are not repeated after
+  a lost connection. Load the server again to get the current unread state.
 - An event can arrive twice, so apply it by message id.
 - Answer pings, which WebSocket libraries do by themselves. The server drops an app
   that is silent for 75 seconds.

@@ -161,3 +161,40 @@ async fn nonsense_and_too_many_connections_are_refused(db: PgPool) {
     }
     ann.get("/live").await.ok(400);
 }
+
+#[sqlx::test]
+async fn reading_on_one_device_shows_on_the_others_and_to_nobody_else(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let laptop = server.join(&ann, &id, "bob").await;
+    let mut phone = server.sign_in("bob").await.live(json!({})).await;
+    let mut other = ann.live(json!({})).await;
+    phone.next_of("ready").await;
+    other.next_of("ready").await;
+
+    let root = ann.say(&channel, "question").await;
+    let root_id = text(&root["id"]);
+    phone.next_of("message_created").await;
+    other.next_of("message_created").await;
+    laptop.put(&format!("/channels/{channel}/read"), json!({ "seq": root["seq"] })).await.ok(204);
+    let read = phone.next_of("channel_read").await;
+    assert_eq!((&read["channel_id"], &read["seq"]), (&json!(channel), &root["seq"]));
+
+    let follow = format!("/messages/{root_id}/follow");
+    laptop.put(&follow, json!({ "following": true })).await.ok(204);
+    assert_eq!(phone.next_of("thread_followed").await["following"], true);
+    let reply = json!({ "body": "answer", "thread_root_id": root_id });
+    let reply = ann.post_message(&channel, reply).await.ok(201);
+    phone.next_of("message_created").await;
+    let read = json!({ "seq": reply["seq"] });
+    laptop.put(&format!("/messages/{root_id}/read"), read).await.ok(204);
+    assert_eq!(phone.next_of("thread_read").await["root_id"], root_id);
+
+    // Ann hears about her own thread and the reply, but nothing of what Bob read.
+    let mut heard = [other.next().await, other.next().await].map(|m| text(&m["type"]));
+    heard.sort();
+    assert_eq!(heard, ["event", "thread_followed"]);
+    ann.say(&channel, "last").await;
+    assert_eq!(other.next_of("message_created").await["message"]["body"], "last");
+}

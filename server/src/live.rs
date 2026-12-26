@@ -179,6 +179,11 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                             feed.update(id).await?;
                         }
                     }
+                    Ok(Wake::Personal(id, change)) => {
+                        if id == feed.caller.user_id {
+                            feed.send(&change).await?;
+                        }
+                    }
                     Ok(Wake::User(id)) if id != feed.caller.user_id => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
                     // We fell behind and missed some wakes, so check everything.
@@ -352,7 +357,7 @@ impl Feed {
         }
     }
 
-    async fn send(&mut self, message: &ToApp) -> Result<(), End> {
+    async fn send(&mut self, message: &impl Serialize) -> Result<(), End> {
         let text = serde_json::to_string(message).map_err(|e| Error::Internal(e.to_string()))?;
         self.send_frame(Frame::Text(text.into())).await
     }
