@@ -50,6 +50,7 @@ final settingsPages = [
     (_, session, notifications) => NotificationsPage(
       store: notifications.store,
       working: notifications.working,
+      phone: notifications.phone,
       servers: {for (final server in session.servers) server.id: server.name},
     ),
   ),

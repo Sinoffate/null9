@@ -1,0 +1,328 @@
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/state/app_model.dart';
+import 'package:null9/state/session_store.dart';
+import 'package:null9/state/settings.dart';
+
+import '../fake_call_service.dart';
+import '../fake_live.dart';
+import '../fake_null9_api.dart';
+import '../fake_session_store.dart';
+import '../fake_settings_store.dart';
+import '../fake_voice.dart';
+import 'fake_notices.dart';
+import 'fake_phone.dart';
+
+Json _notice(int seq, {String body = 'Dinner?', String? thread}) => {
+  'message_id': 'message-$seq',
+  'server_id': 's1',
+  'server_name': 'Home',
+  'channel_id': 'releases',
+  'channel_name': 'releases',
+  'thread_root_id': thread,
+  'seq': seq,
+  'author_name': 'Ben',
+  'body': body,
+  'names': {'ann': 'Ann'},
+};
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  late FakeNull9Api api;
+  late FakeLive live;
+  late FakeLive quiet;
+  late FakePhone phone;
+  late FakeNotices system;
+  late FakeCallService calls;
+  late FakeSessionStore store;
+  late Settings device;
+  late AppModel app;
+
+  Future<void> go(AppLifecycleState state) async {
+    binding.handleAppLifecycleStateChanged(state);
+    await pumpEventQueue();
+  }
+
+  setUp(() {
+    api = FakeNull9Api()..token = 'token';
+    live = FakeLive();
+    quiet = FakeLive();
+    phone = FakePhone();
+    system = FakeNotices();
+    calls = FakeCallService();
+    device = Settings(FakeSettingsStore())
+      ..setChoice('phone_notifications', true);
+    store = FakeSessionStore()
+      ..saved = SavedSession(
+        ServerAddress.parse('voice.example.org'),
+        'token',
+        api.account,
+      );
+  });
+
+  Future<AppNotifications> start({bool onScreen = true}) async {
+    binding.resetInternalState();
+    if (onScreen) await go(AppLifecycleState.resumed);
+    app = AppModel(
+      store: store,
+      settings: device,
+      voice: voiceFor(calls),
+      makeApi: (_) => api,
+      connectLive: (_, _) => live.connect(),
+    );
+    final notifications = AppNotifications(
+      app: app,
+      device: device,
+      system: system,
+      phone: phone,
+      connectQuiet: (_, _) => quiet.connect(),
+    );
+    addTearDown(() {
+      notifications.dispose();
+      app.dispose();
+    });
+    await app.start();
+    await pumpEventQueue();
+    return notifications;
+  }
+
+  Future<void> show(List<Json> notices) async {
+    quiet.push({'notices': notices});
+    await pumpEventQueue();
+  }
+
+  test('moves to the quiet connection and back', () async {
+    await start();
+    expect(phone.isHeld, isTrue);
+    expect(quiet.sockets, isEmpty);
+    live.ready({'s1': 100});
+    await go(AppLifecycleState.paused);
+    expect(live.socket.isClosed, isTrue);
+    expect(quiet.sockets, hasLength(1));
+    expect(phone.wakesIn, const Duration(minutes: 10));
+
+    await go(AppLifecycleState.resumed);
+    expect(quiet.socket.isClosed, isTrue);
+    expect(phone.wakesIn, isNull);
+    expect(live.sockets, hasLength(2));
+  });
+
+  test('shows what the server says, and nothing else', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    await show([
+      _notice(1001, body: 'for <@ann>'),
+      _notice(1000, thread: 'root'),
+    ]);
+    expect(system.visible.values.map((notice) => notice.body), [
+      'Dinner?',
+      'for @Ann',
+    ]);
+    expect(system.visible.values.last.title, 'Ben · #releases · Home');
+    await show([_notice(1002, body: '')]);
+    expect(system.visible.values.single.body, 'Sent a file');
+    await show([]);
+    expect(system.visible, isEmpty);
+  });
+
+  test('an older message comes back without a sound', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    await show([_notice(1001)]);
+    expect(system.visible.values.single.alerts, isTrue);
+    await show([_notice(1000)]);
+    expect(system.visible.values.single.alerts, isFalse);
+  });
+
+  test('is quiet about what the app saw on screen', () async {
+    await start();
+    live.ready({'s1': 1000});
+    await pumpEventQueue();
+    await go(AppLifecycleState.paused);
+    await show([_notice(1000)]);
+    expect(system.visible, isEmpty);
+    await show([_notice(1001)]);
+    expect(system.visible, hasLength(1));
+  });
+
+  test('does not repeat a message once the app is open again', () async {
+    await start();
+    live.ready({'s1': 100});
+    await go(AppLifecycleState.paused);
+    final message = api.post('releases', '<@ann>');
+    await show([_notice(message.seq)]);
+    system.visible.clear();
+    await go(AppLifecycleState.resumed);
+    live.ready({'s1': 100});
+    live.push({
+      'type': 'event',
+      'server_id': 's1',
+      'seq': message.seq,
+      'kind': 'message_created',
+      'message': messageJson(message, createdAt: DateTime.now()),
+    });
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+  });
+
+  test('a call keeps the usual connection', () async {
+    await start();
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    await go(AppLifecycleState.paused);
+    expect(quiet.sockets, isEmpty);
+    calls.state.value = const CallState();
+    await pumpEventQueue();
+    expect(quiet.sockets, hasLength(1));
+  });
+
+  test('starts with the phone, and does not let go before it looked', () async {
+    await start(onScreen: false);
+    expect(phone.releases, 0);
+    await show([_notice(5)]);
+    expect(system.visible, hasLength(1));
+  });
+
+  test('stops when nobody is signed in', () async {
+    store.saved = null;
+    phone.isHeld = true;
+    await start(onScreen: false);
+    expect(phone.isHeld, isFalse);
+  });
+
+  test('ending the session from another device ends it at once', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    await show([_notice(1001)]);
+    quiet.drop(4001);
+    await pumpEventQueue();
+    expect(app.session, isNull);
+    expect(system.visible, isEmpty);
+    expect(phone.isHeld, isFalse);
+  });
+
+  test('so does deleting the account on another device', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    await show([_notice(1001)]);
+    quiet.drop(4002);
+    await pumpEventQueue();
+    expect(app.session, isNull);
+    expect(app.notice, 'This account was deleted.');
+    expect(system.visible, isEmpty);
+    expect(phone.isHeld, isFalse);
+  });
+
+  test('so does a server that no longer knows the session', () async {
+    await start();
+    quiet.failure = const ApiException(ApiProblem.signedOut, '');
+    await go(AppLifecycleState.paused);
+    expect(app.session, isNull);
+    expect(phone.isHeld, isFalse);
+  });
+
+  test('waking up replaces the connection', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    await show([_notice(1001)]);
+    final looked = phone.wake(isNewNetwork: true);
+    await pumpEventQueue();
+    expect(quiet.sockets.first.isClosed, isTrue);
+    expect(quiet.sockets, hasLength(2));
+    // The phone may sleep once the server has answered.
+    var isDone = false;
+    looked.then((_) => isDone = true).ignore();
+    await pumpEventQueue();
+    expect(isDone, isFalse);
+    await show([_notice(1001)]);
+    expect(isDone, isTrue);
+    expect(system.visible, hasLength(1));
+  });
+
+  test('a lost connection is tried again', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    await show([]);
+    quiet.drop(1012);
+    await pumpEventQueue();
+    expect(phone.awake, [const Duration(minutes: 1)]);
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    expect(quiet.sockets, hasLength(2));
+    // It stays awake once, not for every attempt.
+    quiet.drop();
+    await pumpEventQueue();
+    expect(phone.awake, hasLength(1));
+  });
+
+  test('a new network gets more than one try before the phone sleeps', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    await show([]);
+    quiet.failure = ApiException.offline;
+    // The alarm comes every 10 minutes, also when the server is down for hours.
+    await phone.wake(isNewNetwork: false);
+    expect(phone.awake, isEmpty);
+    await phone.wake(isNewNetwork: true);
+    expect(phone.awake, [const Duration(minutes: 1)]);
+    quiet.failure = null;
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    expect(quiet.sockets, hasLength(2));
+  });
+
+  test('losing the screen ends a call, but going elsewhere does not', () async {
+    await start();
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    await go(AppLifecycleState.paused);
+    expect(calls.leaveCount, 0);
+    await go(AppLifecycleState.detached);
+    expect(calls.leaveCount, 1);
+    expect(quiet.sockets, hasLength(1));
+  });
+
+  test('is off until the person turns it on', () async {
+    device.setChoice('phone_notifications', null);
+    final notifications = await start();
+    final choices = notifications.phone!;
+    expect(phone.isHeld, isFalse);
+    await go(AppLifecycleState.paused);
+    expect(quiet.sockets, isEmpty);
+    await go(AppLifecycleState.resumed);
+
+    await choices.setOn(true);
+    expect(phone.questions, 1);
+    expect(phone.isHeld, isTrue);
+    await choices.setOn(false);
+    expect(phone.isHeld, isFalse);
+  });
+
+  test('says when the phone stopped it, and goes on as usual', () async {
+    final notifications = await start();
+    await go(AppLifecycleState.paused);
+    phone.stop();
+    await pumpEventQueue();
+    expect(notifications.phone!.hasStopped, isTrue);
+    expect(quiet.socket.isClosed, isTrue);
+    expect(live.sockets, hasLength(2));
+  });
+
+  test('the lock screen shows no text unless the person wants that', () async {
+    final notifications = await start();
+    expect(phone.hidesWhenLocked, isTrue);
+    notifications.phone!.setShowsWhenLocked(true);
+    expect(phone.hidesWhenLocked, isFalse);
+  });
+
+  test('a click before there is a screen waits for one', () async {
+    final notifications = await start(onScreen: false);
+    await show([_notice(5)]);
+    system.click(system.visible.keys.single);
+    final opened = <String>[];
+    notifications.opened.listen((message) => opened.add(message.id));
+    await pumpEventQueue();
+    expect(opened, ['message-5']);
+  });
+}

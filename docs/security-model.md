@@ -47,6 +47,22 @@ When someone presses Update, the app also downloads the new version from GitHub,
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
 
+## Notifications
+
+No other company passes notifications on, so none can see them, or that there are any.
+
+- On Android, the app keeps its own encrypted connection to the Null9 server. The network
+  that the phone uses can see which server that is and when something is sent, but not what.
+  The person who runs the server can see when the phone is connected, and its internet
+  address.
+- The server checks what a person may see each time it sends a notification. Signing out, or
+  ending the session from another device, closes the connection and clears the
+  notifications.
+- A locked phone shows that there is a new message, without names or text. The person can
+  choose to show them.
+- The text is never written to a log or a file by the app. Android and Windows can keep a
+  history of notifications of their own, if the person turned that on.
+
 ## What we do not promise
 
 - Protection on a device that is already compromised.

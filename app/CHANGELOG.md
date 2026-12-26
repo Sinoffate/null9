@@ -25,6 +25,8 @@ The first version of the app, for testing calls between a few people.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
   disturb. Your choices follow you to your other devices.
+- Get them on Android too, even with the app closed. This needs no Google services and is
+  off until you turn it on. A locked phone shows no names or text unless you want it to.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="messages">Messages</string>
+    <string name="new_message">New message</string>
+    <string name="connection">Background connection</string>
+    <string name="connection_title">Waiting for messages</string>
+    <string name="connection_text">This keeps notifications working. You can hide it in the phone\'s settings.</string>
+</resources>

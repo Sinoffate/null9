@@ -139,7 +139,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
-  there that uses the system's notifications. Android has none yet.
+  there that uses the system's notifications on a computer. `phone.dart` does it for
+  Android, with the Kotlin code in `android/app/src/main/kotlin/`.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 

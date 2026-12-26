@@ -1,0 +1,163 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+
+import '../api/live_updates.dart';
+import '../api/server_address.dart';
+import '../call/call_service.dart';
+import '../state/session.dart';
+import '../state/settings.dart';
+import 'phone.dart';
+import 'quiet_connection.dart';
+
+/// Notifications while the app is closed, on a phone. They are off until the person turns
+/// them on, because the phone then shows that the app keeps running.
+///
+/// The app keeps one connection to the server at a time: the usual one while it is on
+/// screen or in a call, and a [QuietConnection] otherwise.
+class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
+  PhoneNotifications({
+    required this._phone,
+    required this._device,
+    required this._connect,
+    required this._onNotices,
+  }) {
+    _phone.listen(onWake: _onWake, onStopped: _onStopped);
+    unawaited(_phone.hideWhenLocked(!showsWhenLocked));
+    WidgetsBinding.instance.addObserver(this);
+    _lifecycle = WidgetsBinding.instance.lifecycleState;
+    unawaited(refresh());
+  }
+
+  static const _on = 'phone_notifications';
+  static const _whenLocked = 'notification_text_when_locked';
+
+  final Phone _phone;
+  final Settings _device;
+  final Future<LiveSocket> Function(ServerAddress address, String token)
+  _connect;
+
+  /// [known] holds, for each server, the last event that the app saw on screen.
+  final void Function(Notices notices, Map<String, int> known) _onNotices;
+
+  Session? _session;
+
+  /// Whether [use] was called: a phone that just started may not have looked yet.
+  bool _isKnown = false;
+  QuietConnection? _quiet;
+  AppLifecycleState? _lifecycle;
+  bool _isHeld = false;
+  bool _hasStopped = false;
+  PhoneState? _state;
+
+  bool get isOn => _device.choice<bool>(_on) ?? false;
+  bool get showsWhenLocked => _device.choice<bool>(_whenLocked) ?? false;
+
+  /// Whether the phone refused to let the app run in the background, or ended that.
+  bool get hasStopped => _hasStopped;
+
+  /// What the phone allows. Null until it has answered.
+  PhoneState? get state => _state;
+
+  Future<void> setOn(bool on) async {
+    if (on) await _phone.askToNotify();
+    _device.setChoice(_on, on);
+    await refresh();
+  }
+
+  void setShowsWhenLocked(bool shows) {
+    _device.setChoice(_whenLocked, shows);
+    unawaited(_phone.hideWhenLocked(!shows));
+    notifyListeners();
+  }
+
+  Future<void> openNotificationSettings() => _phone.openNotificationSettings();
+  Future<void> openBatterySettings() => _phone.openBatterySettings();
+
+  /// Whose notifications these are, or null once they are signed out.
+  void use(Session? session) {
+    if (_isKnown && session == _session) return;
+    _isKnown = true;
+    _session?.calls.state.removeListener(_apply);
+    _quiet?.stop();
+    _quiet = null;
+    _session = session;
+    session?.calls.state.addListener(_apply);
+    unawaited(refresh());
+  }
+
+  /// Looks at what the phone allows, and starts or stops running in the background.
+  Future<void> refresh() async {
+    final wanted = isOn && _session != null;
+    if (wanted && !_isHeld) {
+      final isHeld = await _phone.hold();
+      // It may have been turned off while the phone started it.
+      if (isOn && _session != null) {
+        _isHeld = isHeld;
+        _hasStopped = !isHeld;
+      }
+    } else if (!wanted && _isKnown) {
+      _isHeld = false;
+      await _phone.release();
+    }
+    _apply();
+    _state = await _phone.state();
+    notifyListeners();
+  }
+
+  void _apply() {
+    final session = _session;
+    if (session == null) return;
+    final isAway = switch (_lifecycle) {
+      // Null is for an app that the phone started without a screen.
+      null || AppLifecycleState.paused || AppLifecycleState.detached => true,
+      _ => false,
+    };
+    final inCall = session.calls.state.value.phase != CallPhase.idle;
+    final isQuiet = _isHeld && isAway && !inCall;
+    if (isQuiet == (_quiet != null)) return;
+    if (isQuiet) {
+      final known = session.pause();
+      _quiet = QuietConnection(
+        connect: () => _connect(session.address, session.api.token!),
+        phone: _phone,
+        onNotices: (notices) => _onNotices(notices, known),
+        onSignedOut: () => session.api.onSignedOut?.call(),
+        onAccountDeleted: session.onAccountDeleted,
+      );
+      unawaited(_quiet!.connect());
+    } else {
+      _quiet!.stop();
+      _quiet = null;
+      session.resume();
+    }
+  }
+
+  Future<void> _onWake({required bool isNewNetwork}) async =>
+      _quiet?.connect(isNewNetwork: isNewNetwork);
+
+  void _onStopped() {
+    _isHeld = false;
+    _hasStopped = true;
+    _apply();
+    notifyListeners();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _lifecycle = state;
+    // The app now outlives its screen, but nobody should be heard without one.
+    if (state == AppLifecycleState.detached) unawaited(_session?.leaveCall());
+    _apply();
+    // The person may come back from the phone's settings.
+    if (state == AppLifecycleState.resumed) unawaited(refresh());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _session?.calls.state.removeListener(_apply);
+    _quiet?.stop();
+    super.dispose();
+  }
+}
