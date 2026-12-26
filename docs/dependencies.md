@@ -19,6 +19,10 @@ would warn us.
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
 | flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the device key in the system's key store |
+| Inno Setup | 6.7.1 | [Its own](https://jrsoftware.org/files/is/license.txt), any use allowed | Not in a database we could reach | Makes the Windows installer. Already on GitHub's build machine |
+| Microsoft Visual C++ runtime | The build machine's | Microsoft's, may be shipped with apps built by Visual Studio | Not checked yet | Three files that the Windows app needs and a new Windows lacks |
+| minisign | 0.11 or newer | ISC | Not in a database we could reach | Only on the owner's computer. [Signs releases](releasing.md) |
+| apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | Only on the owner's computer. Signs the Android app |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |

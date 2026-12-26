@@ -1,0 +1,313 @@
+"""Tests for version.py and sign.py, with throwaway keys and a stand-in for GitHub.
+
+Run with the folder that holds the three built files: python3 -I release/test_release.py built
+"""
+
+import hashlib
+import json
+import os
+import pty
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import version  # noqa: E402
+
+BUILT = None
+TAG = "0.3.0"
+COMMIT = "c" * 40
+MAIN = "d" * 40
+OLD = "e" * 40
+PASSWORD = "only for this test"
+FILES = ("null9-windows-x64.exe", "null9-linux-x64.tar.gz", "null9-android.apk")
+
+FAKE_GH = '''#!/usr/bin/env python3
+import hashlib, json, os, shutil, sys
+from pathlib import Path
+home = Path(os.environ["FAKE_GH"])
+state = json.loads((home / "state.json").read_text())
+args = sys.argv[1:]
+def after(flag):
+    return args[args.index(flag) + 1]
+if args[0] == "api":
+    path = args[-1].removeprefix("repos/Sinoffate/null9/")
+    if path not in state["api"]:
+        sys.exit("not found: " + path)
+    answer = state["api"][path]
+    print(answer if isinstance(answer, str) else json.dumps(answer))
+elif args[:2] == ["release", "view"]:
+    names = [{"name": file.name} for file in (home / "draft").iterdir()]
+    print(json.dumps({"isDraft": state["draft"], "assets": names}))
+elif args[:2] == ["release", "download"]:
+    shutil.copy(home / "draft" / after("-p"), after("-D"))
+elif args[:2] == ["release", "upload"]:
+    for file in args[args.index("--clobber") + 1:]:
+        shutil.copy(file, home / "draft")
+elif args[:2] == ["attestation", "verify"]:
+    flags = {flag: after(flag) for flag in state["proof"]["flags"]}
+    digest = hashlib.sha256(Path(args[2]).read_bytes()).hexdigest()
+    subjects = state["proof"]["subjects"]
+    if flags != state["proof"]["flags"] or "--deny-self-hosted-runners" not in args:
+        sys.exit("wrong workflow or commit")
+    if digest not in [subject["digest"]["sha256"] for subject in subjects]:
+        sys.exit("no proof")
+    print(json.dumps([{"verificationResult": {"statement": {"subject": subjects}}}]))
+else:
+    sys.exit("unexpected: " + " ".join(args))
+'''
+
+
+def on_terminal(command, answers, env):
+    """Run a command on a terminal, and answer each prompt it shows."""
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.execvpe(command[0], command, env)
+    output, seen = "", 0
+    while True:
+        try:
+            chunk = os.read(terminal, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        output += chunk.decode(errors="replace")
+        for prompt, answer in answers:
+            found = re.search(prompt, output[seen:])
+            if found:
+                seen += found.end()
+                os.write(terminal, answer.encode() + b"\n")
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), output
+
+
+def make_update_key(folder, name):
+    code, output = on_terminal(
+        ["minisign", "-G", "-p", str(folder / f"{name}.pub"), "-s", str(folder / f"null9-{name}.key")],
+        [("Password: ", PASSWORD), (r"Password \(one more time\): ", PASSWORD)],
+        os.environ,
+    )
+    assert code == 0, output
+
+
+def make_android_key(folder):
+    file = folder / "null9-android.p12"
+    subprocess.run(
+        ["keytool", "-genkeypair", "-keystore", file, "-storetype", "PKCS12", "-alias", "null9",
+         "-keyalg", "RSA", "-keysize", "4096", "-validity", "10000", "-dname", "CN=Null9",
+         "-storepass", PASSWORD],
+        check=True, capture_output=True,
+    )
+    certificate = subprocess.run(
+        ["keytool", "-exportcert", "-keystore", file, "-alias", "null9", "-storepass", PASSWORD],
+        check=True, capture_output=True,
+    ).stdout
+    (folder / "android.sha256").write_text(hashlib.sha256(certificate).hexdigest() + "\n")
+
+
+class SignTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.keys = Path(tempfile.mkdtemp())
+        for name in ("main", "backup"):
+            make_update_key(cls.keys, name)
+        make_android_key(cls.keys)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.keys)
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home)
+        self.draft = self.home / "draft"
+        self.draft.mkdir()
+        for name in FILES:
+            shutil.copy(BUILT / name, self.draft)
+        (self.home / "tmp").mkdir()
+        (self.home / "bin").mkdir()
+        (self.home / "bin/gh").write_text(FAKE_GH)
+        (self.home / "bin/gh").chmod(0o755)
+        workflow = "Sinoffate/null9/.github/workflows/release.yml"
+        self.state = {
+            "draft": True,
+            "api": {
+                f"git/ref/tags/{TAG}": {"object": {"type": "tag", "sha": "a" * 40}},
+                f"git/tags/{'a' * 40}": {"object": {"type": "commit", "sha": COMMIT}},
+                "git/ref/heads/main": {"object": {"type": "commit", "sha": MAIN}},
+                f"compare/{COMMIT}...{MAIN}": {"status": "ahead"},
+                f"commits/{COMMIT}/pulls": [{
+                    "merged_at": "2026-12-26T00:00:00Z", "base": {"ref": "main"},
+                    "title": "A reviewed change", "html_url": "https://example.com/1",
+                }],
+                "releases?per_page=100": [],
+            },
+            "proof": {
+                "flags": {
+                    "-R": "Sinoffate/null9", "--signer-workflow": workflow,
+                    "--signer-digest": COMMIT, "--source-digest": COMMIT,
+                    "--source-ref": f"refs/tags/{TAG}",
+                },
+                "subjects": [
+                    {"name": name, "digest": {
+                        "sha256": hashlib.sha256((BUILT / name).read_bytes()).hexdigest()}}
+                    for name in FILES
+                ],
+            },
+        }
+        self.publish_keys(COMMIT, self.keys)
+
+    def publish_keys(self, commit, folder):
+        for name in ("main.pub", "backup.pub", "android.sha256"):
+            path = f"contents/app/release-keys/{name}?ref={commit}"
+            self.state["api"][path] = (folder / name).read_text()
+
+    def sign(self, *extra, confirm=TAG):
+        (self.home / "state.json").write_text(json.dumps(self.state))
+        env = {
+            **os.environ, "FAKE_GH": str(self.home), "TMPDIR": str(self.home / "tmp"),
+            "PATH": f"{self.home / 'bin'}:{os.environ['PATH']}",
+        }
+        return on_terminal(
+            [sys.executable, "-I", str(HERE / "sign.py"), TAG, "--keys", str(self.keys), *extra],
+            [
+                ("to sign it: ", confirm),
+                ("Keystore password for signer #1: ", PASSWORD),
+                ("Password: ", PASSWORD),
+                ("in the draft release: ", "yes"),
+            ],
+            env,
+        )
+
+    def assert_refused(self, words, *extra, **options):
+        code, output = self.sign(*extra, **options)
+        self.assertNotEqual(code, 0, output)
+        self.assertIn(words, output)
+        self.assertEqual({file.name for file in self.draft.iterdir()}, set(FILES))
+
+    def check_signed(self, key):
+        code, output = self.sign(*(["--backup"] if key == "backup" else []))
+        self.assertEqual(code, 0, output)
+        self.assertNotIn(PASSWORD, output)
+        subprocess.run(
+            ["minisign", "-V", "-p", self.keys / f"{key}.pub", "-m",
+             self.draft / "null9-update.json"], check=True, capture_output=True,
+        )
+        listed = json.loads((self.draft / "null9-update.json").read_text())
+        self.assertEqual((listed["format"], listed["version"]), (1, TAG))
+        self.assertEqual([file["name"] for file in listed["files"]], list(FILES))
+        for file in listed["files"]:
+            content = (self.draft / file["name"]).read_bytes()
+            self.assertEqual(file["size"], len(content))
+            self.assertEqual(file["sha256"], hashlib.sha256(content).hexdigest())
+        shown = subprocess.run(
+            ["apksigner", "verify", "--print-certs", self.draft / "null9-android.apk"],
+            check=True, capture_output=True, text=True,
+        ).stdout
+        self.assertIn((self.keys / "android.sha256").read_text().strip(), shown)
+
+    def test_signs_with_the_main_key(self):
+        self.check_signed("main")
+
+    def test_signs_with_the_backup_key(self):
+        self.check_signed("backup")
+
+    def release_before(self, keys):
+        self.state["api"]["releases?per_page=100"] = [
+            {"tag_name": tag, "draft": False, "prerelease": False} for tag in ("0.2.0", "0.1.0")
+        ]
+        self.state["api"]["git/ref/tags/0.2.0"] = {"object": {"type": "commit", "sha": OLD}}
+        self.publish_keys(OLD, keys)
+
+    def test_accepts_a_key_that_the_last_release_knows(self):
+        self.release_before(self.keys)
+        self.check_signed("main")
+
+    def test_refuses_a_key_that_the_last_release_does_not_know(self):
+        with tempfile.TemporaryDirectory() as other:
+            other = Path(other)
+            for name in ("main", "backup"):
+                make_update_key(other, name)
+            shutil.copy(self.keys / "android.sha256", other)
+            self.release_before(other)
+        self.assert_refused("would not accept this key")
+
+    def test_refuses_another_android_key(self):
+        path = f"contents/app/release-keys/android.sha256?ref={COMMIT}"
+        self.state["api"][path] = "0" * 64
+        self.assert_refused("not the Android key")
+
+    def test_refuses_a_commit_that_is_not_on_main(self):
+        self.state["api"][f"compare/{COMMIT}...{MAIN}"]["status"] = "diverged"
+        self.assert_refused("is not on main")
+
+    def test_refuses_a_commit_without_a_merged_pull_request(self):
+        self.state["api"][f"commits/{COMMIT}/pulls"][0]["merged_at"] = None
+        self.assert_refused("did not come from a merged pull request")
+
+    def test_refuses_a_published_release(self):
+        self.state["draft"] = False
+        self.assert_refused("already published")
+
+    def test_refuses_a_changed_file(self):
+        with open(self.draft / FILES[0], "ab") as file:
+            file.write(b"changed")
+        self.assert_refused("no proof")
+
+    def test_refuses_a_real_file_under_another_name(self):
+        shutil.copy(self.draft / FILES[1], self.draft / FILES[0])
+        self.assert_refused("not about a file named null9-windows-x64.exe")
+
+    def test_refuses_a_build_of_another_commit(self):
+        self.state["proof"]["flags"]["--source-digest"] = OLD
+        self.assert_refused("wrong workflow or commit")
+
+    def test_signs_nothing_without_a_yes(self):
+        self.assert_refused("Nothing was signed", confirm="no")
+
+    def test_says_when_the_keys_are_not_connected(self):
+        self.assert_refused("Is the drive with the keys connected?", "--keys", str(self.home))
+
+
+class VersionTest(unittest.TestCase):
+    changelog = "# Patch notes\n\n## 0.3.0 - 2027-01-02\n\n### New\n\n- A.\n\n## 0.2.0 - 2026-12-30\n\n- B.\n"
+
+    def check(self, tag, build=7, previous=None, changelog=None):
+        old = f"name: null9\nversion: {previous}\n" if previous else None
+        return version.check(
+            tag, f"name: null9\nversion: 0.3.0+{build}\n", changelog or self.changelog, old)
+
+    def test_prints_only_that_versions_notes(self):
+        self.assertEqual(self.check("0.3.0"), "### New\n\n- A.\n")
+        self.assertEqual(self.check("0.3.0", previous="0.2.0+6"), "### New\n\n- A.\n")
+
+    def test_refuses(self):
+        unreleased = self.changelog.replace("2027-01-02", "Test version, not released yet")
+        cases = (
+            ("says 0.3.0", ("0.4.0",), {}),
+            ("three numbers", ("v0.3.0",), {}),
+            ("three numbers", ("0.3.0\n",), {}),
+            ("build number", ("0.3.0",), {"previous": "0.2.0+7"}),
+            ("not higher", ("0.3.0",), {"previous": "0.10.0+6"}),
+            ("not higher", ("0.3.0",), {"previous": "0.3.0+6"}),
+            ("Give 0.3.0 a date", ("0.3.0",), {"changelog": unreleased}),
+            ("no entry", ("0.3.0",), {"changelog": "# Patch notes\n"}),
+        )
+        for words, arguments, options in cases:
+            with self.subTest(words), self.assertRaisesRegex(version.VersionError, words):
+                self.check(*arguments, **options)
+
+
+if __name__ == "__main__":
+    given = Path(sys.argv.pop(1)).resolve()
+    with tempfile.TemporaryDirectory() as folder:
+        BUILT = Path(folder)
+        for file in FILES:
+            source = "app-release.apk" if file.endswith(".apk") else file
+            shutil.copy(given / source, BUILT / file)
+        unittest.main(verbosity=2)

@@ -1,0 +1,50 @@
+# Installing the app
+
+There is no release yet. This is how it will work from the first one. Every version is on
+the [releases page](https://github.com/Sinoffate/null9/releases).
+
+| System | File | How |
+| --- | --- | --- |
+| Windows 10 or newer | `null9-windows-x64.exe` | Open it. It installs for you alone and needs no administrator |
+| Ubuntu 22.04 or newer, Arch | `null9-linux-x64.tar.gz` | See below |
+| Android | `null9-android.apk` | Open it, and allow your browser or file app to install apps when Android asks |
+
+Windows may warn about an unknown publisher, because we have no paid certificate. Check
+the download first, as described below, then choose **More info** and **Run anyway**.
+
+## Linux
+
+```sh
+tar -xf null9-linux-x64.tar.gz
+null9/install.sh
+```
+
+This installs Null9 for you alone, in `~/.local/share/null9`, and adds it to your apps. If
+a library is missing, it says which, and how to install it. To remove Null9:
+
+```sh
+rm -r ~/.local/share/null9
+rm ~/.local/bin/null9 ~/.local/share/applications/io.github.sinoffate.null9.desktop
+```
+
+## Check your first download
+
+The app checks its own updates, but nothing checks the first download for you. To do it by
+hand, install [minisign](https://jedisct1.github.io/minisign/), and download
+`null9-update.json` and `null9-update.json.minisig` from the same release.
+
+1. Check the list. The public key will be printed here once it exists:
+
+   ```sh
+   minisign -Vm null9-update.json -P PUBLIC_KEY
+   ```
+
+2. Show the hash of your file, and compare it with the `sha256` for that file in
+   `null9-update.json`:
+
+   ```sh
+   # Linux
+   sha256sum null9-linux-x64.tar.gz
+   # Windows, in PowerShell
+   Get-FileHash null9-windows-x64.exe
+   ```
