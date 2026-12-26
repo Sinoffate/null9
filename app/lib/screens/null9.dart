@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
+import '../notifications/app_notifications.dart';
 import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
@@ -17,11 +18,13 @@ class Null9 extends StatelessWidget {
     required this.app,
     required this.settings,
     required this.updates,
+    required this.notifications,
   });
 
   final AppModel app;
   final Settings settings;
   final UpdateChecks updates;
+  final AppNotifications notifications;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -62,6 +65,7 @@ class Null9 extends StatelessWidget {
                     session: session,
                     settings: settings,
                     updates: updates,
+                    notifications: notifications,
                   ),
           );
         },

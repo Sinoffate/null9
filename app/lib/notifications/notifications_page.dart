@@ -15,20 +15,33 @@ class NotificationsPage extends StatelessWidget {
 
   final NotificationSettingsStore store;
 
-  /// Whether the system shows our notifications. See `Notifier.working`.
-  final ValueListenable<bool> working;
+  /// Whether the system shows our notifications. See `Notifier.working`. Null where
+  /// the app has none yet.
+  final ValueListenable<bool>? working;
 
   /// Names by server id, in the order to list them.
   final Map<String, String> servers;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([store.settings, working]),
+    listenable: Listenable.merge([store.settings, store.isLoaded, working]),
     builder: (context, _) {
+      if (!store.isLoaded.value) {
+        return const Center(child: Text('Loading…'));
+      }
+      final working = this.working;
       final settings = store.settings.value;
       return ListView(
+        // Lines the text up with the title of the page.
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         children: [
-          if (!working.value)
+          if (working == null)
+            const ListTile(
+              leading: Icon(Icons.info_outline),
+              title: Text('This device does not show notifications yet'),
+              subtitle: Text('These choices count on your computers.'),
+            )
+          else if (!working.value)
             const ListTile(
               leading: Icon(Icons.warning_amber),
               title: Text('This computer did not show the last notification'),
@@ -43,15 +56,16 @@ class NotificationsPage extends StatelessWidget {
             onChanged: (on) =>
                 saveSetting(context, () => store.setDoNotDisturb(on)),
           ),
-          SwitchListTile(
-            title: const Text('Hide message text'),
-            subtitle: const Text(
-              'Notifications on this device say who wrote and where, but not what',
+          if (working != null)
+            SwitchListTile(
+              title: const Text('Hide message text'),
+              subtitle: const Text(
+                'Notifications on this device say who wrote and where, but not what',
+              ),
+              value: settings.hideText,
+              onChanged: (on) =>
+                  saveSetting(context, () => store.setHideText(on)),
             ),
-            value: settings.hideText,
-            onChanged: (on) =>
-                saveSetting(context, () => store.setHideText(on)),
-          ),
           for (final MapEntry(key: id, value: name) in servers.entries)
             ListTile(
               title: Text(name),

@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart' show StringCharacters;
 
-import 'notifier.dart';
+import '../state/session.dart';
 
 const _longest = 200;
 
@@ -19,11 +19,11 @@ String noticeText(String text) {
   return '${characters.take(_longest - 1)}…';
 }
 
-String noticeTitle(Arrival arrival) {
-  final author = noticeText(arrival.authorName);
-  final channel = noticeText(arrival.channelName);
+String noticeTitle(ArrivedMessage arrival) {
+  final author = noticeText(arrival.message.authorName);
+  final channel = noticeText(arrival.channel.name);
   final server = noticeText(arrival.serverName);
-  final place = arrival.threadRootId == null
+  final place = arrival.message.threadRootId == null
       ? '#$channel'
       : 'thread in #$channel';
   return '$author · $place · $server';
