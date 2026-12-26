@@ -246,6 +246,31 @@ void main() {
     expect(find.textContaining('V also types'), findsOneWidget);
   });
 
+  testWidgets('says that push to talk needs a key', (tester) async {
+    const warning = "Push to talk won't work until you choose a key.";
+    await open(tester, talkKey: HoldKey.f9, mode: VoiceMode.pushToTalk);
+    expect(find.text(warning), findsNothing);
+    await set(tester, 'Clear the key for Push to talk');
+    expect(voice.settings.talkKey, isNull);
+    expect(find.text(warning), findsOneWidget);
+  });
+
+  testWidgets('offers a mouse button only where one works', (tester) async {
+    const both = 'Press a key or mouse button. Esc cancels.';
+    const keyOnly = 'Press a key. Esc cancels.';
+    for (final (system, name, text) in [
+      (KeySystem.x11, 'Set a key for Mute or unmute', both),
+      (KeySystem.x11, 'Change the key for Search', keyOnly),
+      (KeySystem.wayland, 'Set a key for Mute or unmute', keyOnly),
+      (KeySystem.wayland, 'Set a key for Push to talk', keyOnly),
+    ]) {
+      await open(tester, system: system);
+      await set(tester, name);
+      expect(find.text(text), findsOneWidget, reason: '$system $name');
+      await press(tester, LogicalKeyboardKey.escape);
+    }
+  });
+
   testWidgets('takes a mouse button, but not to move around in Null9', (
     tester,
   ) async {
@@ -320,7 +345,13 @@ void main() {
     testWidgets('on X11', (tester) async {
       await open(tester);
       expect(find.text(outside), findsOneWidget);
-      expect(find.textContaining('i3lock'), findsOneWidget);
+      expect(
+        find.text(
+          'They stop while the screen is locked. With a separate lock program, '
+          'such as i3lock, they keep working.',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('on Windows', (tester) async {

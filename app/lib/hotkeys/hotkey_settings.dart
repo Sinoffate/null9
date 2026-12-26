@@ -330,8 +330,8 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     KeySystem.windows =>
       "They don't work while an app that runs as administrator is in front.",
     KeySystem.x11 =>
-      'They stop while the screen is locked, but Null9 can not notice a '
-          'separate lock program such as i3lock.',
+      'They stop while the screen is locked. With a separate lock program, '
+          'such as i3lock, they keep working.',
     KeySystem.wayland =>
       'Your desktop asks before it lets Null9 use a new key. It does not pass '
           'on mouse buttons, or keys that it uses itself. Other apps do not '
@@ -416,7 +416,13 @@ class _HotkeySettingsState extends State<HotkeySettings> {
         when about == action) {
       yield 'Your desktop did not allow ${refused.label}.';
     }
-    if (key == null) return;
+    if (key == null) {
+      if (action == HotkeyAction.talk &&
+          _hotkeys.voice.settings.mode == VoiceMode.pushToTalk) {
+        yield "Push to talk won't work until you choose a key.";
+      }
+      return;
+    }
     switch (_hotkeys.resultOf(action)) {
       case NoKeyChosen():
         yield 'Your desktop has no key for this yet. Choose one in its '
@@ -449,9 +455,13 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     if (_onWayland) {
       yield 'Some desktops cut you off when you press or let go of other keys, '
           'and your microphone can stay open for up to 10 seconds after you '
-          'let go. An X11 session has neither problem.';
+          'let go. An X11 session, if your system has one, has neither problem.';
     }
   }
+
+  /// The window hears about keys only, and so do Wayland's desktops.
+  bool _takesButtons(HotkeyAction action) =>
+      action.reach == HotkeyReach.call && !_onWayland;
 
   Widget _choice() {
     final held = _withHeld(HoldKey.f9);
@@ -473,7 +483,10 @@ class _HotkeySettingsState extends State<HotkeySettings> {
           Semantics(
             liveRegion: true,
             child: Text(
-              _problem ?? 'Press a key or mouse button. Esc cancels.',
+              _problem ??
+                  (_takesButtons(_waiting!)
+                      ? 'Press a key or mouse button. Esc cancels.'
+                      : 'Press a key. Esc cancels.'),
               style: TextStyle(color: Theme.of(context).colorScheme.primary),
             ),
           ),

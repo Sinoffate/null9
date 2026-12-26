@@ -17,7 +17,7 @@ enum HotkeyAction {
   mute('Mute or unmute', HotkeyReach.call),
   deafen('Deafen or undeafen', HotkeyReach.call),
   leave('Leave the call', HotkeyReach.call),
-  share('Share a screen or stop', HotkeyReach.call),
+  share('Share a screen or stop sharing', HotkeyReach.call),
   nextChannel('Next channel', HotkeyReach.app),
   previousChannel('Previous channel', HotkeyReach.app),
   search('Search', HotkeyReach.app);
