@@ -81,9 +81,10 @@ def binary():
 
 
 @contextlib.asynccontextmanager
-async def running(keys):
-    """Start the server and yield its process."""
-    config = local_config(yaml.safe_load(SHIPPED_CONFIG.read_text(encoding="utf-8")))
+async def running(keys, config=None, before=()):
+    """Start the server and yield its process. `before` goes in front of the command."""
+    if config is None:
+        config = local_config(yaml.safe_load(SHIPPED_CONFIG.read_text(encoding="utf-8")))
     with tempfile.TemporaryDirectory(prefix="null9-media-") as folder:
         program = Path(folder, "livekit-server")
         program.write_bytes(binary())
@@ -92,7 +93,7 @@ async def running(keys):
         settings.write_text(yaml.safe_dump(config), encoding="utf-8")
         with open(Path(folder, "log"), "w+", encoding="utf-8") as log:
             process = await asyncio.create_subprocess_exec(
-                program, "--config", settings,
+                *before, program, "--config", settings,
                 env={**os.environ, "LIVEKIT_KEYS": f"{keys.key}: {keys.secret}"},
                 stdout=log, stderr=log,
             )

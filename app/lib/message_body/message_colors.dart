@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/palette.dart';
 import 'code_tokens.dart';
 
 /// The colours and code font of a message, taken from the current theme.
@@ -14,14 +15,14 @@ class MessageColors {
   });
 
   factory MessageColors.of(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final palette = context.palette;
     return MessageColors._(
-      link: scheme.primary,
-      mention: scheme.tertiary,
-      muted: scheme.onSurfaceVariant,
-      line: scheme.outlineVariant,
-      codeBackground: scheme.surfaceContainerHighest,
-      text: scheme.onSurface,
+      link: palette.warning,
+      mention: palette.warning,
+      muted: palette.muted,
+      line: palette.line,
+      codeBackground: palette.code,
+      text: palette.text,
     );
   }
 
@@ -32,10 +33,7 @@ class MessageColors {
   final Color codeBackground;
   final Color text;
 
-  static const codeFont = TextStyle(
-    fontFamily: 'monospace',
-    fontFamilyFallback: ['Consolas', 'Roboto Mono', 'DejaVu Sans Mono'],
-  );
+  static const codeFont = TextStyle(fontFamily: Palette.codeFont);
 
   late final _code = {
     for (final MapEntry(:key, :value) in _codeHues.entries)
@@ -65,11 +63,4 @@ Color readableOn(Color background, Color color) {
     if (contrast(background, candidate) >= 4.5) return candidate;
   }
   return towards;
-}
-
-/// The contrast ratio of the web accessibility guidelines, from 1 to 21.
-double contrast(Color a, Color b) {
-  final first = a.computeLuminance() + 0.05;
-  final second = b.computeLuminance() + 0.05;
-  return first > second ? first / second : second / first;
 }

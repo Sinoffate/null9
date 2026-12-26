@@ -218,7 +218,7 @@ void main() {
     levels = 0;
     await Future<void>.delayed(const Duration(seconds: 1));
     expect(errors, isEmpty);
-    expect(levels, greaterThan(3));
+    expect(levels, greaterThan(40));
     await listening.cancel();
   });
 
@@ -240,6 +240,39 @@ void main() {
     );
     await a.setMicrophoneOpen(true);
     await _until('b sees a talking again', () => b.other!.isTalking);
+  });
+
+  testWidgets('joining for push to talk never opens the microphone', (
+    tester,
+  ) async {
+    await b.join(_access(1));
+    var wasHeard = false;
+    b.state.addListener(() => wasHeard |= b.other?.isTalking ?? false);
+    await a.join(_access(0), microphoneOpen: false);
+    await _until('b hears a encrypted', () => b.other?.isEncrypted ?? false);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(wasHeard, isFalse);
+    expect(b.other!.isMuted, isFalse);
+    await a.setMicrophoneOpen(true);
+    await _until('b sees a talking', () => wasHeard);
+  });
+
+  testWidgets('gives the microphone level about every 20 ms', (tester) async {
+    // Listening may start before the call.
+    var levels = 0;
+    final listening = a.microphoneLevel.listen((_) => levels++);
+    await bothJoin();
+    for (final isMuted in [false, true]) {
+      await a.setMuted(isMuted);
+      levels = 0;
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(levels, inInclusiveRange(80, 120), reason: 'muted: $isMuted');
+    }
+    await listening.cancel();
+    levels = 0;
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(levels, 0);
+    expect(await a.microphoneLevel.first, isNonNegative);
   });
 
   testWidgets('deafens, sets a volume and measures the delay', (tester) async {

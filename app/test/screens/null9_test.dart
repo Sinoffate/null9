@@ -165,7 +165,7 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Hi @ben');
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(api.posted.single.body, 'Hi <@ben>');
+      expect(api.posted.single.body, 'Hi <@$benId>');
       expect(message('Hi @Ben'), findsOneWidget);
       final box = tester.widget<TextField>(find.byType(TextField));
       expect(box.controller!.text, isEmpty);
@@ -192,6 +192,16 @@ void main() {
       expect(find.text('half a tho'), findsNothing);
       await tapOn(tester, find.text('netcode'));
       expect(find.text('half a tho'), findsOneWidget);
+    });
+
+    _testDesktop('shows formatting in messages and replies', (tester) async {
+      final root = api.post('netcode', '- **one**\n- two');
+      api.post('netcode', '> quoted', root: root.id);
+      await open(tester);
+      expect(message('one'), findsOneWidget);
+      expect(message('two'), findsOneWidget);
+      await tapOn(tester, find.textContaining('1 reply'));
+      expect(message('quoted'), findsOneWidget);
     });
 
     _testDesktop('has no box where the person may not write', (tester) async {
@@ -716,7 +726,10 @@ void main() {
   for (final size in [_desktop, _phone]) {
     testWidgets('has readable text and named buttons at $size', (tester) async {
       final handle = tester.ensureSemantics();
-      final root = api.post('netcode', 'root `code` <@ann>');
+      final root = api.post(
+        'netcode',
+        'root `code` <@$benId> https://a.example\n\n```\nblock\n```',
+      );
       api.post('netcode', 'reply', root: root.id);
       await open(tester, size: size);
       if (size == _phone) await tapOn(tester, find.text('netcode'));

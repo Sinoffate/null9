@@ -1,0 +1,202 @@
+//! What the app can call. Every rule is in `null9-call-keys`; this only changes types.
+#![forbid(unsafe_code)]
+
+use std::sync::Arc;
+
+use flutter_rust_bridge::frb;
+use null9_call_keys::{Call, Device, Error, Group, Identity, Outcome, Welcome};
+use uuid::Uuid;
+
+/// Why a message was refused, as far as the app has to know.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CallKeyError {
+    /// An honest server would never have passed this on. Only the person may join again.
+    BrokenRule,
+    /// It uses a proposal that this app never got.
+    MissingProposal,
+    /// It cannot be used, or the group has stopped.
+    Unusable,
+}
+
+impl From<Error> for CallKeyError {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::MissingProposal => Self::MissingProposal,
+            error if error.breaks_a_rule() => Self::BrokenRule,
+            _ => Self::Unusable,
+        }
+    }
+}
+
+/// What a commit from the server led to.
+pub enum CommitResult {
+    NewEpoch,
+    Removed,
+    AlreadyUsed,
+    OutOfStep,
+}
+
+/// One device in the call.
+pub struct CallMember {
+    /// `<user id>:<session id>`, the same as in LiveKit.
+    pub identity: String,
+    pub device_key: Vec<u8>,
+}
+
+pub struct NewCommit {
+    pub commit: Vec<u8>,
+    pub welcome: Option<Vec<u8>>,
+}
+
+fn call(group_id: &str, server_key: Vec<u8>) -> Result<Call, CallKeyError> {
+    let unusable = |_| CallKeyError::Unusable;
+    Ok(Call {
+        group_id: Uuid::try_parse(group_id).map_err(|_| CallKeyError::Unusable)?,
+        server_key: server_key.try_into().map_err(unusable)?,
+    })
+}
+
+/// Dart has no unsigned numbers.
+fn number(epoch: i64) -> Result<u64, CallKeyError> {
+    epoch.try_into().map_err(|_| CallKeyError::Unusable)
+}
+
+/// This device and its key, which stays in here.
+#[frb(opaque)]
+pub struct CallDevice(Arc<Device>);
+
+impl CallDevice {
+    #[frb(sync)]
+    pub fn new(identity: String) -> Result<Self, CallKeyError> {
+        Ok(Self(Arc::new(Device::new(identity.parse::<Identity>()?)?)))
+    }
+
+    #[frb(sync)]
+    pub fn key_package(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.0.key_package()?)
+    }
+}
+
+/// This device's place in the group of one call.
+#[frb(opaque)]
+pub struct CallGroup {
+    group: Group,
+    info: Option<Vec<u8>>,
+}
+
+impl CallGroup {
+    #[frb(sync)]
+    pub fn create(
+        device: &CallDevice,
+        group_id: String,
+        server_key: Vec<u8>,
+    ) -> Result<Self, CallKeyError> {
+        let (group, info) = Group::create(device.0.clone(), call(&group_id, server_key)?)?;
+        Ok(Self { group, info: Some(info) })
+    }
+
+    #[frb(sync)]
+    pub fn join(
+        device: &CallDevice,
+        group_id: String,
+        server_key: Vec<u8>,
+        epoch: i64,
+        confirmation_tag: Vec<u8>,
+        welcome: Vec<u8>,
+    ) -> Result<Self, CallKeyError> {
+        let welcome = Welcome { epoch: number(epoch)?, confirmation_tag, message: welcome };
+        let group = Group::join(device.0.clone(), call(&group_id, server_key)?, &welcome)?;
+        Ok(Self { group, info: None })
+    }
+
+    /// For the server, right after [`CallGroup::create`]. Empty otherwise.
+    #[frb(sync)]
+    pub fn take_group_info(&mut self) -> Option<Vec<u8>> {
+        self.info.take()
+    }
+
+    #[frb(sync)]
+    pub fn epoch(&self) -> Result<i64, CallKeyError> {
+        self.group.epoch()?.try_into().map_err(|_| CallKeyError::Unusable)
+    }
+
+    #[frb(sync)]
+    pub fn confirmation_tag(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.group.confirmation_tag()?)
+    }
+
+    #[frb(sync)]
+    pub fn members(&self) -> Result<Vec<CallMember>, CallKeyError> {
+        let people = self.group.members()?.into_iter();
+        Ok(people
+            .map(|person| CallMember {
+                identity: person.identity.to_string(),
+                device_key: person.device_key,
+            })
+            .collect())
+    }
+
+    #[frb(sync)]
+    pub fn set_proposals(
+        &mut self,
+        epoch: i64,
+        proposals: Vec<Vec<u8>>,
+    ) -> Result<(), CallKeyError> {
+        Ok(self.group.set_proposals(number(epoch)?, &proposals)?)
+    }
+
+    #[frb(sync)]
+    pub fn commit(&mut self) -> Result<NewCommit, CallKeyError> {
+        let made = self.group.commit()?;
+        Ok(NewCommit { commit: made.commit, welcome: made.welcome })
+    }
+
+    #[frb(sync)]
+    pub fn receive_commit(
+        &mut self,
+        epoch: i64,
+        commit: Vec<u8>,
+    ) -> Result<CommitResult, CallKeyError> {
+        Ok(match self.group.receive_commit(number(epoch)?, &commit)? {
+            Outcome::NewEpoch => CommitResult::NewEpoch,
+            Outcome::Removed => CommitResult::Removed,
+            Outcome::AlreadyUsed => CommitResult::AlreadyUsed,
+            Outcome::OutOfStep => CommitResult::OutOfStep,
+        })
+    }
+
+    /// The key for what `sender` sends in this epoch. Overwrite it after use.
+    #[frb(sync)]
+    pub fn media_key(&self, sender: String) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.group.media_key(sender.parse()?)?.to_vec())
+    }
+
+    /// Six groups of five digits.
+    #[frb(sync)]
+    pub fn call_code(&self) -> Result<Vec<u32>, CallKeyError> {
+        Ok(self.group.call_code()?.to_vec())
+    }
+
+    #[frb(sync)]
+    pub fn stop(&mut self) {
+        self.group.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_app_learns_what_it_has_to_do() {
+        let seen = [Error::MissingProposal, Error::WrongProposals, Error::Invalid, Error::Stopped]
+            .map(CallKeyError::from);
+        let does = [
+            CallKeyError::MissingProposal,
+            CallKeyError::BrokenRule,
+            CallKeyError::Unusable,
+            CallKeyError::Unusable,
+        ];
+        assert_eq!(seen, does);
+    }
+}

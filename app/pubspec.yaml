@@ -19,6 +19,8 @@ dependencies:
   path_provider: 2.1.7
   crypto: ^3.0.8
 
+  flutter_rust_bridge: 2.13.0
+  flutter_rust_bridge_hooks: 2.13.0
   livekit_client: 2.16.0
   flutter_webrtc: 1.8.0
   connectivity_plus_platform_interface: 2.1.0
