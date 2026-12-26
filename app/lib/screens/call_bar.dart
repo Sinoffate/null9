@@ -89,6 +89,7 @@ class CallBar extends StatelessWidget {
       valueListenable: calls.state,
       builder: (context, state, _) {
         final isIn = state.phase == CallPhase.inCall;
+        final maySpeak = state.maySpeak && !channel.isMutedHere;
         final watch = state.shares
             .where((share) => !share.isMine && share.isEncrypted)
             .firstOrNull;
@@ -104,11 +105,16 @@ class CallBar extends StatelessWidget {
                 : state.isMicrophoneOpen
                 ? Icons.mic
                 : Icons.mic_none,
-            text: state.isMuted ? 'Unmute' : 'Mute',
+            text: !maySpeak
+                ? 'Muted'
+                : state.isMuted
+                ? 'Unmute'
+                : 'Mute',
+            label: maySpeak ? null : session.muteReason(channel),
             back: state.isMuted ? palette.accent : palette.selection,
             front: state.isMuted ? palette.onAccent : palette.listText,
             // There is no microphone to mute yet while joining.
-            onTap: state.phase == CallPhase.joining
+            onTap: state.phase == CallPhase.joining || !maySpeak
                 ? null
                 : () => attemptCall(context, () => _toggleMute(calls)),
           ),
@@ -174,7 +180,13 @@ class CallBar extends StatelessWidget {
               ),
               if (isIn) ...[
                 EncryptionSign(state: state, colour: palette.listText),
-                MicrophoneSign(voice: session.voice, state: state),
+                if (maySpeak)
+                  MicrophoneSign(voice: session.voice, state: state)
+                else
+                  Text(
+                    session.muteReason(channel),
+                    style: TextStyle(fontSize: 14, color: palette.listText),
+                  ),
               ],
             ],
           ),

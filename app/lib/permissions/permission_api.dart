@@ -95,4 +95,26 @@ abstract interface class PermissionApi {
     String? actorId,
     String? userId,
   });
+
+  /// Everyone who is muted in a voice channel or was taken out of its call.
+  Future<List<CallLimit>> callLimits(String channelId);
+
+  /// Mutes someone for everyone in the call, or allows them to unmute.
+  Future<void> setMutedInCall(
+    String channelId,
+    String userId, {
+    required bool isMuted,
+  });
+
+  /// Takes someone out of the call and keeps them out, or lets them back in.
+  Future<void> setTakenOut(
+    String channelId,
+    String userId, {
+    required bool isTakenOut,
+  });
+  Future<void> moveToCall(
+    String channelId,
+    String userId, {
+    required String toChannelId,
+  });
 }

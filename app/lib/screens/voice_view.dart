@@ -2,12 +2,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../permissions/call_moderation.dart';
+import '../permissions/parts.dart' show attempt;
+import '../permissions/person_menu.dart';
 import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
+import 'call_bar.dart' show canShare;
 import 'parts.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
@@ -27,7 +31,12 @@ class VoiceView extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: session.calls.state,
     builder: (context, state, _) => session.callChannel?.id == channel.id
-        ? _InCall(session: session, state: state, volumes: volumes)
+        ? _InCall(
+            session: session,
+            state: state,
+            channel: channel,
+            volumes: volumes,
+          )
         : _Join(session: session, channel: channel),
   );
 }
@@ -67,6 +76,17 @@ class _JoinState extends State<_Join> {
             children: [
               if (widget.session.server?.timedOutUntil case final until?)
                 TimeoutNote(until: until)
+              else if (widget.channel.isTakenOut)
+                Note(
+                  text:
+                      'A moderator took you out of this call. You can come '
+                      'back when one lets you in, or after the call has ended.',
+                  action: OutlinedButton(
+                    onPressed: () =>
+                        attempt(context, widget.session, () async {}),
+                    child: const Text('Try again'),
+                  ),
+                )
               else if (!mayConnect)
                 const Text(
                   'You may not join calls here. Ask someone who manages the '
@@ -89,6 +109,7 @@ class _JoinState extends State<_Join> {
                   ),
                 ),
               ],
+              CallLimits(session: widget.session, channel: widget.channel),
             ],
           ),
         ),
@@ -101,10 +122,12 @@ class _InCall extends StatelessWidget {
   const _InCall({
     required this.session,
     required this.state,
+    required this.channel,
     required this.volumes,
   });
 
   final Session session;
+  final Channel channel;
   final CallState state;
   final CallVolumes volumes;
 
@@ -113,6 +136,7 @@ class _InCall extends StatelessWidget {
     final palette = context.palette;
     final voice = session.voice;
     final calls = session.calls;
+    final maySpeak = state.maySpeak && !channel.isMutedHere;
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
       child: Column(
@@ -124,6 +148,14 @@ class _InCall extends StatelessWidget {
               text:
                   'Reconnecting. Sound and sharing start again by themselves '
                   'once encryption is checked.',
+            ),
+          if (state.phase == CallPhase.inCall && !maySpeak)
+            Note(
+              icon: Icons.mic_off_outlined,
+              text:
+                  '${session.muteReason(channel)}. You can still listen'
+                  '${channel.may('share_screen') && canShare(calls) ? ', and share your screen without its sound' : ''}.'
+                  '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
             ),
           for (final share in state.shares)
             Expanded(
@@ -146,11 +178,14 @@ class _InCall extends StatelessWidget {
               children: [
                 for (final person in state.people)
                   _Person(
+                    session: session,
+                    channel: channel,
                     person: person,
-                    isDeafened: person.isMe && state.isDeafened,
+                    state: state,
                     volumes: volumes,
                     checks: session.codeChecks,
                   ),
+                CallLimits(session: session, channel: channel),
               ],
             ),
           ),
@@ -185,16 +220,18 @@ class _InCall extends StatelessWidget {
 
 class _Person extends StatelessWidget {
   const _Person({
+    required this.session,
+    required this.channel,
     required this.person,
-    required this.isDeafened,
+    required this.state,
     required this.volumes,
     required this.checks,
   });
 
+  final Session session;
+  final Channel channel;
   final CallPerson person;
-
-  /// Known only for this device.
-  final bool isDeafened;
+  final CallState state;
   final CallVolumes volumes;
   final CodeChecks checks;
 
@@ -203,12 +240,22 @@ class _Person extends StatelessWidget {
     final palette = context.palette;
     final isTalking = person.isTalking && !person.isMuted;
     final volume = (person.volume * 100).round();
+    final caller = session.callers(channel.id)[person.userId];
+    final maySpeak = state.maySpeak && !channel.isMutedHere;
     final about = [
       if (isTalking) 'Talking',
-      if (isDeafened)
-        'Deafened'
-      else if (person.isMuted && person.isConnected)
+      // Known only for this device.
+      if (person.isMe && state.isDeafened) 'Deafened',
+      if (person.isMe && !maySpeak)
+        session.muteReason(channel)
+      else if (caller?.isMuted ?? false)
+        'Muted by a moderator'
+      else if (person.isMuted &&
+          person.isConnected &&
+          !(person.isMe && state.isDeafened))
         'Muted',
+      if (CallLimits.isFor(channel) && (caller?.isBeingRemoved ?? false))
+        'Not yet removed',
       if (!person.isConnected) 'Can listen, but is not connected',
       if (checks.code != null && person.deviceKey == null)
         'Can not listen yet, no keys',
@@ -255,17 +302,25 @@ class _Person extends StatelessWidget {
             ),
           ),
           if (!person.isMe)
-            IconButton(
-              tooltip: 'Volume of ${person.name}, for you',
-              onPressed: () => showDialog<void>(
-                context: context,
-                builder: (_) => _VolumeDialog(person: person, volumes: volumes),
-              ),
-              icon: Icon(
-                person.volume == 0
-                    ? Icons.volume_off_outlined
-                    : Icons.volume_up_outlined,
-              ),
+            PersonMenu(
+              session: session,
+              userId: person.userId,
+              call: channel,
+              before: [
+                MenuItemButton(
+                  leadingIcon: Icon(
+                    person.volume == 0
+                        ? Icons.volume_off_outlined
+                        : Icons.volume_up_outlined,
+                  ),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (_) =>
+                        _VolumeDialog(person: person, volumes: volumes),
+                  ),
+                  child: const Text('Volume for you'),
+                ),
+              ],
             ),
         ],
       ),
