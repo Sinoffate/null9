@@ -1,6 +1,6 @@
 # Patch notes
 
-## 0.2.0 - Test version
+## 0.3.0 - Not released yet
 
 The first version of the app, for testing calls between a few people.
 
@@ -11,7 +11,8 @@ The first version of the app, for testing calls between a few people.
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
 - React to messages with an emoji, and see who reacted.
-- See the pictures and files that people share, and save them.
+- Share files and pictures, up to ten with a message, and save what others share. Photos lose
+  their place, time and camera details before they are sent, unless you turn that off.
 - Search for old messages, see the threads you follow in one list, and make channels.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.

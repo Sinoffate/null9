@@ -104,7 +104,7 @@ class _MessageTileState extends State<MessageTile> {
           onPressed: () => session.openThread(message),
           child: const Text('Reply in a thread'),
         ),
-      if (!message.isDeleted)
+      if (message.body.isNotEmpty)
         MenuItemButton(
           onPressed: () => Clipboard.setData(
             ClipboardData(text: readMentions(message.body, session.usernameOf)),
@@ -335,7 +335,10 @@ class PendingTile extends StatelessWidget {
       name: 'You',
       time: message.createdAt,
       children: [
-        MessageBody(text: message.body, mentionName: session.nameOf),
+        if (message.body.isNotEmpty)
+          MessageBody(text: message.body, mentionName: session.nameOf),
+        for (final file in message.files)
+          Text('${file.name}, ${sizeText(file.size)}'),
         if (message.problem case final problem?) ...[
           Problem('Not sent. $problem'),
           Wrap(
@@ -345,11 +348,20 @@ class PendingTile extends StatelessWidget {
               TextButton(onPressed: onTakeBack, child: const Text('Change it')),
             ],
           ),
-        ] else
+        ] else ...[
           Text(
-            message.isWaiting ? 'Waiting to send' : 'Sending…',
+            message.isWaiting
+                ? 'Waiting to send'
+                : switch (message.progress) {
+                    final progress? when message.isUploading =>
+                      'Sending… ${(progress * 100).floor()}%',
+                    _ => 'Sending…',
+                  },
             style: TextStyle(fontSize: 14, color: palette.muted),
           ),
+          if (message.isUploading)
+            TextButton(onPressed: onTakeBack, child: const Text('Cancel')),
+        ],
       ],
     );
   }

@@ -4,6 +4,8 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../state/app_model.dart';
 import '../theme/palette.dart';
+import '../updates/update_question.dart';
+import '../updates/updates_view.dart';
 import 'parts.dart';
 
 /// Signing in, or making an account with an invite.
@@ -219,11 +221,45 @@ class _FormState extends State<_Form> {
           ),
           Text(
             'Whoever runs this server can read its text messages and see who is '
-            'in a call and when they talk. Calls are encrypted, but for now with '
-            'a test key that everyone in the call types in.',
+            'in a call and when they talk. Calls are encrypted between the '
+            'people in them.',
             style: TextStyle(fontSize: 15, height: 1.5, color: palette.muted),
           ),
+          const _UpdatesButton(),
         ],
+      ),
+    );
+  }
+}
+
+/// Leads to the updates before signing in, because an old version may no longer
+/// be able to.
+class _UpdatesButton extends StatelessWidget {
+  const _UpdatesButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final checks = UpdateScope.maybeOf(context)!;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+        icon: const Icon(Icons.system_update_outlined),
+        label: Text(
+          checks.found.isEmpty
+              ? 'Updates'
+              : 'Null9 ${checks.found.first.version} is out',
+        ),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => UpdateScope(
+              checks: checks,
+              child: Scaffold(
+                appBar: AppBar(title: const Text('Updates')),
+                body: const SafeArea(child: UpdatesView()),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

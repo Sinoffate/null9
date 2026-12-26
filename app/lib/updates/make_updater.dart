@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import '../call/call_key_library.dart';
 import '../call/call_service.dart';
 import '../call/keys/updates.dart';
+import 'release_source.dart';
 import 'update_checks.dart';
 import 'update_download.dart';
 import 'update_installer.dart';
@@ -29,6 +30,7 @@ Future<Updater?> makeUpdater(CallService calls) async {
   final download = UpdateDownload(
     system: installer.system,
     folder: getApplicationCacheDirectory,
+    downloads: testUpdates?.resolve('download/'),
     isSigned: ({required list, required signature}) async {
       await loadCallKeyLibrary();
       return isReleaseSigned(

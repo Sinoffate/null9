@@ -67,6 +67,7 @@ class ServerDetails extends ServerSummary {
     super.seq,
     this.ownerId,
     this.timedOutUntil,
+    this.maxFileBytes,
     this.permissions = const {},
     this.roles = const [],
     this.groups = const [],
@@ -82,6 +83,7 @@ class ServerDetails extends ServerSummary {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
       },
+      maxFileBytes = json['max_file_bytes'] as int?,
       permissions = permissionsIn(json['permissions']),
       roles = listOf(json['roles'], Role.fromJson),
       groups = listOf(json['groups'], Group.fromJson),
@@ -95,6 +97,9 @@ class ServerDetails extends ServerSummary {
 
   /// When the person's own timeout ends, if they have one.
   final DateTime? timedOutUntil;
+
+  /// The largest file that can be shared, or null if this server shares no files.
+  final int? maxFileBytes;
 
   /// What the person may do in the server as a whole.
   final Set<String> permissions;
@@ -115,6 +120,7 @@ class ServerDetails extends ServerSummary {
     seq: seq,
     ownerId: ownerId,
     timedOutUntil: timedOutUntil,
+    maxFileBytes: maxFileBytes,
     permissions: permissions,
     roles: roles,
     groups: groups,

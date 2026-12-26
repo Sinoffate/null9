@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/state/timeline.dart';
 
 import '../fake_null9_api.dart';
@@ -271,6 +273,141 @@ void main() {
       timeline.discard(timeline.pending.single);
       expect(timeline.pending, isEmpty);
     });
+
+    OutgoingFile file(String name, List<int> content) => OutgoingFile(
+      name: name,
+      size: content.length,
+      open: () => Stream.fromIterable([
+        for (final byte in content) [byte],
+      ]),
+    );
+
+    test('uploads files first, and says how far it is', () async {
+      await timeline.load();
+      final progress = <double?>{};
+      timeline.addListener(
+        () => progress.addAll(timeline.pending.map((p) => p.progress)),
+      );
+      await timeline.send(
+        '',
+        files: [
+          file('a.txt', [1, 2, 3]),
+          file('b.txt', [4]),
+        ],
+      );
+      final [a, b] = timeline.messages.single.files;
+      expect((a.name, b.name), ('a.txt', 'b.txt'));
+      expect(api.contents[a.id], [1, 2, 3]);
+      expect(progress, {null, 0.25, 0.5, 0.75, 1});
+    });
+
+    test(
+      'keeps files through a lost connection, and sends them once',
+      () async {
+        await timeline.load();
+        api.onUpload = () async => throw ApiException.offline;
+        await timeline.send(
+          'Hi',
+          files: [
+            file('a.txt', [1]),
+          ],
+        );
+        expect(timeline.pending.single.isWaiting, isTrue);
+        expect(timeline.pending.single.progress, isNull);
+        api.onUpload = null;
+        await timeline.sendWaiting();
+        expect(timeline.messages.single.files.single.name, 'a.txt');
+        expect(
+          api.announced,
+          isEmpty,
+          reason: 'the broken upload is cancelled',
+        );
+
+        // Only the message itself fails, so the file does not go twice.
+        api.onUpload = () async => api.failure = ApiException.offline;
+        await timeline.send(
+          'Again',
+          files: [
+            file('b.txt', [2]),
+          ],
+        );
+        api
+          ..failure = null
+          ..log.clear();
+        await timeline.sendWaiting();
+        expect(api.log, ['send Again']);
+      },
+    );
+
+    test('starts over with the files after a refusal', () async {
+      await timeline.load();
+      const full = ApiException(ApiProblem.refused, 'No space left.');
+      api.onUpload = () async => throw full;
+      await timeline.send(
+        'Hi',
+        files: [
+          file('a.txt', [1]),
+        ],
+      );
+      expect(timeline.pending.single.problem, 'No space left.');
+      expect(api.announced, isEmpty);
+      api.onUpload = null;
+      await timeline.retry(timeline.pending.single);
+      expect(timeline.messages.single.files, hasLength(1));
+    });
+
+    test('says when a file can no longer be read', () async {
+      final gone = OutgoingFile(
+        name: 'a.txt',
+        size: 1,
+        open: () => Stream.error(const FileSystemException('gone')),
+      );
+      await timeline.send('Hi', files: [gone]);
+      expect(timeline.pending.single.problem, contains('could not be read'));
+      expect(api.announced, isEmpty);
+    });
+
+    test('stops an upload that is taken back, and goes on', () async {
+      await timeline.load();
+      api.onUpload = () async {
+        api.onUpload = null;
+        timeline.discard(timeline.pending.first);
+      };
+      final first = timeline.send(
+        'Hi',
+        files: [
+          file('a.txt', [1, 2, 3]),
+        ],
+      );
+      final second = timeline.send('Next');
+      await first;
+      await second;
+      expect(bodies(), ['Next']);
+      expect(api.announced, isEmpty);
+    });
+
+    test(
+      'sends files again with another message after taking them back',
+      () async {
+        await timeline.load();
+        final files = [
+          file('a.txt', [1]),
+          file('b.txt', [2]),
+        ];
+        // Both files arrive, but the message does not.
+        api.onUpload = () async {
+          if (files.first.isUploaded) api.failure = ApiException.offline;
+        };
+        await timeline.send('Hi', files: files);
+        api
+          ..failure = null
+          ..onUpload = null;
+        timeline.discard(timeline.pending.single);
+        await timeline.send('Better', files: files);
+        expect(timeline.messages.single.files, hasLength(2));
+        expect(bodies(), ['Better']);
+      },
+    );
 
     test('gives every message its own random UUID', () async {
       api.failure = ApiException.offline;
