@@ -105,6 +105,32 @@ void main() {
     expect(a.callChannel, isNotNull);
   });
 
+  testWidgets('the app tells who came back from who is new', (tester) async {
+    final a = await joinWithApp();
+    final b = await joinWithApp();
+    final checks = a.codeChecks;
+    await _until('they share keys', () => checks.others.length == 1);
+    expect(checks.news, endsWith(' joined'));
+    checks.mark(checks.others.single, seen: checks.code!, matches: true);
+    expect(checks.comparedCount, 1);
+    final channel = b.callChannel!;
+
+    await b.leaveCall();
+    await _until('b is out', () => checks.others.isEmpty);
+    await b.joinCall(channel);
+    await _until('b is back', () => checks.others.length == 1);
+    expect(checks.warnings, isEmpty);
+    expect(checks.news, endsWith(' is back'));
+    expect(checks.comparedCount, 0);
+    expect(b.codeChecks.code, checks.code);
+
+    checks.mark(checks.others.single, seen: checks.code!, matches: true);
+    await joinWithApp();
+    await _until('a third is in', () => checks.others.length == 2);
+    expect(checks.news, endsWith(' joined'));
+    expect(checks.comparedCount, 0);
+  });
+
   testWidgets('three people hear each other and see one code', (tester) async {
     final a = await join();
     final b = await join();
