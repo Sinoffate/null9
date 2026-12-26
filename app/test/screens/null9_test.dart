@@ -294,7 +294,10 @@ void main() {
       }
       await open(tester);
       expect(message('message 40'), findsOneWidget);
-      await tester.drag(find.byType(ListView).last, const Offset(0, 900));
+      await tester.drag(
+        find.byType(CustomScrollView).last,
+        const Offset(0, 900),
+      );
       await tester.pumpAndSettle();
       final top = tester.getTopLeft(message('message 25'));
       final late = api.post('netcode', 'the latest');
@@ -315,7 +318,7 @@ void main() {
       api
         ..failure = ApiException.offline
         ..log.clear();
-      final list = find.byType(ListView).last;
+      final list = find.byType(CustomScrollView).last;
       for (var n = 0; n < 5; n++) {
         await tester.drag(list, const Offset(0, 2000));
         await tester.pumpAndSettle();
@@ -566,6 +569,178 @@ void main() {
       await tapOn(tester, find.text('netcode'));
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('finding things', () {
+    Future<void> search(WidgetTester tester, String words) async {
+      await tapOn(tester, find.byTooltip('Search'));
+      await tester.enterText(field('Words to find'), words);
+      await tapOn(tester, button('Search'));
+    }
+
+    for (final size in [_desktop, _phone]) {
+      _testDesktop('opens an old message among its neighbours at $size', (
+        tester,
+      ) async {
+        for (var n = 1; n <= 200; n++) {
+          api.post('netcode', n == 40 ? 'the needle' : 'message $n');
+        }
+        final newest = api.posted.last;
+        await open(tester, size: size);
+        api.log.clear();
+        await search(tester, 'needle');
+        expect(find.text('1 message for needle'), findsOneWidget);
+        await tapOn(tester, message('the needle'));
+        expect(message('the needle'), findsOneWidget);
+        expect(message('message 39'), findsOneWidget);
+        expect(message('message 41'), findsOneWidget);
+        expect(message('message 200'), findsNothing);
+        expect(api.log, isNot(contains('read netcode ${newest.seq}')));
+        final before = tester.getTopLeft(message('message 39')).dy;
+        await tester.drag(
+          find.byType(CustomScrollView).last,
+          const Offset(0, -100),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(message('message 39')).dy, lessThan(before));
+        for (var n = 0; n < 60; n++) {
+          await tester.drag(
+            find.byType(CustomScrollView).last,
+            const Offset(0, -400),
+          );
+          await tester.pump();
+          await tester.pump();
+        }
+        expect(message('message 200'), findsOneWidget);
+        // The desktop showed the newest message before.
+        expect(api.log.contains('read netcode ${newest.seq}'), size == _phone);
+      });
+    }
+
+    _testDesktop('goes back to the newest, also to write', (tester) async {
+      for (var n = 1; n <= 200; n++) {
+        api.post('netcode', n == 40 ? 'the needle' : 'message $n');
+      }
+      await open(tester);
+      await search(tester, 'needle');
+      await tapOn(tester, message('the needle'));
+      await tapOn(tester, button('To the newest'));
+      expect(message('message 200'), findsOneWidget);
+      expect(find.text('To the newest'), findsNothing);
+      await search(tester, 'needle');
+      await tapOn(tester, message('the needle'));
+      await tester.enterText(find.byType(TextField), 'found it');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(message('found it'), findsOneWidget);
+      expect(message('message 200'), findsOneWidget);
+    });
+
+    _testDesktop('opens a reply in its thread', (tester) async {
+      final root = api.post('netcode', 'root');
+      api.post('netcode', 'the needle', root: root.id);
+      await open(tester);
+      await search(tester, 'needle');
+      await tapOn(tester, message('the needle'));
+      expect(find.text('Thread'), findsOneWidget);
+      expect(message('the needle'), findsOneWidget);
+    });
+
+    _testDesktop('says when nothing is found or it fails', (tester) async {
+      await open(tester);
+      await search(tester, 'needle');
+      expect(find.text('Nothing found for needle.'), findsOneWidget);
+      api.failure = ApiException.offline;
+      await tapOn(tester, button('Search'));
+      expect(find.text(ApiException.offline.message), findsOneWidget);
+      api.failure = null;
+      api.post('netcode', 'needle');
+      await tapOn(tester, button('Try again'));
+      expect(find.text('1 message for needle'), findsOneWidget);
+    });
+
+    _testDesktop('shows files in search and in followed threads', (
+      tester,
+    ) async {
+      const file = SharedFile(id: 'f1', name: 'notes.pdf', size: 1200);
+      final root = api.post('releases', 'needle', files: [file]);
+      api
+        ..post('releases', 'reply', root: root.id)
+        ..followed.add(root.id);
+      await open(tester);
+      await search(tester, 'needle');
+      expect(find.text('notes.pdf'), findsOneWidget);
+      await tapOn(tester, find.text('Threads'));
+      expect(find.text('notes.pdf'), findsOneWidget);
+      expect(find.byTooltip('Stop following'), findsOneWidget);
+    });
+
+    _testDesktop('lists followed threads and opens one', (tester) async {
+      final root = api.post('netcode', 'root');
+      api.post('netcode', 'psst <@ann>', root: root.id);
+      api.followed.add(root.id);
+      await open(tester);
+      await tapOn(tester, find.text('releases'));
+      await tapOn(tester, find.text('Threads'));
+      expect(
+        find.textContaining('1 mention, 1 unread', findRichText: true),
+        findsOneWidget,
+      );
+      await tapOn(tester, message('root'));
+      expect(find.text('in netcode'), findsOneWidget);
+      await tapOn(tester, find.text('Threads'));
+      await tapOn(tester, find.byTooltip('Stop following'));
+      expect(api.log, contains('follow ${root.id} false'));
+      expect(find.textContaining('You follow a thread once'), findsOneWidget);
+    });
+
+    _testDesktop('makes a channel only where that is allowed', (tester) async {
+      await open(tester);
+      expect(find.text('Make a channel'), findsNothing);
+      final old = api.serverList.single;
+      api.serverList = [
+        ServerDetails(
+          id: old.id,
+          name: old.name,
+          seq: 105,
+          channels: old.channels,
+          permissions: const {'manage_channels'},
+        ),
+      ];
+      live.event('access_changed', 105);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Make a channel'));
+      expect(find.textContaining('cannot change between'), findsOneWidget);
+      await tapOn(tester, button('Make channel'));
+      expect(find.text('Give the channel a name.'), findsOneWidget);
+      await tapOn(tester, find.text('Messages and threads'));
+      await tester.enterText(field('Channel name'), 'off-topic');
+      await tapOn(tester, button('Make channel'));
+      expect(api.log, contains('create off-topic text'));
+      expect(find.text('off-topic'), findsNWidgets(2));
+    });
+
+    for (final size in [_desktop, _phone]) {
+      testWidgets('has readable text and named buttons at $size', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final root = api.post('netcode', 'root needle');
+        api.post('netcode', 'psst <@ann>', root: root.id);
+        api.followed.add(root.id);
+        await open(tester, size: size);
+        await tapOn(tester, find.text('Threads'));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        if (size == _phone) await tapOn(tester, find.byTooltip('Back'));
+        await search(tester, 'needle');
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        handle.dispose();
+      });
+    }
   });
 
   group('checking for updates', () {

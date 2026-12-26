@@ -11,6 +11,7 @@ The first version of the app, for testing calls between a few people.
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
 - See the pictures and files that people share, and save them.
+- Search for old messages, see the threads you follow in one list, and make channels.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.

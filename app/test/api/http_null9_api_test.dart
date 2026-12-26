@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 
@@ -204,6 +205,57 @@ void main() {
       'nonce': 'n1',
       'thread_root_id': 'm0',
     });
+  });
+
+  test('searches, lists threads and makes channels', () async {
+    answer = (request, _) => reply(
+      request,
+      request.method == 'PUT' ? 204 : 200,
+      switch (request.uri.path) {
+        '/api/v1/servers/s1/search' => {
+          'messages': [_message],
+          'has_more': true,
+        },
+        '/api/v1/servers/s1/threads' => {
+          'threads': [
+            {
+              'root': _message,
+              'last_seq': 9,
+              'read_seq': 8,
+              'unread': 1,
+              'mentions': 0,
+            },
+          ],
+          'has_more': false,
+        },
+        '/api/v1/servers/s1/channels' => {'id': 'c9', 'name': 'Lounge'},
+        '/api/v1/messages/m1' => _message,
+        _ => null,
+      },
+    );
+    final found = await api.search('s1', 'hello', before: 9);
+    expect((found.messages.single.body, found.hasMore), ('Hello', true));
+    final threads = await api.threads('s1', before: 10);
+    expect(threads.threads.single.root.id, 'm1');
+    expect(threads.threads.single.lastSeq, 9);
+    final id = await api.createChannel(
+      's1',
+      name: 'Lounge',
+      kind: ChannelKind.voice,
+    );
+    expect(id, 'c9');
+    expect((await api.message('m1')).seq, 7);
+    await api.follow('m1', isFollowing: false);
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('POST', '/api/v1/servers/s1/search', '{query: hello, before: 9}'),
+        ('GET', '/api/v1/servers/s1/threads?before=10', 'null'),
+        ('POST', '/api/v1/servers/s1/channels', '{name: Lounge, kind: voice}'),
+        ('GET', '/api/v1/messages/m1', 'null'),
+        ('PUT', '/api/v1/messages/m1/follow', '{following: false}'),
+      ],
+    );
   });
 
   test('passes on what the server says is wrong', () async {

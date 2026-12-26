@@ -66,17 +66,25 @@ class ServerDetails extends ServerSummary {
     this.permissions = const {},
     this.groups = const [],
     this.channels = const [],
+    this.unreadThreads = 0,
+    this.mentionedThreads = 0,
   });
 
   ServerDetails.fromJson(super.json)
     : permissions = _permissions(json),
       groups = listOf(json['groups'], Group.fromJson),
       channels = listOf(json['channels'], Channel.fromJson),
+      unreadThreads = (json['threads'] as Json)['unread'] as int,
+      mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       super.fromJson();
 
   final Set<String> permissions;
   final List<Group> groups;
   final List<Channel> channels;
+
+  /// How many followed threads have unread replies, and unread mentions.
+  final int unreadThreads;
+  final int mentionedThreads;
 
   ServerDetails withChannels(List<Channel> channels) => ServerDetails(
     id: id,
@@ -85,6 +93,8 @@ class ServerDetails extends ServerSummary {
     permissions: permissions,
     groups: groups,
     channels: channels,
+    unreadThreads: unreadThreads,
+    mentionedThreads: mentionedThreads,
   );
 }
 
@@ -290,6 +300,43 @@ class MessagePage {
 
   /// Oldest first.
   final List<Message> messages;
+  final bool hasMore;
+}
+
+/// A thread that the person follows.
+@immutable
+class FollowedThread {
+  const FollowedThread({
+    required this.root,
+    required this.lastSeq,
+    this.unread = 0,
+    this.mentions = 0,
+  });
+
+  FollowedThread.fromJson(Json json)
+    : root = Message.fromJson(json['root'] as Json),
+      lastSeq = json['last_seq'] as int,
+      unread = json['unread'] as int,
+      mentions = json['mentions'] as int;
+
+  /// The message that started it.
+  final Message root;
+
+  /// The newest reply.
+  final int lastSeq;
+  final int unread;
+  final int mentions;
+}
+
+class ThreadPage {
+  const ThreadPage(this.threads, {this.hasMore = false});
+
+  ThreadPage.fromJson(Json json)
+    : threads = listOf(json['threads'], FollowedThread.fromJson),
+      hasMore = json['has_more'] as bool;
+
+  /// The one with the newest reply first.
+  final List<FollowedThread> threads;
   final bool hasMore;
 }
 

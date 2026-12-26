@@ -38,6 +38,15 @@ abstract interface class Null9Api {
   /// Answers with the id of the server it leads to.
   Future<String> acceptInvite(String code);
 
+  /// Answers with the new channel's id.
+  Future<String> createChannel(
+    String serverId, {
+    required String name,
+    required ChannelKind kind,
+  });
+
+  Future<Message> message(String messageId);
+
   /// The newest messages, or those before or after a `seq`.
   Future<MessagePage> messages(
     String channelId, {
@@ -45,7 +54,14 @@ abstract interface class Null9Api {
     int? after,
     int? limit,
   });
-  Future<MessagePage> replies(String rootId, {int? before});
+  Future<MessagePage> replies(String rootId, {int? before, int? after});
+
+  /// Messages and replies that the person may see, newest first.
+  Future<MessagePage> search(String serverId, String query, {int? before});
+
+  /// The followed threads, or those whose newest reply is before a `seq`.
+  Future<ThreadPage> threads(String serverId, {int? before});
+  Future<void> follow(String rootId, {required bool isFollowing});
   Future<Message> send(
     String channelId, {
     required String body,
