@@ -1,0 +1,14 @@
+//! Agrees the keys of a call between the people in it, with MLS through OpenMLS. What
+//! it must do, and why, is in `docs/call-keys.md`. The messages are in
+//! `docs/call-key-messages.md`.
+//!
+//! [`rules`] is for the app and the Null9 server alike. [`Device`] and [`Group`] are the
+//! app's side, and hold secrets that never leave it.
+
+mod device;
+mod group;
+pub mod rules;
+
+pub use device::Device;
+pub use group::{Commit, Group, Outcome, Person, Welcome};
+pub use rules::{Call, Error, Identity, MAX_KEY_PACKAGE, MAX_MESSAGE, read_key_package};
