@@ -32,40 +32,7 @@ class FakeLive {
         'server_id': server,
         'seq': seq,
         'kind': kind,
-        if (message != null)
-          'message': {
-            'id': message.id,
-            'channel_id': message.channelId,
-            'seq': message.seq,
-            'author_id': message.authorId,
-            'author_username': message.authorId,
-            'author_name': message.authorName,
-            'thread_root_id': message.threadRootId,
-            'body': message.body,
-            'nonce': message.nonce,
-            'created_at': message.createdAt.toUtc().toIso8601String(),
-            'edited_at': message.isEdited ? '2026-12-26T14:00:00Z' : null,
-            'deleted': message.isDeleted,
-            'reactions': [
-              for (final reaction in message.reactions)
-                {
-                  'emoji': reaction.emoji,
-                  'count': reaction.count,
-                  'mine': reaction.mine,
-                  'people': [
-                    for (final person in reaction.people)
-                      {'user_id': person.id, 'name': person.name},
-                  ],
-                },
-            ],
-            'reply_count': message.replyCount,
-            'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
-            'last_reply_by': message.lastReplyBy,
-            'files': [
-              for (final file in message.files)
-                {'id': file.id, 'name': file.name, 'size': file.size},
-            ],
-          },
+        if (message != null) 'message': messageJson(message),
       });
 
   void drop([int? code]) {
@@ -94,3 +61,38 @@ class FakeSocket implements LiveSocket {
     unawaited(_messages.close());
   }
 }
+
+/// As the server writes it.
+Json messageJson(Message message, {DateTime? createdAt}) => {
+  'id': message.id,
+  'channel_id': message.channelId,
+  'seq': message.seq,
+  'author_id': message.authorId,
+  'author_username': message.authorId,
+  'author_name': message.authorName,
+  'thread_root_id': message.threadRootId,
+  'body': message.body,
+  'nonce': message.nonce,
+  'created_at': (createdAt ?? message.createdAt).toUtc().toIso8601String(),
+  'edited_at': message.isEdited ? '2026-12-26T14:00:00Z' : null,
+  'deleted': message.isDeleted,
+  'reactions': [
+    for (final reaction in message.reactions)
+      {
+        'emoji': reaction.emoji,
+        'count': reaction.count,
+        'mine': reaction.mine,
+        'people': [
+          for (final person in reaction.people)
+            {'user_id': person.id, 'name': person.name},
+        ],
+      },
+  ],
+  'reply_count': message.replyCount,
+  'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
+  'last_reply_by': message.lastReplyBy,
+  'files': [
+    for (final file in message.files)
+      {'id': file.id, 'name': file.name, 'size': file.size},
+  ],
+};

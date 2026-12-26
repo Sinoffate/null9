@@ -13,6 +13,9 @@ The first version of the app, for testing calls between a few people.
 - React to messages with an emoji, and see who reacted.
 - See the pictures and files that people share, and save them.
 - Search for old messages, see the threads you follow in one list, and make channels.
+- Get a notification on Windows and Linux when someone mentions you or answers in a thread
+  you follow. Choose how much you want from each server and channel, or turn on do not
+  disturb. Your choices follow you to your other devices.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
@@ -20,7 +23,7 @@ The first version of the app, for testing calls between a few people.
   key for now.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows
-  and Linux. You can turn this down or off in the settings.
+  and Linux.
 - See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out. If you say

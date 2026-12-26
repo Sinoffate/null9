@@ -24,6 +24,7 @@ import 'tolerant_connectivity.dart';
 class LiveKitCallService implements CallService {
   LiveKitCallService({
     this.openMicrophone = GatedMicrophone.open,
+    this.prepareEncryption = _withTestKey,
     VoiceCleaner? cleaner,
   }) : noiseRemoval = NoiseRemoval(cleaner ?? VoiceCleaner()) {
     // The kit's own log can contain server addresses and message details.
@@ -75,6 +76,14 @@ class LiveKitCallService implements CallService {
   @visibleForTesting
   final NoiseRemoval noiseRemoval;
 
+  /// Everyone still types a test key. Calls through the Null9 server will use
+  /// [CallEncryption.withKeyForEach].
+  @visibleForTesting
+  final Future<CallEncryption> Function(CallAccess access) prepareEncryption;
+
+  static Future<CallEncryption> _withTestKey(CallAccess access) =>
+      CallEncryption.withTestKey(access.testKey);
+
   /// The connection itself, so that tests can break it.
   @visibleForTesting
   Room? get room => _room;
@@ -100,7 +109,7 @@ class LiveKitCallService implements CallService {
     GatedMicrophone? microphone;
     var problem = 'Could not set up encryption.';
     try {
-      final encryption = await CallEncryption.withTestKey(access.testKey);
+      final encryption = await prepareEncryption(access);
       if (isCancelled()) return await encryption.dispose();
       _encryption = encryption;
       // The options mark what we send as encrypted. The manager does the work.
@@ -163,6 +172,8 @@ class LiveKitCallService implements CallService {
       _measureDelay();
       _applyShareLimits();
       _applyNoiseRemoval();
+      final room = _room;
+      if (room != null) _encryption?.checkReadable(_publications(room));
     });
     _refresh(CallPhase.inCall);
   }
@@ -383,7 +394,8 @@ class LiveKitCallService implements CallService {
 
   /// Works out the level only while something uses it.
   void _listenToLevel() {
-    if (!_level.hasListener || _stopLevel != null) return;
+    // Whoever opens the microphone again calls this when it is open.
+    if (!_level.hasListener || _stopLevel != null || _isReopening) return;
     _stopLevel = _microphone?.listenToLevel(_level.add);
   }
 

@@ -1,0 +1,223 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/api/server_address.dart';
+import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/notifications/server_settings.dart';
+import 'package:null9/state/app_model.dart';
+import 'package:null9/state/session_store.dart';
+import 'package:null9/state/settings.dart';
+
+import '../fake_call_service.dart';
+import '../fake_live.dart';
+import '../fake_null9_api.dart';
+import '../fake_session_store.dart';
+import '../fake_settings_store.dart';
+import 'fake_notices.dart';
+
+void main() {
+  late FakeNull9Api api;
+  late FakeLive live;
+  late FakeNotices system;
+  late Settings device;
+  late AppModel app;
+  late AppNotifications notifications;
+
+  setUp(() async {
+    api = FakeNull9Api();
+    live = FakeLive();
+    system = FakeNotices();
+    device = Settings(FakeSettingsStore());
+    final store = FakeSessionStore()
+      ..saved = SavedSession(
+        ServerAddress.parse('voice.example.org'),
+        'token',
+        api.account,
+      );
+    app = AppModel(
+      store: store,
+      calls: FakeCallService(),
+      makeApi: (_) => api,
+      connectLive: (_, _) => live.connect(),
+    );
+    notifications = AppNotifications(app: app, device: device, system: system);
+    addTearDown(() {
+      notifications.dispose();
+      app.dispose();
+    });
+    await app.start();
+    await pumpEventQueue();
+  });
+
+  Future<void> connect() async {
+    live.ready({'s1': 100});
+    await pumpEventQueue();
+  }
+
+  void push(Message message, {String kind = 'message_created'}) => live.push({
+    'type': 'event',
+    'server_id': 's1',
+    'seq': kind == 'message_created' ? message.seq : ++api.seq,
+    'kind': kind,
+    'message': messageJson(message, createdAt: DateTime.now()),
+  });
+
+  Future<Message> arrive(String body, {String? root}) async {
+    final message = api.post('releases', body, root: root);
+    push(message);
+    await pumpEventQueue();
+    return message;
+  }
+
+  test('a mention is shown with names, and cleared once it is read', () async {
+    await connect();
+    await arrive('nothing special');
+    expect(system.visible, isEmpty);
+    final message = await arrive('look, <@ann> and <@$benId>');
+    final notice = system.visible.values.single;
+    expect(notice.title, 'Ben · #releases · nullHybrid');
+    expect(notice.body, 'look, @Ann and @Ben');
+    live.push({
+      'type': 'channel_read',
+      'channel_id': 'releases',
+      'seq': message.seq,
+    });
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+  });
+
+  test('a click hands over the message', () async {
+    await connect();
+    final opened = <String>[];
+    notifications.opened.listen((message) => opened.add(message.id));
+    final message = await arrive('<@ann>');
+    system.click(system.visible.keys.single);
+    await pumpEventQueue();
+    expect(opened, [message.id]);
+  });
+
+  test('deleting it, or losing the channel, clears it', () async {
+    await connect();
+    final message = await arrive('<@ann>');
+    await api.delete(message.id);
+    push(
+      api.posted.firstWhere((m) => m.id == message.id),
+      kind: 'message_updated',
+    );
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+
+    await arrive('<@ann>');
+    expect(system.visible, isNotEmpty);
+    live.push({'type': 'removed', 'server_id': 's1'});
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+  });
+
+  test('ending the session from another device clears it', () async {
+    await connect();
+    await arrive('<@ann>');
+    live.drop(4001);
+    await pumpEventQueue();
+    expect(app.session, isNull);
+    expect(system.visible, isEmpty);
+    expect(notifications.store.isLoaded.value, isFalse);
+  });
+
+  group('settings', () {
+    test('nothing is shown before they are known', () async {
+      api
+        ..notifications = const NotificationSettings(doNotDisturb: true)
+        ..holdNotifications = Completer();
+      await connect();
+      await arrive('<@ann>');
+      expect(system.visible, isEmpty);
+      api.holdNotifications!.complete();
+      await pumpEventQueue();
+      expect(notifications.store.settings.value.doNotDisturb, isTrue);
+      expect(system.visible, isEmpty);
+    });
+
+    test('what waited for them is shown, unless it was deleted', () async {
+      api.holdNotifications = Completer();
+      await connect();
+      final gone = await arrive('<@ann> gone');
+      await arrive('<@ann> kept', root: gone.id);
+      await api.delete(gone.id);
+      push(
+        api.posted.firstWhere((m) => m.id == gone.id),
+        kind: 'message_updated',
+      );
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+      api.holdNotifications!.complete();
+      await pumpEventQueue();
+      expect(system.visible.values.single.body, '@Ann kept');
+    });
+
+    test('a change on another device counts here', () async {
+      await connect();
+      api.notifications = const NotificationSettings(
+        servers: {'s1': NotifyLevel.all},
+      );
+      live.push({'type': 'notifications_changed'});
+      await pumpEventQueue();
+      await arrive('hello');
+      expect(system.visible, hasLength(1));
+    });
+
+    test('a change here is saved, and not undone by an older answer', () async {
+      await connect();
+      api.holdNotifications = Completer();
+      live.push({'type': 'notifications_changed'});
+      await pumpEventQueue();
+      await notifications.store.setServer('s1', NotifyLevel.nothing);
+      await notifications.store.setChannel('releases', NotifyLevel.all);
+      await notifications.store.setChannel('releases', null);
+      await notifications.store.setDoNotDisturb(true);
+      api.holdNotifications!.complete();
+      await pumpEventQueue();
+      final settings = notifications.store.settings.value;
+      expect(settings.servers, {'s1': NotifyLevel.nothing});
+      expect(settings.channels, isEmpty);
+      expect(settings.doNotDisturb, isTrue);
+    });
+
+    test('a failed save leaves them as they were', () async {
+      await connect();
+      api.failure = ApiException.offline;
+      await expectLater(
+        notifications.store.setDoNotDisturb(true),
+        throwsA(isA<ApiException>()),
+      );
+      expect(notifications.store.settings.value.doNotDisturb, isFalse);
+    });
+
+    test('hiding the text stays on this device', () async {
+      await connect();
+      await notifications.store.setHideText(true);
+      expect(device.choice<bool>('hide_notification_text'), isTrue);
+      live.push({'type': 'notifications_changed'});
+      await pumpEventQueue();
+      await arrive('<@ann> secret');
+      expect(system.visible.values.single.body, isNot(contains('secret')));
+      final next = AppNotifications(app: app, device: device);
+      addTearDown(next.dispose);
+      expect(next.store.settings.value.hideText, isTrue);
+      expect(next.working, isNull);
+    });
+
+    testWidgets('are asked for again after a failure', (tester) async {
+      final store = ServerNotificationSettings(device)..use(api);
+      api.failure = ApiException.offline;
+      await store.load();
+      expect(store.isLoaded.value, isFalse);
+      api.failure = null;
+      await tester.pump(const Duration(seconds: 10));
+      expect(store.isLoaded.value, isTrue);
+    });
+  });
+}
