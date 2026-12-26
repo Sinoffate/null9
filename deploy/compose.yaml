@@ -89,7 +89,9 @@ services:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     network_mode: host
     environment:
-      NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
+      # setup.sh sets these two when another web proxy handles HTTPS.
+      NULL9_SITE: ${NULL9_SITE:-${NULL9_DOMAIN:?run setup.sh first}}
+      NULL9_PROXIES: ${NULL9_PROXIES:-127.0.0.1/8}
       NULL9_HTTP_PORT: ${NULL9_HTTP_PORT:-80}
       NULL9_HTTPS_PORT: ${NULL9_HTTPS_PORT:-443}
     volumes:
