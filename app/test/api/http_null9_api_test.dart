@@ -508,4 +508,22 @@ void main() {
     await server.close(force: true);
     await expectLater(api.servers(), offline);
   });
+
+  test('says who was in the way of a change', () async {
+    answer = (request, _) => reply(request, 403, {
+      'error': {
+        'code': 'forbidden',
+        'message': 'That needs a higher role than yours.',
+        'user_id': 'u2',
+      },
+    });
+    await expectLater(
+      api.permissions.deleteChannel('c1'),
+      throwsA(
+        isA<ApiException>()
+            .having((error) => error.problem, 'problem', ApiProblem.forbidden)
+            .having((error) => error.userId, 'userId', 'u2'),
+      ),
+    );
+  });
 }
