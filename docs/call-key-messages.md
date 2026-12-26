@@ -20,6 +20,12 @@ They use the same WebSocket as [live updates](server-api.md#live-updates), after
   message is made. A commit with `epoch` 7 ends epoch 7 and starts epoch 8.
 - **One connection** speaks for a device in a call: the one that last sent `call_join`
   or `call_resume`. Call messages go only there. Others are answered with `not_in_call`.
+- **`group_id` comes before `epoch`.** Epochs start again from zero in every group. An
+  app ignores any message whose `group_id` is not the group it is in, or the one it was
+  told to create or wait for. Only `call_create_group`, `call_wait`, `call_rejoin` and
+  `call_ended` may name another one. The server refuses messages about another group as
+  `stale`.
+- The epoch in the JSON must be the same as the one inside the MLS message.
 - The app never names itself. The server takes the identity from the session.
 - Unknown fields and unknown types are ignored, so that newer servers can add some.
 
@@ -30,6 +36,8 @@ They use the same WebSocket as [live updates](server-api.md#live-updates), after
 | Cipher suite | `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` (`0x0001`) |
 | Name of a member | Basic credential: `<user id>:<session id>` in lowercase, as UTF-8 |
 | Wire format | Plain for everything sent and accepted |
+| Proposals in a commit | By reference (their hash), never written out inside the commit |
+| Key package and member extensions | None |
 | Group extensions | `external_senders`, with exactly one entry, and no others |
 | The external sender | Basic credential `null9-server`, with the key from `server_key` |
 | Ratchet tree | Inside the group information and the welcome, as an extension |
@@ -77,6 +85,10 @@ in `call_rejoin` and `call_ended` when there is no group.
 `timed_out`, `removed`, `channel_deleted` or `server_problem`. An app treats one that it
 does not know as `server_problem`.
 
+An app **stops sending and playing before** it sends `call_rejected` or
+`call_out_of_step`. The group may have moved on without it, and someone who was just
+removed may know its old keys.
+
 ### Taking turns
 
 `proposals` is always the complete list for this epoch, in the order to use them. When
@@ -84,9 +96,11 @@ the list grows, the server sends all of it again, and the new list replaces the 
 
 `commit_after_ms` is how long to wait before committing, worked out by the server from
 the member's place in the group. It is `null` for a device that must not commit. A new
-list starts the wait again. An accepted commit ends it.
+list starts the wait again. An accepted commit ends it. If the last proposal is taken
+back, the list is empty and `commit_after_ms` is `null`.
 
-The hourly key change is an empty list. The app then makes a commit with no proposals.
+The hourly key change is an empty list with a number in `commit_after_ms`. The app then
+makes a commit with no proposals.
 
 ### Following commits
 
@@ -97,10 +111,23 @@ The hourly key change is an empty list. The app then makes a commit with no prop
 
 | `epoch` of the commit | What the app does |
 | --- | --- |
-| The one it is in | Check it, use it, and answer `call_ready` with the next epoch, or `call_rejected` |
+| The one it is in | Check it. What follows is in the next table |
 | An earlier one | Ignore it. It was already used |
-| A later one | Send `call_out_of_step` |
+| A later one | Stop, then send `call_out_of_step` |
 
+| The check says | What the app does |
+| --- | --- |
+| It works | Use it, and answer `call_ready` with the next epoch |
+| It uses a proposal that the app never got | Stop, then send `call_out_of_step`. The sender did nothing wrong |
+| It cannot be used, for example because a tag is broken | Stop, then send `call_rejected`. Come back with `call_rejoin` |
+| It breaks a rule under "Joining, leaving and being removed" | Stop, send `call_leave`, and show that the call is not private. Only the person can then join again, whatever the server sends |
+
+The last row can only happen when the server is dishonest or broken, because it checks
+the same rules. So the app does not go by what that server says next.
+
+- `call_everyone_ready` is a chance to switch sooner. The app starts using the new key at
+  most 2 seconds after it got the commit, even if that message never comes. For a group
+  that was just created, it also tells the creator that the server accepted the group.
 - `proposals` is there only when the commit is sent again after a gap. The app takes
   those in first, because it may have missed them. The checks are the same as for a new
   commit, so the app needs no other rule for a repeated one.
@@ -121,13 +148,14 @@ one missing commit. The app carries on with its current keys while it waits.
 
 ### Refused messages
 
-`about` is the `type` that was refused. A refusal changes nothing in the group.
+`about` is the `type` that was refused. A refusal changes nothing in the group. An app
+whose `call_commit` is refused drops that commit, whatever the code.
 
 | `code` | Meaning | What the app does |
 | --- | --- | --- |
 | `not_in_call` | This connection does not speak for a device in that call | Join, or resume |
-| `forbidden` | No permission, or blocked by a removal | Leave |
-| `stale` | Another commit won, or the list of proposals has changed | Drop its own commit and go by the newest messages |
+| `forbidden` | No permission, blocked by a removal, or no such voice channel. Always the same answer, so that it does not give away a hidden channel | Leave |
+| `stale` | Another commit won, the list of proposals has changed, or it is for another group | Go by the newest messages |
 | `invalid` | Broken, or against a rule | Do not send it again |
 | `too_large` | Over a limit | The same |
 | `slow_down` | Too often | Wait at least 5 seconds |
@@ -139,14 +167,15 @@ A refusal never says more than this, and the server never logs the contents.
 
 | What | Limit, before base64 |
 | --- | --- |
-| `key_package` | 2 KB. One is about 350 bytes |
+| `key_package` | 512 bytes. One is about 350 |
 | `commit`, `welcome`, `group_info`, each | 64 KB |
 | One frame from the app | 192 KB with base64, up from 64 KB today |
-| One frame from the server | 512 KB with base64. The app closes the connection on anything larger |
+| One frame from the server | 256 KB with base64. The app closes the connection on anything larger |
 
 With 100 devices, a list that adds the other 99 at once is 44 KB, its commit 4 KB and its
-welcome 40 KB, measured with OpenMLS 0.10.0. If all 99 key packages were as large as
-allowed, the list would be about 300 KB with base64.
+welcome 40 KB, measured with OpenMLS 0.10.0. The member tree in a welcome holds most of
+each key package. The limit of 512 bytes keeps padded ones from pushing it over 64 KB,
+after which nobody else could join.
 
 A key package must also be valid for at least another 24 hours, because nobody can join
 once a member's has expired. The default in OpenMLS is about 12 weeks.
