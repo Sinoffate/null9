@@ -20,6 +20,9 @@ const _message = {
   'created_at': '2026-12-26T10:00:00Z',
   'edited_at': null,
   'deleted': false,
+  'files': [
+    {'id': 'f1', 'name': 'notes.txt', 'size': 5},
+  ],
   'reply_count': 2,
   'last_reply_at': '2026-12-26T11:00:00Z',
   'last_reply_by': 'u2',
@@ -62,6 +65,69 @@ void main() {
     await server.close(force: true);
   });
 
+  group('reading a file', () {
+    Future<void> send(HttpRequest request, List<int> bytes) async {
+      request.response.add(bytes);
+      await request.response.close();
+    }
+
+    test('gives what the server holds', () async {
+      api.token = 'secret';
+      answer = (request, _) => send(request, [0, 255, 7]);
+      expect(await api.readFile('f1', limit: 3), [0, 255, 7]);
+      expect(requests.single.$1, 'GET');
+      expect(requests.single.$2, '/api/v1/files/f1');
+      expect(requests.single.$4, 'Bearer secret');
+    });
+
+    test('stops when there is more than the app wants to hold', () async {
+      answer = (request, _) => send(request, List.filled(200000, 1));
+      await expectLater(
+        api.readFile('f1', limit: 199999),
+        throwsA(isA<ApiException>()),
+      );
+    });
+
+    test('says why the server refused', () async {
+      answer = (request, _) => reply(request, 410, {
+        'error': {'code': 'gone', 'message': 'That file was lost.'},
+      });
+      await expectLater(
+        api.readFile('f1', limit: 10),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.message,
+            'message',
+            'That file was lost.',
+          ),
+        ),
+      );
+    });
+
+    test('may take long, but not stand still', () async {
+      answer = (request, _) async {
+        request.response.bufferOutput = false;
+        for (var part = 0; part < 4; part++) {
+          request.response.add([part]);
+          await request.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        await request.response.close();
+      };
+      expect(await api.readFile('f1', limit: 10), [0, 1, 2, 3]);
+
+      answer = (request, _) async {
+        request.response.bufferOutput = false;
+        request.response.add([1]);
+        await request.response.flush();
+      };
+      await expectLater(
+        api.readFile('f1', limit: 10),
+        throwsA(ApiException.offline),
+      );
+    });
+  });
+
   test('signs in without a token, then sends the one it is given', () async {
     answer = (request, _) => reply(request, 200, {
       'account': {
@@ -93,6 +159,7 @@ void main() {
     expect(requests.single.$2, '/api/v1/channels/c1/messages?before=9');
     expect(page.hasMore, isTrue);
     expect(page.messages.single.body, 'Hello');
+    expect(page.messages.single.files.single.name, 'notes.txt');
     expect(page.messages.single.replyCount, 2);
     expect(
       page.messages.single.createdAt.toUtc(),

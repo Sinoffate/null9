@@ -195,6 +195,13 @@ void main() {
       expect(message('quoted'), findsOneWidget);
     });
 
+    _testDesktop('shows files, also without any text', (tester) async {
+      const file = SharedFile(id: 'f1', name: 'notes.pdf', size: 1200);
+      api.post('netcode', '', files: [file]);
+      await open(tester);
+      expect(find.text('notes.pdf'), findsOneWidget);
+    });
+
     _testDesktop('has no box where the person may not write', (tester) async {
       await open(tester);
       await tapOn(tester, find.text('releases'));

@@ -174,6 +174,25 @@ class Member {
   final String displayName;
 }
 
+/// A file that came with a message.
+@immutable
+class SharedFile {
+  const SharedFile({required this.id, required this.name, required this.size});
+
+  SharedFile.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int;
+
+  final String id;
+
+  /// Chosen by whoever shared it, so never trusted.
+  final String name;
+
+  /// In bytes.
+  final int size;
+}
+
 @immutable
 class Message {
   const Message({
@@ -191,6 +210,7 @@ class Message {
     this.replyCount = 0,
     this.lastReplyAt,
     this.lastReplyBy,
+    this.files = const [],
   });
 
   Message.fromJson(Json json)
@@ -210,7 +230,8 @@ class Message {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
       },
-      lastReplyBy = json['last_reply_by'] as String?;
+      lastReplyBy = json['last_reply_by'] as String?,
+      files = listOf(json['files'], SharedFile.fromJson);
 
   final String id;
   final String channelId;
@@ -232,6 +253,7 @@ class Message {
   final int replyCount;
   final DateTime? lastReplyAt;
   final String? lastReplyBy;
+  final List<SharedFile> files;
 
   bool mentions(String userId) => body.contains('<@$userId>');
 
@@ -254,6 +276,7 @@ class Message {
       replyCount: replyCount + 1,
       lastReplyAt: reply.createdAt,
       lastReplyBy: reply.authorId,
+      files: files,
     );
   }
 }

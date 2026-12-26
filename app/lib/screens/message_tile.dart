@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../files/file_list.dart';
 import '../message_body/message_body.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
@@ -122,8 +123,10 @@ class _MessageTileState extends State<MessageTile> {
               'This message was deleted.',
               style: TextStyle(fontSize: 16, color: palette.muted),
             )
-          else
+          else if (message.body.isNotEmpty)
             MessageBody(text: message.body, mentionName: session.nameOf),
+          if (message.files.isNotEmpty)
+            FileList(api: session.api, files: message.files),
           if (message.replyCount > 0 && !widget.isInThread)
             _Replies(session: session, message: message),
         ],
