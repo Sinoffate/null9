@@ -18,11 +18,15 @@ mixin _Gated on LocalTrack {
   bool get isStopped => _isStopped;
   bool _isStopped = false;
 
+  /// The kit closes a track too when the server lets go of it. Two at once would
+  /// trip over each other, so the second waits for the first.
   @override
-  Future<bool> stop() async {
+  Future<bool> stop() {
     _isStopped = true;
-    return super.stop();
+    return _stopping ??= super.stop();
   }
+
+  Future<bool>? _stopping;
 
   @override
   Future<void> enable() async {

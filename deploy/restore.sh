@@ -10,6 +10,8 @@ fi
 exec < "$1"
 files=${2:+$(realpath "$2")}
 cd "$(dirname "$0")"
+exec 9< files
+flock -n 9 || { echo "Error: clear-files.sh or another restore is running." >&2; exit 1; }
 
 in_database() {
     docker compose exec -T database "$@"
@@ -44,3 +46,5 @@ if [ "$swapped" = false ]; then
 fi
 in_database psql -qU postgres -c "DROP DATABASE null9_replaced" < /dev/null
 echo "Restored. Everyone has to sign in again."
+echo "Accounts that were deleted after this backup was made are back. Delete them again:"
+echo "docker compose exec -T server /null9-server delete-account <username>"

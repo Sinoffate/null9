@@ -107,6 +107,9 @@ sealed class LiveUpdate {
     'call_removed' => _moderated(json, CallModeration.takenOut),
     'call_let_in' => _moderated(json, CallModeration.letIn),
     'call_moved' => _moderated(json, CallModeration.moved),
+    'notifications_changed' => const LiveNotificationsChanged(),
+    // The rest of these are about its keys.
+    final String type when type.startsWith('call_') => LiveCall(json),
     _ => null,
   };
 
@@ -143,6 +146,12 @@ class LiveCallModeration extends LiveUpdate {
 
   /// Only for [CallModeration.moved].
   final String? toChannelId;
+}
+
+/// Something about the keys of a call, as `docs/call-key-messages.md` describes.
+class LiveCall extends LiveUpdate {
+  const LiveCall(this.message);
+  final Json message;
 }
 
 class LiveReady extends LiveUpdate {
@@ -200,6 +209,11 @@ class LiveChannelRead extends LiveUpdate {
   final int seq;
 }
 
+/// Another device changed a notification setting.
+class LiveNotificationsChanged extends LiveUpdate {
+  const LiveNotificationsChanged();
+}
+
 @immutable
 class LiveStatus {
   const LiveStatus({this.isConnected = false, this.retryAt});
@@ -231,6 +245,9 @@ class LiveUpdates {
   static const _sessionEnded = 4001;
   static const _longestWait = 30;
 
+  /// The most that the server may send at once. See `docs/call-key-messages.md`.
+  static const _mostText = 256 * 1024;
+
   final _random = Random();
   LiveSocket? _socket;
   Timer? _retry;
@@ -255,6 +272,12 @@ class LiveUpdates {
     _socket = null;
   }
 
+  /// Sends something about the keys of a call. Without a connection it is lost, and the
+  /// call catches up after the next [LiveReady].
+  void send(Json message) {
+    if (status.value.isConnected) _socket?.send(jsonEncode(message));
+  }
+
   Future<void> _run(int attempt) async {
     try {
       final socket = await connect();
@@ -267,6 +290,7 @@ class LiveUpdates {
         if (isBroken) continue;
         final LiveUpdate? update;
         try {
+          if (text.length > _mostText) throw const FormatException('Too long');
           update = LiveUpdate.read(jsonDecode(text) as Json);
         } on Object {
           // Later updates must not hide that this one was missed.

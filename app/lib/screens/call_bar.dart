@@ -1,11 +1,13 @@
-import 'dart:math';
-
+import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../call/call_service.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
+import '../voice_input/voice_input.dart';
+import '../voice_input/voice_settings.dart';
 
 bool canShare(CallService calls) =>
     calls.shareSupport.screens || calls.shareSupport.windows;
@@ -26,17 +28,39 @@ Future<void> attemptCall(
 Future<void> pickShare(BuildContext context, Session session) async {
   final choice = await showDialog<ShareChoice>(
     context: context,
-    builder: (_) => ShareDialog(calls: session.calls),
+    builder: (_) => ShareDialog(
+      calls: session.calls,
+      limits: _inWords(session.screenLimits),
+    ),
   );
   if (choice == null || !context.mounted) return;
-  final most = session.maxFps;
-  final frameRate = most == null
-      ? choice.frameRate
-      : min(choice.frameRate, most);
   await attemptCall(
     context,
-    () => session.calls.startShare(choice.source, frameRate: frameRate),
+    () => session.calls.startShare(
+      choice.source,
+      frameRate: choice.frameRate,
+      height: choice.height,
+    ),
   );
+}
+
+String? _inWords(ScreenLimits limits) {
+  final all = [
+    if (limits.maxHeight case final height?) '$height lines',
+    if (limits.maxFps case final rate?) '$rate frames per second',
+    if (limits.maxKbps case final rate?) '$rate kilobits per second',
+  ];
+  return all.isEmpty
+      ? null
+      : 'This server allows at most ${all.join(', ')}. Anything above that is '
+            'lowered.';
+}
+
+Future<void> _toggleMute(CallService calls) async {
+  final state = calls.state.value;
+  // Nobody means to talk to people they can't hear.
+  if (state.isDeafened) await calls.setDeafened(false);
+  await calls.setMuted(!state.isMuted);
 }
 
 /// The call this device is in. It stays on screen whatever else is open.
@@ -75,7 +99,11 @@ class CallBar extends StatelessWidget {
         };
         final buttons = [
           _CallButton(
-            icon: state.isMuted ? Icons.mic_off_outlined : Icons.mic_none,
+            icon: state.isMuted
+                ? Icons.mic_off_outlined
+                : state.isMicrophoneOpen
+                ? Icons.mic
+                : Icons.mic_none,
             text: !maySpeak
                 ? 'Muted'
                 : state.isMuted
@@ -87,9 +115,24 @@ class CallBar extends StatelessWidget {
             // There is no microphone to mute yet while joining.
             onTap: state.phase == CallPhase.joining || !maySpeak
                 ? null
+                : () => attemptCall(context, () => _toggleMute(calls)),
+          ),
+          _CallButton(
+            icon: state.isDeafened
+                ? Icons.headset_off_outlined
+                : Icons.headset_outlined,
+            text: state.isDeafened ? 'Undeafen' : 'Deafen',
+            label: state.isDeafened
+                ? 'Undeafen, to hear the call again, and be heard unless you were '
+                      'muted before'
+                : 'Deafen, to hear nothing and be muted',
+            back: state.isDeafened ? palette.accent : palette.selection,
+            front: state.isDeafened ? palette.onAccent : palette.listText,
+            onTap: state.phase == CallPhase.joining
+                ? null
                 : () => attemptCall(
                     context,
-                    () => calls.setMuted(!state.isMuted),
+                    () => calls.setDeafened(!state.isDeafened),
                   ),
           ),
           if (!isPhone && canShare(calls))
@@ -134,12 +177,16 @@ class CallBar extends StatelessWidget {
                   color: palette.listText,
                 ),
               ),
-              if (isIn) EncryptionSign(state: state, colour: palette.listText),
-              if (isIn && !maySpeak)
-                Text(
-                  session.muteReason(channel),
-                  style: TextStyle(fontSize: 14, color: palette.listText),
-                ),
+              if (isIn) ...[
+                EncryptionSign(state: state, colour: palette.listText),
+                if (maySpeak)
+                  MicrophoneSign(voice: session.voice, state: state)
+                else
+                  Text(
+                    session.muteReason(channel),
+                    style: TextStyle(fontSize: 14, color: palette.listText),
+                  ),
+              ],
             ],
           ),
         );
@@ -157,7 +204,7 @@ class CallBar extends StatelessWidget {
                       children: [
                         Expanded(child: about),
                         for (final button in buttons)
-                          SizedBox(width: 72, child: button),
+                          SizedBox(width: 66, child: button),
                       ],
                     )
                   : Column(
@@ -188,8 +235,8 @@ class CallBar extends StatelessWidget {
   }
 }
 
-/// Whether the app has seen encryption work on everything in the call. The
-/// full call signs need the real call keys.
+/// Whether the call is private, and the app has seen encryption work on
+/// everything in it.
 class EncryptionSign extends StatelessWidget {
   const EncryptionSign({super.key, required this.state, required this.colour});
 
@@ -198,32 +245,91 @@ class EncryptionSign extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final senders = state.people.where((person) => !person.isOnlyListening);
+    // The media server fills a muted person's sound with silence that nobody can
+    // decrypt. The call keeps that closed, whatever the server says about them.
+    final heard = state.people.where((person) => !person.isMuted);
     final isChecked =
-        senders.isNotEmpty && senders.every((person) => person.isEncrypted);
-    final isQuiet = state.people.isNotEmpty && senders.isEmpty;
+        state.isPrivate &&
+        state.people.isNotEmpty &&
+        heard.every((person) => person.isEncrypted) &&
+        state.shares.every((share) => share.isEncrypted);
+    final (icon, text) = switch (isChecked) {
+      false => (Icons.warning_amber_rounded, 'Checking encryption'),
+      // Nothing is sent that could prove it.
+      true when heard.isEmpty && state.shares.isEmpty => (
+        Icons.mic_off_outlined,
+        'Everyone is muted',
+      ),
+      true => (Icons.lock_outline, 'Encrypted'),
+    };
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
-        Icon(
-          isChecked || isQuiet
-              ? Icons.lock_outline
-              : Icons.warning_amber_rounded,
-          size: 16,
-          color: colour,
-        ),
+        Icon(icon, size: 16, color: colour),
         Flexible(
-          child: Text(
-            isChecked
-                ? 'Encrypted with a test key'
-                : isQuiet
-                ? 'Nobody here may speak'
-                : 'Checking encryption',
-            style: TextStyle(fontSize: 14, color: colour),
-          ),
+          child: Text(text, style: TextStyle(fontSize: 14, color: colour)),
         ),
       ],
+    );
+  }
+}
+
+/// Says whether others hear this device now, and if not, what it takes.
+class MicrophoneSign extends StatelessWidget {
+  const MicrophoneSign({super.key, required this.voice, required this.state});
+
+  final VoiceInput voice;
+  final CallState state;
+
+  String get _text {
+    if (state.isMuted) return 'You are muted';
+    if (state.isMicrophoneOpen) return 'Others hear you';
+    final settings = voice.settings;
+    if (settings.mode == VoiceMode.voiceActivation) {
+      return 'Opens when you speak';
+    }
+    if (voice.watcher == null) return 'Push to talk needs a computer';
+    final key = settings.talkKey;
+    if (key == null) return 'Choose a key to talk in the settings';
+    return switch (voice.keyResult) {
+      null => 'Getting your talk key ready',
+      Watching(:final chosenByDesktop) =>
+        'Hold ${chosenByDesktop ?? key.label} to talk',
+      _ => 'Your talk key does not work. See the settings',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ListenableBuilder(
+      listenable: voice,
+      builder: (context, _) {
+        final isOpen = state.isMicrophoneOpen && !state.isMuted;
+        final colour = isOpen ? palette.listAccent : palette.listText;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            Icon(
+              isOpen ? Icons.mic : Icons.mic_off_outlined,
+              size: 16,
+              color: colour,
+            ),
+            Flexible(
+              child: Text(
+                _text,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: colour,
+                  fontWeight: isOpen ? FontWeight.bold : null,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -258,11 +364,14 @@ class _CallButton extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 20),
-        Text(
-          text,
-          semanticsLabel: label,
-          maxLines: 1,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.normal),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            text,
+            semanticsLabel: label,
+            maxLines: 1,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.normal),
+          ),
         ),
       ],
     ),

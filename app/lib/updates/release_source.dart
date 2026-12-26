@@ -10,6 +10,12 @@ import 'release.dart';
 /// The page where people get new versions. Never taken from the network.
 const releasesPage = 'https://github.com/Sinoffate/null9/releases';
 
+/// Where a build for trying out updates gets them instead of GitHub. Null in
+/// every real release. It is fixed when the app is built, so nothing can change
+/// it in an installed app, and the same signature checks apply.
+final Uri? testUpdates = _testUpdates.isEmpty ? null : Uri.parse(_testUpdates);
+const _testUpdates = String.fromEnvironment('NULL9_TEST_UPDATES');
+
 class UpdateCheckException implements Exception {
   const UpdateCheckException(this.message);
 
@@ -17,8 +23,9 @@ class UpdateCheckException implements Exception {
 }
 
 abstract interface class ReleaseSource {
-  /// Published versions, newest first.
-  Future<List<Release>> fetch();
+  /// The latest published versions, newest first. With [downTo], goes on until
+  /// it has every version after that one.
+  Future<List<Release>> fetch({AppVersion? downTo});
 }
 
 /// Reads the project's public releases. The request says nothing about the
@@ -31,15 +38,28 @@ class GitHubReleases implements ReleaseSource {
 
   static const _maxBytes = 1024 * 1024;
   static const _maxNotes = 20000;
+  static const _perPage = 10;
+  static const _maxPages = 20;
 
   final Uri? _url;
   final Duration _timeout;
 
   @override
-  Future<List<Release>> fetch() async {
+  Future<List<Release>> fetch({AppVersion? downTo}) async {
     final client = HttpClient()..userAgent = 'Null9';
     try {
-      return _parse(await _download(client).timeout(_timeout));
+      final releases = <Release>[];
+      for (var page = 1; page <= _maxPages; page++) {
+        final body = await _download(client, page).timeout(_timeout);
+        final (found, isLast) = _parse(body);
+        releases.addAll(found);
+        if (isLast ||
+            downTo == null ||
+            found.any((release) => release.version.compareTo(downTo) <= 0)) {
+          break;
+        }
+      }
+      return releases..sort((a, b) => b.version.compareTo(a.version));
     } on UpdateCheckException {
       rethrow;
     } on Exception {
@@ -51,12 +71,18 @@ class GitHubReleases implements ReleaseSource {
     }
   }
 
-  Future<String> _download(HttpClient client) async {
+  Future<String> _download(HttpClient client, int page) async {
+    final url =
+        _url ??
+        testUpdates?.resolve('releases') ??
+        Uri.https('api.github.com', '/repos/Sinoffate/null9/releases');
     final request = await client.getUrl(
-      _url ??
-          Uri.https('api.github.com', '/repos/Sinoffate/null9/releases', {
-            'per_page': '10',
-          }),
+      url.replace(
+        queryParameters: {
+          'per_page': '$_perPage',
+          if (page > 1) 'page': '$page',
+        },
+      ),
     );
     request.followRedirects = false;
     request.headers.set(
@@ -83,7 +109,8 @@ class GitHubReleases implements ReleaseSource {
     return utf8.decode(bytes.takeBytes());
   }
 
-  static List<Release> _parse(String body) {
+  /// The releases, and whether there are no more pages.
+  static (List<Release>, bool) _parse(String body) {
     final json = jsonDecode(body);
     if (json is! List) throw const FormatException('Expected a list');
     final releases = <Release>[];
@@ -104,7 +131,7 @@ class GitHubReleases implements ReleaseSource {
         );
       }
     }
-    return releases..sort((a, b) => b.version.compareTo(a.version));
+    return (releases, json.length < _perPage);
   }
 
   static String? _date(Object? published) {

@@ -10,11 +10,14 @@ import 'package:null9/state/session.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
+import '../fake_voice.dart';
+import '../voice_input/fake_microphone.dart';
 
 void main() {
   late FakeNull9Api api;
   late FakeLive live;
   late FakeCallService calls;
+  late FakeTest microphoneTest;
   late Session session;
 
   Session make() => Session(
@@ -22,7 +25,7 @@ void main() {
     api: api,
     account: FakeNull9Api.ann,
     connectLive: live.connect,
-    calls: calls,
+    voice: voiceFor(calls, test: microphoneTest),
     onSignedOut: () {},
   );
 
@@ -30,6 +33,7 @@ void main() {
     api = FakeNull9Api();
     live = FakeLive();
     calls = FakeCallService();
+    microphoneTest = FakeTest();
     session = make();
     addTearDown(() => session.dispose());
   });
@@ -63,6 +67,16 @@ void main() {
     await pumpEventQueue();
     expect(session.problem, isNull);
     expect(session.server, isNotNull);
+  });
+
+  test('says when the notification settings may have changed', () async {
+    var changes = 0;
+    session.notificationChanges.listen((_) => changes++);
+    await start();
+    expect(changes, 1);
+    live.push({'type': 'notifications_changed'});
+    await pumpEventQueue();
+    expect(changes, 2);
   });
 
   group('unread', () {
@@ -558,11 +572,9 @@ void main() {
   });
 
   group('calls', () {
-    const key = 'correct horse battery';
-
     test('join with an access token from the server', () async {
       await start();
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
       expect(api.log, contains('call workshop'));
       expect(session.callChannel!.id, 'workshop');
       expect(calls.state.value.phase, CallPhase.inCall);
@@ -570,16 +582,55 @@ void main() {
       expect(session.callChannel, isNull);
     });
 
+    test('agree on keys over the live connection', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      final access = calls.joined!;
+      expect(access.testKey, isNull);
+      final keys = access.keys!;
+      expect(keys.channelId, 'workshop');
+      expect(keys.nameOf(benId), 'Ben');
+      final got = <Object?>[];
+      keys.messages.listen((message) => got.add(message['type']));
+      keys.reconnections.listen((_) => got.add('connected'));
+      live.push({'type': 'call_wait', 'channel_id': 'workshop'});
+      await pumpEventQueue();
+      keys.send({'type': 'call_leave'});
+      expect(live.socket.sent.last, {'type': 'call_leave'});
+      live.ready();
+      await pumpEventQueue();
+      expect(got, ['call_wait', 'connected']);
+    });
+
+    test('keep the names of their server while another is open', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      session.selectServer('s2');
+      expect(calls.joined!.keys!.nameOf(benId), 'Ben');
+    });
+
+    test('are refused with a token for someone else', () async {
+      await start();
+      api.grant = CallGrant(
+        url: 'wss://calls.example',
+        token: FakeNull9Api.callToken('$benId:1'),
+      );
+      await session.joinCall(channel('workshop'));
+      expect(calls.joined, isNull);
+      expect(session.callChannel, isNull);
+      expect(session.callNotice, contains('broken call token'));
+    });
+
     test('leave the old channel before joining a new one', () async {
       await start();
-      await session.joinCall(channel('workshop'), testKey: key);
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
+      await session.joinCall(channel('workshop'));
       expect(calls.leaveCount, 1);
     });
 
     test('are over when the call service says so', () async {
       await start();
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
       calls.state.value = const CallState(notice: 'The call ended.');
       expect(session.callChannel, isNull);
       expect(session.callNotice, 'The call ended.');
@@ -587,26 +638,31 @@ void main() {
       expect(session.callNotice, isNull);
     });
 
+    test('start with the microphone closed', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(calls.state.value.isMicrophoneOpen, isFalse);
+    });
+
     test('say why they could not be joined', () async {
       await start();
       calls.joinError = const CallException('No microphone.');
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
       expect(session.callNotice, 'No microphone.');
       expect(session.callChannel, isNull);
       calls.joinError = null;
-      await session.joinCall(channel('workshop'), testKey: 'short');
-      expect(session.callNotice, contains('16'));
       api.failure = ApiException.offline;
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
       expect(session.callNotice, ApiException.offline.message);
       api.failure = null;
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
       expect(session.callNotice, isNull);
     });
 
     test('are left when you lose access to the channel', () async {
       await start();
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
       live.push({'type': 'removed', 'server_id': 's1'});
       await pumpEventQueue();
       expect(calls.leaveCount, 1);
@@ -615,33 +671,62 @@ void main() {
 
     /// Starts to join, holds it at each wait in turn, and does [meanwhile].
     Future<void> interrupt(Future<void> Function() meanwhile) async {
-      for (final isEarly in [true, false]) {
+      for (final reason in [
+        'waiting for the server',
+        'ending the microphone test',
+        'connecting',
+      ]) {
         final hold = Completer<void>();
-        if (isEarly) {
-          api.holdCall = hold;
-        } else {
-          api.holdCall = null;
-          calls.holdJoin = hold;
-        }
+        final isConnecting = reason == 'connecting';
+        api.holdCall = reason == 'waiting for the server' ? hold : null;
+        microphoneTest.holdStop = reason == 'ending the microphone test'
+            ? hold
+            : null;
+        calls.holdJoin = isConnecting ? hold : null;
         await start();
-        final joining = session.joinCall(channel('workshop'), testKey: key);
+        final joining = session.joinCall(channel('workshop'));
         await pumpEventQueue();
         await meanwhile();
         hold.complete();
         await joining;
-        final reason = isEarly ? 'waiting for the server' : 'connecting';
         expect(calls.state.value.phase, CallPhase.idle, reason: reason);
-        if (isEarly) expect(calls.joined, isNull, reason: reason);
+        if (!isConnecting) expect(calls.joined, isNull, reason: reason);
         session.dispose();
         session = make();
       }
     }
 
+    test('take over new limits for sharing at once', () async {
+      api.grant = CallGrant(
+        url: 'wss://calls.example',
+        token: FakeNull9Api.callToken('${FakeNull9Api.ann.id}:1'),
+        screenLimits: const ScreenLimits(maxHeight: 1080, maxKbps: 6000),
+      );
+      await start();
+      await session.joinCall(channel('workshop'));
+      expect(calls.shareLimits.maxHeight, 1080);
+      expect(calls.shareLimits.maxKbps, 6000);
+      final old = api.serverList.first;
+      api.serverList = [
+        ServerDetails(
+          id: old.id,
+          name: old.name,
+          seq: old.seq,
+          channels: old.channels,
+          screenLimits: const ScreenLimits(maxFps: 20),
+        ),
+      ];
+      live.event('server_updated', 101);
+      await pumpEventQueue();
+      expect(calls.shareLimits.maxFrameRate, 20);
+      expect(calls.shareLimits.maxHeight, isNull);
+    });
+
     /// Joins while an older call, still closing, sets the state to idle.
     Future<void> joinBesideOldCall() async {
       await start();
       final hold = calls.holdJoin = Completer();
-      final joining = session.joinCall(channel('workshop'), testKey: key);
+      final joining = session.joinCall(channel('workshop'));
       await pumpEventQueue();
       calls.state.value = const CallState();
       await pumpEventQueue();
@@ -662,10 +747,10 @@ void main() {
     test('are never left running unseen when another is asked for', () async {
       await start();
       final hold = calls.holdJoin = Completer();
-      final first = session.joinCall(channel('workshop'), testKey: key);
+      final first = session.joinCall(channel('workshop'));
       await pumpEventQueue();
       final wait = api.holdCall = Completer();
-      final second = session.joinCall(channel('workshop'), testKey: key);
+      final second = session.joinCall(channel('workshop'));
       calls.state.value = const CallState();
       hold.complete();
       await first;
@@ -690,7 +775,7 @@ void main() {
     test('are over when joining comes back without one', () async {
       await start();
       final hold = calls.holdJoin = Completer();
-      final joining = session.joinCall(channel('workshop'), testKey: key);
+      final joining = session.joinCall(channel('workshop'));
       await pumpEventQueue();
       await calls.leave();
       hold.complete();
@@ -701,11 +786,11 @@ void main() {
     test('stay when an earlier one that was left ends late', () async {
       await start();
       final hold = calls.holdJoin = Completer();
-      final left = session.joinCall(channel('workshop'), testKey: key);
+      final left = session.joinCall(channel('workshop'));
       await pumpEventQueue();
       await session.leaveCall();
       calls.holdJoin = null;
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
       hold.complete();
       await left;
       expect(calls.state.value.phase, CallPhase.inCall);
@@ -729,10 +814,10 @@ void main() {
 
     test('do not start if signed out while leaving the last one', () async {
       await start();
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
       calls.joined = null;
       final hold = calls.holdLeave = Completer();
-      final joining = session.joinCall(channel('workshop'), testKey: key);
+      final joining = session.joinCall(channel('workshop'));
       await pumpEventQueue();
       session.dispose();
       hold.complete();
@@ -743,7 +828,7 @@ void main() {
 
     test('are left when signing out', () async {
       await start();
-      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'));
       session.dispose();
       expect(calls.leaveCount, 1);
       session = make();

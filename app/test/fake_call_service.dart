@@ -31,6 +31,7 @@ class FakeCallService implements CallService {
   AudioDevice? speaker;
   ShareSource? shared;
   int? sharedFrameRate;
+  int? sharedHeight;
   bool isMicrophoneOpen = true;
   ShareLimits shareLimits = const ShareLimits();
   final volumes = <String, double>{};
@@ -59,10 +60,13 @@ class FakeCallService implements CallService {
     final leftBefore = leaveCount;
     await holdJoin?.future;
     if (leaveCount != leftBefore) return;
+    isMicrophoneOpen = microphoneOpen;
     state.value = CallState(
       phase: CallPhase.inCall,
       isMuted: isMuted,
+      isMicrophoneOpen: microphoneOpen && !isMuted,
       people: const [me],
+      notPrivate: null,
     );
   }
 
@@ -73,30 +77,68 @@ class FakeCallService implements CallService {
     state.value = const CallState();
   }
 
-  @override
-  Future<void> setMuted(bool muted) async => state.value = CallState(
-    phase: state.value.phase,
-    isMuted: muted,
-    people: state.value.people,
-  );
+  /// Changes the state as a call does, and leaves the rest of it as it is.
+  void _change({
+    bool? isMuted,
+    bool? isDeafened,
+    List<CallPerson>? people,
+    List<CallShare>? shares,
+  }) {
+    final old = state.value;
+    final muted = isMuted ?? old.isMuted;
+    state.value = CallState(
+      phase: old.phase,
+      isMuted: muted,
+      maySpeak: old.maySpeak,
+      isDeafened: isDeafened ?? old.isDeafened,
+      isMicrophoneOpen: isMicrophoneOpen && !muted,
+      delay: old.delay,
+      people: people ?? old.people,
+      shares: shares ?? old.shares,
+      code: old.code,
+      notPrivate: old.notPrivate,
+    );
+  }
 
   @override
-  Future<void> setDeafened(bool deafened) async => state.value = CallState(
-    phase: state.value.phase,
-    isMuted: deafened,
-    isDeafened: deafened,
-    people: state.value.people,
-  );
+  Future<void> setMuted(bool muted) async => _change(isMuted: muted);
 
   @override
-  Future<void> setMicrophoneOpen(bool open) async => isMicrophoneOpen = open;
+  Future<void> setDeafened(bool deafened) async =>
+      _change(isMuted: deafened, isDeafened: deafened);
 
   @override
-  Stream<double> get microphoneLevel => const Stream.empty();
+  Future<void> setMicrophoneOpen(bool open) async {
+    isMicrophoneOpen = open;
+    _change();
+  }
 
   @override
-  Future<void> setVolume(CallPerson person, double volume) async =>
-      volumes[person.id] = volume;
+  Stream<double> get microphoneLevel => level.stream;
+
+  final level = StreamController<double>.broadcast(sync: true);
+
+  @override
+  Future<void> setVolume(CallPerson person, double volume) async {
+    volumes[person.id] = volume;
+    _change(
+      people: [
+        for (final other in state.value.people)
+          if (other.id == person.id)
+            CallPerson(
+              id: other.id,
+              name: other.name,
+              isMe: other.isMe,
+              isMuted: other.isMuted,
+              isEncrypted: other.isEncrypted,
+              isTalking: other.isTalking,
+              volume: volume,
+            )
+          else
+            other,
+      ],
+    );
+  }
 
   @override
   Future<void> limitShare(ShareLimits limits) async => shareLimits = limits;
@@ -124,13 +166,16 @@ class FakeCallService implements CallService {
   ];
 
   @override
-  Future<void> startShare(ShareSource source, {required int frameRate}) async {
+  Future<void> startShare(
+    ShareSource source, {
+    required int frameRate,
+    int? height,
+  }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
-    state.value = CallState(
-      phase: CallPhase.inCall,
-      people: state.value.people,
+    sharedHeight = height;
+    _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),
       ],
@@ -138,10 +183,7 @@ class FakeCallService implements CallService {
   }
 
   @override
-  Future<void> stopShare() async => state.value = CallState(
-    phase: CallPhase.inCall,
-    people: state.value.people,
-  );
+  Future<void> stopShare() async => _change(shares: const []);
 
   @override
   Widget pictureOf(CallShare share) => Text('picture ${share.id}');

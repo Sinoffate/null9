@@ -67,6 +67,8 @@ jobs:
             archlinux:latest sh -euc '
               install=$(sed -n "s/^sudo \(pacman .*\)/\1 --noconfirm/p" docs/self-hosting.md)
               $install
+              # Only the test needs it, a server does not.
+              pacman -S --noconfirm python
               dockerd > /tmp/dockerd.log 2>&1 &
               for _ in $(seq 30); do
                 if docker info > /dev/null 2>&1; then exec deploy/test.sh; fi

@@ -8,8 +8,11 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_access.dart';
+import '../call/call_key_link.dart';
 import '../call/call_service.dart';
+import '../call/share_support.dart';
 import '../permissions/models.dart';
+import '../voice_input/voice_input.dart';
 import 'timeline.dart';
 
 /// A message that someone else sent while this app was connected.
@@ -49,7 +52,7 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
-    required this.calls,
+    required this.voice,
     required void Function() onSignedOut,
   }) {
     api.onSignedOut = onSignedOut;
@@ -64,7 +67,8 @@ class Session extends ChangeNotifier {
 
   final ServerAddress address;
   final Null9Api api;
-  final CallService calls;
+  final VoiceInput voice;
+  CallService get calls => voice.calls;
   late final LiveUpdates _live;
   bool _isDisposed = false;
 
@@ -126,6 +130,13 @@ class Session extends ChangeNotifier {
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
+
+  // These run at once, because sending and playing must stop before the server
+  // hears that something changed.
+  final _callDevices = CallDevices();
+  final _callMessages = StreamController<Json>.broadcast(sync: true);
+  final _callConnections = StreamController<void>.broadcast(sync: true);
+  final _notificationChanges = StreamController<void>.broadcast();
   final _ended = Completer<void>();
 
   /// New messages from others, as they arrive.
@@ -137,6 +148,10 @@ class Session extends ChangeNotifier {
 
   /// The ids of channels that are gone, or that the person may no longer see.
   Stream<String> get lostChannels => _lostChannels.stream;
+
+  /// When the notification settings on the server may differ from those known
+  /// here: after every new connection, and after a change on another device.
+  Stream<void> get notificationChanges => _notificationChanges.stream;
 
   /// Completes once the person is signed out.
   Future<void> get ended => _ended.future;
@@ -267,6 +282,7 @@ class Session extends ChangeNotifier {
         final old = _details[serverId];
         _details[serverId] = details;
         _watchTimeout(details);
+        if (serverId == _callServerId) _limitShare(details.screenLimits);
         _threads[serverId] = threads.threads;
         servers = [
           for (final server in servers)
@@ -448,7 +464,13 @@ class Session extends ChangeNotifier {
   void _onUpdate(LiveUpdate update) {
     switch (update) {
       case LiveReady(:final cursors):
+        _notificationChanges.add(null);
         _onReady(cursors);
+        _callConnections.add(null);
+      case LiveCall(:final message):
+        _callMessages.add(message);
+      case LiveNotificationsChanged():
+        _notificationChanges.add(null);
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -771,15 +793,11 @@ class Session extends ChangeNotifier {
 
   String? _callServerId;
   String? _callChannelId;
-  int? _maxFps;
-
-  /// Kept in memory during a call, so that this device can follow when a
-  /// moderator moves the person to another one.
-  String? _callKey;
+  ScreenLimits _screenLimits = const ScreenLimits();
 
   /// The call that the server took this person out of last. It can end before
   /// the news of a move arrives. Holds good for one [_callAttempt].
-  ({String channelId, String testKey, int attempt})? _lostCall;
+  ({String channelId, int attempt})? _lostCall;
 
   /// Set while the call on screen is being joined.
   Object? _runningJoin;
@@ -794,8 +812,21 @@ class Session extends ChangeNotifier {
   /// The voice channel that this device is in.
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
 
-  /// The most frames a second that the server's owner wants for a share.
-  int? get maxFps => _maxFps;
+  /// The most that the server of the call lets people share a screen with.
+  ScreenLimits get screenLimits => _screenLimits;
+
+  void _limitShare(ScreenLimits limits) {
+    _screenLimits = limits;
+    unawaited(
+      calls.limitShare(
+        ShareLimits(
+          maxHeight: limits.maxHeight,
+          maxFrameRate: limits.maxFps,
+          maxKbps: limits.maxKbps,
+        ),
+      ),
+    );
+  }
 
   /// Why the last call ended or could not be joined, for the person to read.
   String? callNotice;
@@ -809,12 +840,11 @@ class Session extends ChangeNotifier {
 
   /// Joins the call in [channel]. If that does not work out, [callNotice] says
   /// why, because the person may have gone elsewhere in the meantime.
-  Future<void> joinCall(Channel channel, {required String testKey}) async {
+  Future<void> joinCall(Channel channel) async {
     _sayOfCall(null);
     final problem = await _tryJoin(
       _serverId,
       channel,
-      testKey,
       isMuted: channel.isMutedHere,
     );
     if (problem != null) _sayOfCall(problem);
@@ -823,12 +853,11 @@ class Session extends ChangeNotifier {
   /// Answers with what went wrong, if anything did.
   Future<String?> _tryJoin(
     String? serverId,
-    Channel channel,
-    String testKey, {
+    Channel channel, {
     bool isMuted = false,
   }) async {
     try {
-      await _joinCall(serverId, channel, testKey, isMuted: isMuted);
+      await _joinCall(serverId, channel, isMuted: isMuted);
       return null;
     } on ApiException catch (error) {
       return error.message;
@@ -841,8 +870,7 @@ class Session extends ChangeNotifier {
 
   Future<void> _joinCall(
     String? serverId,
-    Channel channel,
-    String testKey, {
+    Channel channel, {
     required bool isMuted,
   }) async {
     _lostCall = null;
@@ -856,11 +884,15 @@ class Session extends ChangeNotifier {
 
     final grant = await api.joinCall(channel.id);
     if (isOff()) return;
-    final access = CallAccess.parse(
+    final access = CallAccess.withCallKeys(
       server: grant.url,
       token: grant.token,
-      testKey: testKey,
+      keys: _CallKeyChannel(this, serverId!, channel.id),
     );
+    // Everyone would see us under the name that it holds.
+    if (access.identity.split(':').first != account.id) {
+      throw const CallAccessException('The server gave a broken call token.');
+    }
     if (_isCallOpen) {
       _endCall();
       await calls.leave();
@@ -868,12 +900,15 @@ class Session extends ChangeNotifier {
     }
     _callServerId = serverId;
     _callChannelId = channel.id;
-    _callKey = testKey;
-    _maxFps = grant.maxFps;
+    _limitShare(grant.screenLimits);
     final join = _runningJoin = Object();
     notifyListeners();
     try {
-      await calls.join(access, isMuted: isMuted);
+      await voice.join(
+        access,
+        isMuted: isMuted,
+        isCancelled: () => _runningJoin != join,
+      );
     } on CallException {
       if (_runningJoin != join) return;
       _endCall();
@@ -911,7 +946,7 @@ class Session extends ChangeNotifier {
 
   void _endCall() {
     _runningJoin = null;
-    _callServerId = _callChannelId = _callKey = null;
+    _callServerId = _callChannelId = null;
     notifyListeners();
   }
 
@@ -921,11 +956,7 @@ class Session extends ChangeNotifier {
     final state = calls.state.value;
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
     callNotice = state.notice ?? callNotice;
-    _lostCall = (
-      channelId: _callChannelId!,
-      testKey: _callKey!,
-      attempt: _callAttempt,
-    );
+    _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
     _endCall();
   }
 
@@ -993,14 +1024,10 @@ class Session extends ChangeNotifier {
     required String by,
   }) async {
     final lost = _lostCall;
-    final testKey = switch (lost) {
-      _ when _callChannelId == fromId => _callKey,
-      (:final channelId, :final testKey, :final attempt)
-          when channelId == fromId && attempt == _callAttempt =>
-        testKey,
-      _ => null,
-    };
-    if (testKey == null) return;
+    final wasInIt =
+        _callChannelId == fromId ||
+        (lost?.channelId == fromId && lost?.attempt == _callAttempt);
+    if (!wasInIt) return;
     final attempt = _callAttempt;
     if (_channel(_details[serverId], toId) == null) await _load(serverId);
     final channel = _channel(_details[serverId], toId);
@@ -1013,7 +1040,7 @@ class Session extends ChangeNotifier {
     _sayOfCall('$by moved you to ${channel.name}. Joining, muted.');
     final wasOnScreen =
         _serverId == serverId && _channelIds[serverId] == fromId;
-    final joining = _tryJoin(serverId, channel, testKey, isMuted: true);
+    final joining = _tryJoin(serverId, channel, isMuted: true);
     if (wasOnScreen) selectChannel(toId);
     final problem = await joining;
     if (_callChannelId != toId && problem == null) return;
@@ -1047,11 +1074,46 @@ class Session extends ChangeNotifier {
     for (final timeline in _open) {
       timeline.dispose();
     }
-    for (final stream in [_arrivals, _reads, _deletions, _lostChannels]) {
+    for (final stream in [
+      _arrivals,
+      _reads,
+      _deletions,
+      _lostChannels,
+      _callMessages,
+      _callConnections,
+      _notificationChanges,
+    ]) {
       unawaited(stream.close());
     }
+    _callDevices.dispose();
     _ended.complete();
     api.close();
     super.dispose();
   }
+}
+
+/// Carries the key messages of the call in one channel over the live connection.
+class _CallKeyChannel implements KeyChannel {
+  _CallKeyChannel(this._session, this._serverId, this.channelId);
+
+  final Session _session;
+  final String _serverId;
+
+  @override
+  final String channelId;
+
+  @override
+  Stream<Json> get messages => _session._callMessages.stream;
+
+  @override
+  Stream<void> get reconnections => _session._callConnections.stream;
+
+  @override
+  void send(Json message) => _session._live.send(message);
+
+  @override
+  CallDevices get devices => _session._callDevices;
+
+  @override
+  String nameOf(String userId) => _session.nameOf(userId, serverId: _serverId);
 }

@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/files/outgoing_file.dart';
+import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
@@ -14,6 +17,10 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/updates/update_checks.dart';
+import 'package:null9/voice_input/talk_key_settings.dart';
+import 'package:null9/voice_input/voice_gate.dart';
+import 'package:null9/voice_input/voice_input.dart';
+import 'package:null9/voice_input/voice_settings.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
@@ -21,6 +28,9 @@ import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
 import '../fake_releases.dart';
 import '../fake_settings_store.dart';
+import '../fake_voice.dart';
+import '../voice_input/fake_watcher.dart';
+import '../notifications/fake_notices.dart';
 
 const _desktop = Size(1440, 900);
 const _phone = Size(390, 844);
@@ -32,15 +42,30 @@ void _testDesktop(String about, WidgetTesterCallback body) => testWidgets(
   variant: TargetPlatformVariant.only(TargetPlatform.linux),
 );
 
+OutgoingFile _file(String name, {int size = 1}) => OutgoingFile(
+  name: name,
+  size: size,
+  open: () => Stream.fromIterable(
+    size == 1
+        ? [
+            [1],
+          ]
+        : [List.filled(size ~/ 2, 1), List.filled(size - size ~/ 2, 1)],
+  ),
+);
+
 void main() {
   late FakeNull9Api api;
   late FakeLive live;
   late FakeCallService calls;
+  late FakeWatcher watcher;
+  late VoiceInput voice;
   late FakeSessionStore store;
   late AppModel app;
   late Settings settings;
   late FakeReleases releases;
   late UpdateChecks updates;
+  late FakeNotices notices;
 
   setUp(() {
     api = FakeNull9Api();
@@ -48,6 +73,8 @@ void main() {
     calls = FakeCallService();
     store = FakeSessionStore();
     settings = Settings(FakeSettingsStore());
+    watcher = FakeWatcher();
+    voice = voiceFor(calls, watcher: watcher);
     releases = FakeReleases();
     // Most tests are not about the question at the first start.
     updates = UpdateChecks(settings, source: releases)..isOn = false;
@@ -71,12 +98,24 @@ void main() {
     }
     app = AppModel(
       store: store,
-      calls: calls,
+      voice: voice,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
     );
+    notices = FakeNotices();
+    final notifications = AppNotifications(
+      app: app,
+      device: settings,
+      system: notices,
+    );
+    addTearDown(notifications.dispose);
     await tester.pumpWidget(
-      Null9(app: app, settings: settings, updates: updates),
+      Null9(
+        app: app,
+        settings: settings,
+        updates: updates,
+        notifications: notifications,
+      ),
     );
     await app.start();
     await tester.pumpAndSettle();
@@ -104,6 +143,18 @@ void main() {
   Finder message(String text) => find.text(text, findRichText: true);
 
   group('signing in', () {
+    testWidgets('is not needed to get an update', (tester) async {
+      releases.versions = ['9.0.0'];
+      await open(tester, isSignedIn: false);
+      expect(find.text('Updates'), findsOneWidget);
+      await updates.answer(true);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Null9 9.0.0 is out'));
+      await tapOn(tester, find.text('Null9 9.0.0 is out'));
+      expect(find.text('Check for updates'), findsOneWidget);
+      expect(find.text('Patch notes'), findsOneWidget);
+    });
+
     testWidgets('leads to the channels', (tester) async {
       await open(tester, isSignedIn: false);
       await tester.enterText(field('Server address'), 'voice.example.org');
@@ -202,6 +253,13 @@ void main() {
       expect(message('two'), findsOneWidget);
       await tapOn(tester, find.textContaining('1 reply'));
       expect(message('quoted'), findsOneWidget);
+    });
+
+    _testDesktop('shows files, also without any text', (tester) async {
+      const file = SharedFile(id: 'f1', name: 'notes.pdf', size: 1200);
+      api.post('netcode', '', files: [file]);
+      await open(tester);
+      expect(find.text('notes.pdf'), findsOneWidget);
     });
 
     _testDesktop('has no box where the person may not write', (tester) async {
@@ -385,6 +443,141 @@ void main() {
       expect(find.textContaining('Not sent.'), findsNothing);
     });
 
+    _testDesktop('sends files without any text', (tester) async {
+      await open(tester);
+      expect(find.byTooltip('Add files'), findsOneWidget);
+      final files = app.session!.timeline!.draftFiles;
+      files.value = [_file('a.txt'), _file('b.txt')];
+      await tester.pump();
+      await tapOn(tester, find.byTooltip('Remove b.txt'));
+      expect(find.text('b.txt, 1 byte'), findsNothing);
+      await tapOn(tester, find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      expect(files.value, isEmpty);
+      expect(api.posted.single.body, '');
+      expect(api.posted.single.files.single.name, 'a.txt');
+      expect(find.text('a.txt'), findsOneWidget);
+    });
+
+    _testDesktop('shows how far files are, and can stop them', (tester) async {
+      await open(tester);
+      final rest = Completer<void>();
+      api.onUpload = () => rest.future;
+      app.session!.timeline!.draftFiles.value = [_file('a.txt', size: 4)];
+      await tester.enterText(find.byType(TextField), 'Look');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Sending… 50%'), findsOneWidget);
+      await tester.tap(button('Cancel'));
+      await tester.pump();
+      expect(find.text('a.txt, 4 bytes'), findsOneWidget);
+      expect(find.text('Look'), findsOneWidget, reason: 'back in the box');
+      rest.complete();
+      await tester.pumpAndSettle();
+      expect(api.posted, isEmpty);
+      expect(api.announced, isEmpty);
+    });
+
+    _testDesktop('refuses more files than a message can hold', (tester) async {
+      await open(tester);
+      app.session!.timeline!.draftFiles.value = [
+        for (var n = 0; n < 11; n++) _file('$n.txt'),
+      ];
+      await tester.pump();
+      expect(find.text('A message can hold 10 files.'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Send'));
+      expect(api.posted, isEmpty);
+    });
+
+    _testDesktop('offers no files when the server shares none', (tester) async {
+      final old = api.serverList.first;
+      api.serverList = [
+        ServerDetails(
+          id: old.id,
+          name: old.name,
+          seq: old.seq,
+          permissions: old.permissions,
+          channels: old.channels,
+        ),
+      ];
+      await open(tester);
+      expect(find.byTooltip('Add files'), findsNothing);
+      expect(find.byTooltip('Send'), findsOneWidget);
+    });
+
+    _testDesktop('reactions show at once, live and by keyboard', (
+      tester,
+    ) async {
+      final id = api.post('netcode', 'It works').id;
+      api.setReaction(id, '🎉', benId, reacted: true);
+      await open(tester);
+      await tester.tap(find.text('🎉 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('🎉 2'), findsOneWidget);
+      expect(
+        // The finder for tooltips only knows Flutter's own class.
+        find.byWidgetPredicate(
+          (widget) => widget is Tooltip && widget.message == 'You and Ben',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('🎉 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('🎉 1'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('Add a reaction'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'rocket',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('🚀 1'), findsOneWidget);
+
+      final changed = api.setReaction(id, '👀', benId, reacted: true);
+      live.event('message_updated', 101, message: changed);
+      await tester.pumpAndSettle();
+      expect(find.text('👀 1'), findsOneWidget);
+      expect(find.text('edited'), findsNothing);
+    });
+
+    _testDesktop('a first reaction comes from the menu', (tester) async {
+      api.post('netcode', 'It works');
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Message options'));
+      await tapOn(tester, find.text('Add a reaction'));
+      await tapOn(tester, find.byTooltip('thumbs up'));
+      expect(find.text('👍 1'), findsOneWidget);
+    });
+
+    _testDesktop('lists who reacted, and a moderator can remove one', (
+      tester,
+    ) async {
+      final id = api.post('netcode', 'It works').id;
+      api.setReaction(id, '👎', benId, reacted: true);
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Message options'));
+      await tapOn(tester, find.text('See who reacted'));
+      await tapOn(tester, find.byTooltip('Remove 👎 from Ben'));
+      expect(api.log, contains('take back 👎 $benId'));
+      expect(find.text('No reactions.'), findsOneWidget);
+    });
+
+    _testDesktop('says why a reaction was refused', (tester) async {
+      final id = api.post('netcode', 'It works').id;
+      api.setReaction(id, '🎉', benId, reacted: true);
+      await open(tester);
+      api.failure = const ApiException(ApiProblem.tooFast, 'Slow down.');
+      await tapOn(tester, find.text('🎉 1'));
+      expect(find.text('Slow down.'), findsOneWidget);
+      expect(find.text('🎉 1'), findsOneWidget);
+    });
+
     _testDesktop('makes an invite that carries the address', (tester) async {
       await open(tester);
       await tapOn(tester, find.text('Invite people'));
@@ -430,10 +623,6 @@ void main() {
   group('calls', () {
     Future<void> join(WidgetTester tester) async {
       await tapOn(tester, find.text('Workshop'));
-      await tester.enterText(
-        field('Test key, at least 16 characters'),
-        'correct horse battery',
-      );
       await tapOn(tester, button('Join call'));
     }
 
@@ -441,7 +630,7 @@ void main() {
       await open(tester);
       await join(tester);
       expect(find.text('Ana (you)'), findsOneWidget);
-      expect(find.text('Encrypted with a test key'), findsOneWidget);
+      expect(find.text('Encrypted'), findsOneWidget);
       await tapOn(tester, find.text('netcode'));
       expect(find.text('In Workshop'), findsOneWidget);
       await tapOn(tester, button('Mute'));
@@ -473,23 +662,84 @@ void main() {
         ],
       );
       await tester.pumpAndSettle();
-      expect(find.text('Encrypted with a test key'), findsNothing);
+      expect(find.text('Encrypted'), findsNothing);
       expect(find.text('Checking encryption'), findsOneWidget);
       expect(find.text('picture x'), findsNothing);
       expect(find.textContaining("Watch Ben's screen"), findsNothing);
     });
 
     _testDesktop('share no faster than the server allows', (tester) async {
-      api.grant = const CallGrant(
+      api.grant = CallGrant(
         url: 'wss://calls.example',
-        token: 't',
-        maxFps: 15,
+        token: FakeNull9Api.callToken('${FakeNull9Api.ann.id}:1'),
+        screenLimits: const ScreenLimits(maxFps: 15),
       );
       await open(tester);
       await join(tester);
       await tapOn(tester, button('Share'));
+      expect(find.textContaining('at most 15 frames per second'), findsOne);
       await tapOn(tester, find.text('Screen 1'));
-      expect(calls.sharedFrameRate, 15);
+      expect(calls.shareLimits.maxFrameRate, 15);
+      expect(calls.shared, isNotNull);
+    });
+
+    _testDesktop('deafen, and unmuting ends that', (tester) async {
+      await open(tester);
+      await join(tester);
+      await tapOn(tester, button('Deafen'));
+      expect(calls.state.value.isDeafened, isTrue);
+      expect(find.text('Deafened'), findsOneWidget);
+      await tapOn(tester, button('Unmute'));
+      expect(calls.state.value.isDeafened, isFalse);
+      expect(calls.state.value.isMuted, isFalse);
+    });
+
+    void showBen({bool isTalking = false, bool isMuted = false}) =>
+        calls.state.value = CallState(
+          phase: CallPhase.inCall,
+          delay: const Duration(milliseconds: 23),
+          people: [
+            FakeCallService.me,
+            CallPerson(
+              id: 'ben:2',
+              name: 'Ben',
+              isMe: false,
+              isMuted: isMuted,
+              isEncrypted: true,
+              isTalking: isTalking,
+            ),
+          ],
+        );
+
+    _testDesktop('show who is talking and the delay', (tester) async {
+      await open(tester);
+      await join(tester);
+      showBen(isTalking: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Talking'), findsOneWidget);
+      expect(find.textContaining('23 ms'), findsOneWidget);
+      // The media server says so a moment longer than it is true.
+      showBen(isTalking: true, isMuted: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Talking'), findsNothing);
+    });
+
+    _testDesktop('change how loud one person is', (tester) async {
+      await open(tester);
+      await join(tester);
+      showBen();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Options for Someone'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Options for Someone'));
+      await tapOn(tester, find.text('Volume for you'));
+      await tester.drag(find.byType(Slider), const Offset(-1000, 0));
+      await tester.pumpAndSettle();
+      expect(calls.volumes, {'ben:2': 0});
+      expect(settings.choice<num>('volume.ben'), 0);
+      await tapOn(tester, button('Back to normal'));
+      expect(calls.volumes, {'ben:2': 1});
+      await tapOn(tester, button('Done'));
+      expect(find.byType(Slider), findsNothing);
     });
 
     _testDesktop('say why one could not be joined', (tester) async {
@@ -521,12 +771,125 @@ void main() {
       expect(tester.widget<ButtonStyleButton>(button('Mute')).enabled, isTrue);
     });
 
+    _testDesktop('show no lock until they are known to be private', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        people: [FakeCallService.me],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted'), findsNothing);
+    });
+
+    CallPerson someone(String name, {bool isMuted = false}) => CallPerson(
+      id: '$name:1',
+      name: name,
+      isMe: false,
+      isMuted: isMuted,
+      isEncrypted: false,
+    );
+
+    _testDesktop('say when others hear you', (tester) async {
+      await open(tester);
+      await join(tester);
+      expect(find.text('Opens when you speak'), findsOneWidget);
+      calls.level.add(0.5);
+      await tester.pump();
+      expect(find.text('Others hear you'), findsOneWidget);
+      expect(find.byIcon(Icons.mic), findsNWidgets(2));
+      await tapOn(tester, button('Mute'));
+      expect(find.text('You are muted'), findsOneWidget);
+    });
+
+    _testDesktop('say how to talk with a key', (tester) async {
+      await voice.change(const VoiceSettings(mode: VoiceMode.pushToTalk));
+      await open(tester);
+      await join(tester);
+      expect(find.text('Choose a key to talk in the settings'), findsOneWidget);
+      await voice.change(voice.settings.withTalkKey(HoldKey.f9));
+      await tester.pumpAndSettle();
+      expect(find.text('Hold F9 to talk'), findsOneWidget);
+      watcher.hold(true);
+      await tester.pump();
+      expect(find.text('Others hear you'), findsOneWidget);
+      watcher.hold(false);
+      await tester.pump(VoiceGate.keyTail);
+      await tester.pumpAndSettle();
+      expect(find.text('Hold F9 to talk'), findsOneWidget);
+      watcher.result = const CannotWatch(CannotWatchReason.systemError);
+      watcher.lose();
+      // The app was made outside the test's own time.
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('talk key does not work'), findsOneWidget);
+    });
+
+    _testDesktop('tell about an unplugged microphone', (tester) async {
+      await voice.change(voice.settings.withMicrophone('m2'));
+      await open(tester);
+      await join(tester);
+      calls.microphoneList = [calls.microphoneList.first];
+      await tester.pump(VoiceInput.deviceCheck);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Desk microphone'), findsOneWidget);
+      await tapOn(tester, button('OK'));
+      expect(find.textContaining('Desk microphone'), findsNothing);
+    });
+
+    _testDesktop('stay encrypted while someone is muted', (tester) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [FakeCallService.me, someone('Ben', isMuted: true)],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted'), findsOneWidget);
+      expect(find.text('Muted'), findsOneWidget);
+      expect(find.textContaining('Blocked'), findsNothing);
+    });
+
+    _testDesktop('claim nothing while everyone is muted', (tester) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [someone('Ben', isMuted: true)],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted'), findsNothing);
+      expect(find.text('Everyone is muted'), findsOneWidget);
+    });
+
+    _testDesktop('check what a muted person shares', (tester) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [FakeCallService.me, someone('Ben', isMuted: true)],
+        shares: const [
+          CallShare(id: 'x', name: 'Ben', isMine: false, isEncrypted: false),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Checking encryption'), findsOneWidget);
+    });
+
     _testDesktop('show no lock before anyone is in them', (tester) async {
       await open(tester);
       await join(tester);
-      calls.state.value = const CallState(phase: CallPhase.inCall);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+      );
       await tester.pumpAndSettle();
-      expect(find.text('Encrypted with a test key'), findsNothing);
+      expect(find.text('Encrypted'), findsNothing);
     });
   });
 
@@ -552,6 +915,22 @@ void main() {
       expect(api.log, isNot(contains('read netcode ${posted.seq}')));
       await tapOn(tester, find.text('netcode'));
       expect(api.log, contains('read netcode ${posted.seq}'));
+    });
+
+    testWidgets('holds every call control, with very large text', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, size: _phone);
+      await app.session!.joinCall(
+        app.session!.server!.channels.firstWhere((c) => c.id == 'workshop'),
+      );
+      await tester.pumpAndSettle();
+      for (final text in ['Mute', 'Deafen', 'Leave']) {
+        expect(button(text).hitTestable(), findsOneWidget, reason: text);
+      }
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('fits with very large text', (tester) async {
@@ -650,6 +1029,22 @@ void main() {
       api.post('netcode', 'needle');
       await tapOn(tester, button('Try again'));
       expect(find.text('1 message for needle'), findsOneWidget);
+    });
+
+    _testDesktop('shows files in search and in followed threads', (
+      tester,
+    ) async {
+      const file = SharedFile(id: 'f1', name: 'notes.pdf', size: 1200);
+      final root = api.post('releases', 'needle', files: [file]);
+      api
+        ..post('releases', 'reply', root: root.id)
+        ..followed.add(root.id);
+      await open(tester);
+      await search(tester, 'needle');
+      expect(find.text('notes.pdf'), findsOneWidget);
+      await tapOn(tester, find.text('Threads'));
+      expect(find.text('notes.pdf'), findsOneWidget);
+      expect(find.byTooltip('Stop following'), findsOneWidget);
     });
 
     _testDesktop('lists followed threads and opens one', (tester) async {
@@ -789,6 +1184,52 @@ void main() {
     });
   });
 
+  group('notifications', () {
+    Future<void> mention(WidgetTester tester) async {
+      final message = api.post('releases', 'New build, <@ann>');
+      live.push({
+        'type': 'event',
+        'server_id': 's1',
+        'seq': message.seq,
+        'kind': 'message_created',
+        'message': messageJson(message, createdAt: DateTime.now()),
+      });
+      await tester.pumpAndSettle();
+    }
+
+    _testDesktop('a click opens the message, whatever is open', (tester) async {
+      await open(tester);
+      await mention(tester);
+      expect(notices.visible.values.single.body, 'New build, @Ann');
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Add a server'));
+      notices.click(notices.visible.keys.single);
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Colors'), findsNothing);
+      expect(app.session!.channel!.id, 'releases');
+      expect(message('New build, <@ann>'), findsOneWidget);
+      expect(notices.visible, isEmpty);
+    });
+
+    _testDesktop('are set for a server and for a channel', (tester) async {
+      await open(tester);
+      await tapOn(
+        tester,
+        find.byTooltip('Notifications: Same as the server (Mentions only)'),
+      );
+      await tapOn(tester, find.text('All messages'));
+      expect(api.log, contains('notify netcode all'));
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.text('Notifications'));
+      await tapOn(tester, find.text('Mentions only'));
+      await tapOn(tester, find.text('Nothing'));
+      expect(api.log, contains('notify s1 nothing'));
+    });
+  });
+
   group('settings', () {
     Future<void> openSettings(WidgetTester tester) async {
       await tapOn(tester, find.byTooltip('You'));
@@ -798,10 +1239,6 @@ void main() {
     _testDesktop('open beside the call controls', (tester) async {
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
-      await tester.enterText(
-        field('Test key, at least 16 characters'),
-        'correct horse battery',
-      );
       await tapOn(tester, button('Join call'));
       await openSettings(tester);
       expect(find.text('Colors'), findsOneWidget);
@@ -814,6 +1251,34 @@ void main() {
       await openSettings(tester);
       await tapOn(tester, find.text('In Workshop'));
       expect(find.text('Colors'), findsNothing);
+    });
+
+    _testDesktop('hold the microphone choices, also in a call', (tester) async {
+      await open(tester);
+      await openSettings(tester);
+      await tapOn(tester, find.text('Voice and sound'));
+      expect(button('Test my microphone'), findsOneWidget);
+      await tapOn(tester, find.text('While I hold a key'));
+      expect(voice.settings.mode, VoiceMode.pushToTalk);
+      await tapOn(tester, find.text('Shortcuts'));
+      expect(find.byType(TalkKeySettings), findsOneWidget);
+      await tapOn(tester, find.text('Voice and sound'));
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      await tester.pumpAndSettle();
+      expect(button('Test my microphone'), findsNothing);
+      calls.level.add(0.5);
+      await tester.pump();
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.5,
+      );
+      calls.state.value = const CallState();
+      await tester.pumpAndSettle();
+      expect(button('Test my microphone'), findsOneWidget);
     });
 
     _testDesktop('close when a server is chosen', (tester) async {

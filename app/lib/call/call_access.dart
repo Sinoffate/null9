@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'call_key_link.dart';
+
 /// What someone typed was not enough to join a call. [message] is for the user.
 class CallAccessException implements Exception {
   const CallAccessException(this.message);
@@ -10,15 +14,22 @@ class CallAccessException implements Exception {
 
 /// Everything needed to join one call.
 ///
-/// The test key stands in for the call keys described in `docs/call-keys.md`.
-/// Everyone in a test call types the same one, so it must not outlive the test
-/// client.
+/// Calls through a Null9 server agree on keys through [keys]. The test client has no such
+/// server, so everyone in a test call types the same [testKey] instead.
 class CallAccess {
   const CallAccess._({
     required this.server,
     required this.token,
-    required this.testKey,
+    this.testKey,
+    this.keys,
   });
+
+  /// For a call through a Null9 server, which gave out [server] and [token].
+  factory CallAccess.withCallKeys({
+    required String server,
+    required String token,
+    required KeyChannel keys,
+  }) => CallAccess._(server: _address(server), token: token.trim(), keys: keys);
 
   /// Checks what was typed, and throws a [CallAccessException] if it is unusable.
   factory CallAccess.parse({
@@ -26,6 +37,24 @@ class CallAccess {
     required String token,
     required String testKey,
   }) {
+    final address = _address(server);
+    if (token.trim().isEmpty) {
+      throw const CallAccessException('Enter a call token.');
+    }
+    if (testKey.trim().length < _shortestKey || !_plainText.hasMatch(testKey)) {
+      throw const CallAccessException(
+        'Enter a test key of at least $_shortestKey plain letters, numbers or '
+        'symbols.',
+      );
+    }
+    return CallAccess._(
+      server: address,
+      token: token.trim(),
+      testKey: testKey.trim(),
+    );
+  }
+
+  static String _address(String server) {
     final address = Uri.tryParse(server.trim());
     if (address == null || address.host.isEmpty || address.userInfo != '') {
       throw const CallAccessException(
@@ -40,20 +69,18 @@ class CallAccess {
         'The server address must start with wss://.',
       );
     }
-    if (token.trim().isEmpty) {
-      throw const CallAccessException('Enter a call token.');
+    return server.trim();
+  }
+
+  /// Who the token is for: `<user id>:<session id>`.
+  String get identity {
+    try {
+      final claims = base64Url.normalize(token.split('.')[1]);
+      return (jsonDecode(utf8.decode(base64Url.decode(claims))) as Map)['sub']
+          as String;
+    } on Object {
+      throw const CallAccessException('The server gave a broken call token.');
     }
-    if (testKey.trim().length < _shortestKey || !_plainText.hasMatch(testKey)) {
-      throw const CallAccessException(
-        'Enter a test key of at least $_shortestKey plain letters, numbers or '
-        'symbols.',
-      );
-    }
-    return CallAccess._(
-      server: server.trim(),
-      token: token.trim(),
-      testKey: testKey.trim(),
-    );
   }
 
   static const _shortestKey = 16;
@@ -64,7 +91,10 @@ class CallAccess {
 
   final String server;
   final String token;
-  final String testKey;
+
+  /// One of these two is null.
+  final String? testKey;
+  final KeyChannel? keys;
 
   // The token and key are left out so that they cannot end up in a log.
   @override

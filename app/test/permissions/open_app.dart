@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
@@ -11,11 +12,13 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/updates/update_checks.dart';
 
+import '../fake_voice.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
+import '../notifications/fake_notices.dart';
 import 'fake_permission_api.dart';
 
 const desktop = Size(1440, 900);
@@ -140,15 +143,22 @@ class OpenApp {
           'token',
           api.account,
         ),
-      calls: calls,
+      voice: voiceFor(calls),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
     );
     final settings = Settings(FakeSettingsStore());
+    final notifications = AppNotifications(
+      app: app,
+      device: settings,
+      system: FakeNotices(),
+    );
+    addTearDown(notifications.dispose);
     await tester.pumpWidget(
       Null9(
         app: app,
         settings: settings,
+        notifications: notifications,
         updates: UpdateChecks(settings)..isOn = false,
       ),
     );

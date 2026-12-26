@@ -7,8 +7,6 @@ import 'package:null9/permissions/person_menu.dart';
 
 import 'open_app.dart';
 
-const _key = 'correct horse battery';
-
 CallPerson _person(String id, {bool isMe = false, bool isMuted = false}) =>
     CallPerson(
       id: '$id:phone',
@@ -91,7 +89,7 @@ void main() {
     await it.open(tester);
     await tapOn(tester, find.text('den').first);
     final channel = it.session.server!.channels.first;
-    await it.session.joinCall(channel, testKey: _key);
+    await it.session.joinCall(channel);
     it.calls.state.value = CallState(
       phase: CallPhase.inCall,
       maySpeak: maySpeak,
@@ -186,7 +184,9 @@ void main() {
     ], ownerId: 'mako');
     it.permissions.limits = const [CallLimit('vee', isTakenOut: true)];
     await join(tester);
-    expect(menu, findsNothing);
+    await tapOn(tester, menu);
+    expect(find.byType(MenuItemButton), findsOneWidget);
+    expect(find.text('Volume for you'), findsOneWidget);
     expect(find.text('Kept out or muted'), findsNothing);
   });
 
@@ -229,7 +229,6 @@ void main() {
       expect(it.session.callChannel!.id, 'attic');
       expect(it.session.channel!.id, 'attic');
       expect(it.calls.state.value.isMuted, isTrue);
-      expect(it.calls.joined!.testKey, _key);
       expect(
         find.text('Mako moved you to attic. You are muted until you unmute.'),
         findsOneWidget,

@@ -28,8 +28,8 @@ not ready yet, so for now this is for testing.
 ## Install Docker
 
 Ubuntu and Arch Linux are supported first, and every change to the server package is
-tested on both. Other systems need Docker Engine 25 or newer, installed with
-[Docker's own steps](https://docs.docker.com/engine/install/).
+tested on both. Other systems need Docker Engine 25 and Docker Compose 2.24
+or newer, installed with [Docker's own steps](https://docs.docker.com/engine/install/).
 
 **Ubuntu 24.04 or newer:**
 
@@ -190,7 +190,29 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 | Read the logs | `docker compose logs` |
 | Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress). Give `setup.sh` everything you gave it the first time |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
+| Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
+
+Run `setup.sh` at every update, as above. It keeps the keys you have and adds any that a
+newer version needs, such as the one that apps need to agree on call keys.
+
+### Delete an account
+
+People can delete their own account. You can do it for them, for example when a parent asks:
+
+```sh
+docker compose exec -T server /null9-server delete-account theirname
+```
+
+It shows how much will go, and waits until you type the username again. This erases their
+name, messages, files and reactions for everyone, and can't be undone.
+
+- If they own servers here, it lists them and stops. Add `--give-servers-to anothername` to
+  hand them to someone who is a member of all of them.
+- The last account that can create servers can't be deleted. Make another one first, with
+  `create-admin`.
+- Backups you made before still hold everything. Delete old ones when you no longer need
+  them. If you restore one, the account is back, so delete it again.
 
 ### Shared files
 
@@ -226,9 +248,14 @@ message and shared file, and a hash of every password. To put them back:
 ```
 
 This replaces all accounts and messages with the ones in the backup, and everyone has to
-sign in again. Files shared since then stay on the disk, but nobody can open them.
+sign in again. Only restore a backup that you made and kept yourself: whoever can change
+the file controls the restored server.
+
+Files shared since the backup stay on the disk, but nobody can open or delete them. If you
+won't restore a newer backup, `./clear-files.sh` deletes them. It asks first.
+
 Password changes, bans and removals made after the backup are undone, so repeat the ones
-that matter. If a backup can't be read, nothing changes.
+that matter. Accounts that were deleted since are back as well: delete them again. If a backup can't be read, nothing changes.
 
 The keys in `deploy/secrets/` are not in the backup. Losing them is harmless,
 because `setup.sh` makes new ones. Anyone who has them can join any call as anyone,
@@ -263,3 +290,4 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 short call with LiveKit's own test tool, and removes it all again. It uses ports
 18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
 refuses to run while a Null9 server is set up in that folder or running on the machine.
+The test also needs Python 3, which a server does not.

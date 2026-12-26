@@ -1,7 +1,116 @@
+// The library only takes receivers of its own kind, and only a room tells of tracks.
+// ignore_for_file: implementation_imports, invalid_use_of_internal_member
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
+import 'package:flutter_webrtc/flutter_webrtc.dart'
+    show MediaStreamTrack, StatsReport;
+import 'package:flutter_webrtc/src/native/rtc_rtp_receiver_impl.dart';
+import 'package:livekit_client/livekit_client.dart';
 import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/share_support.dart';
+
+class _Room extends Fake implements Room {
+  @override
+  final events = EventsEmitter<RoomEvent>();
+  @override
+  EventsListener<RoomEvent> createListener({bool synchronized = false}) =>
+      EventsListener(events, synchronized: synchronized);
+}
+
+class _Receiver extends Fake implements RTCRtpReceiverNative {
+  num decoded = 0;
+  @override
+  String get peerConnectionId => 'connection';
+  @override
+  String get receiverId => 'receiver';
+  @override
+  Future<List<StatsReport>> getStats() async => [
+    StatsReport('1', 'inbound-rtp', 0, {'jitterBufferEmittedCount': decoded}),
+  ];
+}
+
+class _Sound extends Fake implements MediaStreamTrack {
+  @override
+  bool enabled = false;
+}
+
+class _Track extends Fake implements RemoteAudioTrack {
+  _Track(this.receiver);
+  @override
+  final RTCRtpReceiverNative receiver;
+  @override
+  final MediaStreamTrack mediaStreamTrack = _Sound();
+}
+
+class _Person extends Fake implements RemoteParticipant {
+  _Person(this.identity);
+  @override
+  String identity;
+}
+
+class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
+  _Publication(this.track);
+  @override
+  final RemoteTrack track;
+}
+
+/// The media library, with one receiver that says what a test wants.
+class _Library {
+  _Library(this._tester) {
+    final messenger = _tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('FlutterWebRTC.Method'),
+      (call) async {
+        final about = call.arguments as Map?;
+        if (call.method == 'keyProviderSetKey') {
+          keys[(about!['participantId'], about['keyIndex'])] =
+              (about['key'] as Uint8List).first;
+        }
+        return switch (call.method) {
+          'frameCryptorFactoryCreateKeyProvider' => {'keyProviderId': 'one'},
+          'frameCryptorFactoryCreateFrameCryptor' => {
+            'frameCryptorId': _listen('${++_made}'),
+          },
+          'frameCryptorSetKeyIndex' ||
+          'frameCryptorSetEnabled' ||
+          'keyProviderSetKey' => {'result': true},
+          _ => null,
+        };
+      },
+    );
+  }
+
+  final WidgetTester _tester;
+  int _made = 0;
+  final _events = <String, MockStreamHandlerEventSink>{};
+
+  String _listen(String cryptor) {
+    _tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      EventChannel('FlutterWebRTC/frameCryptorEvent$cryptor'),
+      MockStreamHandler.inline(
+        onListen: (_, events) {
+          _events[cryptor] = events;
+        },
+      ),
+    );
+    return cryptor;
+  }
+
+  final keys = <(Object?, Object?), int>{};
+
+  /// The decryption that was made first reports, or a later one.
+  Future<void> report(String state, {int from = 1}) async {
+    _events['$from']!.success({
+      'event': 'frameCryptionStateChanged',
+      'participantId': 'receiver',
+      'state': state,
+    });
+    await _tester.pump();
+    await _tester.pump();
+  }
+}
 
 void main() {
   final codecs = [
@@ -30,5 +139,213 @@ void main() {
     expect(shareBitrate(30), 8000000);
     expect(shareBitrate(60), 16000000);
     expect(shareBitrate(500), 40000000);
+  });
+
+  testWidgets('overwrites every key before it lets go of the library', (
+    tester,
+  ) async {
+    const library = MethodChannel('FlutterWebRTC.Method');
+    final calls = <String>[];
+    var isBroken = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(library, (
+      call,
+    ) async {
+      if (call.method == 'keyProviderSetKey') {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      calls.add(call.method);
+      return switch (call.method) {
+        'frameCryptorFactoryCreateKeyProvider' => {'keyProviderId': 'one'},
+        'keyProviderSetKey' => {'result': !isBroken},
+        _ => null,
+      };
+    });
+    final encryption = await CallEncryption.withKeyForEach('p0');
+    var ended = 0;
+    encryption
+      ..onSendingFailed = (() => ended++)
+      ..keys!.load(0, {for (var i = 0; i < 10; i++) 'p$i': Uint8List(32)});
+    await tester.pump(const Duration(seconds: 2));
+    calls.clear();
+    // Failing now must not end the next call.
+    isBroken = true;
+    final closing = encryption.dispose();
+    await tester.pump(const Duration(seconds: 2));
+    await closing;
+    expect(calls, contains('keyProviderSetKey'));
+    expect(calls.last, 'keyProviderDispose');
+    expect(calls.where((call) => call == 'keyProviderDispose'), hasLength(1));
+    expect(ended, 0);
+  });
+
+  group('a receiver', () {
+    late _Library library;
+    late CallEncryption encryption;
+    late _Room room;
+    late _Receiver receiver;
+    var ended = 0;
+
+    /// Runs a test on a clock that only moves when told to.
+    void testReceiver(
+      String name,
+      Future<void> Function(WidgetTester) body,
+    ) => testWidgets(name, (tester) async {
+      library = _Library(tester);
+      ended = 0;
+      room = _Room();
+      receiver = _Receiver();
+      encryption = await CallEncryption.withKeyForEach('me');
+      encryption
+        ..readCodec = ((_) async => 'audio/opus')
+        ..onSendingFailed = () => ended++;
+      await encryption.setup(room);
+      encryption.keys!.load(3, {
+        'me': Uint8List(32)..fillRange(0, 32, 1),
+        'ann': Uint8List(32)..fillRange(0, 32, 2),
+        'ben': Uint8List(32)..fillRange(0, 32, 3),
+      });
+      await encryption.decrypt(receiver);
+      await body(tester);
+      // Its last part waits for the real clock, which this test does not have.
+      unawaited(encryption.dispose());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    Future<_Publication> start(WidgetTester tester, String person) async {
+      final publication = _Publication(_Track(receiver));
+      room.events.emit(
+        TrackSubscribedEvent(
+          participant: _Person(person),
+          publication: publication,
+          track: publication.track,
+        ),
+      );
+      await tester.pump();
+      return publication;
+    }
+
+    Future<void> stop(
+      WidgetTester tester,
+      _Publication publication,
+      String person,
+    ) async {
+      room.events.emit(
+        TrackUnsubscribedEvent(
+          participant: _Person(person),
+          publication: publication,
+          track: publication.track,
+        ),
+      );
+      await tester.pump();
+    }
+
+    testReceiver('has no keys before we know whose it is', (tester) async {
+      await tester.pump();
+      expect(library.keys, {('me', 3): 1});
+      await start(tester, 'ann');
+      expect(library.keys, {('me', 3): 1, ('receiver', 3): 2});
+    });
+
+    testReceiver('opens for the next person only with their keys', (
+      tester,
+    ) async {
+      final first = await start(tester, 'ann');
+      await library.report('ok');
+      expect(encryption.isWorkingOn(first), isTrue);
+
+      await stop(tester, first, 'ann');
+      expect(encryption.isWorkingOn(first), isFalse);
+      expect(library.keys[('receiver', 3)], isNot(2));
+
+      // Without a sound from them, the library reports nothing new.
+      final next = await start(tester, 'ben');
+      expect(library.keys[('receiver', 3)], 3);
+      await tester.pump(const Duration(seconds: 10));
+      expect(encryption.isWorkingOn(next), isFalse);
+
+      receiver.decoded += 480;
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pump();
+      expect(encryption.isWorkingOn(next), isTrue);
+      expect(encryption.isWorkingOn(first), isFalse);
+    });
+
+    testReceiver('remembers whose keys a track uses', (tester) async {
+      final track = await start(tester, 'ann');
+      expect(encryption.ownerOf(track), 'ann');
+      await stop(tester, track, 'ann');
+      expect(encryption.ownerOf(track), isNull);
+    });
+
+    testReceiver('closes the earlier track when it gets another one', (
+      tester,
+    ) async {
+      final first = await start(tester, 'ann');
+      await library.report('ok');
+      first.track.mediaStreamTrack.enabled = true;
+      var changes = 0;
+      encryption.onChanged = () => changes++;
+
+      // Nobody says that the first one has ended.
+      final next = await start(tester, 'ben');
+      expect(encryption.isWorkingOn(first), isFalse);
+      expect(first.track.mediaStreamTrack.enabled, isFalse);
+      expect(changes, 1);
+
+      await tester.pump(const Duration(seconds: 1));
+      receiver.decoded += 480;
+      await tester.pump(const Duration(seconds: 1));
+      expect(encryption.isWorkingOn(next), isTrue);
+      expect(encryption.isWorkingOn(first), isFalse);
+
+      // Hearing of it late does not disturb the one that is there now.
+      await stop(tester, first, 'ann');
+      expect(encryption.isWorkingOn(next), isTrue);
+      expect(library.keys[('receiver', 3)], 3);
+    });
+
+    testReceiver('closes its track when the connection is rebuilt', (
+      tester,
+    ) async {
+      final lost = await start(tester, 'ann');
+      await library.report('ok');
+      await encryption.decrypt(receiver);
+      expect(encryption.isWorkingOn(lost), isFalse);
+      // The old decryption may still say something.
+      await library.report('decryptionFailed');
+      await library.report('ok');
+      expect(encryption.isWorkingOn(lost), isFalse);
+
+      final back = await start(tester, 'ann');
+      await library.report('ok', from: 2);
+      expect(encryption.isWorkingOn(back), isTrue);
+    });
+
+    testReceiver('forgets a person who left while it was being checked', (
+      tester,
+    ) async {
+      final first = await start(tester, 'ann');
+      await library.report('ok');
+      await stop(tester, first, 'ann');
+      final next = await start(tester, 'ben');
+      await tester.pump(const Duration(seconds: 1));
+      await stop(tester, next, 'ben');
+      receiver.decoded += 480;
+      await tester.pump(const Duration(seconds: 1));
+      expect(encryption.isWorkingOn(next), isFalse);
+    });
+
+    testReceiver('only pauses while a key is missing', (tester) async {
+      final track = await start(tester, 'ann');
+      await library.report('missingKey');
+      expect(encryption.isWorkingOn(track), isFalse);
+      await library.report('ok');
+      expect(encryption.isWorkingOn(track), isTrue);
+      await library.report('missingKey');
+      expect(encryption.isWorkingOn(track), isFalse);
+      await library.report('ok');
+      expect(encryption.isWorkingOn(track), isTrue);
+      expect(ended, 0);
+    });
   });
 }
