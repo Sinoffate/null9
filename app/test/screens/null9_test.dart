@@ -581,6 +581,53 @@ void main() {
       expect(tester.widget<ButtonStyleButton>(button('Mute')).enabled, isTrue);
     });
 
+    CallPerson someone(String name, {bool isMuted = false}) => CallPerson(
+      id: '$name:1',
+      name: name,
+      isMe: false,
+      isMuted: isMuted,
+      isEncrypted: false,
+    );
+
+    _testDesktop('stay encrypted while someone is muted', (tester) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        people: [FakeCallService.me, someone('Ben', isMuted: true)],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted with a test key'), findsOneWidget);
+      expect(find.text('Muted'), findsOneWidget);
+      expect(find.textContaining('Blocked'), findsNothing);
+    });
+
+    _testDesktop('claim nothing while everyone is muted', (tester) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        people: [someone('Ben', isMuted: true)],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted with a test key'), findsNothing);
+      expect(find.text('Everyone is muted'), findsOneWidget);
+    });
+
+    _testDesktop('check what a muted person shares', (tester) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        people: [FakeCallService.me, someone('Ben', isMuted: true)],
+        shares: const [
+          CallShare(id: 'x', name: 'Ben', isMine: false, isEncrypted: false),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Checking encryption'), findsOneWidget);
+    });
+
     _testDesktop('show no lock before anyone is in them', (tester) async {
       await open(tester);
       await join(tester);

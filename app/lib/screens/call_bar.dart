@@ -106,7 +106,8 @@ class CallBar extends StatelessWidget {
                 : Icons.headset_outlined,
             text: state.isDeafened ? 'Undeafen' : 'Deafen',
             label: state.isDeafened
-                ? 'Undeafen, to hear the call again'
+                ? 'Undeafen, to hear the call again, and be heard unless you were '
+                      'muted before'
                 : 'Deafen, to hear nothing and be muted',
             back: state.isDeafened ? palette.accent : palette.selection,
             front: state.isDeafened ? palette.onAccent : palette.listText,
@@ -218,23 +219,29 @@ class EncryptionSign extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The media server fills a muted person's sound with silence that nobody can
+    // decrypt. The call keeps that closed, whatever the server says about them.
+    final heard = state.people.where((person) => !person.isMuted);
     final isChecked =
         state.people.isNotEmpty &&
-        state.people.every((person) => person.isEncrypted);
+        heard.every((person) => person.isEncrypted) &&
+        state.shares.every((share) => share.isEncrypted);
+    final (icon, text) = switch (isChecked) {
+      false => (Icons.warning_amber_rounded, 'Checking encryption'),
+      // Nothing is sent that could prove it.
+      true when heard.isEmpty && state.shares.isEmpty => (
+        Icons.mic_off_outlined,
+        'Everyone is muted',
+      ),
+      true => (Icons.lock_outline, 'Encrypted with a test key'),
+    };
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
-        Icon(
-          isChecked ? Icons.lock_outline : Icons.warning_amber_rounded,
-          size: 16,
-          color: colour,
-        ),
+        Icon(icon, size: 16, color: colour),
         Flexible(
-          child: Text(
-            isChecked ? 'Encrypted with a test key' : 'Checking encryption',
-            style: TextStyle(fontSize: 14, color: colour),
-          ),
+          child: Text(text, style: TextStyle(fontSize: 14, color: colour)),
         ),
       ],
     );

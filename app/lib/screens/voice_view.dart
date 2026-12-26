@@ -215,7 +215,8 @@ class _Person extends StatelessWidget {
     final about = [
       if (isTalking) 'Talking',
       if (isDeafened) 'Deafened' else if (person.isMuted) 'Muted',
-      if (!person.isEncrypted) 'Blocked until encryption is checked',
+      if (!person.isEncrypted && !person.isMuted)
+        'Blocked until encryption is checked',
       if (volume != 100) 'Volume $volume%',
     ].join('. ');
     return Padding(
