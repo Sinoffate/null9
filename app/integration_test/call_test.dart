@@ -720,20 +720,24 @@ void main() {
     ) async {
       final mayStop = Completer<void>();
       addTearDown(() => mayStop.isCompleted ? null : mayStop.complete());
+      late final GatedMicrophone slow;
       var opened = 0;
       final call = LiveKitCallService(
         openMicrophone: (isAllowed, {builtInNoiseRemoval = true}) async {
           final microphone = await GatedMicrophone.open(isAllowed);
           if (opened++ > 0) return microphone;
-          return _SlowToStop(microphone, isAllowed, mayStop.future);
+          return slow = _SlowToStop(microphone, isAllowed, mayStop.future);
         },
       );
       addTearDown(call.leave);
       await call.join(_access(0));
       final oldRoom = call.room!;
       final oldEncryption = call.encryption!;
+      await _until('it is sending', () => slow.mediaStreamTrack.enabled);
       final ending = end(call);
       await _until('it is ending', () => call.room == null);
+      // Even if it never finishes stopping.
+      expect(slow.mediaStreamTrack.enabled, isFalse);
       await call.leave();
       await call.join(_access(0));
       expect(call.state.value.phase, CallPhase.inCall);

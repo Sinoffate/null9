@@ -51,7 +51,6 @@ class LiveKitCallService implements CallService {
 
   CallEncryption? _encryption;
   CallKeyLink? _keys;
-  final _callDevices = CallDevices();
 
   /// How the connection to the media server is doing. The keys can still be missing.
   CallPhase _connection = CallPhase.idle;
@@ -137,7 +136,6 @@ class LiveKitCallService implements CallService {
         final keys = await CallKeyLink.open(
           channel: channel,
           me: access.identity,
-          devices: _callDevices,
           encryption: encryption,
           onChanged: () {
             if (_encryption == encryption) _onKeysChanged();
@@ -267,6 +265,10 @@ class LiveKitCallService implements CallService {
     final events = _events;
     final encryption = _encryption;
     final keys = _keys;
+    // Anything below may take long, or never finish.
+    for (final device in devices) {
+      device?.mediaStreamTrack.enabled = false;
+    }
     encryption?.stopAttaching();
     _checks?.cancel();
     _room = null;

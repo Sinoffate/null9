@@ -14,6 +14,10 @@ The first version of the app, for testing calls between a few people.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
 - Search for old messages, see the threads you follow in one list, and make channels.
+- Give people roles that say what they can do, make exceptions for one channel or one
+  person, and see who a change affects before you save it.
+- Ask why someone can or cannot do something, and see the channel list as they do.
+- Make private channels, and put channels in groups that share their permissions.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
   disturb. Your choices follow you to your other devices.
