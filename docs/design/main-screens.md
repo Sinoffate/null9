@@ -107,8 +107,10 @@ other screens, and the full call screen has a large hold-to-talk button.
 
 - The call code vouches only for people who have compared it. The text beside it says
   so, and says that comparing outside Null9 is safer than reading it aloud.
-- The app remembers devices from roadmap step 3, so the new-device warning does not
-  appear in step 2.
+- In step 2 the new-device warning covers changes during one call. From roadmap step 3
+  the app remembers devices between calls too.
+- "Encrypted" and "code compared" are shown separately. [Call keys](../call-keys.md)
+  says when each one is true.
 
 ## Watching a shared screen
 
