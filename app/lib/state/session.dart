@@ -465,6 +465,9 @@ class Session extends ChangeNotifier {
   String? _callChannelId;
   int? _maxFps;
 
+  /// Changes whenever a call is joined or left.
+  int _callAttempt = 0;
+
   /// The voice channel that this device is in.
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
 
@@ -475,13 +478,26 @@ class Session extends ChangeNotifier {
   /// when it does not work out.
   Future<void> joinCall(Channel channel, {required String testKey}) async {
     final serverId = _serverId;
+    final attempt = ++_callAttempt;
+    // Signing out, leaving or losing the channel can happen during any wait.
+    // The microphone must not go live after that.
+    bool isOff() =>
+        _isDisposed ||
+        attempt != _callAttempt ||
+        _channel(_details[serverId], channel.id) == null;
+
     final grant = await api.joinCall(channel.id);
+    if (isOff()) return;
     final access = CallAccess.parse(
       server: grant.url,
       token: grant.token,
       testKey: testKey,
     );
-    if (_callChannelId != null) await leaveCall();
+    if (_callChannelId != null) {
+      _endCall();
+      await calls.leave();
+      if (isOff()) return;
+    }
     _callServerId = serverId;
     _callChannelId = channel.id;
     _maxFps = grant.maxFps;
@@ -489,9 +505,12 @@ class Session extends ChangeNotifier {
     try {
       await calls.join(access);
     } on CallException {
+      if (isOff()) return;
       _endCall();
       rethrow;
     }
+    // Leaving early may have found nothing to close yet.
+    if (isOff()) await calls.leave();
   }
 
   /// Brings the call's channel on screen.
@@ -503,6 +522,7 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> leaveCall() async {
+    _callAttempt++;
     _endCall();
     await calls.leave();
   }

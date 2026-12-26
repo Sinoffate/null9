@@ -82,6 +82,24 @@ void main() {
     expect(api.log.last, 'close');
   });
 
+  test('says so when signing out leaves a working session behind', () async {
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    api.failure = ApiException.offline;
+    store.isBroken = true;
+    await app.signOut();
+    expect(app.session, isNull);
+    expect(app.notice, contains('could not be erased'));
+  });
+
+  test('signs out quietly when the server ended the session', () async {
+    await app.start();
+    await app.signIn(address, username: 'ann', password: 'long enough');
+    store.isBroken = true;
+    await app.signOut();
+    expect(app.notice, isNull);
+  });
+
   test('says why when the session has ended', () async {
     store.saved = SavedSession(address, 'old-token', FakeNull9Api.ann);
     api.failure = const ApiException(ApiProblem.signedOut, 'Signed out.');

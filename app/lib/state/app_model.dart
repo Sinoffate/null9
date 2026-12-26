@@ -26,6 +26,9 @@ class AppModel extends ChangeNotifier {
   connectLive;
 
   bool isStarting = true;
+
+  /// Whether the key store holds a session.
+  bool _isSaved = false;
   Session? session;
 
   /// Something to tell the person, such as why they were signed out.
@@ -36,6 +39,7 @@ class AppModel extends ChangeNotifier {
     try {
       final saved = await store.load();
       if (saved != null) {
+        _isSaved = true;
         final api = makeApi(saved.address)..token = saved.token;
         _open(saved.address, api, saved.account);
       }
@@ -87,6 +91,7 @@ class AppModel extends ChangeNotifier {
     notice = null;
     try {
       await store.save(SavedSession(address, token, account));
+      _isSaved = true;
     } on SessionStoreException {
       notice =
           'This system has no working key store, so you will have to sign in '
@@ -112,28 +117,39 @@ class AppModel extends ChangeNotifier {
 
   Future<void> signOut() async {
     final api = session?.api;
-    // The answer no longer matters: this device forgets the session either way.
+    // This device forgets the session whatever the answer is.
     api?.onSignedOut = null;
+    var hasEnded = true;
     try {
       await api?.signOut();
-    } on ApiException {
-      // The server ends an unused session by itself.
+    } on ApiException catch (error) {
+      hasEnded = error.problem == ApiProblem.signedOut;
     }
-    await _close(null);
+    final isErased = await _close(null);
+    if (!hasEnded && !isErased) {
+      notice =
+          'The server could not be reached, and the session could not be erased '
+          "from this device's key store. Unlock the key store, then sign in and "
+          'out again.';
+      notifyListeners();
+    }
   }
 
-  Future<void> _close(String? reason) async {
+  /// Answers whether no session is left on this device.
+  Future<bool> _close(String? reason) async {
     final closing = session;
-    if (closing == null) return;
+    if (closing == null) return true;
     session = null;
     notice = reason;
     notifyListeners();
     closing.dispose();
     try {
       await store.clear();
+      _isSaved = false;
     } on SessionStoreException {
-      // Then nothing was saved either.
+      // Nothing to erase if it was never saved.
     }
+    return !_isSaved;
   }
 
   void dismissNotice() {

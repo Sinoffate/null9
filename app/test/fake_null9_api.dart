@@ -68,6 +68,9 @@ class FakeNull9Api implements Null9Api {
   /// Holds back every page of messages until it completes.
   Completer<void>? holdPages;
 
+  /// Holds back the way into a call until it completes.
+  Completer<void>? holdCall;
+
   /// Holds back every answer about a server until it completes.
   Completer<void>? holdServers;
   int pageSize = 50;
@@ -290,6 +293,7 @@ class FakeNull9Api implements Null9Api {
   @override
   Future<CallGrant> joinCall(String channelId) async {
     _check('call $channelId');
+    await holdCall?.future;
     return grant;
   }
 

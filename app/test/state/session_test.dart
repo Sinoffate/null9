@@ -17,18 +17,20 @@ void main() {
   late FakeCallService calls;
   late Session session;
 
+  Session make() => Session(
+    address: ServerAddress.parse('voice.example.org'),
+    api: api,
+    account: FakeNull9Api.ann,
+    connectLive: live.connect,
+    calls: calls,
+    onSignedOut: () {},
+  );
+
   setUp(() {
     api = FakeNull9Api();
     live = FakeLive();
     calls = FakeCallService();
-    session = Session(
-      address: ServerAddress.parse('voice.example.org'),
-      api: api,
-      account: FakeNull9Api.ann,
-      connectLive: live.connect,
-      calls: calls,
-      onSignedOut: () {},
-    );
+    session = make();
     addTearDown(() => session.dispose());
   });
 
@@ -280,19 +282,65 @@ void main() {
       expect(calls.leaveCount, 1);
     });
 
+    /// Starts to join, holds it at each wait in turn, and does [meanwhile].
+    Future<void> interrupt(Future<void> Function() meanwhile) async {
+      for (final isEarly in [true, false]) {
+        final hold = Completer<void>();
+        if (isEarly) {
+          api.holdCall = hold;
+        } else {
+          api.holdCall = null;
+          calls.holdJoin = hold;
+        }
+        await start();
+        final joining = session.joinCall(channel('workshop'), testKey: key);
+        await pumpEventQueue();
+        await meanwhile();
+        hold.complete();
+        await joining;
+        final reason = isEarly ? 'waiting for the server' : 'connecting';
+        expect(calls.state.value.phase, CallPhase.idle, reason: reason);
+        if (isEarly) expect(calls.joined, isNull, reason: reason);
+        session.dispose();
+        session = make();
+      }
+    }
+
+    test('never start after signing out', () async {
+      await interrupt(() async => session.dispose());
+    });
+
+    test('never start after leaving', () async {
+      await interrupt(() async => session.leaveCall());
+    });
+
+    test('never start in a server that was left', () async {
+      await interrupt(() async {
+        live.push({'type': 'removed', 'server_id': 's1'});
+        await pumpEventQueue();
+      });
+    });
+
+    test('do not start if signed out while leaving the last one', () async {
+      await start();
+      await session.joinCall(channel('workshop'), testKey: key);
+      calls.joined = null;
+      final hold = calls.holdLeave = Completer();
+      final joining = session.joinCall(channel('workshop'), testKey: key);
+      await pumpEventQueue();
+      session.dispose();
+      hold.complete();
+      await joining;
+      expect(calls.joined, isNull);
+      session = make();
+    });
+
     test('are left when signing out', () async {
       await start();
       await session.joinCall(channel('workshop'), testKey: key);
       session.dispose();
       expect(calls.leaveCount, 1);
-      session = Session(
-        address: ServerAddress.parse('voice.example.org'),
-        api: api,
-        account: FakeNull9Api.ann,
-        connectLive: live.connect,
-        calls: calls,
-        onSignedOut: () {},
-      );
+      session = make();
     });
   });
 

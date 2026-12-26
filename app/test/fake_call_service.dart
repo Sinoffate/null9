@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
@@ -17,6 +19,12 @@ class FakeCallService implements CallService {
 
   int leaveCount = 0;
   CallAccess? joined;
+
+  /// Holds back leaving until it completes.
+  Completer<void>? holdLeave;
+
+  /// Holds back joining until it completes.
+  Completer<void>? holdJoin;
   CallException? joinError;
   CallException? shareError;
   AudioDevice? microphone;
@@ -40,12 +48,14 @@ class FakeCallService implements CallService {
   Future<void> join(CallAccess access) async {
     if (joinError case final error?) throw error;
     joined = access;
+    await holdJoin?.future;
     state.value = const CallState(phase: CallPhase.inCall, people: [me]);
   }
 
   @override
   Future<void> leave() async {
     leaveCount++;
+    await holdLeave?.future;
     state.value = const CallState();
   }
 
