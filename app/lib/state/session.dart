@@ -126,6 +126,7 @@ class Session extends ChangeNotifier {
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
+  final _notificationChanges = StreamController<void>.broadcast();
   final _ended = Completer<void>();
 
   /// New messages from others, as they arrive.
@@ -137,6 +138,10 @@ class Session extends ChangeNotifier {
 
   /// The ids of channels that are gone, or that the person may no longer see.
   Stream<String> get lostChannels => _lostChannels.stream;
+
+  /// When the notification settings on the server may differ from those known
+  /// here: after every new connection, and after a change on another device.
+  Stream<void> get notificationChanges => _notificationChanges.stream;
 
   /// Completes once the person is signed out.
   Future<void> get ended => _ended.future;
@@ -421,7 +426,10 @@ class Session extends ChangeNotifier {
   void _onUpdate(LiveUpdate update) {
     switch (update) {
       case LiveReady(:final cursors):
+        _notificationChanges.add(null);
         _onReady(cursors);
+      case LiveNotificationsChanged():
+        _notificationChanges.add(null);
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -856,7 +864,13 @@ class Session extends ChangeNotifier {
     for (final timeline in _open) {
       timeline.dispose();
     }
-    for (final stream in [_arrivals, _reads, _deletions, _lostChannels]) {
+    for (final stream in [
+      _arrivals,
+      _reads,
+      _deletions,
+      _lostChannels,
+      _notificationChanges,
+    ]) {
       unawaited(stream.close());
     }
     _ended.complete();
