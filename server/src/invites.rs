@@ -81,6 +81,16 @@ pub async fn redeem(db: &mut PgConnection, code: &str, user_id: Uuid) -> Result<
     if Access::find(db, server_id, user_id).await?.is_some() {
         return Ok(server_id);
     }
+    // Waits if the account is being deleted at this moment.
+    let exists: Option<bool> = sqlx::query_scalar(
+        "SELECT true FROM users WHERE id = $1 AND NOT being_deleted FOR KEY SHARE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *db)
+    .await?;
+    if exists.is_none() {
+        return Err(Error::Unauthorized("This account was deleted."));
+    }
     let banned: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM bans WHERE server_id = $1 AND user_id = $2)",
     )

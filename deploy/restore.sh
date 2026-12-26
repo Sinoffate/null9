@@ -46,3 +46,5 @@ if [ "$swapped" = false ]; then
 fi
 in_database psql -qU postgres -c "DROP DATABASE null9_replaced" < /dev/null
 echo "Restored. Everyone has to sign in again."
+echo "Accounts that were deleted after this backup was made are back. Delete them again:"
+echo "docker compose exec -T server /null9-server delete-account <username>"

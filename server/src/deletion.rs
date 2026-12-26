@@ -1,0 +1,273 @@
+//! Deletes accounts, in two steps. The first is short: nobody can use the account any
+//! more, and it cannot be undone. The second erases what the person wrote and shared, a
+//! few messages at a time, so that years of them do not hold up everyone else. It
+//! carries on after a restart.
+
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use serde::Deserialize;
+use sqlx::{PgConnection, PgPool};
+use tokio::time::timeout;
+use uuid::Uuid;
+
+use crate::{
+    App,
+    auth::{self, Caller},
+    error::{Error, Result},
+    events::{self, Event},
+    extract::Json,
+    members, servers,
+};
+
+type State = axum::extract::State<App>;
+
+const BATCH: i64 = 500;
+/// How often to look for accounts that were deleted on the command line, or whose
+/// messages could not be erased before.
+const EVERY: Duration = Duration::from_secs(60);
+
+#[derive(Deserialize)]
+pub struct Confirm {
+    password: String,
+}
+
+/// Deletes the caller's own account.
+pub async fn delete_me(
+    app: State,
+    caller: Caller,
+    Json(body): Json<Confirm>,
+) -> Result<StatusCode> {
+    app.limits.password_change(caller.user_id)?;
+    let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+        .bind(caller.user_id)
+        .fetch_one(&app.db)
+        .await?;
+    // A longer password cannot be the right one, and would only take time.
+    let matches = body.password.len() <= 1_000
+        && auth::verify_password(&app, body.password, Some(stored.clone())).await?;
+    if !matches {
+        return Err(Error::Forbidden("That is not your password. Nothing was deleted."));
+    }
+    close(&app.db, caller.user_id, &stored, None).await?;
+    app.erase.notify_one();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// What the command line shows before it deletes an account.
+#[derive(sqlx::FromRow)]
+pub struct Summary {
+    pub id: Uuid,
+    pub password_hash: String,
+    pub messages: i64,
+    pub files: i64,
+    pub reactions: i64,
+    /// The names of the servers they own.
+    pub owns: Vec<String>,
+}
+
+/// Fails with `NotFound` if there is no such account.
+pub async fn look_up(db: &PgPool, username: &str) -> Result<Summary> {
+    let found = sqlx::query_as(
+        "SELECT id, password_hash,
+             (SELECT count(*) FROM messages WHERE author_id = u.id AND deleted_at IS NULL)
+                 AS messages,
+             (SELECT count(*) FROM files WHERE uploader_id = u.id) AS files,
+             (SELECT count(*) FROM reactions WHERE user_id = u.id) AS reactions,
+             ARRAY(SELECT name FROM servers WHERE owner_id = u.id ORDER BY name) AS owns
+         FROM users u WHERE username = $1",
+    )
+    .bind(username)
+    .fetch_one(db)
+    .await?;
+    Ok(found)
+}
+
+/// The first step. `password_hash` is the one that was checked: if it has changed since,
+/// nothing is deleted. Servers that the person owns go to `heir`.
+pub async fn close(
+    db: &PgPool,
+    user_id: Uuid,
+    password_hash: &str,
+    heir: Option<Uuid>,
+) -> Result<()> {
+    const CHANGED: Error = Error::Conflict("Your account was just changed. Try again.");
+    let mut tx = db.begin().await?;
+    // One at a time, or the last two administrators could both go.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 account deletion'))")
+        .execute(&mut *tx)
+        .await?;
+    // First the servers, always in the same order, and then the account. Everything else
+    // locks them in that order too.
+    let joined = memberships(&mut tx, user_id).await?;
+    for server_id in &joined {
+        match events::lock_server(&mut tx, *server_id).await {
+            // It was deleted just now.
+            Err(Error::NotFound) => {}
+            other => other?,
+        }
+    }
+    let is_admin: Option<bool> = sqlx::query_scalar(
+        "SELECT is_admin FROM users
+         WHERE id = $1 AND password_hash = $2 AND NOT being_deleted FOR UPDATE",
+    )
+    .bind(user_id)
+    .bind(password_hash)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let is_admin = is_admin.ok_or(CHANGED)?;
+    // From here on, they cannot join or create a server.
+    let servers = memberships(&mut tx, user_id).await?;
+    if servers.iter().any(|id| !joined.contains(id)) {
+        return Err(CHANGED);
+    }
+    if is_admin && is_last_admin(&mut tx, user_id).await? {
+        return Err(Error::Conflict(
+            "This is the last account that can create servers. Create another one on the \
+             server first.",
+        ));
+    }
+    let owned: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM servers WHERE owner_id = $1")
+        .bind(user_id)
+        .fetch_all(&mut *tx)
+        .await?;
+    for server_id in owned {
+        let Some(heir) = heir else {
+            return Err(Error::Conflict("Hand over or delete the servers you own first."));
+        };
+        servers::set_owner(&mut tx, server_id, heir, None).await?;
+    }
+
+    // Before anything else is announced, so that their devices hear first why this happens.
+    events::wake_user(&mut tx, user_id).await?;
+    for server_id in servers {
+        members::remove_member(&mut tx, server_id, user_id).await?;
+    }
+    for query in [
+        "DELETE FROM invites WHERE created_by = $1",
+        "DELETE FROM sessions WHERE user_id = $1",
+        // No username can hold a bracket, so nobody can sign in with this or take it.
+        "UPDATE users SET being_deleted = true, username = '(' || gen_random_uuid() || ')',
+             display_name = 'Deleted account', password_hash = '', is_admin = false,
+             do_not_disturb = false
+         WHERE id = $1",
+    ] {
+        sqlx::query(query).bind(user_id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn memberships(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Uuid>> {
+    let query = "SELECT server_id FROM members WHERE user_id = $1 ORDER BY 1";
+    Ok(sqlx::query_scalar(query).bind(user_id).fetch_all(db).await?)
+}
+
+async fn is_last_admin(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
+    let query = "SELECT NOT EXISTS (SELECT FROM users WHERE is_admin AND id <> $1)";
+    Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
+}
+
+/// Finishes every deletion that was started, for ever.
+pub async fn watch(app: App) {
+    loop {
+        if let Err(error) = erase_all(&app).await {
+            tracing::warn!(?error, "could not finish deleting an account, trying again");
+        }
+        let _ = timeout(EVERY, app.erase.notified()).await;
+    }
+}
+
+async fn erase_all(app: &App) -> Result<()> {
+    let accounts: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM users WHERE being_deleted").fetch_all(&app.db).await?;
+    for user_id in accounts {
+        erase(&app.db, user_id).await?;
+        app.wake_file_removal();
+    }
+    Ok(())
+}
+
+/// The second step. Harmless to repeat, or to run twice at once.
+pub async fn erase(db: &PgPool, user_id: Uuid) -> Result<()> {
+    while let Some(server_id) = next_server(db, user_id).await? {
+        while !erase_some(db, server_id, user_id).await? {}
+    }
+    let mut tx = db.begin().await?;
+    for query in [
+        // Moderators may have named the person in it.
+        "UPDATE log SET details = details - 'reason' WHERE user_id = $1",
+        // Those about messages hold the id of the message instead.
+        "UPDATE events SET kind = 'account_deleted', subject_id = NULL
+         WHERE subject_id = $1 AND channel_id IS NULL",
+        // Everything else that refers to them goes with it, or forgets who they were.
+        "DELETE FROM users WHERE id = $1 AND being_deleted",
+    ] {
+        sqlx::query(query).bind(user_id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A server that still holds something the person wrote. They may have left it long ago.
+async fn next_server(db: &PgPool, user_id: Uuid) -> Result<Option<Uuid>> {
+    for query in [
+        "SELECT c.server_id FROM messages m JOIN channels c ON c.id = m.channel_id
+         WHERE m.author_id = $1 LIMIT 1",
+        "SELECT c.server_id FROM reactions r JOIN messages m ON m.id = r.message_id
+         JOIN channels c ON c.id = m.channel_id WHERE r.user_id = $1 LIMIT 1",
+    ] {
+        let found = sqlx::query_scalar(query).bind(user_id).fetch_optional(db).await?;
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
+}
+
+/// Returns true once nothing of theirs is left in the server.
+async fn erase_some(db: &PgPool, server_id: Uuid, user_id: Uuid) -> Result<bool> {
+    let mut tx = db.begin().await?;
+    match events::lock_server(&mut tx, server_id).await {
+        // Deleted just now, with everything in it.
+        Err(Error::NotFound) => return Ok(true),
+        other => other?,
+    }
+    // Empty records stay, so that threads hold together. Those that were deleted before
+    // lose their author too.
+    let messages: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE messages SET body = '', author_id = NULL, edited_at = NULL,
+             deleted_at = coalesce(deleted_at, now())
+         WHERE id = ANY(ARRAY(
+             SELECT m.id FROM messages m JOIN channels c ON c.id = m.channel_id
+             WHERE m.author_id = $1 AND c.server_id = $2 LIMIT $3))
+         RETURNING id",
+    )
+    .bind(user_id)
+    .bind(server_id)
+    .bind(BATCH)
+    .fetch_all(&mut *tx)
+    .await?;
+    for query in [
+        "DELETE FROM mentions WHERE message_id = ANY($1)",
+        "DELETE FROM files WHERE message_id = ANY($1)",
+        "DELETE FROM reactions WHERE message_id = ANY($1)",
+    ] {
+        sqlx::query(query).bind(&messages).execute(&mut *tx).await?;
+    }
+    let is_done = (messages.len() as i64) < BATCH;
+    if is_done {
+        sqlx::query(
+            "DELETE FROM reactions r USING messages m, channels c
+             WHERE r.user_id = $1 AND m.id = r.message_id AND c.id = m.channel_id
+                 AND c.server_id = $2",
+        )
+        .bind(user_id)
+        .bind(server_id)
+        .execute(&mut *tx)
+        .await?;
+        events::emit(&mut tx, server_id, Event::AccountDeleted).await?;
+    }
+    tx.commit().await?;
+    Ok(is_done)
+}
