@@ -1,5 +1,5 @@
 # Updates the installed app by pressing its own buttons. $Trial is the folder that trial-build made.
-param([Parameter(Mandatory)] [string] $Trial, [switch] $Blind)
+param([Parameter(Mandatory)] [string] $Trial)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 # Flutter tells what is on the screen through the older of Windows' two ways.
@@ -78,16 +78,10 @@ function Wait-Part($Pattern, $Seconds = 60) {
         Select-Object -First 5 | ForEach-Object { Write-Host "  $($_.ProviderName): $($_.Message)" }
     throw "Nothing on the screen says $Pattern."
 }
-$places = @{}
-$script:unread = $false
 function Push-Part($Pattern) {
-    # Without reading the screen, press where it was the last time.
-    if ($script:unread) { Start-Sleep 12; $part = $places[$Pattern] }
-    else {
-        [void](Wait-Part $Pattern)
-        Start-Sleep 1
-        $part = $places[$Pattern] = Wait-Part $Pattern
-    }
+    [void](Wait-Part $Pattern)
+    Start-Sleep 1
+    $part = Wait-Part $Pattern
     Save-Shot ($Pattern -replace '\W', '')
     [void][Win.Api]::SetCursorPos([int]($part.X + $part.Width / 2), [int]($part.Y + $part.Height / 2))
     Start-Sleep -Milliseconds 200
@@ -133,18 +127,6 @@ Write-Host 'ok: a changed file is refused, and the app goes on'
 
 Copy-Item "$Trial\right.exe" $new -Force
 Push-Part '^Update$'
-if ($Blind) {
-    $places['^Restart to update$'] = Wait-Part '^Restart to update$'
-    $old.Kill()
-    $old.WaitForExit()
-    $old = Start-Process "$app\null9.exe" -PassThru
-    Start-Sleep 5
-    $old.Refresh()
-    [void][Win.Api]::SetForegroundWindow($old.MainWindowHandle)
-    $script:unread = $true
-    Push-Part '^Null9 0\.3\.1 is out$'
-    Push-Part '^Update$'
-}
 Push-Part '^Restart to update$'
 $seen = @{}
 $until = (Get-Date).AddSeconds(45)
@@ -170,11 +152,12 @@ Get-ChildItem $dumps -ErrorAction Ignore | ForEach-Object {
     Write-Host "Crash: $($_.Name)"
     if (Test-Path $cdb) { & $cdb -z $_.FullName -y "$symbols" -c '.ecxr;r;kn 40;q' | Select-Object -Last 70 | Out-Host } else { Write-Host 'No cdb here.' }
 }
-$script:unread = $false
 for ($i = 0; -not $old.HasExited -and $i -lt 60; $i++) { Start-Sleep 1 }
 if (-not $old.HasExited) { throw 'The old version is still running.' }
 Push-Part '^Updates$'
 [void](Wait-Part 'You have Null9 0\.3\.1')
+if (Get-ChildItem $dumps) { throw 'The app crashed on the way.' }
+if ($seen.Values | Where-Object Name -eq 'WerFault') { throw 'Something crashed on the way.' }
 Save-Shot 'updated'
 if ((Get-Version) -ne '0.3.1') { throw "Expected 0.3.1, got $(Get-Version)." }
 Write-Host 'ok: the app updated itself to 0.3.1 and started again'

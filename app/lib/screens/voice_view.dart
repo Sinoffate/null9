@@ -6,7 +6,6 @@ import '../state/call_volumes.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
-import 'call_bar.dart';
 import 'parts.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
@@ -42,19 +41,12 @@ class _Join extends StatefulWidget {
 }
 
 class _JoinState extends State<_Join> {
-  final _testKey = TextEditingController();
   bool _isBusy = false;
-
-  @override
-  void dispose() {
-    _testKey.dispose();
-    super.dispose();
-  }
 
   Future<void> _join() async {
     if (_isBusy) return;
     setState(() => _isBusy = true);
-    await widget.session.joinCall(widget.channel, testKey: _testKey.text);
+    await widget.session.joinCall(widget.channel);
     if (mounted) setState(() => _isBusy = false);
   }
 
@@ -79,17 +71,8 @@ class _JoinState extends State<_Join> {
                 )
               else ...[
                 const Text(
-                  'Calls are for testing only for now. Everyone types the same '
-                  'test key, which encrypts the call. Agree on it somewhere '
-                  'other than Null9.',
+                  'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
-                ),
-                LabelledField(
-                  label: 'Test key, at least 16 characters',
-                  controller: _testKey,
-                  isSecret: true,
-                  isEnabled: !_isBusy,
-                  onSubmitted: _join,
                 ),
                 FilledButton(
                   onPressed: _isBusy ? null : _join,
@@ -124,6 +107,7 @@ class _InCall extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final voice = session.voice;
     final calls = session.calls;
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
@@ -178,13 +162,13 @@ class _InCall extends StatelessWidget {
                 label: 'Microphone',
                 load: calls.microphones,
                 onPicked: (device) =>
-                    attemptCall(context, () => calls.useMicrophone(device)),
+                    voice.change(voice.settings.withMicrophone(device.id)),
               ),
               DevicePicker(
                 label: 'Speaker',
                 load: calls.speakers,
                 onPicked: (device) =>
-                    attemptCall(context, () => calls.useSpeaker(device)),
+                    voice.change(voice.settings.withSpeaker(device.id)),
               ),
             ],
           ),

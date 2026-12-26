@@ -1,5 +1,6 @@
 name: Update trial builds
 
+# Second build: the Windows app no longer crashes when it quits.
 # Two versions of the app with throwaway keys, to try an update between them. Their updates
 # come from the test machine itself, so nothing is published.
 on:

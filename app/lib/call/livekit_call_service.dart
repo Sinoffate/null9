@@ -8,10 +8,13 @@ import 'package:livekit_client/livekit_client.dart';
 
 import 'call_access.dart';
 import 'call_encryption.dart';
+import 'call_key_link.dart';
 import 'call_room.dart';
 import 'call_service.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
+import 'key_agreement.dart';
+import 'people_in_call.dart';
 import 'retry.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
@@ -23,7 +26,7 @@ import 'tolerant_connectivity.dart';
 class LiveKitCallService implements CallService {
   LiveKitCallService({
     this.openMicrophone = GatedMicrophone.open,
-    this.prepareEncryption = _withTestKey,
+    this.prepareEncryption = _prepareEncryption,
   }) {
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
@@ -45,6 +48,10 @@ class LiveKitCallService implements CallService {
   );
 
   CallEncryption? _encryption;
+  CallKeyLink? _keys;
+
+  /// How the connection to the media server is doing. The keys can still be missing.
+  CallPhase _connection = CallPhase.idle;
   Room? _room;
   EventsListener<RoomEvent>? _events;
   GatedMicrophone? _microphone;
@@ -68,13 +75,14 @@ class LiveKitCallService implements CallService {
   final Future<GatedMicrophone> Function(bool Function() isAllowed)
   openMicrophone;
 
-  /// Everyone still types a test key. Calls through the Null9 server will use
-  /// [CallEncryption.withKeyForEach].
   @visibleForTesting
   final Future<CallEncryption> Function(CallAccess access) prepareEncryption;
 
-  static Future<CallEncryption> _withTestKey(CallAccess access) =>
-      CallEncryption.withTestKey(access.testKey);
+  static Future<CallEncryption> _prepareEncryption(CallAccess access) =>
+      switch (access.testKey) {
+        final key? => CallEncryption.withTestKey(key),
+        null => CallEncryption.withKeyForEach(access.identity),
+      };
 
   /// The connection itself, so that tests can break it.
   @visibleForTesting
@@ -93,6 +101,7 @@ class LiveKitCallService implements CallService {
     _isDeafened = false;
     _isMicrophoneOpen = microphoneOpen;
     _delay = null;
+    _connection = CallPhase.joining;
     // Leaving can happen during any wait below. Then stop, and close whatever
     // was opened since.
     final attempt = ++_attempt;
@@ -104,13 +113,6 @@ class LiveKitCallService implements CallService {
       final encryption = await prepareEncryption(access);
       if (isCancelled()) return await encryption.dispose();
       _encryption = encryption;
-      // The options mark what we send as encrypted. The manager does the work.
-      room = _room = callRoom(
-        RoomOptions(
-          encryption: E2EEOptions(keyProvider: encryption.keyProvider),
-        ),
-        CallConnections(decrypt: encryption.decrypt),
-      );
       encryption
         ..onChanged = () {
           if (_encryption == encryption) _refresh();
@@ -119,6 +121,36 @@ class LiveKitCallService implements CallService {
           if (_encryption != encryption) return;
           _end('Encryption stopped working, so you left the call.');
         };
+
+      if (access.keys case final channel?) {
+        problem = 'Could not agree on keys with the others. Try again.';
+        encryption.hasKeys = false;
+        final keys = await CallKeyLink.open(
+          channel: channel,
+          me: access.identity,
+          encryption: encryption,
+          onChanged: () {
+            if (_encryption == encryption) _onKeysChanged();
+          },
+        );
+        if (isCancelled()) return keys.close();
+        _keys = keys;
+        await keys.join();
+        if (isCancelled()) return;
+        if (keys.phase != KeyPhase.ready) {
+          problem = _keyProblem(keys) ?? problem;
+          throw CallException(problem);
+        }
+      }
+
+      problem = 'Could not set up encryption.';
+      // The options mark what we send as encrypted. The manager does the work.
+      room = _room = callRoom(
+        RoomOptions(
+          encryption: E2EEOptions(keyProvider: encryption.keyProvider),
+        ),
+        CallConnections(decrypt: encryption.decrypt),
+      );
       await encryption.takeOver(room);
       if (isCancelled()) return;
       _listen(room);
@@ -147,6 +179,11 @@ class LiveKitCallService implements CallService {
         await microphone.stop();
         return;
       }
+      // They can also end just before there is a room to close.
+      if (_keys case final keys? when _keyProblem(keys) != null) {
+        problem = _keyProblem(keys)!;
+        throw CallException(problem);
+      }
     } catch (_) {
       if (isCancelled()) {
         await microphone?.stop();
@@ -155,7 +192,12 @@ class LiveKitCallService implements CallService {
         if (notice != null) throw CallException(notice);
         return;
       }
-      await _close(const CallState());
+      final isBroken = _keys?.phase == KeyPhase.notPrivate;
+      await _close(
+        CallState(
+          notPrivate: isBroken ? NotPrivate.brokenRule : NotPrivate.agreeing,
+        ),
+      );
       throw CallException(problem);
     }
     _checks = Timer.periodic(const Duration(seconds: 2), (_) {
@@ -170,10 +212,38 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> leave() => _close(const CallState());
 
-  Future<void> _end(String notice) async {
+  Future<void> _end(
+    String notice, [
+    NotPrivate reason = NotPrivate.agreeing,
+  ]) async {
     if (_room == null) return;
-    await _close(CallState(notice: notice));
+    await _close(CallState(notice: notice, notPrivate: reason));
   }
+
+  void _onKeysChanged() {
+    final keys = _keys;
+    _refresh();
+    if (keys == null || _room == null) return;
+    if (_keyProblem(keys) case final problem?) {
+      unawaited(
+        _end(
+          problem,
+          keys.phase == KeyPhase.notPrivate
+              ? NotPrivate.brokenRule
+              : NotPrivate.agreeing,
+        ),
+      );
+    }
+  }
+
+  /// Why there will be no more keys, or null while there still may be.
+  static String? _keyProblem(CallKeyLink keys) => switch (keys.phase) {
+    KeyPhase.joining || KeyPhase.ready => null,
+    KeyPhase.ended => whyCallEnded(keys.reason),
+    KeyPhase.notPrivate =>
+      'You left the call, because the server broke a rule that keeps calls '
+          'private.',
+  };
 
   /// Closes everything, and then shows [after]. By then, the person may already
   /// have left or joined again. Then this says nothing.
@@ -183,14 +253,21 @@ class LiveKitCallService implements CallService {
     final room = _room;
     final events = _events;
     final encryption = _encryption;
+    final keys = _keys;
+    // Anything below may take long, or never finish.
+    for (final device in devices) {
+      device?.mediaStreamTrack.enabled = false;
+    }
     encryption?.stopAttaching();
     _checks?.cancel();
     _room = null;
     _events = null;
     _encryption = null;
+    _keys = null;
     _microphone = null;
     _stopLevel = null;
     _share = null;
+    keys?.close();
     // Stop these first. The room only knows the ones it already sends.
     for (final device in devices) {
       await device?.stop();
@@ -515,8 +592,9 @@ class LiveKitCallService implements CallService {
   Future<void> setVolume(CallPerson person, double volume) async {
     _volumes[person.id] = volume;
     for (final other
-        in _room?.remoteParticipants.values ?? const <RemoteParticipant>[]) {
-      if (other.identity == person.id) await _applyVolume(other);
+        in _room?.remoteParticipants.values.toList() ??
+            const <RemoteParticipant>[]) {
+      await _applyVolume(other);
     }
     _refresh();
   }
@@ -524,11 +602,10 @@ class LiveKitCallService implements CallService {
   /// This never opens a closed track. The library keeps those silent whatever
   /// their volume.
   Future<void> _applyVolume(RemoteParticipant person) async {
-    final volume = _volumes[person.identity];
-    if (volume == null) return;
-    for (final publication in person.audioTrackPublications) {
+    for (final publication in person.audioTrackPublications.toList()) {
+      final volume = _volumes[_ownerOf(person, publication)];
       final track = publication.track;
-      if (track != null) {
+      if (volume != null && track != null) {
         await rtc.Helper.setVolume(volume, track.mediaStreamTrack);
       }
     }
@@ -591,8 +668,10 @@ class LiveKitCallService implements CallService {
 
   /// Opens or closes every track as [CallEncryption] says, then updates [state].
   void _refresh([CallPhase? phase]) {
+    if (phase != null) _connection = phase;
     final room = _room;
     if (room == null) return;
+    final keys = _keys;
     final people = <Participant>[
       ?room.localParticipant,
       ...room.remoteParticipants.values,
@@ -613,18 +692,34 @@ class LiveKitCallService implements CallService {
       }
     }
     state.value = CallState(
-      phase: phase ?? state.value.phase,
+      phase: _connection == CallPhase.inCall && !(_encryption?.hasKeys ?? false)
+          ? CallPhase.reconnecting
+          : _connection,
       isMuted: _isMuted,
       isDeafened: _isDeafened,
+      isMicrophoneOpen: _mayTalk && _isSending(_microphone),
       delay: _delay,
-      people: [for (final person in people) _describe(person)],
+      code: keys?.code,
+      notPrivate: switch (keys) {
+        null => NotPrivate.typedKey,
+        _ when keys.phase == KeyPhase.ready => null,
+        _ => NotPrivate.agreeing,
+      },
+      people: peopleInCall(
+        me: _me,
+        senders: people.map(_describe),
+        withKeys: keys?.people ?? const [],
+        nameOf: keys?.channel.nameOf,
+        volumes: _volumes,
+        isMuted: _isMuted,
+      ),
       shares: [
         for (final person in people)
           for (final publication in person.videoTrackPublications)
             if (publication.source == TrackSource.screenShareVideo)
               CallShare(
                 id: publication.sid,
-                name: _nameOf(person),
+                name: _nameOf(_ownerOf(person, publication), person),
                 isMine: person is LocalParticipant,
                 isEncrypted: _isOpen(publication),
               ),
@@ -632,19 +727,32 @@ class LiveKitCallService implements CallService {
     );
   }
 
-  CallPerson _describe(Participant person) {
-    final tracks = person.trackPublications.values;
-    return CallPerson(
-      id: person.identity,
-      name: _nameOf(person),
-      isMe: person is LocalParticipant,
-      isMuted: person is LocalParticipant ? _isMuted : person.isMuted,
-      isEncrypted: tracks.isNotEmpty && tracks.every(_isOpen),
-      isTalking: person.isSpeaking,
-      volume: _volumes[person.identity] ?? 1,
-    );
-  }
+  Sender _describe(Participant person) => Sender(
+    identity: person.identity,
+    name: person.name,
+    isMe: person is LocalParticipant,
+    isMuted: person.isMuted,
+    isSpeaking: person.isSpeaking,
+    tracks: [
+      for (final publication in person.trackPublications.values)
+        (
+          owner: _ownerOf(person, publication),
+          isAudio: publication.kind == TrackType.AUDIO,
+          isOpen: _isOpen(publication),
+        ),
+    ],
+  );
 
-  String _nameOf(Participant person) =>
-      person.name.isEmpty ? person.identity : person.name;
+  /// Our own name in the call. With real keys, the media server has no say in it.
+  String get _me => _keys?.me ?? _room?.localParticipant?.identity ?? '';
+
+  /// Whose keys a track uses. Before it has any, nothing of it is played.
+  String _ownerOf(Participant person, TrackPublication publication) =>
+      person is LocalParticipant
+      ? _me
+      : _encryption?.ownerOf(publication) ?? person.identity;
+
+  String _nameOf(String id, Participant person) =>
+      _keys?.channel.nameOf(id.split(':').first) ??
+      (person.name.isEmpty ? id : person.name);
 }

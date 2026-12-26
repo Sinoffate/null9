@@ -181,9 +181,29 @@ pub async fn unban(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The servers that someone is in, always in the same order.
+pub async fn servers_of(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Uuid>> {
+    let query = "SELECT server_id FROM members WHERE user_id = $1 ORDER BY 1";
+    Ok(sqlx::query_scalar(query).bind(user_id).fetch_all(db).await?)
+}
+
+/// Locks those servers. Do this before locking the account, as everything else does, or
+/// two requests could wait for each other.
+pub async fn lock_servers_of(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Uuid>> {
+    let servers = servers_of(db, user_id).await?;
+    for server_id in &servers {
+        match events::lock_server(db, *server_id).await {
+            // It was deleted just now.
+            Err(Error::NotFound) => {}
+            other => other?,
+        }
+    }
+    Ok(servers)
+}
+
 /// Returns false if they were not a member. Their invites go too, so that they
 /// cannot use one to come straight back.
-async fn remove_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<bool> {
+pub async fn remove_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<bool> {
     let removed = sqlx::query("DELETE FROM members WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)

@@ -1,0 +1,171 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/permissions/models.dart';
+import 'package:null9/permissions/parts.dart';
+
+import 'open_app.dart';
+
+void main() {
+  late OpenApp it;
+  setUp(() => it = OpenApp());
+
+  /// Ann as a lead, with fewer permissions, on a server of Mako's.
+  void asLead() {
+    it.api.serverList = [
+      serverWith(
+        ownerId: 'mako',
+        held: {'view_channel', 'manage_roles', 'kick_members'},
+      ),
+    ];
+    it.api.memberList = [
+      for (final member in people)
+        if (member.id != 'ann') member,
+      const Member(
+        id: 'ann',
+        username: 'ann',
+        displayName: 'Ann',
+        roleIds: {'lead'},
+      ),
+    ];
+  }
+
+  Finder tick(String permission) => find.descendant(
+    of: find.widgetWithText(PermissionRow, permission),
+    matching: find.byType(Checkbox),
+  );
+
+  testDesktop('only shows server settings to people who can use them', (
+    tester,
+  ) async {
+    it.api.serverList = [
+      serverWith(ownerId: 'mako', held: {'view_channel', 'send_messages'}),
+    ];
+    await it.open(tester);
+    expect(find.text('Server settings'), findsNothing);
+  });
+
+  testDesktop('counts who has each role, the highest first', (tester) async {
+    await it.openSettings(tester, 'Roles');
+    double top(String text) =>
+        tester.getTopLeft(find.widgetWithText(PickRow, text)).dy;
+    expect(top('Lead'), lessThan(top('Moderator')));
+    expect(top('Builder'), lessThan(top('Everyone')));
+    expect(
+      find.descendant(
+        of: find.widgetWithText(PickRow, 'Everyone'),
+        matching: find.text('4 people'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.widgetWithText(PickRow, 'Builder'),
+        matching: find.text('1 person'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testDesktop('saves only what changed, and keeps what it does not know', (
+    tester,
+  ) async {
+    await it.openSettings(tester, 'Roles');
+    await tapOn(tester, find.widgetWithText(PickRow, 'Moderator'));
+    expect(isEnabled(tester, 'Save'), isFalse);
+    await tapOn(tester, tick('Read the log'));
+    await tapOn(tester, button('Save'));
+    expect(
+      it.api.log,
+      contains(
+        'change role mod, may from_a_newer_server kick_members view_log',
+      ),
+    );
+  });
+
+  testDesktop('says when a role could not be saved', (tester) async {
+    await it.openSettings(tester, 'Roles');
+    await tapOn(tester, find.widgetWithText(PickRow, 'Builder'));
+    await tester.enterText(field('Role name'), 'Maker');
+    await tester.pumpAndSettle();
+    it.permissions.refusal = const ApiException(ApiProblem.refused, 'Too long');
+    await tapOn(tester, button('Save'));
+    expect(find.text('Too long'), findsOneWidget);
+    expect(isEnabled(tester, 'Save'), isTrue);
+  });
+
+  testDesktop('offers only what this person may give', (tester) async {
+    asLead();
+    await it.openSettings(tester, 'Roles');
+    expect(find.textContaining('Your highest role is Lead'), findsOneWidget);
+    expect(find.byTooltip('Move Lead down'), findsNothing);
+    await tapOn(tester, find.widgetWithText(PickRow, 'Moderator'));
+    expect(tester.widget<Checkbox>(tick('Remove people')).onChanged, isNotNull);
+    expect(tester.widget<Checkbox>(tick('Read the log')).onChanged, isNull);
+    expect(
+      find.text('You cannot give this, because you do not have it'),
+      findsWidgets,
+    );
+    // Up would put it level with their own role.
+    IconButton move(String tooltip) => tester.widget(
+      find.ancestor(
+        of: find.byTooltip(tooltip),
+        matching: find.byType(IconButton),
+      ),
+    );
+    expect(move('Move Moderator up').onPressed, isNull);
+    expect(move('Move Moderator down').onPressed, isNotNull);
+    await tapOn(tester, find.widgetWithText(PickRow, 'Lead'));
+    expect(button('Save'), findsNothing);
+  });
+
+  testDesktop('moves a role with buttons', (tester) async {
+    await it.openSettings(tester, 'Roles');
+    await tapOn(tester, find.byTooltip('Move Builder up'));
+    expect(it.api.log, contains('change role builder, to 2'));
+  });
+
+  testDesktop('asks before deleting a role', (tester) async {
+    await it.openSettings(tester, 'Roles');
+    await tapOn(tester, find.widgetWithText(PickRow, 'Builder'));
+    await tapOn(tester, button('Delete role'));
+    expect(it.api.log, isNot(contains('delete role builder')));
+    await tapOn(
+      tester,
+      find.descendant(
+        of: find.byType(ActionDialog),
+        matching: button('Delete role'),
+      ),
+    );
+    expect(it.api.log, contains('delete role builder'));
+  });
+
+  testDesktop('makes a role from a starting point, within limits', (
+    tester,
+  ) async {
+    asLead();
+    it.permissions.offers = const [
+      ReadyMadeRole('Moderator', {'kick_members', 'ban_members'}),
+    ];
+    await it.openSettings(tester, 'Roles');
+    await tapOn(tester, button('Make a role'));
+    await tapOn(tester, find.text('Start as Moderator'));
+    expect(find.textContaining('is left out'), findsOneWidget);
+    await tapOn(tester, button('Make role'));
+    expect(it.api.log, contains('make role Moderator: kick_members'));
+  });
+
+  testWidgets('shows the list and one role in turn on a phone', (tester) async {
+    await it.openSettings(tester, 'Roles', size: phone);
+    expect(find.text('Role name'), findsNothing);
+    await tapOn(tester, find.widgetWithText(PickRow, 'Builder'));
+    expect(find.text('Role name'), findsOneWidget);
+    await tapOn(tester, find.text('All roles'));
+    expect(find.text('Role name'), findsNothing);
+    await tapOn(tester, find.byTooltip('Back'));
+    expect(find.text('Channel permissions'), findsOneWidget);
+    await tapOn(tester, find.byTooltip('Back'));
+    expect(find.text('netcode'), findsOneWidget);
+  });
+}

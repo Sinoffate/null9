@@ -18,6 +18,7 @@ import 'package:null9/state/settings.dart';
 import 'package:null9/updates/update_checks.dart';
 
 import '../test/fake_settings_store.dart';
+import '../test/fake_voice.dart';
 
 /// Uses the app against a real Null9 server. The README says how to start one.
 void main() {
@@ -44,7 +45,7 @@ void main() {
     final name = 'Test ${DateTime.now().millisecondsSinceEpoch}';
     AppModel make() => AppModel(
       store: SystemSessionStore(),
-      calls: LiveKitCallService(),
+      voice: voiceFor(LiveKitCallService()),
       makeApi: HttpNull9Api.new,
       connectLive: connectLive,
     );
