@@ -27,8 +27,8 @@ The first version of the app, for testing calls between a few people.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
-- Join a call that is encrypted between the people in it. Their apps agree on the keys by
-  themselves, and make new ones whenever someone joins or leaves.
+- Join a call that is encrypted between the people in it. Compare the call code with
+  someone to be sure that nobody else is in between, and see when a new device joins.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. The call bar always says whether others hear you.
@@ -49,6 +49,4 @@ The first version of the app, for testing calls between a few people.
 
 - On Linux with Wayland, only whole screens can be shared, and the desktop asks twice.
 - Calls and screen sharing have not been tried on Windows or Android yet.
-- You cannot check yet that nobody else was let into a call in secret. That takes a code to
-  compare, which the app does not show yet.
 - On Android, there are no notifications, and you cannot share your screen.

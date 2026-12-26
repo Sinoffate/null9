@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'call_encryption.dart';
 import 'call_key_library.dart';
@@ -101,6 +102,12 @@ class CallKeyLink {
 
   /// Everyone who has the keys, as LiveKit names them.
   Iterable<String> get people => _keys.members.map((member) => member.identity);
+
+  /// The public device key of each of them, as text.
+  Map<String, String> get deviceKeys => {
+    for (final member in _keys.members)
+      member.identity: base64Encode(member.deviceKey),
+  };
 
   /// The call code as people read it to each other, or null without keys.
   String? get code => _keys.code.isEmpty

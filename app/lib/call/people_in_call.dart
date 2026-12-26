@@ -26,11 +26,12 @@ class Sender {
 ///
 /// Sound belongs to the person whose keys it uses, because only they can have sent it.
 /// [nameOf] gives someone's name on the Null9 server. It is null in a test call, which has
-/// no such server.
+/// no such server. [deviceKeys] has the public key of each device in the keys.
 List<CallPerson> peopleInCall({
   required String me,
   required Iterable<Sender> senders,
   required Iterable<String> withKeys,
+  required Map<String, String> deviceKeys,
   required String Function(String userId)? nameOf,
   required Map<String, double> volumes,
   required bool isMuted,
@@ -54,6 +55,7 @@ List<CallPerson> peopleInCall({
         name: nameOf?.call(id.split(':').first),
         isMuted: id == me ? isMuted : null,
         volume: volumes[id] ?? 1,
+        deviceKey: deviceKeys[id],
       ),
   ];
 }
@@ -65,6 +67,7 @@ CallPerson _describe(
   required String? name,
   required bool? isMuted,
   required double volume,
+  required String? deviceKey,
 }) {
   bool isTheirs(({String owner, bool isAudio, bool isOpen}) track) =>
       isMe || track.owner == id;
@@ -85,5 +88,6 @@ CallPerson _describe(
           sender.tracks.any((track) => track.isAudio && isTheirs(track)),
     ),
     volume: volume,
+    deviceKey: deviceKey,
   );
 }
