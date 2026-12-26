@@ -2,7 +2,6 @@ name: Server package
 
 on:
   pull_request:
-    paths: ["deploy/**", "server/**", "docs/self-hosting.md", ".github/workflows/server-package.yml"]
   push:
     branches: [main]
     paths: ["deploy/**", "server/**", "docs/self-hosting.md", ".github/workflows/server-package.yml"]
@@ -11,7 +10,34 @@ permissions:
   contents: read
 
 jobs:
+  # A required check has to report on every pull request, so this workflow always
+  # starts and skips the work when nothing it covers has changed.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.compare.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The pull request merged into its base, and that base to compare with.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: compare
+        name: See if anything covered here has changed
+        run: |
+          needed=true
+          # Pointing a pull request at another base starts no new run, so a pass with
+          # the work skipped must only ever be a comparison with main.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD -- deploy server docs/self-hosting.md .github/workflows/server-package.yml)
+            [ -n "$changed" ] || needed=false
+          fi
+          echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
+
   call:
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -26,6 +52,8 @@ jobs:
   # GitHub has no Arch machines, so this runs Docker inside an Arch container. The
   # install command is the one in docs/self-hosting.md.
   arch:
+    needs: changes
+    if: needs.changes.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -46,3 +74,25 @@ jobs:
               done
               cat /tmp/dockerd.log
               exit 1'
+
+  # The one to require. A skipped job counts as passed only when "changes" worked
+  # and said there was nothing to do.
+  package:
+    name: Server package checks
+    if: always()
+    needs: [changes, call, arch]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check the results of the other jobs
+        env:
+          NEEDED: ${{ needs.changes.outputs.needed }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Needed: $NEEDED. Results: $RESULTS"
+          case "$NEEDED $RESULTS" in
+            *failure* | *cancelled*) exit 1 ;;
+            "true "*skipped*) exit 1 ;;
+            "true "* | "false "*) ;;
+            *) exit 1 ;;
+          esac
