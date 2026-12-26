@@ -60,6 +60,58 @@ void main() {
     await isClosed.future.timeout(const Duration(seconds: 2));
   });
 
+  test('nor can one that was given up on during its TLS handshake', () async {
+    final folder = await Directory.systemTemp.createTemp('null9-test-');
+    addTearDown(() => folder.delete(recursive: true));
+    final key = '${folder.path}/key.pem';
+    final certificate = '${folder.path}/certificate.pem';
+    final made = await Process.run('openssl', [
+      ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1'],
+      ...['-keyout', key, '-out', certificate, '-subj', '/CN=localhost'],
+      ...['-addext', 'subjectAltName=DNS:localhost'],
+    ]);
+    expect(made.exitCode, 0, reason: '${made.stderr}');
+    // For the rest of this test file, and only here.
+    SecurityContext.defaultContext.setTrustedCertificates(certificate);
+    final ours = SecurityContext()
+      ..useCertificateChain(certificate)
+      ..usePrivateKey(key);
+
+    final server = await ServerSocket.bind('localhost', 0);
+    addTearDown(server.close);
+    var wait = Duration.zero;
+    var ended = Completer<int>();
+    server.listen((socket) async {
+      await Future<void>.delayed(wait);
+      final secure = await SecureSocket.secureServer(socket, ours);
+      var bytes = 0;
+      secure.listen(
+        (data) {
+          bytes += data.length;
+          secure.destroy();
+          ended.complete(bytes);
+        },
+        onDone: () => ended.isCompleted ? null : ended.complete(bytes),
+        onError: (_) {},
+      );
+    });
+    Future<void> attempt() => expectLater(
+      CallSocket.connect(
+        Uri.parse('wss://localhost:${server.port}/rtc'),
+        limit: const Duration(milliseconds: 300),
+      ),
+      throwsA(isA<WebSocketException>()),
+    );
+
+    await attempt();
+    expect(await ended.future, isPositive, reason: 'in time, it asks to join');
+
+    wait = const Duration(milliseconds: 600);
+    ended = Completer();
+    await attempt();
+    expect(await ended.future, 0);
+  });
+
   test('the call uses it, and gives up no later than the kit', () {
     expect(
       CallSocket.limit,

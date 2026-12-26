@@ -39,8 +39,29 @@ class CallSocket extends LiveKitWebSocket {
       throw UnsupportedError('Certificate pinning');
     }
     final client = io.HttpClient();
-    // This also ends an attempt that is still being made.
-    final giveUp = Timer(limit, () => client.close(force: true));
+    var isLate = false;
+    // This does not end a TLS handshake, so the check below closes the connection
+    // after one, before anything is sent over it.
+    final giveUp = Timer(limit, () {
+      isLate = true;
+      client.close(force: true);
+    });
+    client.connectionFactory = (url, proxyHost, proxyPort) async {
+      final attempt = await switch (proxyHost) {
+        final proxy? => io.Socket.startConnect(proxy, proxyPort!),
+        _ when url.isScheme('https') => io.SecureSocket.startConnect(
+          url.host,
+          url.port,
+        ),
+        _ => io.Socket.startConnect(url.host, url.port),
+      };
+      final socket = attempt.socket.then((socket) {
+        if (!isLate) return socket;
+        socket.destroy();
+        throw const io.SocketException('Took too long');
+      });
+      return io.ConnectionTask.fromSocket(socket, attempt.cancel);
+    };
     try {
       return CallSocket._(
         await io.WebSocket.connect(
