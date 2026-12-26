@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/updates/release.dart';
@@ -55,6 +57,28 @@ void main() {
     expect(told, 1);
     await updater.restart();
     expect((installer.installs, quits), (1, 1));
+  });
+
+  test('does not cut off a call that started while it installed', () async {
+    installer.onInstall = () =>
+        calls.state.value = const CallState(phase: CallPhase.inCall);
+    await updater.download();
+    await updater.restart();
+    expect((installer.starts, quits), (0, 0));
+    expect(updater.phase, UpdatePhase.ready);
+    installer.onInstall = null;
+    calls.state.value = const CallState();
+    await updater.restart();
+    expect((installer.starts, quits), (1, 1));
+  });
+
+  test('gets out of any other error too', () async {
+    installer.error = const FileSystemException();
+    download.update.deleteError = const FileSystemException();
+    await updater.download();
+    await updater.restart();
+    expect(updater.phase, UpdatePhase.idle);
+    expect(updater.problem, contains('could not be installed'));
   });
 
   test('says why a download failed, and can try again', () async {

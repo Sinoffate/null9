@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 
 import 'release.dart';
 import 'update_download.dart';
@@ -8,9 +11,16 @@ import 'update_file.dart';
 abstract interface class UpdateInstaller {
   UpdateSystem get system;
 
-  /// Installs [update] and starts it. The app closes right after.
+  /// Does everything that leaves the running version as it is.
   Future<void> install(CheckedUpdate update);
+
+  /// Starts the new version. The app closes right after.
+  Future<void> start(CheckedUpdate update);
 }
+
+const _failed = UpdateException(
+  'The update could not be installed. The version you have still works.',
+);
 
 /// Installs beside the running version, in the person's own folder, with the
 /// script that comes in the archive.
@@ -70,8 +80,11 @@ class LinuxInstaller implements UpdateInstaller {
       }
       await quiet.wait;
       if (await tar.exitCode != 0) throw _failed;
+      final app = '${unpacked.path}/null9';
+      // The script goes by this version, and the signature by the list's.
+      if (await _versionOf(app) != update.version) throw _failed;
       final script = await Process.run('sh', [
-        '${unpacked.path}/null9/install.sh',
+        '$app/install.sh',
       ], environment: _environment);
       if (script.exitCode != 0) {
         // It says which system libraries are missing.
@@ -84,16 +97,36 @@ class LinuxInstaller implements UpdateInstaller {
       await unpacked.delete(recursive: true);
     }
     await _deleteOld(update.version);
-    await start('$_base/current/null9');
   }
 
-  static const _failed = UpdateException(
-    'The update could not be installed. The version you have still works.',
-  );
+  /// Starts it on its own, so that it goes on after this version.
+  @override
+  Future<void> start(CheckedUpdate update) async {
+    try {
+      await Process.start(
+        '$_base/current/null9',
+        const [],
+        mode: ProcessStartMode.detached,
+      );
+    } on ProcessException {
+      throw const UpdateException(
+        'The update is installed, but could not be started. Close Null9 and '
+        'open it again.',
+      );
+    }
+  }
 
-  /// Starts the new version on its own, so that it goes on after this one.
-  Future<void> start(String path) =>
-      Process.start(path, const [], mode: ProcessStartMode.detached);
+  static Future<AppVersion?> _versionOf(String app) async {
+    try {
+      final file = File('$app/data/flutter_assets/version.json');
+      return switch (jsonDecode(await file.readAsString())) {
+        {'version': final String version} => AppVersion.tryParse(version),
+        _ => null,
+      };
+    } on FormatException {
+      return null;
+    }
+  }
 
   /// Keeps the new version and the running one, to go back to by hand.
   Future<void> _deleteOld(AppVersion fresh) async {
@@ -109,6 +142,51 @@ class LinuxInstaller implements UpdateInstaller {
       }
     } on FileSystemException {
       // They only take up space.
+    }
+  }
+}
+
+/// Starts the installer, which closes what is left of this version, replaces it
+/// and starts the new one.
+class WindowsInstaller implements UpdateInstaller {
+  WindowsInstaller._();
+
+  /// Null if the app is not where that installer puts it.
+  static WindowsInstaller? find({
+    String? executable,
+    Map<String, String>? environment,
+  }) {
+    final data = (environment ?? Platform.environment)['LOCALAPPDATA'];
+    if (data == null || data.isEmpty) return null;
+    final running = executable ?? Platform.resolvedExecutable;
+    // Windows takes capital and small letters for the same.
+    return running.toLowerCase() ==
+            '$data\\Programs\\Null9\\null9.exe'.toLowerCase()
+        ? WindowsInstaller._()
+        : null;
+  }
+
+  @override
+  UpdateSystem get system => UpdateSystem.windows;
+
+  /// Nothing, because the installer closes the app.
+  @override
+  Future<void> install(CheckedUpdate update) async {}
+
+  @override
+  Future<void> start(CheckedUpdate update) async {
+    try {
+      // Nothing can change the file until this app closes, so this starts the
+      // one that was checked.
+      await Process.start(update.file.path, const [
+        '/VERYSILENT',
+        '/SUPPRESSMSGBOXES',
+        '/NORESTART',
+        '/RELAUNCH=1',
+      ], mode: ProcessStartMode.detached);
+    } on ProcessException catch (error) {
+      debugPrint('Update install: Windows error ${error.errorCode}');
+      throw _failed;
     }
   }
 }

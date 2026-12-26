@@ -45,13 +45,16 @@ void main() {
   });
 
   /// Archives an app that only notes that it was started, and downloads it.
-  Future<CheckedUpdate> makeUpdate({String? script}) async {
+  Future<CheckedUpdate> makeUpdate({
+    String? script,
+    String version = '0.3.0',
+  }) async {
     final app = '${home.path}/make/null9';
     void write(String name, String text) => File('$app/$name')
       ..createSync(recursive: true)
       ..writeAsStringSync(text);
     write('null9', '#!/bin/sh\necho started > "${home.path}/started"\n');
-    write('data/flutter_assets/version.json', '{"version":"0.3.0"}');
+    write('data/flutter_assets/version.json', '{"version":"$version"}');
     write('null9.svg', '<svg/>');
     write(
       'install.sh',
@@ -103,13 +106,16 @@ void main() {
     'installs the new version, starts it and keeps the running one',
     () async {
       final update = await makeUpdate();
-      await find('${base.path}/current/null9')!.install(update);
+      final installer = find('${base.path}/current/null9')!;
+      await installer.install(update);
       expect(Link('${base.path}/current').targetSync(), '0.3.0');
       expect(
         base.listSync(followLinks: false).map((e) => e.path.split('/').last),
         unorderedEquals(['current', '0.2.0', '0.3.0']),
       );
       final started = File('${home.path}/started');
+      expect(started.existsSync(), isFalse);
+      await installer.start(update);
       for (var n = 0; n < 50 && !started.existsSync(); n++) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
@@ -124,6 +130,19 @@ void main() {
       throwsA(
         isA<UpdateException>().having((e) => e.message, 'why', 'No libsecret.'),
       ),
+    );
+    expect(Link('${base.path}/current').targetSync(), '0.2.0');
+    expect(
+      base.listSync(followLinks: false).map((e) => e.path.split('/').last),
+      unorderedEquals(['current', '0.1.0', '0.2.0']),
+    );
+  });
+
+  test('refuses an archive that holds another version', () async {
+    final update = await makeUpdate(version: '0.4.0');
+    await expectLater(
+      find('${base.path}/0.2.0/null9')!.install(update),
+      throwsA(isA<UpdateException>()),
     );
     expect(Link('${base.path}/current').targetSync(), '0.2.0');
     expect(
