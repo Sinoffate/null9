@@ -52,7 +52,9 @@ class FakeCallService implements CallService {
     if (joinError case final error?) throw error;
     joined = access;
     state.value = const CallState(phase: CallPhase.joining);
+    final leftBefore = leaveCount;
     await holdJoin?.future;
+    if (leaveCount != leftBefore) return;
     state.value = const CallState(phase: CallPhase.inCall, people: [me]);
   }
 
