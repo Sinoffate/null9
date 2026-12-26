@@ -12,6 +12,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CallDevice>>
 abstract class CallDevice implements RustOpaqueInterface {
+  /// The same device and key for one call, without anything from other calls.
+  CallDevice forCall();
+
   Uint8List keyPackage();
 
   factory CallDevice({required String identity}) =>

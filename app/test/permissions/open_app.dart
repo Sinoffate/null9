@@ -1,0 +1,198 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/server_address.dart';
+import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/permissions/models.dart';
+import 'package:null9/screens/null9.dart';
+import 'package:null9/screens/parts.dart';
+import 'package:null9/state/app_model.dart';
+import 'package:null9/state/session.dart';
+import 'package:null9/state/session_store.dart';
+import 'package:null9/state/settings.dart';
+import 'package:null9/updates/update_checks.dart';
+
+import '../fake_call_service.dart';
+import '../fake_live.dart';
+import '../fake_null9_api.dart';
+import '../fake_session_store.dart';
+import '../fake_settings_store.dart';
+import '../notifications/fake_notices.dart';
+import 'fake_permission_api.dart';
+
+const desktop = Size(1440, 900);
+const phone = Size(390, 844);
+
+/// What the owner of an up-to-date server may do.
+const all = {
+  'administrator',
+  'manage_server',
+  'kick_members',
+  'ban_members',
+  'time_out_members',
+  'view_log',
+  'create_invites',
+  'view_channel',
+  'send_messages',
+  'attach_files',
+  'manage_messages',
+  'manage_channels',
+  'manage_roles',
+  'connect',
+  'speak',
+  'share_screen',
+};
+const _member = {'view_channel', 'send_messages', 'connect', 'speak'};
+
+const roles = [
+  Role(id: 'lead', name: 'Lead', position: 3, permissions: {'manage_roles'}),
+  Role(
+    id: 'mod',
+    name: 'Moderator',
+    position: 2,
+    permissions: {'kick_members', 'from_a_newer_server'},
+  ),
+  Role(id: 'builder', name: 'Builder', position: 1),
+  Role(id: 'all', name: 'everyone', position: 0, permissions: _member),
+];
+
+/// Tess is a builder, Mako a lead. Ann owns the server unless [ownerId] says
+/// otherwise.
+ServerDetails serverWith({
+  String ownerId = 'ann',
+  Set<String> held = all,
+  int seq = 100,
+}) => ServerDetails(
+  id: 's1',
+  name: 'nullHybrid',
+  seq: seq,
+  ownerId: ownerId,
+  permissions: held,
+  roles: roles,
+  groups: [Group(id: 'staff', name: 'Staff', permissions: held)],
+  channels: [
+    Channel(
+      id: 'netcode',
+      name: 'netcode',
+      kind: ChannelKind.text,
+      permissions: held,
+    ),
+    Channel(
+      id: 'room',
+      name: 'Staff room',
+      kind: ChannelKind.voice,
+      groupId: 'staff',
+      followsGroup: true,
+      permissions: held,
+    ),
+    Channel(
+      id: 'roadmap',
+      name: 'roadmap',
+      kind: ChannelKind.text,
+      groupId: 'staff',
+      permissions: held,
+    ),
+  ],
+);
+
+const people = [
+  Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+  Member(
+    id: 'tess',
+    username: 'tess',
+    displayName: 'Tess',
+    roleIds: {'builder'},
+  ),
+  Member(id: 'mako', username: 'mako', displayName: 'Mako', roleIds: {'lead'}),
+  Member(id: 'vee', username: 'vee', displayName: 'Vee'),
+];
+
+/// Runs as on Linux. Tests count as Android otherwise.
+void testDesktop(String about, WidgetTesterCallback body) => testWidgets(
+  about,
+  body,
+  variant: TargetPlatformVariant.only(TargetPlatform.linux),
+);
+
+/// The whole app, signed in as Ann on a server with roles and a group.
+class OpenApp {
+  final api = FakeNull9Api()
+    ..serverList = [serverWith()]
+    ..memberList = people;
+  final live = FakeLive();
+  final calls = FakeCallService();
+  late AppModel app;
+
+  FakePermissionApi get permissions => api.permissions;
+  Session get session => app.session!;
+
+  Future<void> open(WidgetTester tester, {Size size = desktop}) async {
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    app = AppModel(
+      store: FakeSessionStore()
+        ..saved = SavedSession(
+          ServerAddress.parse('voice.example.org'),
+          'token',
+          api.account,
+        ),
+      calls: calls,
+      makeApi: (_) => api,
+      connectLive: (_, _) => live.connect(),
+    );
+    final settings = Settings(FakeSettingsStore());
+    final notifications = AppNotifications(
+      app: app,
+      device: settings,
+      system: FakeNotices(),
+    );
+    addTearDown(notifications.dispose);
+    await tester.pumpWidget(
+      Null9(
+        app: app,
+        settings: settings,
+        notifications: notifications,
+        updates: UpdateChecks(settings)..isOn = false,
+      ),
+    );
+    await app.start();
+    await tester.pumpAndSettle();
+    live.ready({'s1': 100});
+    await tester.pumpAndSettle();
+    addTearDown(app.dispose);
+  }
+
+  /// Opens one part of the server's settings.
+  Future<void> openSettings(
+    WidgetTester tester,
+    String part, {
+    Size size = desktop,
+  }) async {
+    await open(tester, size: size);
+    await tapOn(tester, find.text('Server settings'));
+    await tapOn(tester, find.text(part).first);
+    api.log.clear();
+  }
+}
+
+Finder field(String label) => find.descendant(
+  of: find.byWidgetPredicate((w) => w is LabelledField && w.label == label),
+  matching: find.byType(EditableText),
+);
+
+Finder button(String label) => find.ancestor(
+  of: find.text(label),
+  matching: find.bySubtype<ButtonStyleButton>(),
+);
+
+bool isEnabled(WidgetTester tester, String label) =>
+    tester.widget<ButtonStyleButton>(button(label)).enabled;
+
+Future<void> tapOn(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}

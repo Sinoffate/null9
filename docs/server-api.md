@@ -56,6 +56,7 @@ wording:
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
 | `GET /me/sessions` | | Signed-in devices. `current` marks this one |
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
+| `POST /me/delete` | `password` | `204`. [Deletes the account](#deleting-an-account) |
 
 - Registering needs an invite and joins that server.
 - A username has 2 to 32 characters: `a` to `z`, digits, dots, dashes and
@@ -65,6 +66,26 @@ wording:
   so it cannot be shown again.
 - `is_admin` means the account may create servers. It gives no access to servers
   that belong to someone else.
+
+### Deleting an account
+
+`POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
+`403`. The answer is `409` while the person owns a server, and for the last account with
+`is_admin`. If no answer arrives, the account may be gone: signing in shows which.
+
+- The username, display name, password hash, sessions, memberships and invites go before
+  the answer. Their live connections close with `4002`, and calls go on without them, with
+  new keys. Someone else can take the username.
+- The server then erases messages, files and reactions, a few hundred at a time. A deleted
+  message that still has replies stays as an empty one. Its `author_id` is
+  `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
+  `author_name` is "Deleted account".
+- Other people get `resync` for each server once that is done, and load it again.
+- Bans, timeouts, mutes and removals on the person go too. Those they gave stay, and
+  `banned_by`, `given_by` or `set_by` becomes `null`.
+- The log keeps its entries with `actor_id` or `user_id` set to `null`, and without the
+  `reason` in entries about them.
+- What other people wrote stays as it is. A mention then holds an id that leads to nobody.
 
 ## Servers and members
 
@@ -142,9 +163,10 @@ deleted after 90 days.
 
 Entries come newest first, 50 at a time, as `entries` and `has_more`. For the next ones,
 pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was about) and
-`action` each narrow it down. An entry has `id`, `created_at`, `actor_id`, `action`,
-`user_id`, `role_id`, `channel_id`, `group_id` and `details`. Ids that do not apply are
-`null`. A role, channel or group may have been deleted since.
+`action` each narrow it down. An entry has `id`, `created_at`, `actor_id`, `by_server`,
+`action`, `user_id`, `role_id`, `channel_id`, `group_id` and `details`. Ids that do not apply
+are `null`. Without an `actor_id`, `by_server` tells what the server did by itself from what
+was done by someone who has deleted their account since. A role, channel or group may have been deleted since.
 
 | `action` | `details` |
 | --- | --- |
@@ -537,7 +559,7 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `ready` | Updates have started, from `cursors` | Show that it is connected |
 | `event` | Something changed in `server_id` | See below, then store `seq` |
-| `resync` | Too much was missed | Load the server again, and any open channel |
+| `resync` | Too much was missed, or an account was deleted | Load the server again, and any open channel |
 | `joined` | The person joined `server_id` | Load it |
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
@@ -601,6 +623,7 @@ start from now. The server then sends:
 | 1013 | Something failed. Connect again after a pause |
 | 4000 | The first message was not a valid `resume` |
 | 4001 | The session has ended. Sign in again |
+| 4002 | The account was deleted |
 
 ## Limits
 
@@ -664,7 +687,12 @@ input:
 ```sh
 null9-server create-admin ann
 null9-server reset-password ann
+null9-server delete-account ann --give-servers-to ben
 null9-server healthcheck
 ```
+
+`delete-account` shows what will go and reads the username once more to confirm. Without
+`--give-servers-to`, it refuses while the person owns a server. The new owner must be a
+member of all of them.
 
 `GET /healthz` answers `200` when the server and its database work.

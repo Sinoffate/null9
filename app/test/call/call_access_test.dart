@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_key_link.dart';
 
 const _key = 'correct horse battery';
 
@@ -81,4 +82,37 @@ void main() {
     expect(text, isNot(contains('token-value')));
     expect(text, isNot(contains(_key)));
   });
+
+  group('through a Null9 server', () {
+    CallAccess access(String server, String token) => CallAccess.withCallKeys(
+      server: server,
+      token: token,
+      keys: _NoChannel(),
+    );
+
+    test('has no test key, and knows who the token is for', () {
+      // Its middle part is {"sub":"user:session"}.
+      final one = access('wss://a.org', 'e30.eyJzdWIiOiJ1c2VyOnNlc3Npb24ifQ.x');
+      expect(one.testKey, isNull);
+      expect(one.identity, 'user:session');
+    });
+
+    for (final token in ['', 'a', 'a.b.c', 'e30.e30.x']) {
+      test('refuses the broken token "$token"', () {
+        expect(
+          () => access('wss://a.org', token).identity,
+          throwsA(isA<CallAccessException>()),
+        );
+      });
+    }
+
+    test('refuses an address that is not protected', () {
+      expect(
+        () => access('ws://a.org', 'a'),
+        throwsA(isA<CallAccessException>()),
+      );
+    });
+  });
 }
+
+class _NoChannel extends Fake implements KeyChannel {}

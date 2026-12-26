@@ -47,7 +47,7 @@ class _Track extends Fake implements RemoteAudioTrack {
 class _Person extends Fake implements RemoteParticipant {
   _Person(this.identity);
   @override
-  final String identity;
+  String identity;
 }
 
 class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
@@ -268,6 +268,13 @@ void main() {
       await tester.pump();
       expect(encryption.isWorkingOn(next), isTrue);
       expect(encryption.isWorkingOn(first), isFalse);
+    });
+
+    testReceiver('remembers whose keys a track uses', (tester) async {
+      final track = await start(tester, 'ann');
+      expect(encryption.ownerOf(track), 'ann');
+      await stop(tester, track, 'ann');
+      expect(encryption.ownerOf(track), isNull);
     });
 
     testReceiver('closes the earlier track when it gets another one', (

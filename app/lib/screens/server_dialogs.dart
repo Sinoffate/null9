@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../permissions/channel_access.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
@@ -271,6 +272,7 @@ class _ChannelDialog extends StatefulWidget {
 class _ChannelDialogState extends State<_ChannelDialog> {
   final _name = TextEditingController();
   ChannelKind _kind = ChannelKind.voice;
+  late ChannelAccess _access = ChannelAccess.first(widget.session);
   bool _isBusy = false;
   String? _problem;
 
@@ -291,7 +293,12 @@ class _ChannelDialogState extends State<_ChannelDialog> {
       _problem = null;
     });
     try {
-      await widget.session.createChannel(name, _kind);
+      await widget.session.createChannel(
+        name,
+        _kind,
+        groupId: _access.groupId,
+        overrides: _access.overridesFor(widget.session),
+      );
       if (mounted) Navigator.pop(context);
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -343,6 +350,11 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             controller: _name,
             isEnabled: !_isBusy,
             onSubmitted: _make,
+          ),
+          ChannelAccessPicker(
+            session: widget.session,
+            value: _access,
+            onChanged: (access) => setState(() => _access = access),
           ),
           if (_problem case final problem?) Problem(problem),
           Text(

@@ -83,6 +83,40 @@ void main() {
     live.stop();
   });
 
+  testWidgets('passes call messages both ways', (tester) async {
+    live.start();
+    await tester.pump();
+    live.send({'type': 'call_leave'});
+    expect(server.socket.sent, hasLength(1), reason: 'not ready yet');
+    server.ready();
+    server.push({'type': 'call_wait', 'channel_id': 'c', 'more': 1});
+    await tester.pump();
+    expect((updates.last as LiveCall).message, {
+      'type': 'call_wait',
+      'channel_id': 'c',
+      'more': 1,
+    });
+    live.send({'type': 'call_leave'});
+    expect(server.socket.sent.last, {'type': 'call_leave'});
+    server.drop();
+    await tester.pump();
+    live.send({'type': 'call_leave'});
+    expect(server.socket.sent, hasLength(2));
+    live.stop();
+    live.send({'type': 'call_leave'});
+  });
+
+  testWidgets('drops a connection that sends too much at once', (tester) async {
+    live.start();
+    await tester.pump();
+    server.ready();
+    server.push({'type': 'call_wait', 'channel_id': 'x' * (256 * 1024)});
+    await tester.pump();
+    expect(server.socket.isClosed, isTrue);
+    expect(updates, [isA<LiveReady>()]);
+    live.stop();
+  });
+
   testWidgets('tries at once when asked', (tester) async {
     server.failure = ApiException.offline;
     live.start();

@@ -4,6 +4,9 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../notifications/notification_settings.dart';
+import '../permissions/http_permission_api.dart';
+import '../permissions/models.dart';
+import '../permissions/permission_api.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -13,7 +16,11 @@ typedef _Send = Future<HttpClientResponse> Function(
   String path, {
   Json? body,
   Map<String, String>? query,
+  _Content? content,
 });
+
+/// What an upload sends.
+typedef _Content = ({int size, Stream<List<int>> parts});
 
 class HttpNull9Api implements Null9Api {
   HttpNull9Api(this.address, {this.timeout = const Duration(seconds: 15)})
@@ -27,12 +34,10 @@ class HttpNull9Api implements Null9Api {
   String? token;
 
   @override
-  void Function()? onSignedOut;
+  late final PermissionApi permissions = HttpPermissionApi(_ask);
 
-  static const _notNull9 = ApiException(
-    ApiProblem.notNull9,
-    'There is no Null9 server at that address.',
-  );
+  @override
+  void Function()? onSignedOut;
 
   /// Far more than the server ever sends at once.
   static const _largestAnswer = 16 * 1024 * 1024;
@@ -61,6 +66,7 @@ class HttpNull9Api implements Null9Api {
       String path, {
       Json? body,
       Map<String, String>? query,
+      _Content? content,
     }) async {
       final opened = await _client.openUrl(method, address.api(path, query));
       request = opened;
@@ -73,6 +79,7 @@ class HttpNull9Api implements Null9Api {
         opened.headers.contentType = ContentType.json;
         opened.add(utf8.encode(jsonEncode(body)));
       }
+      if (content != null) await _upload(opened, content);
       return opened.close();
     }
 
@@ -91,7 +98,29 @@ class HttpNull9Api implements Null9Api {
     } on IOException {
       throw ApiException.offline;
     } on FormatException {
-      throw _notNull9;
+      throw ApiException.notNull9;
+    }
+  }
+
+  /// Sends [content]. It may take long, as long as something keeps moving.
+  Future<void> _upload(HttpClientRequest request, _Content content) async {
+    request.contentLength = content.size;
+    request.headers.contentType = ContentType.binary;
+    Timer watch() => Timer(timeout, request.abort);
+    var stalled = watch();
+    try {
+      await request.addStream(
+        content.parts.map((part) {
+          stalled.cancel();
+          stalled = watch();
+          return part;
+        }),
+      );
+    } on Object {
+      request.abort();
+      rethrow;
+    } finally {
+      stalled.cancel();
     }
   }
 
@@ -104,51 +133,45 @@ class HttpNull9Api implements Null9Api {
     } on FormatException {
       // A proxy answers by itself when the server behind it is down.
       if (status >= 500) throw ApiException.offline;
-      throw _notNull9;
+      throw ApiException.notNull9;
     }
     if (status case >= 200 && < 300) return answer;
     if (answer case {
-      'error': {'code': final String code, 'message': final String message},
+      'error':
+          {'code': final String code, 'message': final String message} &&
+          final Json error,
     }) {
       if (code == 'unauthorized' && token != null) onSignedOut?.call();
-      throw ApiException(switch (code) {
-        'unauthorized' => ApiProblem.signedOut,
-        'forbidden' => ApiProblem.forbidden,
-        'not_found' => ApiProblem.notFound,
-        'too_many_requests' => ApiProblem.tooFast,
-        _ => ApiProblem.refused,
-      }, message);
+      throw ApiException(
+        switch (code) {
+          'unauthorized' => ApiProblem.signedOut,
+          'forbidden' => ApiProblem.forbidden,
+          'not_found' => ApiProblem.notFound,
+          'too_many_requests' => ApiProblem.tooFast,
+          'conflict' => ApiProblem.conflict,
+          _ => ApiProblem.refused,
+        },
+        message,
+        roleId: _idIn(error, 'role_id'),
+        userId: _idIn(error, 'user_id'),
+      );
     }
-    throw _notNull9;
+    throw ApiException.notNull9;
   }
+
+  static String? _idIn(Json error, String name) => switch (error[name]) {
+    final String id => id,
+    _ => null,
+  };
 
   static Future<String> _read(HttpClientResponse response) async {
     final bytes = BytesBuilder(copy: false);
     await for (final part in response) {
       bytes.add(part);
-      if (bytes.length > _largestAnswer) throw _notNull9;
+      if (bytes.length > _largestAnswer) throw ApiException.notNull9;
     }
     return utf8.decode(bytes.takeBytes());
   }
-
-  /// Turns an answer into a model. A surprise in it means another kind of server.
-  Future<T> _get<T>(Future<Object?> answer, T Function(Json) read) async {
-    final json = await answer;
-    try {
-      return read(json as Json);
-    } on TypeError {
-      throw _notNull9;
-    } on ArgumentError {
-      throw _notNull9;
-    } on FormatException {
-      throw _notNull9;
-    }
-  }
-
-  Future<List<T>> _list<T>(Future<Object?> answer, T Function(Json) read) =>
-      _get(answer.then((list) => {'list': list}), (json) {
-        return listOf(json['list'], read);
-      });
 
   static String get _deviceName => switch (Platform.operatingSystem) {
     'linux' => 'Linux',
@@ -161,7 +184,7 @@ class HttpNull9Api implements Null9Api {
   Future<SignedIn> signIn({
     required String username,
     required String password,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'POST',
       '/sign-in',
@@ -180,7 +203,7 @@ class HttpNull9Api implements Null9Api {
     required String username,
     required String password,
     String? displayName,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'POST',
       '/register',
@@ -199,22 +222,22 @@ class HttpNull9Api implements Null9Api {
   Future<void> signOut() => _ask('POST', '/sign-out');
 
   @override
-  Future<Account> me() => _get(_ask('GET', '/me'), Account.fromJson);
+  Future<Account> me() => readAnswer(_ask('GET', '/me'), Account.fromJson);
 
   @override
   Future<List<ServerSummary>> servers() =>
-      _list(_ask('GET', '/servers'), ServerSummary.fromJson);
+      readAnswers(_ask('GET', '/servers'), ServerSummary.fromJson);
 
   @override
   Future<ServerDetails> server(String serverId) =>
-      _get(_ask('GET', '/servers/$serverId'), ServerDetails.fromJson);
+      readAnswer(_ask('GET', '/servers/$serverId'), ServerDetails.fromJson);
 
   @override
   Future<List<Member>> members(String serverId) async {
     const pageSize = 200;
     final all = <Member>[];
     while (true) {
-      final page = await _list(
+      final page = await readAnswers(
         _ask(
           'GET',
           '/servers/$serverId/members',
@@ -228,7 +251,7 @@ class HttpNull9Api implements Null9Api {
   }
 
   @override
-  Future<ServerSummary> createServer(String name) => _get(
+  Future<ServerSummary> createServer(String name) => readAnswer(
     _ask('POST', '/servers', body: {'name': name}),
     ServerSummary.fromJson,
   );
@@ -238,7 +261,7 @@ class HttpNull9Api implements Null9Api {
     String serverId, {
     required int maxUses,
     required int expiresInHours,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'POST',
       '/servers/$serverId/invites',
@@ -248,7 +271,7 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<String> acceptInvite(String code) => _get(
+  Future<String> acceptInvite(String code) => readAnswer(
     _ask('POST', '/invites/accept', body: {'code': code}),
     (json) => json['server_id'] as String,
   );
@@ -258,18 +281,26 @@ class HttpNull9Api implements Null9Api {
     String serverId, {
     required String name,
     required ChannelKind kind,
-  }) => _get(
+    String? groupId,
+    List<PermissionOverride> overrides = const [],
+  }) => readAnswer(
     _ask(
       'POST',
       '/servers/$serverId/channels',
-      body: {'name': name, 'kind': kind.name},
+      body: {
+        'name': name,
+        'kind': kind.name,
+        'group_id': ?groupId,
+        if (overrides.isNotEmpty)
+          'overrides': [for (final entry in overrides) entry.toJson()],
+      },
     ),
     (json) => json['id'] as String,
   );
 
   @override
   Future<Message> message(String messageId) =>
-      _get(_ask('GET', '/messages/$messageId'), Message.fromJson);
+      readAnswer(_ask('GET', '/messages/$messageId'), Message.fromJson);
 
   @override
   Future<MessagePage> messages(
@@ -277,7 +308,7 @@ class HttpNull9Api implements Null9Api {
     int? before,
     int? after,
     int? limit,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'GET',
       '/channels/$channelId/messages',
@@ -291,21 +322,22 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<MessagePage> replies(String rootId, {int? before, int? after}) => _get(
-    _ask(
-      'GET',
-      '/messages/$rootId/replies',
-      query: {
-        if (before != null) 'before': '$before',
-        if (after != null) 'after': '$after',
-      },
-    ),
-    MessagePage.fromJson,
-  );
+  Future<MessagePage> replies(String rootId, {int? before, int? after}) =>
+      readAnswer(
+        _ask(
+          'GET',
+          '/messages/$rootId/replies',
+          query: {
+            if (before != null) 'before': '$before',
+            if (after != null) 'after': '$after',
+          },
+        ),
+        MessagePage.fromJson,
+      );
 
   @override
   Future<MessagePage> search(String serverId, String query, {int? before}) =>
-      _get(
+      readAnswer(
         _ask(
           'POST',
           '/servers/$serverId/search',
@@ -315,7 +347,7 @@ class HttpNull9Api implements Null9Api {
       );
 
   @override
-  Future<ThreadPage> threads(String serverId, {int? before}) => _get(
+  Future<ThreadPage> threads(String serverId, {int? before}) => readAnswer(
     _ask(
       'GET',
       '/servers/$serverId/threads',
@@ -334,17 +366,23 @@ class HttpNull9Api implements Null9Api {
     required String body,
     required String nonce,
     String? threadRootId,
-  }) => _get(
+    List<String> fileIds = const [],
+  }) => readAnswer(
     _ask(
       'POST',
       '/channels/$channelId/messages',
-      body: {'body': body, 'nonce': nonce, 'thread_root_id': ?threadRootId},
+      body: {
+        'body': body,
+        'nonce': nonce,
+        'thread_root_id': ?threadRootId,
+        if (fileIds.isNotEmpty) 'file_ids': fileIds,
+      },
     ),
     Message.fromJson,
   );
 
   @override
-  Future<Message> edit(String messageId, String body) => _get(
+  Future<Message> edit(String messageId, String body) => readAnswer(
     _ask('PATCH', '/messages/$messageId', body: {'body': body}),
     Message.fromJson,
   );
@@ -359,7 +397,7 @@ class HttpNull9Api implements Null9Api {
     String emoji, {
     required bool reacted,
     String? userId,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'PUT',
       '/messages/$messageId/reactions',
@@ -369,8 +407,10 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<List<Reaction>> reactions(String messageId) =>
-      _list(_ask('GET', '/messages/$messageId/reactions'), Reaction.fromJson);
+  Future<List<Reaction>> reactions(String messageId) => readAnswers(
+    _ask('GET', '/messages/$messageId/reactions'),
+    Reaction.fromJson,
+  );
 
   @override
   Future<void> markRead(String channelId, int seq) =>
@@ -379,6 +419,66 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> markThreadRead(String rootId, int seq) =>
       _ask('PUT', '/messages/$rootId/read', body: {'seq': seq});
+
+  @override
+  Future<String> announceFile(
+    String channelId, {
+    required String name,
+    required int size,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/files',
+      body: {'name': name, 'size': size},
+    ),
+    (json) => json['id'] as String,
+  );
+
+  /// How long the answer to an upload may take once everything was handed to the
+  /// system, which can still hold a few megabytes that are on their way.
+  static const _lastPart = Duration(minutes: 2);
+
+  @override
+  Future<void> uploadFile(
+    String fileId,
+    int size,
+    Stream<List<int>> content,
+  ) async {
+    const changed = FileSystemException('The file changed');
+    var read = 0;
+    final isRead = Completer<void>();
+    final (status, text) = await _guard((request) async {
+      final response = request(
+        'PUT',
+        '/files/$fileId/content',
+        content: (
+          size: size,
+          parts: content.transform(
+            StreamTransformer.fromHandlers(
+              handleData: (part, sink) {
+                read += part.length;
+                read > size ? sink.addError(changed) : sink.add(part);
+              },
+              handleDone: (sink) {
+                if (read < size) sink.addError(changed);
+                if (!isRead.isCompleted) isRead.complete();
+                sink.close();
+              },
+            ),
+          ),
+        ),
+      );
+      final answer = await Future.any([
+        response,
+        isRead.future.then((_) => response.timeout(_lastPart)),
+      ]);
+      return (answer.statusCode, await _read(answer).timeout(timeout));
+    });
+    _answer(status, text);
+  }
+
+  @override
+  Future<void> cancelFile(String fileId) => _ask('DELETE', '/files/$fileId');
 
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) async {
@@ -434,18 +534,20 @@ class HttpNull9Api implements Null9Api {
     if (response.statusCode != HttpStatus.ok) {
       final text = await _read(response).timeout(timeout);
       _answer(response.statusCode, text);
-      throw _notNull9;
+      throw ApiException.notNull9;
     }
     await take(response.timeout(timeout));
   });
 
   @override
   Future<CallGrant> joinCall(String channelId) =>
-      _get(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
+      readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
 
   @override
-  Future<NotificationSettings> notificationSettings() =>
-      _get(_ask('GET', '/me/notifications'), NotificationSettings.fromJson);
+  Future<NotificationSettings> notificationSettings() => readAnswer(
+    _ask('GET', '/me/notifications'),
+    NotificationSettings.fromJson,
+  );
 
   @override
   Future<void> setDoNotDisturb(bool on) =>

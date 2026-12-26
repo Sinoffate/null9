@@ -2,8 +2,9 @@
 
 How the people in a call agree on keys that no server sees. The choice of MLS and
 OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
-for groups and commits, and the app's side of a group, are in `call-keys/`. The Null9
-server's half is built. The app does not use its half yet.
+for groups and commits, and the app's side of a group, are in `call-keys/`. The app and
+the Null9 server use them for every call. The app does not show the call code or announce
+new devices yet. It keeps its device key until the person signs out or the app closes.
 
 ## The idea
 
@@ -265,7 +266,10 @@ compared", because an impostor's call is encrypted too. No single sign may stand
   - Once the code is compared, it stays compared only while every device in the group was
     in it at that moment. When any other key arrives, even one seen earlier in the call,
     the app shows the code as not compared.
-- The names shown for people come from the Null9 server.
+- The names shown for people come from the Null9 server. Sound and shares belong to the
+  person whose keys they use, whatever the media server calls the sender. The media server
+  does say when someone is talking, so it could light up the wrong person of those in the
+  call.
 - **From step 3:** the app remembers device keys between calls too, and lets two people
   verify each other once instead of in every call.
 

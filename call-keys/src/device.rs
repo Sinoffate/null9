@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use openmls::prelude::{
     CredentialWithKey, KeyPackage, MlsMessageOut, SignatureScheme, tls_codec::Serialize as _,
 };
@@ -10,7 +12,7 @@ use crate::rules::{CIPHERSUITE, Error, Identity};
 /// Everything is in memory only.
 pub struct Device {
     pub(crate) identity: Identity,
-    pub(crate) signer: SignatureKeyPair,
+    pub(crate) signer: Arc<SignatureKeyPair>,
     pub(crate) provider: OpenMlsRustCrypto,
 }
 
@@ -19,7 +21,17 @@ impl Device {
     pub fn new(identity: Identity) -> Result<Self, Error> {
         let signer =
             SignatureKeyPair::new(SignatureScheme::ED25519).map_err(|_| Error::Internal)?;
-        Ok(Self { identity, signer, provider: OpenMlsRustCrypto::default() })
+        Ok(Self { identity, signer: Arc::new(signer), provider: OpenMlsRustCrypto::default() })
+    }
+
+    /// The same device with the same key for one more call. It knows nothing of the key
+    /// packages and secrets of other calls, so those go when their own device is dropped.
+    pub fn for_call(&self) -> Self {
+        Self {
+            identity: self.identity,
+            signer: self.signer.clone(),
+            provider: OpenMlsRustCrypto::default(),
+        }
     }
 
     pub fn identity(&self) -> Identity {
@@ -30,7 +42,7 @@ impl Device {
     /// join.
     pub fn key_package(&self) -> Result<Vec<u8>, Error> {
         let package = KeyPackage::builder()
-            .build(CIPHERSUITE, &self.provider, &self.signer, self.credential())
+            .build(CIPHERSUITE, &self.provider, &*self.signer, self.credential())
             .map_err(|_| Error::Internal)?;
         write(&MlsMessageOut::from(package.key_package().clone()))
     }

@@ -51,11 +51,15 @@ class CallEncryption extends E2EEManager {
   /// The key of each person, or null with a test key.
   MediaKeys? keys;
 
+  /// Whether we are in the group of the call. Without it, nothing is sent or played.
+  bool hasKeys = true;
+
   Future<void> _sendWith(int slot) async {
     for (final MapEntry(key: track, value: sender) in _own.entries.toList()) {
       var isSet = false;
       try {
-        isSet = await sender.useSlot(slot);
+        // It may have been waiting for the first key.
+        isSet = await sender.start(slot);
       } catch (_) {
         // The track may have gone, and then this does not matter.
       }
@@ -81,14 +85,20 @@ class CallEncryption extends E2EEManager {
   final _incoming = <String, _Cryptor>{};
   final _retired = <_Cryptor>[];
   final _received = <TrackPublication, Track>{};
+  final _owners = <Track, String>{};
   EventsListener<RoomEvent>? _events;
   bool _isStopped = false;
 
   /// Whether a track may be sent or played.
   bool isWorkingOn(TrackPublication publication) => switch (publication.track) {
-    final track? => _gate.isOpen(track) && _readable.isReadable(track),
+    final track? =>
+      hasKeys && _gate.isOpen(track) && _readable.isReadable(track),
     null => false,
   };
+
+  /// The person whose keys a received track is decrypted with. The media server can
+  /// change its mind about who sends it, but that does not change this.
+  String? ownerOf(TrackPublication publication) => _owners[publication.track];
 
   /// Checks that what arrives on every open track can be decrypted.
   Future<void> checkReadable(Iterable<TrackPublication> publications) async {
@@ -158,6 +168,7 @@ class CallEncryption extends E2EEManager {
     // The server may never say that what this receiver carried before has ended.
     if (cryptor.track case final old? when old != track) _close(old);
     _received[event.publication] = track;
+    final owner = _owners[track] = event.participant.identity;
     _gate.add(track);
     cryptor.release();
     cryptor.track = track;
@@ -171,7 +182,7 @@ class CallEncryption extends E2EEManager {
     if (keys case final keys?) {
       final hadKeys = cryptor.hasHadKeys;
       cryptor.hasHadKeys = true;
-      await keys.place(receiver!, event.participant.identity);
+      await keys.place(receiver!, owner);
       // Its last report was about someone else's keys, and the library does not repeat
       // it. So wait until something is decoded with these ones.
       if (hadKeys && !await _isDecoding(track, isCurrent)) return;
@@ -187,6 +198,7 @@ class CallEncryption extends E2EEManager {
     _gate.remove(track);
     _readable.remove(track);
     _received.removeWhere((_, received) => received == track);
+    _owners.remove(track);
   }
 
   /// Waits until [track] has decoded something that arrived after this was called.
@@ -229,7 +241,9 @@ class CallEncryption extends E2EEManager {
       _retired.add(old);
     }
     _incoming[receiver.receiverId] = cryptor;
-    await cryptor.start(0);
+    if (!await cryptor.start(0)) {
+      throw StateError('The media library refused to decrypt.');
+    }
   }
 
   /// Checks that every open track still uses an allowed codec.
@@ -296,7 +310,8 @@ class CallEncryption extends E2EEManager {
       previous?.release();
       await previous?.dispose();
       final slot = keys == null ? 0 : keys!.slot;
-      if (slot == null) throw StateError('There is no key yet.');
+      // Until then the library sends nothing at all, and [_sendWith] starts it.
+      if (slot == null) return;
       await cryptor.start(slot);
     } catch (_) {
       _fail(event.publication, track);
@@ -396,11 +411,10 @@ class _Cryptor {
     track = null;
   }
 
-  Future<bool> useSlot(int slot) => _cryptor.setKeyIndex(slot);
-
-  Future<void> start(int slot) async {
-    await useSlot(slot);
-    await _cryptor.setEnabled(true);
+  /// Works with the keys in [slot] from now on. False if the library refuses.
+  Future<bool> start(int slot) async {
+    final isSet = await _cryptor.setKeyIndex(slot);
+    return await _cryptor.setEnabled(true) && isSet;
   }
 
   Future<void> dispose() => _cryptor.dispose();
