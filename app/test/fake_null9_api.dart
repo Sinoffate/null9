@@ -7,6 +7,9 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/permissions/models.dart';
+
+import 'permissions/fake_permission_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
@@ -17,6 +20,9 @@ class FakeNull9Api implements Null9Api {
   String? token;
   @override
   void Function()? onSignedOut;
+
+  @override
+  late final FakePermissionApi permissions = FakePermissionApi(this);
 
   static const ann = Account(
     id: 'ann',
@@ -128,6 +134,8 @@ class FakeNull9Api implements Null9Api {
     }
     return message;
   }
+
+  void check(String what) => _check(what);
 
   void _check(String what) {
     log.add(what);
@@ -362,8 +370,11 @@ class FakeNull9Api implements Null9Api {
     String serverId, {
     required String name,
     required ChannelKind kind,
+    String? groupId,
+    List<PermissionOverride> overrides = const [],
   }) async {
     _check('create $name ${kind.name}');
+    permissions.madeWith = (groupId, overrides);
     serverList = [
       for (final server in serverList)
         if (server.id == serverId)
