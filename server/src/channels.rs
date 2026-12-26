@@ -276,12 +276,13 @@ pub async fn update(
     let before = overrides::in_force(&mut tx, channel_id).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
-    if let Some(group_id) = group.filter(|_| moved) {
-        enter_group(&mut tx, &access, group_id).await?;
-    }
     // A move alone never changes who can get in: the channel keeps what it had.
     let follow = body.follows_group.unwrap_or(followed && !moved);
     let new_overrides = follow && (moved || !followed);
+    // Also when it is already in the group: following shows who can get in there.
+    if let Some(group_id) = group.filter(|_| moved || new_overrides) {
+        enter_group(&mut tx, &access, group_id).await?;
+    }
     if new_overrides || (followed && body.follows_group == Some(false)) {
         access.require_in(channel_id, Permissions::MANAGE_ROLES)?;
     }

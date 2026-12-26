@@ -154,7 +154,10 @@ async fn snapshot(app: &App) -> Result<Transaction<'static, Postgres>> {
 }
 
 /// Goes in the address of a request that changes permissions.
+///
+/// Unknown names are refused, or a misspelled `dry_run` would save the change.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Trial {
     /// Answer with what the change would do, and save nothing.
     #[serde(default)]

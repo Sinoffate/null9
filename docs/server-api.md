@@ -111,7 +111,7 @@ All of these need `manage_roles`. Permissions are lists of names:
 | Request | Body | Needs |
 | --- | --- | --- |
 | `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `position`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`?, `follows_group`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`?, `follows_group`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
 | `DELETE /channels/{channel}` | | `manage_channels` |
 | `POST /servers/{server}/groups` | `name`, `position`? | `manage_channels` |
 | `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `position`? | `manage_channels` |
@@ -169,7 +169,8 @@ When rank or a missing permission stops one of these changes, the error also has
 ### Trying a change first
 
 Add `?dry_run=true` to a `PUT` of an override or to `PATCH /channels/{channel}`. Nothing
-is saved, and the answer says what the change would do:
+is saved, and the answer says what the change would do. A misspelled name in the address
+is refused with `400`:
 
 | Field | Meaning |
 | --- | --- |

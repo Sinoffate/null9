@@ -191,3 +191,34 @@ async fn refusals_name_what_is_in_the_way_and_trials_hide_private_channels(db: P
     let refused = bob.patch(&format!("/channels/{made}"), follow).await.ok(403);
     assert_eq!(refused["error"]["role_id"], high);
 }
+
+#[sqlx::test]
+async fn following_a_hidden_group_is_refused_and_tells_nothing_about_it(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let base = everyone(&ann, &id).await;
+    let staff = group(&ann, &id).await;
+    let rules = format!("/servers/{id}/groups/{staff}/overrides");
+    let hide = json!({ "deny": ["view_channel"] });
+    ann.put(&format!("{rules}/{base}"), hide).await.ok(204);
+    // Bob runs one channel inside a group that he cannot see.
+    let one = channel(&ann, &id, &staff).await;
+    let path = format!("/channels/{one}");
+    ann.patch(&path, json!({ "follows_group": false })).await.ok(204);
+    let run = json!({ "allow": ["view_channel", "manage_channels", "manage_roles"] });
+    ann.put(&format!("{path}/overrides/members/{}", bob.id), run).await.ok(204);
+    bob.get(&rules).await.ok(404);
+    bob.patch(&path, json!({ "topic": "mine" })).await.ok(204);
+
+    let follow = json!({ "follows_group": true });
+    for query in ["?dry_run=true", ""] {
+        let refused = bob.patch(&format!("{path}{query}"), follow.clone()).await.ok(400);
+        assert_eq!(refused["error"]["message"], "There is no such channel group.");
+    }
+    // A misspelled trial run is refused, not saved.
+    ann.patch(&format!("{path}?dryrun=true"), follow.clone()).await.ok(400);
+    assert_eq!(seen(&ann, &id, &one).await["follows_group"], false);
+    ann.patch(&path, follow).await.ok(204);
+}
