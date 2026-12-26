@@ -57,7 +57,7 @@ wording:
 | `GET /servers` | | |
 | `POST /servers` | `name` | `is_admin` |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name` | `manage_server` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`? | `manage_server` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -71,7 +71,7 @@ wording:
 | `POST /invites/accept` | `code` | |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
-`owner_id`, `seq`, the caller's `permissions`, `roles`, channel `groups`, and the
+`owner_id`, `seq`, `screen_limits`, the caller's `permissions`, `roles`, channel `groups`, and the
 `channels` they can see. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `permissions`, `read_seq`, `unread` and `mentions`. The
 counts stop at 100.
@@ -155,14 +155,20 @@ All of these need `manage_roles`. Permissions are lists of names:
 
 ## Calls
 
-`POST /channels/{channel}/call` works in voice channels, needs `connect`, and returns `url`, `room` and
-`token`. Pass `url` and `token` to LiveKit.
+`POST /channels/{channel}/call` works in voice channels and needs `connect`. It returns
+`url`, `room`, `token` and `screen_limits`. Pass `url` and `token` to LiveKit.
 
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to
 connect. `room` is the channel id. The identity is `<user id>:<session id>`, so one
 person can join from two devices. `speak` allows a microphone, and `share_screen` a
 screen with its sound. LiveKit's own data messages are off for everyone. The Null9
 server never sees call keys.
+
+`screen_limits` holds `max_height`, `max_fps` and `max_kbps`, the most to send when
+sharing a screen. `null` means no limit, and all three start that way. The app must
+apply them before a share starts, and again when `server_updated` arrives. They spare
+the owner's connection, but a changed app could ignore them: the media server cannot
+see inside encrypted video. Setting `screen_limits` replaces all three.
 
 **Known gap:** kicking or banning someone, or ending their session, does not yet end a
 call they are in, and a token they already hold still works for up to 5 minutes. See
