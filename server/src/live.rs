@@ -26,6 +26,7 @@ use crate::{
     error::{Error, Result},
     events::Wake,
     messages::{self, Message},
+    presence::Present,
 };
 
 type State = axum::extract::State<App>;
@@ -73,6 +74,12 @@ enum ToApp {
     Joined { server_id: Uuid, seq: i64 },
     /// The person is no longer in this server, or it was deleted.
     Removed { server_id: Uuid },
+    /// Everyone online and in calls in this server, replacing what was sent before.
+    Presence {
+        server_id: Uuid,
+        #[serde(flatten)]
+        present: Arc<Present>,
+    },
 }
 
 #[derive(sqlx::FromRow)]
@@ -98,6 +105,11 @@ impl Connections {
         }
         *count += 1;
         Ok(Slot(self.clone(), user))
+    }
+
+    /// Everyone with at least one open connection.
+    pub fn people(&self) -> Vec<Uuid> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).keys().copied().collect()
     }
 }
 
@@ -154,12 +166,13 @@ impl From<sqlx::Error> for End {
 async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
+    let mut presence = app.presence.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
     };
     let (sink, mut incoming) = socket.split();
-    let mut feed = Feed { app, caller, sink, cursors: HashMap::new() };
+    let mut feed = Feed { app, caller, sink, cursors: HashMap::new(), present: HashMap::new() };
     let Some(FromApp::Resume { cursors }) = hello else {
         feed.close(BAD_HELLO).await;
         return;
@@ -191,6 +204,9 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         feed.update_all().await?;
                     }
                 },
+                Ok(()) = presence.changed() => {
+                    feed.update_presence().await?;
+                }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
                     Some(Ok(_)) => heard = time::Instant::now(),
@@ -217,6 +233,16 @@ struct Feed {
     sink: SplitSink<WebSocket, Frame>,
     /// The last event sent, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
+    present: HashMap<Uuid, Shown>,
+}
+
+/// What an app was last told about who is present in a server.
+#[derive(Default)]
+struct Shown {
+    /// All of it, to notice changes.
+    all: Arc<Present>,
+    /// The part that this person may see.
+    seen: Arc<Present>,
 }
 
 impl Feed {
@@ -247,7 +273,37 @@ impl Feed {
         for server_id in servers.into_keys() {
             self.update(server_id).await?;
         }
+        self.update_presence().await
+    }
+
+    /// Tells the app who is present, in each server where that changed.
+    async fn update_presence(&mut self) -> Result<(), End> {
+        let everywhere = Arc::clone(&self.app.presence.borrow());
+        let servers: Vec<Uuid> = self.cursors.keys().copied().collect();
+        for id in servers {
+            let all = everywhere.get(&id).cloned().unwrap_or_default();
+            if self.present.get(&id).is_some_and(|shown| Arc::ptr_eq(&shown.all, &all)) {
+                continue;
+            }
+            let mut db = self.app.db.acquire().await?;
+            let access = Access::find(&mut db, id, self.caller.user_id).await?;
+            drop(db);
+            // Someone who just left hears about that from `update`.
+            if let Some(access) = access {
+                self.show_presence(all, &access).await?;
+            }
+        }
         Ok(())
+    }
+
+    async fn show_presence(&mut self, all: Arc<Present>, access: &Access) -> Result<(), End> {
+        let server_id = access.server_id;
+        let seen = Arc::new(all.seen_by(access));
+        let before = self.present.insert(server_id, Shown { all, seen: Arc::clone(&seen) });
+        if before.unwrap_or_default().seen == seen {
+            return Ok(());
+        }
+        self.send(&ToApp::Presence { server_id, present: seen }).await
     }
 
     /// The newest event and the oldest one kept, for each server the person is in.
@@ -290,6 +346,7 @@ impl Feed {
             let access = Access::find(&mut db, server_id, self.caller.user_id).await?;
             let Some(access) = access else {
                 drop(db);
+                self.present.remove(&server_id);
                 if self.cursors.remove(&server_id).is_some() {
                     self.send(&ToApp::Removed { server_id }).await?;
                 }
@@ -335,6 +392,8 @@ impl Feed {
             // Do not hold a database connection while a slow app takes its messages.
             drop(db);
 
+            // Any of these may have changed which channels the person can see.
+            let recheck = rows.iter().any(|row| row.channel_id.is_none());
             for row in rows {
                 let is_message = row.channel_id.is_some();
                 let message = row.subject_id.and_then(|id| messages.get(&id)).cloned();
@@ -350,6 +409,9 @@ impl Feed {
                     message: message.map(Box::new),
                 })
                 .await?;
+            }
+            if recheck && let Some(shown) = self.present.get(&server_id) {
+                self.show_presence(Arc::clone(&shown.all), &access).await?;
             }
             if !full {
                 return Ok(());
