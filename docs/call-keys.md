@@ -329,7 +329,7 @@ From step 3 it also stores each device's public key, next to the session.
 
 ## What gets built when
 
-| Step 2 | Step 3 | Step 4 |
+| Step 2 | Step 3 | Step 7 |
 | --- | --- | --- |
 | The group, commits, welcomes and recovery | Device keys remembered between calls | Outside security review |
 | Keys for each sender, changed on every join and leave | Verifying a person once | Protection against future quantum computers, if the standard is ready |
