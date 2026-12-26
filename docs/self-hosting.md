@@ -215,9 +215,9 @@ Back up before every update. This works while the server is running:
 ```
 
 The first command leaves out calls that are going on, because an old copy could bring back
-someone who was removed since. Do them in that order, so that every file a message mentions is there. Copy both to
-another machine, and keep them private: they hold every message and shared file, and a
-hash of every password. To put them back:
+someone who was removed since. Do them in that order, so that every file a message
+mentions is there. Copy both to another machine, and keep them private: they hold every
+message and shared file, and a hash of every password. To put them back:
 
 ```sh
 ./restore.sh null9.backup null9-files.tar

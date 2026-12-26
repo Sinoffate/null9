@@ -260,6 +260,7 @@ mod tests {
             url,
             api_key: "key".into(),
             api_secret: "test-only-secret-that-is-32-chars-or-more".into(),
+            signing_key: None,
         })
     }
 
