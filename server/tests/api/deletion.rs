@@ -51,6 +51,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("users.display_name", "goes with the row"),
     ("users.id", "goes with the row"),
     ("users.username", "goes with the row"),
+    ("whisper_blocks.blocked_id", "goes with the row"),
+    ("whisper_blocks.user_id", "goes with the row"),
 ];
 
 /// Columns that say nothing about a person, or nothing without one from the list above in
@@ -82,7 +84,7 @@ const OTHERS: &str = "
     sessions: id token_hash created_at last_used_at expires_at
     thread_follows: root_id seq
     timeouts: server_id created_at until
-    users: password_hash is_admin created_at do_not_disturb being_deleted
+    users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
 ";
 
 fn others() -> Vec<String> {
@@ -188,6 +190,10 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.put(&format!("/servers/{id}/timeouts/{}", bob.id), why).await.ok(200);
     let mute = format!("/channels/{voice}/call/members/{}/mute", bob.id);
     zan.put(&mute, Value::Null).await.ok(204);
+    for (person, blocked) in [(zan, ann), (ann, zan)] {
+        let block = format!("/me/whispers/blocked/{}", blocked.id);
+        person.put(&block, Value::Null).await.ok(204);
+    }
     let deny = json!({ "deny": ["speak"] });
     let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
     ann.put(&exception, deny).await.ok(204);
@@ -491,6 +497,11 @@ async fn nothing_slips_in_at_the_same_moment(db: PgPool) {
             }
             assert_eq!(status, 204);
         };
+        let block = async {
+            let path = format!("/me/whispers/blocked/{}", ann.id);
+            let status = bob.put(&path, Value::Null).await.status;
+            assert!([204, 401].contains(&status), "{status}");
+        };
         // A name that comes too late must not replace "Deleted account".
         let rename = async {
             for n in 0..6 {
@@ -502,7 +513,7 @@ async fn nothing_slips_in_at_the_same_moment(db: PgPool) {
         // Checking the password takes a while, so the others start a little later.
         let rest = async {
             tokio::time::sleep(Duration::from_millis(15)).await;
-            tokio::join!(say(1), say(2), say(3), say(4), share, join, invite, rename);
+            tokio::join!(say(1), say(2), say(3), say(4), share, join, invite, rename, block);
         };
         tokio::join!(go, rest);
         wait_until_gone(&db).await;
@@ -519,6 +530,35 @@ async fn nothing_slips_in_at_the_same_moment(db: PgPool) {
         assert_eq!(left, 2);
     }
     wait_until_empty(&server.files).await;
+}
+
+/// The file is announced while the account is there, and saved much later.
+#[sqlx::test]
+async fn a_slow_file_holds_off_the_deletion(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mut full = db.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))")
+        .execute(&mut *full)
+        .await
+        .unwrap();
+    let share = async {
+        let body = json!({ "name": "a.txt", "size": 5 });
+        bob.post(&format!("/channels/{channel}/files"), body).await.ok(201);
+    };
+    let go = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        delete(&bob).await;
+    };
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        full.commit().await.unwrap();
+    };
+    tokio::join!(share, go, release);
+    wait_until_gone(&db).await;
+    assert_eq!(holding(&db, &[&bob.id]).await, BTreeSet::new());
 }
 
 #[sqlx::test]

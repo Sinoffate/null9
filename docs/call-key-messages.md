@@ -188,8 +188,8 @@ once a member's has expired. The default in OpenMLS is about 12 weeks.
 
 ## Whispers
 
-The messages behind [whisper-keys.md](whisper-keys.md), planned for release 0.4. Nothing
-here is built yet. If the two disagree, `whisper-keys.md` wins.
+The messages behind [whisper-keys.md](whisper-keys.md), planned for release 0.4. Only
+the server's half is built, in `server/src/keys/whisper.rs`. If the two disagree, `whisper-keys.md` wins.
 
 Everything under "How messages travel" and "Group settings" applies here too, with these
 differences:
