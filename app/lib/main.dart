@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -9,6 +11,7 @@ import 'screens/null9.dart';
 import 'state/app_model.dart';
 import 'state/session_store.dart';
 import 'state/settings.dart';
+import 'updates/update_checks.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -29,6 +32,8 @@ Future<void> main() async {
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();
-  runApp(Null9(app: app, settings: settings));
+  final updates = UpdateChecks(settings);
+  runApp(Null9(app: app, settings: settings, updates: updates));
+  unawaited(updates.start());
   await app.start();
 }

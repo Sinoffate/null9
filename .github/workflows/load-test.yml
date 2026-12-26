@@ -1,0 +1,38 @@
+name: Load test
+
+# Started by hand. The first run of a new LiveKit version should last 70 minutes, which
+# also shows whether memory keeps growing.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: How many minutes to measure
+        type: number
+        default: 70
+
+permissions:
+  contents: read
+
+jobs:
+  load:
+    # GitHub's machines have 4 cores. The server gets two and the simulated people the
+    # other two.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: tests/media
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes -r requirements.txt
+      - name: Fill a call and measure the server
+        env:
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          set -o pipefail
+          .venv/bin/python -m callbench.load --minutes "$MINUTES" | tee -a "$GITHUB_STEP_SUMMARY"

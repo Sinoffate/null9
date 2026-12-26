@@ -209,7 +209,13 @@ pub async fn update(
         .execute(&mut *tx)
         .await?;
     if let Some(limits) = body.screen_limits {
-        entry = entry.detail("screen_limits", &limits);
+        let old: ScreenLimits = sqlx::query_as(
+            "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        entry = entry.change("screen_limits", old, &limits);
         sqlx::query(
             "UPDATE servers SET screen_max_height = $2, screen_max_fps = $3, screen_max_kbps = $4
              WHERE id = $1",

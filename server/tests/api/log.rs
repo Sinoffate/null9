@@ -176,3 +176,18 @@ async fn entries_about_hidden_channels_are_left_out_even_after_deletion(db: PgPo
     assert_eq!(handed["action"], "owner_changed");
     assert_eq!((&handed["actor_id"], &handed["user_id"]), (&json!(ann.id), &json!(dan.id)));
 }
+
+#[sqlx::test]
+async fn saving_the_same_screen_limits_again_adds_nothing(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let limits = json!({ "max_height": 1080, "max_fps": 30, "max_kbps": null });
+    for _ in 0..2 {
+        ann.patch(&format!("/servers/{id}"), json!({ "screen_limits": limits })).await.ok(204);
+    }
+    let found = entries(&ann, &id, "?action=server_updated").await;
+    assert_eq!(found.len(), 1);
+    let none = json!({ "max_height": null, "max_fps": null, "max_kbps": null });
+    assert_eq!(found[0]["details"], json!({ "screen_limits": { "from": none, "to": limits } }));
+}

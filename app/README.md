@@ -98,8 +98,6 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
-- `lib/files/` shows shared files. `shared_picture.dart` is the only way to open a picture,
-  because it checks the size first.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications. Nothing starts it yet.
@@ -139,8 +137,8 @@ without a network. Add a line there, in plain words, with every change that peop
 notice. The top entry is the installed version, and a test fails if it differs from
 `pubspec.yaml`.
 
-"Check for updates" reads this repository's published GitHub releases, and only when
-someone presses it. For the app to see a release:
+"Check for updates" reads this repository's published GitHub releases. The same check
+runs when the app starts, at most once a day, for people who said yes to it. For the app to see a release:
 
 - The tag is the version alone, such as `0.3.0`, without a `v`.
 - It is not marked as a draft or a prerelease.
