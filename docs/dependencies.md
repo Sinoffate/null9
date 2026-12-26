@@ -12,6 +12,8 @@ would warn us.
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
+| markdown | 7.4.0 | BSD 3-Clause | None found on pub.dev | Reads the formatting in messages. By the Dart team. Our code picks the rules, so its HTML, images and link definitions stay off |
+| url_launcher | 6.3.3 | BSD 3-Clause | None found on pub.dev | Opens a clicked link in the browser. By the Flutter team. Only `openInBrowser` may call it |
 | connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
 | dbus (Dart) | 0.8.1 | MPL 2.0 | Not in a database we could reach | Talks to the Linux desktop for push to talk under Wayland. The Flutter kit already uses it |
 | ffi (Dart) | 2.2.0 | BSD 3-Clause | Not in a database we could reach | Calls Windows and X11 for push to talk. The Flutter kit already uses it |

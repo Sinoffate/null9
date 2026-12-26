@@ -162,6 +162,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/log", get(log::list))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
+        .route("/ready-made-roles", get(roles::ready_made))
         .route("/servers/{server}/roles", post(roles::create))
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
         .route("/servers/{server}/invites", get(invites::list).post(invites::create))
