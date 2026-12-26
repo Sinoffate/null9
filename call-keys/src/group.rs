@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{cmp::Ordering, sync::Arc};
 
 use openmls::prelude::{
     MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig, MlsMessageBodyIn, OpenMlsProvider,
@@ -20,14 +20,14 @@ const MEDIA_LABEL: &str = "null9 media v1";
 const CODE_LABEL: &str = "null9 call code v1";
 
 /// This device's place in the group of one call. After any [`Error`] from
-/// [`Group::receive_commit`] it gives out no more keys, so that the app cannot carry on by
-/// mistake.
+/// [`Group::receive_commit`], or [`Outcome::OutOfStep`], it gives out no more keys, so that
+/// the app cannot carry on by mistake.
 pub struct Group {
     device: Arc<Device>,
-    group: MlsGroup,
+    /// Holds the epoch's secrets, so it is gone once this has stopped.
+    group: Option<MlsGroup>,
     /// Our own commit that the server has not accepted yet.
     sent: Option<Vec<u8>>,
-    stopped: bool,
 }
 
 /// Someone in the call.
@@ -37,8 +37,8 @@ pub struct Person {
     pub device_key: Vec<u8>,
 }
 
-/// A commit for the server, with a welcome if it adds someone.
-#[derive(Debug)]
+/// A commit for the server, with a welcome if it adds someone. Not `Debug`, so that no log
+/// can hold it.
 pub struct Commit {
     pub commit: Vec<u8>,
     pub welcome: Option<Vec<u8>>,
@@ -59,7 +59,8 @@ pub enum Outcome {
     Removed,
     /// For an epoch that is over. Nothing changed.
     AlreadyUsed,
-    /// For a later epoch, so this app missed something. Nothing changed.
+    /// For a later epoch, so this app missed something. Someone who was removed since may
+    /// know its keys, so it has none any more.
     OutOfStep,
 }
 
@@ -85,7 +86,7 @@ impl Group {
             .export_group_info(device.provider.crypto(), &device.signer, true)
             .map_err(|_| Error::Internal)?;
         let info = write(&info)?;
-        Ok((Self { device, group, sent: None, stopped: false }, info))
+        Ok((Self { device, group: Some(group), sent: None }, info))
     }
 
     /// Joins with a welcome, and checks that it leads where the server says.
@@ -103,12 +104,13 @@ impl Group {
         check_members(staged.members(), std::iter::empty())?;
         let group = staged.into_group(&device.provider).map_err(|_| Error::Invalid)?;
 
-        let joined = Self { device, group, sent: None, stopped: false };
-        if joined.epoch() != welcome.epoch || joined.confirmation_tag()? != welcome.confirmation_tag
+        let joined = Self { device, group: Some(group), sent: None };
+        if joined.epoch()? != welcome.epoch
+            || joined.confirmation_tag()? != welcome.confirmation_tag
         {
             return Err(Error::WrongGroup);
         }
-        let own = joined.group.own_leaf_node().ok_or(Error::NotInGroup)?;
+        let own = joined.group()?.own_leaf_node().ok_or(Error::NotInGroup)?;
         if *own.credential() != joined.device.identity.credential()
             || own.signature_key().as_slice() != joined.device.signer.public()
         {
@@ -121,19 +123,18 @@ impl Group {
         self.device.identity
     }
 
-    pub fn epoch(&self) -> u64 {
-        self.group.epoch().as_u64()
+    pub fn epoch(&self) -> Result<u64, Error> {
+        Ok(self.group()?.epoch().as_u64())
     }
 
     /// A short value that only this exact group and epoch can have.
     pub fn confirmation_tag(&self) -> Result<Vec<u8>, Error> {
-        self.group.confirmation_tag().tls_serialize_detached().map_err(|_| Error::Internal)
+        self.group()?.confirmation_tag().tls_serialize_detached().map_err(|_| Error::Internal)
     }
 
     /// Everyone in the group, in order of their place in it. Show all of them.
     pub fn members(&self) -> Result<Vec<Person>, Error> {
-        self.check_running()?;
-        self.group
+        self.group()?
             .members()
             .map(|member| {
                 Ok(Person {
@@ -147,8 +148,7 @@ impl Group {
     /// Takes the server's complete list for this epoch, which replaces the last one. If
     /// anything in it is refused, the list counts as empty.
     pub fn set_proposals(&mut self, epoch: u64, proposals: &[Vec<u8>]) -> Result<(), Error> {
-        self.check_running()?;
-        if epoch != self.epoch() {
+        if epoch != self.epoch()? {
             return Err(Error::WrongGroup);
         }
         self.drop_commit()?;
@@ -163,11 +163,10 @@ impl Group {
     /// Makes a commit of every listed proposal, or only new keys if there are none. It
     /// takes effect when the server sends it back through [`Group::receive_commit`].
     pub fn commit(&mut self) -> Result<Commit, Error> {
-        self.check_running()?;
         self.drop_commit()?;
-        let (commit, welcome, _) = self
-            .group
-            .commit_to_pending_proposals(&self.device.provider, &self.device.signer)
+        let (group, device) = self.parts()?;
+        let (commit, welcome, _) = group
+            .commit_to_pending_proposals(&device.provider, &device.signer)
             .map_err(|_| Error::Internal)?;
         let commit = write(&commit)?;
         let welcome = welcome.as_ref().map(write).transpose()?;
@@ -177,12 +176,11 @@ impl Group {
 
     /// Takes the commit that the server accepted for `epoch`.
     pub fn receive_commit(&mut self, epoch: u64, commit: &[u8]) -> Result<Outcome, Error> {
-        self.check_running()?;
-        if epoch != self.epoch() {
-            let used = epoch < self.epoch();
-            return Ok(if used { Outcome::AlreadyUsed } else { Outcome::OutOfStep });
-        }
-        let used = self.use_commit(commit);
+        let used = match epoch.cmp(&self.epoch()?) {
+            Ordering::Less => return Ok(Outcome::AlreadyUsed),
+            Ordering::Equal => self.use_commit(commit),
+            Ordering::Greater => Ok(Outcome::OutOfStep),
+        };
         if used != Ok(Outcome::NewEpoch) {
             self.stop();
         }
@@ -210,17 +208,20 @@ impl Group {
 
     /// Forgets the group's secrets. Call this when leaving, and before joining again.
     pub fn stop(&mut self) {
-        // Only once, because this device may already be back in the same group.
-        if std::mem::replace(&mut self.stopped, true) {
-            return;
-        }
         self.sent = None;
-        // Only memory is behind this, so it cannot fail in a way that matters.
-        let _ = self.group.delete(self.device.provider.storage());
+        // Only once, because this device may already be back in the same group.
+        if let Some(mut group) = self.group.take() {
+            // Only memory is behind this, so it cannot fail in a way that matters.
+            let _ = group.delete(self.device.provider.storage());
+        }
     }
 
-    fn check_running(&self) -> Result<(), Error> {
-        if self.stopped { Err(Error::Stopped) } else { Ok(()) }
+    fn group(&self) -> Result<&MlsGroup, Error> {
+        self.group.as_ref().ok_or(Error::Stopped)
+    }
+
+    fn parts(&mut self) -> Result<(&mut MlsGroup, &Device), Error> {
+        Ok((self.group.as_mut().ok_or(Error::Stopped)?, &self.device))
     }
 
     fn export<const N: usize>(
@@ -228,9 +229,8 @@ impl Group {
         label: &str,
         context: &[u8],
     ) -> Result<Zeroizing<[u8; N]>, Error> {
-        self.check_running()?;
         let secret = self
-            .group
+            .group()?
             .export_secret(self.device.provider.crypto(), label, context, N)
             .map_err(|_| Error::Internal)?;
         let mut key = Zeroizing::new([0; N]);
@@ -240,13 +240,13 @@ impl Group {
 
     fn drop_commit(&mut self) -> Result<(), Error> {
         self.sent = None;
-        self.group.clear_pending_commit(self.device.provider.storage()).map_err(|_| Error::Internal)
+        let (group, device) = self.parts()?;
+        group.clear_pending_commit(device.provider.storage()).map_err(|_| Error::Internal)
     }
 
     fn clear_proposals(&mut self) -> Result<(), Error> {
-        self.group
-            .clear_pending_proposals(self.device.provider.storage())
-            .map_err(|_| Error::Internal)
+        let (group, device) = self.parts()?;
+        group.clear_pending_proposals(device.provider.storage()).map_err(|_| Error::Internal)
     }
 
     fn take_proposals(&mut self, proposals: &[Vec<u8>]) -> Result<(), Error> {
@@ -254,11 +254,13 @@ impl Group {
             let proposal = check_proposal(
                 self.process(proposal, |from| matches!(from, Sender::External(_)))?,
             )?;
-            self.group
-                .store_pending_proposal(self.device.provider.storage(), proposal)
+            let (group, device) = self.parts()?;
+            group
+                .store_pending_proposal(device.provider.storage(), proposal)
                 .map_err(|_| Error::Internal)?;
         }
-        check_members(self.group.members(), self.group.pending_proposals())
+        let group = self.group()?;
+        check_members(group.members(), group.pending_proposals())
     }
 
     /// Checks a message's signature, group and epoch. `from` is who may send it: MLS also
@@ -275,7 +277,8 @@ impl Group {
             return Err(Error::NotAllowed);
         }
         let message = ProtocolMessage::PublicMessage(Box::new(message));
-        self.group.process_message(&self.device.provider, message).map_err(|error| match error {
+        let (group, device) = self.parts()?;
+        group.process_message(&device.provider, message).map_err(|error| match error {
             ProcessMessageError::InvalidCommit(StageCommitError::MissingProposal) => {
                 Error::MissingProposal
             }
@@ -286,7 +289,8 @@ impl Group {
     fn use_commit(&mut self, commit: &[u8]) -> Result<Outcome, Error> {
         if self.sent.as_deref() == Some(commit) {
             self.sent = None;
-            self.group.merge_pending_commit(&self.device.provider).map_err(|_| Error::Internal)?;
+            let (group, device) = self.parts()?;
+            group.merge_pending_commit(&device.provider).map_err(|_| Error::Internal)?;
             return Ok(Outcome::NewEpoch);
         }
         self.drop_commit()?;
@@ -297,12 +301,11 @@ impl Group {
         let ProcessedMessageContent::StagedCommitMessage(staged) = message.into_content() else {
             return Err(Error::NotAllowed);
         };
-        let before = self.group.public_group().leaf(place).ok_or(Error::NotInGroup)?;
-        check_commit(&staged, before, self.group.pending_proposals())?;
+        let (group, device) = self.parts()?;
+        let before = group.public_group().leaf(place).ok_or(Error::NotInGroup)?;
+        check_commit(&staged, before, group.pending_proposals())?;
         let removed = staged.self_removed();
-        self.group
-            .merge_staged_commit(&self.device.provider, *staged)
-            .map_err(|_| Error::Internal)?;
+        group.merge_staged_commit(&device.provider, *staged).map_err(|_| Error::Internal)?;
         Ok(if removed { Outcome::Removed } else { Outcome::NewEpoch })
     }
 }

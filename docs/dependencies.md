@@ -26,8 +26,9 @@ would warn us.
 | axum | 0.8.9 | MIT | None found | |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
-vulnerabilities and one warning: `proc-macro-error2`, a build-time helper, is no longer
-maintained.
+vulnerabilities and one warning: `proc-macro-error2` is no longer maintained. We don't use
+it. `Cargo.lock` lists it because the authors of a library below OpenMLS need it for their
+proofs, and no build of ours includes it. The "Call keys" workflow fails if one ever does.
 
 ## Must be fixed before a release
 

@@ -4,13 +4,13 @@ mod common;
 
 use common::{Rogue, Server, bytes, call_of, call_with_rogue, device};
 use null9_call_keys::{
-    Error, Group, MAX_MESSAGE, Welcome, read_key_package,
-    rules::{CIPHERSUITE, read},
+    Error, Group, MAX_MESSAGE, Outcome, Welcome, read_key_package,
+    rules::{CIPHERSUITE, check_key_package, read},
 };
 use openmls::prelude::{
-    Capabilities, CredentialType, CredentialWithKey, ExtensionType, LeafNodeIndex,
-    LeafNodeParameters, MlsGroup, MlsGroupJoinConfig, MlsMessageBodyIn, OpenMlsProvider,
-    PURE_PLAINTEXT_WIRE_FORMAT_POLICY, ProtocolVersion, SignatureScheme,
+    Capabilities, Ciphersuite, CredentialType, CredentialWithKey, ExtensionType, KeyPackage,
+    LeafNodeIndex, LeafNodeParameters, MlsGroup, MlsGroupJoinConfig, MlsMessageBodyIn,
+    OpenMlsProvider, PURE_PLAINTEXT_WIRE_FORMAT_POLICY, ProtocolVersion, SignatureScheme,
 };
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
@@ -18,12 +18,12 @@ use uuid::Uuid;
 
 /// The person at `n` must refuse this commit, and have no keys afterwards.
 fn refuses(members: &mut [Group], n: usize, commit: &[u8], why: Error) {
-    let epoch = members[n].epoch();
+    let epoch = members[n].epoch().unwrap();
     let me = members[n].own_identity();
     assert_eq!(members[n].receive_commit(epoch, commit).unwrap_err(), why);
     assert_eq!(members[n].media_key(me).unwrap_err(), Error::Stopped);
     assert_eq!(members[n].call_code().unwrap_err(), Error::Stopped);
-    assert_eq!(members[n].commit().unwrap_err(), Error::Stopped);
+    assert_eq!(members[n].commit().err(), Some(Error::Stopped));
 }
 
 #[test]
@@ -243,4 +243,32 @@ fn a_welcome_for_someone_else() {
     let other = device();
     other.key_package().unwrap();
     assert_eq!(Group::join(other, server.call, &welcome).err(), Some(Error::Invalid));
+}
+
+#[test]
+fn a_key_package_for_another_cipher_suite() {
+    let provider = OpenMlsRustCrypto::default();
+    let signer = SignatureKeyPair::new(SignatureScheme::ED25519).unwrap();
+    let owner = common::identity();
+    let refused = |suite| {
+        let key = CredentialWithKey {
+            credential: owner.credential(),
+            signature_key: signer.public().into(),
+        };
+        let package = KeyPackage::builder().build(suite, &provider, &signer, key).unwrap();
+        let package = bytes(package.key_package().clone().into());
+        check_key_package(provider.crypto(), owner, &package).err()
+    };
+    let other = Ciphersuite::MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519;
+    assert_eq!(refused(CIPHERSUITE), None);
+    assert_eq!(refused(other), Some(Error::WrongSettings));
+}
+
+#[test]
+fn a_commit_for_a_later_epoch_ends_the_keys() {
+    let (_, mut members) = call_of(2);
+    let me = members[1].own_identity();
+    let sent = members[0].commit().unwrap();
+    assert_eq!(members[1].receive_commit(2, &sent.commit).unwrap(), Outcome::OutOfStep);
+    assert_eq!(members[1].media_key(me).unwrap_err(), Error::Stopped);
 }

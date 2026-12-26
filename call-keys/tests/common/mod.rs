@@ -105,7 +105,7 @@ pub fn change(
     proposals: Vec<Vec<u8>>,
     new: &[Arc<Device>],
 ) {
-    let epoch = members[0].epoch();
+    let epoch = members[0].epoch().unwrap();
     for member in members.iter_mut() {
         member.set_proposals(epoch, &proposals).unwrap();
     }
@@ -147,7 +147,7 @@ pub fn call_with_rogue(count: usize) -> (Server, Vec<Group>, Rogue) {
         )
         .unwrap();
     let package = bytes(package.key_package().clone().into());
-    let epoch = members[0].epoch();
+    let epoch = members[0].epoch().unwrap();
     let add = [server.add(epoch, &package)];
     for member in &mut members {
         member.set_proposals(epoch, &add).unwrap();

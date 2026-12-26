@@ -3,11 +3,11 @@
 use std::{collections::HashSet, fmt, str::FromStr};
 
 use openmls::prelude::{
-    BasicCredential, Ciphersuite, Credential, Extension, Extensions, ExternalSender, GroupContext,
-    GroupId, KeyPackage, KeyPackageIn, LeafNode, LeafNodeIndex, Member, MlsMessageBodyIn,
-    MlsMessageIn, OpenMlsCrypto, ProcessedMessage, ProcessedMessageContent, Proposal,
-    ProposalOrRefType, ProtocolVersion, QueuedProposal, Sender, SenderExtensionIndex, StagedCommit,
-    tls_codec::Deserialize as _,
+    BasicCredential, Ciphersuite, Credential, CredentialType, Extension, Extensions,
+    ExternalSender, GroupContext, GroupId, KeyPackage, KeyPackageIn, LeafNode, LeafNodeIndex,
+    Member, MlsMessageBodyIn, MlsMessageIn, OpenMlsCrypto, ProcessedMessage,
+    ProcessedMessageContent, Proposal, ProposalOrRefType, ProtocolVersion, QueuedProposal, Sender,
+    SenderExtensionIndex, StagedCommit, tls_codec::Deserialize as _,
 };
 use uuid::Uuid;
 
@@ -158,7 +158,7 @@ pub fn read_key_package(bytes: &[u8]) -> Result<KeyPackageIn, Error> {
     }
 }
 
-/// Checks a key package's signature and whose it is.
+/// Checks a key package's signature, whose it is, and that it fits our calls.
 pub fn check_key_package(
     crypto: &impl OpenMlsCrypto,
     owner: Identity,
@@ -170,7 +170,13 @@ pub fn check_key_package(
     if Identity::from_credential(package.leaf_node().credential())? != owner {
         return Err(Error::NotAllowed);
     }
-    if package.extensions().iter().next().is_some()
+    // One that fits no group of ours would make every app refuse the server's whole list.
+    let supports = package.leaf_node().capabilities();
+    if package.ciphersuite() != CIPHERSUITE
+        || !supports.ciphersuites().contains(&CIPHERSUITE.into())
+        || !supports.versions().contains(&ProtocolVersion::Mls10)
+        || !supports.credentials().contains(&CredentialType::Basic)
+        || package.extensions().iter().next().is_some()
         || package.leaf_node().extensions().iter().next().is_some()
     {
         return Err(Error::WrongSettings);
