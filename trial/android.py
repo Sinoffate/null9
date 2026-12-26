@@ -115,7 +115,11 @@ press(r"^Install update$")
 press(r"^Settings$", r"^SETTINGS$")
 press(r"^Allow from this source$")
 time.sleep(2)
-adb("shell", "input", "keyevent", "BACK")
+for _ in range(5):
+    if not any(text == "Install unknown apps" for text, _, _ in parts()):
+        break
+    adb("shell", "input", "keyevent", "BACK")
+    time.sleep(4)
 wait(r"^Update$", r"^UPDATE$", r"^Install update$")
 shot("after allowing")
 
