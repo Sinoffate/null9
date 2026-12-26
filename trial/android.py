@@ -91,11 +91,9 @@ def open_app():
 
 def leave_settings():
     """Android's page for allowing it stays under whatever comes next."""
-    for _ in range(8):
+    for _ in range(4):
         seen = [text for text, _, _ in parts()]
-        if seen and "Install unknown apps" not in seen:
-            return
-        if seen:
+        if "Install unknown apps" in seen:
             adb("shell", "input", "keyevent", "BACK")
         time.sleep(3)
 
@@ -149,8 +147,7 @@ time.sleep(3)
 open_app()
 time.sleep(5)
 leave_settings()
-if not parts() or adb("shell", "pidof", APP, check=False) == b"":
-    open_app()
+open_app()
 press(r"^Updates$")
 wait(r"You have Null9 0\.3\.1")
 shot("updated")

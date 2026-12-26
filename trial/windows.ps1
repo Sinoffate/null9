@@ -1,5 +1,5 @@
 # Updates the installed app by pressing its own buttons. $Trial is the folder that trial-build made.
-param([Parameter(Mandatory)] [string] $Trial)
+param([Parameter(Mandatory, [switch]$Blind)] [string] $Trial)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 # Flutter tells what is on the screen through the older of Windows' two ways.
@@ -78,10 +78,16 @@ function Wait-Part($Pattern, $Seconds = 60) {
         Select-Object -First 5 | ForEach-Object { Write-Host "  $($_.ProviderName): $($_.Message)" }
     throw "Nothing on the screen says $Pattern."
 }
+$places = @{}
+$script:unread = $false
 function Push-Part($Pattern) {
-    [void](Wait-Part $Pattern)
-    Start-Sleep 1
-    $part = Wait-Part $Pattern
+    # Without reading the screen, press where it was the last time.
+    if ($script:unread) { Start-Sleep 12; $part = $places[$Pattern] }
+    else {
+        [void](Wait-Part $Pattern)
+        Start-Sleep 1
+        $part = $places[$Pattern] = Wait-Part $Pattern
+    }
     Save-Shot ($Pattern -replace '\W', '')
     [void][Win.Api]::SetCursorPos([int]($part.X + $part.Width / 2), [int]($part.Y + $part.Height / 2))
     Start-Sleep -Milliseconds 200
@@ -100,6 +106,18 @@ $bytes[$bytes.Length - 1] = $bytes[$bytes.Length - 1] -bxor 1
 [IO.File]::WriteAllBytes($new, $bytes)
 Start-Process python -ArgumentList '-m', 'http.server', '8000', '--bind', '127.0.0.1', '-d', $Trial -RedirectStandardError server.log
 
+# If the app crashes, say where.
+$dumps = New-Item -ItemType Directory -Force dumps
+$key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\null9.exe'
+[void](New-Item $key -Force)
+Set-ItemProperty $key DumpFolder $dumps.FullName
+Set-ItemProperty $key DumpType 1 -Type DWord
+$ProgressPreference = 'SilentlyContinue'
+$engine = '9cd60c2018612c4602571f959abc20236181c996'
+Invoke-WebRequest -UseBasicParsing "https://storage.googleapis.com/flutter_infra_release/flutter/$engine/windows-x64-release/windows-x64-flutter.zip" -OutFile engine.zip
+$symbols = New-Item -ItemType Directory -Force symbols
+tar -xf engine.zip -C $symbols.FullName flutter_windows.dll.pdb
+
 $setup = Start-Process "$Trial\old\null9-windows-x64.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru -Wait
 if ($setup.ExitCode -ne 0) { throw 'The old version was not installed.' }
 if ((Get-Version) -ne '0.3.0') { throw "Expected 0.3.0, got $(Get-Version)." }
@@ -115,7 +133,44 @@ Write-Host 'ok: a changed file is refused, and the app goes on'
 
 Copy-Item "$Trial\right.exe" $new -Force
 Push-Part '^Update$'
+if ($Blind) {
+    $places['^Restart to update$'] = Wait-Part '^Restart to update$'
+    $old.Kill()
+    $old.WaitForExit()
+    $old = Start-Process "$app\null9.exe" -PassThru
+    Start-Sleep 5
+    $old.Refresh()
+    [void][Win.Api]::SetForegroundWindow($old.MainWindowHandle)
+    $script:unread = $true
+    Push-Part '^Null9 0\.3\.1 is out$'
+    Push-Part '^Update$'
+}
 Push-Part '^Restart to update$'
+$seen = @{}
+$until = (Get-Date).AddSeconds(45)
+while ((Get-Date) -lt $until) {
+    foreach ($one in Get-Process null9*, is-*, WerFault -ErrorAction Ignore) {
+        if (-not $seen[$one.Id]) {
+            $seen[$one.Id] = $one
+            [void]$one.Handle
+            Write-Host "$(Get-Date -Format HH:mm:ss.f) started $($one.Id) $($one.Name)"
+        }
+    }
+    foreach ($one in @($seen.Values)) {
+        if ($one.HasExited -and -not $one.Tag) {
+            $one | Add-Member Tag gone
+            Write-Host "$(Get-Date -Format HH:mm:ss.f) ended $($one.Id) $($one.Name), code $($one.ExitCode)"
+        }
+    }
+    Start-Sleep -Milliseconds 50
+}
+Write-Host "Installed: $(Get-Version)"
+$cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+Get-ChildItem $dumps -ErrorAction Ignore | ForEach-Object {
+    Write-Host "Crash: $($_.Name)"
+    if (Test-Path $cdb) { & $cdb -z $_.FullName -y "$symbols" -c '.ecxr;r;kn 40;q' | Select-Object -Last 70 | Out-Host } else { Write-Host 'No cdb here.' }
+}
+$script:unread = $false
 for ($i = 0; -not $old.HasExited -and $i -lt 60; $i++) { Start-Sleep 1 }
 if (-not $old.HasExited) { throw 'The old version is still running.' }
 Push-Part '^Updates$'
