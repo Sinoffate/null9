@@ -54,6 +54,11 @@ impl Media {
         *self.0.lock().unwrap() = Some(rooms);
     }
 
+    /// The devices in a room at this moment.
+    pub fn now(&self, room: &str) -> Value {
+        self.0.lock().unwrap().as_ref().unwrap()[room].clone()
+    }
+
     pub fn slow_down(&self, delay: Duration) {
         *self.1.lock().unwrap() = delay;
     }
@@ -112,6 +117,7 @@ pub async fn device(person: &Client, tracks: Value) -> Value {
     let current = sessions.as_array().unwrap().iter().find(|s| s["current"] == true).unwrap();
     let identity = format!("{}:{}", person.id, text(&current["id"]));
     let permission = json!({
+        "can_subscribe": true,
         "can_publish": true,
         "can_publish_sources": ["MICROPHONE", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"],
     });

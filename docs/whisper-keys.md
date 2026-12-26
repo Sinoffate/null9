@@ -2,8 +2,8 @@
 
 How someone in a call can hold a key and talk only to chosen people or channels, so that
 nobody else can hear it. This is the security design for
-[#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. Nothing here
-is built yet. It builds on [call keys](call-keys.md), so read that first. The exact
+[#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. Only the
+Null9 server's half is built. It builds on [call keys](call-keys.md), so read that first. The exact
 messages are in [call-key-messages.md](call-key-messages.md#whispers).
 
 ## The idea

@@ -29,7 +29,20 @@ pub struct Device {
     pub sharing_screen: bool,
     /// What it may send, in the names that the API uses.
     may_send: BTreeSet<String>,
+    /// False for a connection that is only there to send a whisper.
+    can_hear: bool,
 }
+
+/// Every connection to a room of ours.
+#[derive(Default)]
+pub struct Rooms {
+    pub in_calls: Vec<Device>,
+    /// Those that only send a whisper into a channel. They are not in its call.
+    pub whispering: Vec<Device>,
+}
+
+/// What a connection for whispers may send, in the names that tokens use.
+pub const WHISPER_SOURCES: [&str; 1] = ["microphone"];
 
 impl Device {
     /// The user and session, when this server made the identity.
@@ -66,7 +79,7 @@ pub struct Media {
 }
 
 #[derive(Deserialize)]
-struct Rooms {
+struct RoomList {
     #[serde(default)]
     rooms: Vec<Room>,
 }
@@ -96,6 +109,9 @@ struct Participant {
 
 #[derive(Default, Deserialize)]
 struct Permission {
+    /// Only this server decides it, so an app can't pass for one that whispers.
+    #[serde(default)]
+    can_subscribe: bool,
     #[serde(default)]
     can_publish: bool,
     #[serde(default)]
@@ -129,12 +145,11 @@ impl Media {
         Self { client, config }
     }
 
-    /// Every device in a call.
-    pub async fn devices(&self) -> Result<Vec<Device>> {
-        let rooms: Rooms = self
+    pub async fn rooms(&self) -> Result<Rooms> {
+        let rooms: RoomList = self
             .ask("ListRooms", json!({ "roomList": true }), json!({}))
             .await?
-            .unwrap_or(Rooms { rooms: Vec::new() });
+            .unwrap_or(RoomList { rooms: Vec::new() });
         // Rooms are named after their channel. Anything else is not ours.
         let ids = rooms.rooms.into_iter().filter_map(|room| room.name.parse::<Uuid>().ok());
         let devices: Vec<Vec<Device>> = stream::iter(ids)
@@ -142,10 +157,12 @@ impl Media {
             .buffer_unordered(AT_ONCE)
             .try_collect()
             .await?;
-        Ok(devices.into_iter().flatten().collect())
+        let (in_calls, whispering) =
+            devices.into_iter().flatten().partition(|device| device.can_hear);
+        Ok(Rooms { in_calls, whispering })
     }
 
-    /// Every device in one channel's call.
+    /// Every connection to one channel's room.
     async fn devices_in(&self, channel_id: Uuid) -> Result<Vec<Device>> {
         let grant = json!({ "roomAdmin": true, "room": channel_id });
         let found: Option<Participants> =
@@ -156,11 +173,25 @@ impl Media {
     /// Disconnects all of a person's devices from a call. False if none was in it.
     pub async fn remove_person(&self, channel_id: Uuid, user_id: Uuid) -> Result<bool> {
         let mut devices = self.devices_in(channel_id).await?;
-        devices.retain(|device| device.owner().is_some_and(|(user, _)| user == user_id));
+        devices.retain(|device| {
+            device.can_hear && device.owner().is_some_and(|(user, _)| user == user_id)
+        });
         for device in &devices {
             self.remove(device).await?;
         }
         Ok(!devices.is_empty())
+    }
+
+    /// Disconnects a device's whisper connection to a channel, if it has one at this moment.
+    /// Its connection to the call of that channel would have the same identity, so
+    /// `ending_whispers` must be held: while it is, nobody is let into a call.
+    pub async fn end_whisper(&self, channel_id: Uuid, identity: &str) -> Result<()> {
+        for device in self.devices_in(channel_id).await? {
+            if !device.can_hear && device.identity == identity {
+                self.remove(&device).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Disconnects a device. It does no harm if the device has just left.
@@ -247,6 +278,7 @@ fn devices_from(channel_id: Uuid, found: Participants) -> Vec<Device> {
         channel_id,
         identity: p.identity,
         sharing_screen: p.tracks.iter().any(|t| t.source == "SCREEN_SHARE" && !t.muted),
+        can_hear: p.permission.can_subscribe,
         may_send: if p.permission.can_publish {
             p.permission.can_publish_sources
         } else {
@@ -285,7 +317,7 @@ mod tests {
     async fn an_endless_answer_is_cut_off() {
         let answer = async || format!("{{\"rooms\":[]{}}}", " ".repeat(ANSWER_BYTES));
         let media = livekit("ListRooms", post(answer)).await;
-        let error = media.devices().await.err().unwrap();
+        let error = media.rooms().await.err().unwrap();
         assert!(format!("{error:?}").contains("too long"), "{error:?}");
     }
 
@@ -301,6 +333,7 @@ mod tests {
             identity: "someone".into(),
             sharing_screen: false,
             may_send: BTreeSet::new(),
+            can_hear: true,
         };
         media.remove(&device).await.unwrap();
     }
