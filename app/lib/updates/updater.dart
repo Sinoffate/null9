@@ -4,6 +4,7 @@ import '../call/call_service.dart';
 import 'release.dart';
 import 'release_source.dart';
 import 'update_download.dart';
+import 'update_file.dart';
 import 'update_installer.dart';
 
 enum UpdatePhase { idle, downloading, ready, installing }
@@ -41,6 +42,9 @@ class Updater extends ChangeNotifier {
   /// The version that is ready to install.
   AppVersion? get version => _update?.version;
 
+  /// Android asks the person, closes the app and does not start it again.
+  bool get isAndroid => _installer.system == UpdateSystem.android;
+
   /// An update must not cut off a call.
   bool get isInCall => _calls.value.phase != CallPhase.idle;
 
@@ -69,7 +73,10 @@ class Updater extends ChangeNotifier {
     if (phase != UpdatePhase.ready || update == null || isInCall) return;
     _enter(UpdatePhase.installing);
     try {
-      await _installer.install(update);
+      if (!await _installer.install(update)) {
+        _enter(UpdatePhase.ready);
+        return;
+      }
     } on UpdateException catch (error) {
       _update = null;
       await update.delete();

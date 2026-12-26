@@ -70,6 +70,17 @@ void main() {
     expect((updater.phase, updater.problem), (UpdatePhase.ready, null));
   });
 
+  test('keeps the file when the person says no to Android', () async {
+    installer.isAllowed = false;
+    await updater.download();
+    await updater.restart();
+    expect((updater.phase, updater.problem), (UpdatePhase.ready, null));
+    expect((quits, download.update.isDeleted), (0, false));
+    installer.isAllowed = true;
+    await updater.restart();
+    expect((installer.installs, quits), (2, 1));
+  });
+
   test('stays open and deletes the file when installing fails', () async {
     installer.error = const UpdateException('No libsecret.');
     await updater.download();

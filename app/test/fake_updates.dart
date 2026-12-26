@@ -12,7 +12,7 @@ class FakeUpdate implements CheckedUpdate {
   @override
   AppVersion get version => const AppVersion(9, 0, 0);
   @override
-  File get file => throw UnimplementedError();
+  File get file => File('/private/null9-android.apk');
   @override
   Stream<List<int>> read() => const Stream.empty();
   @override
@@ -51,12 +51,16 @@ class FakeInstaller implements UpdateInstaller {
   UpdateException? error;
   int installs = 0;
 
-  @override
-  UpdateSystem get system => UpdateSystem.linux;
+  /// What the person says when Android asks.
+  bool isAllowed = true;
 
   @override
-  Future<void> install(CheckedUpdate update) async {
+  UpdateSystem system = UpdateSystem.linux;
+
+  @override
+  Future<bool> install(CheckedUpdate update) async {
     if (error case final error?) throw error;
     installs++;
+    return isAllowed;
   }
 }
