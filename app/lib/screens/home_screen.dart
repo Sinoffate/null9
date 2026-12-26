@@ -9,6 +9,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
+import '../updates/update_checks.dart';
 import 'call_bar.dart';
 import 'channel_list.dart';
 import 'parts.dart';
@@ -24,11 +25,13 @@ class HomeScreen extends StatefulWidget {
     required this.app,
     required this.session,
     required this.settings,
+    required this.updates,
   });
 
   final AppModel app;
   final Session session;
   final Settings settings;
+  final UpdateChecks updates;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -81,6 +84,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _settingsPage = isPhone ? null : settingsPages.first;
   });
 
+  void _showUpdate() {
+    widget.updates.dismiss();
+    setState(() {
+      _isInSettings = true;
+      _settingsPage = updatesPage;
+    });
+  }
+
   void _closeSettings() => setState(() => _isInSettings = false);
 
   void _back() {
@@ -96,7 +107,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _notices() => ListenableBuilder(
-    listenable: Listenable.merge([_session.liveStatus, widget.app]),
+    listenable: Listenable.merge([
+      _session.liveStatus,
+      widget.app,
+      widget.updates,
+    ]),
     builder: (context, _) => Column(
       children: [
         for (final (notice, onDismiss) in [
@@ -114,6 +129,29 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
+        if (widget.updates.hasNews)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+            child: Note(
+              icon: Icons.system_update_outlined,
+              text: 'Null9 ${widget.updates.found.first.version} is out.',
+              action: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  OutlinedButton(
+                    onPressed: _showUpdate,
+                    child: const Text('See'),
+                  ),
+                  IconButton(
+                    tooltip: 'Not now',
+                    onPressed: widget.updates.dismiss,
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (_session.liveStatus.value
             case LiveStatus(isConnected: false, :final retryAt?)
             when _session.problem == null)

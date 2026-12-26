@@ -36,6 +36,7 @@ permissions! {
     // 14 and 15 are taken by work that has not landed yet.
     TIME_OUT_MEMBERS = 16, "time_out_members";
     VIEW_LOG = 17, "view_log";
+    ADD_REACTIONS = 18, "add_reactions";
 }
 
 impl Permissions {
@@ -45,6 +46,7 @@ impl Permissions {
     pub const DEFAULT: Self = Self(
         Self::VIEW_CHANNEL.0
             | Self::SEND_MESSAGES.0
+            | Self::ADD_REACTIONS.0
             | Self::ATTACH_FILES.0
             | Self::CONNECT.0
             | Self::SPEAK.0

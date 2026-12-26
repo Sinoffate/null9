@@ -13,4 +13,5 @@ mod permissions;
 mod phones;
 mod presence;
 mod previews;
+mod reactions;
 mod timeouts;

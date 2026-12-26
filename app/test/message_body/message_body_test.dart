@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/message_body/message_body.dart';
 import 'package:null9/message_body/message_colors.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 
 const _ana = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
 
@@ -20,7 +22,7 @@ void main() {
 
   Future<void> show(WidgetTester tester, String text) => tester.pumpWidget(
     MaterialApp(
-      theme: ThemeData(brightness: Brightness.dark),
+      theme: Palette.of(Look.standard).theme,
       home: Scaffold(
         body: SelectionArea(
           child: SingleChildScrollView(
