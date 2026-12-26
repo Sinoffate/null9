@@ -109,9 +109,13 @@ class LiveKitCallService implements CallService {
         CallConnections(decrypt: encryption.decrypt),
       );
       encryption
-        ..onChanged = _refresh
-        ..onSendingFailed = () =>
-            _end('Encryption stopped working, so you left the call.');
+        ..onChanged = () {
+          if (_encryption == encryption) _refresh();
+        }
+        ..onSendingFailed = () {
+          if (_encryption != encryption) return;
+          _end('Encryption stopped working, so you left the call.');
+        };
       await encryption.takeOver(room);
       if (isCancelled()) return;
       _listen(room);
@@ -196,50 +200,55 @@ class LiveKitCallService implements CallService {
   }
 
   void _listen(Room room) {
-    _events = room.createListener()
-      ..on<TrackPublishedEvent>((event) => _receive(event.publication))
-      ..on<TrackSubscribedEvent>((event) => _onReceiving(room, event))
-      ..on<TrackUnsubscribedEvent>((_) => _onTracksChanged(room))
-      ..on<LocalTrackPublishedEvent>((event) {
-        // A share that is sent again starts at full size.
-        if (event.publication.track == _share) _shareEncoding = null;
-        _onTracksChanged(room);
-      })
-      ..on<LocalTrackUnpublishedEvent>((event) {
-        if (event.publication.track == _share) _share = null;
-        _onTracksChanged(room);
-      })
-      ..on<ParticipantConnectedEvent>((_) => _refresh())
-      ..on<ParticipantDisconnectedEvent>((_) => _refresh())
-      ..on<ParticipantNameUpdatedEvent>((_) => _refresh())
-      ..on<TrackMutedEvent>((event) {
-        // Whoever runs the call can mute someone too.
-        if (event.publication.track == _microphone) _isMuted = true;
-        _refresh();
-      })
-      ..on<ActiveSpeakersChangedEvent>((_) => _refresh())
-      ..on<TrackUnmutedEvent>((_) => _refresh())
-      ..on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting))
-      ..on<RoomReconnectingEvent>((_) {
-        // Every track is sent again on a new connection, so check them again.
-        _encryption?.checkEverythingAgain();
-        _refresh(CallPhase.reconnecting);
-      })
-      ..on<RoomReconnectedEvent>((_) {
-        _refresh(CallPhase.inCall);
-        _receiveAll(room);
-        _onTracksChanged(room);
-      })
-      ..on<RoomDisconnectedEvent>(
-        (event) => _end(switch (event.reason) {
-          DisconnectReason.duplicateIdentity =>
-            'You joined this call from somewhere else.',
-          DisconnectReason.participantRemoved =>
-            'You were removed from the call.',
-          DisconnectReason.roomDeleted => 'The call was ended.',
-          _ => 'The connection was lost.',
-        }),
-      );
+    final events = _events = room.createListener();
+    // A call that is ending must not change the next one.
+    void on<E extends RoomEvent>(void Function(E event) react) =>
+        events.on<E>((event) {
+          if (_room == room) react(event);
+        });
+    on<TrackPublishedEvent>((event) => _receive(event.publication));
+    on<TrackSubscribedEvent>((event) => _onReceiving(room, event));
+    on<TrackUnsubscribedEvent>((_) => _onTracksChanged(room));
+    on<LocalTrackPublishedEvent>((event) {
+      // A share that is sent again starts at full size.
+      if (event.publication.track == _share) _shareEncoding = null;
+      _onTracksChanged(room);
+    });
+    on<LocalTrackUnpublishedEvent>((event) {
+      if (event.publication.track == _share) _share = null;
+      _onTracksChanged(room);
+    });
+    on<ParticipantConnectedEvent>((_) => _refresh());
+    on<ParticipantDisconnectedEvent>((_) => _refresh());
+    on<ParticipantNameUpdatedEvent>((_) => _refresh());
+    on<TrackMutedEvent>((event) {
+      // Whoever runs the call can mute someone too.
+      if (event.publication.track == _microphone) _isMuted = true;
+      _refresh();
+    });
+    on<ActiveSpeakersChangedEvent>((_) => _refresh());
+    on<TrackUnmutedEvent>((_) => _refresh());
+    on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting));
+    on<RoomReconnectingEvent>((_) {
+      // Every track is sent again on a new connection, so check them again.
+      _encryption?.checkEverythingAgain();
+      _refresh(CallPhase.reconnecting);
+    });
+    on<RoomReconnectedEvent>((_) {
+      _refresh(CallPhase.inCall);
+      _receiveAll(room);
+      _onTracksChanged(room);
+    });
+    on<RoomDisconnectedEvent>(
+      (event) => _end(switch (event.reason) {
+        DisconnectReason.duplicateIdentity =>
+          'You joined this call from somewhere else.',
+        DisconnectReason.participantRemoved =>
+          'You were removed from the call.',
+        DisconnectReason.roomDeleted => 'The call was ended.',
+        _ => 'The connection was lost.',
+      }),
+    );
   }
 
   /// Any change can make both sides agree on codecs again, so check them.
