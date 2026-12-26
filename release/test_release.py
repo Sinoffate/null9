@@ -279,6 +279,12 @@ class SignTest(unittest.TestCase):
         self.assertIn(f"compare/{OLD}...{COMMIT}", output)
         self.assertNotIn("WARNING", output)
 
+    def test_a_title_cannot_hide_another_line(self):
+        pull = self.state["api"][f"commits/{MIDDLE}/pulls"][0]
+        pull["title"] = "Older\x1b[1A\x1b[2K\r\u202echange é"
+        output = self.check_signed("main")
+        self.assertIn("#1 Older?[1A?[2K??change é", output)
+
     def test_refuses_an_older_commit_without_a_pull_request(self):
         self.state["api"][f"commits/{MIDDLE}/pulls"] = []
         self.assert_refused(f"{MIDDLE} did not come from a merged pull request")

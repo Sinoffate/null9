@@ -51,7 +51,8 @@ It asks for a LiveKit address, a call token and a test key.
 ## Push to talk
 
 `packages/global_keys/` tells the app whether the talk key is held, also while a game is in
-front. Calls do not use it yet.
+front. `lib/voice_input/` uses that, or how loud someone is, to open their microphone in a
+call. The app's screens do not offer it yet.
 
 | | Windows | Linux, X11 | Linux, Wayland |
 | --- | --- | --- | --- |
@@ -63,6 +64,9 @@ What does not work, and what to do instead:
 
 - **Windows, with a game running as administrator:** Windows hides keys from other apps, so
   the microphone stays closed. Run the game without administrator rights.
+- **X11 with a separate screen locker, such as i3lock:** it does not tell apps that the
+  screen is locked, so the talk key still opens the microphone. The lockers of KDE, Xfce, MATE
+  and Cinnamon do.
 - **Wayland with GNOME:** GNOME sometimes does not report that the key was let go, for
   example when Shift was pressed after it. The microphone then closes after 10 seconds. The
   same limit can end a long sentence if other keys are pressed meanwhile. Press again to go
@@ -102,6 +106,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
+- `lib/voice_input/` has the microphone choices and decides when the microphone opens.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications. Nothing starts it yet.
@@ -149,7 +154,10 @@ runs when the app starts, at most once a day, for people who said yes to it. For
 - Its description is that version's entry from the changelog. The app shows headings,
   lists and paragraphs, and leaves any other formatting as typed.
 
-The app does not download or install anything yet.
+On Windows and Linux, the app installs updates itself if it was installed with our
+installer or the archive's `install.sh`. On Android, it hands them to Android's own
+installer. All of them need the public keys in `release-keys/`.
+[Decision 0006](../docs/decisions/0006-signed-updates.md) says how.
 
 ## Check a change
 
@@ -169,8 +177,9 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9` there.
 
-`integration_test/` makes real calls. It needs a desktop, speakers, a local media
-server, and a microphone that hears someone talk without long pauses:
+`integration_test/` makes real calls. It needs a desktop on X11 with `xdotool`,
+PulseAudio's `pactl`, speakers, a local media server, and a microphone that hears someone
+talk without long pauses:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1

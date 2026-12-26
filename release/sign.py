@@ -38,6 +38,11 @@ class Refused(Exception):
     pass
 
 
+def printable(text):
+    """Others choose this text. It must not move the cursor and hide another line."""
+    return "".join(character if character.isprintable() else "?" for character in text)
+
+
 def run(*command, capture=True):
     """Run a program. Without capture, it can ask for a password."""
     program = shutil.which(command[0])
@@ -109,7 +114,7 @@ def check_draft(tag):
     names = {asset["name"] for asset in release["assets"]}
     if names != set(FILES.values()):
         raise Refused(
-            f"The draft holds {', '.join(sorted(names)) or 'no files'} instead of the three "
+            f"The draft holds {printable(', '.join(sorted(names))) or 'no files'} instead of the three "
             "files that GitHub built. Delete the draft and run the release workflow again."
         )
 
@@ -262,7 +267,7 @@ def sign(tag, keys, backup, new_keys):
     print(f"GitHub built Null9 {tag} from commit {commit}, which is on main.")
     print(f"Since {signed[0]}, which you signed last:" if signed else "It is the first version:")
     for pull in pulls:
-        print(f"  #{pull['number']} {pull['title']}")
+        print(f"  #{pull['number']} {printable(pull['title'])}")
     print(f"All changes: https://github.com/{REPO}/compare/{base}...{commit}")
     check_update_keys(tag, commit, signed, keys, new_keys)
     if not ask(f"Do you know all of these changes? Type {tag} to sign it:", tag):

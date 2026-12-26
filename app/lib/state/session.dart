@@ -9,6 +9,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_access.dart';
 import '../call/call_service.dart';
+import '../call/share_support.dart';
 import '../permissions/models.dart';
 import 'timeline.dart';
 
@@ -249,6 +250,7 @@ class Session extends ChangeNotifier {
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
         final old = _details[serverId];
         _details[serverId] = details;
+        if (serverId == _callServerId) _limitShare(details.screenLimits);
         _threads[serverId] = threads.threads;
         servers = [
           for (final server in servers)
@@ -731,7 +733,7 @@ class Session extends ChangeNotifier {
 
   String? _callServerId;
   String? _callChannelId;
-  int? _maxFps;
+  ScreenLimits _screenLimits = const ScreenLimits();
 
   /// Set while the call on screen is being joined.
   Object? _runningJoin;
@@ -746,8 +748,21 @@ class Session extends ChangeNotifier {
   /// The voice channel that this device is in.
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
 
-  /// The most frames a second that the server's owner wants for a share.
-  int? get maxFps => _maxFps;
+  /// The most that the server of the call lets people share a screen with.
+  ScreenLimits get screenLimits => _screenLimits;
+
+  void _limitShare(ScreenLimits limits) {
+    _screenLimits = limits;
+    unawaited(
+      calls.limitShare(
+        ShareLimits(
+          maxHeight: limits.maxHeight,
+          maxFrameRate: limits.maxFps,
+          maxKbps: limits.maxKbps,
+        ),
+      ),
+    );
+  }
 
   /// Why the last call ended or could not be joined, for the person to read.
   String? callNotice;
@@ -798,7 +813,7 @@ class Session extends ChangeNotifier {
     }
     _callServerId = serverId;
     _callChannelId = channel.id;
-    _maxFps = grant.maxFps;
+    _limitShare(grant.screenLimits);
     final join = _runningJoin = Object();
     notifyListeners();
     try {

@@ -1,0 +1,252 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/files/file_list.dart';
+import 'package:null9/files/file_saver.dart';
+import 'package:null9/files/file_settings.dart';
+import 'package:null9/files/shared_picture.dart';
+import 'package:null9/state/settings.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
+
+import '../fake_null9_api.dart';
+import '../fake_settings_store.dart';
+
+/// Saves into a folder of its own, as if the person had picked it.
+class _FakeSaver implements FileSaver {
+  final folder = Directory.systemTemp.createTempSync('null9-test');
+  bool isPicked = true;
+  Exception? failure;
+
+  File get saved => File('${folder.path}/saved');
+
+  @override
+  Future<bool> save(String name, Future<void> Function(File) download) async {
+    if (failure case final failure?) throw failure;
+    if (isPicked) await download(saved);
+    return isPicked;
+  }
+}
+
+Uint8List _picture(String name) =>
+    File('test/files/pictures/$name').readAsBytesSync();
+
+void main() {
+  test('says how large a file is', () {
+    expect(
+      [1, 999, 1000, 9949, 9950, 999499, 999500, 25000000].map(sizeText),
+      [
+        '1 byte',
+        '999 bytes',
+        '1.0 KB',
+        '9.9 KB',
+        '10 KB',
+        '999 KB',
+        '1.0 MB',
+      ].followedBy(['25 MB']),
+    );
+  });
+
+  group('opening a picture', () {
+    testWidgets('draws it no larger than asked', (tester) async {
+      await tester.runAsync(() async {
+        for (final name in ['plain.jpg', 'notes.png', 'lossy.webp']) {
+          final codec = await openPicture(_picture(name), maxSide: 24);
+          final frame = await codec.getNextFrame();
+          expect((frame.image.width, frame.image.height), (24, 16));
+          final whole = await openPicture(_picture(name), maxSide: 1000);
+          expect((await whole.getNextFrame()).image.width, 48);
+        }
+      });
+    });
+
+    testWidgets('keeps an animation moving', (tester) async {
+      await tester.runAsync(() async {
+        final codec = await openPicture(_picture('moving.gif'), maxSide: 100);
+        expect(codec.frameCount, greaterThan(1));
+      });
+    });
+
+    testWidgets('refuses what is damaged or something else', (tester) async {
+      await tester.runAsync(() async {
+        final whole = _picture('notes.png');
+        final broken = [
+          Uint8List(0),
+          Uint8List.fromList('<svg/>'.codeUnits),
+          Uint8List.sublistView(whole, 0, 33),
+        ];
+        for (final bytes in broken) {
+          await expectLater(() async {
+            final codec = await openPicture(bytes, maxSide: 100);
+            await codec.getNextFrame();
+          }(), throwsA(isA<Exception>()));
+        }
+      });
+    });
+  });
+
+  group('in a message', () {
+    late FakeNull9Api api;
+    late _FakeSaver saver;
+    setUp(() {
+      api = FakeNull9Api();
+      saver = _FakeSaver();
+      imageCache
+        ..clear()
+        ..clearLiveImages();
+    });
+
+    SharedFile file(String name, {int size = 1200}) =>
+        SharedFile(id: name, name: name, size: size);
+
+    Future<void> show(
+      WidgetTester tester,
+      List<SharedFile> files, {
+      bool loadsPictures = true,
+    }) async {
+      final settings = Settings(FakeSettingsStore());
+      if (!loadsPictures) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: Palette.of(Look.standard).theme,
+            home: Scaffold(body: FilesPage(settings: settings)),
+          ),
+        );
+        await tester.tap(find.text('Load pictures by themselves'));
+      }
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: Palette.of(Look.standard).theme,
+          home: Scaffold(
+            body: FileSettings(
+              settings: settings,
+              child: FileList(api: api, files: files, saver: saver),
+            ),
+          ),
+        ),
+      );
+    }
+
+    /// Decoding happens outside of the test's own clock.
+    Future<void> settle(WidgetTester tester) async {
+      for (var turn = 0; turn < 10; turn++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+    }
+
+    Finder picture(String name) =>
+        find.bySemanticsLabel('Picture $name. Open larger');
+
+    testWidgets('names other files and does not load them', (tester) async {
+      await show(tester, [file('notes.pdf'), file('huge.png', size: 30000000)]);
+      await settle(tester);
+      expect(find.text('notes.pdf'), findsOneWidget);
+      expect(find.text('1.2 KB'), findsOneWidget);
+      expect(find.text('30 MB'), findsOneWidget);
+      expect(api.log, isEmpty);
+    });
+
+    testWidgets('shows a picture, and opens it larger by keyboard', (
+      tester,
+    ) async {
+      api.contents['a.PNG'] = _picture('notes.png');
+      await show(tester, [file('a.PNG')]);
+      await settle(tester);
+      expect(picture('a.PNG'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await settle(tester);
+      expect(find.bySemanticsLabel('Picture a.PNG'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Close'), findsNothing);
+    });
+
+    testWidgets('saves a file where the person wants it', (tester) async {
+      api.contents['notes.pdf'] = [1, 2, 3];
+      await show(tester, [file('notes.pdf')]);
+      await tester.tap(find.byTooltip('Save notes.pdf'));
+      await tester.pumpAndSettle();
+      expect(find.text('notes.pdf is saved.'), findsOneWidget);
+      expect(saver.saved.readAsBytesSync(), [1, 2, 3]);
+    });
+
+    testWidgets('says nothing when the person picks no place', (tester) async {
+      saver.isPicked = false;
+      await show(tester, [file('notes.pdf')]);
+      await tester.tap(find.byTooltip('Save notes.pdf'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byTooltip('Save notes.pdf'), findsOneWidget);
+      expect(api.log, isEmpty);
+    });
+
+    testWidgets('says why a file was not saved', (tester) async {
+      await show(tester, [file('notes.pdf')]);
+      await tester.tap(find.byTooltip('Save notes.pdf'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('was not saved. Not found.'), findsOneWidget);
+
+      saver.failure = const FileSystemException('full');
+      await tester.tap(find.byTooltip('Save notes.pdf'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could not be saved there'), findsOneWidget);
+    });
+
+    testWidgets('says when something only calls itself a picture', (
+      tester,
+    ) async {
+      api.contents['a.png'] = 'hello'.codeUnits;
+      await show(tester, [file('a.png')]);
+      await settle(tester);
+      expect(find.textContaining('can’t be shown'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('says when a picture is cut off halfway', (tester) async {
+      final whole = _picture('notes.png');
+      api.contents['a.png'] = whole.sublist(0, whole.length ~/ 2);
+      await show(tester, [file('a.png')]);
+      await settle(tester);
+      expect(picture('a.png'), findsNothing);
+      expect(find.textContaining('can’t be shown'), findsOneWidget);
+    });
+
+    testWidgets('tries again after a failure', (tester) async {
+      api
+        ..contents['a.png'] = _picture('notes.png')
+        ..failure = ApiException.offline;
+      await show(tester, [file('a.png')]);
+      await settle(tester);
+      expect(find.textContaining('did not answer'), findsOneWidget);
+
+      api.failure = null;
+      await tester.tap(find.text('Try again'));
+      await settle(tester);
+      expect(picture('a.png'), findsOneWidget);
+    });
+
+    testWidgets('waits to be asked when that is what the person wants', (
+      tester,
+    ) async {
+      api.contents['a.png'] = _picture('notes.png');
+      await show(tester, [file('a.png')], loadsPictures: false);
+      await settle(tester);
+      expect(api.log, isEmpty);
+      await tester.tap(find.text('Show'));
+      await settle(tester);
+      expect(picture('a.png'), findsOneWidget);
+    });
+  });
+}

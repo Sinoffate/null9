@@ -28,8 +28,8 @@ not ready yet, so for now this is for testing.
 ## Install Docker
 
 Ubuntu and Arch Linux are supported first, and every change to the server package is
-tested on both. Other systems need Docker Engine 25 or newer, installed with
-[Docker's own steps](https://docs.docker.com/engine/install/).
+tested on both. Other systems need Docker Engine 25 and Docker Compose 2.24
+or newer, installed with [Docker's own steps](https://docs.docker.com/engine/install/).
 
 **Ubuntu 24.04 or newer:**
 
@@ -192,6 +192,9 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
+Run `setup.sh` at every update, as above. It keeps the keys you have and adds any that a
+newer version needs, such as the one that apps need to agree on call keys.
+
 ### Shared files
 
 Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with
@@ -226,7 +229,12 @@ message and shared file, and a hash of every password. To put them back:
 ```
 
 This replaces all accounts and messages with the ones in the backup, and everyone has to
-sign in again. Files shared since then stay on the disk, but nobody can open them.
+sign in again. Only restore a backup that you made and kept yourself: whoever can change
+the file controls the restored server.
+
+Files shared since the backup stay on the disk, but nobody can open or delete them. If you
+won't restore a newer backup, `./clear-files.sh` deletes them. It asks first.
+
 Password changes, bans and removals made after the backup are undone, so repeat the ones
 that matter. If a backup can't be read, nothing changes.
 

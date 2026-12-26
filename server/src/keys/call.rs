@@ -42,6 +42,8 @@ pub struct Call {
     phase: Phase,
     seats: BTreeMap<Device, Seat>,
     strikes: Vec<Strike>,
+    /// Those who may not be in the call any more, until the keys have changed.
+    taken_out: HashSet<Device>,
     outbox: Vec<(u64, Say)>,
     /// After a restart, waits this long for someone to come back.
     hold: Option<Instant>,
@@ -155,6 +157,7 @@ impl Call {
             phase: Phase::Empty,
             seats: BTreeMap::new(),
             strikes: Vec::new(),
+            taken_out: HashSet::new(),
             outbox: Vec::new(),
             hold: None,
             unsaved: false,
@@ -206,6 +209,19 @@ impl Call {
 
     pub fn connections(&self) -> impl Iterator<Item = u64> {
         self.seats.values().filter_map(|seat| seat.connection)
+    }
+
+    /// The people who may not be in the call any more, but who still have its keys.
+    pub fn being_removed(&mut self) -> HashSet<Uuid> {
+        if !self.taken_out.is_empty() {
+            let members = match &self.phase {
+                Phase::Open(open) => open.members(),
+                // The old group is no longer in use.
+                _ => Vec::new(),
+            };
+            self.taken_out.retain(|device| members.contains(device));
+        }
+        self.taken_out.iter().map(|device| device.user).collect()
     }
 
     pub fn devices(&self) -> Vec<Device> {
@@ -263,6 +279,7 @@ impl Call {
         }
         let seat = Seat { connection: Some(from), lost: None, package: Some(package), stranded };
         self.seats.insert(device, seat);
+        self.taken_out.remove(&device);
         match self.phase {
             Phase::Empty => {}
             Phase::Creating { id, by, .. } if by == device => {
@@ -557,6 +574,7 @@ impl Call {
                 let group_id = self.group_id();
                 self.say(device, Say::CallEnded { group_id, reason: Reason::Removed });
                 self.seats.remove(&device);
+                self.taken_out.insert(device);
                 if let Phase::Open(open) = &mut self.phase {
                     for past in &mut open.past {
                         past.rejected.remove(&device);
