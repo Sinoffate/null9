@@ -96,8 +96,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   LiveKit.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
-- `lib/message_body/` draws the text of a message with its formatting. No screen uses it
-  yet. `web_link.dart` decides which links may be opened.
+- `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
+  decides which links may be opened.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications. Nothing starts it yet.
