@@ -11,6 +11,7 @@ import '../call/call_access.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
+import 'code_checks.dart';
 import 'timeline.dart';
 
 /// A message that someone else sent while this app was connected.
@@ -60,6 +61,7 @@ class Session extends ChangeNotifier {
       onUpdate: _onUpdate,
       onSignedOut: onSignedOut,
     );
+    codeChecks = CodeChecks(calls.state);
     calls.state.addListener(_onCallState);
   }
 
@@ -67,6 +69,7 @@ class Session extends ChangeNotifier {
   final Null9Api api;
   final CallService calls;
   late final LiveUpdates _live;
+  late final CodeChecks codeChecks;
   bool _isDisposed = false;
 
   Account account;
@@ -861,6 +864,7 @@ class Session extends ChangeNotifier {
     if (_isCallOpen) unawaited(leaveCall());
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
+    codeChecks.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [..._loadLater.values, ..._loadingSoon.values]) {

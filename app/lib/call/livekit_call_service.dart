@@ -646,6 +646,7 @@ class LiveKitCallService implements CallService {
     final room = _room;
     if (room == null) return;
     final keys = _keys;
+    final deviceKeys = keys?.deviceKeys ?? const <String, String>{};
     final people = <Participant>[
       ?room.localParticipant,
       ...room.remoteParticipants.values,
@@ -679,7 +680,8 @@ class LiveKitCallService implements CallService {
         _ => NotPrivate.agreeing,
       },
       people: [
-        for (final person in people) _describe(person),
+        for (final person in people)
+          _describe(person, deviceKeys[person.identity]),
         // Whoever has the keys can listen, whatever the media server says.
         for (final id in keys?.people ?? const <String>[])
           if (!people.any((person) => person.identity == id))
@@ -690,6 +692,7 @@ class LiveKitCallService implements CallService {
               isMuted: true,
               isEncrypted: false,
               isConnected: false,
+              deviceKey: deviceKeys[id],
             ),
       ],
       shares: [
@@ -706,7 +709,7 @@ class LiveKitCallService implements CallService {
     );
   }
 
-  CallPerson _describe(Participant person) {
+  CallPerson _describe(Participant person, String? deviceKey) {
     final tracks = person.trackPublications.values;
     return CallPerson(
       id: person.identity,
@@ -714,6 +717,7 @@ class LiveKitCallService implements CallService {
       isMe: person is LocalParticipant,
       isMuted: person is LocalParticipant ? _isMuted : person.isMuted,
       isEncrypted: tracks.isNotEmpty && tracks.every(_isOpen),
+      deviceKey: deviceKey,
       isTalking: person.isSpeaking,
       volume: _volumes[person.identity] ?? 1,
     );

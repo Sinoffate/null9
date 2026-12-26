@@ -15,8 +15,8 @@ The first version of the app, for testing calls between a few people.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
-- Join a call that is encrypted between the people in it. Everyone types the same test
-  key for now.
+- Join a call that is encrypted between the people in it. Compare the call code with
+  someone to be sure that nobody else is in between, and see when a new device joins.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call.
 - See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Linux, at the frame rate you choose.

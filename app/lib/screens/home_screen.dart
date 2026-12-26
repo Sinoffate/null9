@@ -13,6 +13,7 @@ import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../updates/update_checks.dart';
 import 'call_bar.dart';
+import 'call_code.dart';
 import 'channel_list.dart';
 import 'parts.dart';
 import 'server_dialogs.dart';
@@ -161,6 +162,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
+        NewDeviceNote(checks: _session.codeChecks),
         if (widget.updates.hasNews)
           Padding(
             padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),

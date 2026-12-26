@@ -454,6 +454,104 @@ void main() {
       expect(find.text('In Workshop'), findsNothing);
     });
 
+    CallPerson device(String id, String name, {bool isConnected = true}) =>
+        CallPerson(
+          id: id,
+          name: name,
+          isMe: false,
+          isMuted: !isConnected,
+          isEncrypted: isConnected,
+          isConnected: isConnected,
+          deviceKey: 'key of $id',
+        );
+    void withCode(String code, List<CallPerson> others) =>
+        calls.state.value = CallState(
+          phase: CallPhase.inCall,
+          people: [FakeCallService.me, ...others],
+          code: code,
+          notPrivate: null,
+        );
+    const code = '40718 02951 66370 18824 93105 57462';
+    const nextCode = '00001 00002 00003 00004 00005 00006';
+
+    _testDesktop('compare their code device by device', (tester) async {
+      await open(tester);
+      await join(tester);
+      expect(find.textContaining('compared'), findsNothing);
+      withCode(code, [device('ben:1', 'Ben'), device('tess:1', 'Tess')]);
+      await tester.pumpAndSettle();
+      // One sign never stands for both.
+      expect(find.text('Encrypted'), findsOneWidget);
+      await tapOn(tester, find.text('Code not compared'));
+      for (final group in code.split(' ')) {
+        expect(find.text(group), findsOneWidget);
+      }
+      await tapOn(tester, find.byType(CheckboxListTile).first);
+      expect(find.text('Compared with 1 of 2 devices'), findsOneWidget);
+      await tapOn(tester, find.byType(CheckboxListTile).last);
+      expect(find.text('Code compared'), findsOneWidget);
+      withCode(nextCode, [
+        device('ben:1', 'Ben'),
+        device('tess:1', 'Tess'),
+        device('orrin:1', 'Orrin'),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('40718'), findsNothing);
+      expect(find.text('00006'), findsOneWidget);
+      expect(find.textContaining('Someone joined'), findsOneWidget);
+      expect(find.text('Code not compared'), findsOneWidget);
+      expect(find.text('Orrin joined'), findsOneWidget);
+      calls.state.value = const CallState();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('There is no code'), findsOneWidget);
+      await tapOn(tester, button('Done'));
+    });
+
+    _testDesktop('warn about a new device whatever is open', (tester) async {
+      await open(tester);
+      await join(tester);
+      withCode(code, [device('ben:1', 'Ben')]);
+      await tapOn(tester, find.text('netcode'));
+      withCode(nextCode, [device('ben:1', 'Ben'), device('ben:2', 'Ben')]);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Ben joined on a new device'), findsOneWidget);
+      await tapOn(tester, button('Show code'));
+      expect(find.textContaining('Ben is here on 2 devices'), findsOneWidget);
+      expect(find.textContaining('New device'), findsOneWidget);
+      await tapOn(tester, button('Done'));
+      await tapOn(tester, find.byTooltip('Dismiss'));
+      expect(find.textContaining('on a new device'), findsNothing);
+      await tapOn(tester, find.text('Workshop').first);
+      expect(find.text('Ben, device 2'), findsOneWidget);
+      expect(find.textContaining('New device'), findsOneWidget);
+    });
+
+    _testDesktop('show who can listen without being connected', (tester) async {
+      await open(tester);
+      await join(tester);
+      withCode(code, [device('tess:1', 'Tess', isConnected: false)]);
+      await tester.pumpAndSettle();
+      expect(find.text('Tess'), findsOneWidget);
+      expect(
+        find.textContaining('Can listen, but is not connected'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('compare their code on a phone, with very large text', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, size: _phone);
+      await join(tester);
+      withCode(code, [device('ben:1', 'Ben'), device('ben:2', 'Ben')]);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Code not compared'));
+      expect(find.text('57462'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     _testDesktop('never call themselves encrypted before the check', (
       tester,
     ) async {
