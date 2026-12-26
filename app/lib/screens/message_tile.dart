@@ -3,10 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../message_body/message_body.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
-import 'message_text.dart';
+import 'mentions.dart';
 import 'parts.dart';
 
 String timeOf(BuildContext context, DateTime time) =>
@@ -122,7 +123,7 @@ class _MessageTileState extends State<MessageTile> {
               style: TextStyle(fontSize: 16, color: palette.muted),
             )
           else
-            MessageText(message.body, nameOf: session.nameOf),
+            MessageBody(text: message.body, mentionName: session.nameOf),
           if (message.replyCount > 0 && !widget.isInThread)
             _Replies(session: session, message: message),
         ],
@@ -253,7 +254,7 @@ class PendingTile extends StatelessWidget {
       name: 'You',
       time: message.createdAt,
       children: [
-        MessageText(message.body, nameOf: session.nameOf),
+        MessageBody(text: message.body, mentionName: session.nameOf),
         if (message.problem case final problem?) ...[
           Problem('Not sent. $problem'),
           Wrap(

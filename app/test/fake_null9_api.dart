@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 
+/// Mentions only count with an id like the ones that the server makes.
+const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
+
 /// A Null9 server in memory, as one person sees it.
 class FakeNull9Api implements Null9Api {
   @override
@@ -57,7 +60,7 @@ class FakeNull9Api implements Null9Api {
   ];
   List<Member> memberList = const [
     Member(id: 'ann', username: 'ann', displayName: 'Ann'),
-    Member(id: 'ben', username: 'ben', displayName: 'Ben'),
+    Member(id: benId, username: 'ben', displayName: 'Ben'),
   ];
   final List<Message> posted = [];
   final List<String> log = [];
@@ -81,7 +84,7 @@ class FakeNull9Api implements Null9Api {
   Message post(
     String channelId,
     String body, {
-    String by = 'ben',
+    String by = benId,
     String? nonce,
     String? root,
   }) {

@@ -1,0 +1,30 @@
+name: Noise tests
+
+on:
+  pull_request:
+    paths: ["tests/noise/**", ".github/workflows/noise-tests.yml"]
+  push:
+    branches: [main]
+    paths: ["tests/noise/**", ".github/workflows/noise-tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    # The comparison itself is run by hand, so this checks the tool only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tests/noise
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --require-hashes -r requirements.txt
+      - name: Run the unit tests
+        run: .venv/bin/python -m unittest

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications_linux/flutter_local_notifications_linux.dart';
 import 'package:flutter_local_notifications_windows/flutter_local_notifications_windows.dart';
 
@@ -20,7 +23,7 @@ class LinuxNotices implements SystemNotices {
     await _plugin.initialize(
       settings: const LinuxInitializationSettings(defaultActionName: 'Open'),
       onDidReceiveNotificationResponse: (response) =>
-          _opened(response.id, onOpened),
+          openNotice(response.id, onOpened),
     );
     await _plugin.cancelAll();
     _readsMarkup = (await _plugin.getCapabilities()).bodyMarkup;
@@ -56,7 +59,7 @@ class WindowsNotices implements SystemNotices {
       ),
       // Windows gives back the payload, but not the id.
       onDidReceiveNotificationResponse: (response) =>
-          _opened(int.tryParse(response.payload ?? ''), onOpened),
+          openNotice(int.tryParse(response.payload ?? ''), onOpened),
     );
     if (!ready) throw StateError('Windows refused to start notifications.');
     await _plugin.cancelAll();
@@ -77,8 +80,21 @@ class WindowsNotices implements SystemNotices {
   Future<void> clearAll() => _plugin.cancelAll();
 }
 
-void _opened(int? id, void Function(int id) onOpened) {
-  if (id != null) onOpened(id);
+@visibleForTesting
+void openNotice(int? id, void Function(int id) onOpened) {
+  if (id == null) return;
+  unawaited(_raiseWindow());
+  onOpened(id);
+}
+
+/// The system does not bring the app to the front by itself. The other half is in
+/// `linux/runner` and `windows/runner`.
+Future<void> _raiseWindow() async {
+  try {
+    await const MethodChannel('null9/window').invokeMethod<void>('raise');
+  } on PlatformException {
+    // The message opens all the same.
+  }
 }
 
 /// Linux desktops may read the body as markup, which other people must not control.

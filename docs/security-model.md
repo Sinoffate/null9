@@ -23,8 +23,9 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 ## What the app contacts
 
 The app talks to the servers a person joins. The one other place is GitHub, for the
-list of released versions, and only when someone presses "Check for updates". GitHub
-then sees their internet address, as any website does. The request does not say which
+list of released versions. It asks when someone presses "Check for updates", and at most
+once a day at start if they said yes to that. The app asks once, sends nothing before the
+answer, and has a switch in its settings. GitHub then sees their internet address, as any website does. The request does not say which
 version they have or anything about them or their server.
 
 ## What we do not promise

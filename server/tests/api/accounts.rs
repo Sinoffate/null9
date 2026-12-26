@@ -158,6 +158,7 @@ async fn every_route_but_the_open_ones_needs_a_session(db: PgPool) {
         for (method, path) in [
             (Method::GET, "/me".to_owned()),
             (Method::GET, "/servers".to_owned()),
+            (Method::GET, "/ready-made-roles".to_owned()),
             (Method::GET, format!("/servers/{id}")),
             (Method::GET, format!("/servers/{id}/members")),
             (Method::GET, format!("/channels/{id}/messages")),

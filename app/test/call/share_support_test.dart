@@ -72,4 +72,39 @@ void main() {
       expect(parseFrameRate(text), isNull, reason: text);
     }
   });
+
+  test('a share keeps what the person chose when nothing limits it', () {
+    final share = const ShareLimits().apply(frameRate: 60, sourceHeight: 2160);
+    expect(share.frameRate, 60);
+    expect(share.bitrate, 16000000);
+    expect(share.shrinkBy, 1);
+  });
+
+  test('limits lower the rate, the data and the size', () {
+    final share = const ShareLimits(
+      maxFrameRate: 30,
+      maxHeight: 1080,
+      maxKbps: 3000,
+    ).apply(frameRate: 60, sourceHeight: 2160);
+    expect(share.frameRate, 30);
+    expect(share.bitrate, 3000000);
+    expect(share.shrinkBy, 2);
+  });
+
+  test('limits never raise anything', () {
+    final share = const ShareLimits(
+      maxFrameRate: 120,
+      maxHeight: 2160,
+      maxKbps: 90000,
+    ).apply(frameRate: 30, sourceHeight: 1080);
+    expect(share.frameRate, 30);
+    expect(share.bitrate, 8000000);
+    expect(share.shrinkBy, 1);
+  });
+
+  test('a share keeps its size until its height is known', () {
+    final share = const ShareLimits(maxHeight: 720)
+        .apply(frameRate: 30, sourceHeight: null);
+    expect(share.shrinkBy, 1);
+  });
 }

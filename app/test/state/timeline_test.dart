@@ -81,7 +81,7 @@ void main() {
       ..noteReply(reply)
       ..noteReply(reply);
     expect(timeline.messages.single.replyCount, 1);
-    expect(timeline.messages.single.lastReplyBy, 'ben');
+    expect(timeline.messages.single.lastReplyBy, benId);
   });
 
   test('says why it could not load', () async {

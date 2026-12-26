@@ -50,7 +50,7 @@ void main() {
     expect(session.channel!.id, 'netcode');
     expect(session.timeline!.isLoaded, isTrue);
     expect((live.socket.sent.single! as Map)['cursors'], {'s1': 100});
-    expect(session.nameOf('ben'), 'Ben');
+    expect(session.nameOf(benId), 'Ben');
   });
 
   test('keeps trying when it starts offline', () async {
@@ -204,7 +204,7 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
     expect(session.timeline!.messages.single.body, 'missed too');
     expect(channel('releases').unread, 1);
-    expect(session.nameOf('ben'), 'Ben');
+    expect(session.nameOf(benId), 'Ben');
   });
 
   test('shows a server that was joined elsewhere while offline', () async {

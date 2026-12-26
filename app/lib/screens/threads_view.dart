@@ -2,9 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../message_body/message_body.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
-import 'message_text.dart';
 import 'message_tile.dart';
 import 'parts.dart';
 
@@ -87,7 +87,7 @@ class _ThreadsViewState extends State<ThreadsView> {
               style: TextStyle(fontSize: 16, color: palette.muted),
             )
           else
-            MessageText(root.body, nameOf: _session.nameOf),
+            MessageBody(text: root.body, mentionName: _session.nameOf),
           Text.rich(
             TextSpan(
               text: repliesText(root.replyCount),

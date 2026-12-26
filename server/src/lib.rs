@@ -21,6 +21,7 @@ use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 mod access;
 pub mod accounts;
 pub mod auth;
+mod batches;
 mod calls;
 mod channels;
 pub mod config;
@@ -41,6 +42,7 @@ mod overrides;
 mod permissions;
 mod presence;
 mod previews;
+mod reactions;
 mod roles;
 mod servers;
 pub mod text;
@@ -60,6 +62,7 @@ pub struct Shared {
     limits: limits::Limits,
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
+    batches: batches::Batches,
     wakes: broadcast::Sender<events::Wake>,
     media: Option<media::Media>,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -83,6 +86,7 @@ impl App {
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
+            batches: batches::Batches::default(),
             wakes: broadcast::Sender::new(1024),
         }))
     }
@@ -155,6 +159,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/log", get(log::list))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
+        .route("/ready-made-roles", get(roles::ready_made))
         .route("/servers/{server}/roles", post(roles::create))
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
         .route("/servers/{server}/invites", get(invites::list).post(invites::create))
@@ -186,6 +191,7 @@ fn router(app: App) -> Router {
             get(messages::show).patch(messages::update).delete(messages::delete),
         )
         .route("/messages/{message}/replies", get(messages::replies))
+        .route("/messages/{message}/reactions", get(reactions::list).put(reactions::set))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
