@@ -73,7 +73,7 @@ wording:
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, the caller's `permissions`, `roles`, channel `groups`, and the
 `channels` they can see. Each channel has `name`, `topic`, `group_id`, `position`,
-`has_text`, `has_voice`, `permissions`, `read_seq`, `unread` and `mentions`. The
+`kind`, `permissions`, `read_seq`, `unread` and `mentions`. The
 counts stop at 100.
 
 Members come 200 at a time, ordered by id. For the next ones, pass the last id as
@@ -105,15 +105,16 @@ All of these need `manage_roles`. Permissions are lists of names:
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /servers/{server}/channels` | `name`, `topic`?, `group_id`?, `position`?, `has_text`?, `has_voice`?, `overrides`? | `manage_channels` |
-| `PATCH /channels/{channel}` | Any of the above except `overrides` | `manage_channels` |
+| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `position`?, `overrides`? | `manage_channels` |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`? | `manage_channels` |
 | `DELETE /channels/{channel}` | | `manage_channels` |
 | `GET /channels/{channel}/overrides` | | `manage_roles` |
 | `PUT /channels/{channel}/overrides/{role}` | `allow`?, `deny`? | `manage_roles` |
 | `POST /servers/{server}/groups` | `name`, `position`? | `manage_channels` |
 | `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `position`? | `manage_channels` |
 
-- A channel holds text, voice or both. Both are on unless turned off.
+- `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
+  its kind. A new server starts with one of each.
 - An override changes what one role may do in one channel. The one for everyone
   applies first, then those for the person's other roles, where an allow beats a
   deny. Without `view_channel`, nothing else in the channel is allowed.
@@ -154,7 +155,7 @@ All of these need `manage_roles`. Permissions are lists of names:
 
 ## Calls
 
-`POST /channels/{channel}/call` needs `connect` and returns `url`, `room` and
+`POST /channels/{channel}/call` works in voice channels, needs `connect`, and returns `url`, `room` and
 `token`. Pass `url` and `token` to LiveKit.
 
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to

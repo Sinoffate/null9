@@ -66,7 +66,10 @@ async fn replies_stay_in_their_thread(db: PgPool) {
 
     let nested = json!({ "body": "x", "thread_root_id": answer["id"] });
     ann.post_message(&channel, nested).await.ok(400);
-    let other = ann.post(&format!("/servers/{id}/channels"), json!({ "name": "b" })).await.ok(201);
+    let other = ann
+        .post(&format!("/servers/{id}/channels"), json!({ "name": "b", "kind": "text" }))
+        .await
+        .ok(201);
     let elsewhere = json!({ "body": "x", "thread_root_id": root["id"] });
     ann.post_message(&text(&other["id"]), elsewhere).await.ok(400);
 
@@ -168,4 +171,50 @@ async fn a_flood_of_messages_is_slowed_down(db: PgPool) {
         slowed |= ann.post_message(&channel, json!({ "body": "spam" })).await.status == 429;
     }
     assert!(slowed);
+}
+
+#[sqlx::test]
+async fn nothing_is_saved_once_the_author_is_removed(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let old = text(&bob.say(&channel, "before").await["id"]);
+
+    // Hold the server's lock, as a kick does, while Bob's requests pile up behind it.
+    let mut kick = server.db.begin().await.unwrap();
+    sqlx::query("SELECT FROM servers WHERE id = $1::uuid FOR NO KEY UPDATE")
+        .bind(&id)
+        .execute(&mut *kick)
+        .await
+        .unwrap();
+    let send = tokio::spawn({
+        let (bob, channel) = (bob.clone(), channel.clone());
+        async move { bob.post_message(&channel, json!({ "body": "after" })).await.status }
+    });
+    let edit = tokio::spawn({
+        let (bob, path) = (bob.clone(), format!("/messages/{old}"));
+        async move { bob.patch(&path, json!({ "body": "after" })).await.status }
+    });
+    let waiting = async || -> i64 {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(&server.db)
+        .await
+        .unwrap()
+    };
+    while waiting().await < 2 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    sqlx::query("DELETE FROM members WHERE user_id = $1::uuid")
+        .bind(&bob.id)
+        .execute(&mut *kick)
+        .await
+        .unwrap();
+    kick.commit().await.unwrap();
+    assert_eq!((send.await.unwrap(), edit.await.unwrap()), (404, 404));
+    let page = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    assert_eq!(bodies(&page), ["before"]);
 }

@@ -26,6 +26,15 @@ pub struct Group {
     position: i32,
 }
 
+/// Text channels hold messages. Voice channels hold calls and screen shares.
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum Kind {
+    Text,
+    Voice,
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 pub struct Channel {
     pub id: Uuid,
@@ -33,8 +42,7 @@ pub struct Channel {
     name: String,
     topic: String,
     position: i32,
-    has_text: bool,
-    has_voice: bool,
+    kind: Kind,
     /// The newest message this person has read.
     read_seq: i64,
     /// Unread messages outside threads, counted up to 100.
@@ -49,24 +57,18 @@ pub struct Channel {
 #[derive(Deserialize)]
 pub struct Create {
     name: String,
+    kind: Kind,
     #[serde(default)]
     topic: String,
     group_id: Option<Uuid>,
     #[serde(default)]
     position: i32,
-    #[serde(default = "yes")]
-    has_text: bool,
-    #[serde(default = "yes")]
-    has_voice: bool,
     /// Set these here to create a private channel that is never briefly public.
     #[serde(default)]
     overrides: Vec<Override>,
 }
 
-fn yes() -> bool {
-    true
-}
-
+/// A channel keeps its kind, because what it holds depends on it.
 #[derive(Deserialize)]
 pub struct Update {
     name: Option<String>,
@@ -75,8 +77,6 @@ pub struct Update {
     #[serde(default, deserialize_with = "present")]
     group_id: Option<Option<Uuid>>,
     position: Option<i32>,
-    has_text: Option<bool>,
-    has_voice: Option<bool>,
 }
 
 fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<Uuid>>, D::Error> {
@@ -122,7 +122,7 @@ pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Chann
         .await?;
     let ids: Vec<Uuid> = ids.into_iter().filter(|id| access.can_view(*id)).collect();
     let mut channels: Vec<Channel> = sqlx::query_as(
-        "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.has_text, c.has_voice,
+        "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind,
              read.seq AS read_seq, unread.count AS unread, mentioned.count AS mentions
          FROM channels c
          JOIN members m ON m.server_id = c.server_id AND m.user_id = $2
@@ -174,9 +174,10 @@ pub async fn groups(
 /// Gives a new server somewhere to start.
 pub async fn insert_first(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
     sqlx::query(
-        "INSERT INTO channels (id, server_id, name, topic, position, has_text, has_voice)
-         VALUES ($1, $2, 'general', '', 0, true, true)",
+        "INSERT INTO channels (id, server_id, name, topic, position, kind)
+         VALUES ($1, $3, 'general', '', 0, 'text'), ($2, $3, 'Lounge', '', 0, 'voice')",
     )
+    .bind(Uuid::now_v7())
     .bind(Uuid::now_v7())
     .bind(server_id)
     .execute(db)
@@ -192,7 +193,6 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<Channel>)> {
     let name = text::name("The channel name", &body.name, 60)?;
     let topic = text::line("The topic", &body.topic, 250)?;
-    require_use(body.has_text, body.has_voice)?;
     let mut tx = app.db.begin().await?;
     let access = manage(&mut tx, server_id, caller).await?;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
@@ -206,8 +206,8 @@ pub async fn create(
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO channels
-             (id, server_id, group_id, name, topic, position, has_text, has_voice)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+             (id, server_id, group_id, name, topic, position, kind)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(id)
     .bind(server_id)
@@ -215,8 +215,7 @@ pub async fn create(
     .bind(&name)
     .bind(&topic)
     .bind(body.position)
-    .bind(body.has_text)
-    .bind(body.has_voice)
+    .bind(body.kind)
     .execute(&mut *tx)
     .await?;
     if !body.overrides.is_empty() {
@@ -233,8 +232,7 @@ pub async fn create(
         name,
         topic,
         position: body.position,
-        has_text: body.has_text,
-        has_voice: body.has_voice,
+        kind: body.kind,
         read_seq: 0,
         unread: 0,
         mentions: 0,
@@ -258,15 +256,13 @@ pub async fn update(
     if let Some(group_id) = body.group_id {
         require_group(&mut tx, access.server_id, group_id).await?;
     }
-    let (has_text, has_voice): (bool, bool) = sqlx::query_as(
+    sqlx::query(
         "UPDATE channels SET
              name = coalesce($2, name),
              topic = coalesce($3, topic),
              group_id = CASE WHEN $4 THEN $5 ELSE group_id END,
-             position = coalesce($6, position),
-             has_text = coalesce($7, has_text),
-             has_voice = coalesce($8, has_voice)
-         WHERE id = $1 RETURNING has_text, has_voice",
+             position = coalesce($6, position)
+         WHERE id = $1",
     )
     .bind(channel_id)
     .bind(name)
@@ -274,11 +270,8 @@ pub async fn update(
     .bind(body.group_id.is_some())
     .bind(body.group_id.flatten())
     .bind(body.position)
-    .bind(body.has_text)
-    .bind(body.has_voice)
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await?;
-    require_use(has_text, has_voice)?;
     events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -463,9 +456,7 @@ async fn manage_one(
     caller: Caller,
     permission: Permissions,
 ) -> Result<Access> {
-    let server_id = access::for_channel(db, channel_id, caller.user_id).await?.server_id;
-    events::lock_server(db, server_id).await?;
-    let access = access::for_channel(db, channel_id, caller.user_id).await?;
+    let access = access::lock_for_channel(db, channel_id, caller.user_id).await?;
     access.require_in(channel_id, permission)?;
     Ok(access)
 }
@@ -484,8 +475,4 @@ async fn require_group(
     .fetch_one(db)
     .await?;
     if exists { Ok(()) } else { invalid("That channel group does not exist.") }
-}
-
-fn require_use(has_text: bool, has_voice: bool) -> Result<()> {
-    if has_text || has_voice { Ok(()) } else { invalid("A channel needs text, voice or both.") }
 }
