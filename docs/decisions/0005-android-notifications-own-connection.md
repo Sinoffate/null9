@@ -17,7 +17,7 @@ else.
 | How it works | A small background service stays connected to the Null9 server | A second app, the distributor, holds one connection for every app. The Null9 server sends to that app's push server |
 | What people must do | Allow it to run in the background | The same for the distributor, plus install and choose it |
 | Who else is involved | Nobody | The push server's operator, unless the group hosts its own |
-| What outsiders learn | Nothing new. A phone network can already see which server the app connects to | The push server sees the Null9 server's and the phone's IP addresses, and when and how often each phone is notified. The content is encrypted |
+| What outsiders learn | No outside service takes part. A network the phone uses can already see which server the app connects to, and now also when notifications arrive. The server's owner sees when the phone is online and its IP address | The push server sees the Null9 server's and the phone's IP addresses, and when and how often each phone is notified. The content is encrypted |
 | Work for the server | Sends down a connection that it already has | Encrypts each notification, and sends web requests to addresses that phones supply. Those must never reach the owner's private network |
 | Battery | One connection for each server. Not measured yet | One connection shared by all apps. Little extra if the person already uses it |
 | Without internet access | Works on a private network or a VPN | Needs a push server that both sides can reach |

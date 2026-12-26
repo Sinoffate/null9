@@ -61,6 +61,8 @@ It asks for a LiveKit address, a call token and a test key.
   LiveKit.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+  there that uses the system's notifications. Nothing starts it yet.
 - `lib/updates/` has the Updates page.
 
 ## Patch notes
