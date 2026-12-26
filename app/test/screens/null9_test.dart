@@ -132,6 +132,18 @@ void main() {
   Finder message(String text) => find.text(text, findRichText: true);
 
   group('signing in', () {
+    testWidgets('is not needed to get an update', (tester) async {
+      releases.versions = ['9.0.0'];
+      await open(tester, isSignedIn: false);
+      expect(find.text('Updates'), findsOneWidget);
+      await updates.answer(true);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Null9 9.0.0 is out'));
+      await tapOn(tester, find.text('Null9 9.0.0 is out'));
+      expect(find.text('Check for updates'), findsOneWidget);
+      expect(find.text('Patch notes'), findsOneWidget);
+    });
+
     testWidgets('leads to the channels', (tester) async {
       await open(tester, isSignedIn: false);
       await tester.enterText(field('Server address'), 'voice.example.org');
