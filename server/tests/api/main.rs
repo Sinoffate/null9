@@ -4,6 +4,7 @@ mod accounts;
 mod common;
 mod files;
 mod invites;
+mod keys;
 mod live;
 mod log;
 mod messages;
