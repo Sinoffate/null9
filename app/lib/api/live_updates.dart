@@ -85,6 +85,14 @@ sealed class LiveUpdate {
       json['channel_id'] as String,
       json['seq'] as int,
     ),
+    'thread_read' => LiveThreadRead(
+      json['root_id'] as String,
+      json['seq'] as int,
+    ),
+    'thread_followed' => LiveThreadFollowed(
+      json['root_id'] as String,
+      isFollowing: json['following'] as bool,
+    ),
     _ => null,
   };
 }
@@ -124,6 +132,18 @@ class LiveJoined extends LiveUpdate {
 class LiveRemoved extends LiveUpdate {
   const LiveRemoved(this.serverId);
   final String serverId;
+}
+
+class LiveThreadRead extends LiveUpdate {
+  const LiveThreadRead(this.rootId, this.seq);
+  final String rootId;
+  final int seq;
+}
+
+class LiveThreadFollowed extends LiveUpdate {
+  const LiveThreadFollowed(this.rootId, {required this.isFollowing});
+  final String rootId;
+  final bool isFollowing;
 }
 
 class LiveChannelRead extends LiveUpdate {

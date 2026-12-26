@@ -41,6 +41,7 @@ mod messages;
 mod notifications;
 mod overrides;
 mod permissions;
+mod phones;
 mod presence;
 mod previews;
 mod reactions;
@@ -65,6 +66,7 @@ pub struct Shared {
     keys: keys::Calls,
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
+    phones: live::Connections,
     batches: batches::Batches,
     wakes: broadcast::Sender<events::Wake>,
     media: Option<media::Media>,
@@ -90,6 +92,7 @@ impl App {
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
+            phones: live::Connections::default(),
             batches: batches::Batches::default(),
             wakes: broadcast::Sender::new(1024),
         }))
@@ -143,6 +146,7 @@ fn router(app: App) -> Router {
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
         .route("/me/notifications", get(notifications::get))
+        .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/invites/accept", post(invites::accept))
         .route("/servers", get(servers::list).post(servers::create))

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -44,6 +45,11 @@ class _TimelineViewState extends State<TimelineView>
   /// so that nothing moves under their eyes.
   int? _heldAt;
 
+  /// What was asked for, if this shows the messages around one. The list grows
+  /// to both sides of it, so that nothing moves.
+  Message? _target;
+  static const _olderKey = ValueKey('older');
+
   Session get _session => widget.session;
   Timeline get _timeline => widget.timeline;
   bool get _isThread => _timeline.root != null;
@@ -58,9 +64,22 @@ class _TimelineViewState extends State<TimelineView>
     _onChange();
   }
 
+  /// Whether the end of the list is on screen.
+  bool get _isLow =>
+      !_scroll.hasClients ||
+      _scroll.position.pixels - _scroll.position.minScrollExtent <= 80;
+
+  /// Whether the person is looking at the newest message.
+  bool get _isAtNewest {
+    final state = WidgetsBinding.instance.lifecycleState;
+    final isLooking = state == null || state == AppLifecycleState.resumed;
+    return isLooking && _heldAt == null && !_timeline.hasNewer && _isLow;
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _session.inView.remove(_timeline);
     _timeline.removeListener(_onChange);
     _scroll.dispose();
     _text.dispose();
@@ -72,9 +91,19 @@ class _TimelineViewState extends State<TimelineView>
   void didChangeAppLifecycleState(AppLifecycleState state) => _markRead();
 
   void _onChange() {
+    final isMoved = _timeline.target != _target;
+    if (isMoved) {
+      _target = _timeline.target;
+      _heldAt = null;
+    }
     if (mounted) setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (isMoved && _scroll.hasClients) {
+        // Leaves room to see a little of what came after.
+        final low = _scroll.position.minScrollExtent;
+        _scroll.jumpTo(_target == null ? 0 : max(low, -200));
+      }
       _markRead();
       // A short page may leave no room to scroll for more.
       if (_scroll.hasClients) _onScroll();
@@ -82,14 +111,23 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   void _markRead() {
-    final state = WidgetsBinding.instance.lifecycleState;
-    final isLooking = state == null || state == AppLifecycleState.resumed;
-    if (mounted && isLooking && _heldAt == null) _session.markRead();
+    if (!mounted) return;
+    if (_isAtNewest) {
+      _session.inView.add(_timeline);
+      _session.markRead();
+    } else {
+      _session.inView.remove(_timeline);
+    }
   }
 
   void _onScroll() {
     final position = _scroll.position;
     if (position.extentAfter < 600) unawaited(_timeline.loadOlder());
+    if (_target != null) {
+      if (position.extentBefore < 600) unawaited(_timeline.loadNewer());
+      setState(() {});
+      return _markRead();
+    }
     final isReadingBack = position.pixels > 80;
     if (isReadingBack == (_heldAt != null)) return;
     setState(() {
@@ -99,7 +137,9 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   void _toNewest() {
-    setState(() => _heldAt = null);
+    setState(() => _heldAt = _target = null);
+    _timeline.target = null;
+    if (_timeline.hasNewer) unawaited(_timeline.load());
     if (_scroll.hasClients) _scroll.jumpTo(0);
     _markRead();
   }
@@ -191,71 +231,107 @@ class _TimelineViewState extends State<TimelineView>
       for (final message in _timeline.messages)
         if (held == null || message.seq <= held) message,
     ];
-    final pending = held == null ? _timeline.pending : const <PendingMessage>[];
+    final pending = held == null && !_timeline.hasNewer
+        ? _timeline.pending
+        : const <PendingMessage>[];
     final root = _timeline.root;
     final hasTop = root != null || _timeline.hasOlder;
     final count = pending.length + shown.length;
-    return ListView.builder(
-      controller: _scroll,
-      reverse: true,
-      padding: EdgeInsets.symmetric(
-        horizontal: _isThread ? 20 : 28,
-        vertical: 16,
-      ),
-      itemCount: count + (hasTop ? 1 : 0),
-      itemBuilder: (context, index) {
-        final gap = EdgeInsets.only(top: palette.gap);
-        if (index == count) {
-          if (_timeline.olderProblem case final problem?) {
-            return Note(
-              text: problem.message,
-              action: OutlinedButton(
-                onPressed: _timeline.retryOlder,
-                child: const Text('Try again'),
-              ),
-            );
-          }
-          if (_timeline.hasOlder) {
-            return const Center(child: Text('Loading older messages…'));
-          }
-          return _ThreadTop(
-            count: _timeline.messages.length,
-            child: _tile(root!, isInThread: true),
-          );
+    final target = _target;
+    // What came after the target goes on the other side of the center.
+    final newer = target == null
+        ? 0
+        : pending.length +
+              shown.where((message) => message.seq > target.seq).length;
+    final inset = _isThread ? 20.0 : 28.0;
+
+    Widget tryAgain(ApiException problem, VoidCallback retry) => Note(
+      text: problem.message,
+      action: OutlinedButton(onPressed: retry, child: const Text('Try again')),
+    );
+    Widget item(int index) {
+      final gap = EdgeInsets.only(top: palette.gap);
+      if (index == count) {
+        if (_timeline.olderProblem case final problem?) {
+          return tryAgain(problem, _timeline.retryOlder);
         }
-        if (index < pending.length) {
-          final message = pending[pending.length - 1 - index];
-          return Padding(
-            key: ValueKey(message.nonce),
-            padding: gap,
-            child: PendingTile(
-              session: _session,
-              message: message,
-              onRetry: () => _timeline.retry(message),
-              onTakeBack: () => _takeBack(message),
-            ),
-          );
+        if (_timeline.hasOlder) {
+          return const Center(child: Text('Loading older messages…'));
         }
-        final at = shown.length - 1 - (index - pending.length);
-        final message = shown[at];
-        final startsDay =
-            !_isThread &&
-            (at == 0 ||
-                !DateUtils.isSameDay(
-                  shown[at - 1].createdAt,
-                  message.createdAt,
-                ));
+        return _ThreadTop(
+          count: _timeline.messages.length,
+          child: _tile(root!, isInThread: true),
+        );
+      }
+      if (index < pending.length) {
+        final message = pending[pending.length - 1 - index];
         return Padding(
-          key: ValueKey(message.id),
+          key: ValueKey(message.nonce),
           padding: gap,
-          child: Column(
-            children: [
-              if (startsDay) _Day(message.createdAt),
-              _tile(message, isInThread: _isThread),
-            ],
+          child: PendingTile(
+            session: _session,
+            message: message,
+            onRetry: () => _timeline.retry(message),
+            onTakeBack: () => _takeBack(message),
           ),
         );
-      },
+      }
+      final at = shown.length - 1 - (index - pending.length);
+      final message = shown[at];
+      final startsDay =
+          !_isThread &&
+          (at == 0 ||
+              !DateUtils.isSameDay(shown[at - 1].createdAt, message.createdAt));
+      return Padding(
+        key: ValueKey(message.id),
+        padding: gap,
+        child: Column(
+          children: [
+            if (startsDay) _Day(message.createdAt),
+            if (message.id == target?.id)
+              _Found(child: _tile(message, isInThread: _isThread))
+            else
+              _tile(message, isInThread: _isThread),
+          ],
+        ),
+      );
+    }
+
+    return CustomScrollView(
+      controller: _scroll,
+      reverse: true,
+      center: _olderKey,
+      slivers: [
+        if (target != null)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(inset, 0, inset, 16),
+            sliver: SliverList.builder(
+              itemCount: newer + (_timeline.hasNewer ? 1 : 0),
+              // This side grows downwards, from the target on.
+              itemBuilder: (context, index) => index < newer
+                  ? item(newer - 1 - index)
+                  : switch (_timeline.newerProblem) {
+                      final problem? => tryAgain(problem, _timeline.retryNewer),
+                      null => const Center(
+                        child: Text('Loading newer messages…'),
+                      ),
+                    },
+            ),
+          ),
+        SliverPadding(
+          key: _olderKey,
+          padding: EdgeInsets.fromLTRB(
+            inset,
+            16,
+            inset,
+            target == null ? 16 : 0,
+          ),
+          sliver: SliverList.builder(
+            itemCount: count - newer + (hasTop ? 1 : 0),
+            itemBuilder: (context, index) => item(newer + index),
+          ),
+        ),
+      ],
     );
   }
 
@@ -296,6 +372,8 @@ class _TimelineViewState extends State<TimelineView>
     final held = _heldAt;
     final hasNewer =
         held != null && (_timeline.messages.lastOrNull?.seq ?? 0) > held;
+    final isAway =
+        held != null || (_target != null && (_timeline.hasNewer || !_isLow));
     final inset = _isThread ? 20.0 : 28.0;
     return Column(
       children: [
@@ -303,7 +381,7 @@ class _TimelineViewState extends State<TimelineView>
           child: Stack(
             children: [
               Positioned.fill(child: _body()),
-              if (held != null)
+              if (isAway)
                 Positioned(
                   left: 8,
                   right: 8,
@@ -337,6 +415,24 @@ class _TimelineViewState extends State<TimelineView>
       ],
     );
   }
+}
+
+/// Marks the message that someone asked to see.
+class _Found extends StatelessWidget {
+  const _Found({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(8),
+    decoration: BoxDecoration(
+      color: context.palette.panel,
+      border: Border.all(color: context.palette.warning),
+      borderRadius: context.palette.corners,
+    ),
+    child: child,
+  );
 }
 
 class _Day extends StatelessWidget {
