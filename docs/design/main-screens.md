@@ -52,7 +52,7 @@ the first screen.
 | Voice channels and text channels | Kind, name and order of each, and only those this person may see |
 | People inside each voice channel | Live joins and leaves, sent to anyone allowed to see that channel |
 | Who is sharing a screen | Live start and stop |
-| Who is talking | Your own call only, from the media server |
+| Who is talking | Your own call only, measured by the app |
 | Unread text channels and mentions | Unread state and mention count, the same on every device |
 
 **Decided by `security-engineer`, 2026-12-26:** people outside a call see who is in

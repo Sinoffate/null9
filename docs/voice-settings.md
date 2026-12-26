@@ -52,6 +52,24 @@ Without it, a person who is unmuted but quiet uses as much as one who is talking
 - It shows the server when someone speaks. The server can see that anyway, because each
   packet carries a loudness value ([call keys](call-keys.md)).
 
+## Who is talking
+
+The app measures this itself, in `app/lib/call/talking.dart`. The media server's word does
+not count. Every 150 ms the app asks the media library about each voice. Someone is talking
+when both of these are true:
+
+- At least a third of the sound since the last look was really decoded. Sound that can't be
+  decrypted, and the pauses that silence detection leaves out, are not.
+- The loudest part is above about -34 dB, with the person's volume divided out. For someone
+  played without any volume, or while deafened, only the first point counts.
+
+The first 0.4 seconds of a new track do not count, because the media library starts a closed
+microphone with a click of up to 14 ms. The sign goes out after three looks without sound. Measured on Linux on 2026-12-26, in a
+debug build:
+
+- It appeared 7 to 137 ms after the sound in 24 of 25 tries, and after 288 ms in one.
+- With 24 other people sending, it took 9 to 10% of one processor core more.
+
 ## Where the delay goes
 
 | Part | 20 ms packets | 10 ms packets |

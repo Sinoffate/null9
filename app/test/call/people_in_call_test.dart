@@ -8,15 +8,21 @@ Sender _sender(
   String? keys,
   bool isMe = false,
   bool isOpen = true,
-  bool isSpeaking = false,
+  bool isTalking = false,
   bool isMuted = false,
 }) => Sender(
   identity: identity,
   name: 'Name from the media server',
   isMe: isMe,
   isMuted: isMuted,
-  isSpeaking: isSpeaking,
-  tracks: [(owner: keys ?? identity, isAudio: true, isOpen: isOpen)],
+  tracks: [
+    (
+      owner: keys ?? identity,
+      isAudio: true,
+      isOpen: isOpen,
+      isTalking: isTalking,
+    ),
+  ],
 );
 
 void main() {
@@ -59,7 +65,7 @@ void main() {
     final all = people([
       me,
       _sender('2:b', isMuted: true),
-      _sender('2:b', keys: '3:c', isSpeaking: true),
+      _sender('2:b', keys: '3:c', isTalking: true),
     ]);
     expect(all.map((one) => one.id), ['1:a', '2:b', '3:c']);
     final [_, ann, mal] = all;
@@ -70,7 +76,7 @@ void main() {
   test('two people do not swap when the media server swaps their names', () {
     final all = people([
       me,
-      _sender('3:c', keys: '2:b', isSpeaking: true),
+      _sender('3:c', keys: '2:b', isTalking: true),
       _sender('2:b', keys: '3:c'),
     ]);
     final ann = all.singleWhere((one) => one.id == '2:b');
@@ -85,20 +91,9 @@ void main() {
     expect(all.singleWhere((one) => one.id == '2:b').isConnected, isFalse);
   });
 
-  test('nobody is talking without sending sound', () {
-    final silent = Sender(
-      identity: '2:b',
-      name: '',
-      isMe: false,
-      isMuted: false,
-      isSpeaking: true,
-      tracks: const [],
-    );
-    final ann = people([me, silent])[1];
-    expect(
-      (ann.isTalking, ann.isEncrypted, ann.isConnected),
-      (false, false, true),
-    );
+  test('sound that may not be played is not talking', () {
+    final ann = people([me, _sender('2:b', isOpen: false, isTalking: true)])[1];
+    expect((ann.isTalking, ann.isEncrypted), (false, false));
   });
 
   test('shows those who only have keys, and those who have none', () {

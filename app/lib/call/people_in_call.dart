@@ -1,5 +1,7 @@
 import 'call_service.dart';
 
+typedef SentTrack = ({String owner, bool isAudio, bool isOpen, bool isTalking});
+
 /// Someone on the media server, and what that server says about them. It can say anything,
 /// so [identity] and [name] only count for someone who sends nothing.
 class Sender {
@@ -8,7 +10,6 @@ class Sender {
     required this.name,
     required this.isMe,
     required this.isMuted,
-    required this.isSpeaking,
     required this.tracks,
   });
 
@@ -16,10 +17,10 @@ class Sender {
   final String name;
   final bool isMe;
   final bool isMuted;
-  final bool isSpeaking;
 
-  /// Everything they send. The owner is the person whose keys it is decrypted with.
-  final List<({String owner, bool isAudio, bool isOpen})> tracks;
+  /// Everything they send. The owner is the person whose keys it is decrypted with. This
+  /// app works out the rest too.
+  final List<SentTrack> tracks;
 }
 
 /// Everyone in the call: who is on the media server, and who only has the keys.
@@ -69,8 +70,7 @@ CallPerson _describe(
   required double volume,
   required String? deviceKey,
 }) {
-  bool isTheirs(({String owner, bool isAudio, bool isOpen}) track) =>
-      isMe || track.owner == id;
+  bool isTheirs(SentTrack track) => isMe || track.owner == id;
   final tracks = [
     for (final sender in senders) ...sender.tracks.where(isTheirs),
   ];
@@ -82,10 +82,8 @@ CallPerson _describe(
     isMuted: isMuted ?? senders.every((sender) => sender.isMuted),
     isEncrypted: tracks.isNotEmpty && tracks.every((track) => track.isOpen),
     isConnected: senders.isNotEmpty,
-    isTalking: senders.any(
-      (sender) =>
-          sender.isSpeaking &&
-          sender.tracks.any((track) => track.isAudio && isTheirs(track)),
+    isTalking: tracks.any(
+      (track) => track.isAudio && track.isOpen && track.isTalking,
     ),
     volume: volume,
     deviceKey: deviceKey,
