@@ -172,6 +172,27 @@ async fn every_route_but_the_open_ones_needs_a_session(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn strangers_can_read_who_runs_it_and_nothing_else(db: PgPool) {
+    let server = TestServer::start(db).await;
+    // The same with and without an account.
+    let ann = server.admin("ann").await;
+    for person in [&server.anyone(), &ann] {
+        let about = json!({
+            "host_name": "Ann", "host_contact": "ann@example.org",
+            "youngest_age": 16, "privacy_url": null,
+        });
+        assert_eq!(person.get("/about").await.ok(200), about);
+    }
+    let mut last = 200;
+    for _ in 0..70 {
+        last = server.anyone().get("/about").await.status;
+    }
+    assert_eq!(last, 429);
+    let elsewhere = server.anyone().send_from("198.51.100.7", Method::GET, "/about", None).await;
+    elsewhere.ok(200);
+}
+
+#[sqlx::test]
 async fn malformed_requests_get_the_documented_error(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;

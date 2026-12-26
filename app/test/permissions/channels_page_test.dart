@@ -70,7 +70,11 @@ void main() {
       unchangedChannels: ['roadmap'],
       people: [
         AffectedPerson('vee', lost: {'view_channel', 'connect'}),
-        AffectedPerson('tess', gained: {'speak'}),
+        AffectedPerson(
+          'tess',
+          gained: {'speak'},
+          lost: {'from_a_newer_server'},
+        ),
       ],
     );
     await it.openSettings(tester, 'Channel permissions');
@@ -81,7 +85,13 @@ void main() {
     expect(find.text('Save changes to Staff?'), findsOneWidget);
     expect(find.text('1 person loses access'), findsOneWidget);
     expect(find.text('Nobody gains access'), findsOneWidget);
-    expect(find.text('Can now: talk in calls'), findsOneWidget);
+    expect(
+      find.text(
+        'Can now: talk in calls. Can no longer: something that this version of '
+        'the app cannot name',
+      ),
+      findsOneWidget,
+    );
     expect(
       find.text('Stays as it is: roadmap, with its own settings.'),
       findsOneWidget,
@@ -310,6 +320,52 @@ void main() {
           },
         ],
       );
+    });
+
+    testDesktop('says when the group does not allow a private one', (
+      tester,
+    ) async {
+      final server = serverWith(ownerId: 'mako');
+      it.api.serverList = [
+        ServerDetails(
+          id: server.id,
+          name: server.name,
+          seq: server.seq,
+          ownerId: server.ownerId,
+          permissions: server.permissions,
+          roles: server.roles,
+          channels: server.channels,
+          groups: const [
+            Group(
+              id: 'staff',
+              name: 'Staff',
+              permissions: {'view_channel', 'manage_channels'},
+            ),
+          ],
+        ),
+      ];
+      it.api.memberList = [
+        for (final member in people)
+          if (member.id != 'ann') member,
+        const Member(
+          id: 'ann',
+          username: 'ann',
+          displayName: 'Ann',
+          roleIds: {'lead'},
+        ),
+      ];
+      await start(tester);
+      await tapOn(tester, find.text('Only roles and people you choose'));
+      await tapOn(tester, find.text('No group'));
+      await tapOn(tester, find.text('Staff').last);
+      expect(
+        find.textContaining("You can't make a private channel in Staff"),
+        findsOneWidget,
+      );
+      await tapOn(tester, button('Make channel'));
+      final (groupId, overrides) = it.permissions.madeWith!;
+      expect(groupId, 'staff');
+      expect(overrides, isEmpty);
     });
   });
 }

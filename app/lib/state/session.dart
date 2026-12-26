@@ -253,6 +253,23 @@ class Session extends ChangeNotifier {
   static const _pause = Duration(seconds: 10);
   final Map<String, Timer> _loadLater = {};
 
+  /// Loads a server again when the person's timeout there ends, because the
+  /// server does not say so by itself.
+  final Map<String, Timer> _timeouts = {};
+
+  void _watchTimeout(ServerDetails server) {
+    _timeouts.remove(server.id)?.cancel();
+    final until = server.timedOutUntil;
+    if (until == null) return;
+    final left = until.difference(DateTime.now());
+    // This device's clock may be ahead of the server's.
+    final wait = left.isNegative ? const Duration(seconds: 30) : left;
+    _timeouts[server.id] = Timer(
+      wait + const Duration(seconds: 1),
+      () => _load(server.id),
+    );
+  }
+
   /// Loads a server. Tries again by itself if the server could not answer. Asking again while it loads makes it load once more after.
   Future<void> _load(String serverId) {
     _loadLater.remove(serverId)?.cancel();
@@ -279,6 +296,7 @@ class Session extends ChangeNotifier {
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
         final old = _details[serverId];
         _details[serverId] = details;
+        _watchTimeout(details);
         if (serverId == _callServerId) _limitShare(details.screenLimits);
         _threads[serverId] = threads.threads;
         servers = [
@@ -738,6 +756,7 @@ class Session extends ChangeNotifier {
     ];
     _cursors.remove(serverId);
     _loadLater.remove(serverId)?.cancel();
+    _timeouts.remove(serverId)?.cancel();
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
@@ -919,7 +938,11 @@ class Session extends ChangeNotifier {
     calls.state.removeListener(_onCallState);
     _startAgain?.cancel();
     _live.stop();
-    for (final timer in [..._loadLater.values, ..._loadingSoon.values]) {
+    for (final timer in [
+      ..._loadLater.values,
+      ..._loadingSoon.values,
+      ..._timeouts.values,
+    ]) {
       timer.cancel();
     }
     for (final timeline in _open) {

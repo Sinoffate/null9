@@ -134,7 +134,16 @@ class ChannelAccessPicker extends StatelessWidget {
                 ),
               ),
             ),
-          if (mayHide)
+          if (!mayHide)
+            Text(
+              group == null
+                  ? "You can't make a private channel here. Everyone on the "
+                        'server will see it.'
+                  : "You can't make a private channel in $group. Everyone who "
+                        'sees the group will see it.',
+              style: const TextStyle(fontSize: 16),
+            )
+          else
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
