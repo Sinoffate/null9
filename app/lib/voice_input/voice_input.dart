@@ -71,8 +71,12 @@ class VoiceInput extends ChangeNotifier {
   late final _speaker = _Device('speaker', calls.speakers, calls.useSpeaker);
 
   /// Joins with the microphone closed, whatever the mode.
-  Future<void> join(CallAccess access) async {
+  ///
+  /// Leaving before the call service knows of the call can't cancel it there, so
+  /// [isCancelled] is asked again before that.
+  Future<void> join(CallAccess access, {bool Function()? isCancelled}) async {
     await test.stop();
+    if (isCancelled?.call() ?? false) return;
     await calls.join(access, microphoneOpen: false);
   }
 

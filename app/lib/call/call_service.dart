@@ -78,6 +78,7 @@ class CallState {
     this.phase = CallPhase.idle,
     this.isMuted = false,
     this.isDeafened = false,
+    this.isMicrophoneOpen = false,
     this.delay,
     this.people = const [],
     this.shares = const [],
@@ -87,6 +88,9 @@ class CallState {
   final CallPhase phase;
   final bool isMuted;
   final bool isDeafened;
+
+  /// Whether others hear what this device's microphone picks up now.
+  final bool isMicrophoneOpen;
 
   /// How long a packet takes to reach the server and come back, once known.
   final Duration? delay;

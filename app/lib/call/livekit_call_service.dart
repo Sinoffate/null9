@@ -571,6 +571,7 @@ class LiveKitCallService implements CallService {
       phase: phase ?? state.value.phase,
       isMuted: _isMuted,
       isDeafened: _isDeafened,
+      isMicrophoneOpen: _mayTalk,
       delay: _delay,
       people: [for (final person in people) _describe(person)],
       shares: [
