@@ -64,8 +64,9 @@ All rows use constant bitrate and lose 5% of packets in total.
 | Bursts of about 60 ms | 20 ms | 100 ms | 4.23 | **230 ms** |
 | Bursts of about 60 ms | 10 ms | 89 ms | 4.23 | **160 ms** |
 
-Random loss meets the 100 ms gap target. **Bursts do not**, and real networks often lose
-packets in bursts. Opus's repair data for one packet travels in the next one, so it
+Step 2 is judged on random loss, which meets the 100 ms gap target. Bursts leave longer
+gaps, and real networks often lose packets in bursts, so we record them now and work on
+them in step 3 (#72). Opus's repair data for one packet travels in the next one, so it
 cannot cover two losses in a row, and asking the server to send again takes at least one
 more trip. LiveKit's duplicate packets would help, but it switches them off in encrypted
 calls.
