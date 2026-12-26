@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../permissions/http_permission_api.dart';
+import '../permissions/models.dart';
+import '../permissions/permission_api.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -19,12 +22,10 @@ class HttpNull9Api implements Null9Api {
   String? token;
 
   @override
-  void Function()? onSignedOut;
+  late final PermissionApi permissions = HttpPermissionApi(_ask);
 
-  static const _notNull9 = ApiException(
-    ApiProblem.notNull9,
-    'There is no Null9 server at that address.',
-  );
+  @override
+  void Function()? onSignedOut;
 
   /// Far more than the server ever sends at once.
   static const _largestAnswer = 16 * 1024 * 1024;
@@ -65,7 +66,7 @@ class HttpNull9Api implements Null9Api {
     } on IOException {
       throw ApiException.offline;
     } on FormatException {
-      throw _notNull9;
+      throw ApiException.notNull9;
     }
     if (response.statusCode == HttpStatus.noContent) return null;
     final Object? answer;
@@ -74,51 +75,45 @@ class HttpNull9Api implements Null9Api {
     } on FormatException {
       // A proxy answers by itself when the server behind it is down.
       if (response.statusCode >= 500) throw ApiException.offline;
-      throw _notNull9;
+      throw ApiException.notNull9;
     }
     if (response.statusCode case >= 200 && < 300) return answer;
     if (answer case {
-      'error': {'code': final String code, 'message': final String message},
+      'error':
+          {'code': final String code, 'message': final String message} &&
+          final Json error,
     }) {
       if (code == 'unauthorized' && token != null) onSignedOut?.call();
-      throw ApiException(switch (code) {
-        'unauthorized' => ApiProblem.signedOut,
-        'forbidden' => ApiProblem.forbidden,
-        'not_found' => ApiProblem.notFound,
-        'too_many_requests' => ApiProblem.tooFast,
-        _ => ApiProblem.refused,
-      }, message);
+      throw ApiException(
+        switch (code) {
+          'unauthorized' => ApiProblem.signedOut,
+          'forbidden' => ApiProblem.forbidden,
+          'not_found' => ApiProblem.notFound,
+          'too_many_requests' => ApiProblem.tooFast,
+          'conflict' => ApiProblem.conflict,
+          _ => ApiProblem.refused,
+        },
+        message,
+        roleId: _idIn(error, 'role_id'),
+        userId: _idIn(error, 'user_id'),
+      );
     }
-    throw _notNull9;
+    throw ApiException.notNull9;
   }
+
+  static String? _idIn(Json error, String name) => switch (error[name]) {
+    final String id => id,
+    _ => null,
+  };
 
   static Future<String> _read(HttpClientResponse response) async {
     final bytes = BytesBuilder(copy: false);
     await for (final part in response) {
       bytes.add(part);
-      if (bytes.length > _largestAnswer) throw _notNull9;
+      if (bytes.length > _largestAnswer) throw ApiException.notNull9;
     }
     return utf8.decode(bytes.takeBytes());
   }
-
-  /// Turns an answer into a model. A surprise in it means another kind of server.
-  Future<T> _get<T>(Future<Object?> answer, T Function(Json) read) async {
-    final json = await answer;
-    try {
-      return read(json as Json);
-    } on TypeError {
-      throw _notNull9;
-    } on ArgumentError {
-      throw _notNull9;
-    } on FormatException {
-      throw _notNull9;
-    }
-  }
-
-  Future<List<T>> _list<T>(Future<Object?> answer, T Function(Json) read) =>
-      _get(answer.then((list) => {'list': list}), (json) {
-        return listOf(json['list'], read);
-      });
 
   static String get _deviceName => switch (Platform.operatingSystem) {
     'linux' => 'Linux',
@@ -131,7 +126,7 @@ class HttpNull9Api implements Null9Api {
   Future<SignedIn> signIn({
     required String username,
     required String password,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'POST',
       '/sign-in',
@@ -150,7 +145,7 @@ class HttpNull9Api implements Null9Api {
     required String username,
     required String password,
     String? displayName,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'POST',
       '/register',
@@ -169,22 +164,22 @@ class HttpNull9Api implements Null9Api {
   Future<void> signOut() => _ask('POST', '/sign-out');
 
   @override
-  Future<Account> me() => _get(_ask('GET', '/me'), Account.fromJson);
+  Future<Account> me() => readAnswer(_ask('GET', '/me'), Account.fromJson);
 
   @override
   Future<List<ServerSummary>> servers() =>
-      _list(_ask('GET', '/servers'), ServerSummary.fromJson);
+      readAnswers(_ask('GET', '/servers'), ServerSummary.fromJson);
 
   @override
   Future<ServerDetails> server(String serverId) =>
-      _get(_ask('GET', '/servers/$serverId'), ServerDetails.fromJson);
+      readAnswer(_ask('GET', '/servers/$serverId'), ServerDetails.fromJson);
 
   @override
   Future<List<Member>> members(String serverId) async {
     const pageSize = 200;
     final all = <Member>[];
     while (true) {
-      final page = await _list(
+      final page = await readAnswers(
         _ask(
           'GET',
           '/servers/$serverId/members',
@@ -198,7 +193,7 @@ class HttpNull9Api implements Null9Api {
   }
 
   @override
-  Future<ServerSummary> createServer(String name) => _get(
+  Future<ServerSummary> createServer(String name) => readAnswer(
     _ask('POST', '/servers', body: {'name': name}),
     ServerSummary.fromJson,
   );
@@ -208,17 +203,22 @@ class HttpNull9Api implements Null9Api {
     String serverId, {
     required int maxUses,
     required int expiresInHours,
-  }) => _get(
+    String? roleId,
+  }) => readAnswer(
     _ask(
       'POST',
       '/servers/$serverId/invites',
-      body: {'max_uses': maxUses, 'expires_in_hours': expiresInHours},
+      body: {
+        'max_uses': maxUses,
+        'expires_in_hours': expiresInHours,
+        'role_id': ?roleId,
+      },
     ),
     (json) => json['code'] as String,
   );
 
   @override
-  Future<String> acceptInvite(String code) => _get(
+  Future<String> acceptInvite(String code) => readAnswer(
     _ask('POST', '/invites/accept', body: {'code': code}),
     (json) => json['server_id'] as String,
   );
@@ -228,18 +228,26 @@ class HttpNull9Api implements Null9Api {
     String serverId, {
     required String name,
     required ChannelKind kind,
-  }) => _get(
+    String? groupId,
+    List<PermissionOverride> overrides = const [],
+  }) => readAnswer(
     _ask(
       'POST',
       '/servers/$serverId/channels',
-      body: {'name': name, 'kind': kind.name},
+      body: {
+        'name': name,
+        'kind': kind.name,
+        'group_id': ?groupId,
+        if (overrides.isNotEmpty)
+          'overrides': [for (final entry in overrides) entry.toJson()],
+      },
     ),
     (json) => json['id'] as String,
   );
 
   @override
   Future<Message> message(String messageId) =>
-      _get(_ask('GET', '/messages/$messageId'), Message.fromJson);
+      readAnswer(_ask('GET', '/messages/$messageId'), Message.fromJson);
 
   @override
   Future<MessagePage> messages(
@@ -247,7 +255,7 @@ class HttpNull9Api implements Null9Api {
     int? before,
     int? after,
     int? limit,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'GET',
       '/channels/$channelId/messages',
@@ -261,21 +269,22 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<MessagePage> replies(String rootId, {int? before, int? after}) => _get(
-    _ask(
-      'GET',
-      '/messages/$rootId/replies',
-      query: {
-        if (before != null) 'before': '$before',
-        if (after != null) 'after': '$after',
-      },
-    ),
-    MessagePage.fromJson,
-  );
+  Future<MessagePage> replies(String rootId, {int? before, int? after}) =>
+      readAnswer(
+        _ask(
+          'GET',
+          '/messages/$rootId/replies',
+          query: {
+            if (before != null) 'before': '$before',
+            if (after != null) 'after': '$after',
+          },
+        ),
+        MessagePage.fromJson,
+      );
 
   @override
   Future<MessagePage> search(String serverId, String query, {int? before}) =>
-      _get(
+      readAnswer(
         _ask(
           'POST',
           '/servers/$serverId/search',
@@ -285,7 +294,7 @@ class HttpNull9Api implements Null9Api {
       );
 
   @override
-  Future<ThreadPage> threads(String serverId, {int? before}) => _get(
+  Future<ThreadPage> threads(String serverId, {int? before}) => readAnswer(
     _ask(
       'GET',
       '/servers/$serverId/threads',
@@ -304,7 +313,7 @@ class HttpNull9Api implements Null9Api {
     required String body,
     required String nonce,
     String? threadRootId,
-  }) => _get(
+  }) => readAnswer(
     _ask(
       'POST',
       '/channels/$channelId/messages',
@@ -314,7 +323,7 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<Message> edit(String messageId, String body) => _get(
+  Future<Message> edit(String messageId, String body) => readAnswer(
     _ask('PATCH', '/messages/$messageId', body: {'body': body}),
     Message.fromJson,
   );
@@ -333,7 +342,7 @@ class HttpNull9Api implements Null9Api {
 
   @override
   Future<CallGrant> joinCall(String channelId) =>
-      _get(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
+      readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
 
   @override
   void close() => _client.close(force: true);

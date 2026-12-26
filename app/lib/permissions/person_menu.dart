@@ -1,0 +1,409 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../api/null9_api.dart';
+import '../screens/parts.dart';
+import '../state/session.dart';
+import '../theme/palette.dart';
+import 'call_moderation.dart';
+import 'models.dart';
+import 'names.dart';
+import 'navigation.dart';
+import 'parts.dart';
+import 'ranks.dart';
+import 'timeouts.dart';
+
+/// What can be done about one person, as entries for a menu. Leaves out what the
+/// viewer cannot do, so it can be empty.
+///
+/// Give [call] for someone who is in the call in that channel.
+List<Widget> personActions(
+  BuildContext context,
+  Session session,
+  String userId, {
+  Channel? call,
+}) {
+  final server = session.server;
+  if (server == null || session.memberOf(userId) == null) return const [];
+  final may = server.permissions.contains;
+  final isBelow = session.outranks(Subject.person(userId));
+  // Only where these entries have a place to lead to.
+  final canOpen =
+      context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
+  return [
+    if (call != null && isBelow) ...callActions(context, session, userId, call),
+    if (isBelow && may('time_out_members'))
+      MenuItemButton(
+        leadingIcon: const Icon(Icons.schedule),
+        onPressed: () => showTimeoutDialog(context, session, userId),
+        child: const Text('Time out'),
+      ),
+    if (may('manage_roles') && session.myRank > 1)
+      MenuItemButton(
+        leadingIcon: const Icon(Icons.shield_outlined),
+        onPressed: () => showRolesDialog(context, session, userId),
+        child: const Text('Roles'),
+      ),
+    if (canOpen && session.mayOpen(WhyPlace(userId: userId)))
+      MenuItemButton(
+        leadingIcon: const Icon(Icons.help_outline),
+        onPressed: () => ServerNavigation.of(context)(WhyPlace(userId: userId)),
+        child: const Text('Why can they do this?'),
+      ),
+    if (isBelow && may('kick_members'))
+      _HarmfulItem(
+        icon: Icons.person_remove_outlined,
+        text: 'Remove from ${server.name}',
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (_) => _RemoveDialog(session: session, userId: userId),
+        ),
+      ),
+    if (isBelow && may('ban_members'))
+      _HarmfulItem(
+        icon: Icons.block,
+        text: 'Ban from ${server.name}',
+        onPressed: () => showDialog<void>(
+          context: context,
+          builder: (_) => _BanDialog(session: session, userId: userId),
+        ),
+      ),
+  ];
+}
+
+class _HarmfulItem extends StatelessWidget {
+  const _HarmfulItem({
+    required this.icon,
+    required this.text,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String text;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colour = context.palette.danger;
+    return MenuItemButton(
+      leadingIcon: Icon(icon, color: colour),
+      onPressed: onPressed,
+      child: Text(text, style: TextStyle(color: colour)),
+    );
+  }
+}
+
+/// A button with [personActions] behind it. Shows nothing without any.
+class PersonMenu extends StatelessWidget {
+  const PersonMenu({
+    super.key,
+    required this.session,
+    required this.userId,
+    this.call,
+    this.before = const [],
+  });
+
+  final Session session;
+  final String userId;
+
+  /// The channel of the call that they are shown in.
+  final Channel? call;
+
+  /// More entries, above the others.
+  final List<Widget> before;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = [
+      ...before,
+      ...personActions(context, session, userId, call: call),
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return MenuAnchor(
+      menuChildren: items,
+      builder: (context, menu, _) => IconButton(
+        tooltip: 'Options for ${session.nameOf(userId)}',
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        icon: const Icon(Icons.more_horiz),
+      ),
+    );
+  }
+}
+
+/// Offers to delete the invites that would bring someone straight back with one
+/// of [roleIds]. Shows nothing if there are none.
+class _InviteCleaner extends StatefulWidget {
+  const _InviteCleaner({
+    super.key,
+    required this.session,
+    required this.roleIds,
+  });
+
+  final Session session;
+  final Set<String> roleIds;
+
+  @override
+  State<_InviteCleaner> createState() => _InviteCleanerState();
+}
+
+class _InviteCleanerState extends State<_InviteCleaner> {
+  List<Invite> _invites = const [];
+  bool _isWanted = true;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final session = widget.session;
+    final may = session.server!.permissions;
+    if (!may.contains('create_invites') && !may.contains('manage_server')) {
+      return;
+    }
+    try {
+      final all = await session.api.permissions.invites(session.serverId!);
+      if (mounted) setState(() => _invites = all);
+    } on ApiException {
+      // Only an offer. The action itself still works without it.
+    }
+  }
+
+  List<Invite> get _found => [
+    for (final invite in _invites)
+      if (invite.isUsable && widget.roleIds.contains(invite.roleId)) invite,
+  ];
+
+  Future<void> clean() async {
+    if (!_isWanted) return;
+    final session = widget.session;
+    for (final invite in _found) {
+      await session.api.permissions.deleteInvite(session.serverId!, invite.id);
+      _invites = [
+        for (final other in _invites)
+          if (other != invite) other,
+      ];
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final found = _found;
+    if (found.isEmpty) return const SizedBox.shrink();
+    final roles = {
+      for (final invite in found) widget.session.roleName(invite.roleId!),
+    };
+    final isOne = found.length == 1;
+    return Material(
+      type: MaterialType.transparency,
+      child: CheckboxListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _isWanted,
+        title: Text(
+          isOne
+              ? 'Also delete the invite that gives ${listed(roles)}'
+              : 'Also delete ${found.length} invites that give '
+                    '${listed(roles)}',
+        ),
+        subtitle: const Text('They could use one to get the role back.'),
+        onChanged: (value) => setState(() => _isWanted = value!),
+      ),
+    );
+  }
+}
+
+class _RemoveDialog extends StatefulWidget {
+  const _RemoveDialog({required this.session, required this.userId});
+
+  final Session session;
+  final String userId;
+
+  @override
+  State<_RemoveDialog> createState() => _RemoveDialogState();
+}
+
+class _RemoveDialogState extends State<_RemoveDialog> {
+  final _cleaner = GlobalKey<_InviteCleanerState>();
+  late final _roleIds = {...?widget.session.memberOf(widget.userId)?.roleIds};
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final server = session.server!;
+    final name = session.nameOf(widget.userId);
+    return ActionDialog(
+      session: session,
+      title: 'Remove $name?',
+      action: 'Remove',
+      isHarmful: true,
+      onAction: () async {
+        // First, so that they cannot come back with one in between.
+        await _cleaner.currentState?.clean();
+        await session.api.permissions.removeMember(server.id, widget.userId);
+        await session.reload();
+      },
+      children: [
+        Text(
+          '$name leaves ${server.name} and any call there now, and loses '
+          'their roles. They can come back with an invite.',
+          style: const TextStyle(fontSize: 16),
+        ),
+        _InviteCleaner(key: _cleaner, session: session, roleIds: _roleIds),
+      ],
+    );
+  }
+}
+
+class _BanDialog extends StatefulWidget {
+  const _BanDialog({required this.session, required this.userId});
+
+  final Session session;
+  final String userId;
+
+  @override
+  State<_BanDialog> createState() => _BanDialogState();
+}
+
+class _BanDialogState extends State<_BanDialog> {
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final server = session.server!;
+    final name = session.nameOf(widget.userId);
+    return ActionDialog(
+      session: session,
+      title: 'Ban $name?',
+      action: 'Ban',
+      isHarmful: true,
+      onAction: () async {
+        await session.api.permissions.ban(
+          server.id,
+          widget.userId,
+          reason: _reason.text.trim(),
+        );
+        await session.reload();
+      },
+      children: [
+        Text(
+          '$name leaves ${server.name} and any call there now. Their account '
+          'cannot come back until someone undoes the ban, on the People page.',
+          style: const TextStyle(fontSize: 16),
+        ),
+        LabelledField(
+          label: 'Reason, if you want to give one',
+          controller: _reason,
+        ),
+      ],
+    );
+  }
+}
+
+/// Gives someone roles and takes them away.
+Future<void> showRolesDialog(
+  BuildContext context,
+  Session session,
+  String userId,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _RolesDialog(session: session, userId: userId),
+);
+
+class _RolesDialog extends StatefulWidget {
+  const _RolesDialog({required this.session, required this.userId});
+
+  final Session session;
+  final String userId;
+
+  @override
+  State<_RolesDialog> createState() => _RolesDialogState();
+}
+
+class _RolesDialogState extends State<_RolesDialog> {
+  final Map<String, bool> _changes = {};
+  final _cleaner = GlobalKey<_InviteCleanerState>();
+
+  bool _has(Role role) =>
+      widget.session.memberOf(widget.userId)?.roleIds.contains(role.id) ??
+      false;
+
+  Future<void> _save() async {
+    final session = widget.session;
+    try {
+      await _cleaner.currentState?.clean();
+      for (final MapEntry(key: roleId, value: isGiven) in {
+        ..._changes,
+      }.entries) {
+        await session.api.permissions.setMemberRole(
+          session.serverId!,
+          userId: widget.userId,
+          roleId: roleId,
+          isGiven: isGiven,
+        );
+        _changes.remove(roleId);
+      }
+    } finally {
+      // Some may have been saved before one was refused.
+      await session.reload();
+      if (mounted) setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final roles = [
+      for (final role in session.server!.roles)
+        if (!role.isEveryone) role,
+    ];
+    return ActionDialog(
+      session: session,
+      title: 'Roles for ${session.nameOf(widget.userId)}',
+      action: 'Save',
+      onAction: _changes.isEmpty ? null : _save,
+      children: [
+        Material(
+          type: MaterialType.transparency,
+          child: Column(
+            children: [
+              for (final role in roles)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _changes[role.id] ?? _has(role),
+                  title: Text(role.name),
+                  subtitle: session.outranks(Subject.role(role.id))
+                      ? null
+                      : const Text('Not below your highest role'),
+                  onChanged: session.outranks(Subject.role(role.id))
+                      ? (value) => setState(() {
+                          value == _has(role)
+                              ? _changes.remove(role.id)
+                              : _changes[role.id] = value!;
+                        })
+                      : null,
+                ),
+            ],
+          ),
+        ),
+        _InviteCleaner(
+          key: _cleaner,
+          session: session,
+          roleIds: {
+            for (final MapEntry(:key, :value) in _changes.entries)
+              if (!value) key,
+          },
+        ),
+      ],
+    );
+  }
+}

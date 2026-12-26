@@ -1,0 +1,159 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/permissions/http_permission_api.dart';
+import 'package:null9/permissions/models.dart';
+
+void main() {
+  late List<(String, String, Json?, Map<String, String>?)> requests;
+  Object? answer;
+  late HttpPermissionApi api;
+
+  setUp(() {
+    requests = [];
+    answer = null;
+    api = HttpPermissionApi((method, path, {body, query}) async {
+      requests.add((method, path, body, query));
+      return answer;
+    });
+  });
+
+  const effect = {
+    'channels': ['c1'],
+    'unchanged_channels': ['c2'],
+    'people': [
+      {
+        'user_id': 'u1',
+        'gained': <String>[],
+        'lost': ['speak'],
+      },
+    ],
+    'more_people': false,
+    'check': 'abc',
+  };
+  const change = PermissionOverride(
+    Subject.person('u1'),
+    allow: {'speak'},
+    deny: {'connect'},
+  );
+  const body = {
+    'allow': ['speak'],
+    'deny': ['connect'],
+  };
+
+  test('tries an override, then saves exactly what was shown', () async {
+    answer = effect;
+    const place = Place.channel('c1');
+    final result = await api.tryOverride('s1', place, change);
+    expect(result.people.single.lost, {'speak'});
+    expect(result.unchangedChannels, ['c2']);
+    answer = null;
+    await api.saveOverride('s1', place, change, check: result.check);
+    const path = '/channels/c1/overrides/members/u1';
+    for (final (method, sentTo, sent, _) in requests) {
+      expect((method, sentTo), ('PUT', path));
+      expect(sent, body);
+    }
+    expect(requests.map((request) => request.$4), [
+      {'dry_run': 'true'},
+      {'expect': 'abc'},
+    ]);
+  });
+
+  test('names the group and role of an override', () async {
+    await api.saveOverride(
+      's1',
+      const Place.group('g1'),
+      const PermissionOverride(Subject.role('r1')),
+      check: 'abc',
+    );
+    expect(requests.single.$2, '/servers/s1/groups/g1/overrides/r1');
+  });
+
+  test('tells moving out of a group from not moving', () async {
+    await api.saveChannel('c1', const ChannelChange(name: 'new'));
+    await api.saveChannel('c1', const ChannelChange.move(null), check: 'abc');
+    expect(requests[0].$3, {'name': 'new'});
+    expect(requests[0].$4, isEmpty);
+    expect(requests[1].$3, {'group_id': null});
+    expect(requests[1].$4, {'expect': 'abc'});
+  });
+
+  test('reads overrides, reasons and previews', () async {
+    answer = [
+      {
+        'role_id': 'r1',
+        'allow': ['speak'],
+        'deny': <String>[],
+      },
+      {'user_id': 'u1', 'allow': <String>[], 'deny': <String>[]},
+    ];
+    final overrides = await api.overrides('s1', const Place.channel('c1'));
+    expect(overrides.map((entry) => entry.subject), const [
+      Subject.role('r1'),
+      Subject.person('u1'),
+    ]);
+
+    answer = {
+      'group_id': null,
+      'permissions': [
+        {
+          'permission': 'speak',
+          'allowed': true,
+          'decided_by': 'roles',
+          'role_ids': ['r1'],
+        },
+      ],
+    };
+    final reasons = await api.reasons('c1', 'u1');
+    expect(reasons.all.single.roleIds, ['r1']);
+
+    answer = {
+      'permissions': <String>[],
+      'channels': [
+        {
+          'id': 'c1',
+          'permissions': ['view_channel'],
+        },
+      ],
+    };
+    final preview = await api.preview('s1', const Subject.role('r1'));
+    expect(preview.channels, {
+      'c1': {'view_channel'},
+    });
+    expect(requests.last.$4, {'role_id': 'r1'});
+  });
+
+  test('moderates a call', () async {
+    answer = [
+      {'user_id': 'u1', 'kind': 'muted', 'set_by': 'u2', 'created_at': 'x'},
+      {'user_id': 'u1', 'kind': 'removed', 'set_by': null, 'created_at': 'x'},
+    ];
+    final limits = await api.callLimits('c1');
+    expect(limits.map((limit) => limit.isTakenOut), [false, true]);
+
+    await api.setMutedInCall('c1', 'u1', isMuted: true);
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$2, '/channels/c1/call/members/u1/mute');
+    await api.setTakenOut('c1', 'u1', isTakenOut: false);
+    expect(requests.last.$1, 'DELETE');
+    expect(requests.last.$2, '/channels/c1/call/members/u1/removal');
+    await api.moveToCall('c1', 'u1', toChannelId: 'c2');
+    expect(requests.last.$2, '/channels/c1/call/members/u1/move');
+    expect(requests.last.$3, {'channel_id': 'c2'});
+  });
+
+  test('takes an answer that it cannot read for another kind of server', () {
+    answer = {'people': 'none'};
+    expect(
+      api.tryChannel('c1', const ChannelChange(name: 'new')),
+      throwsA(
+        isA<ApiException>().having(
+          (error) => error.problem,
+          'problem',
+          ApiProblem.notNull9,
+        ),
+      ),
+    );
+  });
+}

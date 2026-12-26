@@ -84,6 +84,7 @@ class CallBar extends StatelessWidget {
       valueListenable: calls.state,
       builder: (context, state, _) {
         final isIn = state.phase == CallPhase.inCall;
+        final maySpeak = state.maySpeak && !channel.isMutedHere;
         final watch = state.shares
             .where((share) => !share.isMine && share.isEncrypted)
             .firstOrNull;
@@ -99,11 +100,16 @@ class CallBar extends StatelessWidget {
                 : state.isMicrophoneOpen
                 ? Icons.mic
                 : Icons.mic_none,
-            text: state.isMuted ? 'Unmute' : 'Mute',
+            text: !maySpeak
+                ? 'Muted'
+                : state.isMuted
+                ? 'Unmute'
+                : 'Mute',
+            label: maySpeak ? null : session.muteReason(channel),
             back: state.isMuted ? palette.accent : palette.selection,
             front: state.isMuted ? palette.onAccent : palette.listText,
             // There is no microphone to mute yet while joining.
-            onTap: state.phase == CallPhase.joining
+            onTap: state.phase == CallPhase.joining || !maySpeak
                 ? null
                 : () => attemptCall(context, () => _toggleMute(calls)),
           ),
@@ -169,7 +175,13 @@ class CallBar extends StatelessWidget {
               ),
               if (isIn) ...[
                 EncryptionSign(state: state, colour: palette.listText),
-                MicrophoneSign(voice: session.voice, state: state),
+                if (maySpeak)
+                  MicrophoneSign(voice: session.voice, state: state)
+                else
+                  Text(
+                    session.muteReason(channel),
+                    style: TextStyle(fontSize: 14, color: palette.listText),
+                  ),
               ],
             ],
           ),
@@ -231,7 +243,12 @@ class EncryptionSign extends StatelessWidget {
   Widget build(BuildContext context) {
     // The media server fills a muted person's sound with silence that nobody can
     // decrypt. The call keeps that closed, whatever the server says about them.
-    final heard = state.people.where((person) => !person.isMuted);
+    final heard = state.people.where(
+      (person) => !person.isMuted && !person.isOnlyListening,
+    );
+    final mayNobodySpeak = state.people.every(
+      (person) => person.isOnlyListening,
+    );
     final isChecked =
         state.people.isNotEmpty &&
         heard.every((person) => person.isEncrypted) &&
@@ -241,7 +258,7 @@ class EncryptionSign extends StatelessWidget {
       // Nothing is sent that could prove it.
       true when heard.isEmpty && state.shares.isEmpty => (
         Icons.mic_off_outlined,
-        'Everyone is muted',
+        mayNobodySpeak ? 'Nobody here may speak' : 'Everyone is muted',
       ),
       true => (Icons.lock_outline, 'Encrypted with a test key'),
     };

@@ -10,6 +10,7 @@ import '../api/server_address.dart';
 import '../call/call_access.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
+import '../permissions/models.dart';
 import '../voice_input/voice_input.dart';
 import 'timeline.dart';
 
@@ -162,6 +163,16 @@ class Session extends ChangeNotifier {
   String nameOf(String userId, {String? serverId}) =>
       _members[serverId ?? _serverId]?[userId]?.displayName ?? 'Someone';
 
+  /// Everyone on the server on screen, by name.
+  List<Member> get members => [...?_members[_serverId]?.values]
+    ..sort(
+      (a, b) =>
+          a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()),
+    );
+
+  /// Null for someone who is not on the server on screen.
+  Member? memberOf(String userId) => _members[_serverId]?[userId];
+
   int get memberCount => _members[_serverId]?.length ?? 0;
 
   /// The id of the member called [username] on the server on screen.
@@ -215,6 +226,23 @@ class Session extends ChangeNotifier {
   static const _pause = Duration(seconds: 10);
   final Map<String, Timer> _loadLater = {};
 
+  /// Loads a server again when the person's timeout there ends, because the
+  /// server does not say so by itself.
+  final Map<String, Timer> _timeouts = {};
+
+  void _watchTimeout(ServerDetails server) {
+    _timeouts.remove(server.id)?.cancel();
+    final until = server.timedOutUntil;
+    if (until == null) return;
+    final left = until.difference(DateTime.now());
+    // This device's clock may be ahead of the server's.
+    final wait = left.isNegative ? const Duration(seconds: 30) : left;
+    _timeouts[server.id] = Timer(
+      wait + const Duration(seconds: 1),
+      () => _load(server.id),
+    );
+  }
+
   /// Loads a server. Tries again by itself if the server could not answer. Asking again while it loads makes it load once more after.
   Future<void> _load(String serverId) {
     _loadLater.remove(serverId)?.cancel();
@@ -242,6 +270,7 @@ class Session extends ChangeNotifier {
         final old = _details[serverId];
         _details[serverId] = details;
         if (serverId == _callServerId) _limitShare(details.screenLimits);
+        _watchTimeout(details);
         _threads[serverId] = threads.threads;
         servers = [
           for (final server in servers)
@@ -435,6 +464,17 @@ class Session extends ChangeNotifier {
         }
         if (serverId == _serverId) unawaited(thread?.load());
         unawaited(_load(serverId));
+      case LivePresence(:final serverId, :final calls):
+        if (!_cursors.containsKey(serverId)) return;
+        final old = _calls[serverId];
+        _calls[serverId] = calls;
+        final isSame =
+            old != null &&
+            old.length == calls.length &&
+            calls.entries.every((call) => mapEquals(old[call.key], call.value));
+        if (!isSame) notifyListeners();
+      case LiveCallModeration():
+        unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
         unawaited(_join(serverId, seq));
       case LiveRemoved(:final serverId):
@@ -480,9 +520,28 @@ class Session extends ChangeNotifier {
     if (serverId != null) await _load(serverId);
   }
 
-  Future<void> createChannel(String name, ChannelKind kind) async {
+  /// Loads the server on screen again, after a change that this app made. Live
+  /// updates do the same, but may be a moment behind or offline.
+  Future<void> reload() async {
+    final serverId = _serverId;
+    if (serverId == null) return;
+    await (_load(serverId), _loadMembers(serverId)).wait;
+  }
+
+  Future<void> createChannel(
+    String name,
+    ChannelKind kind, {
+    String? groupId,
+    List<PermissionOverride> overrides = const [],
+  }) async {
     final serverId = _serverId!;
-    final id = await api.createChannel(serverId, name: name, kind: kind);
+    final id = await api.createChannel(
+      serverId,
+      name: name,
+      kind: kind,
+      groupId: groupId,
+      overrides: overrides,
+    );
     await _load(serverId);
     if (_isDisposed || _serverId != serverId) return;
     if (_channel(server, id) != null) selectChannel(id);
@@ -511,7 +570,16 @@ class Session extends ChangeNotifier {
 
   bool _wasReady = false;
 
+  /// By server, then channel, then person.
+  final Map<String, Map<String, Map<String, Caller>>> _calls = {};
+
+  /// Who is in the call in a channel of the server on screen.
+  Map<String, Caller> callers(String channelId) =>
+      _calls[_serverId]?[channelId] ?? const {};
+
   void _onReady(Map<String, int> cursors) {
+    // The server says it again if there is still a call.
+    _calls.clear();
     for (final MapEntry(key: serverId, value: seq) in cursors.entries) {
       // It may have been joined on another device in the meantime.
       if (!_cursors.containsKey(serverId)) unawaited(_join(serverId, seq));
@@ -675,6 +743,8 @@ class Session extends ChangeNotifier {
     ];
     _cursors.remove(serverId);
     _loadLater.remove(serverId)?.cancel();
+    _timeouts.remove(serverId)?.cancel();
+    _calls.remove(serverId);
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
@@ -706,6 +776,14 @@ class Session extends ChangeNotifier {
   String? _callServerId;
   String? _callChannelId;
   ScreenLimits _screenLimits = const ScreenLimits();
+
+  /// Kept in memory during a call, so that this device can follow when a
+  /// moderator moves the person to another one.
+  String? _callKey;
+
+  /// The call that the server took this person out of last. It can end before
+  /// the news of a move arrives. Holds good for one [_callAttempt].
+  ({String channelId, String testKey, int attempt})? _lostCall;
 
   /// Set while the call on screen is being joined.
   Object? _runningJoin;
@@ -750,19 +828,41 @@ class Session extends ChangeNotifier {
   /// why, because the person may have gone elsewhere in the meantime.
   Future<void> joinCall(Channel channel, {required String testKey}) async {
     _sayOfCall(null);
+    final problem = await _tryJoin(
+      _serverId,
+      channel,
+      testKey,
+      isMuted: channel.isMutedHere,
+    );
+    if (problem != null) _sayOfCall(problem);
+  }
+
+  /// Answers with what went wrong, if anything did.
+  Future<String?> _tryJoin(
+    String? serverId,
+    Channel channel,
+    String testKey, {
+    bool isMuted = false,
+  }) async {
     try {
-      await _joinCall(channel, testKey);
+      await _joinCall(serverId, channel, testKey, isMuted: isMuted);
+      return null;
     } on ApiException catch (error) {
-      _sayOfCall(error.message);
+      return error.message;
     } on CallAccessException catch (error) {
-      _sayOfCall(error.message);
+      return error.message;
     } on CallException catch (error) {
-      _sayOfCall(error.message);
+      return error.message;
     }
   }
 
-  Future<void> _joinCall(Channel channel, String testKey) async {
-    final serverId = _serverId;
+  Future<void> _joinCall(
+    String? serverId,
+    Channel channel,
+    String testKey, {
+    required bool isMuted,
+  }) async {
+    _lostCall = null;
     final attempt = ++_callAttempt;
     // Signing out, leaving or losing the channel can happen during any wait.
     // The microphone must not go live after that.
@@ -785,11 +885,16 @@ class Session extends ChangeNotifier {
     }
     _callServerId = serverId;
     _callChannelId = channel.id;
+    _callKey = testKey;
     _limitShare(grant.screenLimits);
     final join = _runningJoin = Object();
     notifyListeners();
     try {
-      await voice.join(access, isCancelled: () => _runningJoin != join);
+      await voice.join(
+        access,
+        isMuted: isMuted,
+        isCancelled: () => _runningJoin != join,
+      );
     } on CallException {
       if (_runningJoin != join) return;
       _endCall();
@@ -813,6 +918,7 @@ class Session extends ChangeNotifier {
 
   Future<void> leaveCall() async {
     _callAttempt++;
+    _lostCall = null;
     _endCall();
     await calls.leave();
   }
@@ -826,7 +932,7 @@ class Session extends ChangeNotifier {
 
   void _endCall() {
     _runningJoin = null;
-    _callServerId = _callChannelId = null;
+    _callServerId = _callChannelId = _callKey = null;
     notifyListeners();
   }
 
@@ -836,7 +942,107 @@ class Session extends ChangeNotifier {
     final state = calls.state.value;
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
     callNotice = state.notice ?? callNotice;
+    _lostCall = (
+      channelId: _callChannelId!,
+      testKey: _callKey!,
+      attempt: _callAttempt,
+    );
     _endCall();
+  }
+
+  /// Who muted this person, by channel. Nobody says so after starting again.
+  final Map<String, String> _mutedBy = {};
+
+  /// Why this person may not speak in the call in [channel].
+  String muteReason(Channel channel) => channel.isMutedHere
+      ? 'Muted by ${_mutedBy[channel.id] ?? 'a moderator'}'
+      : 'You may not speak here';
+
+  /// Says who did it. Nothing here may ever turn the microphone on.
+  Future<void> _onModerated(LiveCallModeration news) async {
+    final channelId = news.channelId;
+    final serverId = _details.values
+        .where((server) => _channel(server, channelId) != null)
+        .firstOrNull
+        ?.id;
+    if (serverId == null) return;
+    final by = nameOf(news.by, serverId: serverId);
+    final name = _channel(_details[serverId], channelId)!.name;
+    final isInIt = _callChannelId == channelId;
+    switch (news.what) {
+      case CallModeration.muted:
+        _mutedBy[channelId] = by;
+        _sayOfCall('$by muted you in $name.');
+        // At once, though the media server does the same within a second.
+        if (isInIt) unawaited(_mute());
+      case CallModeration.unmuted:
+        _mutedBy.remove(channelId);
+        _sayOfCall('$by ended your mute in $name. Unmute when you are ready.');
+        if (isInIt) unawaited(_mute());
+      case CallModeration.takenOut:
+        if (isInIt) unawaited(leaveCall());
+        _sayOfCall(
+          '$by took you out of the call in $name. You can come back when a '
+          'moderator lets you in, or after that call has ended.',
+        );
+      case CallModeration.letIn:
+        _sayOfCall('$by let you back into the call in $name.');
+      case CallModeration.moved:
+        final toChannelId = news.toChannelId;
+        if (toChannelId != null) {
+          await _follow(serverId, channelId, toChannelId, by: by);
+        }
+        return;
+    }
+    await _load(serverId);
+  }
+
+  Future<void> _mute() async {
+    try {
+      await calls.setMuted(true);
+    } on CallException {
+      // The call is ending.
+    }
+  }
+
+  /// Joins the call that a moderator moved this person to, muted. Only a device
+  /// that was in the old call does.
+  Future<void> _follow(
+    String serverId,
+    String fromId,
+    String toId, {
+    required String by,
+  }) async {
+    final lost = _lostCall;
+    final testKey = switch (lost) {
+      _ when _callChannelId == fromId => _callKey,
+      (:final channelId, :final testKey, :final attempt)
+          when channelId == fromId && attempt == _callAttempt =>
+        testKey,
+      _ => null,
+    };
+    if (testKey == null) return;
+    final attempt = _callAttempt;
+    if (_channel(_details[serverId], toId) == null) await _load(serverId);
+    final channel = _channel(_details[serverId], toId);
+    // They may have left or joined another call in the meantime.
+    if (_isDisposed || attempt != _callAttempt) return;
+    if (channel == null) {
+      if (_callChannelId == fromId) await leaveCall();
+      return _sayOfCall('$by moved you to a call that you cannot open.');
+    }
+    _sayOfCall('$by moved you to ${channel.name}. Joining, muted.');
+    final wasOnScreen =
+        _serverId == serverId && _channelIds[serverId] == fromId;
+    final joining = _tryJoin(serverId, channel, testKey, isMuted: true);
+    if (wasOnScreen) selectChannel(toId);
+    final problem = await joining;
+    if (_callChannelId != toId && problem == null) return;
+    _sayOfCall(
+      problem == null
+          ? '$by moved you to ${channel.name}. You are muted until you unmute.'
+          : '$by moved you to ${channel.name}. $problem',
+    );
   }
 
   @override
@@ -852,7 +1058,11 @@ class Session extends ChangeNotifier {
     calls.state.removeListener(_onCallState);
     _startAgain?.cancel();
     _live.stop();
-    for (final timer in [..._loadLater.values, ..._loadingSoon.values]) {
+    for (final timer in [
+      ..._loadLater.values,
+      ..._loadingSoon.values,
+      ..._timeouts.values,
+    ]) {
       timer.cancel();
     }
     for (final timeline in _open) {

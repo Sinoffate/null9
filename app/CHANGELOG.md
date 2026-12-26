@@ -11,6 +11,15 @@ The first version of the app, for testing calls between a few people.
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
 - Search for old messages, see the threads you follow in one list, and make channels.
+- Give people roles that say what they can do, make exceptions for one channel or one
+  person, and see who a change affects before you save it.
+- Ask why someone can or cannot do something, and see the channel list as they do.
+- Make private channels, and put channels in groups that share their permissions.
+- Moderate a server: time people out, remove or ban them, and read a log of who changed
+  what.
+- Moderate a call: mute someone for everyone, move them to another voice channel, or take
+  them out. They see who did it, and nobody's microphone ever turns on by itself.
+- Make invites that give a role, and see and delete the invites that still work.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.

@@ -1,0 +1,409 @@
+import 'package:flutter/foundation.dart';
+
+import '../api/models.dart';
+
+/// Permissions stay the names that the server uses, so that one this version of
+/// the app does not know survives a change to the others.
+Set<String> permissionsIn(Object? json) => {
+  for (final name in json as List) name as String,
+};
+
+@immutable
+class Role {
+  const Role({
+    required this.id,
+    required this.name,
+    required this.position,
+    this.permissions = const {},
+  });
+
+  Role.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      position = json['position'] as int,
+      permissions = permissionsIn(json['permissions']);
+
+  final String id;
+  final String name;
+
+  /// A higher one outranks a lower one. 0 is the role that everyone has.
+  final int position;
+  final Set<String> permissions;
+
+  bool get isEveryone => position == 0;
+}
+
+/// A role to offer as a starting point.
+@immutable
+class ReadyMadeRole {
+  const ReadyMadeRole(this.name, this.permissions);
+
+  ReadyMadeRole.fromJson(Json json)
+    : name = json['name'] as String,
+      permissions = permissionsIn(json['permissions']);
+
+  final String name;
+  final Set<String> permissions;
+}
+
+/// A role or one person.
+@immutable
+class Subject {
+  const Subject.role(this.id) : isPerson = false;
+  const Subject.person(this.id) : isPerson = true;
+
+  final String id;
+  final bool isPerson;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Subject && other.id == id && other.isPerson == isPerson;
+
+  @override
+  int get hashCode => Object.hash(id, isPerson);
+}
+
+/// A channel or a channel group.
+@immutable
+class Place {
+  const Place.channel(this.id) : isGroup = false;
+  const Place.group(this.id) : isGroup = true;
+
+  final String id;
+  final bool isGroup;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Place && other.id == id && other.isGroup == isGroup;
+
+  @override
+  int get hashCode => Object.hash(id, isGroup);
+}
+
+/// What a role or person is allowed or denied in one place. Anything in neither
+/// set is not set there.
+@immutable
+class PermissionOverride {
+  const PermissionOverride(
+    this.subject, {
+    this.allow = const {},
+    this.deny = const {},
+  });
+
+  PermissionOverride.fromJson(Json json)
+    : subject = switch (json['role_id']) {
+        final String roleId => Subject.role(roleId),
+        _ => Subject.person(json['user_id'] as String),
+      },
+      allow = permissionsIn(json['allow']),
+      deny = permissionsIn(json['deny']);
+
+  final Subject subject;
+  final Set<String> allow;
+  final Set<String> deny;
+
+  bool get isEmpty => allow.isEmpty && deny.isEmpty;
+
+  Setting operator [](String permission) => allow.contains(permission)
+      ? Setting.allow
+      : deny.contains(permission)
+      ? Setting.deny
+      : Setting.notSet;
+
+  /// This with [changes] made to it.
+  PermissionOverride withChanges(Map<String, Setting> changes) {
+    Set<String> among(Set<String> old, Setting setting) => {
+      for (final name in old)
+        if (!changes.containsKey(name)) name,
+      for (final MapEntry(:key, :value) in changes.entries)
+        if (value == setting) key,
+    };
+    return PermissionOverride(
+      subject,
+      allow: among(allow, Setting.allow),
+      deny: among(deny, Setting.deny),
+    );
+  }
+
+  Json toJson() => {
+    (subject.isPerson ? 'user_id' : 'role_id'): subject.id,
+    'allow': [...allow],
+    'deny': [...deny],
+  };
+}
+
+enum Setting { deny, notSet, allow }
+
+/// What a change would do, from a trial run on the server.
+class Effect {
+  const Effect({
+    this.channels = const [],
+    this.unchangedChannels = const [],
+    this.people = const [],
+    this.hasMorePeople = false,
+    required this.check,
+  });
+
+  Effect.fromJson(Json json)
+    : channels = [for (final id in json['channels'] as List) id as String],
+      unchangedChannels = [
+        for (final id in json['unchanged_channels'] as List) id as String,
+      ],
+      people = listOf(json['people'], AffectedPerson.fromJson),
+      hasMorePeople = json['more_people'] as bool,
+      check = json['check'] as String;
+
+  final List<String> channels;
+
+  /// In the same group, with permissions of their own.
+  final List<String> unchangedChannels;
+  final List<AffectedPerson> people;
+  final bool hasMorePeople;
+
+  /// Stands for this result, so that nothing else gets saved.
+  final String check;
+}
+
+class AffectedPerson {
+  const AffectedPerson(
+    this.userId, {
+    this.gained = const {},
+    this.lost = const {},
+  });
+
+  AffectedPerson.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      gained = permissionsIn(json['gained']),
+      lost = permissionsIn(json['lost']);
+
+  final String userId;
+  final Set<String> gained;
+  final Set<String> lost;
+}
+
+/// Why someone can or cannot do one thing in a channel.
+class Reason {
+  const Reason({
+    required this.permission,
+    required this.isAllowed,
+    required this.decidedBy,
+    this.roleIds = const [],
+  });
+
+  Reason.fromJson(Json json)
+    : permission = json['permission'] as String,
+      isAllowed = json['allowed'] as bool,
+      decidedBy = json['decided_by'] as String,
+      roleIds = [for (final id in json['role_ids'] as List) id as String];
+
+  final String permission;
+  final bool isAllowed;
+  final String decidedBy;
+  final List<String> roleIds;
+}
+
+/// What one person can do in a channel.
+class Reasons {
+  const Reasons(this.all, {this.groupId});
+
+  Reasons.fromJson(Json json)
+    : groupId = json['group_id'] as String?,
+      all = listOf(json['permissions'], Reason.fromJson);
+
+  /// Set when the channel follows this group.
+  final String? groupId;
+  final List<Reason> all;
+}
+
+/// What a role or person can see and do.
+class Preview {
+  const Preview({this.permissions = const {}, this.channels = const {}});
+
+  Preview.fromJson(Json json)
+    : permissions = permissionsIn(json['permissions']),
+      channels = {
+        for (final channel in json['channels'] as List)
+          (channel as Json)['id'] as String: permissionsIn(
+            channel['permissions'],
+          ),
+      };
+
+  /// In the server as a whole.
+  final Set<String> permissions;
+
+  /// The channels they can see that the viewer can see too, and what they may do
+  /// in each.
+  final Map<String, Set<String>> channels;
+}
+
+/// An edit to a channel. What is left out stays as it is.
+class ChannelChange {
+  const ChannelChange({this.name, this.topic, this.followsGroup})
+    : isMove = false,
+      groupId = null;
+
+  /// Puts the channel in another group, or in none.
+  const ChannelChange.move(this.groupId, {this.followsGroup})
+    : isMove = true,
+      name = null,
+      topic = null;
+
+  final String? name;
+  final String? topic;
+  final bool? followsGroup;
+  final bool isMove;
+  final String? groupId;
+
+  Json toJson() => {
+    'name': ?name,
+    'topic': ?topic,
+    if (isMove) 'group_id': groupId,
+    'follows_group': ?followsGroup,
+  };
+}
+
+/// Someone who can only read until a set time.
+class Timeout {
+  const Timeout({
+    required this.userId,
+    required this.until,
+    this.givenBy,
+    this.reason = '',
+  });
+
+  Timeout.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      until = _time(json['until']),
+      givenBy = json['given_by'] as String?,
+      reason = json['reason'] as String;
+
+  final String userId;
+  final DateTime until;
+  final String? givenBy;
+  final String reason;
+}
+
+DateTime _time(Object? json) => DateTime.parse(json as String).toLocal();
+
+/// Someone who is muted in, or was taken out of, the calls in one channel.
+class CallLimit {
+  const CallLimit(this.userId, {required this.isTakenOut, this.setBy});
+
+  CallLimit.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      isTakenOut = json['kind'] == 'removed',
+      setBy = json['set_by'] as String?;
+
+  final String userId;
+
+  /// Otherwise they are muted.
+  final bool isTakenOut;
+  final String? setBy;
+}
+
+class Ban {
+  const Ban({
+    required this.userId,
+    required this.username,
+    required this.createdAt,
+    this.reason = '',
+    this.bannedBy,
+  });
+
+  Ban.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      username = json['username'] as String,
+      createdAt = _time(json['created_at']),
+      reason = json['reason'] as String,
+      bannedBy = json['banned_by'] as String?;
+
+  final String userId;
+  final String username;
+  final DateTime createdAt;
+  final String reason;
+  final String? bannedBy;
+}
+
+class Invite {
+  const Invite({
+    required this.id,
+    required this.code,
+    required this.expiresAt,
+    required this.maxUses,
+    this.uses = 0,
+    this.roleId,
+    this.createdBy,
+  });
+
+  Invite.fromJson(Json json)
+    : id = json['id'] as String,
+      code = json['code'] as String?,
+      expiresAt = _time(json['expires_at']),
+      maxUses = json['max_uses'] as int,
+      uses = json['uses'] as int,
+      roleId = json['role_id'] as String?,
+      createdBy = json['created_by'] as String?;
+
+  final String id;
+
+  /// Null when it gives a role that the person could not give.
+  final String? code;
+  final DateTime expiresAt;
+  final int maxUses;
+  final int uses;
+  final String? roleId;
+  final String? createdBy;
+
+  /// Whether someone can still join with it.
+  bool get isUsable => uses < maxUses && expiresAt.isAfter(DateTime.now());
+}
+
+/// Something that someone did, from the server's log.
+class LogEntry {
+  const LogEntry({
+    required this.id,
+    required this.createdAt,
+    required this.action,
+    this.actorId,
+    this.userId,
+    this.roleId,
+    this.channelId,
+    this.groupId,
+    this.details = const {},
+  });
+
+  LogEntry.fromJson(Json json)
+    : id = json['id'] as String,
+      createdAt = _time(json['created_at']),
+      action = json['action'] as String,
+      actorId = json['actor_id'] as String?,
+      userId = json['user_id'] as String?,
+      roleId = json['role_id'] as String?,
+      channelId = json['channel_id'] as String?,
+      groupId = json['group_id'] as String?,
+      details = json['details'] as Json;
+
+  final String id;
+  final DateTime createdAt;
+  final String action;
+  final String? actorId;
+  final String? userId;
+  final String? roleId;
+  final String? channelId;
+  final String? groupId;
+
+  /// Differs for each action, and may hold more than this app knows.
+  final Json details;
+}
+
+class LogPage {
+  const LogPage(this.entries, {this.hasMore = false});
+
+  LogPage.fromJson(Json json)
+    : entries = listOf(json['entries'], LogEntry.fromJson),
+      hasMore = json['has_more'] as bool;
+
+  /// The newest first.
+  final List<LogEntry> entries;
+  final bool hasMore;
+}

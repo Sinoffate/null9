@@ -1,5 +1,6 @@
 // Runs real calls through a real media server. See ../README.md.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -34,6 +35,38 @@ extension on LiveKitCallService {
       state.value.people.where((person) => !person.isMe).firstOrNull;
   CallPerson? get me =>
       state.value.people.where((person) => person.isMe).firstOrNull;
+}
+
+/// A token with `room` set to `test` and `roomAdmin` to true, for the tests in which
+/// the server takes away a permission. They are left out without one.
+final _admin = Platform.environment['NULL9_TEST_ADMIN'] ?? '';
+
+/// Sets what someone may send, as the Null9 server does for a moderator.
+Future<void> _allow(LiveKitCallService person, List<String> sources) async {
+  final client = HttpClient();
+  final request = await client.postUrl(
+    Uri.parse(
+      '${_server.replaceFirst('ws', 'http')}'
+      '/twirp/livekit.RoomService/UpdateParticipant',
+    ),
+  );
+  request.headers
+    ..set(HttpHeaders.authorizationHeader, 'Bearer $_admin')
+    ..contentType = ContentType.json;
+  request.write(
+    jsonEncode({
+      'room': 'test',
+      'identity': person.room!.localParticipant!.identity,
+      'permission': {
+        'can_subscribe': true,
+        'can_publish': sources.isNotEmpty,
+        'can_publish_sources': sources,
+      },
+    }),
+  );
+  final response = await request.close();
+  expect(response.statusCode, HttpStatus.ok);
+  client.close();
 }
 
 /// Opens the real microphone, but only when the test says so.
@@ -441,5 +474,54 @@ void main() {
     await a.stopShare();
     await _until('the share is gone', () => b.state.value.shares.isEmpty);
     expect(a.state.value.shares, isEmpty);
+  });
+
+  group('a moderator', skip: _admin.isEmpty, () {
+    testWidgets('mutes someone, who can unmute once it ends', (tester) async {
+      await bothJoin();
+      await _until('b hears a', () => b.other!.isTalking);
+      await _allow(a, ['SCREEN_SHARE']);
+      await _until('a knows', () => !a.state.value.maySpeak);
+      expect(a.state.value.isMuted, isTrue);
+      await _until('a is only listening', () => b.other!.isOnlyListening);
+      expect(a.me!.isOnlyListening, isTrue);
+      expect(a.room!.localParticipant!.audioTrackPublications, isEmpty);
+      await expectLater(a.setMuted(false), throwsA(isA<CallException>()));
+      // Undoing this must not unmute either.
+      await a.setDeafened(true);
+      await a.setDeafened(false);
+      expect(a.state.value.isMuted, isTrue);
+
+      await _allow(a, ['MICROPHONE', 'SCREEN_SHARE']);
+      await _until('a may speak', () => a.state.value.maySpeak);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      expect(a.state.value.isMuted, isTrue);
+      expect(a.room!.localParticipant!.audioTrackPublications, isEmpty);
+      expect(b.other!.isTalking, isFalse);
+
+      await a.setMuted(false);
+      await _until(
+        'b hears a again',
+        () => b.other!.isTalking && b.other!.isEncrypted && a.me!.isEncrypted,
+      );
+      await a.setMuted(true);
+      await _until('b sees a muted', () => b.other!.isMuted);
+    });
+  });
+
+  testWidgets('someone who joins muted is silent until they unmute', (
+    tester,
+  ) async {
+    await b.join(_access(1));
+    await a.join(_access(0), isMuted: true);
+    expect(a.state.value.isMuted, isTrue);
+    await _until('b sees a muted', () => b.other?.isMuted ?? false);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(b.other!.isTalking, isFalse);
+    await a.setMuted(false);
+    await _until(
+      'b hears a, encrypted',
+      () => b.other!.isTalking && b.other!.isEncrypted,
+    );
   });
 }

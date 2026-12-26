@@ -551,8 +551,8 @@ void main() {
       await join(tester);
       showBen();
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Volume of Ana, for you'), findsNothing);
-      await tapOn(tester, find.byTooltip('Volume of Ben, for you'));
+      await tapOn(tester, find.byIcon(Icons.more_horiz));
+      await tapOn(tester, find.text('Volume for you'));
       await tester.drag(find.byType(Slider), const Offset(-1000, 0));
       await tester.pumpAndSettle();
       expect(calls.volumes, {'ben:2': 0});

@@ -48,7 +48,11 @@ class FakeCallService implements CallService {
   );
 
   @override
-  Future<void> join(CallAccess access, {bool microphoneOpen = true}) async {
+  Future<void> join(
+    CallAccess access, {
+    bool microphoneOpen = true,
+    bool isMuted = false,
+  }) async {
     if (joinError case final error?) throw error;
     joined = access;
     state.value = const CallState(phase: CallPhase.joining);
@@ -58,7 +62,8 @@ class FakeCallService implements CallService {
     isMicrophoneOpen = microphoneOpen;
     state.value = CallState(
       phase: CallPhase.inCall,
-      isMicrophoneOpen: microphoneOpen,
+      isMuted: isMuted,
+      isMicrophoneOpen: microphoneOpen && !isMuted,
       people: const [me],
     );
   }
@@ -84,6 +89,7 @@ class FakeCallService implements CallService {
       isMuted: muted,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
+      maySpeak: old.maySpeak,
       delay: old.delay,
       people: people ?? old.people,
       shares: shares ?? old.shares,

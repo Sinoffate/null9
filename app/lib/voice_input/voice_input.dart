@@ -74,10 +74,14 @@ class VoiceInput extends ChangeNotifier {
   ///
   /// Leaving before the call service knows of the call can't cancel it there, so
   /// [isCancelled] is asked again before that.
-  Future<void> join(CallAccess access, {bool Function()? isCancelled}) async {
+  Future<void> join(
+    CallAccess access, {
+    bool isMuted = false,
+    bool Function()? isCancelled,
+  }) async {
     await test.stop();
     if (isCancelled?.call() ?? false) return;
-    await calls.join(access, microphoneOpen: false);
+    await calls.join(access, microphoneOpen: false, isMuted: isMuted);
   }
 
   Future<void> change(VoiceSettings settings) async {

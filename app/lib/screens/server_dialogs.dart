@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../permissions/channel_access.dart';
+import '../permissions/invites_page.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
@@ -26,9 +28,10 @@ Future<void> showInviteDialog(BuildContext context, Session session) =>
 
 /// Makes an invite to the server on screen.
 class InviteMaker extends StatefulWidget {
-  const InviteMaker({super.key, required this.session});
+  const InviteMaker({super.key, required this.session, this.onMade});
 
   final Session session;
+  final VoidCallback? onMade;
 
   @override
   State<InviteMaker> createState() => _InviteMakerState();
@@ -37,6 +40,7 @@ class InviteMaker extends StatefulWidget {
 class _InviteMakerState extends State<InviteMaker> {
   int _people = 1;
   int _days = 7;
+  String? _roleId;
   bool _isBusy = false;
   String? _invite;
   String? _problem;
@@ -52,8 +56,10 @@ class _InviteMakerState extends State<InviteMaker> {
         session.serverId!,
         maxUses: _people,
         expiresInHours: _days * 24,
+        roleId: _roleId,
       );
       _invite = '${Invitation(session.address, code)}';
+      widget.onMade?.call();
     } on ApiException catch (error) {
       _problem = error.message;
     }
@@ -99,6 +105,10 @@ class _InviteMakerState extends State<InviteMaker> {
             7: '7 days',
             30: '30 days',
           }, (days) => _days = days),
+          InviteRolePicker(
+            session: widget.session,
+            onChanged: (roleId) => _roleId = roleId,
+          ),
         ],
       ),
       if (_problem case final problem?) Problem(problem),
@@ -271,6 +281,7 @@ class _ChannelDialog extends StatefulWidget {
 class _ChannelDialogState extends State<_ChannelDialog> {
   final _name = TextEditingController();
   ChannelKind _kind = ChannelKind.voice;
+  late ChannelAccess _access = ChannelAccess.first(widget.session);
   bool _isBusy = false;
   String? _problem;
 
@@ -291,7 +302,12 @@ class _ChannelDialogState extends State<_ChannelDialog> {
       _problem = null;
     });
     try {
-      await widget.session.createChannel(name, _kind);
+      await widget.session.createChannel(
+        name,
+        _kind,
+        groupId: _access.groupId,
+        overrides: _access.overridesFor(widget.session),
+      );
       if (mounted) Navigator.pop(context);
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -343,6 +359,11 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             controller: _name,
             isEnabled: !_isBusy,
             onSubmitted: _make,
+          ),
+          ChannelAccessPicker(
+            session: widget.session,
+            value: _access,
+            onChanged: (access) => setState(() => _access = access),
           ),
           if (_problem case final problem?) Problem(problem),
           Text(
