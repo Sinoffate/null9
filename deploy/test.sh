@@ -127,9 +127,10 @@ if ! ./setup.sh localhost < /dev/null | grep -q NULL9_HOST_CONTACT || [ -e setti
     exit 1
 fi
 # "script" gives it a terminal, so that it asks. Nothing in an answer may run or get lost.
+name="The \$HOME team"
 contact="a'b\"\$(id)#\\ <x@example.org>"
 printf '# mine\nNULL9_YOUNGEST_AGE=18' > settings.env
-printf '%s\n' "The \$HOME team" "$contact" | script -qec "./setup.sh localhost" /dev/null >/dev/null
+printf '%s\n' "$name" "$contact" | script -qec "./setup.sh localhost" /dev/null >/dev/null
 answers=$(cat settings.env)
 if ./setup.sh localhost < /dev/null | grep -q NULL9_HOST_CONTACT || [ "$answers" != "$(cat settings.env)" ]; then
     echo "FAIL: setup.sh did not keep the answers" >&2
@@ -148,10 +149,10 @@ until docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/
 done
 echo "ok: starts with HTTPS"
 
-curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | CONTACT=$contact python3 -Ic '
+curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
 about = json.load(sys.stdin)
-wanted = {"host_name": "The $HOME team", "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None}
+wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None}
 if about != wanted:
     sys.exit(f"FAIL: expected {wanted}, got {about}")
 '
