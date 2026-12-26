@@ -19,10 +19,12 @@ class SystemFileSaver implements FileSaver {
   static const _android = MethodChannel('null9/files');
 
   @override
-  Future<bool> save(String name, Future<void> Function(File file) download) =>
-      Platform.isAndroid
-      ? _onAndroid(name, download)
-      : _onDesktop(name, download);
+  Future<bool> save(String name, Future<void> Function(File file) download) {
+    final safe = safeFileName(name);
+    return Platform.isAndroid
+        ? _onAndroid(safe, download)
+        : _onDesktop(safe, download);
+  }
 
   Future<bool> _onDesktop(
     String name,
@@ -64,6 +66,23 @@ class SystemFileSaver implements FileSaver {
   }
 }
 
+/// A name to offer for a file, made from what a server calls it. A server that was
+/// changed could send one that points to another folder, or that looks like another
+/// kind of file.
+String safeFileName(String name) {
+  final last = name.split(RegExp(r'[/\\]')).last;
+  final safe = last.replaceAll(
+    // Control characters, those that turn text around, and what Windows gives a
+    // meaning to.
+    RegExp(
+      r'[\x00-\x1F\x7F-\x9F\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069'
+      r'%:*?"<>|]',
+    ),
+    '_',
+  );
+  return RegExp(r'^[. ]*$').hasMatch(safe) ? 'file' : safe;
+}
+
 /// Fills the file at [path] only once all of the download has arrived, so that a file
 /// that was there before is never left half replaced.
 Future<void> saveTo(
@@ -75,12 +94,13 @@ Future<void> saveTo(
   await part.create(exclusive: true);
   try {
     await download(part);
+    // Before it gets its name, so that it is never there without the mark.
+    if (Platform.isWindows) await _markAsFromElsewhere(part.path);
     await part.rename(path);
   } on Object {
     if (await part.exists()) await part.delete();
     rethrow;
   }
-  if (Platform.isWindows) await _markAsFromElsewhere(path);
 }
 
 /// Makes Windows ask before it runs a program that came from someone else, as it does

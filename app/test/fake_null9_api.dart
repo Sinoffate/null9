@@ -301,6 +301,7 @@ class FakeNull9Api implements Null9Api {
   Future<void> downloadFile(
     String fileId,
     File target, {
+    required int size,
     void Function(int received)? onProgress,
   }) async {
     final content = await readFile(fileId, limit: 1 << 40);

@@ -110,15 +110,27 @@ void main() {
       final target = File('${folder.path}/f');
       final progress = <int>[];
       answer = (request, _) => send(request, List.filled(200000, 1));
-      await api.downloadFile('f1', target, onProgress: progress.add);
+      await api.downloadFile(
+        'f1',
+        target,
+        size: 200000,
+        onProgress: progress.add,
+      );
       expect(await target.length(), 200000);
       expect(progress.last, 200000);
 
       // A disk that can't take it is not a server that does not answer.
       await expectLater(
-        api.downloadFile('f1', File('${folder.path}/none/f')),
+        api.downloadFile('f1', File('${folder.path}/none/f'), size: 200000),
         throwsA(isA<FileSystemException>()),
       );
+
+      await expectLater(
+        api.downloadFile('f1', target, size: 1000),
+        throwsA(isA<ApiException>()),
+        reason: 'more than the server said',
+      );
+      expect(await target.length(), lessThanOrEqualTo(1000));
     });
 
     test('may take long, but not stand still', () async {
