@@ -124,6 +124,30 @@ void main() {
     }
   });
 
+  testDesktop('says someone for an account that was deleted', (tester) async {
+    it.permissions.entries = [
+      entry('member_banned', id: '2', by: null, user: 'tess'),
+      entry('invite_deleted', id: '1', by: null),
+    ];
+    await it.openSettings(tester, 'Log');
+    expect(find.textContaining('Someone banned Tess'), findsOneWidget);
+    expect(find.textContaining('Someone deleted an invite'), findsOneWidget);
+    expect(find.textContaining('their own'), findsNothing);
+
+    it.permissions.entries = [
+      entry('role_withheld', by: null, details: {'name': 'Lead'}),
+      entry('timeout_ended'),
+    ];
+    await tapOn(tester, find.byType(DropdownButtonFormField<String?>));
+    await tapOn(tester, find.text('Bans').last);
+    expect(find.textContaining('Someone joined without'), findsOneWidget);
+    expect(find.textContaining('Someone Someone'), findsNothing);
+    expect(
+      find.textContaining('Mako ended the timeout of someone'),
+      findsOneWidget,
+    );
+  });
+
   testDesktop('shows older entries, and says what is left out', (tester) async {
     it.permissions.entries = [
       for (var i = 3; i > 0; i--)

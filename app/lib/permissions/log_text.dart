@@ -80,8 +80,9 @@ String logText(Session session, LogEntry entry) {
       'gave $whom the role $role, through an invite',
     'role_given' => 'gave $whom the role $role',
     'role_taken' => 'took the role $role from $whom',
+    // Nobody did this one, so it starts the sentence itself.
     'role_withheld' =>
-      '$whom joined without the role $role, because whoever made the invite '
+      '${entry.userId == null ? 'Someone' : whom} joined without the role $role, because whoever made the invite '
           'may no longer give it',
     'role_created' => 'made the role $role',
     'role_deleted' => 'deleted the role $role',
@@ -104,6 +105,9 @@ String logText(Session session, LogEntry entry) {
           (entry.roleId == null
               ? ''
               : ' that gives the role ${session.roleName(entry.roleId!)}'),
+    // An account that was deleted leaves nobody, which says nothing about who
+    // made the invite.
+    'invite_deleted' when entry.userId == null => 'deleted an invite',
     'invite_deleted' when entry.userId == entry.actorId =>
       'deleted their own invite',
     'invite_deleted' => 'deleted an invite that $whom made',

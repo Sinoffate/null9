@@ -112,8 +112,10 @@ class _LogViewState extends State<LogView> {
 
   Widget _entry(LogEntry entry) {
     final actorId = entry.actorId;
+    // Nobody is named when an invite could not give its role, or when whoever
+    // did it has deleted their account.
     final name = actorId == null
-        ? null
+        ? (entry.action == 'role_withheld' ? null : 'Someone')
         : actorId == _session.account.id
         ? 'You'
         : _session.nameOfSubject(Subject.person(actorId));
@@ -129,7 +131,10 @@ class _LogViewState extends State<LogView> {
         spacing: 14,
         children: [
           if (actorId == null)
-            const Icon(Icons.dns_outlined, size: 28)
+            Icon(
+              name == null ? Icons.dns_outlined : Icons.person_off_outlined,
+              size: 28,
+            )
           else
             Avatar(id: actorId, name: _session.nameOf(actorId), size: 28),
           Expanded(
