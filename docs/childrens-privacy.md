@@ -1,0 +1,80 @@
+# Children's privacy
+
+How Null9 is designed around laws that protect children, and what falls to whoever runs a
+server. It is not legal advice. Laws differ by country and change often, so ask a lawyer
+before opening a server to the public.
+
+## Who does what
+
+- **The Null9 project** makes the software. It runs no accounts and receives no names,
+  messages or usage data. GitHub sees who downloads the app or
+  [checks for updates](security-model.md#what-the-app-contacts).
+- **Whoever runs a server** decides who joins, and holds what the members write. We expect
+  laws such as COPPA in the United States and the GDPR in Europe to look mostly to them. A
+  lawyer has not confirmed that yet.
+
+## The main things a server holds about a person
+
+| What | Kept until |
+| --- | --- |
+| Username, display name and a hash of the password | The account is deleted ([#168](https://github.com/Sinoffate/null9/issues/168), not built yet) |
+| Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
+| Messages, files and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| Memberships, roles and notification settings | Leaving that server |
+| Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
+| The log of moderation and settings | 90 days |
+| Internet addresses, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit |
+
+The server does not record calls. Backups hold copies of everything in the database, for as long as
+the host keeps them.
+
+## Rules for every feature
+
+- **Never ask for an age or a birth date.** Null9 would hold more about children, and
+  knowing that someone is a child brings duties of its own. The app will state the
+  server's youngest age instead ([#169](https://github.com/Sinoffate/null9/issues/169)).
+  Changing this rule takes the project owner's agreement and legal advice.
+- **No ads, tracking or profiles**, and no feed that picks what people see.
+- **No public list of servers or people.** Joining takes an invite.
+- **Store as little as possible.** A feature that stores something new about a person says
+  what, why and until when. Deleting the account must delete it too.
+- **Safe settings first.** Whatever shares more about a person starts turned off.
+- **Direct messages** must let people choose who may write to them and block someone, from
+  the first version.
+
+## If you run a server
+
+For a private server among people you know:
+
+- Invite only people you know, and keep each invite to one use.
+- Decide the youngest age you allow, and tell people before they join.
+- If you learn that someone is younger than you allow, or a parent asks you to remove
+  their child, act at once. Until accounts can be deleted, delete their messages and files,
+  then ban the account so that it cannot come back.
+
+Before you open a server to strangers, also:
+
+- Wait for [#168](https://github.com/Sinoffate/null9/issues/168) to
+  [#172](https://github.com/Sinoffate/null9/issues/172), which let you delete and hand over
+  a person's data, show who you are, take reports and limit how long messages stay.
+- Write a privacy notice: who you are, how to reach you, what the server holds, why, and
+  for how long. The table above is a starting point.
+- Ask a lawyer which laws apply where you and your members live. In the United Kingdom,
+  the [Online Safety Act](https://www.ofcom.org.uk/online-safety) can ask for a written
+  assessment of whether children are likely to use the server.
+- Know what to do if you learn of sexual abuse of a child. Do not copy or pass on the
+  material. In the United States, providers must report it to the
+  [CyberTipline](https://report.cybertip.org/) and preserve the report. Elsewhere, contact the
+  police or your national hotline.
+
+## Where the rules come from
+
+- [COPPA Rule](https://www.govinfo.gov/link/cfr/16/312) and the
+  [FTC's answers about it](https://www.ftc.gov/business-guidance/resources/complying-coppa-frequently-asked-questions)
+- [GDPR, article 8](https://www.legislation.gov.uk/eur/2016/679/article/8), on a child's
+  consent
+- [Reporting duty for providers](https://uscode.house.gov/us/usc/t18/s2258A/) in the
+  United States
+
+Last checked on 2026-12-26. `planner` checks them again before each release that strangers
+can install, and `security-engineer` reviews every change to this page.
