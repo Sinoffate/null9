@@ -1,6 +1,7 @@
 //! Channel groups that share permissions, and exceptions for one person.
 
 use crate::common::{Client, TestServer, text};
+use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::{PgPool, raw_sql};
 
@@ -356,4 +357,70 @@ async fn managing_groups_does_not_take_seeing_every_channel(db: PgPool) {
     bob.delete(&path).await.ok(404);
     ann.put(&format!("{path}/overrides/{base}"), json!({})).await.ok(204);
     bob.delete(&path).await.ok(204);
+}
+
+/// Live connections remember what a person may do, so every kind of change must reach them
+/// before the next message does.
+#[sqlx::test]
+async fn a_change_applies_to_the_very_next_live_message(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, open) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let (staff, other) = (group(&ann, &id).await, group(&ann, &id).await);
+    let tested = channel(&ann, &id, &staff).await;
+    let role = ann.give_role(&id, &bob, json!([])).await;
+    let base = everyone(&ann, &id).await;
+    let in_group = format!("/servers/{id}/groups/{staff}");
+    ann.put(&format!("/servers/{id}/groups/{other}/overrides/{base}"), hide()).await.ok(204);
+    ann.put(&format!("/channels/{open}/overrides/{base}"), show()).await.ok(204);
+
+    let held = format!("/servers/{id}/members/{}/roles/{role}", bob.id);
+    let owner = format!("/servers/{id}/owner");
+    let (channel, nothing) = (format!("/channels/{tested}"), json!({}));
+    let see_all = json!({ "permissions": ["view_channel", "send_messages"] });
+    let see_none = json!({ "permissions": ["send_messages"] });
+    let steps = [
+        (&ann, Method::PUT, format!("{in_group}/overrides/{base}"), hide(), false),
+        (&ann, Method::PUT, format!("{in_group}/overrides/{role}"), show(), true),
+        (&ann, Method::DELETE, held.clone(), Value::Null, false),
+        (&ann, Method::PUT, held, Value::Null, true),
+        (&ann, Method::PUT, format!("{in_group}/overrides/members/{}", bob.id), hide(), false),
+        (&ann, Method::PUT, owner.clone(), json!({ "user_id": bob.id }), true),
+        (&bob, Method::PUT, owner, json!({ "user_id": ann.id }), false),
+        (&ann, Method::PUT, format!("{channel}/overrides/members/{}", bob.id), nothing, true),
+        (&ann, Method::PUT, format!("{channel}/overrides/{role}"), hide(), false),
+        (&ann, Method::DELETE, format!("/servers/{id}/roles/{role}"), Value::Null, false),
+        (&ann, Method::PUT, format!("{channel}/overrides/{base}"), json!({}), true),
+        (&ann, Method::PATCH, format!("/servers/{id}/roles/{base}"), see_none, false),
+        (&ann, Method::PATCH, format!("/servers/{id}/roles/{base}"), see_all, true),
+        (&ann, Method::PATCH, channel, json!({ "group_id": other, "follows_group": true }), false),
+    ];
+
+    let (mut bobs, mut anns) = (bob.live(json!({})).await, ann.live(json!({})).await);
+    bobs.next_of("ready").await;
+    anns.next_of("ready").await;
+    for (number, (client, method, path, body, visible)) in steps.into_iter().enumerate() {
+        let reply = client.send(method.clone(), &path, Some(body)).await;
+        assert!([200, 204].contains(&reply.status), "{number}: {method} {path}: {}", reply.body);
+        // The owner speaks, because the owner always sees the channel.
+        let speaker = if number == 5 { &bob } else { &ann };
+        speaker.say(&tested, "tested").await;
+        bob.say(&open, "after").await;
+        let mut heard = Vec::new();
+        for live in [&mut bobs, &mut anns] {
+            let mut bodies = Vec::new();
+            while bodies.last().is_none_or(|last| last != "after") {
+                let message = live.next().await["message"]["body"].clone();
+                bodies.extend(message.as_str().map(str::to_owned));
+            }
+            heard.push(bodies);
+        }
+        let expected = if visible { vec!["tested", "after"] } else { vec!["after"] };
+        assert_eq!(heard[0], expected, "{number}: {method} {path}");
+        // Ann shares what is read for Bob, but owns the server or sees all of it.
+        if number != 5 {
+            assert_eq!(heard[1], ["tested", "after"], "{number}: {method} {path}");
+        }
+    }
 }
