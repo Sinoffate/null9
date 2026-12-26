@@ -63,7 +63,8 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   every system. A Windows or Linux build on your own machine still doesn't, unless you
   download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
 - **Our fixes to `flutter_webrtc`.** Version 1.8.0 can crash when a received track goes
-  away ([#183](https://github.com/Sinoffate/null9/issues/183)), and freeze when a
+  away ([#183](https://github.com/Sinoffate/null9/issues/183),
+  [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
   microphone closes while another one records. The Windows and Linux builds compile
   corrected copies of two of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. They stop when
