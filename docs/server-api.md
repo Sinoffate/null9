@@ -145,7 +145,7 @@ pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was 
 | `channel_deleted`, `group_created`, `group_deleted` | `name` |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`. `user_id` is who made it |
-| `server_updated` | Changed: `name`. Also `screen_limits` as they are now |
+| `server_updated` | Changed: `name`, `screen_limits` |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. The log never holds message text or invite codes.
