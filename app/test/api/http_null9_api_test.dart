@@ -177,6 +177,16 @@ void main() {
         ),
         throwsA(isA<FileSystemException>()),
       );
+      for (final content in [
+        [1],
+        [1, 2, 3],
+      ]) {
+        await expectLater(
+          uploader.uploadFile('f1', 2, Stream.value(content)),
+          throwsA(isA<FileSystemException>()),
+          reason: 'the file changed since it was picked',
+        );
+      }
     });
   });
 

@@ -5,19 +5,28 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
-    /** Waits for the person to pick a place for a file. */
+    /** Waits for the person to pick a place for a file, or files to send. */
     private var picking: MethodChannel.Result? = null
 
     /** The places that the person picked. Nothing else may be written or removed. */
     private val picked = mutableSetOf<String>()
+
+    /** The files that the person picked to send. Nothing else may be read. */
+    private val toSend = mutableSetOf<String>()
+
+    /** The files that are being read, by number. */
+    private val reading = mutableMapOf<Int, InputStream>()
+    private var lastReading = 0
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -30,31 +39,51 @@ class MainActivity : FlutterActivity() {
                         fill(place as String, File(path as String), result)
                     }
                     "remove" -> remove(call.arguments as String, result)
+                    "pick" -> pick(result)
+                    "open" -> open(call.arguments as String, result)
+                    "read" -> read(call.arguments as Int, result)
+                    "close" -> close(call.arguments as Int, result)
                     else -> result.notImplemented()
                 }
             }
     }
 
     private fun create(name: String, result: MethodChannel.Result) {
-        if (picking != null) {
-            result.error("busy", "Another file is being saved", null)
-            return
-        }
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("application/octet-stream")
             .putExtra(Intent.EXTRA_TITLE, name)
+        ask(intent, PICK_PLACE, result)
+    }
+
+    private fun pick(result: MethodChannel.Result) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        ask(intent, PICK_FILES, result)
+    }
+
+    private fun ask(intent: Intent, code: Int, result: MethodChannel.Result) {
+        if (picking != null) {
+            result.error("busy", "Another file window is open", null)
+            return
+        }
         picking = result
         try {
-            startActivityForResult(intent, PICK_PLACE)
+            startActivityForResult(intent, code)
         } catch (e: ActivityNotFoundException) {
             picking = null
-            result.error("none", "This device has no window for saving files", null)
+            result.error("none", "This device has no window for files", null)
         }
     }
 
     @Deprecated("The replacement needs another kind of activity than Flutter's")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == PICK_FILES) {
+            describe(data.takeIf { resultCode == Activity.RESULT_OK })
+            return
+        }
         if (requestCode != PICK_PLACE) {
             @Suppress("DEPRECATION")
             super.onActivityResult(requestCode, resultCode, data)
@@ -64,6 +93,105 @@ class MainActivity : FlutterActivity() {
         if (place != null) picked.add(place)
         picking?.success(place)
         picking = null
+    }
+
+    /** Answers with the place, name and size of each file that the person picked. */
+    private fun describe(data: Intent?) {
+        val result = picking ?: return
+        picking = null
+        val clip = data?.clipData
+        val places = if (clip != null) {
+            (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+        } else {
+            listOfNotNull(data?.data)
+        }
+        inBackground(result, "The files could not be read") {
+            val files = places.map { place ->
+                var name: String? = null
+                var size: Long? = null
+                contentResolver.query(place, null, null, null, null)?.use {
+                    if (it.moveToFirst()) {
+                        val nameAt = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        val sizeAt = it.getColumnIndex(OpenableColumns.SIZE)
+                        if (nameAt >= 0) name = it.getString(nameAt)
+                        if (sizeAt >= 0 && !it.isNull(sizeAt)) size = it.getLong(sizeAt)
+                    }
+                }
+                mapOf(
+                    "place" to place.toString(),
+                    "name" to (name ?: "file"),
+                    "size" to (size ?: count(place)),
+                )
+            }
+            runOnUiThread { toSend.addAll(places.map { it.toString() }) }
+            files
+        }
+    }
+
+    /** The size of a file whose app does not say. */
+    private fun count(place: Uri): Long {
+        val source = contentResolver.openInputStream(place) ?: throw IOException("Gone")
+        return source.use {
+            val part = ByteArray(PART_BYTES)
+            var size = 0L
+            while (true) {
+                val got = it.read(part)
+                if (got < 0) break
+                size += got
+            }
+            size
+        }
+    }
+
+    private fun open(place: String, result: MethodChannel.Result) {
+        if (place !in toSend) {
+            result.error("place", "That file was not picked", null)
+            return
+        }
+        inBackground(result, "The file could not be read") {
+            val source = contentResolver.openInputStream(Uri.parse(place))
+                ?: throw IOException("Gone")
+            synchronized(reading) {
+                reading[++lastReading] = source
+                lastReading
+            }
+        }
+    }
+
+    /** Answers with the next part of a file, or null at its end. */
+    private fun read(id: Int, result: MethodChannel.Result) {
+        inBackground(result, "The file could not be read") {
+            val source = synchronized(reading) { reading[id] } ?: throw IOException("Closed")
+            val part = ByteArray(PART_BYTES)
+            val got = source.read(part)
+            if (got < 0) null else part.copyOf(got)
+        }
+    }
+
+    private fun close(id: Int, result: MethodChannel.Result) {
+        val source = synchronized(reading) { reading.remove(id) }
+        inBackground(result, "The file could not be closed") {
+            source?.close()
+            null
+        }
+    }
+
+    /** Answers with what [work] gives, without making the screen wait for it. */
+    private fun inBackground(
+        result: MethodChannel.Result,
+        problem: String,
+        work: () -> Any?,
+    ) {
+        thread {
+            val answer = runCatching(work)
+            runOnUiThread {
+                if (answer.isSuccess) {
+                    result.success(answer.getOrNull())
+                } else {
+                    result.error("read", problem, null)
+                }
+            }
+        }
     }
 
     private fun fill(place: String, from: File, result: MethodChannel.Result) {
@@ -105,5 +233,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val PICK_PLACE = 9001
+        const val PICK_FILES = 9002
+        const val PART_BYTES = 256 * 1024
     }
 }

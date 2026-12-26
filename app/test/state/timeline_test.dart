@@ -332,6 +332,29 @@ void main() {
       expect(api.announced, isEmpty);
     });
 
+    test(
+      'sends files again with another message after taking them back',
+      () async {
+        await timeline.load();
+        final files = [
+          file('a.txt', [1]),
+          file('b.txt', [2]),
+        ];
+        // Both files arrive, but the message does not.
+        api.onUpload = () async {
+          if (files.first.isUploaded) api.failure = ApiException.offline;
+        };
+        await timeline.send('Hi', files: files);
+        api
+          ..failure = null
+          ..onUpload = null;
+        timeline.discard(timeline.pending.single);
+        await timeline.send('Better', files: files);
+        expect(timeline.messages.single.files, hasLength(2));
+        expect(bodies(), ['Better']);
+      },
+    );
+
     test('gives every message its own random UUID', () async {
       api.failure = ApiException.offline;
       await timeline.send('a');

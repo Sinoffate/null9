@@ -372,6 +372,8 @@ class HttpNull9Api implements Null9Api {
     int size,
     Stream<List<int>> content,
   ) async {
+    const changed = FileSystemException('The file changed');
+    var read = 0;
     final isRead = Completer<void>();
     final (status, text) = await _guard((request) async {
       final response = request(
@@ -381,7 +383,12 @@ class HttpNull9Api implements Null9Api {
           size: size,
           parts: content.transform(
             StreamTransformer.fromHandlers(
+              handleData: (part, sink) {
+                read += part.length;
+                read > size ? sink.addError(changed) : sink.add(part);
+              },
               handleDone: (sink) {
+                if (read < size) sink.addError(changed);
                 if (!isRead.isCompleted) isRead.complete();
                 sink.close();
               },

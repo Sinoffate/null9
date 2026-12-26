@@ -63,17 +63,21 @@ class ServerDetails extends ServerSummary {
     required super.id,
     required super.name,
     super.seq,
+    this.maxFileBytes,
     this.permissions = const {},
     this.groups = const [],
     this.channels = const [],
   });
 
   ServerDetails.fromJson(super.json)
-    : permissions = _permissions(json),
+    : maxFileBytes = json['max_file_bytes'] as int?,
+      permissions = _permissions(json),
       groups = listOf(json['groups'], Group.fromJson),
       channels = listOf(json['channels'], Channel.fromJson),
       super.fromJson();
 
+  /// The largest file that can be shared, or null if this server shares no files.
+  final int? maxFileBytes;
   final Set<String> permissions;
   final List<Group> groups;
   final List<Channel> channels;
@@ -82,6 +86,7 @@ class ServerDetails extends ServerSummary {
     id: id,
     name: name,
     seq: seq,
+    maxFileBytes: maxFileBytes,
     permissions: permissions,
     groups: groups,
     channels: channels,

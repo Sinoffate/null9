@@ -10,7 +10,8 @@ The first version of the app, for testing calls between a few people.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
-- See the pictures and files that people share, and save them.
+- Share files and pictures, up to ten with a message, and save what others share. Photos lose
+  their place, time and camera details before they are sent, unless you turn that off.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.

@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../files/attach_files.dart';
+import '../files/outgoing_file.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
@@ -106,9 +108,15 @@ class _TimelineViewState extends State<TimelineView>
 
   void _send() {
     final text = _text.text.trim();
-    if (text.isEmpty || _tooLong(text) > 0) return;
+    final files = _timeline.draftFiles.value;
+    if (text.isEmpty && files.isEmpty ||
+        files.length > filesPerMessage ||
+        _tooLong(text) > 0) {
+      return;
+    }
     _text.clear();
-    unawaited(_timeline.send(writeMentions(text, _session.idOf)));
+    _timeline.draftFiles.value = const [];
+    unawaited(_timeline.send(writeMentions(text, _session.idOf), files: files));
     _toNewest();
     _writing.requestFocus();
   }
@@ -116,7 +124,12 @@ class _TimelineViewState extends State<TimelineView>
   void _takeBack(PendingMessage message) {
     _timeline.discard(message);
     final text = readMentions(message.body, _session.usernameOf);
-    _text.text = [text, if (_text.text.isNotEmpty) _text.text].join('\n');
+    _text.text = [
+      if (text.isNotEmpty) text,
+      if (_text.text.isNotEmpty) _text.text,
+    ].join('\n');
+    final files = _timeline.draftFiles;
+    files.value = [...message.files, ...files.value];
     _writing.requestFocus();
   }
 
@@ -134,6 +147,7 @@ class _TimelineViewState extends State<TimelineView>
       context: context,
       builder: (_) => _EditDialog(
         text: readMentions(message.body, _session.usernameOf),
+        mayBeEmpty: message.files.isNotEmpty,
         onSave: (text) async {
           final body = writeMentions(text, _session.idOf);
           if (body == message.body) return;
@@ -326,6 +340,10 @@ class _TimelineViewState extends State<TimelineView>
                   controller: _text,
                   focusNode: _writing,
                   hint: _isThread ? 'Reply' : 'Message ${widget.channel.name}',
+                  files: _timeline.draftFiles,
+                  maxFileBytes: widget.channel.may('attach_files')
+                      ? _session.server?.maxFileBytes
+                      : null,
                   onSend: _send,
                 )
               : Text(
@@ -399,12 +417,18 @@ class _Composer extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.hint,
+    required this.files,
+    required this.maxFileBytes,
     required this.onSend,
   });
 
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
+  final ValueNotifier<List<OutgoingFile>> files;
+
+  /// Null when no files can be shared here.
+  final int? maxFileBytes;
   final VoidCallback onSend;
 
   @override
@@ -412,14 +436,19 @@ class _Composer extends StatelessWidget {
     final palette = context.palette;
     final hasKeyboard = defaultTargetPlatform != TargetPlatform.android;
     return ListenableBuilder(
-      listenable: controller,
+      listenable: Listenable.merge([controller, files]),
       builder: (context, _) {
         final over = _tooLong(controller.text);
+        final tooMany = files.value.length > filesPerMessage;
+        final isEmpty = controller.text.trim().isEmpty && files.value.isEmpty;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
             if (over > 0) Problem('$over characters too long to send.'),
+            if (tooMany)
+              const Problem('A message can hold $filesPerMessage files.'),
+            if (files.value.isNotEmpty) AttachedFiles(files: files),
             CallbackShortcuts(
               bindings: {
                 // Shift and Enter still starts a new line.
@@ -437,13 +466,15 @@ class _Composer extends StatelessWidget {
                 decoration: InputDecoration(
                   hintText: hint,
                   contentPadding: const EdgeInsets.all(16),
+                  prefixIcon: switch (maxFileBytes) {
+                    final max? => AttachButton(files: files, maxFileBytes: max),
+                    null => null,
+                  },
                   suffixIcon: IconButton(
                     tooltip: 'Send',
                     color: palette.text,
                     icon: const Icon(Icons.send_outlined),
-                    onPressed: over > 0 || controller.text.trim().isEmpty
-                        ? null
-                        : onSend,
+                    onPressed: over > 0 || tooMany || isEmpty ? null : onSend,
                   ),
                 ),
               ),
@@ -456,9 +487,16 @@ class _Composer extends StatelessWidget {
 }
 
 class _EditDialog extends StatefulWidget {
-  const _EditDialog({required this.text, required this.onSave});
+  const _EditDialog({
+    required this.text,
+    required this.mayBeEmpty,
+    required this.onSave,
+  });
 
   final String text;
+
+  /// A message with files needs no text.
+  final bool mayBeEmpty;
 
   /// Throws an [ApiException] when it could not be saved.
   final Future<void> Function(String text) onSave;
@@ -527,7 +565,10 @@ class _EditDialogState extends State<_EditDialog> {
         builder: (context, _) {
           final text = _text.text.trim();
           return FilledButton(
-            onPressed: _isSaving || text.isEmpty || _tooLong(text) > 0
+            onPressed:
+                _isSaving ||
+                    text.isEmpty && !widget.mayBeEmpty ||
+                    _tooLong(text) > 0
                 ? null
                 : _save,
             child: const Text('Save'),

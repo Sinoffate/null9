@@ -24,6 +24,7 @@ class FakeNull9Api implements Null9Api {
   static const everything = {
     'view_channel',
     'send_messages',
+    'attach_files',
     'manage_messages',
     'connect',
     'speak',
@@ -33,6 +34,7 @@ class FakeNull9Api implements Null9Api {
   Account account = ann;
   List<ServerDetails> serverList = [
     const ServerDetails(
+      maxFileBytes: 25000000,
       id: 's1',
       name: 'nullHybrid',
       seq: 100,
@@ -273,6 +275,7 @@ class FakeNull9Api implements Null9Api {
       threadRootId: old.threadRootId,
       isEdited: !isDeleted,
       isDeleted: isDeleted,
+      files: isDeleted ? const [] : old.files,
       replyCount: old.replyCount,
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,

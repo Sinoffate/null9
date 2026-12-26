@@ -30,6 +30,8 @@ class PendingMessage {
   /// How much of [files] the server has, from 0 to 1, while they are on their way.
   double? progress;
 
+  bool get isUploading => files.any((file) => !file.isUploaded);
+
   /// The person took it back.
   bool _isDiscarded = false;
 
@@ -76,7 +78,7 @@ class Timeline extends ChangeNotifier {
 
   /// What someone started to write here, and the files they added.
   String draft = '';
-  List<OutgoingFile> draftFiles = const [];
+  final draftFiles = ValueNotifier(const <OutgoingFile>[]);
 
   bool isLoaded = false;
   bool hasOlder = false;
@@ -223,12 +225,14 @@ class Timeline extends ChangeNotifier {
   /// Tells the server to drop files that no message will have. If that fails, the
   /// server drops them after a day.
   Future<void> _forget(PendingMessage message) async {
+    // All at once, because the files may go with another message next.
+    final ids = [for (final file in message.files) ?file.id];
     for (final file in message.files) {
-      final id = file.id;
       file
         ..id = null
         ..isUploaded = false;
-      if (id == null) continue;
+    }
+    for (final id in ids) {
       try {
         await _api.cancelFile(id);
       } on ApiException {
