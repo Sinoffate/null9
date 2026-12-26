@@ -56,12 +56,19 @@ void main() {
       final key = keyOf(first, _me);
       first.dispose();
       expect(keyOf(devices.forCall(_me), _me), key);
+      // Another server can give out the same name.
+      expect(keyOf(CallDevices().forCall(_me), _me), isNot(key));
       // Another account, or the same one after signing in again.
       final other = _me.replaceFirst(
         RegExp('.\$'),
         _me.endsWith('0') ? '1' : '0',
       );
       expect(keyOf(devices.forCall(other), other), isNot(key));
+
+      final last = devices.forCall(_me);
+      devices.dispose();
+      expect(keyOf(last, _me), key);
+      expect(keyOf(devices.forCall(_me), _me), isNot(key));
     });
 
     test('starts a call and changes its keys', () {

@@ -2,8 +2,8 @@
 
 The Null9 app for Windows, Linux and Android. It signs in to a
 [Null9 server](../docs/server-api.md), shows its servers and channels, and has chat with
-threads, files, search and calls. You can make channels and your own themes. Screens for
-roles are not there yet.
+threads, files, search and calls. You can make channels and your own themes, and manage
+roles and permissions.
 
 **Calls are for testing only.** They are encrypted with [keys](../docs/call-keys.md) that the
 people in a call agree on. The app does not show the call code yet, so nobody can check that

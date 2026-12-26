@@ -30,6 +30,7 @@ pub struct Message {
     pub channel_id: Uuid,
     /// Orders messages within a server. Use it to page and to mark as read.
     pub seq: i64,
+    /// The nil id, without a username, if the author deleted their account.
     pub author_id: Uuid,
     pub author_username: String,
     pub author_name: String,
@@ -58,14 +59,16 @@ pub struct Message {
 macro_rules! select_messages {
     ($rest:literal) => {
         concat!(
-            "SELECT m.id, m.channel_id, m.seq, m.author_id, u.username AS author_username,
-                 u.display_name AS author_name, m.thread_root_id, m.body, m.nonce, m.created_at,
+            "SELECT m.id, m.channel_id, m.seq,
+                 coalesce(m.author_id, '00000000-0000-0000-0000-000000000000') AS author_id,
+                 coalesce(u.username, '') AS author_username,
+                 coalesce(u.display_name, 'Deleted account') AS author_name, m.thread_root_id, m.body, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by
-             FROM messages m JOIN users u ON u.id = m.author_id
+             FROM messages m LEFT JOIN users u ON u.id = m.author_id
              CROSS JOIN LATERAL (
                  SELECT count(*) AS count, max(r.created_at) AS last,
                      (array_agg(r.author_id ORDER BY r.seq DESC))[1] AS last_by
