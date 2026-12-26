@@ -29,6 +29,9 @@ class FakePortal extends DBusObject {
 
   /// The answer to the next request only.
   int? nextAnswer;
+
+  /// How long the desktop, or the person, takes to answer a request.
+  var answerAfter = Duration.zero;
   late String session;
 
   @override
@@ -60,6 +63,7 @@ class FakePortal extends DBusObject {
         binds++;
         final code = nextAnswer ?? answer;
         nextAnswer = null;
+        await Future<void>.delayed(answerAfter);
         return _reply(call, code, {
           'shortcuts': DBusArray(DBusSignature('(sa{sv})'), [
             for (final name in bound.keys)
@@ -401,6 +405,24 @@ void main() {
       await portal.press(muteName);
       await settle();
       expect(presses, ['mute']);
+    });
+
+    test('counts the time since the start from the answer', () async {
+      portal.answerAfter = HotkeyPresses.startGap * 1.2;
+      final started = hotkeys.start({'mute': mute});
+      await Future<void>.delayed(HotkeyPresses.startGap * 1.1);
+      await portal.press(muteName);
+      await started;
+      await portal.press(muteName);
+      await settle();
+      expect(presses, isEmpty);
+    });
+
+    test('a hotkey from before never opens the microphone', () async {
+      await watcher.start(HoldKey.f9);
+      await portal.press('do-leave-alt+f10');
+      await settle();
+      expect(changes, isEmpty);
     });
 
     test('keeps the talk key and the hotkeys in one request', () async {

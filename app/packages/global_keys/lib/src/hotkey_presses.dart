@@ -15,7 +15,7 @@ class HotkeyPresses {
   /// The time since this began.
   final Duration Function() _now;
   final _lastSign = <String, Duration>{};
-  var _quietUntil = startGap;
+  Duration? _quietUntil;
   var _isLocked = false;
 
   /// GNOME waits up to 2 seconds before it repeats a key, if the person set it to. Two
@@ -26,11 +26,15 @@ class HotkeyPresses {
   /// before.
   static const startGap = Duration(milliseconds: 500);
 
+  /// The desktop has agreed to the hotkeys. Nothing counts before this.
+  void begin() => _quietUntil = _now() + startGap;
+
   void activated(String name) {
     final now = _now();
     final last = _lastSign[name];
     _lastSign[name] = now;
-    if (_isLocked || now < _quietUntil) return;
+    final quietUntil = _quietUntil;
+    if (_isLocked || quietUntil == null || now < quietUntil) return;
     if (last != null && now - last < repeatGap) return;
     _onPress(name);
   }
@@ -39,6 +43,6 @@ class HotkeyPresses {
 
   void lockChanged({required bool locked}) {
     _isLocked = locked;
-    if (!locked) _quietUntil = _now() + startGap;
+    if (!locked && _quietUntil != null) begin();
   }
 }

@@ -8,7 +8,8 @@ void main() {
     body,
   ) => fakeAsync((time) {
     final presses = <String>[];
-    body(time, HotkeyPresses(presses.add, now: () => time.elapsed), presses);
+    final keys = HotkeyPresses(presses.add, now: () => time.elapsed)..begin();
+    body(time, keys, presses);
   });
 
   test('a held key is one press, also with the slowest key repeat', () {

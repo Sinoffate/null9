@@ -449,6 +449,7 @@ class _Connection {
     if (bound != 0) {
       return _Failed.because(CannotWatchReason.systemError);
     }
+    _presses.begin();
     return _bound = _Bound(_keys(answer['shortcuts']));
   }
 
@@ -518,7 +519,7 @@ class _Connection {
       final name = signal.values[1].asString();
       if (_isHotkey(name)) {
         _presses.activated(name);
-      } else if (isTalkWatched()) {
+      } else if (_isTalk(name) && isTalkWatched()) {
         _signals.activated();
       }
     });
@@ -550,6 +551,11 @@ class _Connection {
     _signals.lockChanged(locked: locked);
     _presses.lockChanged(locked: locked);
   }
+
+  /// The desktop can still remember a shortcut from before, which must not open the
+  /// microphone.
+  bool _isTalk(String name) =>
+      _wanted.any((shortcut) => shortcut.isForTalking && shortcut.name == name);
 
   bool _isHotkey(String name) => _wanted.any(
     (shortcut) => !shortcut.isForTalking && shortcut.name == name,
