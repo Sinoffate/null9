@@ -10,6 +10,16 @@ mixin _Gated on LocalTrack {
   bool Function() get isAllowed;
   bool _isPersonUnmuting = false;
 
+  /// Whether the device was closed for good.
+  bool get isStopped => _isStopped;
+  bool _isStopped = false;
+
+  @override
+  Future<bool> stop() async {
+    _isStopped = true;
+    return super.stop();
+  }
+
   @override
   Future<void> enable() async {
     if (isAllowed()) {

@@ -1,3 +1,5 @@
+import 'dart:math';
+
 /// What this computer can share.
 class ShareSupport {
   const ShareSupport({
@@ -43,3 +45,55 @@ int? parseFrameRate(String text) {
   final rate = int.tryParse(text.trim());
   return rate != null && rate > 0 ? rate : null;
 }
+
+/// The most a server lets a share use. Null means no limit.
+class ShareLimits {
+  const ShareLimits({this.maxFrameRate, this.maxHeight, this.maxKbps});
+
+  final int? maxFrameRate;
+  final int? maxHeight;
+  final int? maxKbps;
+
+  /// What a share may use, for the chosen [frameRate] and the height of the
+  /// screen or window if it is known.
+  ShareEncoding apply({required int frameRate, required int? sourceHeight}) {
+    final rate = min(frameRate, maxFrameRate ?? frameRate);
+    final bitrate = shareBitrate(rate);
+    return ShareEncoding(
+      frameRate: rate,
+      bitrate: min(bitrate, (maxKbps ?? bitrate) * 1000),
+      shrinkBy: max(1, (sourceHeight ?? 0) / (maxHeight ?? double.infinity)),
+    );
+  }
+}
+
+class ShareEncoding {
+  const ShareEncoding({
+    required this.frameRate,
+    required this.bitrate,
+    required this.shrinkBy,
+  });
+
+  final int frameRate;
+
+  /// In bits per second.
+  final int bitrate;
+
+  /// 2 means half the width and half the height.
+  final double shrinkBy;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ShareEncoding &&
+      other.frameRate == frameRate &&
+      other.bitrate == bitrate &&
+      other.shrinkBy == shrinkBy;
+
+  @override
+  int get hashCode => Object.hash(frameRate, bitrate, shrinkBy);
+}
+
+/// Bits per second for a share: 8 million at 30 frames per second, and more or
+/// less for other rates. The settings check in issue 29 will replace this.
+int shareBitrate(int frameRate) =>
+    (8000000 * frameRate / 30).clamp(4000000, 40000000).round();

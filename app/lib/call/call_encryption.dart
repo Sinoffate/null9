@@ -111,8 +111,12 @@ class CallEncryption extends E2EEManager {
       );
 
   Future<bool> _usesAllowedCodec(TrackPublication publication) async {
-    final codec = await _codecInUse(publication.track);
-    return codec != null && isAllowedCodec(codec);
+    try {
+      final codec = await _codecInUse(publication.track);
+      return codec != null && isAllowedCodec(codec);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Closes every track until its encryption is seen working again.

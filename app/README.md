@@ -38,7 +38,9 @@ The app then asks for:
 
 ## Where things are
 
-- `lib/call/call_service.dart` is the only thing the screens know about calls.
+- `lib/call/call_service.dart` is the only thing the screens know about calls. It also
+  has deafen, push to talk, volume per person, microphone level and limits on shares,
+  which the test client does not show.
 - `lib/call/livekit_call_service.dart` and `call_encryption.dart` are the only files that
   use LiveKit.
 - `lib/ui/` has the screens.
@@ -51,8 +53,8 @@ flutter analyze
 flutter test
 ```
 
-`integration_test/` makes real calls. It needs a desktop, a microphone and speakers, and
-a local media server:
+`integration_test/` makes real calls. It needs a desktop, a microphone that hears some sound,
+speakers, and a local media server:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1
