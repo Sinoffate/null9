@@ -11,6 +11,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::{Json, Path, Query},
+    overrides,
     permissions::Permissions,
     text,
 };
@@ -184,6 +185,7 @@ async fn remove_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) ->
         .bind(user_id)
         .execute(&mut *db)
         .await?;
+    overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
     Ok(true)
 }
