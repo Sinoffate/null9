@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/notifications/notification_settings.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
 const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
@@ -470,6 +471,43 @@ class FakeNull9Api implements Null9Api {
     _check('call $channelId');
     await holdCall?.future;
     return grant;
+  }
+
+  NotificationSettings notifications = const NotificationSettings();
+
+  /// Holds back the notification settings until it completes.
+  Completer<void>? holdNotifications;
+
+  @override
+  Future<NotificationSettings> notificationSettings() async {
+    _check('notifications');
+    final answer = notifications;
+    await holdNotifications?.future;
+    return answer;
+  }
+
+  @override
+  Future<void> setDoNotDisturb(bool on) async {
+    _check('do not disturb $on');
+    notifications = notifications.copyWith(doNotDisturb: on);
+  }
+
+  @override
+  Future<void> setServerNotifications(
+    String serverId,
+    NotifyLevel level,
+  ) async {
+    _check('notify $serverId ${level.name}');
+    notifications = notifications.withServer(serverId, level);
+  }
+
+  @override
+  Future<void> setChannelNotifications(
+    String channelId,
+    NotifyLevel? level,
+  ) async {
+    _check('notify $channelId ${level?.name}');
+    notifications = notifications.withChannel(channelId, level);
   }
 
   @override

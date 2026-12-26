@@ -13,6 +13,9 @@ The first version of the app, for testing calls between a few people.
 - React to messages with an emoji, and see who reacted.
 - See the pictures and files that people share, and save them.
 - Search for old messages, see the threads you follow in one list, and make channels.
+- Get a notification on Windows and Linux when someone mentions you or answers in a thread
+  you follow. Choose how much you want from each server and channel, or turn on do not
+  disturb. Your choices follow you to your other devices.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.

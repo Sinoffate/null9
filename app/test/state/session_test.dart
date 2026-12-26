@@ -65,6 +65,16 @@ void main() {
     expect(session.server, isNotNull);
   });
 
+  test('says when the notification settings may have changed', () async {
+    var changes = 0;
+    session.notificationChanges.listen((_) => changes++);
+    await start();
+    expect(changes, 1);
+    live.push({'type': 'notifications_changed'});
+    await pumpEventQueue();
+    expect(changes, 2);
+  });
+
   group('unread', () {
     test('counts live messages in other channels, and mentions', () async {
       await start();

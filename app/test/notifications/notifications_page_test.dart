@@ -9,6 +9,8 @@ class FakeStore implements NotificationSettingsStore {
   final ValueNotifier<NotificationSettings> settings = ValueNotifier(
     const NotificationSettings(),
   );
+  @override
+  final ValueNotifier<bool> isLoaded = ValueNotifier(true);
   bool broken = false;
 
   Future<void> _save(NotificationSettings changed) async {
@@ -35,7 +37,7 @@ class FakeStore implements NotificationSettingsStore {
 
 void main() {
   late FakeStore store;
-  late ValueNotifier<bool> working;
+  late ValueNotifier<bool>? working;
   setUp(() {
     store = FakeStore();
     working = ValueNotifier(true);
@@ -72,13 +74,13 @@ void main() {
       ChannelLevelPicker(store: store, serverId: 'home', channelId: 'general'),
     );
     const follow = 'Same as the server (Mentions only)';
-    await tester.tap(find.text(follow));
+    await tester.tap(find.byTooltip('Notifications: $follow'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('All messages'));
     await tester.pumpAndSettle();
     expect(store.settings.value.channels, {'general': NotifyLevel.all});
 
-    await tester.tap(find.text('All messages'));
+    await tester.tap(find.byTooltip('Notifications: All messages'));
     await tester.pumpAndSettle();
     await tester.tap(find.text(follow));
     await tester.pumpAndSettle();
@@ -94,10 +96,27 @@ void main() {
     expect(store.settings.value.doNotDisturb, isFalse);
   });
 
+  testWidgets('shows no choices before they are known', (tester) async {
+    store.isLoaded.value = false;
+    await openPage(tester);
+    expect(find.byType(Switch), findsNothing);
+    store.isLoaded.value = true;
+    await tester.pump();
+    expect(find.byType(Switch), findsNWidgets(2));
+  });
+
+  testWidgets('says where there are no notifications yet', (tester) async {
+    working = null;
+    await openPage(tester);
+    expect(find.textContaining('does not show'), findsOneWidget);
+    expect(find.text('Do not disturb'), findsOneWidget);
+    expect(find.text('Hide message text'), findsNothing);
+  });
+
   testWidgets('says when the system shows no notifications', (tester) async {
     await openPage(tester);
     expect(find.textContaining('did not show'), findsNothing);
-    working.value = false;
+    working!.value = false;
     await tester.pump();
     expect(find.textContaining('did not show'), findsOneWidget);
   });

@@ -94,6 +94,7 @@ sealed class LiveUpdate {
       json['root_id'] as String,
       isFollowing: json['following'] as bool,
     ),
+    'notifications_changed' => const LiveNotificationsChanged(),
     _ => null,
   };
 }
@@ -157,6 +158,11 @@ class LiveChannelRead extends LiveUpdate {
   const LiveChannelRead(this.channelId, this.seq);
   final String channelId;
   final int seq;
+}
+
+/// Another device changed a notification setting.
+class LiveNotificationsChanged extends LiveUpdate {
+  const LiveNotificationsChanged();
 }
 
 @immutable

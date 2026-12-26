@@ -112,7 +112,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
-  there that uses the system's notifications. Nothing starts it yet.
+  there that uses the system's notifications. Android has none yet.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 

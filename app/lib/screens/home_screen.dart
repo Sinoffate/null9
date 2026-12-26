@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../notifications/app_notifications.dart';
+import '../notifications/level_picker.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/session.dart';
@@ -33,12 +35,14 @@ class HomeScreen extends StatefulWidget {
     required this.session,
     required this.settings,
     required this.updates,
+    required this.notifications,
   });
 
   final AppModel app;
   final Session session;
   final Settings settings;
   final UpdateChecks updates;
+  final AppNotifications notifications;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -55,18 +59,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Session get _session => widget.session;
 
+  late final StreamSubscription<Message> _fromNotifications;
   late final CallVolumes _volumes;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _fromNotifications = widget.notifications.opened.listen((message) {
+      if (!mounted) return;
+      // A dialog would cover it.
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      unawaited(_openMessage(message));
+    });
     _volumes = CallVolumes(_session.calls, widget.settings);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_fromNotifications.cancel());
     _volumes.dispose();
     super.dispose();
   }
@@ -238,6 +250,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           title: channel.name,
           detail: channel.topic,
           onBack: isPhone ? _back : null,
+          action: channel.kind == ChannelKind.text
+              ? ChannelLevelPicker(
+                  store: widget.notifications.store,
+                  serverId: server.id,
+                  channelId: channel.id,
+                )
+              : null,
         ),
         Expanded(
           child: channel.kind == ChannelKind.voice
@@ -312,7 +331,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _Pane.settings when page != null => (
         page.title,
         '',
-        page.build(widget.settings),
+        page.build(widget.settings, _session, widget.notifications),
       ),
       _ => (null, null, null),
     };
@@ -503,6 +522,7 @@ class _Header extends StatelessWidget {
     required this.detail,
     this.inset = 28,
     this.onBack,
+    this.action,
     this.onClose,
     this.closeTooltip = 'Close thread',
   });
@@ -513,6 +533,7 @@ class _Header extends StatelessWidget {
   /// Lines the title up with the messages below it.
   final double inset;
   final VoidCallback? onBack;
+  final Widget? action;
   final VoidCallback? onClose;
   final String closeTooltip;
 
@@ -551,6 +572,7 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
+        ?action,
         if (onClose case final onClose?)
           IconButton(
             tooltip: closeTooltip,

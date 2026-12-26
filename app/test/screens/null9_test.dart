@@ -7,6 +7,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
@@ -21,6 +22,7 @@ import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
 import '../fake_releases.dart';
 import '../fake_settings_store.dart';
+import '../notifications/fake_notices.dart';
 
 const _desktop = Size(1440, 900);
 const _phone = Size(390, 844);
@@ -41,6 +43,7 @@ void main() {
   late Settings settings;
   late FakeReleases releases;
   late UpdateChecks updates;
+  late FakeNotices notices;
 
   setUp(() {
     api = FakeNull9Api();
@@ -75,8 +78,20 @@ void main() {
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
     );
+    notices = FakeNotices();
+    final notifications = AppNotifications(
+      app: app,
+      device: settings,
+      system: notices,
+    );
+    addTearDown(notifications.dispose);
     await tester.pumpWidget(
-      Null9(app: app, settings: settings, updates: updates),
+      Null9(
+        app: app,
+        settings: settings,
+        updates: updates,
+        notifications: notifications,
+      ),
     );
     await app.start();
     await tester.pumpAndSettle();
@@ -1019,6 +1034,52 @@ void main() {
       await tapOn(tester, button('Check'));
       expect(find.text('Null9 9999.0.0 is out.'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('notifications', () {
+    Future<void> mention(WidgetTester tester) async {
+      final message = api.post('releases', 'New build, <@ann>');
+      live.push({
+        'type': 'event',
+        'server_id': 's1',
+        'seq': message.seq,
+        'kind': 'message_created',
+        'message': messageJson(message, createdAt: DateTime.now()),
+      });
+      await tester.pumpAndSettle();
+    }
+
+    _testDesktop('a click opens the message, whatever is open', (tester) async {
+      await open(tester);
+      await mention(tester);
+      expect(notices.visible.values.single.body, 'New build, @Ann');
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Add a server'));
+      notices.click(notices.visible.keys.single);
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Colors'), findsNothing);
+      expect(app.session!.channel!.id, 'releases');
+      expect(message('New build, <@ann>'), findsOneWidget);
+      expect(notices.visible, isEmpty);
+    });
+
+    _testDesktop('are set for a server and for a channel', (tester) async {
+      await open(tester);
+      await tapOn(
+        tester,
+        find.byTooltip('Notifications: Same as the server (Mentions only)'),
+      );
+      await tapOn(tester, find.text('All messages'));
+      expect(api.log, contains('notify netcode all'));
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.text('Notifications'));
+      await tapOn(tester, find.text('Mentions only'));
+      await tapOn(tester, find.text('Nothing'));
+      expect(api.log, contains('notify s1 nothing'));
     });
   });
 
