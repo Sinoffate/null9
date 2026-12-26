@@ -357,20 +357,16 @@ async fn a_confirmed_upload_cannot_be_replaced(db: PgPool) {
                 ann.upload(&file, vec![n; 100_000]).await
             })
         });
-        let uploads: Vec<_> = uploads.collect();
+        let mut uploads: stream::FuturesUnordered<_> = uploads.collect();
         let read = async || {
             let reply = ann.raw(Method::GET, &format!("/files/{file}")).send().await.unwrap();
             (reply.status().as_u16(), reply.bytes().await.unwrap())
         };
-        let mut first = read().await;
-        while first.0 == 404 {
-            tokio::time::sleep(Duration::from_millis(2)).await;
-            first = read().await;
-        }
+        // Whichever is confirmed first counts.
+        while uploads.next().await.unwrap().unwrap() != 204 {}
+        let first = read().await;
         assert_eq!(first.0, 200);
-        for upload in uploads {
-            upload.await.unwrap();
-        }
+        while uploads.next().await.is_some() {}
         let last = read().await;
         assert_eq!(last.0, 200);
         assert!(first.1 == last.1, "the contents changed");
