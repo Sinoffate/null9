@@ -154,8 +154,8 @@ runs when the app starts, at most once a day, for people who said yes to it. For
 - Its description is that version's entry from the changelog. The app shows headings,
   lists and paragraphs, and leaves any other formatting as typed.
 
-On Linux, the app installs updates itself if it was installed with the archive's own
-`install.sh` and `release-keys/` holds the public keys.
+On Windows and Linux, the app installs updates itself if it was installed with our
+installer or the archive's `install.sh`, and `release-keys/` holds the public keys.
 [Decision 0006](../docs/decisions/0006-signed-updates.md) says how.
 
 ## Check a change

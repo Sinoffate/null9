@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import 'release.dart';
 import 'update_file.dart';
+import 'windows_hold.dart';
 
 class UpdateException implements Exception {
   const UpdateException(this.message);
@@ -23,13 +24,20 @@ typedef SignatureCheck = Future<bool> Function({
 
 /// A downloaded file that passed every check.
 ///
-/// It stays open and locked, so that nothing can swap it before it is used.
+/// It stays open, so that nothing can swap it before it is used.
 class CheckedUpdate {
-  CheckedUpdate._(this.version, this.file, this._open, this._folder);
+  CheckedUpdate._(
+    this.version,
+    this.file,
+    this._open,
+    this._hold,
+    this._folder,
+  );
 
   final AppVersion version;
   final File file;
   final RandomAccessFile _open;
+  final WindowsHold? _hold;
   final Directory _folder;
 
   /// Reads the very file that was checked, even if its name now leads elsewhere.
@@ -44,6 +52,7 @@ class CheckedUpdate {
 
   Future<void> delete() async {
     await _open.close();
+    _hold?.close();
     await _folder.delete(recursive: true);
   }
 }
@@ -227,13 +236,14 @@ class UpdateDownload {
     await home.create(recursive: true);
     final private = await home.createTemp(_prefix);
     RandomAccessFile? open;
+    WindowsHold? hold;
     try {
       final file = File('${private.path}/${system.fileName}');
       await _save(response, file, wanted.size, onProgress);
+      // Before the check, because the installer is started by its name.
+      if (Platform.isWindows) hold = WindowsHold(file.path);
       open = await file.open();
-      // Windows then refuses every change to the file until it is closed.
-      await open.lock(FileLock.shared);
-      final update = CheckedUpdate._(wanted.version, file, open, private);
+      final update = CheckedUpdate._(wanted.version, file, open, hold, private);
       final hash = await sha256.bind(update.read()).first;
       if (await open.length() != wanted.size || '$hash' != wanted.sha256) {
         throw const UpdateException(
@@ -244,6 +254,7 @@ class UpdateDownload {
       return update;
     } on Object {
       await open?.close();
+      hold?.close();
       await private.delete(recursive: true);
       rethrow;
     }
