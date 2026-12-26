@@ -19,6 +19,7 @@ void main() {
   late FakeCallService calls;
   late FakeTest microphoneTest;
   late Session session;
+  final ended = <SessionEnd>[];
 
   Session make() => Session(
     address: ServerAddress.parse('voice.example.org'),
@@ -26,10 +27,11 @@ void main() {
     account: FakeNull9Api.ann,
     connectLive: live.connect,
     voice: voiceFor(calls, test: microphoneTest),
-    onSignedOut: () {},
+    onEnded: ended.add,
   );
 
   setUp(() {
+    ended.clear();
     api = FakeNull9Api();
     live = FakeLive();
     calls = FakeCallService();
@@ -196,6 +198,29 @@ void main() {
     await pumpEventQueue();
     expect(session.timeline!.messages.single.body, 'missed');
   });
+
+  test(
+    'drops what a deleted account wrote, also from an open thread',
+    () async {
+      final root = api.post('netcode', 'their words');
+      api.post('netcode', 'an answer', by: 'ann', root: root.id);
+      await start();
+      session.openThread(session.timeline!.messages.single);
+      await pumpEventQueue();
+      api.eraseAuthor(benId);
+      live.push({'type': 'resync', 'server_id': 's1', 'seq': 900});
+      await pumpEventQueue();
+      for (final message in [
+        session.thread!.root!,
+        session.timeline!.messages.single,
+      ]) {
+        expect(message.body, isEmpty);
+        expect(message.authorId, deletedAccountId);
+        expect(message.authorName, 'Deleted account');
+      }
+      expect(session.thread!.messages.single.body, 'an answer');
+    },
+  );
 
   testWidgets('keeps trying to load what a resync asked for', (tester) async {
     session.start();

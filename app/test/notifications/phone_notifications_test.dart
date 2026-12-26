@@ -70,6 +70,7 @@ void main() {
     if (onScreen) await go(AppLifecycleState.resumed);
     app = AppModel(
       store: store,
+      settings: device,
       voice: voiceFor(calls),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
@@ -200,6 +201,18 @@ void main() {
     quiet.drop(4001);
     await pumpEventQueue();
     expect(app.session, isNull);
+    expect(system.visible, isEmpty);
+    expect(phone.isHeld, isFalse);
+  });
+
+  test('so does deleting the account on another device', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    await show([_notice(1001)]);
+    quiet.drop(4002);
+    await pumpEventQueue();
+    expect(app.session, isNull);
+    expect(app.notice, 'This account was deleted.');
     expect(system.visible, isEmpty);
     expect(phone.isHeld, isFalse);
   });

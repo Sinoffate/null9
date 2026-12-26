@@ -23,6 +23,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How the pieces fit together | [Architecture](docs/architecture.md) |
 | How apps talk to the Null9 server | [Server interface](docs/server-api.md) |
 | What is protected, and from whom | [Security model](docs/security-model.md) |
+| How children's privacy is handled, and what hosts must do | [Children's privacy](docs/childrens-privacy.md) |
 | How calls stay private | [Call keys](docs/call-keys.md) |
 | How voice is sent, and what we measured | [Voice settings](docs/voice-settings.md) |
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |

@@ -21,6 +21,7 @@ class QuietConnection {
     required this._phone,
     required this._onNotices,
     required this._onSignedOut,
+    required this._onAccountDeleted,
   });
 
   /// The server lets itself be heard every 4 minutes. After this long without a word,
@@ -36,6 +37,7 @@ class QuietConnection {
   final Phone _phone;
   final void Function(Notices notices) _onNotices;
   final void Function() _onSignedOut;
+  final void Function() _onAccountDeleted;
 
   final _random = Random();
   LiveSocket? _socket;
@@ -100,6 +102,10 @@ class QuietConnection {
       }
       if (attempt != _attempt) return;
       if (socket.closeCode == LiveUpdates.sessionEnded) return _end();
+      if (socket.closeCode == LiveUpdates.accountDeleted) {
+        stop();
+        return _onAccountDeleted();
+      }
     } on ApiException catch (error) {
       if (attempt != _attempt) return;
       if (error.problem == ApiProblem.signedOut) return _end();

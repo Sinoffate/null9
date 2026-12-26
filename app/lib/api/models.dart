@@ -297,6 +297,9 @@ class SharedFile {
   final int size;
 }
 
+/// The author of messages whose account was deleted. The server keeps no more of them.
+const deletedAccountId = '00000000-0000-0000-0000-000000000000';
+
 @immutable
 class Message {
   const Message({

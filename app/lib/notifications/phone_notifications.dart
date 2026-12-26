@@ -123,6 +123,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
         phone: _phone,
         onNotices: (notices) => _onNotices(notices, known),
         onSignedOut: () => session.api.onSignedOut?.call(),
+        onAccountDeleted: session.onAccountDeleted,
       );
       unawaited(_quiet!.connect());
     } else {

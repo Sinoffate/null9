@@ -48,6 +48,7 @@ Future<void> main() async {
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    settings: settings,
   );
   final updates = UpdateChecks(settings);
   final phone = defaultTargetPlatform == TargetPlatform.android
