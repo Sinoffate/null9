@@ -124,12 +124,15 @@ targets.
 | Whether the graphics card does the work | The encoder really in use, not the one asked for |
 | Upload needed, and whether there is enough | An estimate for the choice made, and the measured connection |
 
-- "Find my best settings" checks the computer and connection, then recommends the
-  best-looking settings that should stay stable. It fills them in, and people can still
+- Opening this window starts a check of the graphics card, video encoder, screens and
+  upload speed. By the time someone has picked a source, the best-looking settings that
+  should stay stable are filled in. They change with the source, and people can still
   change them.
-- The check runs only when someone presses the button. It looks at the graphics card,
-  video encoder, screen and a short upload test to their own Null9 server. The results
-  stay on the device and are never logged or sent anywhere.
+- Nobody waits for the check. Until it finishes, the window offers safe settings. A
+  setting someone chose by hand is never replaced. "Check again" repeats the check.
+- The check runs at no other time. Results stay on the device and are never logged or
+  sent anywhere. The upload test goes only to the person's own Null9 server.
+- The call comes first: the upload test is short, and stops if the sound suffers.
 - A choice that the computer, connection or server cannot manage is still listed, with
   the reason beside it.
 - Without hardware encoding, the app says so and suggests a lower setting.
