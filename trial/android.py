@@ -89,6 +89,17 @@ def open_app():
     adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
 
 
+def leave_settings():
+    """Android's page for allowing it stays under whatever comes next."""
+    for _ in range(8):
+        seen = [text for text, _, _ in parts()]
+        if seen and "Install unknown apps" not in seen:
+            return
+        if seen:
+            adb("shell", "input", "keyevent", "BACK")
+        time.sleep(3)
+
+
 # A slow emulator says that its own home screen hangs, over everything else.
 adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 offer("0.3.1")
@@ -115,11 +126,7 @@ press(r"^Install update$")
 press(r"^Settings$", r"^SETTINGS$")
 press(r"^Allow from this source$")
 time.sleep(2)
-for _ in range(5):
-    if not any(text == "Install unknown apps" for text, _, _ in parts()):
-        break
-    adb("shell", "input", "keyevent", "BACK")
-    time.sleep(4)
+leave_settings()
 wait(r"^Update$", r"^UPDATE$", r"^Install update$")
 shot("after allowing")
 
@@ -140,6 +147,10 @@ expect("0.3.1")
 shot("installed")
 time.sleep(3)
 open_app()
+time.sleep(5)
+leave_settings()
+if not parts() or adb("shell", "pidof", APP, check=False) == b"":
+    open_app()
 press(r"^Updates$")
 wait(r"You have Null9 0\.3\.1")
 shot("updated")

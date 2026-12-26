@@ -69,6 +69,13 @@ function Wait-Part($Pattern, $Seconds = 60) {
     }
     Save-Shot 'missing'
     Get-Parts | ForEach-Object { Write-Host "  [$($_.Name)] $($_.X),$($_.Y) $($_.Width)x$($_.Height)" }
+    Write-Host "Installed: $(Get-Version)"
+    Get-CimInstance Win32_Process | Where-Object Name -match 'null9' | ForEach-Object {
+        $handle = (Get-Process -Id $_.ProcessId).MainWindowHandle
+        Write-Host "  $($_.ProcessId) $($_.Name), window $handle, started $($_.CreationDate): $($_.CommandLine)"
+    }
+    Get-WinEvent -FilterHashtable @{LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-10)} -ErrorAction Ignore |
+        Select-Object -First 5 | ForEach-Object { Write-Host "  $($_.ProviderName): $($_.Message)" }
     throw "Nothing on the screen says $Pattern."
 }
 function Push-Part($Pattern) {
