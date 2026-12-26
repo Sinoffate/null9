@@ -7,7 +7,7 @@ These are the protections Null9 is being designed for. None is built yet.
 | Voice, video, screen sharing | End-to-end encrypted | No |
 | Text messages and files | Encrypted in transit, stored on your server | Yes, so that search works |
 | Passwords | Stored only as a slow, salted hash | No |
-| Who is in a call, and when | Encrypted in transit | Yes |
+| Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 
 ## Who we defend against
 
@@ -23,8 +23,9 @@ These are the protections Null9 is being designed for. None is built yet.
 - Hiding text messages from the person who runs the server.
 - Hiding who talked to whom from the person who runs the server.
 
-## Open question
+## Hidden listeners
 
-The Null9 server introduces people to each other, so a dishonest server could
-try to add a hidden listener. The key design must make that visible to the
-people in the call.
+The Null9 server introduces people to each other, so a dishonest server could try to
+add a hidden listener. [Call keys](call-keys.md) describes how the design makes that
+visible: the app shows the encryption group's own member list, and people can compare a
+call code.

@@ -9,3 +9,4 @@ decision, and what follows from it.
 | Number | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-build-on-livekit.md) | Build on LiveKit with a Flutter app and Rust services | Proposed |
+| [0002](0002-call-keys-with-mls.md) | Agree call keys with MLS, using OpenMLS | Proposed |

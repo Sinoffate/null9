@@ -1,0 +1,37 @@
+# Dependencies
+
+Third-party parts we have checked, on 2026-12-26. Check again when a version changes
+and before each release. "None found" means no entry for that version in the RustSec or
+Go vulnerability databases. We had no such database for the Dart packages.
+
+| Part | Version | Licence | Known problems | Notes |
+| --- | --- | --- | --- | --- |
+| LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
+| LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
+| flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
+| LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | The fallback client |
+| OpenMLS | 0.10.0 | MIT | None found | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
+| openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
+| flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
+| flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the device key in the system's key store |
+| argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
+| sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
+| axum | 0.8.9 | MIT | None found | |
+
+`cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
+vulnerabilities and one warning: `proc-macro-error2`, a build-time helper, is no longer
+maintained.
+
+## Must be fixed before a release
+
+- **Unchecked download.** On Windows and Linux, `flutter_webrtc` downloads a ready-made
+  WebRTC library while building, and does not check its hash. Our builds must download
+  it themselves, check a pinned hash, and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
+- **Continuous checks.** Run `cargo audit` or `cargo deny` on every pull request, once
+  there is Rust code.
+
+## Licences
+
+Everything above can be used in a project under any licence we are likely to choose.
+Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
+to publish any changes to its own files.
