@@ -186,4 +186,25 @@ void main() {
       expect(calls.state.value.phase, CallPhase.idle);
     });
   });
+
+  test('asks the desktop about the talk key when it is needed again', () {
+    run(talkKey.withMode(VoiceMode.voiceActivation), (async) {
+      input.change(talkKey);
+      async.flushMicrotasks();
+      expect(watcher.starts, 1);
+      expect(watcher.watching, isNull, reason: 'there is no call');
+    });
+  });
+
+  test('the talk key can be taken away', () {
+    run(talkKey, (async) {
+      join(async);
+      input.change(talkKey.withTalkKey(null));
+      async.flushMicrotasks();
+      expect(watcher.watching, isNull);
+      expect(input.keyResult, isNull);
+      expect(saved.last.talkKey, isNull);
+      expect(VoiceSettings.fromJson(saved.last.toJson()).talkKey, isNull);
+    });
+  });
 }

@@ -6,9 +6,10 @@ import 'dart:io';
 
 import 'package:dbus/dbus.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:global_keys/src/hotkey_presses.dart';
 import 'package:test/test.dart';
 
-const shortcuts = 'org.freedesktop.portal.GlobalShortcuts';
+const service = 'org.freedesktop.portal.GlobalShortcuts';
 
 /// Stands in for the desktop's shortcut service, on a message bus of its own.
 class FakePortal extends DBusObject {
@@ -20,6 +21,17 @@ class FakePortal extends DBusObject {
   String? registered;
   var configured = 0;
   var bound = <String, String>{};
+  var descriptions = <String>[];
+  var binds = 0;
+
+  /// Shortcuts that the desktop has no key for.
+  final withoutKey = <String>{};
+
+  /// The answer to the next request only.
+  int? nextAnswer;
+
+  /// How long the desktop, or the person, takes to answer a request.
+  var answerAfter = Duration.zero;
   late String session;
 
   @override
@@ -28,7 +40,7 @@ class FakePortal extends DBusObject {
       registered = call.values.first.asString();
       return DBusMethodSuccessResponse();
     }
-    if (call.interface != shortcuts || !hasShortcuts) {
+    if (call.interface != service || !hasShortcuts) {
       return DBusMethodErrorResponse.unknownInterface();
     }
     switch (call.name) {
@@ -44,14 +56,23 @@ class FakePortal extends DBusObject {
                 .asStringVariantDict()['preferred_trigger']!
                 .asString(),
         };
-        final code = answer;
+        descriptions = [
+          for (final s in list)
+            s.last.asStringVariantDict()['description']!.asString(),
+        ];
+        binds++;
+        final code = nextAnswer ?? answer;
+        nextAnswer = null;
+        await Future<void>.delayed(answerAfter);
         return _reply(call, code, {
           'shortcuts': DBusArray(DBusSignature('(sa{sv})'), [
             for (final name in bound.keys)
               DBusStruct([
                 DBusString(name),
                 DBusDict.stringVariant({
-                  'trigger_description': DBusString(trigger),
+                  'trigger_description': DBusString(
+                    withoutKey.contains(name) ? '' : trigger,
+                  ),
                 }),
               ]),
           ]),
@@ -65,7 +86,7 @@ class FakePortal extends DBusObject {
 
   @override
   Future<DBusMethodResponse> getProperty(String interface, String name) async =>
-      interface == shortcuts && hasShortcuts
+      interface == service && hasShortcuts
       ? DBusGetPropertyResponse(const DBusUint32(2))
       : DBusMethodErrorResponse.unknownInterface();
 
@@ -97,7 +118,7 @@ class FakePortal extends DBusObject {
   }
 
   Future<void> press(String name, {bool down = true, String? inSession}) =>
-      emitSignal(shortcuts, down ? 'Activated' : 'Deactivated', [
+      emitSignal(service, down ? 'Activated' : 'Deactivated', [
         DBusObjectPath(inSession ?? session),
         DBusString(name),
         const DBusUint64(0),
@@ -122,7 +143,8 @@ void main() {
   late DBusAddress address;
   late DBusClient desktop;
   late FakePortal portal;
-  late PortalWatcher watcher;
+  late PortalShortcuts shortcuts;
+  late HoldWatcher watcher;
   late List<bool> changes;
 
   setUp(() async {
@@ -136,10 +158,12 @@ void main() {
     await desktop.registerObject(portal);
     await desktop.requestName('org.freedesktop.portal.Desktop');
     await desktop.requestName('org.gnome.ScreenSaver');
-    watcher = PortalWatcher(
+    shortcuts = PortalShortcuts(
       appId: 'test.app',
+      nameOf: (action) => 'Name of $action',
       connect: () => DBusClient(address),
     );
+    watcher = shortcuts.talk;
     changes = [];
     watcher.changes.listen(changes.add);
   });
@@ -163,7 +187,7 @@ void main() {
 
   test('registers the key with and without Shift, Ctrl and Alt', () async {
     final result = await watcher.start(HoldKey.f9);
-    expect((result as Watching).chosenByDesktop, 'Press F9');
+    expect((result as Watching).chosenByDesktop, 'F9');
     expect(portal.registered, 'test.app');
     expect(portal.bound, {
       'talk-f9': 'F9',
@@ -199,7 +223,7 @@ void main() {
     final stranger = DBusClient(address);
     await stranger.emitSignal(
       path: portal.path,
-      interface: shortcuts,
+      interface: service,
       name: 'Activated',
       values: [
         DBusObjectPath(portal.session),
@@ -297,7 +321,7 @@ void main() {
     () async {
       portal.trigger = '';
       expect(await watcher.start(HoldKey.f9), isA<NoKeyChosen>());
-      expect(await watcher.openDesktopSettings(), isTrue);
+      expect(await shortcuts.openDesktopSettings(), isTrue);
       expect(portal.configured, 1);
       await portal.press('talk-f9');
       await settle();
@@ -325,5 +349,203 @@ void main() {
         CannotWatchReason.triggerNotSupported,
       );
     }
+  });
+
+  group('hotkeys', () {
+    late HotkeyWatcher hotkeys;
+    late List<String> presses;
+
+    const mute = Hotkey(HoldKey.m, ctrl: true, shift: true);
+    const leave = Hotkey(HoldKey.f10, alt: true);
+    const muteName = 'do-mute-ctrl+shift+m';
+
+    setUp(() {
+      hotkeys = shortcuts.hotkeys;
+      addTearDown(hotkeys.stop);
+      presses = [];
+      hotkeys.presses.listen(presses.add);
+    });
+
+    /// Longer than a key that was down at the start is ignored.
+    Future<void> pass() => Future<void>.delayed(HotkeyPresses.startGap);
+
+    test('asks for them and names the pressed one once', () async {
+      final results = await hotkeys.start({'mute': mute, 'leave': leave});
+      expect(portal.bound, {
+        muteName: 'CTRL+SHIFT+m',
+        'do-leave-alt+f10': 'ALT+F10',
+      });
+      expect(portal.descriptions, ['Name of mute', 'Name of leave']);
+      expect((results['mute']! as Watching).chosenByDesktop, 'F9');
+      await pass();
+      // GNOME repeats it while the key is held.
+      await portal.press(muteName);
+      await portal.press(muteName);
+      await settle();
+      expect(presses, ['mute']);
+      await portal.press(muteName, down: false);
+      await portal.press(muteName);
+      await settle();
+      expect(presses, ['mute', 'mute']);
+      expect(changes, isEmpty, reason: 'only the talk key opens');
+    });
+
+    test('a key held since the start does nothing', () async {
+      await hotkeys.start({'mute': mute});
+      await portal.press(muteName);
+      await settle();
+      await portal.press(muteName);
+      await settle();
+      expect(presses, isEmpty);
+      await pass();
+      await portal.press(muteName);
+      await settle();
+      expect(presses, isEmpty, reason: 'it is still the same press');
+      await portal.press(muteName, down: false);
+      await portal.press(muteName);
+      await settle();
+      expect(presses, ['mute']);
+    });
+
+    test('counts the time since the start from the answer', () async {
+      portal.answerAfter = HotkeyPresses.startGap * 1.2;
+      final started = hotkeys.start({'mute': mute});
+      await Future<void>.delayed(HotkeyPresses.startGap * 1.1);
+      await portal.press(muteName);
+      await started;
+      await portal.press(muteName);
+      await settle();
+      expect(presses, isEmpty);
+    });
+
+    test('a hotkey from before never opens the microphone', () async {
+      await watcher.start(HoldKey.f9);
+      await portal.press('do-leave-alt+f10');
+      await settle();
+      expect(changes, isEmpty);
+    });
+
+    test('keeps the talk key and the hotkeys in one request', () async {
+      shortcuts.choose(talkKey: HoldKey.f9, hotkeys: {'mute': mute});
+      await Future.wait([
+        watcher.start(HoldKey.f9),
+        hotkeys.start({'mute': mute}),
+      ]);
+      expect(portal.binds, 1);
+      expect(portal.bound.keys, containsAll(['talk-f9', muteName]));
+      await pass();
+      await portal.press('talk-f9');
+      await portal.press(muteName);
+      await portal.press(muteName, down: false);
+      await settle();
+      expect(presses, ['mute']);
+      expect(changes, [true], reason: 'still talking');
+    });
+
+    test('names what is chosen, also when only one of them starts', () async {
+      shortcuts.choose(talkKey: HoldKey.f9, hotkeys: {'mute': mute});
+      await hotkeys.start({'mute': mute});
+      expect(portal.bound.keys, containsAll(['talk-f9', muteName]));
+      await portal.press('talk-f9');
+      await settle();
+      expect(changes, isEmpty, reason: 'nobody watches the talk key');
+      await watcher.start(HoldKey.f9);
+      expect(portal.binds, 1);
+      await portal.press('talk-f9');
+      await settle();
+      expect(changes, [true]);
+    });
+
+    test('stopping one leaves the other working', () async {
+      shortcuts.choose(talkKey: HoldKey.f9, hotkeys: {'mute': mute});
+      await watcher.start(HoldKey.f9);
+      await hotkeys.start({'mute': mute});
+      await pass();
+      await watcher.stop();
+      await portal.press(muteName);
+      await settle();
+      expect(presses, ['mute']);
+      await watcher.start(HoldKey.f9);
+      await hotkeys.stop();
+      await portal.press(muteName, down: false);
+      await portal.press(muteName);
+      await portal.press('talk-f9');
+      await settle();
+      expect(presses, ['mute']);
+      expect(changes, [true]);
+    });
+
+    test('refusing a new hotkey keeps the talk key working', () async {
+      await watcher.start(HoldKey.f9);
+      portal.nextAnswer = 1;
+      final results = await hotkeys.start({'mute': mute});
+      expect(results['mute'], isA<Refused>());
+      await settle();
+      expect(portal.bound.keys, isNot(contains(muteName)));
+      await portal.press('talk-f9');
+      await settle();
+      expect(changes, [true]);
+    });
+
+    test('answers for each hotkey', () async {
+      portal.withoutKey.add('do-leave-alt+f10');
+      final results = await hotkeys.start({
+        'mute': mute,
+        'leave': leave,
+        'share': const Hotkey(HoldButton.back),
+      });
+      expect(results['mute'], isA<Watching>());
+      expect(results['leave'], isA<NoKeyChosen>());
+      expect(
+        (results['share']! as CannotWatch).reason,
+        CannotWatchReason.triggerNotSupported,
+      );
+    });
+
+    test("shows GNOME's names for keys as people write them", () async {
+      for (final (told, shown) in [
+        ('Press <Shift><Control>m', 'Shift + Ctrl + M'),
+        ('Press <Alt>F10', 'Alt + F10'),
+        ('Press Page_Up', 'Page Up'),
+        ('Ctrl+Shift+M', 'Ctrl+Shift+M'),
+      ]) {
+        portal.trigger = told;
+        final results = await hotkeys.start({'mute': mute});
+        expect((results['mute']! as Watching).chosenByDesktop, shown);
+        await hotkeys.stop();
+      }
+    });
+
+    test('without any it asks for nothing', () async {
+      expect(await hotkeys.start({}), isEmpty);
+      expect(portal.binds, 0);
+    });
+
+    test('typing on the lock screen sets off nothing', () async {
+      await hotkeys.start({'mute': mute});
+      await pass();
+      await lock(locked: true);
+      await portal.press(muteName);
+      await settle();
+      await lock(locked: false);
+      await settle();
+      await portal.press(muteName);
+      await settle();
+      expect(presses, isEmpty, reason: 'it may be down since before');
+      await pass();
+      await portal.press(muteName, down: false);
+      await portal.press(muteName);
+      await settle();
+      expect(presses, ['mute']);
+    });
+
+    test('both hear that the desktop ended the session', () async {
+      shortcuts.choose(talkKey: HoldKey.f9, hotkeys: {'mute': mute});
+      await watcher.start(HoldKey.f9);
+      await hotkeys.start({'mute': mute});
+      final lost = Future.wait([watcher.lost.first, hotkeys.lost.first]);
+      await desktop.releaseName('org.freedesktop.portal.Desktop');
+      await lost.timeout(const Duration(seconds: 5));
+    });
   });
 }

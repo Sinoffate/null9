@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:global_keys/src/polling_hotkeys.dart';
 import 'package:global_keys/src/polling_watcher.dart';
 import 'package:global_keys/src/windows_reader.dart';
 import 'package:test/test.dart';
@@ -40,6 +41,10 @@ void main() {
   const w = 0x57;
   const v = 0x56;
   const shift = 0x10;
+  const m = 0x4d;
+  const leftShift = 0xa0;
+  const leftCtrl = 0xa2;
+  const rightAlt = 0xa5;
 
   int frontProcess() => using((arena) {
     final id = arena<Uint32>();
@@ -97,8 +102,38 @@ void main() {
       await settle();
       expect(changes, [true, false]);
 
-      expect(frontProcess(), other.pid, reason: 'Notepad lost its place');
       await watcher.stop();
+
+      final hotkeys = PollingHotkeys(WindowsReader.open);
+      final presses = <String>[];
+      hotkeys.presses.listen(presses.add);
+      await hotkeys.start({
+        'mute': const Hotkey(HoldKey.m, ctrl: true),
+        'deafen': const Hotkey(HoldKey.m, ctrl: true, shift: true),
+        'leave': const Hotkey(HoldKey.m, ctrl: true, alt: true),
+      });
+      await key(m, down: true);
+      await key(m, down: false);
+      expect(presses, isEmpty);
+      await key(leftCtrl, down: true);
+      await key(m, down: true);
+      await key(m, down: false);
+      expect(presses, ['mute']);
+      await key(leftShift, down: true);
+      await key(m, down: true);
+      await key(m, down: false);
+      await key(leftShift, down: false);
+      expect(presses, ['mute', 'deafen']);
+      // AltGr is the right Alt key with a left Ctrl.
+      await key(rightAlt, down: true);
+      await key(m, down: true);
+      await key(m, down: false);
+      await key(rightAlt, down: false);
+      await key(leftCtrl, down: false);
+      expect(presses, ['mute', 'deafen']);
+      await hotkeys.stop();
+
+      expect(frontProcess(), other.pid, reason: 'Notepad lost its place');
     },
     skip: ready
         ? false
