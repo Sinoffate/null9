@@ -79,7 +79,8 @@ wording:
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. A group has
+`kind`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
+`removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
 manage it. The
 counts leave out threads and stop at 100. `threads` says how many followed threads have
@@ -97,8 +98,10 @@ An invite with a `role_id` also gives that role to whoever joins with it.
   without the role and the log says so.
 - Someone who is already a member does not get the role.
 - In the list of invites, `code` is `null` for anyone who could not give the role.
-- An invite with uses left also works for someone who had the role taken away, left and
-  came back. Delete the invite to prevent that.
+- An invite with uses left also works for someone who was kicked, or who had the role
+  taken away and left. They come straight back with the role. Delete the invite, or ban
+  them, to prevent that. Apps should keep one use as the default, and offer to delete such
+  invites when someone is kicked or loses the role.
 - Deleting the role leaves an ordinary invite. When a member leaves or is removed, the
   invites they made are deleted.
 
@@ -133,6 +136,8 @@ pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was 
 | `member_kicked`, `member_unbanned`, `timeout_ended`, `owner_changed` | |
 | `member_banned` | `reason` |
 | `timeout_given` | `minutes`, `reason` |
+| `member_muted`, `member_unmuted`, `member_taken_out`, `member_let_in` | |
+| `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | None. Only when someone deletes another person's message |
 | `reaction_removed` | None. Only when someone removes another person's reaction |
 | `role_created`, `role_deleted` | `name`, `permissions` |
@@ -174,7 +179,7 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen`, `mute_members`, `move_members` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
@@ -224,7 +229,8 @@ The server works through these in order, and a later step beats an earlier one:
 3. the overrides for the person's other roles, where an allow beats a deny
 4. the override for the person
 
-Without `view_channel` at the end, nothing in the channel is allowed.
+Without `view_channel` at the end, nothing in the channel is allowed. After that, a
+timeout, a mute and being taken out of a call can only take permissions away.
 
 - **Following.** A channel with `follows_group` uses its group's overrides and has none
   of its own. A new channel in a group follows it, unless it is created with
@@ -282,6 +288,8 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `administrator` | The roles in `role_ids` make them an administrator |
 | `cannot_view` | They cannot see the channel, so nothing else is allowed |
 | `timeout` | They are timed out |
+| `mute` | A moderator muted them in this channel |
+| `removal` | A moderator took them out of the call in this channel |
 | `override_for_person` | The override for them |
 | `override_for_roles` | The overrides for the roles in `role_ids` |
 | `override_for_everyone` | The override for everyone |
@@ -403,7 +411,7 @@ The app decides from them which live updates to show as notifications.
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to
 connect. `room` is the channel id. The identity is `<user id>:<session id>`, so one
 person can join from two devices. `speak` allows a microphone, and `share_screen` a
-screen with its sound. LiveKit's own data messages are off for everyone. The Null9
+screen. The sound of a screen needs both, because nobody can check what is in it. LiveKit's own data messages are off for everyone. The Null9
 server never sees call keys.
 
 `screen_limits` holds `max_height`, `max_fps` and `max_kbps`, the most to send when
@@ -422,6 +430,34 @@ call with what they may do now:
   LiveKit tells the app about its new permissions. Getting one back works the same way.
 - This also works after either server restarts. While LiveKit cannot be reached, the
   server keeps trying.
+
+### Moderating a call
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /channels/{channel}/call/limits` | | `mute_members` or `move_members` |
+| `PUT` or `DELETE /channels/{channel}/call/members/{user}/mute` | | `mute_members` |
+| `PUT` or `DELETE /channels/{channel}/call/members/{user}/removal` | | `move_members` |
+| `POST /channels/{channel}/call/members/{user}/move` | `channel_id` | `move_members` in both channels |
+
+All of these work only on someone ranked below the caller, never on oneself or the owner.
+They hold for every device of that person, and for the one voice channel.
+
+- **Mute.** Takes away `speak`, so also the sound of a shared screen. It lasts until a
+  moderator ends it, also after leaving the call or the server.
+- **Removal.** Disconnects the person and takes away `connect`. It lasts until a moderator
+  lets them back in, or the call has been empty for 30 seconds. No live update tells them
+  that the call is over.
+- **Move.** Works only if the person is in the call and may `connect` to the other
+  channel. The server disconnects them, and their app joins the other call. They may go
+  back. A mute stays with its channel and does not move along.
+- `limits` lists everyone who is muted or taken out, also when they are not in the call.
+  Each has `user_id`, `kind` (`muted` or `removed`), `set_by` and `created_at`.
+- A mute or removal takes effect within about a second, or once LiveKit can be reached.
+  A move is refused with `503` while it cannot.
+
+The server can stop a microphone but never turns one on. When a mute ends, or after a
+move, **the app must keep the microphone off until the person turns it on**.
 
 LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
 any room that is named like a channel.
@@ -449,6 +485,9 @@ start from now. The server then sends:
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
+| `call_muted`, `call_unmuted` | `by` did this to the person in `channel_id` | Say who did it. Keep the microphone off |
+| `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
+| `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 
 | `kind` of event | Carries | What the app does |
@@ -461,9 +500,10 @@ start from now. The server then sends:
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.
 - `seq` skips numbers when something happens that the person may not see.
-- The last four messages in the first table have no number, and are not repeated after
-  a lost connection. Load the server again to get the current unread state. The server
-  sends `resync` if it had to skip any.
+- The messages after `presence` in the first table have no number, and are not repeated
+  after a lost connection. Load the server again to get the current unread state, and
+  whether the person is muted or taken out. The server sends `resync` if it had to skip
+  any.
 - An event can arrive twice, so apply it by message id.
 - Answer pings, which WebSocket libraries do by themselves. The server drops an app
   that is silent for 75 seconds.
@@ -475,7 +515,7 @@ start from now. The server then sends:
   "type": "presence",
   "server_id": "<server id>",
   "online": ["<user id>"],
-  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true } } }
+  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false } } }
 }
 ```
 
@@ -484,6 +524,7 @@ start from now. The server then sends:
 - Someone is online while an app of theirs is connected. After a lost connection that
   can take 75 seconds to end.
 - `sharing_screen` is true if any of the person's devices is sharing.
+- `muted` means muted by a moderator. The server does not know who muted themselves.
 - This comes from the media server and is for the channel list only. During a call, the
   app shows who can listen from the call's own member list, as in
   [call-keys.md](call-keys.md).

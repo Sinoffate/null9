@@ -1,7 +1,10 @@
 //! Lets people into voice channels. The media server does the rest: this server
 //! never sees audio, video or the keys that encrypt them.
 
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::{
+    collections::{HashMap, HashSet, hash_map::Entry},
+    time::{Duration, Instant},
+};
 
 use futures_util::{StreamExt, stream};
 use jsonwebtoken::get_current_timestamp;
@@ -105,6 +108,64 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
 }
 
+/// A call that has been empty for this long is over. Shorter than that, and people may
+/// only have lost their connection.
+const OVER_AFTER: Duration = Duration::from_secs(30);
+
+/// Remembers which calls had people in them, to know when one is over.
+#[derive(Default)]
+pub struct Seen {
+    /// Since when the media server has answered without a gap. Before that, a call may
+    /// have been going on unseen.
+    since: Option<Instant>,
+    occupied: HashMap<Uuid, Instant>,
+}
+
+impl Seen {
+    /// The media server did not answer.
+    pub fn lost(&mut self) {
+        *self = Self::default();
+    }
+
+    fn update(&mut self, now: Instant, occupied: impl IntoIterator<Item = Uuid>) {
+        self.since.get_or_insert(now);
+        self.occupied.retain(|_, last| now.duration_since(*last) < OVER_AFTER);
+        self.occupied.extend(occupied.into_iter().map(|id| (id, now)));
+    }
+
+    fn is_over(&self, now: Instant, channel_id: Uuid) -> bool {
+        let long_enough = self.since.is_some_and(|since| now.duration_since(since) >= OVER_AFTER);
+        long_enough && !self.occupied.contains_key(&channel_id)
+    }
+}
+
+/// Lets people whom a moderator took out come back once that call is over.
+pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Result<()> {
+    let removed: HashSet<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT channel_id, user_id FROM call_limits WHERE kind = 'removed'")
+            .fetch_all(&app.db)
+            .await?
+            .into_iter()
+            .collect();
+    // Someone who was taken out and has yet to go does not keep the call going.
+    let present = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
+    let now = Instant::now();
+    seen.update(now, present.filter(|p| !removed.contains(p)).map(|p| p.0));
+    let over: Vec<Uuid> = removed.iter().map(|r| r.0).filter(|id| seen.is_over(now, *id)).collect();
+    if !over.is_empty() {
+        // Not a new one: its call may have been too short to be seen.
+        sqlx::query(
+            "DELETE FROM call_limits WHERE kind = 'removed' AND channel_id = ANY($1)
+             AND created_at < now() - make_interval(secs => $2)",
+        )
+        .bind(over)
+        .bind(OVER_AFTER.as_secs_f64())
+        .execute(&app.db)
+        .await?;
+    }
+    Ok(())
+}
+
 /// What has to happen to a device so that it matches what its owner may do now.
 enum Fix {
     Remove,
@@ -181,4 +242,30 @@ async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Vec<(&'a Dev
         }
     }
     Ok(fixes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_is_over_only_after_it_was_seen_empty_for_a_while() {
+        let (id, start) = (Uuid::nil(), Instant::now());
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut seen = Seen::default();
+        // Nobody there, but this server has only just started looking.
+        seen.update(at(0), []);
+        assert!(!seen.is_over(at(0), id));
+        seen.update(at(20), [id]);
+        seen.update(at(49), []);
+        assert!(!seen.is_over(at(49), id));
+        seen.update(at(50), []);
+        assert!(seen.is_over(at(50), id));
+        // While the media server is away, a call may go on unseen.
+        seen.lost();
+        seen.update(at(90), []);
+        assert!(!seen.is_over(at(90), id));
+        seen.update(at(120), []);
+        assert!(seen.is_over(at(120), id));
+    }
 }

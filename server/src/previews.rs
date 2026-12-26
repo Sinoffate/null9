@@ -75,6 +75,8 @@ pub async fn explain(
                 Reason::Administrator(roles) => ("administrator", roles),
                 Reason::CannotView => ("cannot_view", vec![]),
                 Reason::Timeout => ("timeout", vec![]),
+                Reason::Muted => ("mute", vec![]),
+                Reason::Removed => ("removal", vec![]),
                 Reason::Roles(roles) => ("roles", roles),
                 Reason::Override(layer) => {
                     let involved = overrides
@@ -244,8 +246,8 @@ async fn effect(
     Ok(Effect { channels, unchanged_channels, people, more_people, check })
 }
 
-/// Compares what each member may do under the two sets of overrides. Timeouts are left
-/// out, because the change will still be there when they end.
+/// Compares what each member may do under the two sets of overrides. Timeouts,
+/// mutes and removals are left out, because the change will still be there when they end.
 async fn affected(
     db: &mut PgConnection,
     server_id: Uuid,

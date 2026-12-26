@@ -14,3 +14,4 @@ mod presence;
 mod previews;
 mod reactions;
 mod timeouts;
+mod voice;

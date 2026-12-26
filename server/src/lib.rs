@@ -48,6 +48,7 @@ mod servers;
 pub mod text;
 mod threads;
 mod timeouts;
+mod voice;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -186,6 +187,16 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/notifications", put(notifications::set_channel))
         .route("/channels/{channel}/call", post(calls::join))
+        .route("/channels/{channel}/call/limits", get(voice::list))
+        .route(
+            "/channels/{channel}/call/members/{user}/mute",
+            put(voice::mute).delete(voice::unmute),
+        )
+        .route(
+            "/channels/{channel}/call/members/{user}/removal",
+            put(voice::take_out).delete(voice::let_in),
+        )
+        .route("/channels/{channel}/call/members/{user}/move", post(voice::move_to))
         .route(
             "/messages/{message}",
             get(messages::show).patch(messages::update).delete(messages::delete),
