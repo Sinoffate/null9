@@ -142,7 +142,7 @@ void main() {
       api.log.clear();
       live.push({'type': 'channel_read', 'channel_id': 'releases', 'seq': 99});
       await pumpEventQueue();
-      expect(api.log, ['server s1']);
+      expect(api.log, ['server s1', 'threads s1']);
     });
   });
 
@@ -152,6 +152,17 @@ void main() {
     live.event('message_created', message.seq, message: message);
     await pumpEventQueue();
     expect(session.timeline!.messages.single.body, 'hello');
+  });
+
+  test('shows the new name of someone who changed it', () async {
+    await start();
+    api.memberList = const [
+      Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+      Member(id: 'ben', username: 'ben', displayName: 'Benny'),
+    ];
+    live.event('member_updated', 101);
+    await pumpEventQueue();
+    expect(session.nameOf('ben'), 'Benny');
   });
 
   test('resumes after the last event it saw', () async {
@@ -288,6 +299,161 @@ void main() {
     session.selectChannel('netcode');
     await pumpEventQueue();
     expect(session.timeline!.messages.single.body, 'missed');
+  });
+
+  group('what notifications need', () {
+    late List<ArrivedMessage> arrived;
+
+    Future<void> listen() async {
+      await start();
+      arrived = [];
+      session.arrivals.listen(arrived.add);
+    }
+
+    void send(Message message) =>
+        live.event('message_created', message.seq, message: message);
+
+    test('messages from others arrive once, with where they are', () async {
+      await listen();
+      final hello = api.post('releases', 'hi <@ann>');
+      send(hello);
+      send(hello);
+      send(api.post('releases', 'mine', by: 'ann'));
+      await pumpEventQueue();
+      final one = arrived.single;
+      expect((one.serverId, one.serverName), ('s1', 'nullHybrid'));
+      expect(one.channel.id, 'releases');
+      expect((one.isMention, one.isFollowedThread), (true, false));
+    });
+
+    test('replies say whether their thread is followed', () async {
+      final mine = api.post('netcode', 'mine', by: 'ann');
+      final followed = api.post('netcode', 'followed');
+      final other = api.post('netcode', 'other');
+      api.post('netcode', 'early', root: followed.id);
+      api.followed.add(followed.id);
+      await listen();
+      for (final root in [mine, followed, other]) {
+        send(api.post('netcode', 'reply', root: root.id));
+      }
+      await pumpEventQueue();
+      expect(
+        [for (final one in arrived) one.isFollowedThread],
+        [true, true, false],
+      );
+    });
+
+    test('reads, deletions and lost channels are told', () async {
+      final reads = <(String, int)>[];
+      final gone = <String>[];
+      await start();
+      session.reads.listen((mark) => reads.add((mark.id, mark.seq)));
+      session.deletions.listen(gone.add);
+      session.lostChannels.listen(gone.add);
+      final message = api.post('netcode', 'hello');
+      send(message);
+      await pumpEventQueue();
+      session.markRead();
+      live
+        ..push({'type': 'channel_read', 'channel_id': 'releases', 'seq': 7})
+        ..push({'type': 'thread_read', 'root_id': 'm1', 'seq': 8});
+      await pumpEventQueue();
+      expect(reads, [('netcode', message.seq), ('releases', 7), ('m1', 8)]);
+      await api.delete(message.id);
+      live.event('message_updated', 120, message: api.posted.last);
+      api.serverList = [api.serverList.single.withChannels(const [])];
+      live.event('access_changed', 121);
+      await pumpEventQueue();
+      expect(gone, [message.id, 'workshop', 'netcode', 'releases']);
+      var hasEnded = false;
+      unawaited(session.ended.then((_) => hasEnded = true));
+      session.dispose();
+      await pumpEventQueue();
+      expect(hasEnded, isTrue);
+      session = make();
+    });
+  });
+
+  group('opening a message', () {
+    test('goes to its channel', () async {
+      api.pageSize = 2;
+      final old = api.post('netcode', 'old');
+      for (var n = 0; n < 5; n++) {
+        api.post('netcode', '$n');
+      }
+      await start();
+      session.selectChannel('releases');
+      await session.openAt(old);
+      expect(session.channel!.id, 'netcode');
+      expect(session.timeline!.target!.id, old.id);
+      expect(session.timeline!.messages.first.id, old.id);
+    });
+
+    test('goes to its thread, wherever that started', () async {
+      api.pageSize = 2;
+      final root = api.post('netcode', 'root');
+      final reply = api.post('netcode', 'reply', root: root.id);
+      for (var n = 0; n < 5; n++) {
+        api.post('netcode', '$n');
+      }
+      await start();
+      session.selectChannel('releases');
+      await session.openAt(reply);
+      expect(api.log, contains('message ${root.id}'));
+      expect(session.channel!.id, 'netcode');
+      expect(session.timeline!.target, isNull);
+      expect(session.thread!.root!.body, 'root');
+      expect(session.thread!.target!.id, reply.id);
+    });
+
+    test('says so when its channel is gone', () async {
+      await start();
+      final message = api.post('secret', 'x');
+      await expectLater(session.openAt(message), throwsA(isA<ApiException>()));
+      expect(session.channel!.id, 'netcode');
+    });
+  });
+
+  test('makes a channel and opens it', () async {
+    await start();
+    await session.createChannel('Lounge', ChannelKind.voice);
+    expect(api.log, contains('create Lounge voice'));
+    expect(session.channel!.name, 'Lounge');
+  });
+
+  testWidgets('keeps the list of followed threads up to date', (tester) async {
+    final root = api.post('netcode', 'root');
+    final reply = api.post('netcode', 'reply', root: root.id);
+    session.start();
+    await tester.pump();
+    live.ready({'s1': 100});
+    await tester.pump();
+    expect(session.followedThreads, isEmpty);
+    api.followed.add(root.id);
+    live.push({
+      'type': 'thread_followed',
+      'root_id': root.id,
+      'following': true,
+    });
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(session.followedThreads!.single.unread, 1);
+    api.threadReads[root.id] = reply.seq;
+    live.push({'type': 'thread_read', 'root_id': root.id, 'seq': reply.seq});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(session.followedThreads!.single.unread, 0);
+    // Missed while away.
+    live.drop();
+    await tester.pump();
+    api.post('netcode', 'late', root: root.id);
+    session.tryNow();
+    await tester.pump();
+    live.ready({'s1': 200});
+    await tester.pump();
+    expect(session.followedThreads!.single.unread, 1);
+    await session.follow(root, isFollowing: false);
+    expect(session.followedThreads, isEmpty);
   });
 
   group('threads', () {
@@ -470,6 +636,81 @@ void main() {
         session = make();
       }
     }
+
+    /// Joins while an older call, still closing, sets the state to idle.
+    Future<void> joinBesideOldCall() async {
+      await start();
+      final hold = calls.holdJoin = Completer();
+      final joining = session.joinCall(channel('workshop'), testKey: key);
+      await pumpEventQueue();
+      calls.state.value = const CallState();
+      await pumpEventQueue();
+      calls.holdJoin = null;
+      hold.complete();
+      await joining;
+    }
+
+    test('stay on screen when an older one closes meanwhile', () async {
+      await joinBesideOldCall();
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callChannel?.id, 'workshop');
+      session.dispose();
+      await pumpEventQueue();
+      expect(calls.state.value.phase, CallPhase.idle);
+    });
+
+    test('are never left running unseen when another is asked for', () async {
+      await start();
+      final hold = calls.holdJoin = Completer();
+      final first = session.joinCall(channel('workshop'), testKey: key);
+      await pumpEventQueue();
+      final wait = api.holdCall = Completer();
+      final second = session.joinCall(channel('workshop'), testKey: key);
+      calls.state.value = const CallState();
+      hold.complete();
+      await first;
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callChannel?.id, 'workshop');
+      calls.holdJoin = null;
+      wait.complete();
+      await second;
+      expect(calls.leaveCount, 1);
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callChannel?.id, 'workshop');
+    });
+
+    test('end with the session even if it lost track of them', () async {
+      await start();
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      session.dispose();
+      await pumpEventQueue();
+      expect(calls.state.value.phase, CallPhase.idle);
+    });
+
+    test('are over when joining comes back without one', () async {
+      await start();
+      final hold = calls.holdJoin = Completer();
+      final joining = session.joinCall(channel('workshop'), testKey: key);
+      await pumpEventQueue();
+      await calls.leave();
+      hold.complete();
+      await joining;
+      expect(session.callChannel, isNull);
+    });
+
+    test('stay when an earlier one that was left ends late', () async {
+      await start();
+      final hold = calls.holdJoin = Completer();
+      final left = session.joinCall(channel('workshop'), testKey: key);
+      await pumpEventQueue();
+      await session.leaveCall();
+      calls.holdJoin = null;
+      await session.joinCall(channel('workshop'), testKey: key);
+      hold.complete();
+      await left;
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callChannel?.id, 'workshop');
+    });
 
     test('never start after signing out', () async {
       await interrupt(() async => session.dispose());

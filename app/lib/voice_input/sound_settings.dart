@@ -1,0 +1,266 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../call/call_service.dart';
+import '../call/microphone_test.dart';
+import 'voice_settings.dart';
+
+/// The microphone, the speaker, a test of both, and what opens the microphone.
+class SoundSettings extends StatefulWidget {
+  const SoundSettings({
+    super.key,
+    required this.settings,
+    required this.onChanged,
+    required this.microphones,
+    required this.speakers,
+    required this.test,
+    this.callLevel,
+  });
+
+  final VoiceSettings settings;
+  final ValueChanged<VoiceSettings> onChanged;
+  final Future<List<AudioDevice>> Function() microphones;
+  final Future<List<AudioDevice>> Function() speakers;
+  final MicrophoneTest test;
+
+  /// How loud the microphone is in the current call, or null outside a call. The
+  /// test is off during a call, because it would play over the other people.
+  final Stream<double>? callLevel;
+
+  @override
+  State<SoundSettings> createState() => _SoundSettingsState();
+}
+
+class _SoundSettingsState extends State<SoundSettings> {
+  List<AudioDevice> _microphones = const [];
+  List<AudioDevice> _speakers = const [];
+  StreamSubscription<double>? _callLevel;
+  Timer? _testLevel;
+  final _level = ValueNotifier<double>(0);
+  String? _problem;
+
+  bool get _isTesting => _testLevel != null;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadDevices());
+    _followCall();
+  }
+
+  @override
+  void didUpdateWidget(SoundSettings old) {
+    super.didUpdateWidget(old);
+    if (old.callLevel == widget.callLevel) return;
+    if (widget.callLevel != null) _stopTest();
+    _followCall();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_callLevel?.cancel());
+    _testLevel?.cancel();
+    unawaited(widget.test.stop());
+    _level.dispose();
+    super.dispose();
+  }
+
+  void _followCall() {
+    unawaited(_callLevel?.cancel());
+    _level.value = 0;
+    _callLevel = widget.callLevel?.listen((level) => _level.value = level);
+  }
+
+  Future<void> _loadDevices() async {
+    final (microphones, speakers) = await (
+      widget.microphones(),
+      widget.speakers(),
+    ).wait;
+    if (!mounted) return;
+    setState(() {
+      _microphones = microphones;
+      _speakers = speakers;
+    });
+  }
+
+  AudioDevice? _find(List<AudioDevice> devices, String? id) =>
+      devices.where((device) => device.id == id).firstOrNull;
+
+  void _startTest() {
+    // The timer also marks that the test runs, so set it before any waiting.
+    _testLevel = Timer.periodic(const Duration(milliseconds: 50), (
+      timer,
+    ) async {
+      final level = await widget.test.level();
+      if (mounted && identical(timer, _testLevel)) _level.value = level;
+    });
+    setState(() => _problem = null);
+    unawaited(_openTest());
+  }
+
+  Future<void> _openTest() async {
+    final timer = _testLevel;
+    try {
+      await widget.test.start(
+        microphone: _find(_microphones, widget.settings.microphoneId),
+        speaker: _find(_speakers, widget.settings.speakerId),
+      );
+    } on CallException catch (error) {
+      if (!mounted || !identical(timer, _testLevel)) return;
+      _stopTest();
+      setState(() => _problem = error.message);
+    }
+  }
+
+  void _stopTest() {
+    _testLevel?.cancel();
+    _level.value = 0;
+    unawaited(widget.test.stop());
+    setState(() => _testLevel = null);
+  }
+
+  void _change(VoiceSettings settings) {
+    widget.onChanged(settings);
+  }
+
+  void _changeDevice(VoiceSettings settings) {
+    // Start the test again by hand, so nobody is surprised by the new speaker.
+    if (_isTesting) _stopTest();
+    _change(settings);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = widget.settings;
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        _DeviceMenu(
+          label: 'Microphone',
+          devices: _microphones,
+          chosen: settings.microphoneId,
+          onChosen: (id) => _changeDevice(settings.withMicrophone(id)),
+        ),
+        _DeviceMenu(
+          label: 'Speaker',
+          devices: _speakers,
+          chosen: settings.speakerId,
+          onChosen: (id) => _changeDevice(settings.withSpeaker(id)),
+        ),
+        if (widget.callLevel == null) ...[
+          FilledButton.tonal(
+            onPressed: _isTesting ? _stopTest : _startTest,
+            child: Text(_isTesting ? 'Stop the test' : 'Test my microphone'),
+          ),
+          Text(
+            _isTesting
+                ? 'Say something. You hear yourself as others would.'
+                : 'Plays your voice back to you. Nothing leaves this device. '
+                      'Headphones work best.',
+            style: text.bodySmall,
+          ),
+        ],
+        if (_problem case final problem?)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              problem,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        Text('Open my microphone', style: text.titleSmall),
+        SegmentedButton<VoiceMode>(
+          segments: const [
+            ButtonSegment(
+              value: VoiceMode.voiceActivation,
+              label: Text('When I speak'),
+            ),
+            ButtonSegment(
+              value: VoiceMode.pushToTalk,
+              label: Text('While I hold a key'),
+            ),
+          ],
+          selected: {settings.mode},
+          onSelectionChanged: (modes) =>
+              _change(settings.withMode(modes.first)),
+        ),
+        ValueListenableBuilder(
+          valueListenable: _level,
+          // Inset like the slider below, so that the two can be compared.
+          builder: (context, level, _) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: LinearProgressIndicator(
+              value: level.clamp(0, 1),
+              semanticsLabel: 'Microphone level',
+            ),
+          ),
+        ),
+        if (settings.mode == VoiceMode.voiceActivation ||
+            widget.callLevel != null)
+          Text(
+            'During a call, Null9 checks how loud your microphone is, also '
+            'while you are muted. That is why your system shows it as in use. '
+            'It stays on this device.',
+            style: text.bodySmall,
+          ),
+        if (settings.mode == VoiceMode.voiceActivation) ...[
+          Slider(
+            value: settings.threshold,
+            label: '${(settings.threshold * 100).round()}%',
+            divisions: 100,
+            semanticFormatterCallback: (value) =>
+                'Opens at ${(value * 100).round()} percent',
+            onChanged: (value) => _change(settings.withThreshold(value)),
+          ),
+          ValueListenableBuilder(
+            valueListenable: _level,
+            builder: (context, level, _) => Text(
+              level >= settings.threshold
+                  ? 'Open: others would hear this.'
+                  : 'Closed. Move the slider left if this stays closed while '
+                        'you speak.',
+              style: text.bodySmall,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _DeviceMenu extends StatelessWidget {
+  const _DeviceMenu({
+    required this.label,
+    required this.devices,
+    required this.chosen,
+    required this.onChosen,
+  });
+
+  final String label;
+  final List<AudioDevice> devices;
+  final String? chosen;
+  final ValueChanged<String?> onChosen;
+
+  @override
+  Widget build(BuildContext context) {
+    final isHere = devices.any((device) => device.id == chosen);
+    return DropdownMenu<String?>(
+      label: Text(label),
+      // Null is a choice of its own here, so an unplugged device shows as such.
+      initialSelection: chosen,
+      width: 360,
+      requestFocusOnTap: false,
+      onSelected: onChosen,
+      dropdownMenuEntries: [
+        const DropdownMenuEntry(value: null, label: "The system's choice"),
+        for (final device in devices)
+          DropdownMenuEntry(value: device.id, label: device.name),
+        if (chosen != null && !isHere)
+          DropdownMenuEntry(value: chosen, label: 'Not connected now'),
+      ],
+    );
+  }
+}

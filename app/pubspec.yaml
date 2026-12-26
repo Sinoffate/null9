@@ -19,6 +19,8 @@ dependencies:
   path_provider: 2.1.7
   crypto: ^3.0.8
   ffi: 2.2.0
+  global_keys:
+    path: packages/global_keys
 
   flutter_rust_bridge: 2.13.0
   flutter_rust_bridge_hooks: 2.13.0
@@ -31,6 +33,7 @@ dependencies:
   flutter_local_notifications_windows: 4.1.0
 
 dev_dependencies:
+  fake_async: ^1.3.0
   flutter_test:
     sdk: flutter
 

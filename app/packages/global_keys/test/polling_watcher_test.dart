@@ -66,6 +66,18 @@ void main() {
     });
   });
 
+  test('stopping right after starting leaves nothing running', () {
+    fakeAsync((async) {
+      final reader = FakeReader()..down.add(HoldKey.f9);
+      final watcher = PollingWatcher(() => reader);
+      watcher.start(HoldKey.f9);
+      watcher.stop();
+      async.elapse(tick * 10);
+      expect(watcher.isHeld, isFalse);
+      expect(async.periodicTimerCount, 0);
+    });
+  });
+
   test('closes and says so when the system stops answering', () {
     watching((async, reader, watcher, changes) {
       var lost = 0;
