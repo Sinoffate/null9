@@ -1,6 +1,7 @@
 # Step 2: prove the voice and screen sharing
 
-**Status:** Proposed, 2026-12-26. The targets need the project owner's agreement.
+**Status:** Targets agreed by the project owner, 2026-12-26. The privacy target was
+made stricter after a security review the same day.
 
 Null9 passes step 2 when the group holds a one-hour encrypted call between
 Windows, Linux and Android, with desktop screen sharing, and every target below
