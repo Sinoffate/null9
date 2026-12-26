@@ -19,6 +19,8 @@ use tokio_tungstenite::{
 
 pub const PASSWORD: &str = "a long test password";
 pub const CALL_SECRET: &str = "test-only-secret-that-is-32-chars-or-more";
+/// Nothing listens there, as when the media server is down.
+const NO_MEDIA: &str = "http://127.0.0.1:9";
 
 pub struct TestServer {
     pub address: SocketAddr,
@@ -30,16 +32,25 @@ pub struct TestServer {
 
 impl TestServer {
     pub async fn start(db: PgPool) -> Self {
-        Self::start_with_space(db, 200_000).await
+        Self::start_with(db, 200_000, NO_MEDIA).await
     }
 
     pub async fn start_with_space(db: PgPool, max_file_bytes: i64) -> Self {
+        Self::start_with(db, max_file_bytes, NO_MEDIA).await
+    }
+
+    pub async fn start_with_media(db: PgPool, url: &str) -> Self {
+        Self::start_with(db, 200_000, url).await
+    }
+
+    async fn start_with(db: PgPool, max_file_bytes: i64, url: &str) -> Self {
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {
             listen: ([127, 0, 0, 1], 0).into(),
             trusted_proxies: vec![[127, 0, 0, 1].into()],
             calls: Some(CallConfig {
                 public_url: "wss://calls.example".into(),
+                url: url.into(),
                 api_key: "test-key".into(),
                 api_secret: CALL_SECRET.into(),
             }),
@@ -247,8 +258,34 @@ impl Live {
         self.0.send(Message::text(message.to_string())).await.unwrap();
     }
 
-    /// The next message, or the close code as a number.
+    /// The next message, or the close code as a number. Skips who is present, which can
+    /// arrive at any time.
     pub async fn next(&mut self) -> Value {
+        loop {
+            let message = self.next_of_any().await;
+            if message["type"] != "presence" {
+                return message;
+            }
+        }
+    }
+
+    /// Waits until the app is told exactly this.
+    pub async fn wait_for_presence(&mut self, server: &str, online: &[&Client], calls: Value) {
+        let mut online: Vec<&str> = online.iter().map(|c| c.id.as_str()).collect();
+        online.sort();
+        let wanted =
+            json!({ "type": "presence", "server_id": server, "online": online, "calls": calls });
+        let mut last = Value::Null;
+        let wait = async {
+            while last != wanted {
+                last = self.next_of_any().await;
+            }
+        };
+        let done = tokio::time::timeout(std::time::Duration::from_secs(8), wait).await;
+        assert!(done.is_ok(), "wanted {wanted}, last was {last}");
+    }
+
+    async fn next_of_any(&mut self) -> Value {
         let wait = std::time::Duration::from_secs(10);
         loop {
             let frame = tokio::time::timeout(wait, self.0.next()).await.expect("nothing arrived");

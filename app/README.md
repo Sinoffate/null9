@@ -74,6 +74,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   use LiveKit.
 - `lib/ui/` has the screens.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
+- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+  there that uses the system's notifications. Nothing starts it yet.
 - `lib/updates/` has the Updates page.
 
 ## Patch notes

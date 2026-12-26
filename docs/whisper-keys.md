@@ -47,8 +47,8 @@ It follows [call keys](call-keys.md), with these differences:
   refuses everything that an app refuses in a call.
 - **Key packages** are asked for when needed, because everyone involved is online. Each is
   used once.
-- **Limits:** 10 whisper groups for each speaker, 100 devices in each, and 50 groups that
-  one device listens to.
+- **Limits:** 10 whisper groups for each speaker, in at most 4 channels besides the
+  speaker's own, 100 devices in each, and 50 groups that one device listens to.
 
 ### Which devices may be added
 
@@ -83,6 +83,7 @@ While a removal is waiting, the speaker's app **sends no whisper**. Only the spe
 so it can use the new key as soon as the server has accepted the commit, without waiting
 for the others. Someone who was removed therefore hears nothing said after the speaker's
 app learned of the removal. A listener who gets the commit late misses a moment of sound.
+If the key is still held when the commit is accepted, the whisper goes on by itself.
 
 ## Media keys
 
@@ -108,6 +109,13 @@ The whisper is a second audio track. It never shares a track with normal voice.
   room. Its token allows sending audio and nothing else. The LiveKit server we use cannot
   pass a track from one room to another: that request answers "not implemented" in 1.14.1.
 
+The extra connection uses the same identity as the speaker's device in its own call, but
+it is not in the target channel's call group. Apps there refuse its media, as call keys
+says for any identity outside the group. There is one exception: a listener's app plays
+its track if that identity is the speaker of a whisper group that the app is in, and only
+with that group's key. It never plays it with a call key. The app does not list the
+connection as someone in the call.
+
 Limiting who the media server sends it to saves bandwidth. It is not what keeps the
 whisper private. The key is. LiveKit's limit covers all of a sender's tracks at once, so
 the app must keep the normal ones allowed for everyone, also for people who join later.
@@ -123,8 +131,11 @@ therefore closes its whisper connection to a channel before the person moves int
    only if it was open before, and sends only sound recorded after the release.
 3. **If the whisper stops while the key may still be down:** both tracks stay closed, and
    the app says that nobody hears the person. This covers losing the window's focus, the
-   device, a connection or the group. The person may still be whispering, so the normal
-   microphone opens only when the app sees the key released, or the person turns it on.
+   device, or every connection or group that the whisper uses. The person may still be
+   whispering, so the normal microphone opens only when the app sees the key released, or
+   the person turns it on.
+4. **If only some channels fail,** the whisper goes on in the others, and the app shows at
+   once who no longer hears it.
 
 The two are never open together, or the whole call would hear the whisper.
 
@@ -135,6 +146,7 @@ learn of removals. Normal voice carries on, as described in call keys.
 pressed: from joining a call, for targets saved earlier, or from the moment they are
 chosen. Pressing the key then waits for no server. Our goal is that the first sound
 arrives at most 50 ms later than normal voice would. That is a proposal, not yet measured.
+It probably needs the whisper track to stay published and send silence between presses.
 
 If the group is not ready, the app says so and sends nothing. It never falls back to
 normal voice.
@@ -173,6 +185,11 @@ normal voice.
   exists, when it is used and how loud it is, because LiveKit tells everyone in a room who
   is making sound. Our app leaves whisper tracks out of its sign for who is talking. They
   get neither the sound nor the list of listeners from it.
+- **Being chosen as a target.** The extra connection is ready before the first whisper.
+  With a changed app, everyone in the target channel can see from LiveKit's list that the
+  speaker is connected to it, and so may whisper to someone there. LiveKit can hide a
+  connection, but its Flutter kit plays only tracks of people on that list. The app closes
+  the connection when the speaker no longer has a target in that channel.
 - **Listeners do not learn** that the same whisper also goes to another channel.
 - **People in the call** may notice that the speaker's normal voice stops.
 - **Listeners** can record a whisper or pass it on. A listener who also controls the media
@@ -197,9 +214,10 @@ first four:
    a device in the call, and for someone in another channel, also while the key is held.
    The speaker's app refuses the first three, and the last hears nothing until confirmed.
 4. A changed server swaps the labels of the normal and whisper tracks. Neither is played as
-   the other. It also creates a group itself and tells a listener that someone else is the
-   speaker. The listener's app refuses it, or shows the speaker as not verified if the two
-   are not in the same call.
+   the other. A track from an extra connection plays for nobody who is not a listener,
+   even if it is encrypted with a call key. The server also creates a group itself and
+   tells a listener that someone else is the speaker. The listener's app refuses it, or
+   shows the speaker as not verified if the two are not in the same call.
 5. The key is pressed and let go quickly, many times, also while reconnecting and during a
    change of listeners. The window's focus, the device and each connection are also lost
    while the key is held and the person keeps talking. The rest of the call never gets a
@@ -215,6 +233,8 @@ first four:
 ## Still to settle when it is built
 
 - The exact messages, to be added to the page on call key messages.
-- Whether the media server handles a second connection for each target channel well, and how
-  many are reasonable. `network-engineer` measures this before the limits above are final.
+- What each extra connection costs. `network-engineer` suggested starting with 4, and
+  measures this before the limits above are final.
+- Whether a hidden connection can work with a small patch to the kit, so that a channel
+  cannot see that it was chosen.
 - Whispering back to whoever just whispered. It would use a group of the listener's own.

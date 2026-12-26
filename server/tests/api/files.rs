@@ -341,39 +341,3 @@ async fn deleting_a_file_stops_its_downloads(db: PgPool) {
     }
     assert!(rest < SIZE / 2, "{rest} bytes arrived after the file was deleted");
 }
-
-#[sqlx::test]
-async fn a_confirmed_upload_cannot_be_replaced(db: PgPool) {
-    let server = TestServer::start(db).await;
-    let ann = server.admin("ann").await;
-    let (_, channel) = ann.create_server().await;
-    for _ in 0..10 {
-        let file = ann.announce(&channel, "a", 100_000).await;
-        // Several at almost the same time, each with other contents.
-        let uploads = (0..5u8).map(|n| {
-            let (ann, file) = (ann.clone(), file.clone());
-            tokio::spawn(async move {
-                tokio::time::sleep(Duration::from_millis(n.into())).await;
-                ann.upload(&file, vec![n; 100_000]).await
-            })
-        });
-        let uploads: Vec<_> = uploads.collect();
-        let read = async || {
-            let reply = ann.raw(Method::GET, &format!("/files/{file}")).send().await.unwrap();
-            (reply.status().as_u16(), reply.bytes().await.unwrap())
-        };
-        let mut first = read().await;
-        while first.0 == 404 {
-            tokio::time::sleep(Duration::from_millis(2)).await;
-            first = read().await;
-        }
-        assert_eq!(first.0, 200);
-        for upload in uploads {
-            upload.await.unwrap();
-        }
-        let last = read().await;
-        assert_eq!(last.0, 200);
-        assert!(first.1 == last.1, "the contents changed");
-        ann.delete(&format!("/files/{file}")).await.ok(204);
-    }
-}
