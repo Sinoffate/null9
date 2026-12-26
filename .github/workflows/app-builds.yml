@@ -1,0 +1,121 @@
+name: App builds
+
+on:
+  pull_request:
+    paths: ["app/**", ".github/workflows/app-builds.yml"]
+  push:
+    branches: [main]
+    paths: ["app/**", ".github/workflows/app-builds.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-builds-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FLUTTER_VERSION: 3.50.4
+  FLUTTER_COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+  # The version that flutter_webrtc in app/pubspec.lock asks for.
+  WEBRTC_VERSION: m150.7871.10
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            # The oldest supported image, so the app also runs on older systems.
+            os: ubuntu-22.04
+            command: flutter build linux --release
+            output: out/null9-linux-x64.tar.gz
+            webrtc: linux-x64
+            webrtc_sha256: 74472289b318d4302ac70ab6d1a55ae051b6914dac13935fd7a63954c3f407ab
+          - name: Windows
+            os: windows-2025
+            command: flutter build windows --release
+            output: app/build/windows/x64/runner/Release
+            webrtc: win-x64
+            webrtc_sha256: 07bbc368878aa79b4e1dc30f94f6184f34ce6d9b7bec48452b0850221be98120
+          - name: Android
+            os: ubuntu-24.04
+            command: flutter build apk --release
+            output: app/build/app/outputs/flutter-apk/app-release.apk
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux build tools
+        if: matrix.name == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse-dev
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          actual=$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)
+          if [ "$actual" != "$FLUTTER_COMMIT" ]; then
+            echo "::error::Flutter $FLUTTER_VERSION is commit $actual, not the pinned $FLUTTER_COMMIT"
+            exit 1
+          fi
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+          if [ "$RUNNER_OS" = Windows ]; then
+            cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          else
+            echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Get packages
+        working-directory: app
+        run: flutter pub get --enforce-lockfile
+      - name: Check and test
+        if: matrix.name == 'Linux'
+        working-directory: app
+        run: |
+          dart format --output=none --set-exit-if-changed .
+          flutter analyze
+          flutter test
+      # It encrypts the calls, and flutter_webrtc would download it without checking it.
+      # Android's copy is checked by app/android/gradle/verification-metadata.xml.
+      - name: Get the WebRTC library
+        if: matrix.webrtc
+        run: |
+          package=$(jq -r '.packages[] | select(.name == "flutter_webrtc").rootUri' \
+            app/.dart_tool/package_config.json | tr -d '\r' | sed -E 's#^file://(/[A-Za-z]:)?#\1#; s#^/([A-Za-z]:)#\1#')
+          if ! grep -Eq "^binary_version *= *$WEBRTC_VERSION" "$package/third_party/libwebrtc_version.ini"; then
+            echo "::error::flutter_webrtc now wants another WebRTC version. Update WEBRTC_VERSION and the hashes."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o webrtc.zip "https://github.com/webrtc-sdk/webrtc-build/releases/download/$WEBRTC_VERSION/libwebrtc-${{ matrix.webrtc }}-release.zip"
+          echo "${{ matrix.webrtc_sha256 }}  webrtc.zip" | sha256sum --check
+          unzip -q webrtc.zip -d webrtc
+          folder=$(echo "$PWD"/webrtc/*)
+          [ "$RUNNER_OS" != Windows ] || folder=$(cygpath -m "$folder")
+          echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$folder" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: app
+        run: ${{ matrix.command }}
+      # An artifact does not keep Linux file permissions, so pack it first.
+      - name: Pack the Linux app
+        if: matrix.name == 'Linux'
+        run: |
+          mkdir out
+          tar -C app/build/linux/x64/release --transform 's/^bundle/null9/' \
+            -czf out/null9-linux-x64.tar.gz bundle
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: null9-${{ matrix.name }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
+          retention-days: 14
