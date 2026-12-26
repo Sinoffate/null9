@@ -2,8 +2,8 @@
 
 The Null9 app for Windows, Linux and Android. It signs in to a
 [Null9 server](../docs/server-api.md), shows its servers and channels, and has chat with
-threads and calls. Making channels, search, files, roles and the theme maker are not
-there yet.
+threads, files, search and calls. You can make channels and your own themes. Screens for
+roles are not there yet.
 
 **Calls are for testing only.** They are encrypted with [keys](../docs/call-keys.md) that the
 people in a call agree on. The app does not show the call code yet, so nobody can check that
@@ -112,7 +112,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
-  there that uses the system's notifications. Nothing starts it yet.
+  there that uses the system's notifications. Android has none yet.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 

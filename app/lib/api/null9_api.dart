@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../notifications/notification_settings.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -67,6 +68,7 @@ abstract interface class Null9Api {
     required String body,
     required String nonce,
     String? threadRootId,
+    List<String> fileIds,
   });
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
@@ -84,6 +86,20 @@ abstract interface class Null9Api {
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
+  /// Makes room for a file in a channel, and answers with its id.
+  Future<String> announceFile(
+    String channelId, {
+    required String name,
+    required int size,
+  });
+
+  /// Gives the server the [content] of an announced file, which has to be exactly
+  /// [size] bytes. Errors in [content] come out as they are.
+  Future<void> uploadFile(String fileId, int size, Stream<List<int>> content);
+
+  /// Takes back a file that no message has yet.
+  Future<void> cancelFile(String fileId);
+
   /// The content of a shared file. Fails when it is larger than [limit] bytes,
   /// because all of it is held in memory.
   Future<Uint8List> readFile(String fileId, {required int limit});
@@ -98,6 +114,14 @@ abstract interface class Null9Api {
   });
 
   Future<CallGrant> joinCall(String channelId);
+
+  /// What the person chose on all of their devices.
+  Future<NotificationSettings> notificationSettings();
+  Future<void> setDoNotDisturb(bool on);
+  Future<void> setServerNotifications(String serverId, NotifyLevel level);
+
+  /// A [level] of null makes the channel follow its server.
+  Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
 
   void close();
 }

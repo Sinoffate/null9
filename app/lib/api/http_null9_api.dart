@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../notifications/notification_settings.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -12,7 +13,11 @@ typedef _Send = Future<HttpClientResponse> Function(
   String path, {
   Json? body,
   Map<String, String>? query,
+  _Content? content,
 });
+
+/// What an upload sends.
+typedef _Content = ({int size, Stream<List<int>> parts});
 
 class HttpNull9Api implements Null9Api {
   HttpNull9Api(this.address, {this.timeout = const Duration(seconds: 15)})
@@ -60,6 +65,7 @@ class HttpNull9Api implements Null9Api {
       String path, {
       Json? body,
       Map<String, String>? query,
+      _Content? content,
     }) async {
       final opened = await _client.openUrl(method, address.api(path, query));
       request = opened;
@@ -72,6 +78,7 @@ class HttpNull9Api implements Null9Api {
         opened.headers.contentType = ContentType.json;
         opened.add(utf8.encode(jsonEncode(body)));
       }
+      if (content != null) await _upload(opened, content);
       return opened.close();
     }
 
@@ -91,6 +98,28 @@ class HttpNull9Api implements Null9Api {
       throw ApiException.offline;
     } on FormatException {
       throw _notNull9;
+    }
+  }
+
+  /// Sends [content]. It may take long, as long as something keeps moving.
+  Future<void> _upload(HttpClientRequest request, _Content content) async {
+    request.contentLength = content.size;
+    request.headers.contentType = ContentType.binary;
+    Timer watch() => Timer(timeout, request.abort);
+    var stalled = watch();
+    try {
+      await request.addStream(
+        content.parts.map((part) {
+          stalled.cancel();
+          stalled = watch();
+          return part;
+        }),
+      );
+    } on Object {
+      request.abort();
+      rethrow;
+    } finally {
+      stalled.cancel();
     }
   }
 
@@ -333,11 +362,17 @@ class HttpNull9Api implements Null9Api {
     required String body,
     required String nonce,
     String? threadRootId,
+    List<String> fileIds = const [],
   }) => _get(
     _ask(
       'POST',
       '/channels/$channelId/messages',
-      body: {'body': body, 'nonce': nonce, 'thread_root_id': ?threadRootId},
+      body: {
+        'body': body,
+        'nonce': nonce,
+        'thread_root_id': ?threadRootId,
+        if (fileIds.isNotEmpty) 'file_ids': fileIds,
+      },
     ),
     Message.fromJson,
   );
@@ -378,6 +413,66 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> markThreadRead(String rootId, int seq) =>
       _ask('PUT', '/messages/$rootId/read', body: {'seq': seq});
+
+  @override
+  Future<String> announceFile(
+    String channelId, {
+    required String name,
+    required int size,
+  }) => _get(
+    _ask(
+      'POST',
+      '/channels/$channelId/files',
+      body: {'name': name, 'size': size},
+    ),
+    (json) => json['id'] as String,
+  );
+
+  /// How long the answer to an upload may take once everything was handed to the
+  /// system, which can still hold a few megabytes that are on their way.
+  static const _lastPart = Duration(minutes: 2);
+
+  @override
+  Future<void> uploadFile(
+    String fileId,
+    int size,
+    Stream<List<int>> content,
+  ) async {
+    const changed = FileSystemException('The file changed');
+    var read = 0;
+    final isRead = Completer<void>();
+    final (status, text) = await _guard((request) async {
+      final response = request(
+        'PUT',
+        '/files/$fileId/content',
+        content: (
+          size: size,
+          parts: content.transform(
+            StreamTransformer.fromHandlers(
+              handleData: (part, sink) {
+                read += part.length;
+                read > size ? sink.addError(changed) : sink.add(part);
+              },
+              handleDone: (sink) {
+                if (read < size) sink.addError(changed);
+                if (!isRead.isCompleted) isRead.complete();
+                sink.close();
+              },
+            ),
+          ),
+        ),
+      );
+      final answer = await Future.any([
+        response,
+        isRead.future.then((_) => response.timeout(_lastPart)),
+      ]);
+      return (answer.statusCode, await _read(answer).timeout(timeout));
+    });
+    _answer(status, text);
+  }
+
+  @override
+  Future<void> cancelFile(String fileId) => _ask('DELETE', '/files/$fileId');
 
   @override
   Future<Uint8List> readFile(String fileId, {required int limit}) async {
@@ -441,6 +536,30 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<CallGrant> joinCall(String channelId) =>
       _get(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
+
+  @override
+  Future<NotificationSettings> notificationSettings() =>
+      _get(_ask('GET', '/me/notifications'), NotificationSettings.fromJson);
+
+  @override
+  Future<void> setDoNotDisturb(bool on) =>
+      _ask('PUT', '/me/do-not-disturb', body: {'on': on});
+
+  @override
+  Future<void> setServerNotifications(String serverId, NotifyLevel level) =>
+      _ask(
+        'PUT',
+        '/servers/$serverId/notifications',
+        body: {'level': level.name},
+      );
+
+  @override
+  Future<void> setChannelNotifications(String channelId, NotifyLevel? level) =>
+      _ask(
+        'PUT',
+        '/channels/$channelId/notifications',
+        body: {'level': level?.name},
+      );
 
   @override
   void close() => _client.close(force: true);

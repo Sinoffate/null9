@@ -1,16 +1,21 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../files/outgoing_file.dart';
 
 /// A message on its way to the server.
 class PendingMessage {
-  PendingMessage(this.body) : nonce = _uuid(), createdAt = DateTime.now();
+  PendingMessage(this.body, {this.files = const []})
+    : nonce = _uuid(),
+      createdAt = DateTime.now();
 
   final String body;
+  final List<OutgoingFile> files;
 
   /// Lets the server recognise a message that is sent again.
   final String nonce;
@@ -21,6 +26,14 @@ class PendingMessage {
 
   /// Why the server refused it.
   String? problem;
+
+  /// How much of [files] the server has, from 0 to 1, while they are on their way.
+  double? progress;
+
+  bool get isUploading => files.any((file) => !file.isUploaded);
+
+  /// The person took it back.
+  bool _isDiscarded = false;
 
   static final _random = Random.secure();
 
@@ -42,6 +55,10 @@ class PendingMessage {
   }
 }
 
+class _Discarded implements Exception {
+  const _Discarded();
+}
+
 /// The messages of one text channel or one thread, oldest first.
 class Timeline extends ChangeNotifier {
   Timeline.channel(this._api, this.channelId) : root = null;
@@ -59,8 +76,9 @@ class Timeline extends ChangeNotifier {
   final List<PendingMessage> _pending = [];
   List<PendingMessage> get pending => List.unmodifiable(_pending);
 
-  /// What someone started to write here.
+  /// What someone started to write here, and the files they added.
   String draft = '';
+  final draftFiles = ValueNotifier(const <OutgoingFile>[]);
 
   bool isLoaded = false;
   bool hasOlder = false;
@@ -261,8 +279,8 @@ class Timeline extends ChangeNotifier {
     }
   }
 
-  Future<void> send(String body) {
-    _pending.add(PendingMessage(body));
+  Future<void> send(String body, {List<OutgoingFile> files = const []}) {
+    _pending.add(PendingMessage(body, files: files));
     notifyListeners();
     return sendWaiting();
   }
@@ -272,9 +290,79 @@ class Timeline extends ChangeNotifier {
     return sendWaiting();
   }
 
+  /// Takes a message back, also while its files are on their way.
   void discard(PendingMessage message) {
+    message._isDiscarded = true;
     _pending.remove(message);
+    unawaited(_forget(message));
     notifyListeners();
+  }
+
+  /// Tells the server to drop files that no message will have. If that fails, the
+  /// server drops them after a day.
+  Future<void> _forget(PendingMessage message) async {
+    // All at once, because the files may go with another message next.
+    final ids = [for (final file in message.files) ?file.id];
+    for (final file in message.files) {
+      file
+        ..id = null
+        ..isUploaded = false;
+    }
+    for (final id in ids) {
+      try {
+        await _api.cancelFile(id);
+      } on ApiException {
+        // Nothing depends on it.
+      }
+    }
+  }
+
+  Future<void> _upload(PendingMessage message) async {
+    final all = message.files.fold(0, (sum, file) => sum + file.size);
+    var done = 0;
+    for (final file in message.files) {
+      if (!file.isUploaded) {
+        // An upload that broke off starts over as a new file, because the server may
+        // still be waiting for the rest of the old one.
+        if (file.id case final old?) {
+          try {
+            await _api.cancelFile(old);
+          } on ApiException catch (error) {
+            if (error.isPassing) rethrow;
+          }
+          file.id = null;
+        }
+        final id = file.id = await _api.announceFile(
+          channelId,
+          name: file.name,
+          size: file.size,
+        );
+        var sent = 0;
+        await _api.uploadFile(
+          id,
+          file.size,
+          file.open().map((part) {
+            if (message._isDiscarded) throw const _Discarded();
+            sent += part.length;
+            _progress(message, (done + sent) / all);
+            return part;
+          }),
+        );
+        file.isUploaded = true;
+      }
+      if (message._isDiscarded) throw const _Discarded();
+      _progress(message, (done += file.size) / all);
+    }
+  }
+
+  /// Listeners hear about every whole percent.
+  void _progress(PendingMessage message, double progress) {
+    int percent(double? of) => ((of ?? -1) * 100).floor();
+    final before = percent(message.progress);
+    message
+      ..isWaiting = false
+      ..progress = progress.clamp(0, 1);
+    if (percent(message.progress) != before) notifyListeners();
   }
 
   /// Sends everything that has not been refused, one after another so that the
@@ -288,17 +376,20 @@ class Timeline extends ChangeNotifier {
       if (next.isEmpty) return;
       final message = next.first;
       try {
+        await _upload(message);
         final sent = await _api.send(
           channelId,
           body: message.body,
           nonce: message.nonce,
           threadRootId: root?.id,
+          fileIds: [for (final file in message.files) file.id!],
         );
         _pending.remove(message);
         apply(sent);
         if (root != null) noteReply(sent);
       } on ApiException catch (error) {
         if (error.isPassing) {
+          message.progress = null;
           for (final pending in _pending) {
             pending.isWaiting = true;
           }
@@ -308,10 +399,22 @@ class Timeline extends ChangeNotifier {
           notifyListeners();
           return;
         }
-        message.problem = error.message;
-        notifyListeners();
+        await _refuse(message, error.message);
+      } on _Discarded {
+        await _forget(message);
+      } on FileSystemException {
+        await _refuse(message, 'A file could not be read. Is it still there?');
       }
     }
+  }
+
+  /// The files go too, so that trying again starts from the beginning.
+  Future<void> _refuse(PendingMessage message, String problem) async {
+    await _forget(message);
+    message
+      ..problem = problem
+      ..progress = null;
+    notifyListeners();
   }
 
   @override
