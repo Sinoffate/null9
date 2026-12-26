@@ -25,6 +25,10 @@ updates:
     directory: "/server"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "cargo"
+    directory: "/call-keys"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "docker"
     directory: "/server"
     schedule:
