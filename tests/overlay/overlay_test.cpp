@@ -3,8 +3,10 @@
 
 #include <d3d11.h>
 #include <dxgi1_5.h>
-#include <psapi.h>
 #include <windows.h>
+
+#include <psapi.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -379,12 +381,43 @@ void CheckMouse(Game& game, HWND overlay) {
 }
 
 void CheckCapture(Game& game, HWND overlay) {
+  // The title bar of a game in a window can lie under the overlay, so compare with this.
+  game.Hotkey(VK_F8);
+  const double without = GamePart(Area(overlay));
+  game.Hotkey(VK_F8);
   game.Hotkey(VK_F10);
   Check("hidden from a screen share: the share shows the game there",
-        GamePart(Area(overlay)) > 0.98);
+        GamePart(Area(overlay)) > without - 0.01);
   Check("hidden from a screen share: still on for the player", IsWindowVisible(overlay));
   game.Hotkey(VK_F10);
   Check("shown again in a screen share", GamePart(Area(overlay)) < 0.5);
+}
+
+// Windows loads some of its own files when a program first gets a click or a key. Doing
+// that once without the overlay keeps them apart from anything the overlay might add.
+void WarmUp() {
+  const auto before = LoadedFiles();
+  Game game(Kind::kWindow);
+  game.ComeToFront();
+  if (!game.InFront()) Stop("the fake game could not come to the front");
+  Game::Key('W', true);
+  Game::Key('W', false);
+  game.Hotkey(VK_F8);
+  GamePart({0, 0, 100, 100});
+  game.RunFor(2.0);
+  std::printf("Files loaded before any overlay ran:\n");
+  for (const auto& name : LoadedFiles()) {
+    if (!before.count(name)) std::printf("  %ls\n", name.c_str());
+  }
+}
+
+const char* ScreenState() {
+  QUERY_USER_NOTIFICATION_STATE state;
+  if (FAILED(SHQueryUserNotificationState(&state))) return "nothing, it failed";
+  if (state == QUNS_RUNNING_D3D_FULL_SCREEN) return "a game has the screen to itself";
+  if (state == QUNS_BUSY) return "a program fills the screen";
+  if (state == QUNS_ACCEPTS_NOTIFICATIONS) return "nothing fills the screen";
+  return "something else";
 }
 
 void Try(const Mode& mode) {
@@ -417,6 +450,7 @@ void Try(const Mode& mode) {
       CheckCapture(game, overlay);
     }
   }
+  std::printf("  Windows tells other programs: %s\n", ScreenState());
   Check("the game stays in front", game.InFront());
   if (mode.kind == Kind::kExclusive) {
     Check("the game keeps the screen to itself", game.HasScreen());
@@ -474,6 +508,7 @@ int main(int count, char** words) {
   RegisterClassW(&window_class);
 
   if (count > 1 && std::strcmp(words[1], "--really-exclusive") == 0) {
+    WarmUp();
     Try({Kind::kExclusive, "Exclusive full screen, with full-screen optimizations off"});
     return g_failed ? 1 : 0;
   }
@@ -481,6 +516,7 @@ int main(int count, char** words) {
   std::printf("This takes about 2 minutes. Leave the mouse and keyboard alone.\n");
   Game::DescribeGraphics();
   std::printf("Screen: %d x %d\n", GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+  WarmUp();
   const Mode modes[] = {
       {Kind::kWindow, "In a window"},
       {Kind::kBorderless, "Borderless full screen, as newer games do it"},
