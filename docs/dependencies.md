@@ -11,8 +11,10 @@ would warn us.
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
+| material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
+| connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
-| LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | The fallback client |
+| LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
@@ -31,10 +33,11 @@ maintained.
   fixes, and decide how quickly we can follow them.
 - **Frames the media server adds.** The WebRTC source lets a few fixed blank frames skip
   decryption and drops any others. Confirm that the prebuilt library does the same.
-- **Unchecked download.** On Windows and Linux, `flutter_webrtc` downloads a ready-made
-  WebRTC library while building, and does not check its hash. Android uses a prebuilt
-  package, which needs its hash pinned too. Our builds must download
-  it themselves, check a pinned hash, and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
+- **Unchecked download.** `flutter_webrtc` downloads a ready-made WebRTC library without
+  checking its hash. Our own [app builds](../.github/workflows/app-builds.yml) check it on
+  every system. A Windows or Linux build on your own machine still doesn't, unless you
+  download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it. Android's sound
+  switching library, `audioswitch`, is not checked either.
 - **Continuous checks.** Run `cargo audit` or `cargo deny` on every pull request, once
   there is Rust code. Also follow
   [OpenMLS's own advisories](https://github.com/openmls/openmls/security/advisories),
