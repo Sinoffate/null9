@@ -51,10 +51,13 @@ impl Phone {
         self.say("call_join", json!({ "key_package": package })).await;
     }
 
-    /// The next message about a call.
+    /// The next message about a call's keys, and not about what a moderator did.
     async fn hear(&mut self) -> Value {
         loop {
             let message = self.live.next().await;
+            if message["type"] == "call_removed" || message["type"] == "call_let_in" {
+                continue;
+            }
             if message["type"].as_str().is_none_or(|kind| kind.starts_with("call_")) {
                 return message;
             }
@@ -167,6 +170,44 @@ async fn two_people_agree_on_keys_and_a_removal_changes_them(db: PgPool) {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     panic!("the call is over, but something is still saved");
+}
+
+#[sqlx::test]
+async fn taking_someone_out_of_a_call_changes_the_keys_until_they_are_let_back_in(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let channel = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let (mut anns, mut bobs) = (Phone::new(&ann, &channel).await, Phone::new(&bob, &channel).await);
+    anns.join().await;
+    anns.create_group().await;
+    bobs.join().await;
+    anns.commit().await;
+    bobs.wait_for_welcome().await;
+    for phone in [&mut anns, &mut bobs] {
+        assert_eq!(phone.hear_of("call_everyone_ready").await["epoch"], 1);
+    }
+
+    let removal = format!("/channels/{channel}/call/members/{}/removal", bob.id);
+    ann.put(&removal, Value::Null).await.ok(204);
+    let ended = bobs.hear_of("call_ended").await;
+    assert_eq!(ended["reason"], "removed");
+    anns.commit().await;
+    assert_eq!(anns.hear_of("call_everyone_ready").await["epoch"], 2);
+    assert_ne!(anns.app.tag(), bobs.app.tag());
+    // He is still in the server, but not even a new start gets him back in.
+    bobs.join().await;
+    assert_eq!(bobs.hear_of("call_refused").await["code"], "forbidden");
+
+    ann.delete(&removal).await.ok(204);
+    bobs.join().await;
+    anns.commit().await;
+    bobs.wait_for_welcome().await;
+    for phone in [&mut anns, &mut bobs] {
+        assert_eq!(phone.hear_of("call_everyone_ready").await["epoch"], 3);
+    }
+    assert_eq!(anns.app.tag(), bobs.app.tag());
 }
 
 #[sqlx::test]
