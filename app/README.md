@@ -16,7 +16,8 @@ You need Flutter 3.50.4, its
 [rustup](https://rustup.rs). The build uses it to get the right Rust version for the
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
-`libpulse libsecret` on Arch.
+`libpulse libsecret` on Arch. The build downloads the noise model with `curl`, which Windows
+already has.
 
 ```sh
 flutter run
@@ -107,6 +108,9 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens.
+- `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
+  anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
+  WebRTC's own suppressor does. Run its tests from its own folder.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications. Nothing starts it yet.

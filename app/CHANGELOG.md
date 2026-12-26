@@ -18,6 +18,8 @@ The first version of the app, for testing calls between a few people.
 - Join a call that is encrypted between the people in it. Everyone types the same test
   key for now.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call.
+- Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows
+  and Linux. You can turn this down or off in the settings.
 - See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out. If you say
