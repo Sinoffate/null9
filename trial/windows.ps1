@@ -1,5 +1,5 @@
 # Updates the installed app by pressing its own buttons. $Trial is the folder that trial-build made.
-param([Parameter(Mandatory, [switch]$Blind)] [string] $Trial)
+param([Parameter(Mandatory)] [string] $Trial, [switch] $Blind)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 # Flutter tells what is on the screen through the older of Windows' two ways.
