@@ -1,0 +1,55 @@
+import 'package:flutter/foundation.dart';
+import 'package:global_keys/global_keys.dart';
+
+/// What opens the microphone during a call.
+enum VoiceMode { voiceActivation, pushToTalk }
+
+/// A person's microphone choices. They stay on this device.
+@immutable
+class VoiceSettings {
+  const VoiceSettings({
+    this.microphoneId,
+    this.speakerId,
+    this.mode = VoiceMode.voiceActivation,
+    this.threshold = 0.05,
+    this.talkKey,
+  });
+
+  /// Reads saved settings. Anything missing or unreadable gets its default, so a
+  /// damaged file never keeps someone out of a call.
+  factory VoiceSettings.fromJson(Map<String, Object?> json) {
+    const defaults = VoiceSettings();
+    final threshold = json['threshold'];
+    final talkKey = json['talkKey'];
+    return VoiceSettings(
+      microphoneId: _text(json['microphone']),
+      speakerId: _text(json['speaker']),
+      mode: VoiceMode.values.asNameMap()[json['mode']] ?? defaults.mode,
+      threshold: threshold is num && threshold >= 0 && threshold <= 1
+          ? threshold.toDouble()
+          : defaults.threshold,
+      talkKey: talkKey is String ? HoldTrigger.fromId(talkKey) : null,
+    );
+  }
+
+  static String? _text(Object? value) => value is String ? value : null;
+
+  /// Null means the system's own choice.
+  final String? microphoneId;
+  final String? speakerId;
+  final VoiceMode mode;
+
+  /// How loud the microphone must be to open in voice activation, from 0 to 1.
+  final double threshold;
+
+  /// Null until the person picks one. Push to talk stays closed without it.
+  final HoldTrigger? talkKey;
+
+  Map<String, Object?> toJson() => {
+    'microphone': microphoneId,
+    'speaker': speakerId,
+    'mode': mode.name,
+    'threshold': threshold,
+    'talkKey': talkKey?.id,
+  };
+}

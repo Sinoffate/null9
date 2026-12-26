@@ -1,0 +1,102 @@
+import 'dart:async';
+
+import 'package:global_keys/global_keys.dart';
+
+import 'voice_settings.dart';
+
+/// Decides when the microphone is open during a call.
+///
+/// It starts closed, and closes whenever it is unsure. It knows nothing about
+/// muting: a muted microphone stays muted whatever this decides.
+class VoiceGate {
+  VoiceGate({
+    required this.setOpen,
+    required this.level,
+    required this.talkKeyWatcher,
+  });
+
+  /// Opens or closes the microphone in the call.
+  final void Function(bool open) setOpen;
+
+  /// How loud the microphone is, from 0 to 1.
+  final Stream<double> level;
+
+  /// Null where the system has no way to watch a key.
+  final HoldWatcher? talkKeyWatcher;
+
+  /// Keeps the ends of words, and short pauses in a sentence.
+  static const voiceTail = Duration(milliseconds: 500);
+
+  /// Keeps the last sound of a word for people who let go a little early.
+  static const keyTail = Duration(milliseconds: 150);
+
+  StreamSubscription<void>? _input;
+  Timer? _tail;
+  var _isOpen = false;
+
+  /// Counts changes, so that an older one still in progress gives way.
+  var _change = 0;
+
+  /// Uses [settings] from now on. Returns what came of watching the talk key, or
+  /// null when no key is needed or none was chosen.
+  Future<StartResult?> apply(VoiceSettings settings) async {
+    final stopped = stop();
+    final change = _change;
+    await stopped;
+    if (change != _change) return null;
+    switch (settings.mode) {
+      case VoiceMode.voiceActivation:
+        _input = level.listen(
+          (level) {
+            if (level < settings.threshold) return;
+            _open();
+            _closeAfter(voiceTail);
+          },
+          onError: (_) => _close(),
+          onDone: _close,
+        );
+        return null;
+      case VoiceMode.pushToTalk:
+        final watcher = talkKeyWatcher;
+        final key = settings.talkKey;
+        if (watcher == null || key == null) return null;
+        _input = watcher.changes.listen(
+          (held) => held ? _open() : _closeAfter(keyTail),
+        );
+        return watcher.start(key);
+    }
+  }
+
+  /// Closes the microphone and stops watching.
+  Future<void> stop() async {
+    _change++;
+    // Nothing arrives after this call, so there is no need to wait for it.
+    unawaited(_input?.cancel());
+    _input = null;
+    _close();
+    await talkKeyWatcher?.stop();
+  }
+
+  void _open() {
+    _tail?.cancel();
+    _tail = null;
+    _set(true);
+  }
+
+  void _closeAfter(Duration tail) {
+    _tail?.cancel();
+    _tail = Timer(tail, _close);
+  }
+
+  void _close() {
+    _tail?.cancel();
+    _tail = null;
+    _set(false);
+  }
+
+  void _set(bool open) {
+    if (open == _isOpen) return;
+    _isOpen = open;
+    setOpen(open);
+  }
+}
