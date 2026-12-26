@@ -66,7 +66,7 @@ class _Library {
         final about = call.arguments as Map?;
         if (call.method == 'keyProviderSetKey') {
           keys[(about!['participantId'], about['keyIndex'])] =
-              (about['key'] as Uint8List).first;
+              about['key'] as Uint8List;
         }
         return switch (call.method) {
           'frameCryptorFactoryCreateKeyProvider' => {'keyProviderId': 'one'},
@@ -98,7 +98,7 @@ class _Library {
     return cryptor;
   }
 
-  final keys = <(Object?, Object?), int>{};
+  final keys = <(Object?, Object?), Uint8List>{};
 
   /// The decryption that was made first reports, or a later one.
   Future<void> report(String state, {int from = 1}) async {
@@ -111,6 +111,8 @@ class _Library {
     await _tester.pump();
   }
 }
+
+Uint8List _key(int byte) => Uint8List(32)..fillRange(0, 32, byte);
 
 void main() {
   final codecs = [
@@ -199,11 +201,7 @@ void main() {
         ..readCodec = ((_) async => 'audio/opus')
         ..onSendingFailed = () => ended++;
       await encryption.setup(room);
-      encryption.keys!.load(3, {
-        'me': Uint8List(32)..fillRange(0, 32, 1),
-        'ann': Uint8List(32)..fillRange(0, 32, 2),
-        'ben': Uint8List(32)..fillRange(0, 32, 3),
-      });
+      encryption.keys!.load(3, {'me': _key(1), 'ann': _key(2), 'ben': _key(3)});
       await encryption.decrypt(receiver);
       await body(tester);
       // Its last part waits for the real clock, which this test does not have.
@@ -241,9 +239,9 @@ void main() {
 
     testReceiver('has no keys before we know whose it is', (tester) async {
       await tester.pump();
-      expect(library.keys, {('me', 3): 1});
+      expect(library.keys, {('me', 3): _key(1)});
       await start(tester, 'ann');
-      expect(library.keys, {('me', 3): 1, ('receiver', 3): 2});
+      expect(library.keys, {('me', 3): _key(1), ('receiver', 3): _key(2)});
     });
 
     testReceiver('opens for the next person only with their keys', (
@@ -255,11 +253,11 @@ void main() {
 
       await stop(tester, first, 'ann');
       expect(encryption.isWorkingOn(first), isFalse);
-      expect(library.keys[('receiver', 3)], isNot(2));
+      expect(library.keys[('receiver', 3)], isNot(_key(2)));
 
       // Without a sound from them, the library reports nothing new.
       final next = await start(tester, 'ben');
-      expect(library.keys[('receiver', 3)], 3);
+      expect(library.keys[('receiver', 3)], _key(3));
       await tester.pump(const Duration(seconds: 10));
       expect(encryption.isWorkingOn(next), isFalse);
 
@@ -301,7 +299,7 @@ void main() {
       // Hearing of it late does not disturb the one that is there now.
       await stop(tester, first, 'ann');
       expect(encryption.isWorkingOn(next), isTrue);
-      expect(library.keys[('receiver', 3)], 3);
+      expect(library.keys[('receiver', 3)], _key(3));
     });
 
     testReceiver('closes its track when the connection is rebuilt', (

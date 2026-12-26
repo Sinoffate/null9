@@ -37,9 +37,9 @@ function(compile_instead name)
   set_target_properties(flutter_webrtc_plugin PROPERTIES SOURCES "${sources};${fixed}")
 endfunction()
 
-# The crash, as issue 183 describes. WebRTC's own thread adds and removes received tracks
-# while the app's main thread looks them up, without a lock. The app then crashes if it
-# uses a track that is just going away.
+# The crash, as issue 183 describes. WebRTC's own thread changes the lists of received
+# tracks and streams while the app's main thread looks things up in them, without a lock.
+# The app then crashes if it uses something that is just going away.
 read_original(flutter_peerconnection.cc
   65dd7c9d12559ebe3d09e9c46dd3cfb1136b0d4747b1d0d1dd3fc5fe2f573c42)
 
@@ -50,22 +50,26 @@ namespace flutter_webrtc_plugin {
 
 namespace {
 
-// Guards every remote_tracks_ and ended_tracks. Never let go of a track while holding
-// it: that can wait for WebRTC's thread, which may be waiting for this lock.
-std::mutex tracks_mutex;
+// Guards every remote_tracks_ and remote_streams_, and the two lists below. Never let go
+// of a track or stream while holding it: that can wait for WebRTC's thread, which may be
+// waiting for this lock.
+std::mutex received_mutex;
 
-// Tracks that were removed or replaced. The main thread may still be using one, so it
-// lets go of them itself, at its next lookup. Never freed, because WebRTC may be gone
-// by the time the app exits.
+// What was removed or replaced. The main thread may still be using it, so it lets go of
+// it itself, at its next lookup. Never freed, because WebRTC may be gone by the time the
+// app exits.
 auto& ended_tracks = *new std::vector<scoped_refptr<RTCMediaTrack>>();
+auto& ended_streams = *new std::vector<scoped_refptr<RTCMediaStream>>();
 
-void EndTrack(std::map<std::string, scoped_refptr<RTCMediaTrack>>& tracks,
-              const std::string& id) {
-  auto it = tracks.find(id);
-  if (it == tracks.end())
+template <typename T>
+void End(std::map<std::string, scoped_refptr<T>>& received,
+         std::vector<scoped_refptr<T>>& ended,
+         const std::string& id) {
+  auto it = received.find(id);
+  if (it == received.end())
     return;
-  ended_tracks.push_back(it->second);
-  tracks.erase(it);
+  ended.push_back(it->second);
+  received.erase(it);
 }
 
 }  // namespace
@@ -76,8 +80,8 @@ replace_code([[
     remote_tracks_[track->id().std_string()] = track;
 ]] [[
     const std::string id = track->id().std_string();
-    std::lock_guard<std::mutex> lock(tracks_mutex);
-    EndTrack(remote_tracks_, id);
+    std::lock_guard<std::mutex> lock(received_mutex);
+    End(remote_tracks_, ended_tracks, id);
     remote_tracks_[id] = track;
 ]])
 
@@ -85,25 +89,66 @@ replace_code([[
     remote_tracks_.erase(track->id().std_string());
 ]] [[
     const std::string id = track->id().std_string();
-    std::lock_guard<std::mutex> lock(tracks_mutex);
-    EndTrack(remote_tracks_, id);
+    std::lock_guard<std::mutex> lock(received_mutex);
+    End(remote_tracks_, ended_tracks, id);
+]])
+
+replace_code([[
+  remote_streams_[streamId] = scoped_refptr<RTCMediaStream>(stream);
+]] [[
+  {
+    std::lock_guard<std::mutex> lock(received_mutex);
+    End(remote_streams_, ended_streams, streamId);
+    remote_streams_[streamId] = stream;
+  }
+]])
+
+replace_code([[
+  auto it = remote_streams_.find(id);
+  if (it != remote_streams_.end())
+    return (*it).second;
+  return nullptr;
+]] [[
+  std::vector<scoped_refptr<RTCMediaStream>> ended;
+  std::lock_guard<std::mutex> lock(received_mutex);
+  ended.swap(ended_streams);
+  auto it = remote_streams_.find(id);
+  if (it != remote_streams_.end())
+    return (*it).second;
+  return nullptr;
 ]])
 
 replace_code([[
   auto known = remote_tracks_.find(id);
   if (known != remote_tracks_.end())
     return (*known).second;
+
+  for (auto it = remote_streams_.begin(); it != remote_streams_.end(); it++) {
+    auto remoteStream = (*it).second;
 ]] [[
   std::vector<scoped_refptr<RTCMediaTrack>> ended;
+  std::vector<scoped_refptr<RTCMediaStream>> streams;
   {
-    std::lock_guard<std::mutex> lock(tracks_mutex);
+    std::lock_guard<std::mutex> lock(received_mutex);
     ended.swap(ended_tracks);
     auto known = remote_tracks_.find(id);
     if (known != remote_tracks_.end())
       return (*known).second;
+    for (const auto& known_stream : remote_streams_)
+      streams.push_back(known_stream.second);
   }
+
+  for (const auto& remoteStream : streams) {
 ]])
 
+replace_code([[
+  auto it = remote_streams_.find(id);
+  if (it != remote_streams_.end())
+    remote_streams_.erase(it);
+]] [[
+  std::lock_guard<std::mutex> lock(received_mutex);
+  End(remote_streams_, ended_streams, id);
+]])
 compile_instead(flutter_peerconnection.cc)
 
 # The freeze. WebRTC's library waits forever if a microphone source is freed while it
