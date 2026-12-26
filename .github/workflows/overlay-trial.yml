@@ -24,7 +24,7 @@ jobs:
         run: |
           for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
           mkdir out
-          set flags=/nologo /std:c++17 /EHsc /O2 /W4 /WX /MT /DUNICODE /D_UNICODE /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0A00
+          set flags=/nologo /std:c++17 /EHsc /O2 /W4 /WX /MT /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS /D_WIN32_WINNT=0x0A00
           cl %flags% tests\overlay\overlay_trial.cpp /Fe:out\overlay-trial.exe /Fo:%RUNNER_TEMP%\ user32.lib gdi32.lib gdiplus.lib shell32.lib || exit /b 1
           cl %flags% tests\overlay\overlay_test.cpp /Fe:out\overlay-test.exe /Fo:%RUNNER_TEMP%\ user32.lib gdi32.lib d3d11.lib dxgi.lib psapi.lib || exit /b 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

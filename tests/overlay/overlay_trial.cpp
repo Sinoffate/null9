@@ -6,7 +6,6 @@
 #include <gdiplus.h>
 #include <shellapi.h>
 
-#include <algorithm>
 #include <cstdio>
 
 #include "overlay_trial.h"
