@@ -4,6 +4,7 @@ import '../state/settings.dart';
 import '../theme/palette.dart';
 
 const _loadsPictures = 'pictures.load';
+const _cleansPhotos = 'photos.clean';
 
 /// Gives everything below it the choices about files.
 class FileSettings extends InheritedNotifier<Settings> {
@@ -19,6 +20,15 @@ class FileSettings extends InheritedNotifier<Settings> {
           .dependOnInheritedWidgetOfExactType<FileSettings>()
           ?.notifier
           ?.choice<bool>(_loadsPictures) ??
+      true;
+
+  /// Whether photos lose their place, time and camera before they are sent. For use
+  /// when something happens, not while building.
+  static bool cleansPhotos(BuildContext context) =>
+      context
+          .getInheritedWidgetOfExactType<FileSettings>()
+          ?.notifier
+          ?.choice<bool>(_cleansPhotos) ??
       true;
 }
 
@@ -63,6 +73,15 @@ class FilesPage extends StatelessWidget {
                 about:
                     'When this is off, each picture shows its name and size '
                     'until you ask for it.',
+              ),
+              _choice(
+                context,
+                name: _cleansPhotos,
+                title: 'Take details out of photos you send',
+                about:
+                    'Photos often hold where and when they were taken, and '
+                    'with which camera. The color profile stays, and it can '
+                    'name a screen or a camera. Videos are sent as they are.',
               ),
             ],
           ),

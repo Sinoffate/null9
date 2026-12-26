@@ -52,7 +52,7 @@ class BackgroundChannel(private val context: Context, messenger: BinaryMessenger
                 if (Build.VERSION.SDK_INT < 33 || screen == null) {
                     result.success(null)
                 } else {
-                    screen.ask(Manifest.permission.POST_NOTIFICATIONS) { result.success(null) }
+                    screen.askFor(Manifest.permission.POST_NOTIFICATIONS) { result.success(null) }
                 }
             }
             "openNotificationSettings" -> {

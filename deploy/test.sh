@@ -215,7 +215,8 @@ if ./restore.sh "$work/backup" "$work/backup" >/dev/null 2>&1; then
     exit 1
 fi
 expect_name "a bad backup file changes nothing" "Changed after the backup"
-./restore.sh "$work/backup" "$work/files.tar" 2>/dev/null
+./restore.sh "$work/backup" "$work/files.tar" 2>/dev/null > "$work/restored"
+grep -q 'delete-account' "$work/restored" || { echo "FAIL: restore.sh does not say to delete accounts again" >&2; exit 1; }
 signed_out=$session
 expect "restoring signs everyone out" 401 "https://$site/api/v1/me" "$signed_out"
 sign_in
@@ -262,6 +263,15 @@ if ! as_server null9 || as_server postgres; then
     exit 1
 fi
 echo "ok: the Null9 server is not the database's administrator"
+
+echo "$password" | docker compose exec -T server /null9-server create-admin leaver >/dev/null
+if echo tester | docker compose exec -T server /null9-server delete-account leaver >/dev/null 2>&1 ||
+    ! echo leaver | docker compose exec -T server /null9-server delete-account leaver >/dev/null ||
+    echo leaver | docker compose exec -T server /null9-server delete-account leaver >/dev/null 2>&1; then
+    echo "FAIL: delete-account did not delete exactly the account that was confirmed" >&2
+    exit 1
+fi
+echo "ok: an account can be deleted on the server"
 
 # A refused row must not reach the database's log.
 if echo "$password" | docker compose exec -T server /null9-server create-admin tester 2>/dev/null; then

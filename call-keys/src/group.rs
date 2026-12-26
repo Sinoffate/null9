@@ -78,14 +78,14 @@ impl Group {
             .build();
         let group = MlsGroup::new_with_group_id(
             &device.provider,
-            &device.signer,
+            &*device.signer,
             &config,
             call.mls_group_id(),
             device.credential(),
         )
         .map_err(|_| Error::Internal)?;
         let info = group
-            .export_group_info(device.provider.crypto(), &device.signer, true)
+            .export_group_info(device.provider.crypto(), &*device.signer, true)
             .map_err(|_| Error::Internal)?;
         let info = write(&info)?;
         Ok((Self { device, group: Some(group), sent: None, listed: vec![] }, info))
@@ -175,7 +175,7 @@ impl Group {
         self.drop_commit()?;
         let (group, device) = self.parts()?;
         let (commit, welcome, _) = group
-            .commit_to_pending_proposals(&device.provider, &device.signer)
+            .commit_to_pending_proposals(&device.provider, &*device.signer)
             .map_err(|_| Error::Internal)?;
         let commit = write(&commit)?;
         let welcome = welcome.as_ref().map(write).transpose()?;

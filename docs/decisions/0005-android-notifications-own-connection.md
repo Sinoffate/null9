@@ -81,7 +81,10 @@ addresses, and this record must be replaced.
 - Google's documentation does not promise that such a service keeps its network
   connection while the phone sleeps deeply. The exemption from battery saving does allow
   network use. The test must include a phone left still and unplugged for hours.
-- Nothing has run on a phone yet.
+- Nothing has run on a real phone yet. On an emulator with Android 15 and no Google
+  services, mentions arrived within 4 seconds, also in deep sleep and without the exemption
+  from battery saving. An emulator says nothing about battery use, or about what phone
+  makers change.
 
 ## Sources
 

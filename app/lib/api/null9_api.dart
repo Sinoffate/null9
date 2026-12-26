@@ -2,6 +2,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../notifications/notification_settings.dart';
+import '../permissions/models.dart';
+import '../permissions/permission_api.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -10,6 +12,9 @@ import 'models.dart';
 abstract interface class Null9Api {
   /// Sent with every request once it is set.
   abstract String? token;
+
+  /// Roles and permissions.
+  PermissionApi get permissions;
 
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
@@ -39,11 +44,14 @@ abstract interface class Null9Api {
   /// Answers with the id of the server it leads to.
   Future<String> acceptInvite(String code);
 
-  /// Answers with the new channel's id.
+  /// Answers with the new channel's id. A channel in a group follows it, unless
+  /// it gets [overrides] of its own.
   Future<String> createChannel(
     String serverId, {
     required String name,
     required ChannelKind kind,
+    String? groupId,
+    List<PermissionOverride> overrides = const [],
   });
 
   Future<Message> message(String messageId);
@@ -68,6 +76,7 @@ abstract interface class Null9Api {
     required String body,
     required String nonce,
     String? threadRootId,
+    List<String> fileIds,
   });
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
@@ -84,6 +93,20 @@ abstract interface class Null9Api {
   Future<List<Reaction>> reactions(String messageId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
+
+  /// Makes room for a file in a channel, and answers with its id.
+  Future<String> announceFile(
+    String channelId, {
+    required String name,
+    required int size,
+  });
+
+  /// Gives the server the [content] of an announced file, which has to be exactly
+  /// [size] bytes. Errors in [content] come out as they are.
+  Future<void> uploadFile(String fileId, int size, Stream<List<int>> content);
+
+  /// Takes back a file that no message has yet.
+  Future<void> cancelFile(String fileId);
 
   /// The content of a shared file. Fails when it is larger than [limit] bytes,
   /// because all of it is held in memory.
@@ -124,13 +147,21 @@ enum ApiProblem {
   notFound,
   tooFast,
 
+  /// It clashes with how things are now.
+  conflict,
+
   /// Anything else that the server refused or could not do.
   refused,
 }
 
 /// A request that did not work out. [message] is for the user.
 class ApiException implements Exception {
-  const ApiException(this.problem, this.message);
+  const ApiException(this.problem, this.message, {this.roleId, this.userId});
+
+  static const notNull9 = ApiException(
+    ApiProblem.notNull9,
+    'There is no Null9 server at that address.',
+  );
 
   static const offline = ApiException(
     ApiProblem.offline,
@@ -140,6 +171,10 @@ class ApiException implements Exception {
   final ApiProblem problem;
   final String message;
 
+  /// The role or person whose permissions stood in the way, if the server said.
+  final String? roleId;
+  final String? userId;
+
   /// Whether the same request may work a little later.
   bool get isPassing =>
       problem == ApiProblem.offline || problem == ApiProblem.tooFast;
@@ -147,3 +182,23 @@ class ApiException implements Exception {
   @override
   String toString() => message;
 }
+
+/// Turns an answer into a model. A surprise in it means another kind of server.
+Future<T> readAnswer<T>(Future<Object?> answer, T Function(Json) read) async {
+  final json = await answer;
+  try {
+    return read(json as Json);
+  } on TypeError {
+    throw ApiException.notNull9;
+  } on ArgumentError {
+    throw ApiException.notNull9;
+  } on FormatException {
+    throw ApiException.notNull9;
+  }
+}
+
+Future<List<T>> readAnswers<T>(Future<Object?> answer, T Function(Json) read) =>
+    readAnswer(
+      answer.then((list) => {'list': list}),
+      (json) => listOf(json['list'], read),
+    );

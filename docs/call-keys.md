@@ -2,8 +2,9 @@
 
 How the people in a call agree on keys that no server sees. The choice of MLS and
 OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
-for groups and commits, and the app's side of a group, are in `call-keys/`. The Null9
-server's half is built. The app does not use its half yet.
+for groups and commits, and the app's side of a group, are in `call-keys/`. The app and
+the Null9 server use them for every call. The app does not show the call code or announce
+new devices yet. It keeps its device key until the person signs out or the app closes.
 
 ## The idea
 
@@ -193,7 +194,10 @@ The server checks the same things before it lets a second person in.
 
 - For each epoch, every app works out one 32-byte key for each sender with the MLS
   exporter: label `null9 media v1`, context the sender's identity.
-- That key goes to LiveKit's key provider for that sender, in slot *epoch modulo 16*.
+- That key goes to LiveKit's key provider in slot *epoch modulo 16*. Our own is stored under
+  our name. Someone else's is stored under each receiver that carries something from them,
+  because decryption is there before the app knows whose it will be. A receiver that goes
+  to someone else, or to nobody, loses the earlier keys first.
 - A sender leaves an epoch once everyone reports ready for the next one, or at most 2
   seconds after receiving the commit that ended it. A later commit never restarts that
   wait.
@@ -227,6 +231,8 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   and codec change.
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 and anything marked unencrypted.
+  LiveKit reports only when decryption starts or stops working. So when a receiver had
+  someone else's keys before, wait until something was decoded with the new ones.
 - Judge by what the app attached itself, not by track details that came through the
   server.
 - If the kit cannot guarantee one of these, we carry a small patch and offer it to
@@ -260,7 +266,10 @@ compared", because an impostor's call is encrypted too. No single sign may stand
   - Once the code is compared, it stays compared only while every device in the group was
     in it at that moment. When any other key arrives, even one seen earlier in the call,
     the app shows the code as not compared.
-- The names shown for people come from the Null9 server.
+- The names shown for people come from the Null9 server. Sound and shares belong to the
+  person whose keys they use, whatever the media server calls the sender. The media server
+  does say when someone is talking, so it could light up the wrong person of those in the
+  call.
 - **From step 3:** the app remembers device keys between calls too, and lets two people
   verify each other once instead of in every call.
 
@@ -343,7 +352,8 @@ From step 3 it also stores each device's public key, next to the session.
 - **Blocking.** A hostile server can always refuse, delay or end a call.
 - **Reading the app's memory.** OpenMLS's own store deletes old secrets without
   overwriting them first, so someone who can already read the app's memory might find
-  them. Nothing is written to disk, and media keys are overwritten.
+  them. Nothing is written to disk. The library overwrites its media keys. The app
+  overwrites its own copies too, but Dart may have moved them and left others behind.
 - A device that is already compromised, or a person who records the call.
 
 ## What gets built when
