@@ -105,6 +105,17 @@ class FakePortal extends DBusObject {
       ]);
 }
 
+/// A lock screen that is already showing.
+class FakeLock extends DBusObject {
+  FakeLock() : super(DBusObjectPath('/org/gnome/ScreenSaver'));
+
+  @override
+  Future<DBusMethodResponse> handleMethodCall(DBusMethodCall call) async =>
+      call.name == 'GetActive'
+      ? DBusMethodSuccessResponse([const DBusBoolean(true)])
+      : DBusMethodErrorResponse.unknownMethod();
+}
+
 void main() {
   late Directory folder;
   late DBusServer server;
@@ -254,6 +265,26 @@ void main() {
     await settle();
     await watcher.stop();
     expect((await result as CannotWatch).reason, CannotWatchReason.stopped);
+  });
+
+  test('stopping right after starting ends the start', () async {
+    final result = watcher.start(HoldKey.f9);
+    await watcher.stop();
+    expect((await result as CannotWatch).reason, CannotWatchReason.stopped);
+    expect(portal.bound, isEmpty);
+  });
+
+  test('ignores the key when the screen is locked from the start', () async {
+    await desktop.registerObject(FakeLock());
+    await watcher.start(HoldKey.f9);
+    await portal.press('talk-f9');
+    await settle();
+    expect(changes, isEmpty);
+    await lock(locked: false);
+    await settle();
+    await portal.press('talk-f9');
+    await settle();
+    expect(changes, [true]);
   });
 
   test('says when the person refuses', () async {
