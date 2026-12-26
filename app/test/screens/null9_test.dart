@@ -21,7 +21,6 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/updates/update_checks.dart';
-import 'package:null9/voice_input/talk_key_settings.dart';
 import 'package:null9/voice_input/voice_gate.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
@@ -1688,9 +1687,6 @@ void main() {
       expect(button('Test my microphone'), findsOneWidget);
       await tapOn(tester, find.text('While I hold a key'));
       expect(voice.settings.mode, VoiceMode.pushToTalk);
-      await tapOn(tester, find.text('Shortcuts'));
-      expect(find.byType(TalkKeySettings), findsOneWidget);
-      await tapOn(tester, find.text('Voice and sound'));
       calls.state.value = const CallState(phase: CallPhase.inCall);
       await tester.pumpAndSettle();
       expect(button('Test my microphone'), findsNothing);

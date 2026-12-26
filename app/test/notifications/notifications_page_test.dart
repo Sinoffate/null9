@@ -129,6 +129,7 @@ void main() {
       device: Settings(FakeSettingsStore()),
       connect: (_, _) => throw UnimplementedError(),
       onNotices: (_, _) {},
+      onTurnedOff: () {},
     );
     addTearDown(choices.dispose);
     await open(

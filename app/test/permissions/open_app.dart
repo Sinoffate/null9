@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/screens/null9.dart';
@@ -11,6 +12,7 @@ import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/updates/update_checks.dart';
+import 'package:null9/voice_input/voice_input.dart';
 
 import '../fake_voice.dart';
 import '../fake_call_service.dart';
@@ -129,6 +131,10 @@ class OpenApp {
     ..memberList = people;
   final live = FakeLive();
   final calls = FakeCallService();
+  late final VoiceInput voice = voiceFor(calls);
+
+  /// Null as on a phone, unless a test sets it before it opens the app.
+  Hotkeys? hotkeys;
   late AppModel app;
 
   FakePermissionApi get permissions => api.permissions;
@@ -147,7 +153,8 @@ class OpenApp {
           'token',
           api.account,
         ),
-      voice: voiceFor(calls),
+      voice: voice,
+      hotkeys: hotkeys,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,

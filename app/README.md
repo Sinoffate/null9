@@ -53,7 +53,7 @@ It asks for a LiveKit address, a call token and a test key.
 
 `packages/global_keys/` tells the app whether the talk key is held, also while a game is in
 front. `lib/voice_input/` uses that, or how loud someone is, to open their microphone in a
-call. People choose in the settings, under "Voice and sound" and "Shortcuts". A phone has no
+call. People choose in the settings, under "Voice and sound" and "Hotkeys". A phone has no
 key to hold, so the call has a large button there. It closes the microphone when the finger
 lifts, the call reconnects, or anything else takes its place.
 
@@ -85,12 +85,19 @@ measurements are in [#74](https://github.com/Sinoffate/null9/issues/74).
 ### Hotkeys
 
 The same package tells when a hotkey is pressed. `lib/hotkeys/` has the actions, the choices
-and the settings page. **The app does not use them yet:** the page and the actions still have
-to be connected.
+and the settings page. `home_screen.dart` does what a hotkey asks for, through the same
+`CallActions` as the buttons in `call_bar.dart`, so a hotkey can never do more than its button.
 
+- Mute, deafen, leave and share work during a call, also while another app is in front. They
+  have no key in a new app. Changing the channel and search work only in Null9.
+- Starting to share brings Null9 to the front, where the person picks what to share. A system
+  can refuse that, and then only marks Null9 in its list of windows.
 - A press counts once, when the key goes down while exactly the chosen Ctrl, Shift and left
   Alt are held. A key that was already down when the call began or the screen was unlocked
   has to be let go first.
+- GNOME does not report the release when Ctrl, Shift or Alt goes up before the key. A quick
+  second press then counts up to 150 ms late. Letting go in the moment when GNOME begins to
+  repeat the key, after half a second, can count as two presses.
 - Keys that type need Ctrl or Alt. Right Alt never counts, because it types characters on
   many keyboards.
 - The limits above apply, and one more on X11: with a separate locker such as i3lock, a
