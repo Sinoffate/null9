@@ -39,6 +39,8 @@ The first version of the app, for testing calls between a few people.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
+- Join a call to listen when the system blocks your microphone or none is connected. Null9
+  says so and helps you allow it, without leaving the call.
 - Set your own hotkeys to mute, deafen, leave a call and share your screen on Windows and
   Linux, also when a game is in front. Others change the channel and open the search.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows

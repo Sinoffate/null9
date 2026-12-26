@@ -12,7 +12,7 @@ import 'share_support.dart';
 abstract interface class CallService {
   ValueListenable<CallState> get state;
 
-  /// Joins unmuted. Throws a [CallException] if it can't. Leaving in the
+  /// Joins unmuted, or muted if there is a [MicrophoneProblem]. Throws a [CallException] if it can't. Leaving in the
   /// meantime cancels it.
   ///
   /// Push to talk and voice activation start with [microphoneOpen] false, so
@@ -39,6 +39,10 @@ abstract interface class CallService {
   ///
   /// Nobody sees this as muting. It never opens a muted microphone.
   Future<void> setMicrophoneOpen(bool open);
+
+  /// Does what helps against [CallState.microphoneProblem]: lets the system ask again, or
+  /// opens its settings. The person stays muted until they unmute themselves.
+  Future<void> fixMicrophone();
 
   /// Chooses how to take noise out of the microphone, for this call and later ones.
   Future<void> setNoiseSuppression(NoiseSuppression choice);
@@ -100,6 +104,25 @@ enum NotPrivate {
   brokenRule,
 }
 
+/// Why nobody can hear this person, though they may speak.
+enum MicrophoneProblem {
+  /// They did not let Null9 use the microphone, and the system can ask them again.
+  refused('Microphone blocked', 'Null9 may not use your microphone.'),
+
+  /// Only the settings of the system can allow it.
+  blocked(
+    'Microphone blocked',
+    'Null9 may not use your microphone. Allow it in the system settings.',
+  ),
+
+  missing('No microphone', 'No microphone is connected.');
+
+  const MicrophoneProblem(this.short, this.message);
+
+  final String short;
+  final String message;
+}
+
 enum CallPhase { idle, joining, inCall, reconnecting }
 
 @immutable
@@ -109,6 +132,7 @@ class CallState {
     this.isMuted = false,
     this.isDeafened = false,
     this.maySpeak = true,
+    this.microphoneProblem,
     this.isMicrophoneOpen = false,
     this.delay,
     this.people = const [],
@@ -125,6 +149,9 @@ class CallState {
   /// Whether the media server takes sound from this person. When it stops, they
   /// are muted, and they stay muted once it is allowed again.
   final bool maySpeak;
+
+  /// They can listen meanwhile, and are muted. They stay muted when it is over.
+  final MicrophoneProblem? microphoneProblem;
 
   /// Whether others hear what this device's microphone picks up now.
   final bool isMicrophoneOpen;

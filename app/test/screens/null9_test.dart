@@ -754,6 +754,109 @@ void main() {
       expect(find.text('In Workshop'), findsNothing);
     });
 
+    _testDesktop('say what blocks the microphone, and help', (tester) async {
+      calls.microphoneProblem = MicrophoneProblem.refused;
+      await open(tester);
+      await join(tester);
+      expect(find.text('Null9 cannot use your microphone'), findsOneWidget);
+      expect(
+        find.textContaining('You can hear everyone, but they cannot hear you.'),
+        findsOneWidget,
+      );
+      // In the list of people and in the call bar.
+      expect(find.text('Microphone blocked'), findsNWidgets(2));
+      await tapOn(tester, button('Allow microphone'));
+      expect(calls.fixCount, 1);
+
+      calls.findMicrophone(MicrophoneProblem.blocked);
+      await tester.pumpAndSettle();
+      expect(button('Allow microphone'), findsNothing);
+      calls.fixError = const CallException('No such page.');
+      await tapOn(tester, button('Open settings'));
+      expect(find.text('No such page.'), findsOneWidget);
+      // That covers the call bar for a moment.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      calls.findMicrophone(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Null9 cannot use your microphone'), findsNothing);
+      expect(find.textContaining('Unmute when you are ready'), findsOneWidget);
+      expect(calls.state.value.isMicrophoneOpen, isFalse);
+      await tapOn(tester, button('Unmute'));
+      expect(calls.state.value.isMuted, isFalse);
+    });
+
+    _testDesktop('say that there is no microphone', (tester) async {
+      calls.microphoneProblem = MicrophoneProblem.missing;
+      await open(tester);
+      await join(tester);
+      expect(find.text('No microphone is connected'), findsOneWidget);
+      expect(find.text('No microphone'), findsNWidgets(2));
+      expect(button('Open settings'), findsNothing);
+      // The call bar stays when another channel is open, and so does the reason.
+      await tapOn(tester, find.text('netcode'));
+      expect(find.text('No microphone'), findsOneWidget);
+      await tapOn(tester, button('Unmute'));
+      expect(find.text('No microphone is connected.'), findsOneWidget);
+    });
+
+    _testDesktop('say first that a moderator muted someone', (tester) async {
+      calls.microphoneProblem = MicrophoneProblem.blocked;
+      await open(tester);
+      await join(tester);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        isMuted: true,
+        maySpeak: false,
+        microphoneProblem: MicrophoneProblem.blocked,
+        people: [FakeCallService.me],
+        notPrivate: null,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Null9 cannot use your microphone'), findsNothing);
+      expect(find.textContaining('You may not speak here'), findsWidgets);
+    });
+
+    for (final scale in [1.0, 2.0]) {
+      testWidgets('show a blocked microphone on a phone, text times $scale', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        calls.microphoneProblem = MicrophoneProblem.blocked;
+        voice = voiceFor(
+          calls,
+          settings: const VoiceSettings(mode: VoiceMode.pushToTalk),
+        );
+        await open(tester, size: _phone);
+        await join(tester);
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('in your phone settings'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          button('Open settings'),
+          50,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(button('Open settings'));
+        await tester.pumpAndSettle();
+        await tapOn(tester, button('Open settings'));
+        expect(calls.fixCount, 1);
+        // Holding the button does nothing.
+        final finger = await tester.startGesture(
+          tester.getCenter(find.byType(TalkButton)),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        expect(calls.isMicrophoneOpen, isFalse);
+        await finger.up();
+        await tester.pumpAndSettle();
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        handle.dispose();
+      });
+    }
+
     CallPerson device(String id, String name, {bool isConnected = true}) =>
         CallPerson(
           id: id,

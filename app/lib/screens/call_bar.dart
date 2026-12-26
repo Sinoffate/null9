@@ -344,6 +344,7 @@ class MicrophoneSign extends StatelessWidget {
   final bool isCallOpen;
 
   String get _text {
+    if (state.microphoneProblem case final problem?) return problem.short;
     if (state.isMuted) return 'You are muted';
     if (state.isMicrophoneOpen) return 'Others hear you';
     final settings = voice.settings;

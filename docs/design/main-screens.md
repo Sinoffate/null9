@@ -243,8 +243,10 @@ People start from a ready-made theme and change it with a live preview. The
   sound from the call, because that sound may not come from the person shown. Share is
   disabled. The only ways on are to join again or leave. There is no way to continue
   without encryption.
-- **Microphone blocked:** the person can still listen. The button opens the system's
-  settings, and the microphone works as soon as it is allowed, without joining again.
+- **Microphone blocked:** the person can still listen, and is muted. The button asks again,
+  or opens the system's settings where that is not possible. Once the microphone is allowed,
+  they unmute without joining again. Nothing opens it for them. The same screen says when no
+  microphone is connected.
 - **Screen capture refused:** the call goes on. "Try again" opens the choice once more.
   Closing the system's window counts as cancelling and is not treated as a fault.
 - **No permission:** names the channel or action, and says to ask someone who manages the
