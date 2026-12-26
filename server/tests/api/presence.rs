@@ -220,6 +220,12 @@ async fn losing_access_ends_that_persons_part_in_a_call(db: PgPool) {
     // Signing out one device leaves the other in the call.
     phone.post("/sign-out", Value::Null).await.ok(204);
     media.wait_for(&lounge, &[&host, &bobs, &cats]).await;
+    // A timeout ends their part too, for as long as it lasts.
+    let timeout = format!("/servers/{id}/timeouts/{}", bob.id);
+    ann.put(&timeout, json!({ "minutes": 5 })).await.ok(200);
+    media.wait_for(&lounge, &[&host, &cats]).await;
+    ann.delete(&timeout).await.ok(204);
+    media.set(json!({ (lounge.as_str()): [host, bobs, cats] }));
     // Even when the media server is away at that moment.
     media.fail();
     ann.delete(&format!("/servers/{id}/members/{}", bob.id)).await.ok(204);
