@@ -123,6 +123,8 @@ class TestPerson implements KeyChannel {
   @override
   void send(Map<String, Object?> message) => _socket?.add(jsonEncode(message));
   @override
+  final devices = CallDevices();
+  @override
   String nameOf(String userId) => 'someone';
 
   Future<void> connect() async {

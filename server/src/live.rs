@@ -26,7 +26,7 @@ use crate::{
     auth::Caller,
     batches::Batch,
     error::{Error, Result},
-    events::Wake,
+    events::{self, Wake},
     keys,
     messages::Message,
     presence::Present,
@@ -46,6 +46,7 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(75);
 // Close codes from 4000 up are ours to define.
 const BAD_HELLO: (u16, &str) = (4000, "expected a resume message");
 const SESSION_ENDED: (u16, &str) = (4001, "the session has ended");
+const ACCOUNT_DELETED: (u16, &str) = (4002, "the account was deleted");
 pub const RESTARTING: (u16, &str) = (1012, "the server is restarting");
 const TRY_AGAIN: (u16, &str) = (1013, "try again");
 
@@ -409,6 +410,11 @@ impl Feed {
                 if row.channel_id.is_some_and(|id| !access.can_view(id)) {
                     continue;
                 }
+                if row.kind == events::ACCOUNT_DELETED {
+                    // Too many messages may have changed to send each of them.
+                    self.wire.send(&ToApp::Resync { server_id, seq: row.seq }).await?;
+                    continue;
+                }
                 let is_message = row.channel_id.is_some();
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
@@ -477,13 +483,19 @@ pub struct Wire {
 
 impl Wire {
     pub async fn require_session(&self) -> Result<(), End> {
-        let valid: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM sessions WHERE id = $1 AND expires_at > now())",
+        let (is_valid, has_account): (bool, bool) = sqlx::query_as(
+            "SELECT EXISTS (SELECT FROM sessions WHERE id = $1 AND expires_at > now()),
+                 EXISTS (SELECT FROM users WHERE id = $2 AND NOT being_deleted)",
         )
         .bind(self.caller.session_id)
+        .bind(self.caller.user_id)
         .fetch_one(&self.db)
         .await?;
-        if valid { Ok(()) } else { Err(End::Close(SESSION_ENDED)) }
+        match (is_valid, has_account) {
+            (true, _) => Ok(()),
+            (false, true) => Err(End::Close(SESSION_ENDED)),
+            (false, false) => Err(End::Close(ACCOUNT_DELETED)),
+        }
     }
 
     pub async fn send(&mut self, message: &impl Serialize) -> Result<(), End> {
