@@ -1,0 +1,287 @@
+import 'package:flutter/foundation.dart';
+
+/// What the Null9 server sends. See `docs/server-api.md`.
+typedef Json = Map<String, Object?>;
+
+List<T> listOf<T>(Object? json, T Function(Json) read) => [
+  for (final item in json as List) read(item as Json),
+];
+
+@immutable
+class Account {
+  const Account({
+    required this.id,
+    required this.username,
+    required this.displayName,
+    this.isAdmin = false,
+  });
+
+  Account.fromJson(Json json)
+    : id = json['id'] as String,
+      username = json['username'] as String,
+      displayName = json['display_name'] as String,
+      isAdmin = json['is_admin'] as bool;
+
+  final String id;
+  final String username;
+  final String displayName;
+
+  /// May create servers.
+  final bool isAdmin;
+}
+
+class SignedIn {
+  const SignedIn(this.account, this.token);
+
+  SignedIn.fromJson(Json json)
+    : account = Account.fromJson(json['account'] as Json),
+      token = json['token'] as String;
+
+  final Account account;
+  final String token;
+}
+
+@immutable
+class ServerSummary {
+  const ServerSummary({required this.id, required this.name, this.seq = 0});
+
+  ServerSummary.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      seq = json['seq'] as int;
+
+  final String id;
+  final String name;
+
+  /// The newest event when this was read.
+  final int seq;
+}
+
+@immutable
+class ServerDetails extends ServerSummary {
+  const ServerDetails({
+    required super.id,
+    required super.name,
+    super.seq,
+    this.permissions = const {},
+    this.groups = const [],
+    this.channels = const [],
+  });
+
+  ServerDetails.fromJson(super.json)
+    : permissions = _permissions(json),
+      groups = listOf(json['groups'], Group.fromJson),
+      channels = listOf(json['channels'], Channel.fromJson),
+      super.fromJson();
+
+  final Set<String> permissions;
+  final List<Group> groups;
+  final List<Channel> channels;
+
+  ServerDetails withChannels(List<Channel> channels) => ServerDetails(
+    id: id,
+    name: name,
+    seq: seq,
+    permissions: permissions,
+    groups: groups,
+    channels: channels,
+  );
+}
+
+Set<String> _permissions(Json json) => {
+  for (final name in json['permissions'] as List) name as String,
+};
+
+@immutable
+class Group {
+  const Group({required this.id, required this.name});
+
+  Group.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String;
+
+  final String id;
+  final String name;
+}
+
+enum ChannelKind { text, voice }
+
+@immutable
+class Channel {
+  const Channel({
+    required this.id,
+    required this.name,
+    required this.kind,
+    this.topic = '',
+    this.groupId,
+    this.readSeq = 0,
+    this.unread = 0,
+    this.mentions = 0,
+    this.permissions = const {},
+  });
+
+  Channel.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      kind = ChannelKind.values.byName(json['kind'] as String),
+      topic = json['topic'] as String,
+      groupId = json['group_id'] as String?,
+      readSeq = json['read_seq'] as int,
+      unread = json['unread'] as int,
+      mentions = json['mentions'] as int,
+      permissions = _permissions(json);
+
+  final String id;
+  final String name;
+  final ChannelKind kind;
+  final String topic;
+  final String? groupId;
+  final int readSeq;
+  final int unread;
+  final int mentions;
+  final Set<String> permissions;
+
+  bool may(String permission) => permissions.contains(permission);
+
+  Channel withRead({int? readSeq, int unread = 0, int mentions = 0}) => Channel(
+    id: id,
+    name: name,
+    kind: kind,
+    topic: topic,
+    groupId: groupId,
+    readSeq: readSeq ?? this.readSeq,
+    unread: unread,
+    mentions: mentions,
+    permissions: permissions,
+  );
+}
+
+@immutable
+class Member {
+  const Member({
+    required this.id,
+    required this.username,
+    required this.displayName,
+  });
+
+  Member.fromJson(Json json)
+    : id = json['id'] as String,
+      username = json['username'] as String,
+      displayName = json['display_name'] as String;
+
+  final String id;
+  final String username;
+  final String displayName;
+}
+
+@immutable
+class Message {
+  const Message({
+    required this.id,
+    required this.channelId,
+    required this.seq,
+    required this.authorId,
+    required this.authorName,
+    required this.body,
+    required this.nonce,
+    required this.createdAt,
+    this.threadRootId,
+    this.isEdited = false,
+    this.isDeleted = false,
+    this.replyCount = 0,
+    this.lastReplyAt,
+    this.lastReplyBy,
+  });
+
+  Message.fromJson(Json json)
+    : id = json['id'] as String,
+      channelId = json['channel_id'] as String,
+      seq = json['seq'] as int,
+      authorId = json['author_id'] as String,
+      authorName = json['author_name'] as String,
+      body = json['body'] as String,
+      nonce = json['nonce'] as String,
+      createdAt = DateTime.parse(json['created_at'] as String).toLocal(),
+      threadRootId = json['thread_root_id'] as String?,
+      isEdited = json['edited_at'] != null,
+      isDeleted = json['deleted'] as bool,
+      replyCount = json['reply_count'] as int,
+      lastReplyAt = switch (json['last_reply_at']) {
+        final String time => DateTime.parse(time).toLocal(),
+        _ => null,
+      },
+      lastReplyBy = json['last_reply_by'] as String?;
+
+  final String id;
+  final String channelId;
+
+  /// Orders the messages of a server.
+  final int seq;
+  final String authorId;
+  final String authorName;
+
+  /// As typed by whoever sent it, so never trusted.
+  final String body;
+
+  /// Chosen by the sending app.
+  final String nonce;
+  final DateTime createdAt;
+  final String? threadRootId;
+  final bool isEdited;
+  final bool isDeleted;
+  final int replyCount;
+  final DateTime? lastReplyAt;
+  final String? lastReplyBy;
+
+  bool mentions(String userId) => body.contains('<@$userId>');
+
+  /// This message once [reply] was added to its thread. Adding the same reply
+  /// again changes nothing.
+  Message withReply(Message reply) {
+    if (!reply.createdAt.isAfter(lastReplyAt ?? createdAt)) return this;
+    return Message(
+      id: id,
+      channelId: channelId,
+      seq: seq,
+      authorId: authorId,
+      authorName: authorName,
+      body: body,
+      nonce: nonce,
+      createdAt: createdAt,
+      threadRootId: threadRootId,
+      isEdited: isEdited,
+      isDeleted: isDeleted,
+      replyCount: replyCount + 1,
+      lastReplyAt: reply.createdAt,
+      lastReplyBy: reply.authorId,
+    );
+  }
+}
+
+class MessagePage {
+  const MessagePage(this.messages, {this.hasMore = false});
+
+  MessagePage.fromJson(Json json)
+    : messages = listOf(json['messages'], Message.fromJson),
+      hasMore = json['has_more'] as bool;
+
+  /// Oldest first.
+  final List<Message> messages;
+  final bool hasMore;
+}
+
+/// What it takes to connect to the call in one voice channel.
+class CallGrant {
+  const CallGrant({required this.url, required this.token, this.maxFps});
+
+  CallGrant.fromJson(Json json)
+    : url = json['url'] as String,
+      token = json['token'] as String,
+      maxFps = (json['screen_limits'] as Json)['max_fps'] as int?;
+
+  final String url;
+  final String token;
+
+  /// The most frames a second to share a screen at, if there is a limit.
+  final int? maxFps;
+}

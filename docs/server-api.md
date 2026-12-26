@@ -70,9 +70,12 @@ wording:
 | `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1) | `create_invites` |
 | `DELETE /servers/{server}/invites/{invite}` | | Your own, or `manage_server` |
 | `POST /invites/accept` | `code` | |
+| `GET /servers/{server}/timeouts` | | `time_out_members` |
+| `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
+| `DELETE /servers/{server}/timeouts/{user}` | | `time_out_members` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
-`owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions`, `roles`, channel `groups`, and the
+`owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. A group has
@@ -83,6 +86,20 @@ unread replies (`unread`) and unread mentions (`mentioned`).
 
 Members come 200 at a time, ordered by id. For the next ones, pass the last id as
 `after`.
+
+### Timeouts
+
+Someone who is timed out can only read. Everything that takes a permission other than
+`view_channel` is refused, in the channels and in the server as a whole. They can still
+leave, and delete their own messages.
+
+- A timeout lasts from 1 minute to 28 days (40,320 minutes) and ends by itself. `until`
+  is when. Giving another one replaces it, and `DELETE` ends it early.
+- Only someone who ranks above a person can time them out, or end their timeout. Ranks
+  count when it is given: it stays if whoever gave it leaves or loses their role.
+- Leaving the server and coming back does not end it.
+- `GET /servers/{server}` has `timed_out_until` for the caller, or `null`. No live event
+  announces that the time is up, so the app loads the server again at that moment.
 
 ## Roles and permissions
 
@@ -97,14 +114,15 @@ All of these need `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
   kick or ban members ranked below them. The owner outranks everyone.
 - Nobody can give away or take away a permission that they lack. For giving, taking or
   deleting a role, that includes what the role allows or denies in channels and groups.
-- `administrator` and the owner can do everything, in every channel.
+- `administrator` and the owner can do everything, in every channel. A timeout still stops
+  an administrator, but never the owner.
 
 ## Channels
 
@@ -203,6 +221,7 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `owner` | They own the server |
 | `administrator` | The roles in `role_ids` make them an administrator |
 | `cannot_view` | They cannot see the channel, so nothing else is allowed |
+| `timeout` | They are timed out |
 | `override_for_person` | The override for them |
 | `override_for_roles` | The overrides for the roles in `role_ids` |
 | `override_for_everyone` | The override for everyone |
@@ -295,6 +314,27 @@ To share a file:
 - The server always sends files as unknown data to be saved, whatever they contain. The
   app may preview a file, but must treat the name and contents as untrusted.
 
+## Notifications
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /me/notifications` | | |
+| `PUT /me/do-not-disturb` | `on` | |
+| `PUT /servers/{server}/notifications` | `level` | Membership |
+| `PUT /channels/{channel}/notifications` | `level` | `view_channel` |
+
+These settings are the same on all of a person's devices, and nobody else can see them.
+The app decides from them which live updates to show as notifications.
+
+- `level` is `all`, `mentions` or `nothing`. `mentions` includes replies in followed
+  threads, and is where every server starts.
+- `GET` returns `do_not_disturb`, `servers` and `channels`. The last two hold levels by id.
+  `channels` lists only those that differ from their server. A `level` of `null` makes a
+  channel follow its server again.
+- Do not disturb silences everything.
+- Load the settings again after a lost connection, since a change may have been missed.
+- Leaving a server forgets its settings.
+
 ## Calls
 
 `POST /channels/{channel}/call` works in voice channels and needs `connect`. It returns
@@ -312,9 +352,19 @@ apply them before a share starts, and again when `server_updated` arrives. They 
 the owner's connection, but a changed app could ignore them: the media server cannot
 see inside encrypted video. Setting `screen_limits` replaces all three.
 
-**Known gap:** kicking or banning someone, ending their session, or taking away `connect`
-or `view_channel`, also through a group, does not yet end a call they are in, and a token they already hold still works for up to 5 minutes. See
-[issue 32](https://github.com/Sinoffate/null9/issues/32).
+**Losing access during a call.** About once a second, the server compares everyone in a
+call with what they may do now:
+
+- Someone who was kicked, banned or signed out, or who lost `connect` or `view_channel`,
+  also through a group, is disconnected. So is everyone in a deleted channel. Coming
+  back with an old token does not last.
+- Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
+  LiveKit tells the app about its new permissions. Getting one back works the same way.
+- This also works after either server restarts. While LiveKit cannot be reached, the
+  server keeps trying.
+
+LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
+any room that is named like a channel.
 
 ## Live updates
 
@@ -339,6 +389,7 @@ start from now. The server then sends:
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
+| `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
@@ -349,7 +400,7 @@ start from now. The server then sends:
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.
 - `seq` skips numbers when something happens that the person may not see.
-- The last three messages in the first table have no number, and are not repeated after
+- The last four messages in the first table have no number, and are not repeated after
   a lost connection. Load the server again to get the current unread state.
 - An event can arrive twice, so apply it by message id.
 - Answer pings, which WebSocket libraries do by themselves. The server drops an app

@@ -17,8 +17,8 @@ for each figure, one speech clip, and no real microphone or speaker.
 
 LiveKit has no setting for constant bitrate, in its web client or in the app's Flutter
 kit. The test adds `cbr=1` to the Opus line of the server's answer before the browser
-reads it, and the browser then sends packets of one size. The app has to make the same
-edit. That has not been tried in the app yet.
+reads it, and the browser then sends packets of one size. The app makes the same edit, in
+`app/lib/call/constant_bitrate.dart`. In real calls on Linux, its packets had one size too.
 
 ## Constant or variable bitrate
 

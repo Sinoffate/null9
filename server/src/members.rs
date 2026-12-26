@@ -137,7 +137,8 @@ pub async fn ban(
     let banned = sqlx::query(
         "INSERT INTO bans (server_id, user_id, banned_by, reason)
          SELECT $1, id, $3, $4 FROM users WHERE id = $2
-         ON CONFLICT (server_id, user_id) DO UPDATE SET reason = excluded.reason",
+         ON CONFLICT (server_id, user_id) DO UPDATE
+             SET reason = excluded.reason, banned_by = excluded.banned_by",
     )
     .bind(server_id)
     .bind(user_id)

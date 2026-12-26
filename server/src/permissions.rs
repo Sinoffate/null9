@@ -32,6 +32,8 @@ permissions! {
     CONNECT = 10, "connect";
     SPEAK = 11, "speak";
     SHARE_SCREEN = 12, "share_screen";
+    // 13 to 15 and 17 are taken by work that has not landed yet.
+    TIME_OUT_MEMBERS = 16, "time_out_members";
     ADD_REACTIONS = 18, "add_reactions";
 }
 
@@ -52,6 +54,9 @@ impl Permissions {
     pub const CHANNEL: Self = Self(
         Self::DEFAULT.0 | Self::MANAGE_ROLES.0 | Self::MANAGE_CHANNELS.0 | Self::MANAGE_MESSAGES.0,
     );
+
+    /// All that is left to someone during a timeout.
+    pub const TIMED_OUT: Self = Self::VIEW_CHANNEL;
 
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0

@@ -1,0 +1,219 @@
+import 'dart:math';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'look.dart';
+
+/// Every colour and size that the screens use, worked out from a [Look].
+///
+/// Whatever the look asks for, text, warnings and call controls stay readable.
+@immutable
+class Palette extends ThemeExtension<Palette> {
+  const Palette._({
+    required this.look,
+    required this.main,
+    required this.panel,
+    required this.code,
+    required this.line,
+    required this.text,
+    required this.muted,
+    required this.warning,
+    required this.danger,
+    required this.list,
+    required this.bar,
+    required this.selection,
+    required this.listText,
+    required this.listMuted,
+    required this.listAccent,
+    required this.accent,
+    required this.onAccent,
+  });
+
+  factory Palette.of(Look look) {
+    final main = look.background;
+    final text = _readable(look.text, [main]);
+    final panel = _shade(main, text, 0.07);
+    final code = _shade(main, text, 0.04);
+    final list = look.list;
+    final listText = _readable(_ink(list), [list]);
+    final selection = _shade(list, listText, 0.16);
+    final bar = _darker(list, listText);
+    return Palette._(
+      look: look,
+      main: main,
+      panel: panel,
+      code: code,
+      line: _mix(main, text, 0.2),
+      text: text,
+      muted: _readable(_mix(text, main, 0.28), [main, panel]),
+      warning: _readable(look.accent, [main, panel]),
+      danger: _readable(leaveColour, [main, panel]),
+      list: list,
+      bar: bar,
+      selection: selection,
+      listText: listText,
+      listMuted: _readable(_mix(listText, list, 0.25), [list, bar, selection]),
+      listAccent: _readable(look.accent, [list, bar]),
+      accent: look.accent,
+      onAccent: _readable(_ink(look.accent), [look.accent]),
+    );
+  }
+
+  /// The one fill that no theme can change.
+  static const leaveColour = Color(0xFFFF927C);
+
+  final Look look;
+
+  final Color main, panel, code, line, text, muted, warning, danger;
+  final Color list, bar, selection, listText, listMuted, listAccent;
+  final Color accent, onAccent;
+
+  Color get leave => leaveColour;
+  Color get onLeave => const Color(0xFF2B0B04);
+
+  Brightness get brightness => ThemeData.estimateBrightnessForColor(main);
+
+  bool get _roomy => look.spacing == Spacing.roomy;
+  double get rowHeight => _roomy ? 36 : 28;
+  double get gap => _roomy ? 22 : 12;
+  Radius get _corner => Radius.circular(look.corners == Corners.round ? 10 : 2);
+  BorderRadius get corners => BorderRadius.all(_corner);
+
+  double get textScale => switch (look.textSize) {
+    TextSize.small => 0.875,
+    TextSize.medium => 1,
+    TextSize.large => 1.1875,
+  };
+
+  ThemeData get theme {
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: accent,
+          brightness: brightness,
+        ).copyWith(
+          primary: accent,
+          onPrimary: onAccent,
+          surface: main,
+          onSurface: text,
+          onSurfaceVariant: muted,
+          outline: muted,
+          outlineVariant: line,
+          error: danger,
+        );
+    final shape = RoundedRectangleBorder(borderRadius: corners);
+    final border = OutlineInputBorder(
+      borderRadius: corners,
+      borderSide: BorderSide(color: muted),
+    );
+    const buttonText = TextStyle(
+      fontFamily: textFont,
+      fontSize: 16,
+      fontWeight: FontWeight.bold,
+      letterSpacing: 0,
+    );
+    const even = TextStyle(letterSpacing: 0);
+    return ThemeData(
+      colorScheme: scheme,
+      fontFamily: textFont,
+      textTheme: const TextTheme(
+        bodyLarge: even,
+        bodyMedium: even,
+        bodySmall: even,
+        labelLarge: even,
+        titleMedium: even,
+      ),
+      scaffoldBackgroundColor: main,
+      dividerColor: line,
+      dialogTheme: DialogThemeData(backgroundColor: panel, shape: shape),
+      inputDecorationTheme: InputDecorationThemeData(
+        filled: true,
+        fillColor: panel,
+        border: border,
+        enabledBorder: border,
+        hintStyle: TextStyle(color: muted),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: shape,
+          minimumSize: const Size(48, 48),
+          textStyle: buttonText,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: text,
+          side: BorderSide(color: muted),
+          shape: shape,
+          minimumSize: const Size(48, 48),
+          textStyle: buttonText,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: text, shape: shape),
+      ),
+      extensions: [this],
+    );
+  }
+
+  static const textFont = 'Atkinson Hyperlegible Next';
+  static const codeFont = 'Atkinson Hyperlegible Mono';
+
+  @override
+  Palette copyWith() => this;
+
+  @override
+  Palette lerp(Palette? other, double t) =>
+      t < 0.5 || other == null ? this : other;
+}
+
+extension PaletteOfContext on BuildContext {
+  Palette get palette => Theme.of(this).extension<Palette>()!;
+}
+
+/// How far apart two colours are, from 1 to 21, as WCAG measures it.
+double contrast(Color a, Color b) {
+  final x = a.computeLuminance(), y = b.computeLuminance();
+  return (max(x, y) + 0.05) / (min(x, y) + 0.05);
+}
+
+const _black = Color(0xFF000000), _white = Color(0xFFFFFFFF);
+const _enough = 4.5;
+
+Color _mix(Color from, Color to, double amount) =>
+    Color(Color.lerp(from, to, amount)!.toARGB32());
+
+Color _ink(Color back) {
+  const dark = Color(0xFF10191B);
+  return contrast(_white, back) > contrast(dark, back) ? _white : dark;
+}
+
+bool _isReadable(Color front, List<Color> backs) =>
+    backs.every((back) => contrast(front, back) >= _enough);
+
+/// Moves [front] towards black or white until it can be read on all [backs].
+Color _readable(Color front, List<Color> backs) {
+  final end = contrast(_white, backs.first) > contrast(_black, backs.first)
+      ? _white
+      : _black;
+  for (var step = 0; step < 20; step++) {
+    final candidate = _mix(front, end, step / 20);
+    if (_isReadable(candidate, backs)) return candidate;
+  }
+  return end;
+}
+
+/// Moves [back] towards [front], or away if [front] would be hard to read.
+Color _shade(Color back, Color front, double amount) {
+  final shaded = _mix(back, front, amount);
+  if (_isReadable(front, [shaded])) return shaded;
+  return _mix(back, _opposite(front), amount);
+}
+
+Color _darker(Color back, Color front) {
+  final shaded = _mix(back, _black, 0.3);
+  if (_isReadable(front, [shaded])) return shaded;
+  return _mix(back, _opposite(front), 0.3);
+}
+
+Color _opposite(Color colour) =>
+    colour.computeLuminance() > 0.18 ? _black : _white;
