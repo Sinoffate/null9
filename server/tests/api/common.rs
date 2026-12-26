@@ -141,6 +141,11 @@ impl Reply {
 }
 
 impl Client {
+    /// The same signed-in device, after the server came back at another address.
+    pub fn on(&self, server: &TestServer) -> Self {
+        Self { address: server.address, ..self.clone() }
+    }
+
     pub async fn send(&self, method: Method, path: &str, body: Option<Value>) -> Reply {
         self.send_from("192.0.2.1", method, path, body).await
     }

@@ -209,11 +209,13 @@ If another web proxy is in front, it may have an upload limit of its own.
 Back up before every update. This works while the server is running:
 
 ```sh
-(umask 077; docker compose exec -T database pg_dump -U null9 -Fc null9 > null9.backup)
+(umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
+    --exclude-table-data=call_groups null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 
-Do them in that order, so that every file a message mentions is there. Copy both to
+The first command leaves out calls that are going on, because an old copy could bring back
+someone who was removed since. Do them in that order, so that every file a message mentions is there. Copy both to
 another machine, and keep them private: they hold every message and shared file, and a
 hash of every password. To put them back:
 

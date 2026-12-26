@@ -73,7 +73,7 @@ impl Default for Limits {
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             call_messages: Bucket::new(60.0, 5.0),
-            call_changes: Bucket::new(10.0, 1.0 / 6.0),
+            call_changes: Bucket::new(10.0, 0.1),
         }
     }
 }

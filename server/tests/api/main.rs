@@ -3,6 +3,7 @@
 mod accounts;
 mod common;
 mod files;
+mod keys;
 mod live;
 mod log;
 mod messages;

@@ -2,8 +2,8 @@
 
 How the people in a call agree on keys that no server sees. The choice of MLS and
 OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
-for groups and commits, and the app's side of a group, are in `call-keys/`. The app does
-not use them yet.
+for groups and commits, and the app's side of a group, are in `call-keys/`. The Null9
+server's half is built. The app does not use its half yet.
 
 ## The idea
 
@@ -78,6 +78,11 @@ ends, or a moderator lets the person back in, none of their devices is:
 This also covers people who lose permission to join the channel, and people in a timeout.
 When the timeout ends or a moderator ends it, the block it caused ends too. A block with
 another cause stays. Leaving, or losing connection, does not block anyone from coming back.
+
+The server keeps no separate list of these removals. Being kicked or banned, or losing
+`connect`, is already on disk. The server looks at the permissions of everyone in a call
+before each message and once a second, so someone counts as let back in as soon as they
+have `connect` again.
 
 New keys are not enough on their own. Someone whose app has lost the Null9 server keeps
 talking with the old key, because the call carries on without that server. So as soon as

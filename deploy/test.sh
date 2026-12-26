@@ -153,7 +153,8 @@ EOF
 api POST "/channels/$text/messages" id "{\"nonce\":\"$file\",\"file_ids\":[\"$file\"]}" >/dev/null
 
 # The same commands as in docs/self-hosting.md.
-docker compose exec -T database pg_dump -U null9 -Fc null9 > "$work/backup"
+docker compose exec -T database pg_dump -U null9 -Fc \
+    --exclude-table-data=call_groups null9 > "$work/backup"
 tar -cf "$work/files.tar" -C files --exclude=./partial .
 rm -rf files/??
 expect "a lost file is reported as lost" 410 "https://$site/api/v1/files/$file" "$session"

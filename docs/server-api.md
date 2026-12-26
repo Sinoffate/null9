@@ -380,6 +380,9 @@ apply them before a share starts, and again when `server_updated` arrives. They 
 the owner's connection, but a changed app could ignore them: the media server cannot
 see inside encrypted video. Setting `screen_limits` replaces all three.
 
+The apps agree on the keys over [live updates](#live-updates), with the messages in
+[call-key-messages.md](call-key-messages.md).
+
 **Losing access during a call.** About once a second, the server compares everyone in a
 call with what they may do now:
 
@@ -475,6 +478,8 @@ start from now. The server then sends:
 | Messages and edits by one person | 20, then 2 a second |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
+| Call key messages from one device | 60, then 5 a second |
+| Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Live connections by one person | 20 |
 
 The first limit counts each address alone, so that a stranger cannot lock someone out
@@ -497,6 +502,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
+| `NULL9_CALL_SIGNING_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Signs what the server asks of the people in a call, and cannot decrypt anything. Without it, apps cannot agree on call keys. Changing it ends calls |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The same as LiveKit's. The secret needs 32 characters or more |
 
 - Add `_FILE` to any name to read the value from a file, such as
