@@ -45,6 +45,8 @@ pub struct Calls {
     server: Option<Arc<ServerKey>>,
     calls: Mutex<HashMap<Uuid, Loaded>>,
     lines: Mutex<HashMap<u64, mpsc::Sender<String>>>,
+    /// The people in each call who have to go, but who still have its keys.
+    removing: Mutex<HashMap<Uuid, HashSet<Uuid>>>,
     next_line: AtomicU64,
 }
 
@@ -68,6 +70,12 @@ impl Calls {
         let (sender, receiver) = mpsc::channel(QUEUE);
         lock(&self.lines).insert(id, sender);
         (Line { id, device: Device { user, session }, calls: HashSet::new() }, receiver)
+    }
+
+    /// The channel and user of everyone who has to go, but who still has a call's keys.
+    pub fn being_removed(&self) -> HashSet<(Uuid, Uuid)> {
+        let removing = lock(&self.removing);
+        removing.iter().flat_map(|(id, users)| users.iter().map(|user| (*id, *user))).collect()
     }
 
     fn send(&self, line: u64, channel_id: Uuid, say: Say) {
@@ -237,6 +245,12 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     }
     for (line, say) in outbox {
         app.keys.send(line, channel_id, say);
+    }
+    let removing = current.being_removed();
+    if removing.is_empty() {
+        lock(&app.keys.removing).remove(&channel_id);
+    } else {
+        lock(&app.keys.removing).insert(channel_id, removing);
     }
 }
 

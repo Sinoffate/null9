@@ -1,0 +1,31 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
+import 'package:null9/voice_input/voice_settings.dart';
+
+void main() {
+  test('settings survive being saved', () {
+    const settings = VoiceSettings(
+      microphoneId: 'mic',
+      speakerId: 'speaker',
+      mode: VoiceMode.pushToTalk,
+      threshold: 0.3,
+      talkKey: HoldButton.back,
+    );
+    final json = jsonDecode(jsonEncode(settings.toJson()));
+    final read = VoiceSettings.fromJson(json as Map<String, Object?>);
+    expect(read.toJson(), settings.toJson());
+    expect(read.talkKey, HoldButton.back);
+  });
+
+  test('anything unreadable gets its default', () {
+    final read = VoiceSettings.fromJson(const {
+      'microphone': 3,
+      'mode': 'shouting',
+      'threshold': 7,
+      'talkKey': 'no-such-key',
+    });
+    expect(read.toJson(), const VoiceSettings().toJson());
+  });
+}
