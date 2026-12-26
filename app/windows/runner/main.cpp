@@ -38,6 +38,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  // The app can also quit by itself, and then its window is still open. Closing
+  // it here lets go of Flutter first. The destructor would do so while the
+  // window still passes messages on to it, and crash.
+  window.Destroy();
+
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }
