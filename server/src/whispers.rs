@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::Caller,
+    deletion,
     error::{Error, Result},
     events::{self, Personal},
     extract::{Json, Path},
@@ -57,6 +58,7 @@ pub async fn block(app: State, caller: Caller, Path(user_id): Path<Uuid>) -> Res
         return Err(Error::Invalid("You can't block yourself.".into()));
     }
     let mut tx = app.db.begin().await?;
+    deletion::hold_off(&mut tx, caller.user_id).await?;
     // Finds nobody, and so fails with "not found", for an id that is not in use.
     sqlx::query_scalar::<_, i32>("SELECT 1 FROM users WHERE id = $1 FOR KEY SHARE")
         .bind(user_id)

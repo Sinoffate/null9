@@ -156,6 +156,19 @@ async fn is_last_admin(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
     Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
 }
 
+/// Keeps an account from being deleted until the transaction ends. Use it before saving
+/// something that refers to a person, unless they are known to be in a server that is
+/// locked. Fails if the account is already gone.
+pub async fn hold_off(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
+    let exists: Option<bool> = sqlx::query_scalar(
+        "SELECT true FROM users WHERE id = $1 AND NOT being_deleted FOR KEY SHARE",
+    )
+    .bind(user_id)
+    .fetch_optional(db)
+    .await?;
+    exists.map(|_| ()).ok_or(Error::Unauthorized("This account was deleted."))
+}
+
 /// Finishes every deletion that was started, for ever.
 pub async fn watch(app: App) {
     loop {
