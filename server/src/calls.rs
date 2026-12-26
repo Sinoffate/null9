@@ -1,7 +1,7 @@
 //! Lets people into voice channels. The media server does the rest: this server
 //! never sees audio, video or the keys that encrypt them.
 
-use jsonwebtoken::{EncodingKey, Header, encode, get_current_timestamp};
+use jsonwebtoken::get_current_timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -11,6 +11,7 @@ use crate::{
     channels::Kind,
     error::{Error, Result},
     extract::{Json, Path},
+    media,
     permissions::Permissions,
     servers::ScreenLimits,
 };
@@ -102,9 +103,6 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
             can_publish_sources: sources,
         },
     };
-    // The default header is HS256, which is what LiveKit expects.
-    let token = EncodingKey::from_secret(config.api_secret.as_bytes())
-        .and_then(|key| encode(&Header::default(), &grant, &key))
-        .map_err(|e| Error::Internal(format!("could not sign a call token: {e}")))?;
+    let token = media::sign(config, &grant)?;
     Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
 }
