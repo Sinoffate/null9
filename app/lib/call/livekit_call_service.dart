@@ -135,8 +135,7 @@ class LiveKitCallService implements CallService {
         if (notice != null) throw CallException(notice);
         return;
       }
-      await _close();
-      state.value = const CallState();
+      await _close(const CallState());
       throw CallException(problem);
     }
     _checks = Timer.periodic(const Duration(seconds: 2), (_) {
@@ -147,19 +146,17 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> leave() async {
-    await _close();
-    state.value = const CallState();
-  }
+  Future<void> leave() => _close(const CallState());
 
   Future<void> _end(String notice) async {
     if (_room == null) return;
-    await _close();
-    state.value = CallState(notice: notice);
+    await _close(CallState(notice: notice));
   }
 
-  Future<void> _close() async {
-    _attempt++;
+  /// Closes everything, and then shows [after]. By then, the person may already
+  /// have left or joined again. Then this says nothing.
+  Future<void> _close(CallState after) async {
+    final attempt = ++_attempt;
     final devices = [_microphone, _share];
     final room = _room;
     final events = _events;
@@ -180,6 +177,7 @@ class LiveKitCallService implements CallService {
     await room?.disconnect();
     await encryption?.dispose();
     await room?.dispose();
+    if (attempt == _attempt) state.value = after;
   }
 
   void _listen(Room room) {
