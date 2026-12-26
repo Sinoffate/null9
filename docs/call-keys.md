@@ -367,9 +367,14 @@ With real media, next to the tests for the Flutter kit:
    decrypt nothing, also with the voice key of the person who shares.
 3. A changed server sends a voice track under a share identity, a share under a voice
    identity, and a share for a device that is not in the group. None of them is played.
-4. A removal, a timeout, losing `share_screen` and leaving end the share, also with a
-   changed app that keeps the old token.
-5. The app is killed during a share. The share part ends, and others see the share go.
+4. A removal, a timeout, losing `share_screen`, leaving, and moving to another channel end
+   the share, also with a changed app that keeps the old token. After several rounds of the
+   server's per-second check, and after a permission change, the share part never gains any
+   right beyond `screen_share`.
+5. The app is killed during a share, and, separately, the app and the share part are each
+   frozen. In every case the share part ends or stops sending, and others see the share go.
+   The app waits for a command to be confirmed, or for the process to end, before it reports
+   a rejected or out-of-step commit.
 6. A new epoch every few seconds during a share. The picture goes on, and someone who was
    removed can't decrypt what comes after the switch.
 7. The arguments, environment, open files and output of the share part hold no key and
