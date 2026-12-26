@@ -98,8 +98,10 @@ An invite with a `role_id` also gives that role to whoever joins with it.
   without the role and the log says so.
 - Someone who is already a member does not get the role.
 - In the list of invites, `code` is `null` for anyone who could not give the role.
-- An invite with uses left also works for someone who had the role taken away, left and
-  came back. Delete the invite to prevent that.
+- An invite with uses left also works for someone who was kicked, or who had the role
+  taken away and left. They come straight back with the role. Delete the invite, or ban
+  them, to prevent that. Apps should keep one use as the default, and offer to delete such
+  invites when someone is kicked or loses the role.
 - Deleting the role leaves an ordinary invite. When a member leaves or is removed, the
   invites they made are deleted.
 
