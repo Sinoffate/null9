@@ -8,6 +8,7 @@ import 'package:null9/updates/update_installer.dart';
 
 class FakeUpdate implements CheckedUpdate {
   bool isDeleted = false;
+  Exception? deleteError;
 
   @override
   AppVersion get version => const AppVersion(9, 0, 0);
@@ -16,7 +17,10 @@ class FakeUpdate implements CheckedUpdate {
   @override
   Stream<List<int>> read() => const Stream.empty();
   @override
-  Future<void> delete() async => isDeleted = true;
+  Future<void> delete() async {
+    isDeleted = true;
+    if (deleteError case final error?) throw error;
+  }
 }
 
 class FakeDownload implements UpdateDownload {
@@ -48,8 +52,12 @@ class FakeDownload implements UpdateDownload {
 }
 
 class FakeInstaller implements UpdateInstaller {
-  UpdateException? error;
+  Exception? error;
   int installs = 0;
+  int starts = 0;
+
+  /// Runs while it installs.
+  void Function()? onInstall;
 
   @override
   UpdateSystem get system => UpdateSystem.linux;
@@ -58,5 +66,9 @@ class FakeInstaller implements UpdateInstaller {
   Future<void> install(CheckedUpdate update) async {
     if (error case final error?) throw error;
     installs++;
+    onInstall?.call();
   }
+
+  @override
+  Future<void> start(CheckedUpdate update) async => starts++;
 }

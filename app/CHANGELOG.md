@@ -22,7 +22,7 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
-- On Linux, install a new version from the Updates page. Nothing changes until you
+- On Windows and Linux, install a new version from the Updates page. Nothing changes until you
   restart Null9.
 - Null9 has its own icon on Windows and Android.
 
