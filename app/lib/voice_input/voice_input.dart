@@ -36,6 +36,9 @@ class VoiceInput extends ChangeNotifier {
   /// Null where the system has no way to watch a key.
   final HoldWatcher? watcher;
 
+  /// Whether push to talk uses a button on the screen, because there is no key.
+  bool get usesButton => watcher == null;
+
   /// The test that the settings use. It picks devices for the whole app, so it
   /// has to end before a call begins.
   final MicrophoneTest test;
@@ -85,6 +88,9 @@ class VoiceInput extends ChangeNotifier {
     if (isCancelled?.call() ?? false) return;
     await calls.join(access, microphoneOpen: false, isMuted: isMuted);
   }
+
+  /// Says whether the person holds the button on the screen.
+  void hold(bool held) => _gate.hold(held);
 
   Future<void> change(VoiceSettings settings) async {
     final old = _settings;

@@ -66,7 +66,9 @@ void main() {
     expect(find.text('Test my microphone'), findsNothing);
   });
 
-  testWidgets('the call bar says when no key can be watched', (tester) async {
+  testWidgets('the call bar names the button where there are no keys', (
+    tester,
+  ) async {
     final voice = voiceFor(
       FakeCallService(),
       settings: const VoiceSettings(
@@ -82,6 +84,6 @@ void main() {
         state: const CallState(phase: CallPhase.inCall),
       ),
     );
-    expect(find.text('Push to talk needs a computer'), findsOneWidget);
+    expect(find.text('Hold to talk'), findsOneWidget);
   });
 }

@@ -66,7 +66,7 @@ class _SoundPageState extends State<SoundPage> {
         test: voice.test,
         callLevel: _level,
         hasSounds: SoundPlayer.forThisSystem() != null,
-        canHoldKey: voice.watcher != null,
+        usesButton: voice.usesButton,
       ),
     );
   }

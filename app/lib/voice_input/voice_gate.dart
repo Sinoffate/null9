@@ -33,6 +33,9 @@ class VoiceGate {
   StreamSubscription<void>? _input;
   Timer? _tail;
   var _isOpen = false;
+  var _isPushToTalk = false;
+  var _isKeyHeld = false;
+  var _isButtonHeld = false;
 
   /// Counts changes, so that an older one still in progress gives way.
   var _change = 0;
@@ -57,15 +60,29 @@ class VoiceGate {
         );
         return null;
       case VoiceMode.pushToTalk:
+        _isPushToTalk = true;
         final watcher = talkKeyWatcher;
         final key = settings.talkKey;
         if (watcher == null || key == null) return null;
-        _input = watcher.changes.listen(
-          (held) => held ? _open() : _closeAfter(keyTail),
-        );
+        _input = watcher.changes.listen((held) {
+          _isKeyHeld = held;
+          _follow();
+        });
         return watcher.start(key);
     }
   }
+
+  /// Says whether the button on the screen is held. Counts only in push to talk.
+  void hold(bool held) {
+    if (!_isPushToTalk) return;
+    _isButtonHeld = held;
+    _follow();
+  }
+
+  /// Letting go of the key does not close what the button still holds open, and the
+  /// other way round.
+  void _follow() =>
+      _isKeyHeld || _isButtonHeld ? _open() : _closeAfter(keyTail);
 
   /// Closes the microphone and stops watching.
   Future<void> stop() async {
@@ -73,6 +90,8 @@ class VoiceGate {
     // Nothing arrives after this call, so there is no need to wait for it.
     unawaited(_input?.cancel());
     _input = null;
+    // Whatever is held now has to be let go and pressed again.
+    _isPushToTalk = _isKeyHeld = _isButtonHeld = false;
     _close();
     await talkKeyWatcher?.stop();
   }

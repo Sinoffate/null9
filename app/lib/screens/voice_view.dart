@@ -12,6 +12,7 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show canShare;
+import 'hold_to_talk.dart';
 import 'parts.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
@@ -137,6 +138,31 @@ class _InCall extends StatelessWidget {
     final voice = session.voice;
     final calls = session.calls;
     final maySpeak = state.maySpeak && !channel.isMutedHere;
+    final about = [
+      if (state.delay case final delay?)
+        Text(
+          'Delay to the server and back: ${delay.inMilliseconds} ms',
+          style: TextStyle(fontSize: 14, color: palette.muted),
+        ),
+      Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: [
+          DevicePicker(
+            label: 'Microphone',
+            load: calls.microphones,
+            onPicked: (device) =>
+                voice.change(voice.settings.withMicrophone(device.id)),
+          ),
+          DevicePicker(
+            label: 'Speaker',
+            load: calls.speakers,
+            onPicked: (device) =>
+                voice.change(voice.settings.withSpeaker(device.id)),
+          ),
+        ],
+      ),
+    ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
       child: Column(
@@ -186,32 +212,36 @@ class _InCall extends StatelessWidget {
                     checks: session.codeChecks,
                   ),
                 CallLimits(session: session, channel: channel),
+                // The button to talk needs the room below the list.
+                if (voice.usesButton)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 12,
+                      children: [
+                        ...about,
+                        if (hasLargeText(context)) TalkModeSwitch(voice: voice),
+                      ],
+                    ),
+                  ),
               ],
             ),
           ),
-          if (state.delay case final delay?)
-            Text(
-              'Delay to the server and back: ${delay.inMilliseconds} ms',
-              style: TextStyle(fontSize: 14, color: palette.muted),
+          if (!voice.usesButton) ...about,
+          if (voice.usesButton) ...[
+            TalkButton(
+              voice: voice,
+              state: state,
+              refusal: maySpeak ? null : session.muteReason(channel),
             ),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              DevicePicker(
-                label: 'Microphone',
-                load: calls.microphones,
-                onPicked: (device) =>
-                    voice.change(voice.settings.withMicrophone(device.id)),
+            if (!hasLargeText(context))
+              Padding(
+                // So that a thumb does not hit it by accident.
+                padding: const EdgeInsets.only(top: 4),
+                child: Center(child: TalkModeSwitch(voice: voice)),
               ),
-              DevicePicker(
-                label: 'Speaker',
-                load: calls.speakers,
-                onPicked: (device) =>
-                    voice.change(voice.settings.withSpeaker(device.id)),
-              ),
-            ],
-          ),
+          ],
         ],
       ),
     );

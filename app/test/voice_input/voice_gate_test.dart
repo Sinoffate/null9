@@ -72,9 +72,59 @@ void main() {
         expect(calls, isEmpty);
       });
     });
+
+    test('is open while the button on the screen is held', () {
+      run(const VoiceSettings(mode: VoiceMode.pushToTalk), (async) {
+        gate.hold(true);
+        async.elapse(const Duration(minutes: 1));
+        expect(calls, [true]);
+        gate.hold(false);
+        async.elapse(VoiceGate.keyTail);
+        expect(calls, [true, false]);
+      });
+    });
+
+    test('closes only when both the key and the button are let go', () {
+      for (final keyFirst in [true, false]) {
+        run(talkKey, (async) {
+          watcher.hold(true);
+          gate.hold(true);
+          keyFirst ? watcher.hold(false) : gate.hold(false);
+          async.elapse(const Duration(seconds: 1));
+          expect(calls, [true]);
+          keyFirst ? gate.hold(false) : watcher.hold(false);
+          async.elapse(VoiceGate.keyTail);
+          expect(calls, [true, false]);
+        });
+      }
+    });
+
+    test('forgets a held button when it stops or starts again', () {
+      run(talkKey, (async) {
+        gate.hold(true);
+        gate.stop();
+        expect(calls, [true, false]);
+        gate.hold(true);
+        gate.apply(talkKey);
+        async.flushMicrotasks();
+        expect(calls, [true, false], reason: 'nothing opens by itself');
+        watcher.hold(true);
+        watcher.hold(false);
+        async.elapse(VoiceGate.keyTail);
+        expect(calls, [true, false, true, false]);
+      });
+    });
   });
 
   group('voice activation', () {
+    test('ignores the button on the screen', () {
+      run(voice, (async) {
+        gate.hold(true);
+        async.elapse(const Duration(seconds: 1));
+        expect(calls, isEmpty);
+      });
+    });
+
     test('opens at the chosen level and closes after a pause', () {
       run(voice, (async) {
         level.add(0.19);

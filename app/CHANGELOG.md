@@ -37,7 +37,8 @@ The first version of the app, for testing calls between a few people.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
   Linux, a short sound tells you what happened.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
-  also when a game is in front. The call bar always says whether others hear you.
+  also when a game is in front. On a phone, hold a large button instead, or press it once to
+  talk and again to stop. The call bar always says whether others hear you.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows
   and Linux. You can turn this down or off in the settings.
 - See who is talking, and change how loud each person is for you.

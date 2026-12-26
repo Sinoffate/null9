@@ -18,7 +18,7 @@ class SoundSettings extends StatefulWidget {
     required this.test,
     this.callLevel,
     this.hasSounds = true,
-    this.canHoldKey = true,
+    this.usesButton = false,
   });
 
   final VoiceSettings settings;
@@ -34,8 +34,8 @@ class SoundSettings extends StatefulWidget {
   /// Whether this system can play the sounds for muting and deafening.
   final bool hasSounds;
 
-  /// Whether this device has a key to hold. A phone has none.
-  final bool canHoldKey;
+  /// Whether push to talk uses a button on the screen. A phone has no key to hold.
+  final bool usesButton;
 
   @override
   State<SoundSettings> createState() => _SoundSettingsState();
@@ -50,10 +50,6 @@ class _SoundSettingsState extends State<SoundSettings> {
   String? _problem;
 
   bool get _isTesting => _testLevel != null;
-
-  /// Someone who chose a key where there is none needs the way back.
-  bool get _offersKey =>
-      widget.canHoldKey || widget.settings.mode == VoiceMode.pushToTalk;
 
   @override
   void initState() {
@@ -221,21 +217,35 @@ class _SoundSettingsState extends State<SoundSettings> {
             onChanged: (sounds) => _change(settings.withSounds(sounds)),
           ),
         Text('Open my microphone', style: text.titleSmall),
-        if (_offersKey)
-          SegmentedButton<VoiceMode>(
-            segments: const [
-              ButtonSegment(
-                value: VoiceMode.voiceActivation,
-                label: Text('When I speak'),
+        SegmentedButton<VoiceMode>(
+          segments: [
+            const ButtonSegment(
+              value: VoiceMode.voiceActivation,
+              label: Text('When I speak'),
+            ),
+            ButtonSegment(
+              value: VoiceMode.pushToTalk,
+              label: Text(
+                widget.usesButton
+                    ? 'While I hold a button'
+                    : 'While I hold a key',
               ),
-              ButtonSegment(
-                value: VoiceMode.pushToTalk,
-                label: Text('While I hold a key'),
-              ),
-            ],
-            selected: {settings.mode},
-            onSelectionChanged: (modes) =>
-                _change(settings.withMode(modes.first)),
+            ),
+          ],
+          selected: {settings.mode},
+          onSelectionChanged: (modes) =>
+              _change(settings.withMode(modes.first)),
+        ),
+        if (widget.usesButton && settings.mode == VoiceMode.pushToTalk)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Press once to talk, again to stop'),
+            subtitle: const Text(
+              'For when holding the button is hard. A screen reader always '
+              'works this way.',
+            ),
+            value: settings.pressesOnce,
+            onChanged: (once) => _change(settings.withPressesOnce(once)),
           ),
         ValueListenableBuilder(
           valueListenable: _level,

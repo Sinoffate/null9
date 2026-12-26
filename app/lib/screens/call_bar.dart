@@ -9,6 +9,7 @@ import '../ui/share_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
 import 'call_code.dart';
+import 'parts.dart';
 
 bool canShare(CallService calls) =>
     calls.shareSupport.screens || calls.shareSupport.windows;
@@ -207,7 +208,8 @@ class CallBar extends StatelessWidget {
             color: palette.bar,
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: isPhone
+              // Beside the buttons, large text would get one word to a line.
+              child: isPhone && !hasLargeText(context)
                   ? Row(
                       spacing: 8,
                       children: [
@@ -221,7 +223,7 @@ class CallBar extends StatelessWidget {
                       spacing: 12,
                       children: [
                         about,
-                        if (watch != null)
+                        if (watch != null && !isPhone)
                           FilledButton.icon(
                             onPressed: onOpen,
                             icon: const Icon(Icons.monitor),
@@ -298,7 +300,8 @@ class MicrophoneSign extends StatelessWidget {
     if (settings.mode == VoiceMode.voiceActivation) {
       return 'Opens when you speak';
     }
-    if (voice.watcher == null) return 'Push to talk needs a computer';
+    // On one line, or the button would move under the finger when this changes.
+    if (voice.usesButton) return 'Hold to talk';
     final key = settings.talkKey;
     if (key == null) return 'Choose a key to talk in the settings';
     return switch (voice.keyResult) {

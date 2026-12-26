@@ -1,0 +1,266 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../call/call_service.dart';
+import '../theme/palette.dart';
+import '../voice_input/voice_input.dart';
+import '../voice_input/voice_settings.dart';
+
+/// The large button that opens the microphone, on a device without keys to hold. Nothing
+/// if the microphone opens when the person speaks.
+class TalkButton extends StatelessWidget {
+  const TalkButton({
+    super.key,
+    required this.voice,
+    required this.state,
+    required this.refusal,
+  });
+
+  final VoiceInput voice;
+  final CallState state;
+
+  /// Why this person may not talk, or null if they may.
+  final String? refusal;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: voice,
+    builder: (context, _) {
+      final settings = voice.settings;
+      if (settings.mode != VoiceMode.pushToTalk) return const SizedBox.shrink();
+      return _TalkButton(
+        voice: voice,
+        state: state,
+        refusal: refusal ?? (state.isMuted ? 'You are muted' : null),
+        // Holding a button is hard with a screen reader.
+        pressesOnce:
+            settings.pressesOnce || MediaQuery.accessibleNavigationOf(context),
+      );
+    },
+  );
+}
+
+/// Changes between the large button and opening when the person speaks.
+class TalkModeSwitch extends StatelessWidget {
+  const TalkModeSwitch({super.key, required this.voice});
+
+  final VoiceInput voice;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: voice,
+    builder: (context, _) {
+      final settings = voice.settings;
+      final usesButton = settings.mode == VoiceMode.pushToTalk;
+      return TextButton(
+        style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+        onPressed: () => voice.change(
+          settings.withMode(
+            usesButton ? VoiceMode.voiceActivation : VoiceMode.pushToTalk,
+          ),
+        ),
+        child: Text(
+          usesButton
+              ? 'Open my microphone when I speak'
+              : 'Hold a button to talk',
+        ),
+      );
+    },
+  );
+}
+
+/// Opens the microphone while a finger is on it, or from one press to the next. It closes
+/// whenever it is unsure, and then waits for a new touch.
+class _TalkButton extends StatefulWidget {
+  const _TalkButton({
+    required this.voice,
+    required this.state,
+    required this.refusal,
+    required this.pressesOnce,
+  });
+
+  final VoiceInput voice;
+  final CallState state;
+  final String? refusal;
+  final bool pressesOnce;
+
+  bool get canTalk => refusal == null && state.phase == CallPhase.inCall;
+
+  @override
+  State<_TalkButton> createState() => _TalkButtonState();
+}
+
+class _TalkButtonState extends State<_TalkButton> {
+  late final AppLifecycleListener _lifecycle;
+
+  /// The finger that holds the button.
+  int? _finger;
+
+  /// Whether a press opened it, until the next one.
+  var _isPressed = false;
+
+  bool get _isOn => _finger != null || _isPressed;
+
+  @override
+  void initState() {
+    super.initState();
+    // Another app came to the front, or the screen locked.
+    _lifecycle = AppLifecycleListener(onInactive: () => setState(_stop));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Something opened over the call.
+    if (!(ModalRoute.isCurrentOf(context) ?? true)) _stop();
+  }
+
+  @override
+  void didUpdateWidget(_TalkButton old) {
+    super.didUpdateWidget(old);
+    if (!widget.canTalk || widget.pressesOnce != old.pressesOnce) _stop();
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _stop();
+    super.dispose();
+  }
+
+  void _stop() {
+    if (!_isOn) return;
+    _finger = null;
+    _isPressed = false;
+    widget.voice.hold(false);
+  }
+
+  void _onDown(PointerDownEvent event) {
+    if (!widget.canTalk || widget.pressesOnce || _isOn) return;
+    setState(() => _finger = event.pointer);
+    widget.voice.hold(true);
+  }
+
+  void _onUp(PointerEvent event) {
+    if (event.pointer == _finger) setState(_stop);
+  }
+
+  void _press() {
+    if (_isOn) {
+      setState(_stop);
+    } else {
+      setState(() => _isPressed = true);
+      widget.voice.hold(true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final canTalk = widget.canTalk;
+    final once = widget.pressesOnce;
+    final isOpen = widget.state.isMicrophoneOpen;
+    final text =
+        widget.refusal ??
+        switch ((isOpen, once)) {
+          (true, true) => 'Microphone open. Press to stop',
+          (true, false) => 'Others hear you',
+          (false, true) => 'Press to talk',
+          (false, false) => 'Hold to talk',
+        };
+    final front = canTalk ? palette.onAccent : palette.text;
+    final radius = BorderRadius.circular(isOpen ? 48 : 20);
+    final face = Container(
+      constraints: const BoxConstraints(minHeight: 88),
+      padding: const EdgeInsets.all(16),
+      decoration: canTalk
+          ? BoxDecoration(
+              color: palette.accent,
+              borderRadius: radius,
+              // Shows the touch, also before the microphone is open.
+              border: Border.all(
+                width: 4,
+                color: _isOn ? palette.text : Colors.transparent,
+              ),
+            )
+          : null,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        spacing: 12,
+        children: [
+          if (canTalk)
+            Icon(
+              !isOpen
+                  ? Icons.mic_none
+                  : once
+                  ? Icons.stop_circle_outlined
+                  : Icons.mic,
+              color: front,
+            ),
+          Flexible(
+            child: Text(
+              text,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: canTalk ? 20 : 17,
+                fontWeight: canTalk ? FontWeight.bold : null,
+                color: front,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: canTalk,
+      toggled: canTalk ? _isOn : null,
+      // Short, because an open microphone can pick up a screen reader.
+      label: widget.refusal ?? 'Talk',
+      onTap: canTalk ? _press : null,
+      excludeSemantics: true,
+      child: Listener(
+        onPointerDown: _onDown,
+        onPointerUp: _onUp,
+        onPointerCancel: _onUp,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: canTalk && once ? _press : null,
+          child: canTalk
+              ? face
+              : CustomPaint(painter: _Dashes(palette.muted), child: face),
+        ),
+      ),
+    );
+  }
+}
+
+/// The outline of a button that does nothing now.
+class _Dashes extends CustomPainter {
+  const _Dashes(this.colour);
+
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final outline = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(
+          (Offset.zero & size).deflate(1),
+          const Radius.circular(20),
+        ),
+      );
+    final pen = Paint()
+      ..color = colour
+      ..strokeWidth = 2
+      ..style = PaintingStyle.stroke;
+    for (final line in outline.computeMetrics()) {
+      for (var at = 0.0; at < line.length; at += 11) {
+        canvas.drawPath(line.extractPath(at, at + 6), pen);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Dashes old) => old.colour != colour;
+}
