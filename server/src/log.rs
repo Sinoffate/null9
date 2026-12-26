@@ -67,6 +67,16 @@ impl Entry {
     }
 
     pub async fn add(self, db: &mut PgConnection, access: &Access) -> Result<()> {
+        self.add_by(db, access.server_id, Some(access.user_id)).await
+    }
+
+    /// `actor` is empty for what the server did by itself.
+    pub async fn add_by(
+        self,
+        db: &mut PgConnection,
+        server_id: Uuid,
+        actor: Option<Uuid>,
+    ) -> Result<()> {
         let (channel_id, group_id) = self.place.map_or((None, None), Place::ids);
         sqlx::query(
             "INSERT INTO log
@@ -74,8 +84,8 @@ impl Entry {
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         )
         .bind(Uuid::now_v7())
-        .bind(access.server_id)
-        .bind(access.user_id)
+        .bind(server_id)
+        .bind(actor)
         .bind(self.action)
         .bind(self.person)
         .bind(self.role)

@@ -246,6 +246,10 @@ pub async fn create(
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
+    // Checked when a file is announced too, but that may have changed since.
+    if !body.file_ids.is_empty() {
+        access.require_in(channel_id, Permissions::ATTACH_FILES)?;
+    }
     let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
         .bind(channel_id)
         .fetch_one(&mut *tx)

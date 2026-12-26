@@ -241,7 +241,7 @@ async fn someone_can_run_one_group_and_nothing_else(db: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn the_update_changes_nobodys_access(db: PgPool) {
     let (before, after): (Vec<_>, Vec<_>) =
-        null9_server::MIGRATOR.iter().partition(|m| m.version < 6);
+        null9_server::MIGRATOR.iter().filter(|m| m.version <= 6).partition(|m| m.version < 6);
     for migration in before {
         raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
     }
