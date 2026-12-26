@@ -1,10 +1,10 @@
 use std::{
-    io::{IsTerminal, Read},
+    io::{BufRead, IsTerminal, Read},
     process::ExitCode,
     time::Duration,
 };
 
-use null9_server::{App, MIGRATOR, accounts, auth, config, error::Error, serve, text};
+use null9_server::{App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, text};
 use sqlx::{
     ConnectOptions, Connection, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -21,9 +21,12 @@ Usage: null9-server [command]
   (no command)                Run the server
   create-admin <username>     Create an account that can create servers
   reset-password <username>   Set a new password and sign out every device
+  delete-account <username> [--give-servers-to <username>]
+                              Delete an account and everything the person wrote
   healthcheck                 Exit with 0 if the server on this machine is healthy
 
 create-admin and reset-password read the password from standard input.
+delete-account reads the username from it once more, to confirm.
 Settings come from the environment. docs/server-api.md lists them.";
 
 #[tokio::main]
@@ -39,6 +42,10 @@ async fn main() -> ExitCode {
         [] => run().await,
         ["create-admin", username] => create_admin(username).await,
         ["reset-password", username] => reset_password(username).await,
+        ["delete-account", username] => delete_account(username, None).await,
+        ["delete-account", username, "--give-servers-to", heir] => {
+            delete_account(username, Some(heir)).await
+        }
         ["healthcheck"] => healthcheck().await,
         _ => Err(USAGE.into()),
     };
@@ -60,6 +67,9 @@ async fn run() -> Result<(), String> {
         );
     } else if config.calls.as_ref().is_some_and(|calls| calls.signing_key.is_none()) {
         tracing::warn!("apps cannot agree on call keys: set NULL9_CALL_SIGNING_KEY");
+    }
+    if config.about.host_name.is_none() || config.about.host_contact.is_none() {
+        tracing::warn!("people cannot see who runs this: set NULL9_HOST_NAME, NULL9_HOST_CONTACT");
     }
     let db = database().await?;
     let listener =
@@ -123,6 +133,64 @@ async fn reset_password(username: &str) -> Result<(), String> {
     let hash = read_password()?;
     accounts::reset_password(&database().await?, &username, &hash).await.map_err(explain)?;
     println!("Changed the password for {username}.");
+    Ok(())
+}
+
+async fn delete_account(username: &str, heir: Option<&str>) -> Result<(), String> {
+    let username = text::username(username).map_err(explain)?;
+    let db = database().await?;
+    let account = deletion::look_up(&db, &username).await.map_err(explain)?;
+    let heir = match heir {
+        None if !account.owns.is_empty() => {
+            return Err(format!(
+                "{username} owns these servers: {}.\n\
+                 Add --give-servers-to and the username of someone who is a member of all of them.",
+                account.owns.join(", ")
+            ));
+        }
+        None => None,
+        Some(name) => {
+            let name = text::username(name).map_err(explain)?;
+            let heir = deletion::look_up(&db, &name).await.map_err(explain)?;
+            if heir.id == account.id {
+                return Err("Give the servers to someone else.".into());
+            }
+            if !account.owns.is_empty() {
+                println!("{name} gets these servers: {}.", account.owns.join(", "));
+            }
+            Some(heir.id)
+        }
+    };
+    println!(
+        "This deletes {username}'s account for everyone, with {} messages, {} files and {} \
+         reactions. It cannot be undone.\nType the username again to go on:",
+        account.messages, account.files, account.reactions
+    );
+    let mut typed = String::new();
+    std::io::stdin()
+        .lock()
+        .take(100)
+        .read_line(&mut typed)
+        .map_err(|e| format!("Cannot read the username: {e}"))?;
+    if typed.trim() != username {
+        return Err("That is not the same username. Nothing was deleted.".into());
+    }
+    let closed = deletion::close(&db, account.id, &account.password_hash, heir).await;
+    closed.map_err(|error| match error {
+        Error::NotFound => "The new owner is not a member of all these servers. Nothing was \
+                            deleted."
+            .into(),
+        other => explain(other),
+    })?;
+    deletion::erase(&db, account.id).await.map_err(|error| {
+        format!(
+            "{} Nobody can use the account any more. A running server erases the rest.",
+            explain(error)
+        )
+    })?;
+    println!(
+        "Deleted {username}. A running server removes the files from the disk within minutes."
+    );
     Ok(())
 }
 

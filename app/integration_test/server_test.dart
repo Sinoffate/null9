@@ -9,6 +9,7 @@ import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
@@ -42,18 +43,24 @@ void main() {
     tester,
   ) async {
     final name = 'Test ${DateTime.now().millisecondsSinceEpoch}';
+    final settings = Settings(FakeSettingsStore());
     AppModel make() => AppModel(
       store: SystemSessionStore(),
       voice: voiceFor(LiveKitCallService()),
       makeApi: HttpNull9Api.new,
       connectLive: connectLive,
+      settings: settings,
     );
-    final settings = Settings(FakeSettingsStore());
     // Already answered, so that no question covers the screen.
     final updates = UpdateChecks(settings)..isOn = false;
     var app = make();
     await tester.pumpWidget(
-      Null9(app: app, settings: settings, updates: updates),
+      Null9(
+        app: app,
+        settings: settings,
+        updates: updates,
+        notifications: AppNotifications(app: app, device: settings),
+      ),
     );
     await app.start();
     await app.signOut();
@@ -128,7 +135,13 @@ void main() {
     app.dispose();
     app = make();
     await tester.pumpWidget(
-      Null9(key: UniqueKey(), app: app, settings: settings, updates: updates),
+      Null9(
+        key: UniqueKey(),
+        app: app,
+        settings: settings,
+        updates: updates,
+        notifications: AppNotifications(app: app, device: settings),
+      ),
     );
     await app.start();
     await waitFor(tester, find.text(name));

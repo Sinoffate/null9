@@ -185,3 +185,12 @@ async fn a_phone_in_a_pocket_is_not_online(db: PgPool) {
     let mut live = ann.live(json!({})).await;
     live.wait_for_presence(&id, &[&ann], json!({})).await;
 }
+
+#[sqlx::test]
+async fn a_quiet_connection_shows_that_it_is_alive(db: PgPool) {
+    let Setup { server: _server, bob, .. } = setup(db).await;
+    let mut phone = bob.quiet().await;
+    assert_eq!(phone.next().await, json!({ "notices": [] }));
+    time::sleep(Duration::from_secs(25)).await;
+    assert_eq!(phone.next().await, json!({}));
+}

@@ -67,6 +67,7 @@ class ServerDetails extends ServerSummary {
     super.seq,
     this.ownerId,
     this.timedOutUntil,
+    this.maxFileBytes,
     this.permissions = const {},
     this.roles = const [],
     this.groups = const [],
@@ -82,6 +83,7 @@ class ServerDetails extends ServerSummary {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
       },
+      maxFileBytes = json['max_file_bytes'] as int?,
       permissions = permissionsIn(json['permissions']),
       roles = listOf(json['roles'], Role.fromJson),
       groups = listOf(json['groups'], Group.fromJson),
@@ -95,6 +97,9 @@ class ServerDetails extends ServerSummary {
 
   /// When the person's own timeout ends, if they have one.
   final DateTime? timedOutUntil;
+
+  /// The largest file that can be shared, or null if this server shares no files.
+  final int? maxFileBytes;
 
   /// What the person may do in the server as a whole.
   final Set<String> permissions;
@@ -115,6 +120,7 @@ class ServerDetails extends ServerSummary {
     seq: seq,
     ownerId: ownerId,
     timedOutUntil: timedOutUntil,
+    maxFileBytes: maxFileBytes,
     permissions: permissions,
     roles: roles,
     groups: groups,
@@ -139,6 +145,22 @@ class ScreenLimits {
   final int? maxHeight;
   final int? maxFps;
   final int? maxKbps;
+
+  Json toJson() => {
+    'max_height': maxHeight,
+    'max_fps': maxFps,
+    'max_kbps': maxKbps,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScreenLimits &&
+      other.maxHeight == maxHeight &&
+      other.maxFps == maxFps &&
+      other.maxKbps == maxKbps;
+
+  @override
+  int get hashCode => Object.hash(maxHeight, maxFps, maxKbps);
 }
 
 @immutable
@@ -291,6 +313,58 @@ class Member {
   final Set<String> roleIds;
 }
 
+/// One kind of reaction to a message.
+@immutable
+class Reaction {
+  const Reaction({
+    required this.emoji,
+    required this.count,
+    this.mine = false,
+    this.people = const [],
+  });
+
+  Reaction.fromJson(Json json)
+    : emoji = json['emoji'] as String,
+      count = json['count'] as int,
+      mine = json['mine'] as bool,
+      people = listOf(
+        json['people'],
+        (person) =>
+            (id: person['user_id'] as String, name: person['name'] as String),
+      );
+
+  final String emoji;
+  final int count;
+
+  /// Whether this person is one of them.
+  final bool mine;
+
+  /// Those who reacted first, or everyone when asked for that.
+  final List<({String id, String name})> people;
+}
+
+/// A file that came with a message.
+@immutable
+class SharedFile {
+  const SharedFile({required this.id, required this.name, required this.size});
+
+  SharedFile.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int;
+
+  final String id;
+
+  /// Chosen by whoever shared it, so never trusted.
+  final String name;
+
+  /// In bytes.
+  final int size;
+}
+
+/// The author of messages whose account was deleted. The server keeps no more of them.
+const deletedAccountId = '00000000-0000-0000-0000-000000000000';
+
 @immutable
 class Message {
   const Message({
@@ -305,9 +379,11 @@ class Message {
     this.threadRootId,
     this.isEdited = false,
     this.isDeleted = false,
+    this.reactions = const [],
     this.replyCount = 0,
     this.lastReplyAt,
     this.lastReplyBy,
+    this.files = const [],
   });
 
   Message.fromJson(Json json)
@@ -322,12 +398,14 @@ class Message {
       threadRootId = json['thread_root_id'] as String?,
       isEdited = json['edited_at'] != null,
       isDeleted = json['deleted'] as bool,
+      reactions = listOf(json['reactions'] ?? const [], Reaction.fromJson),
       replyCount = json['reply_count'] as int,
       lastReplyAt = switch (json['last_reply_at']) {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
       },
-      lastReplyBy = json['last_reply_by'] as String?;
+      lastReplyBy = json['last_reply_by'] as String?,
+      files = listOf(json['files'], SharedFile.fromJson);
 
   final String id;
   final String channelId;
@@ -346,9 +424,13 @@ class Message {
   final String? threadRootId;
   final bool isEdited;
   final bool isDeleted;
+
+  /// In the order in which they were first used.
+  final List<Reaction> reactions;
   final int replyCount;
   final DateTime? lastReplyAt;
   final String? lastReplyBy;
+  final List<SharedFile> files;
 
   bool mentions(String userId) => body.contains('<@$userId>');
 
@@ -368,9 +450,11 @@ class Message {
       threadRootId: threadRootId,
       isEdited: isEdited,
       isDeleted: isDeleted,
+      reactions: reactions,
       replyCount: replyCount + 1,
       lastReplyAt: reply.createdAt,
       lastReplyBy: reply.authorId,
+      files: files,
     );
   }
 }

@@ -1,0 +1,250 @@
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
+import 'package:null9/call/call_access.dart';
+import 'package:null9/hotkeys/hotkey_choices.dart';
+import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/voice_input/voice_input.dart';
+import 'package:null9/voice_input/voice_settings.dart';
+
+import '../fake_call_service.dart';
+import '../fake_voice.dart';
+import '../voice_input/fake_watcher.dart';
+import 'fake_hotkey_watcher.dart';
+
+void main() {
+  late FakeCallService calls;
+  late FakeHotkeyWatcher watcher;
+  late VoiceInput voice;
+  late Hotkeys hotkeys;
+  late List<HotkeyChoices> saved;
+  late List<HotkeyAction> pressed;
+  late List<(HoldTrigger?, String)> told;
+
+  const ctrlM = Hotkey(HoldKey.m, ctrl: true);
+  const f10 = Hotkey(HoldKey.f10);
+  final muteOnly = const HotkeyChoices().having(HotkeyAction.mute, ctrlM);
+  final access = CallAccess.parse(
+    server: 'ws://127.0.0.1:7880',
+    token: 'a.b.c',
+    testKey: 'a key for this test',
+  );
+
+  void run(
+    void Function(FakeAsync time) body, {
+    HotkeyChoices? choices,
+    VoiceSettings settings = const VoiceSettings(),
+  }) => fakeAsync((time) {
+    calls = FakeCallService();
+    watcher = FakeHotkeyWatcher();
+    final talk = FakeWatcher();
+    voice = voiceFor(calls, watcher: talk, settings: settings);
+    saved = [];
+    pressed = [];
+    told = [];
+    hotkeys = Hotkeys(
+      voice: voice,
+      watchers: KeyWatchers(
+        talk: talk,
+        hotkeys: watcher,
+        onChosen: ({required talkKey, required hotkeys}) =>
+            told.add((talkKey, hotkeys.keys.join(' '))),
+      ),
+      save: saved.add,
+      choices: choices ?? muteOnly,
+    );
+    hotkeys.presses.listen(pressed.add);
+    body(time);
+    hotkeys.dispose();
+    voice.dispose();
+    time.flushMicrotasks();
+  });
+
+  void join(FakeAsync time) {
+    voice.join(access);
+    time.flushMicrotasks();
+  }
+
+  void leave(FakeAsync time) {
+    calls.leave();
+    time.flushMicrotasks();
+  }
+
+  test('watches only during a call, and only what works outside Null9', () {
+    run((time) {
+      time.flushMicrotasks();
+      expect(watcher.starts, isEmpty);
+      join(time);
+      expect(watcher.watching, {'mute': ctrlM});
+      watcher.press('mute');
+      time.flushMicrotasks();
+      expect(pressed, [HotkeyAction.mute]);
+      leave(time);
+      expect(watcher.watching, isNull);
+    });
+  });
+
+  test('a changed hotkey counts at once during a call', () {
+    run((time) {
+      join(time);
+      hotkeys.change(muteOnly.having(HotkeyAction.leave, f10));
+      time.flushMicrotasks();
+      expect(watcher.watching, {'mute': ctrlM, 'leave': f10});
+      expect(saved.single[HotkeyAction.leave], f10);
+    });
+  });
+
+  test('tries a new hotkey at once, so that the desktop asks right away', () {
+    run((time) {
+      hotkeys.change(muteOnly.having(HotkeyAction.leave, f10));
+      time.flushMicrotasks();
+      expect(watcher.starts, hasLength(1));
+      expect(watcher.watching, isNull, reason: 'there is no call');
+      expect(hotkeys.resultOf(HotkeyAction.leave), isA<Watching>());
+    });
+  });
+
+  test('does not ask for a hotkey that only works in Null9', () {
+    run((time) {
+      hotkeys.change(muteOnly.having(HotkeyAction.search, f10));
+      time.flushMicrotasks();
+      expect(watcher.starts, isEmpty);
+    });
+  });
+
+  test('goes back to the old hotkey when the desktop refuses a new one', () {
+    run((time) {
+      watcher.results[f10.id] = const Refused();
+      hotkeys.change(muteOnly.having(HotkeyAction.mute, f10));
+      time.flushMicrotasks();
+      expect(hotkeys.choices, muteOnly);
+      expect(saved.last, muteOnly);
+      expect(hotkeys.refused, (HotkeyAction.mute, f10));
+      hotkeys.change(muteOnly.having(HotkeyAction.leave, ctrlM));
+      expect(hotkeys.refused, isNull);
+      time.flushMicrotasks();
+    });
+  });
+
+  test('starts again when the system stopped watching', () {
+    run((time) {
+      join(time);
+      watcher.lose();
+      time.flushMicrotasks();
+      expect(watcher.watching, {'mute': ctrlM});
+    });
+  });
+
+  test('tells the desktop about all keys before either starts', () {
+    run(
+      (time) {
+        expect(told.last, (HoldKey.f9, 'mute'));
+        voice.change(voice.settings.withMode(VoiceMode.voiceActivation));
+        expect(told.last, (null, 'mute'));
+        hotkeys.change(muteOnly.having(HotkeyAction.leave, f10));
+        expect(told.last, (null, 'mute leave'));
+        time.flushMicrotasks();
+      },
+      settings: const VoiceSettings(
+        mode: VoiceMode.pushToTalk,
+        talkKey: HoldKey.f9,
+      ),
+    );
+  });
+
+  test('sets off nothing while a key is being chosen, or just after', () {
+    run((time) {
+      join(time);
+      final taken = <HotkeyAction>[];
+      hotkeys.beginChoosing(taken.add);
+      watcher.press('mute');
+      expect(taken, [HotkeyAction.mute]);
+      hotkeys.endChoosing();
+      watcher.press('mute');
+      time.flushMicrotasks();
+      expect(pressed, isEmpty, reason: 'the chosen key is still held');
+      time.elapse(Hotkeys.afterChoosing);
+      watcher.press('mute');
+      time.flushMicrotasks();
+      expect(pressed, [HotkeyAction.mute]);
+    });
+  });
+
+  group('in the window', () {
+    KeyDownEvent down(PhysicalKeyboardKey key) => KeyDownEvent(
+      physicalKey: key,
+      logicalKey: LogicalKeyboardKey.keyA,
+      timeStamp: Duration.zero,
+    );
+
+    bool press(PhysicalKeyboardKey key, [Set<PhysicalKeyboardKey>? held]) =>
+        hotkeys.pressInWindow(down(key), {...?held, key});
+
+    test('takes the keys that only work in Null9', () {
+      run((time) {
+        expect(
+          press(PhysicalKeyboardKey.keyK, {PhysicalKeyboardKey.controlRight}),
+          isTrue,
+        );
+        expect(press(PhysicalKeyboardKey.keyK), isFalse);
+        expect(
+          press(PhysicalKeyboardKey.keyK, {
+            PhysicalKeyboardKey.controlLeft,
+            PhysicalKeyboardKey.altRight,
+          }),
+          isFalse,
+        );
+        time.flushMicrotasks();
+        expect(pressed, [HotkeyAction.search]);
+      });
+    });
+
+    test('a key held down is one press', () {
+      run((time) {
+        final repeated = hotkeys.pressInWindow(
+          const KeyRepeatEvent(
+            physicalKey: PhysicalKeyboardKey.keyK,
+            logicalKey: LogicalKeyboardKey.keyK,
+            timeStamp: Duration.zero,
+          ),
+          {PhysicalKeyboardKey.controlLeft, PhysicalKeyboardKey.keyK},
+        );
+        expect(repeated, isFalse);
+      });
+    });
+
+    test('leaves the call keys to the system, so that none counts twice', () {
+      run((time) {
+        join(time);
+        press(PhysicalKeyboardKey.keyM, {PhysicalKeyboardKey.controlLeft});
+        time.flushMicrotasks();
+        expect(pressed, isEmpty);
+      });
+    });
+
+    test('takes the call keys where the system can not', () {
+      run((time) {
+        watcher.results[ctrlM.id] = const CannotWatch(
+          CannotWatchReason.noShortcutService,
+        );
+        final held = {PhysicalKeyboardKey.controlLeft};
+        expect(press(PhysicalKeyboardKey.keyM, held), isFalse);
+        join(time);
+        expect(press(PhysicalKeyboardKey.keyM, held), isTrue);
+        time.flushMicrotasks();
+        expect(pressed, [HotkeyAction.mute]);
+      });
+    });
+
+    test('sets off nothing while a key is being chosen', () {
+      run((time) {
+        hotkeys.beginChoosing((_) {});
+        press(PhysicalKeyboardKey.keyK, {PhysicalKeyboardKey.controlLeft});
+        time.flushMicrotasks();
+        expect(pressed, isEmpty);
+        hotkeys.endChoosing();
+      });
+    });
+  });
+}

@@ -2,8 +2,10 @@
 
 mod common;
 
+use std::sync::Arc;
+
 use common::{Server, call_of, call_with_rogue, change, device};
-use null9_call_keys::{Group, Outcome};
+use null9_call_keys::{Error, Group, Outcome, Welcome};
 use openmls::prelude::OpenMlsProvider;
 
 fn assert_same_keys(members: &[Group]) {
@@ -79,6 +81,34 @@ fn a_device_that_crashed_can_replace_its_old_entry() {
     assert_same_keys(&members);
     change(&server, &mut members, vec![], &[]);
     assert_same_keys(&members);
+}
+
+#[test]
+fn a_device_keeps_its_key_in_the_next_call_and_nothing_else() {
+    let server = Server::new();
+    let (first, _) = Group::create(device(), server.call).unwrap();
+    let mut members = vec![first];
+    let before = device();
+    let unused = before.key_package().unwrap();
+    let after = Arc::new(before.for_call());
+    drop(before);
+
+    // Nobody can come in with what the last call left over.
+    let mut only = Group::create(device(), server.call).unwrap().0;
+    only.set_proposals(0, &[server.add(0, &unused)]).unwrap();
+    let sent = only.commit().unwrap();
+    only.receive_commit(0, &sent.commit).unwrap();
+    let welcome = Welcome {
+        epoch: 1,
+        confirmation_tag: only.confirmation_tag().unwrap(),
+        message: sent.welcome.unwrap(),
+    };
+    assert_eq!(Group::join(after.clone(), server.call, &welcome).err(), Some(Error::Invalid));
+
+    let add = vec![server.add(0, &after.key_package().unwrap())];
+    change(&server, &mut members, add, &[after]);
+    assert_same_keys(&members);
+    assert_eq!(members[0].members().unwrap()[1], only.members().unwrap()[1]);
 }
 
 #[test]

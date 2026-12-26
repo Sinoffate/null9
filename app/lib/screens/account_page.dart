@@ -1,0 +1,101 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../api/host_info.dart';
+import '../api/null9_api.dart';
+import '../state/session.dart';
+import '../theme/palette.dart';
+import 'delete_account.dart';
+import 'host_panel.dart';
+import 'parts.dart';
+
+/// The person's account, who runs the server it is on, and the way to delete it.
+class AccountPage extends StatefulWidget {
+  const AccountPage({super.key, required this.session});
+
+  final Session session;
+
+  @override
+  State<AccountPage> createState() => _AccountPageState();
+}
+
+class _AccountPageState extends State<AccountPage> {
+  bool _isDeleting = false;
+  HostInfo? _host;
+  bool _hasFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadHost());
+  }
+
+  Future<void> _loadHost() async {
+    setState(() => _hasFailed = false);
+    try {
+      _host = await widget.session.api.about();
+    } on ApiException {
+      _hasFailed = true;
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final account = widget.session.account;
+    final muted = TextStyle(fontSize: 16, color: context.palette.muted);
+    final children = _isDeleting
+        ? [
+            DeleteAccount(
+              session: widget.session,
+              onCancel: () => setState(() => _isDeleting = false),
+            ),
+          ]
+        : [
+            Text(
+              account.displayName,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+            ),
+            Text(
+              '${account.username} on ${widget.session.address}',
+              style: muted,
+            ),
+            const SizedBox(height: 28),
+            const PageHeading('About this server'),
+            const SizedBox(height: 12),
+            if (_host case final host?)
+              HostPanel(info: host)
+            else if (_hasFailed)
+              Note(
+                text: 'Could not reach the server',
+                action: OutlinedButton(
+                  onPressed: _loadHost,
+                  child: const Text('Try again'),
+                ),
+              )
+            else
+              Text('Loading…', style: muted),
+            const SizedBox(height: 32),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton(
+                onPressed: () => setState(() => _isDeleting = true),
+                child: const Text('Delete account'),
+              ),
+            ),
+          ];
+    return Align(
+      alignment: Alignment.topLeft,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: ListView(
+          // Starts at the top when the way to delete the account opens.
+          key: ValueKey(_isDeleting),
+          padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
+          children: children,
+        ),
+      ),
+    );
+  }
+}

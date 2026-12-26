@@ -20,13 +20,48 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 - An outsider flooding or probing a public server.
 - A harmful or vulnerable third-party library.
 
+## Deleting an account
+
+Deleting an account erases what its server holds about the person, in the database and on
+the disk. A test fails when a new column in the database is not accounted for. These remain:
+
+- What other people wrote, even about the person.
+- Backups that the owner of the server made before, until they delete them.
+- The server's own log files, with random ids and network addresses, until newer lines
+  replace them.
+- What other people's devices saved or remember.
+
+[Decision 0007](decisions/0007-deleted-accounts-leave-no-stand-in.md) says why messages lose
+their author.
+
 ## What the app contacts
 
 The app talks to the servers a person joins. The one other place is GitHub, for the
 list of released versions. It asks when someone presses "Check for updates", and at most
 once a day at start if they said yes to that. The app asks once, sends nothing before the
-answer, and has a switch in its settings. GitHub then sees their internet address, as any website does. The request does not say which
-version they have or anything about them or their server.
+answer, and has a switch in its settings. GitHub then sees their internet address, as any
+website does. The request does not say which version they have or anything about them or
+their server.
+
+When someone presses Update, the app also downloads the new version from GitHub, which
+shows GitHub which version and system that is. The app installs it only if one of the
+[update keys](decisions/0006-signed-updates.md) signed it.
+
+## Notifications
+
+No other company passes notifications on, so none can see them, or that there are any.
+
+- On Android, the app keeps its own encrypted connection to the Null9 server. The network
+  that the phone uses can see which server that is and when something is sent, but not what.
+  The person who runs the server can see when the phone is connected, and its internet
+  address.
+- The server checks what a person may see each time it sends a notification. Signing out, or
+  ending the session from another device, closes the connection and clears the
+  notifications.
+- A locked phone shows that there is a new message, without names or text. The person can
+  choose to show them.
+- The text is never written to a log or a file by the app. Android and Windows can keep a
+  history of notifications of their own, if the person turned that on.
 
 ## What we do not promise
 

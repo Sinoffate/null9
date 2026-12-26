@@ -10,10 +10,12 @@ import 'navigation.dart';
 import 'people_page.dart';
 import 'preview_page.dart';
 import 'roles_page.dart';
+import 'server_page.dart';
 import 'why_page.dart';
 
 /// The parts of the server's settings, as the list names them.
 const _parts = <(String, IconData, ServerPlace)>[
+  ('Server', Icons.dns_outlined, OverviewPlace()),
   ('Roles', Icons.shield_outlined, RolesPlace()),
   ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
   ('People', Icons.people_outline, PeoplePlace()),
@@ -103,6 +105,7 @@ class ServerSettingsView extends StatelessWidget {
               style: TextStyle(fontSize: 16),
             )
           : switch (place) {
+              OverviewPlace() => ServerPage(session: session),
               RolesPlace(:final roleId) => RolesPage(
                 session: session,
                 roleId: roleId,

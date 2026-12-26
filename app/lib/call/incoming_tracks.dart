@@ -1,0 +1,233 @@
+// The kit switches incoming tracks on by itself. Stopping that needs parts that
+// it keeps for itself.
+// ignore_for_file: implementation_imports, invalid_use_of_internal_member
+
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart';
+import 'package:flutter_webrtc/src/native/rtc_peerconnection_impl.dart';
+
+/// Sound or a picture from someone else. Only [isOpen] can switch it on.
+class IncomingTrack extends MediaStreamTrackNative {
+  IncomingTrack._(rtc.MediaStreamTrack track, String connection)
+    : super(track.id!, track.label!, track.kind!, false, connection);
+
+  bool get isOpen => enabled;
+  set isOpen(bool isOpen) => super.enabled = isOpen;
+
+  /// The kit uses this to switch every new track on, so it only closes.
+  @override
+  set enabled(bool isEnabled) {
+    if (!isEnabled) super.enabled = false;
+  }
+}
+
+/// Makes the connections of one call. On them, everything from others passes
+/// through its decryption and starts closed.
+class CallConnections {
+  CallConnections({required this.decrypt});
+
+  /// Puts decryption on a receiver, which keeps it until its connection closes.
+  final Future<void> Function(rtc.RTCRtpReceiver receiver) decrypt;
+
+  /// Runs just before the kit decides whether to use one of the server's addresses.
+  void Function()? beforeAddress;
+
+  final _ownTracks = <String>{};
+
+  /// Apart from the above, it does what the kit's own function does.
+  Future<rtc.RTCPeerConnection> connect(
+    Map<String, dynamic> configuration, [
+    Map<String, dynamic> constraints = const {},
+  ]) async {
+    final made = await rtc.WebRTC.invokeMethod('createPeerConnection', {
+      'configuration': configuration,
+      'constraints': constraints.isEmpty
+          ? {
+              'mandatory': <String, dynamic>{},
+              'optional': [
+                {'DtlsSrtpKeyAgreement': true},
+              ],
+            }
+          : constraints,
+    });
+    return _Connection(made['peerConnectionId'] as String, configuration, this);
+  }
+}
+
+/// Checks and prepares what the server offers before the app answers. Sound and
+/// pictures start only once it does.
+class _Connection extends RTCPeerConnectionNative {
+  _Connection(this._id, Map<String, dynamic> configuration, this._call)
+    // The kit's parameter is private there, so it can't be a super parameter.
+    // ignore: use_super_parameters
+    : super(_id, configuration);
+
+  final String _id;
+  final CallConnections _call;
+  final _tracks = <String, IncomingTrack>{};
+  final _decrypted = <String>{};
+  Future<void> _lastStep = Future.value();
+  bool _isSafe = true;
+
+  /// Runs one step at a time, so that an answer never covers something unchecked.
+  Future<T> _inTurn<T>(Future<T> Function() step) {
+    final result = _lastStep.then((_) {
+      if (!_isSafe) throw StateError('The last offer was not safe to use.');
+      return step();
+    });
+    _lastStep = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  @override
+  Future<void> setRemoteDescription(rtc.RTCSessionDescription description) =>
+      _inTurn(() => _check(description));
+
+  Future<void> _check(rtc.RTCSessionDescription description) async {
+    Future<void> apply(String sdp) => super.setRemoteDescription(
+      rtc.RTCSessionDescription(sdp, description.type),
+    );
+    final named = withOwnNames(description.sdp ?? '', _id);
+    if (description.type != 'offer') return apply(named);
+
+    // A new receiver first gets its decryption and is closed, and only then hears
+    // which stream to expect. So this covers any stream that ever reaches it.
+    final unnumbered = withoutStreamNumbers(named, except: _decrypted);
+    await apply(unnumbered);
+    // Until all of this has worked, there is no answer.
+    _isSafe = false;
+    final receivers = await getReceivers();
+    if (!areNamesSafe([
+      for (final receiver in receivers) receiver.track?.id,
+    ], _call._ownTracks)) {
+      throw StateError('Two tracks have the same name.');
+    }
+    for (final receiver in receivers) {
+      final track = receiver.track!;
+      if (!(_tracks[track.id]?.isOpen ?? false)) track.enabled = false;
+      if (_decrypted.add(track.id!)) await _call.decrypt(receiver);
+    }
+    if (unnumbered != named) await apply(named);
+    _isSafe = true;
+  }
+
+  @override
+  Future<rtc.RTCSessionDescription?> getRemoteDescription() async {
+    final description = await super.getRemoteDescription();
+    // The kit asks for this first, and then decides at once.
+    _call.beforeAddress?.call();
+    return description;
+  }
+
+  @override
+  Future<rtc.RTCSessionDescription> createAnswer([
+    Map<String, dynamic>? constraints,
+  ]) => _inTurn(() => super.createAnswer(constraints ?? {}));
+
+  @override
+  Future<void> setLocalDescription(rtc.RTCSessionDescription description) =>
+      _inTurn(() async {
+        await super.setLocalDescription(description);
+        // Receivers that ended are gone now, and a new one can get their name.
+        final names = {
+          for (final receiver in await getReceivers()) receiver.track?.id,
+        };
+        _decrypted.retainAll(names);
+        _tracks.removeWhere((name, _) => !names.contains(name));
+      });
+
+  @override
+  Future<rtc.RTCRtpTransceiver> addTransceiver({
+    rtc.MediaStreamTrack? track,
+    rtc.RTCRtpMediaType? kind,
+    rtc.RTCRtpTransceiverInit? init,
+  }) {
+    if (track?.id case final id?) _call._ownTracks.add(id);
+    return super.addTransceiver(track: track, kind: kind, init: init);
+  }
+
+  @override
+  Future<rtc.RTCRtpSender> addTrack(
+    rtc.MediaStreamTrack track, [
+    rtc.MediaStream? stream,
+  ]) {
+    if (track.id case final id?) _call._ownTracks.add(id);
+    return super.addTrack(track, stream);
+  }
+
+  @override
+  set onTrack(void Function(rtc.RTCTrackEvent event)? listener) {
+    super.onTrack = listener == null
+        ? null
+        : (event) {
+            final track = IncomingTrack._(event.track, _id)..isOpen = false;
+            _tracks[track.id] = track;
+            // The rest of the app only hears of it once its decryption is ready.
+            _inTurn(
+              () async => listener(
+                rtc.RTCTrackEvent(
+                  receiver: event.receiver,
+                  streams: event.streams,
+                  track: track,
+                  transceiver: event.transceiver,
+                ),
+              ),
+            ).ignore();
+          };
+  }
+}
+
+/// An offer in which we choose how to tell its tracks apart. Each part of it that
+/// carries a track gets a name from [connection] and its place in the offer.
+String withOwnNames(String offer, String connection) {
+  final track = RegExp(r'^(a=msid:[^ \r]*)[^\r]*');
+  // Some servers name the track here too.
+  final other = RegExp(r'^a=ssrc:[^ ]* msid:');
+  return _eachPart(offer, (part, line) {
+    if (other.hasMatch(line)) return null;
+    return line.replaceFirstMapped(
+      track,
+      (match) => '${match[1]} $connection-$part',
+    );
+  });
+}
+
+/// Leaves out which streams to expect, [except] for the tracks with these names.
+String withoutStreamNumbers(String offer, {required Set<String> except}) {
+  final known = <int>{};
+  _eachPart(offer, (part, line) {
+    if (line.startsWith('a=msid:') &&
+        except.contains(line.trimRight().split(' ').last)) {
+      known.add(part);
+    }
+    return line;
+  });
+  return _eachPart(
+    offer,
+    (part, line) =>
+        line.startsWith('a=ssrc') && !known.contains(part) ? null : line,
+  );
+}
+
+/// Changes each line, or drops it for null. Parts are counted from 1, and what
+/// comes before them is part 0.
+String _eachPart(String offer, String? Function(int part, String line) change) {
+  var part = 0;
+  return [
+    for (final line in offer.split('\n'))
+      ?change(line.startsWith('m=') ? ++part : part, line),
+  ].join('\n');
+}
+
+/// Whether each name points to one track, and to none of [ownTracks]. The media
+/// library finds tracks by name.
+bool areNamesSafe(Iterable<String?> names, Set<String> ownTracks) {
+  final seen = <String>{};
+  return names.every(
+    (name) =>
+        name != null &&
+        name.isNotEmpty &&
+        !ownTracks.contains(name) &&
+        seen.add(name),
+  );
+}

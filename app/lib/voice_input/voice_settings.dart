@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:global_keys/global_keys.dart';
 
+import '../call/noise_removal.dart';
+
 /// What opens the microphone during a call.
 enum VoiceMode { voiceActivation, pushToTalk }
 
@@ -13,6 +15,8 @@ class VoiceSettings {
     this.mode = VoiceMode.voiceActivation,
     this.threshold = 0.05,
     this.talkKey,
+    this.noise = NoiseSuppression.strong,
+    this.sounds = true,
   });
 
   /// Reads saved settings. Anything missing or unreadable gets its default, so a
@@ -29,6 +33,9 @@ class VoiceSettings {
           ? threshold.toDouble()
           : defaults.threshold,
       talkKey: talkKey is String ? HoldTrigger.fromId(talkKey) : null,
+      noise:
+          NoiseSuppression.values.asNameMap()[json['noise']] ?? defaults.noise,
+      sounds: json['sounds'] != false,
     );
   }
 
@@ -45,25 +52,37 @@ class VoiceSettings {
   /// Null until the person picks one. Push to talk stays closed without it.
   final HoldTrigger? talkKey;
 
+  /// How to take background noise out of the microphone.
+  final NoiseSuppression noise;
+
+  /// Whether muting and deafening make a sound that only this person hears.
+  final bool sounds;
+
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
   VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
   VoiceSettings withThreshold(double threshold) => _copy(threshold: threshold);
-  VoiceSettings withTalkKey(HoldTrigger key) => _copy(talkKey: key);
+  VoiceSettings withTalkKey(HoldTrigger? key) => _copy(talkKey: () => key);
+  VoiceSettings withNoise(NoiseSuppression noise) => _copy(noise: noise);
+  VoiceSettings withSounds(bool sounds) => _copy(sounds: sounds);
 
-  // The ids are functions so that null can mean "the system's own choice".
+  // Some are functions, because null means something for them.
   VoiceSettings _copy({
     String? Function()? microphoneId,
     String? Function()? speakerId,
     VoiceMode? mode,
     double? threshold,
-    HoldTrigger? talkKey,
+    HoldTrigger? Function()? talkKey,
+    NoiseSuppression? noise,
+    bool? sounds,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
     mode: mode ?? this.mode,
     threshold: threshold ?? this.threshold,
-    talkKey: talkKey ?? this.talkKey,
+    talkKey: talkKey == null ? this.talkKey : talkKey(),
+    noise: noise ?? this.noise,
+    sounds: sounds ?? this.sounds,
   );
 
   Map<String, Object?> toJson() => {
@@ -72,5 +91,7 @@ class VoiceSettings {
     'mode': mode.name,
     'threshold': threshold,
     'talkKey': talkKey?.id,
+    'noise': noise.name,
+    'sounds': sounds,
   };
 }

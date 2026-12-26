@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
 
 /// A call with no sound, pictures or network.
@@ -31,7 +32,9 @@ class FakeCallService implements CallService {
   AudioDevice? speaker;
   ShareSource? shared;
   int? sharedFrameRate;
+  int? sharedHeight;
   bool isMicrophoneOpen = true;
+  NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
   final volumes = <String, double>{};
   List<AudioDevice> microphoneList = const [
@@ -65,6 +68,7 @@ class FakeCallService implements CallService {
       isMuted: isMuted,
       isMicrophoneOpen: microphoneOpen && !isMuted,
       people: const [me],
+      notPrivate: null,
     );
   }
 
@@ -87,27 +91,37 @@ class FakeCallService implements CallService {
     state.value = CallState(
       phase: old.phase,
       isMuted: muted,
+      maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
-      maySpeak: old.maySpeak,
       delay: old.delay,
       people: people ?? old.people,
       shares: shares ?? old.shares,
+      code: old.code,
+      notPrivate: old.notPrivate,
     );
   }
 
   @override
   Future<void> setMuted(bool muted) async => _change(isMuted: muted);
 
+  bool _wasMuted = false;
+
   @override
-  Future<void> setDeafened(bool deafened) async =>
-      _change(isMuted: deafened, isDeafened: deafened);
+  Future<void> setDeafened(bool deafened) async {
+    if (deafened) _wasMuted = state.value.isMuted;
+    _change(isMuted: deafened || _wasMuted, isDeafened: deafened);
+  }
 
   @override
   Future<void> setMicrophoneOpen(bool open) async {
     isMicrophoneOpen = open;
     _change();
   }
+
+  @override
+  Future<void> setNoiseSuppression(NoiseSuppression choice) async =>
+      noiseSuppression = choice;
 
   @override
   Stream<double> get microphoneLevel => level.stream;
@@ -162,10 +176,15 @@ class FakeCallService implements CallService {
   ];
 
   @override
-  Future<void> startShare(ShareSource source, {required int frameRate}) async {
+  Future<void> startShare(
+    ShareSource source, {
+    required int frameRate,
+    int? height,
+  }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
+    sharedHeight = height;
     _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),

@@ -9,7 +9,6 @@ import '../theme/palette.dart';
 import 'log_text.dart';
 import 'models.dart';
 import 'parts.dart';
-import 'ranks.dart';
 import 'timeouts.dart';
 
 /// Who changed what, the newest first.
@@ -112,11 +111,8 @@ class _LogViewState extends State<LogView> {
 
   Widget _entry(LogEntry entry) {
     final actorId = entry.actorId;
-    final name = actorId == null
-        ? null
-        : actorId == _session.account.id
-        ? 'You'
-        : _session.nameOfSubject(Subject.person(actorId));
+    final name = logActor(_session, entry);
+    final isDeleted = actorId == null && entry.isByServer == false;
     final text = logText(_session, entry);
     final reason = logReason(entry);
     return Container(
@@ -129,7 +125,10 @@ class _LogViewState extends State<LogView> {
         spacing: 14,
         children: [
           if (actorId == null)
-            const Icon(Icons.dns_outlined, size: 28)
+            Icon(
+              isDeleted ? Icons.person_off_outlined : Icons.dns_outlined,
+              size: 28,
+            )
           else
             Avatar(id: actorId, name: _session.nameOf(actorId), size: 28),
           Expanded(
@@ -143,7 +142,10 @@ class _LogViewState extends State<LogView> {
                       if (name != null)
                         TextSpan(
                           text: '$name ',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: isDeleted ? context.palette.muted : null,
+                          ),
                         ),
                       TextSpan(text: text),
                     ],

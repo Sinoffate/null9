@@ -7,6 +7,7 @@ import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/notifications/notification_settings.dart';
 
 const _message = {
   'id': 'm1',
@@ -21,6 +22,19 @@ const _message = {
   'created_at': '2026-12-26T10:00:00Z',
   'edited_at': null,
   'deleted': false,
+  'reactions': [
+    {
+      'emoji': '👍',
+      'count': 12,
+      'mine': true,
+      'people': [
+        {'user_id': 'u1', 'name': 'Ann'},
+      ],
+    },
+  ],
+  'files': [
+    {'id': 'f1', 'name': 'notes.txt', 'size': 5},
+  ],
   'reply_count': 2,
   'last_reply_at': '2026-12-26T11:00:00Z',
   'last_reply_by': 'u2',
@@ -63,6 +77,243 @@ void main() {
     await server.close(force: true);
   });
 
+  group('uploading', () {
+    /// Uploads are not JSON, so these tests have their own server.
+    Future<HttpNull9Api> serve(
+      Future<void> Function(HttpRequest request) handle,
+    ) async {
+      final uploads = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => uploads.close(force: true));
+      uploads.listen((request) async {
+        try {
+          await handle(request);
+        } on HttpException {
+          // The app stopped the upload.
+        }
+      });
+      final uploader = HttpNull9Api(
+        ServerAddress.parse('http://127.0.0.1:${uploads.port}'),
+        timeout: const Duration(milliseconds: 500),
+      )..token = 'secret';
+      addTearDown(uploader.close);
+      return uploader;
+    }
+
+    test('announces a file, sends it, and can take it back', () async {
+      answer = (request, _) => reply(request, 201, {'id': 'f1'});
+      expect(await api.announceFile('c1', name: 'a.txt', size: 3), 'f1');
+      expect(requests.single.$2, '/api/v1/channels/c1/files');
+      expect(requests.single.$3, {'name': 'a.txt', 'size': 3});
+      answer = (request, _) => reply(request, 204);
+      await api.cancelFile('f1');
+      expect(
+        (requests.last.$1, requests.last.$2),
+        ('DELETE', '/api/v1/files/f1'),
+      );
+
+      final got = <int>[];
+      final seen = <Object?>[];
+      final uploader = await serve((request) async {
+        seen.addAll([
+          request.method,
+          request.uri.path,
+          request.contentLength,
+          request.headers.value('authorization'),
+        ]);
+        await request.forEach(got.addAll);
+        await reply(request, 204);
+      });
+      await uploader.uploadFile(
+        'f1',
+        3,
+        Stream.fromIterable([
+          [0, 255],
+          [7],
+        ]),
+      );
+      expect(got, [0, 255, 7]);
+      expect(seen, ['PUT', '/api/v1/files/f1/content', 3, 'Bearer secret']);
+    });
+
+    test('sends a message with files', () async {
+      answer = (request, _) => reply(request, 201, _message);
+      await api.send('c1', body: '', nonce: 'n1', fileIds: ['f1']);
+      expect(requests.single.$3, {
+        'body': '',
+        'nonce': 'n1',
+        'file_ids': ['f1'],
+      });
+    });
+
+    test('may take long, but not stand still', () async {
+      final uploader = await serve((request) async {
+        await request.drain<void>();
+        await reply(request, 204);
+      });
+      await uploader.uploadFile(
+        'f1',
+        4,
+        Stream.periodic(const Duration(milliseconds: 200), (_) => [1]).take(4),
+      );
+
+      final never = StreamController<List<int>>();
+      never.add([1]);
+      await expectLater(
+        uploader.uploadFile('f1', 2, never.stream),
+        throwsA(ApiException.offline),
+      );
+    });
+
+    test('says why the server refused, and what went wrong here', () async {
+      final uploader = await serve((request) async {
+        await request.drain<void>();
+        await reply(request, 400, {
+          'error': {'code': 'invalid', 'message': 'Wrong size.'},
+        });
+      });
+      await expectLater(
+        uploader.uploadFile('f1', 1, Stream.value([1])),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.message,
+            'message',
+            'Wrong size.',
+          ),
+        ),
+      );
+      await expectLater(
+        uploader.uploadFile(
+          'f1',
+          1,
+          Stream.error(const FileSystemException('gone')),
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      for (final content in [
+        [1],
+        [1, 2, 3],
+      ]) {
+        await expectLater(
+          uploader.uploadFile('f1', 2, Stream.value(content)),
+          throwsA(isA<FileSystemException>()),
+          reason: 'the file changed since it was picked',
+        );
+      }
+    });
+  });
+
+  test('reacts, and lists everyone who did', () async {
+    answer = (request, _) => reply(request, 200, _message);
+    final message = await api.react('m1', '👍', reacted: true);
+    expect(requests.single.$1, 'PUT');
+    expect(requests.single.$2, '/api/v1/messages/m1/reactions');
+    expect(requests.single.$3, {'emoji': '👍', 'reacted': true});
+    final [reaction] = message.reactions;
+    expect((reaction.emoji, reaction.count, reaction.mine), ('👍', 12, true));
+    expect(reaction.people, [(id: 'u1', name: 'Ann')]);
+
+    await api.react('m1', '👍', reacted: false, userId: 'u2');
+    expect(requests.last.$3, {
+      'emoji': '👍',
+      'reacted': false,
+      'user_id': 'u2',
+    });
+    answer = (request, _) => reply(request, 200, _message['reactions']);
+    expect((await api.reactions('m1')).single.count, 12);
+  });
+
+  group('reading a file', () {
+    Future<void> send(HttpRequest request, List<int> bytes) async {
+      request.response.add(bytes);
+      await request.response.close();
+    }
+
+    test('gives what the server holds', () async {
+      api.token = 'secret';
+      answer = (request, _) => send(request, [0, 255, 7]);
+      expect(await api.readFile('f1', limit: 3), [0, 255, 7]);
+      expect(requests.single.$1, 'GET');
+      expect(requests.single.$2, '/api/v1/files/f1');
+      expect(requests.single.$4, 'Bearer secret');
+    });
+
+    test('stops when there is more than the app wants to hold', () async {
+      answer = (request, _) => send(request, List.filled(200000, 1));
+      await expectLater(
+        api.readFile('f1', limit: 199999),
+        throwsA(isA<ApiException>()),
+      );
+    });
+
+    test('says why the server refused', () async {
+      answer = (request, _) => reply(request, 410, {
+        'error': {'code': 'gone', 'message': 'That file was lost.'},
+      });
+      await expectLater(
+        api.readFile('f1', limit: 10),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.message,
+            'message',
+            'That file was lost.',
+          ),
+        ),
+      );
+    });
+
+    test('writes it to a file, and says how far it is', () async {
+      final folder = await Directory.systemTemp.createTemp('null9-test');
+      addTearDown(() => folder.delete(recursive: true));
+      final target = File('${folder.path}/f');
+      final progress = <int>[];
+      answer = (request, _) => send(request, List.filled(200000, 1));
+      await api.downloadFile(
+        'f1',
+        target,
+        size: 200000,
+        onProgress: progress.add,
+      );
+      expect(await target.length(), 200000);
+      expect(progress.last, 200000);
+
+      // A disk that can't take it is not a server that does not answer.
+      await expectLater(
+        api.downloadFile('f1', File('${folder.path}/none/f'), size: 200000),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      await expectLater(
+        api.downloadFile('f1', target, size: 1000),
+        throwsA(isA<ApiException>()),
+        reason: 'more than the server said',
+      );
+      expect(await target.length(), lessThanOrEqualTo(1000));
+    });
+
+    test('may take long, but not stand still', () async {
+      answer = (request, _) async {
+        request.response.bufferOutput = false;
+        for (var part = 0; part < 4; part++) {
+          request.response.add([part]);
+          await request.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        await request.response.close();
+      };
+      expect(await api.readFile('f1', limit: 10), [0, 1, 2, 3]);
+
+      answer = (request, _) async {
+        request.response.bufferOutput = false;
+        request.response.add([1]);
+        await request.response.flush();
+      };
+      await expectLater(
+        api.readFile('f1', limit: 10),
+        throwsA(ApiException.offline),
+      );
+    });
+  });
+
   test('signs in without a token, then sends the one it is given', () async {
     answer = (request, _) => reply(request, 200, {
       'account': {
@@ -94,6 +345,7 @@ void main() {
     expect(requests.single.$2, '/api/v1/channels/c1/messages?before=9');
     expect(page.hasMore, isTrue);
     expect(page.messages.single.body, 'Hello');
+    expect(page.messages.single.files.single.name, 'notes.txt');
     expect(page.messages.single.replyCount, 2);
     expect(
       page.messages.single.createdAt.toUtc(),
@@ -158,6 +410,32 @@ void main() {
         ('POST', '/api/v1/servers/s1/channels', '{name: Lounge, kind: voice}'),
         ('GET', '/api/v1/messages/m1', 'null'),
         ('PUT', '/api/v1/messages/m1/follow', '{following: false}'),
+      ],
+    );
+  });
+
+  test('reads and changes the notification settings', () async {
+    answer = (request, _) => request.method == 'GET'
+        ? reply(request, 200, {
+            'do_not_disturb': true,
+            'servers': {'s1': 'nothing', 's2': 'from a newer server'},
+            'channels': {'c1': 'all'},
+          })
+        : reply(request, 204);
+    final settings = await api.notificationSettings();
+    expect(settings.doNotDisturb, isTrue);
+    expect(settings.servers, {'s1': NotifyLevel.nothing});
+    expect(settings.channels, {'c1': NotifyLevel.all});
+    await api.setDoNotDisturb(false);
+    await api.setServerNotifications('s1', NotifyLevel.mentions);
+    await api.setChannelNotifications('c1', null);
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('GET', '/api/v1/me/notifications', 'null'),
+        ('PUT', '/api/v1/me/do-not-disturb', '{on: false}'),
+        ('PUT', '/api/v1/servers/s1/notifications', '{level: mentions}'),
+        ('PUT', '/api/v1/channels/c1/notifications', '{level: null}'),
       ],
     );
   });
@@ -229,6 +507,95 @@ void main() {
     await expectLater(api.servers(), offline);
     await server.close(force: true);
     await expectLater(api.servers(), offline);
+  });
+
+  group('about a server', () {
+    test('needs no account and gives what the host wrote', () async {
+      api.token = null;
+      answer = (request, _) => reply(request, 200, {
+        'host_name': 'Ann',
+        'host_contact': 'ann@example.org',
+        'youngest_age': 13,
+        'privacy_url': 'https://example.org/privacy',
+      });
+      final host = await api.about();
+      expect(requests.single, ('GET', '/api/v1/about', null, null));
+      expect((host.name, host.contact), ('Ann', 'ann@example.org'));
+      expect(host.youngestAge, 13);
+      expect('${host.privacy}', 'https://example.org/privacy');
+    });
+
+    test('counts anything else as not saying', () async {
+      Future<void> raw(HttpRequest request, int status, String text) async {
+        request.response
+          ..statusCode = status
+          ..write(text);
+        await request.response.close();
+      }
+
+      for (final (status, text) in [
+        (404, '{"error":{"code":"not_found","message":"Not found."}}'),
+        (404, '<html>'),
+        (200, '<html>'),
+        (200, '[]'),
+        (200, 'null'),
+        (302, ''),
+        // More than anyone needs to say this.
+        (200, '{"host_name":"Ann","more":"${'x' * 17000}"}'),
+      ]) {
+        answer = (request, _) => raw(request, status, text);
+        expect((await api.about()).saysNothing, isTrue, reason: '$status');
+      }
+    });
+
+    test('says when the server cannot be reached or is busy', () async {
+      answer = (request, _) => reply(request, 502);
+      await expectLater(api.about(), throwsA(ApiException.offline));
+      answer = (request, _) => reply(request, 429, {
+        'error': {'code': 'too_many_requests', 'message': 'Slow down.'},
+      });
+      await expectLater(api.about(), throwsA(isA<ApiException>()));
+    });
+  });
+
+  test('a new account says nothing about age', () async {
+    answer = (request, _) => reply(request, 201, {
+      'token': 't',
+      'account': {
+        'id': 'u1',
+        'username': 'ann',
+        'display_name': 'Ann',
+        'is_admin': false,
+      },
+    });
+    await api.register(
+      invite: 'c0de',
+      username: 'ann',
+      password: 'long enough',
+      displayName: 'Ann',
+    );
+    expect((requests.single.$3! as Map).keys, {
+      'invite',
+      'username',
+      'password',
+      'display_name',
+      'device_name',
+    });
+  });
+
+  test('deletes an account, and hands over or deletes a server', () async {
+    answer = (request, _) => reply(request, 204);
+    await api.deleteAccount('long enough');
+    await api.handOver('s1', 'u2');
+    await api.deleteServer('s1');
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('POST', '/api/v1/me/delete', '{password: long enough}'),
+        ('PUT', '/api/v1/servers/s1/owner', '{user_id: u2}'),
+        ('DELETE', '/api/v1/servers/s1', 'null'),
+      ],
+    );
   });
 
   test('says who was in the way of a change', () async {

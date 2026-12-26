@@ -2,12 +2,12 @@
 
 The Null9 app for Windows, Linux and Android. It signs in to a
 [Null9 server](../docs/server-api.md), shows its servers and channels, and has chat with
-threads and calls. Making channels, search, files, roles and the theme maker are not
-there yet.
+threads, files, search and calls. You can make channels and your own themes, and manage
+roles and permissions.
 
-**Calls are for testing only.** Everyone in a call types the same test key, which encrypts
-it. The [real call keys](../docs/call-keys.md) replace this in
-[#9](https://github.com/Sinoffate/null9/issues/9).
+**Calls are for testing only.** They are encrypted with [keys](../docs/call-keys.md) that the
+people in a call agree on. Compare the call code with the others to check that the server let
+in no impostor. No outside expert has reviewed any of this.
 
 ## Run it
 
@@ -16,7 +16,8 @@ You need Flutter 3.50.4, its
 [rustup](https://rustup.rs). The build uses it to get the right Rust version for the
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
-`libpulse libsecret` on Arch.
+`libpulse libsecret` on Arch. The build downloads the noise model with `curl`, which Windows
+already has.
 
 ```sh
 flutter run
@@ -52,7 +53,8 @@ It asks for a LiveKit address, a call token and a test key.
 
 `packages/global_keys/` tells the app whether the talk key is held, also while a game is in
 front. `lib/voice_input/` uses that, or how loud someone is, to open their microphone in a
-call. The app's screens do not offer it yet.
+call. People choose in the settings, under "Voice and sound" and "Shortcuts". A phone has no
+key to hold, so there it is only how loud someone is.
 
 | | Windows | Linux, X11 | Linux, Wayland |
 | --- | --- | --- | --- |
@@ -79,8 +81,24 @@ What does not work, and what to do instead:
 On Wayland, an X11 session avoids all of these, where the system still offers one. The
 measurements are in [#74](https://github.com/Sinoffate/null9/issues/74).
 
-The package never listens to typing. On Windows and X11 it asks about the chosen key 100
-times a second. X11 answers for the whole keyboard at once, so the package reads one bit and
+### Hotkeys
+
+The same package tells when a hotkey is pressed. `lib/hotkeys/` has the actions, the choices
+and the settings page. **The app does not use them yet:** the page and the actions still have
+to be connected.
+
+- A press counts once, when the key goes down while exactly the chosen Ctrl, Shift and left
+  Alt are held. A key that was already down when the call began or the screen was unlocked
+  has to be let go first.
+- Keys that type need Ctrl or Alt. Right Alt never counts, because it types characters on
+  many keyboards.
+- The limits above apply, and one more on X11: with a separate locker such as i3lock, a
+  hotkey pressed on the lock screen still works.
+- On Wayland, a key that the desktop uses itself never reaches Null9. The talk key and the
+  hotkeys go into one request, because KDE forgets the keys that a newer request leaves out.
+
+The package never listens to typing. On Windows and X11 it asks about the chosen keys 100
+times a second, and about Ctrl, Shift and Alt when one of them goes down. X11 answers for the whole keyboard at once, so the package reads one bit and
 clears the rest. On Wayland the desktop reports only the shortcuts the person agreed to.
 
 ## Where things are
@@ -101,15 +119,30 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
   LiveKit.
 - `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
-  `call_key_library.dart`. Calls do not use it yet.
+  `call_key_library.dart`. `key_agreement.dart` agrees on keys through the Null9 server,
+  `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
+  sound that cannot be decrypted. `call_key_link.dart` joins these for one call.
+  `people_in_call.dart` says who is who, by the keys that each sound uses.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
   decides which links may be opened.
+- `lib/files/` shows, saves and sends the files that people share. Open pictures only with
+  `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
+  time and camera out of photos before they are sent, or has the person decide.
+- `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens.
-- `packages/global_keys/` watches the talk key and knows nothing about calls.
+- `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
+  `tones.dart` works them out, so there are no sound files. Phones have none.
+- `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
+  anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
+  WebRTC's own suppressor does. Run its tests from its own folder.
+- `lib/hotkeys/` has the hotkeys and their settings page.
+- `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
+  calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
-  there that uses the system's notifications. Nothing starts it yet.
+  there that uses the system's notifications on a computer. `phone.dart` does it for
+  Android, with the Kotlin code in `android/app/src/main/kotlin/`.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 
@@ -154,7 +187,10 @@ runs when the app starts, at most once a day, for people who said yes to it. For
 - Its description is that version's entry from the changelog. The app shows headings,
   lists and paragraphs, and leaves any other formatting as typed.
 
-The app does not download or install anything yet.
+On Windows and Linux, the app installs updates itself if it was installed with our
+installer or the archive's `install.sh`. On Android, it hands them to Android's own
+installer. All of them need the public keys in `release-keys/`.
+[Decision 0006](../docs/decisions/0006-signed-updates.md) says how.
 
 ## Check a change
 
@@ -164,7 +200,7 @@ flutter analyze
 flutter test
 ```
 
-The talk key has tests of its own, in `packages/global_keys`:
+The talk key and the hotkeys have tests of their own, in `packages/global_keys`:
 
 ```sh
 dart test
@@ -172,17 +208,37 @@ dart test
 NULL9_TEST_X11=1 xvfb-run -a dart test
 ```
 
-To try a key by hand, also on Wayland, run `dart run example/watch.dart f9` there.
+To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
+there.
 
-`integration_test/` makes real calls. It needs a desktop on X11 with `xdotool`,
-PulseAudio's `pactl`, speakers, a local media server, and a microphone that hears someone
-talk without long pauses:
+The sounds for muting have a test that plays them, where PulseAudio runs:
+
+```sh
+NULL9_TEST_PULSE=1 flutter test test/sounds
+```
+
+`call_test.dart`, `voice_input_test.dart` and `microphone_test_test.dart` in
+`integration_test/` use real sound. They need a desktop on X11 with `xdotool`, PulseAudio's
+`pactl`, speakers, a local media server, and a microphone that hears someone talk without
+long pauses. A virtual microphone works. Play one long stream into it, not a file in a loop.
+PulseAudio goes silent for up to 2 seconds when someone opens a virtual microphone again
+while `paplay` plays into it, and then tests fail for no reason:
+
+```sh
+pactl load-module module-null-sink sink_name=voice
+pactl set-default-source voice.monitor
+# speech.raw is a recording in 16 bits, mono, 48 kHz, without a header.
+while :; do cat speech.raw; done |
+  pacat -d voice --raw --rate=48000 --channels=1 --format=s16le --latency-msec=30
+```
+
+Start the media server in another terminal:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1
 ```
 
-Then, in another terminal:
+Then, in a third one:
 
 ```sh
 token() {
@@ -192,6 +248,31 @@ token() {
 export NULL9_TEST_SERVER=ws://127.0.0.1:7880
 export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
+```
+
+Three tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+set. Use one made for this, because they leave accounts behind. Create the account `ann`
+with `null9-server create-admin ann` first.
+
+- `key_agreement_test.dart` only agrees on call keys, and needs no media server.
+- `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,
+  with a media server that shares its key and secret with the Null9 server.
+- `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
+  It needs the same.
+
+```sh
+export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
+flutter test integration_test/private_call_test.dart -d linux
+```
+
+Two of its tests cut the network for a while. They run only when `NULL9_TEST_CUT` names a
+way to do that, which needs root and `iptables`. Give the media server the setting that
+ours has, but not `--node-ip 127.0.0.1`: it doesn't listen there, so
+[calls take longer to return](../docs/voice-settings.md#after-a-network-cut).
+
+```sh
+livekit-server --dev --bind 127.0.0.1 --config-body 'rtc: {allow_tcp_fallback: false}'
+export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 ```
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real

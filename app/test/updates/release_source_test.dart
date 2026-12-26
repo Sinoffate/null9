@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/updates/release.dart';
 import 'package:null9/updates/release_source.dart';
 
 Map<String, Object?> _entry(
@@ -48,6 +49,10 @@ void main() {
     ),
   );
 
+  test('gets updates from GitHub unless it was built for a trial', () {
+    expect(testUpdates, isNull);
+  });
+
   test('lists released versions, newest first', () async {
     answerWith([_entry('0.9.0'), _entry('0.10.0'), _entry('0.3.0')]);
     final releases = await source().fetch();
@@ -91,6 +96,34 @@ void main() {
     requests.single.headers.forEach((name, _) => headers.add(name));
     expect(headers, {'user-agent', 'accept', 'accept-encoding', 'host'});
     expect(requests.single.headers.value('user-agent'), 'Null9');
+  });
+
+  test('reads older pages only as far back as it is asked to', () async {
+    // 45 versions, 0.45.0 to 0.1.0, ten to a page.
+    answer = (request) {
+      final page = int.parse(request.uri.queryParameters['page'] ?? '1');
+      final newest = 45 - (page - 1) * 10;
+      request.response
+        ..write(
+          jsonEncode([
+            for (var minor = newest; minor > newest - 10 && minor > 0; minor--)
+              _entry('0.$minor.0'),
+          ]),
+        )
+        ..close();
+    };
+    expect(await source().fetch(), hasLength(10));
+    expect(requests, hasLength(1));
+    requests.clear();
+    final releases = await source().fetch(downTo: const AppVersion(0, 20, 0));
+    expect(releases, hasLength(30));
+    expect(requests, hasLength(3));
+    requests.clear();
+    expect(
+      await source().fetch(downTo: const AppVersion(0, 0, 1)),
+      hasLength(45),
+    );
+    expect(requests, hasLength(5));
   });
 
   test('does not follow a redirect', () async {

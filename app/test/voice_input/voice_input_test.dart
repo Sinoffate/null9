@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -68,6 +69,16 @@ void main() {
       microphoneTest.start();
       join(async);
       expect(microphoneTest.isRunning, isFalse);
+    });
+  });
+
+  test('the choice for background noise reaches the calls', () {
+    run(const VoiceSettings(noise: NoiseSuppression.off), (async) {
+      expect(calls.noiseSuppression, NoiseSuppression.off);
+      input.change(input.settings.withNoise(NoiseSuppression.builtIn));
+      async.flushMicrotasks();
+      expect(calls.noiseSuppression, NoiseSuppression.builtIn);
+      expect(saved.single.noise, NoiseSuppression.builtIn);
     });
   });
 
@@ -173,6 +184,27 @@ void main() {
       async.flushMicrotasks();
       expect(calls.isMicrophoneOpen, isFalse);
       expect(calls.state.value.phase, CallPhase.idle);
+    });
+  });
+
+  test('asks the desktop about the talk key when it is needed again', () {
+    run(talkKey.withMode(VoiceMode.voiceActivation), (async) {
+      input.change(talkKey);
+      async.flushMicrotasks();
+      expect(watcher.starts, 1);
+      expect(watcher.watching, isNull, reason: 'there is no call');
+    });
+  });
+
+  test('the talk key can be taken away', () {
+    run(talkKey, (async) {
+      join(async);
+      input.change(talkKey.withTalkKey(null));
+      async.flushMicrotasks();
+      expect(watcher.watching, isNull);
+      expect(input.keyResult, isNull);
+      expect(saved.last.talkKey, isNull);
+      expect(VoiceSettings.fromJson(saved.last.toJson()).talkKey, isNull);
     });
   });
 }

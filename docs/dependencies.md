@@ -17,7 +17,7 @@ would warn us.
 | url_launcher | 6.3.3 | BSD 3-Clause | None found on pub.dev | Opens a clicked link in the browser. By the Flutter team. Only `openInBrowser` may call it |
 | connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
 | dbus (Dart) | 0.8.1 | MPL 2.0 | Not in a database we could reach | Talks to the Linux desktop for push to talk under Wayland. The Flutter kit already uses it |
-| ffi (Dart) | 2.2.0 | BSD 3-Clause | Not in a database we could reach | Calls Windows and X11 for push to talk. The Flutter kit already uses it |
+| ffi (Dart) | 2.2.0 | BSD 3-Clause | Not in a database we could reach | Calls Windows and X11 for push to talk, and Windows to protect a downloaded update. The Flutter kit already uses it |
 | flutter_local_notifications_linux | 9.0.0 | BSD 3-Clause | Not in a database we could reach | Shows desktop notifications. Brings in `dbus` (MPL 2.0) |
 | flutter_local_notifications_windows | 4.1.0 | BSD 3-Clause | Not in a database we could reach | The same on Windows. Brings in `timezone` (BSD 2-Clause) and `xml` (MIT) |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
@@ -34,8 +34,14 @@ would warn us.
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
 | Inno Setup | 6.7.1 | [Its own](https://jrsoftware.org/files/is/license.txt), any use allowed | Not in a database we could reach | Makes the Windows installer. Already on GitHub's build machine |
 | Microsoft Visual C++ runtime | The build machine's | Microsoft's, may be shipped with apps built by Visual Studio | Not checked yet | Three files that the Windows app needs and a new Windows lacks |
+| minisign-verify | 0.3.2 | MIT | None found | Checks who signed an update, in the app. By the author of minisign, and brings in nothing else |
+| crypto | 3.0.8 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Checks the hash of an update |
 | minisign | 0.11 or newer | ISC | Not in a database we could reach | Only on the owner's computer. [Signs releases](releasing.md) |
 | apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | Only on the owner's computer. Signs the Android app |
+| DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
+| tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
+| realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
+| flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
@@ -56,6 +62,12 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   checking its hash. Our own [app builds](../.github/workflows/app-builds.yml) check it on
   every system. A Windows or Linux build on your own machine still doesn't, unless you
   download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
+- **Our fixes to `flutter_webrtc`.** Version 1.8.0 can crash when a received track goes
+  away ([#183](https://github.com/Sinoffate/null9/issues/183)), and freeze when a
+  microphone closes while another one records. The Windows and Linux builds compile
+  corrected copies of two of its files, which
+  [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. They stop when
+  a new version changes those files. Then check whether each fix is still needed.
 - **`audioswitch` against its source.** Android's sound switching library comes from
   JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
   JitPack served on 2026-12-26. Nobody has compared that copy with its source code yet.

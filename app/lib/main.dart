@@ -8,11 +8,18 @@ import 'package:global_keys/global_keys.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
 import 'call/livekit_call_service.dart';
+import 'notifications/app_notifications.dart';
+import 'notifications/desktop_notices.dart';
+import 'notifications/phone.dart';
 import 'call/microphone_test.dart';
+import 'hotkeys/hotkey_choices.dart';
 import 'screens/null9.dart';
+import 'sounds/call_sounds.dart';
+import 'sounds/sound_player.dart';
 import 'state/app_model.dart';
 import 'state/session_store.dart';
 import 'state/settings.dart';
+import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
@@ -30,23 +37,48 @@ Future<void> main() async {
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();
+  final keys = KeySystem.current.createWatchers(
+    appId: 'io.github.sinoffate.null9',
+    nameOf: (action) => HotkeyAction.values.byName(action).title,
+  );
   final voice = VoiceInput(
     calls: LiveKitCallService(),
-    watcher: KeySystem.current.createWatcher(
-      appId: 'io.github.sinoffate.null9',
-    ),
+    watcher: keys?.talk,
     test: LoopbackMicrophoneTest(),
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
+  if (SoundPlayer.forThisSystem() case final player?) {
+    CallSounds(voice: voice, player: player);
+  }
   final app = AppModel(
     store: SystemSessionStore(),
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    settings: settings,
   );
   final updates = UpdateChecks(settings);
-  runApp(Null9(app: app, settings: settings, updates: updates));
+  final phone = defaultTargetPlatform == TargetPlatform.android
+      ? AndroidPhone()
+      : null;
+  final notifications = AppNotifications(
+    app: app,
+    device: settings,
+    system: phone ?? desktopNotices(),
+    phone: phone,
+  );
+  runApp(
+    Null9(
+      app: app,
+      settings: settings,
+      updates: updates,
+      notifications: notifications,
+    ),
+  );
   unawaited(updates.start());
+  unawaited(
+    makeUpdater(voice.calls).then((updater) => updates.updater = updater),
+  );
   await app.start();
 }

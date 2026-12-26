@@ -2,54 +2,43 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/notifications/notifier.dart';
 import 'package:null9/notifications/notification_settings.dart';
-import 'package:null9/notifications/system_notices.dart';
+import 'package:null9/state/session.dart';
 
-class FakeNotices implements SystemNotices {
-  final visible = <int, Notice>{};
-  late void Function(int id) click;
-  bool broken = false;
-  Completer<void>? slow;
-
-  @override
-  Future<void> start({required void Function(int id) onOpened}) async =>
-      click = onOpened;
-
-  @override
-  Future<void> show(Notice notice) async {
-    if (broken) throw StateError('no notification service');
-    await slow?.future;
-    visible[notice.id] = notice;
-  }
-
-  @override
-  Future<void> clear(int id) async => visible.remove(id);
-
-  @override
-  Future<void> clearAll() async => visible.clear();
-}
+import 'fake_notices.dart';
 
 final _now = DateTime.utc(2026, 12, 26, 12);
 
-Arrival _message({
+ArrivedMessage _message({
   int seq = 10,
   String channel = 'general',
   String? thread,
   bool mention = false,
   bool followed = false,
   Duration age = Duration.zero,
-}) => Arrival(
-  messageId: 'message-$seq',
+  String body = 'Dinner at eight?',
+}) => ArrivedMessage(
   serverId: 'home',
-  channelId: channel,
-  threadRootId: thread,
-  seq: seq,
-  createdAt: _now.subtract(age),
-  authorName: 'Ana',
-  channelName: channel,
   serverName: 'Home',
-  text: 'Dinner at eight?',
+  channel: Channel(
+    id: channel,
+    name: channel,
+    kind: ChannelKind.text,
+    permissions: const {},
+  ),
+  message: Message(
+    id: 'message-$seq',
+    channelId: channel,
+    threadRootId: thread,
+    seq: seq,
+    createdAt: _now.subtract(age),
+    authorId: 'ana',
+    authorName: 'Ana',
+    body: body,
+    nonce: '$seq',
+  ),
   isMention: mention,
   isFollowedThread: followed,
 );
@@ -57,7 +46,7 @@ Arrival _message({
 void main() {
   late FakeNotices system;
   late ValueNotifier<NotificationSettings> settings;
-  late List<Arrival> opened;
+  late List<ArrivedMessage> opened;
   String? onScreen;
   late Notifier notifier;
 
@@ -69,14 +58,16 @@ void main() {
     notifier = Notifier(
       system: system,
       settings: settings,
-      isOnScreen: (arrival) => arrival.conversationId == onScreen,
+      isOnScreen: (arrival) =>
+          (arrival.message.threadRootId ?? arrival.channel.id) == onScreen,
+      textOf: (arrival) => arrival.message.body,
       open: opened.add,
       now: () => _now,
     );
     await notifier.start();
   });
 
-  Future<bool> shows(Arrival arrival) async {
+  Future<bool> shows(ArrivedMessage arrival) async {
     system.visible.clear();
     await notifier.arrived(arrival);
     return system.visible.isNotEmpty;
@@ -145,6 +136,11 @@ void main() {
       expect(system.visible.values.single.body, 'Dinner at eight?');
     });
 
+    test('a message with only files says so', () async {
+      await notifier.arrived(_message(mention: true, body: ''));
+      expect(system.visible.values.single.body, 'Sent a file');
+    });
+
     test('the text can be hidden', () async {
       settings.value = settings.value.copyWith(hideText: true);
       await notifier.arrived(_message(mention: true));
@@ -195,6 +191,19 @@ void main() {
       expect(system.visible.values.single.title, contains('#other'));
     });
 
+    test('signing out while a notification is being cleared', () async {
+      system.slow = Completer();
+      final done = [
+        notifier.arrived(_message(seq: 1, mention: true)),
+        notifier.deleted('message-1'),
+        notifier.clearAll(),
+      ];
+      system.slow!.complete();
+      await Future.wait(done);
+      expect(system.visible, isEmpty);
+      expect(notifier.working.value, isTrue);
+    });
+
     test('the next person is not held to what the last one read', () async {
       await notifier.read('general', 10);
       await notifier.clearAll();
@@ -212,7 +221,7 @@ void main() {
       await notifier.arrived(_message(seq: 1, mention: true));
       await notifier.arrived(_message(seq: 2, mention: true));
       system.click(system.visible.keys.single);
-      expect(opened.single.seq, 2);
+      expect(opened.single.message.seq, 2);
     });
   });
 

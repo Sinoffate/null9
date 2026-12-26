@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/voice_input/sound_settings.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -16,6 +17,7 @@ void main() {
     WidgetTester tester, {
     VoiceSettings initial = const VoiceSettings(),
     Stream<double>? callLevel,
+    bool canHoldKey = true,
   }) async {
     test = FakeTest();
     settings = initial;
@@ -33,6 +35,7 @@ void main() {
                 speakers: () async => const [],
                 test: test,
                 callLevel: callLevel,
+                canHoldKey: canHoldKey,
               ),
             ),
           ),
@@ -58,6 +61,20 @@ void main() {
     await tester.pump();
     expect(test.isRunning, isFalse);
     expect(level(tester), 0);
+  });
+
+  testWidgets('the test uses the choice for background noise', (tester) async {
+    await show(tester);
+    await tester.tap(find.text('Test my microphone'));
+    await tester.pump();
+    expect(test.noise, NoiseSuppression.strong);
+    await tester.tap(find.text('Keep'));
+    await tester.pump();
+    expect(settings.noise, NoiseSuppression.off);
+    expect(test.isRunning, isFalse);
+    await tester.tap(find.text('Test my microphone'));
+    await tester.pump();
+    expect(test.noise, NoiseSuppression.off);
   });
 
   testWidgets('leaving the page stops the test', (tester) async {
@@ -105,5 +122,34 @@ void main() {
     await show(tester, initial: const VoiceSettings(microphoneId: 'gone'));
     expect(find.text('Not connected now'), findsWidgets);
     expect(settings.microphoneId, 'gone');
+  });
+
+  testWidgets('the sounds can be turned off', (tester) async {
+    await show(tester);
+    const name = 'Play a sound when I mute or deafen';
+    await tester.ensureVisible(find.text(name));
+    await tester.tap(find.text(name));
+    await tester.pump();
+    expect(settings.sounds, isFalse);
+    expect(VoiceSettings.fromJson(settings.toJson()).sounds, isFalse);
+  });
+
+  testWidgets('a phone does not offer a key to hold', (tester) async {
+    await show(tester, canHoldKey: false);
+    expect(find.text('While I hold a key'), findsNothing);
+    expect(find.byType(Slider), findsOneWidget);
+  });
+
+  testWidgets('a phone that waits for a key offers the way back', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      initial: const VoiceSettings(mode: VoiceMode.pushToTalk),
+      canHoldKey: false,
+    );
+    await tester.tap(find.text('When I speak'));
+    await tester.pump();
+    expect(settings.mode, VoiceMode.voiceActivation);
   });
 }

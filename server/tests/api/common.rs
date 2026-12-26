@@ -4,7 +4,9 @@ use std::{net::SocketAddr, path::PathBuf};
 
 use futures_util::{SinkExt, StreamExt};
 use null9_server::{
-    App, accounts, auth,
+    App,
+    about::About,
+    accounts, auth,
     config::{CallConfig, Config, FileConfig},
     serve,
 };
@@ -61,6 +63,11 @@ impl TestServer {
                 max_total_bytes: max_file_bytes * 5 / 2,
                 max_person_bytes: max_file_bytes * 2,
             }),
+            about: About {
+                host_name: Some("Ann".into()),
+                host_contact: Some("ann@example.org".into()),
+                ..Default::default()
+            },
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -254,7 +261,8 @@ impl Client {
 
     /// The quiet connection for phones.
     pub async fn quiet(&self) -> Live {
-        self.open("/me/notifications/live").await
+        // As often as the server allows.
+        self.open("/me/notifications/live?ping_seconds=30").await
     }
 
     async fn open(&self, path: &str) -> Live {

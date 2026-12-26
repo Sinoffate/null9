@@ -1,12 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/state/settings.dart';
 import 'package:null9/ui/app.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/release_source.dart';
+import 'package:null9/updates/update_checks.dart';
+import 'package:null9/updates/update_file.dart';
+import 'package:null9/updates/update_question.dart';
+import 'package:null9/updates/updater.dart';
 import 'package:null9/updates/updates_view.dart';
 
 import '../fake_call_service.dart';
+import '../fake_settings_store.dart';
+import '../fake_updates.dart';
 
 class _FakeSource implements ReleaseSource {
   List<Release> releases = const [];
@@ -14,7 +24,7 @@ class _FakeSource implements ReleaseSource {
   int checks = 0;
 
   @override
-  Future<List<Release>> fetch() async {
+  Future<List<Release>> fetch({AppVersion? downTo}) async {
     checks++;
     if (error case final error?) throw error;
     return releases;
@@ -118,5 +128,80 @@ void main() {
     await open(tester);
     await check(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('updates in two presses, but not during a call', (tester) async {
+    final calls = FakeCallService();
+    final download = FakeDownload()..hold = Completer();
+    final installer = FakeInstaller();
+    var quits = 0;
+    source.releases = [_release('9999.0.0', 'A change')];
+    final checks = UpdateChecks(Settings(FakeSettingsStore()))
+      ..updater = Updater(
+        installed: const AppVersion(0, 2, 0),
+        download: download,
+        installer: installer,
+        calls: calls.state,
+        quit: () async => quits++,
+        source: source,
+      );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UpdateScope(
+          checks: checks,
+          child: Scaffold(body: UpdatesView(source: source)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await check(tester);
+    expect(find.text('Copy address'), findsNothing);
+    await tester.tap(find.text('Update'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Downloading… 50%'), findsOneWidget);
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    download.hold!.complete();
+    await tester.pumpAndSettle();
+    // The fake hands over 9.0.0, as if only that one had a known signature.
+    expect(find.textContaining('installs 9.0.0 first'), findsOneWidget);
+    await tester.tap(find.text('Restart to update'));
+    await tester.pumpAndSettle();
+    expect(installer.installs, 0);
+    expect(find.textContaining('when your call has ended'), findsOneWidget);
+    calls.state.value = const CallState();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restart to update'));
+    await tester.pumpAndSettle();
+    expect((installer.installs, quits), (1, 1));
+  });
+
+  testWidgets('says on Android what Android will do', (tester) async {
+    source.releases = [_release('9999.0.0', 'A change')];
+    final checks = UpdateChecks(Settings(FakeSettingsStore()))
+      ..updater = Updater(
+        installed: const AppVersion(0, 2, 0),
+        download: FakeDownload(),
+        installer: FakeInstaller()..system = UpdateSystem.android,
+        calls: FakeCallService().state,
+        quit: () async {},
+        source: source,
+      );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UpdateScope(
+          checks: checks,
+          child: Scaffold(body: UpdatesView(source: source)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await check(tester);
+    expect(find.textContaining('Android asks you'), findsOneWidget);
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(find.text('Install update'), findsOneWidget);
+    expect(find.textContaining('Open it again'), findsOneWidget);
+    expect(find.textContaining('estart'), findsNothing);
   });
 }

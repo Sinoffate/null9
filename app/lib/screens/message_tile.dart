@@ -1,10 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../files/file_list.dart';
 import '../message_body/message_body.dart';
 import '../permissions/person_menu.dart';
+import '../reactions/reaction_dialogs.dart';
+import '../reactions/reaction_row.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
@@ -23,6 +28,9 @@ class MessageTile extends StatefulWidget {
     required this.session,
     required this.message,
     this.isInThread = false,
+    this.mayReact = false,
+    this.mayModerate = false,
+    required this.onReact,
     this.onEdit,
     this.onDelete,
   });
@@ -30,6 +38,11 @@ class MessageTile extends StatefulWidget {
   final Session session;
   final Message message;
   final bool isInThread;
+  final bool mayReact;
+
+  /// Whether this person may remove the reactions of others.
+  final bool mayModerate;
+  final React onReact;
 
   /// Null when this person may not.
   final VoidCallback? onEdit;
@@ -57,16 +70,41 @@ class _MessageTileState extends State<MessageTile> {
     super.dispose();
   }
 
+  Future<void> _addReaction() async {
+    final emoji = await chooseEmoji(context);
+    if (emoji != null && mounted) widget.onReact(emoji, reacted: true);
+  }
+
+  void _showReactions() => unawaited(
+    showReactions(
+      context,
+      api: widget.session.api,
+      messageId: widget.message.id,
+      ownId: widget.session.account.id,
+      mayRemove: widget.mayModerate,
+    ),
+  );
+
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
     final items = <Widget>[
+      if (widget.mayReact && !message.isDeleted)
+        MenuItemButton(
+          onPressed: () => unawaited(_addReaction()),
+          child: const Text('Add a reaction'),
+        ),
+      if (message.reactions.isNotEmpty)
+        MenuItemButton(
+          onPressed: _showReactions,
+          child: const Text('See who reacted'),
+        ),
       if (!widget.isInThread && !message.isDeleted)
         MenuItemButton(
           onPressed: () => session.openThread(message),
           child: const Text('Reply in a thread'),
         ),
-      if (!message.isDeleted)
+      if (message.body.isNotEmpty)
         MenuItemButton(
           onPressed: () => Clipboard.setData(
             ClipboardData(text: readMentions(message.body, session.usernameOf)),
@@ -133,13 +171,46 @@ class _MessageTileState extends State<MessageTile> {
               style: TextStyle(fontSize: 16, color: palette.muted),
             )
           else
-            MessageBody(text: message.body, mentionName: session.nameOf),
+            MessageContent(session: session, message: message),
+          if (message.reactions.isNotEmpty)
+            ReactionRow(
+              reactions: message.reactions,
+              ownId: session.account.id,
+              mayReact: widget.mayReact,
+              onReact: widget.onReact,
+              onAdd: () => unawaited(_addReaction()),
+              onShowPeople: _showReactions,
+            ),
           if (message.replyCount > 0 && !widget.isInThread)
             _Replies(session: session, message: message),
         ],
       ),
     );
   }
+}
+
+/// The text and the files of a message.
+class MessageContent extends StatelessWidget {
+  const MessageContent({
+    super.key,
+    required this.session,
+    required this.message,
+  });
+
+  final Session session;
+  final Message message;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 6,
+    children: [
+      if (message.body.isNotEmpty)
+        MessageBody(text: message.body, mentionName: session.nameOf),
+      if (message.files.isNotEmpty)
+        FileList(api: session.api, files: message.files),
+    ],
+  );
 }
 
 /// A picture, a name and a time, with something under them.
@@ -180,9 +251,12 @@ class MessageFrame extends StatelessWidget {
                 children: [
                   Text(
                     name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
+                      color: authorId == deletedAccountId
+                          ? context.palette.muted
+                          : null,
                     ),
                   ),
                   Text(timeOf(context, time), style: small),
@@ -264,7 +338,10 @@ class PendingTile extends StatelessWidget {
       name: 'You',
       time: message.createdAt,
       children: [
-        MessageBody(text: message.body, mentionName: session.nameOf),
+        if (message.body.isNotEmpty)
+          MessageBody(text: message.body, mentionName: session.nameOf),
+        for (final file in message.files)
+          Text('${file.name}, ${sizeText(file.size)}'),
         if (message.problem case final problem?) ...[
           Problem('Not sent. $problem'),
           Wrap(
@@ -274,11 +351,20 @@ class PendingTile extends StatelessWidget {
               TextButton(onPressed: onTakeBack, child: const Text('Change it')),
             ],
           ),
-        ] else
+        ] else ...[
           Text(
-            message.isWaiting ? 'Waiting to send' : 'Sending…',
+            message.isWaiting
+                ? 'Waiting to send'
+                : switch (message.progress) {
+                    final progress? when message.isUploading =>
+                      'Sending… ${(progress * 100).floor()}%',
+                    _ => 'Sending…',
+                  },
             style: TextStyle(fontSize: 14, color: palette.muted),
           ),
+          if (message.isUploading)
+            TextButton(onPressed: onTakeBack, child: const Text('Cancel')),
+        ],
       ],
     );
   }

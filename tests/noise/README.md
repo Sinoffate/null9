@@ -3,7 +3,9 @@
 This compares ways to keep keyboards, fans and dogs out of a call, for
 [#75](https://github.com/Sinoffate/null9/issues/75). It feeds the same noisy voices to
 each suppressor, 10 ms at a time as in a call, and measures the result. Everything runs
-on this machine. Nothing here is part of the app.
+on this machine. Nothing here is part of the app,
+which now uses the low-delay DeepFilterNet3 on Windows and Linux
+([how](#in-the-app)).
 
 ## Results
 
@@ -56,19 +58,36 @@ quiet.
 - **Its price is processor use**, five times that of RNNoise. Phones have not been
   measured. The built-in one can stay in use wherever it is too heavy.
 
-## Adding one to the app
+## In the app
 
-This comes from reading the source of `flutter_webrtc` 1.8.0 and has not been run.
+`app/packages/voice_cleaner/` runs the model on Windows and Linux. Phones keep the built-in
+suppressor until someone has measured them.
 
-- **Windows and Linux:** no WebRTC build of our own is needed. The plugin shares its
-  native object (`FlutterWebRTCPluginSharedInstance` on Windows,
-  `flutter_webrtc_plugin_get_shared_instance` on Linux). Its `audio_processing()` takes
-  our code through `SetCapturePostProcessing`, which gets 10 ms at a time after echo
-  removal and before encoding and encryption.
-- **Android:** the plugin has its own way to add sound processing.
-- Turn WebRTC's own suppressor off while ours runs, so that sound is not cleaned twice.
-- To turn ours off, pass sound through unchanged. Setting the hook to nothing after a
+- `flutter_webrtc` 1.8.0 shares its native object, so no WebRTC build of our own is needed.
+  Its `SetCapturePostProcessing` hands us 10 ms at a time, after echo removal and before
+  muting, encoding and encryption.
+- WebRTC's own suppressor is off while ours runs, so that sound is not cleaned twice. It
+  takes over if ours cannot start, is too slow, or the microphone does not run at 48 kHz.
+- When ours is off, sound passes through it unchanged. Setting the hook to nothing after a
   call has started would crash, because the library uses it without checking.
+- The model takes about a second to load. Sound is not cleaned until then.
+
+Measured on 2026-12-26 in encrypted calls between two copies on one Linux machine, with the
+processor above and made-up devices:
+
+| | Result |
+| --- | --- |
+| Added delay | 10 ms |
+| App size | From 24 to 70 MB as a download, from 58 to 127 MB installed |
+| Work for each 10 ms of sound, median | 2.1 ms |
+| The same, slowest 1% | 3.1 ms |
+| Slowest piece in a call | 5 to 13 ms |
+
+- That leaves about 27 ms of the delay target for a real microphone and speaker.
+- A slow piece can arrive late, and the listener's side then waits up to 20 ms more for about
+  15 seconds. This also happens without the model on a busy machine.
+- It has been built for Windows but not used in a call there. Real microphones have not been
+  measured.
 
 ## Licences
 

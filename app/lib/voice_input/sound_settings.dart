@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../call/microphone_test.dart';
+import '../call/noise_removal.dart';
 import 'voice_settings.dart';
 
 /// The microphone, the speaker, a test of both, and what opens the microphone.
@@ -16,6 +17,8 @@ class SoundSettings extends StatefulWidget {
     required this.speakers,
     required this.test,
     this.callLevel,
+    this.hasSounds = true,
+    this.canHoldKey = true,
   });
 
   final VoiceSettings settings;
@@ -27,6 +30,12 @@ class SoundSettings extends StatefulWidget {
   /// How loud the microphone is in the current call, or null outside a call. The
   /// test is off during a call, because it would play over the other people.
   final Stream<double>? callLevel;
+
+  /// Whether this system can play the sounds for muting and deafening.
+  final bool hasSounds;
+
+  /// Whether this device has a key to hold. A phone has none.
+  final bool canHoldKey;
 
   @override
   State<SoundSettings> createState() => _SoundSettingsState();
@@ -41,6 +50,10 @@ class _SoundSettingsState extends State<SoundSettings> {
   String? _problem;
 
   bool get _isTesting => _testLevel != null;
+
+  /// Someone who chose a key where there is none needs the way back.
+  bool get _offersKey =>
+      widget.canHoldKey || widget.settings.mode == VoiceMode.pushToTalk;
 
   @override
   void initState() {
@@ -105,6 +118,7 @@ class _SoundSettingsState extends State<SoundSettings> {
       await widget.test.start(
         microphone: _find(_microphones, widget.settings.microphoneId),
         speaker: _find(_speakers, widget.settings.speakerId),
+        noise: widget.settings.noise,
       );
     } on CallException catch (error) {
       if (!mounted || !identical(timer, _testLevel)) return;
@@ -124,7 +138,8 @@ class _SoundSettingsState extends State<SoundSettings> {
     widget.onChanged(settings);
   }
 
-  void _changeDevice(VoiceSettings settings) {
+  /// For what the test only looks at when it starts.
+  void _changeAndStopTest(VoiceSettings settings) {
     // Start the test again by hand, so nobody is surprised by the new speaker.
     if (_isTesting) _stopTest();
     _change(settings);
@@ -142,13 +157,36 @@ class _SoundSettingsState extends State<SoundSettings> {
           label: 'Microphone',
           devices: _microphones,
           chosen: settings.microphoneId,
-          onChosen: (id) => _changeDevice(settings.withMicrophone(id)),
+          onChosen: (id) => _changeAndStopTest(settings.withMicrophone(id)),
         ),
         _DeviceMenu(
           label: 'Speaker',
           devices: _speakers,
           chosen: settings.speakerId,
-          onChosen: (id) => _changeDevice(settings.withSpeaker(id)),
+          onChosen: (id) => _changeAndStopTest(settings.withSpeaker(id)),
+        ),
+        Text('Background noise', style: text.titleSmall),
+        SegmentedButton<NoiseSuppression>(
+          segments: const [
+            ButtonSegment(
+              value: NoiseSuppression.strong,
+              label: Text('Remove most'),
+            ),
+            ButtonSegment(
+              value: NoiseSuppression.builtIn,
+              label: Text('Remove some'),
+            ),
+            ButtonSegment(value: NoiseSuppression.off, label: Text('Keep')),
+          ],
+          selected: {settings.noise},
+          onSelectionChanged: (choices) =>
+              _changeAndStopTest(settings.withNoise(choices.first)),
+        ),
+        Text(
+          'This happens on your device, before anything is sent. Removing most '
+          'uses more of your processor. Where that does not work, such as on '
+          'phones, Null9 removes some.',
+          style: text.bodySmall,
         ),
         if (widget.callLevel == null) ...[
           FilledButton.tonal(
@@ -171,22 +209,34 @@ class _SoundSettingsState extends State<SoundSettings> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
+        if (widget.hasSounds)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Play a sound when I mute or deafen'),
+            subtitle: const Text(
+              'Only you hear it, unless your microphone picks up your '
+              'speakers. It also plays while another app is in front.',
+            ),
+            value: settings.sounds,
+            onChanged: (sounds) => _change(settings.withSounds(sounds)),
+          ),
         Text('Open my microphone', style: text.titleSmall),
-        SegmentedButton<VoiceMode>(
-          segments: const [
-            ButtonSegment(
-              value: VoiceMode.voiceActivation,
-              label: Text('When I speak'),
-            ),
-            ButtonSegment(
-              value: VoiceMode.pushToTalk,
-              label: Text('While I hold a key'),
-            ),
-          ],
-          selected: {settings.mode},
-          onSelectionChanged: (modes) =>
-              _change(settings.withMode(modes.first)),
-        ),
+        if (_offersKey)
+          SegmentedButton<VoiceMode>(
+            segments: const [
+              ButtonSegment(
+                value: VoiceMode.voiceActivation,
+                label: Text('When I speak'),
+              ),
+              ButtonSegment(
+                value: VoiceMode.pushToTalk,
+                label: Text('While I hold a key'),
+              ),
+            ],
+            selected: {settings.mode},
+            onSelectionChanged: (modes) =>
+                _change(settings.withMode(modes.first)),
+          ),
         ValueListenableBuilder(
           valueListenable: _level,
           // Inset like the slider below, so that the two can be compared.

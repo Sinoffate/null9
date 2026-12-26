@@ -1,0 +1,55 @@
+package io.github.sinoffate.null9
+
+import android.content.Context
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.dart.DartExecutor.DartEntrypoint
+
+/**
+ * The one Flutter engine of the app. The screen and [BackgroundService] share it, so that
+ * the app goes on without a screen for as long as the service needs it.
+ */
+object AppEngine {
+    private var engine: FlutterEngine? = null
+    var notices: PhoneNotices? = null
+        private set
+    var background: BackgroundChannel? = null
+        private set
+
+    var screen: MainActivity? = null
+
+    /** The engine, for a screen. The screen starts the Dart code. */
+    fun get(context: Context): FlutterEngine = engine ?: create(context.applicationContext)
+
+    /** Starts the app without a screen, unless it runs already. */
+    fun run(context: Context) {
+        val dart = get(context).dartExecutor
+        if (!dart.isExecutingDart) dart.executeDartEntrypoint(DartEntrypoint.createDefault())
+    }
+
+    /** Ends the app if nobody needs it any more. */
+    fun release() {
+        if (screen == null && !BackgroundService.isHeld) engine?.destroy()
+    }
+
+    private fun create(context: Context): FlutterEngine {
+        val made = FlutterEngine(context)
+        val messenger = made.dartExecutor.binaryMessenger
+        val madeNotices = PhoneNotices(context, messenger)
+        engine = made
+        notices = madeNotices
+        background = BackgroundChannel(context, messenger)
+        made.addEngineLifecycleListener(
+            object : FlutterEngine.EngineLifecycleListener {
+                override fun onPreEngineRestart() {}
+
+                override fun onEngineWillDestroy() {
+                    madeNotices.close()
+                    engine = null
+                    notices = null
+                    background = null
+                }
+            },
+        )
+        return made
+    }
+}

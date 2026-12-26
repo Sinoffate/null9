@@ -2,53 +2,21 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../state/session.dart';
 import 'notice_text.dart';
 import 'notification_settings.dart';
 import 'system_notices.dart';
 
-/// A message from someone else that has just reached this device.
-class Arrival {
-  const Arrival({
-    required this.messageId,
-    required this.serverId,
-    required this.channelId,
-    required this.threadRootId,
-    required this.seq,
-    required this.createdAt,
-    required this.authorName,
-    required this.channelName,
-    required this.serverName,
-    required this.text,
-    required this.isMention,
-    required this.isFollowedThread,
-  });
-
-  final String messageId;
-  final String serverId;
-  final String channelId;
-
-  /// The message that started the thread. Null outside a thread.
-  final String? threadRootId;
-  final int seq;
-  final DateTime createdAt;
-  final String authorName;
-  final String channelName;
-  final String serverName;
-
-  /// The message as plain text, with names in place of user ids.
-  final String text;
-  final bool isMention;
-  final bool isFollowedThread;
-
-  /// The thread or channel. Each has one notification at a time, and is read as a whole.
-  String get conversationId => threadRootId ?? channelId;
+/// The thread or channel. Each has one notification at a time, and is read as a whole.
+extension on ArrivedMessage {
+  String get conversationId => message.threadRootId ?? message.channelId;
 }
 
 class _Shown {
   _Shown(this.id, this.arrival);
 
   final int id;
-  final Arrival arrival;
+  final ArrivedMessage arrival;
 }
 
 /// Decides which messages become notifications, and clears them once they are read.
@@ -58,6 +26,7 @@ class Notifier {
     required this._settings,
     required this._isOnScreen,
     required this._open,
+    required this._textOf,
     this._now = DateTime.now,
   });
 
@@ -67,13 +36,19 @@ class Notifier {
 
   final SystemNotices _system;
   final ValueListenable<NotificationSettings> _settings;
-  final bool Function(Arrival arrival) _isOnScreen;
-  final void Function(Arrival arrival) _open;
+  final bool Function(ArrivedMessage arrival) _isOnScreen;
+  final void Function(ArrivedMessage arrival) _open;
+
+  /// The message as plain text, with names in place of user ids.
+  final String Function(ArrivedMessage arrival) _textOf;
   final DateTime Function() _now;
 
   final _ids = <String, int>{};
   final _shown = <String, _Shown>{};
   final _read = <String, int>{};
+
+  /// The newest message in each conversation that was shown.
+  final _alerted = <String, int>{};
   Future<void> _last = Future.value();
 
   final _working = ValueNotifier(true);
@@ -84,17 +59,51 @@ class Notifier {
 
   Future<void> start() => _inOrder(() => _system.start(onOpened: _opened));
 
-  Future<void> arrived(Arrival arrival) {
-    if (!_wanted(arrival)) return Future.value();
+  Future<void> arrived(ArrivedMessage arrival) {
+    // The server repeats messages that came in on the other connection of a phone.
+    if (!_wanted(arrival) || !_isNews(arrival)) return Future.value();
+    return _show(arrival);
+  }
+
+  bool _isNews(ArrivedMessage arrival) =>
+      arrival.message.seq > (_alerted[arrival.conversationId] ?? 0);
+
+  /// Shows [wanted] and nothing else. The server chose them, so the settings and the
+  /// read marks are not looked at. [known] has the newest event that the app saw in each
+  /// server: it decided about messages up to there by itself.
+  Future<void> replace(List<ArrivedMessage> wanted, Map<String, int> known) {
+    final conversations = {
+      for (final arrival in wanted) arrival.conversationId,
+    };
+    return Future.wait([
+      _clearWhere((old) => !conversations.contains(old.conversationId)),
+      // The newest is first, and should also be the last to appear.
+      for (final arrival in wanted.reversed)
+        if (_isChange(arrival, known[arrival.serverId] ?? 0)) _show(arrival),
+    ]);
+  }
+
+  bool _isChange(ArrivedMessage arrival, int known) {
+    final shown = _shown[arrival.conversationId]?.arrival.message;
+    if (shown == null) return _isNews(arrival) && arrival.message.seq > known;
+    return shown.id != arrival.message.id;
+  }
+
+  Future<void> _show(ArrivedMessage arrival) {
     final conversation = arrival.conversationId;
+    final isNews = _isNews(arrival);
+    if (isNews) _alerted[conversation] = arrival.message.seq;
     final id = _ids.putIfAbsent(conversation, () => _ids.length + 1);
     _shown[conversation] = _Shown(id, arrival);
     final notice = Notice(
       id: id,
       title: noticeTitle(arrival),
-      body: _settings.value.hideText
-          ? 'Sent a message'
-          : noticeText(arrival.text),
+      body: switch (arrival.message.body) {
+        _ when _settings.value.hideText => 'Sent a message',
+        '' => 'Sent a file',
+        _ => noticeText(_textOf(arrival)),
+      },
+      alerts: isNews,
     );
     return _inOrder(() => _system.show(notice));
   }
@@ -103,27 +112,28 @@ class Notifier {
   Future<void> read(String conversationId, int seq) {
     if (seq > (_read[conversationId] ?? 0)) _read[conversationId] = seq;
     final shown = _shown[conversationId];
-    if (shown == null || shown.arrival.seq > seq) return Future.value();
+    if (shown == null || shown.arrival.message.seq > seq) return Future.value();
     _shown.remove(conversationId);
     return _inOrder(() => _system.clear(shown.id));
   }
 
   Future<void> deleted(String messageId) =>
-      _clearWhere((arrival) => arrival.messageId == messageId);
+      _clearWhere((arrival) => arrival.message.id == messageId);
 
   /// The person can no longer see this channel, so its threads go too.
   Future<void> lostChannel(String channelId) =>
-      _clearWhere((arrival) => arrival.channelId == channelId);
+      _clearWhere((arrival) => arrival.channel.id == channelId);
 
-  Future<void> _clearWhere(bool Function(Arrival arrival) test) async {
+  Future<void> _clearWhere(bool Function(ArrivedMessage arrival) test) {
     final gone = [
-      for (final MapEntry(:key, :value) in _shown.entries)
-        if (test(value.arrival)) key,
+      for (final shown in _shown.values)
+        if (test(shown.arrival)) shown,
     ];
-    gone.forEach(_shown.remove);
-    await Future.wait([
-      for (final conversation in gone)
-        _inOrder(() => _system.clear(_ids[conversation]!)),
+    for (final shown in gone) {
+      _shown.remove(shown.arrival.conversationId);
+    }
+    return Future.wait([
+      for (final shown in gone) _inOrder(() => _system.clear(shown.id)),
     ]);
   }
 
@@ -133,27 +143,29 @@ class Notifier {
     _shown.clear();
     _ids.clear();
     _read.clear();
+    _alerted.clear();
     return _inOrder(_system.clearAll);
   }
 
-  bool _wanted(Arrival arrival) {
+  bool _wanted(ArrivedMessage arrival) {
+    final message = arrival.message;
     final settings = _settings.value;
     if (settings.doNotDisturb ||
-        arrival.seq <= (_read[arrival.conversationId] ?? 0) ||
-        _now().difference(arrival.createdAt) > _fresh ||
+        message.seq <= (_read[arrival.conversationId] ?? 0) ||
+        _now().difference(message.createdAt) > _fresh ||
         _isOnScreen(arrival)) {
       return false;
     }
     final level = settings.levelFor(
       serverId: arrival.serverId,
-      channelId: arrival.channelId,
+      channelId: arrival.channel.id,
     );
     final personal = arrival.isMention || arrival.isFollowedThread;
     return switch (level) {
       NotifyLevel.nothing => false,
       NotifyLevel.mentions => personal,
       // A thread's replies are not in the channel's own list.
-      NotifyLevel.all => personal || arrival.threadRootId == null,
+      NotifyLevel.all => personal || message.threadRootId == null,
     };
   }
 

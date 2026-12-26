@@ -7,10 +7,11 @@ import '../permissions/parts.dart' show attempt;
 import '../permissions/person_menu.dart';
 import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
+import '../state/code_checks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
-import 'call_bar.dart';
+import 'call_bar.dart' show canShare;
 import 'parts.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
@@ -51,19 +52,12 @@ class _Join extends StatefulWidget {
 }
 
 class _JoinState extends State<_Join> {
-  final _testKey = TextEditingController();
   bool _isBusy = false;
-
-  @override
-  void dispose() {
-    _testKey.dispose();
-    super.dispose();
-  }
 
   Future<void> _join() async {
     if (_isBusy) return;
     setState(() => _isBusy = true);
-    await widget.session.joinCall(widget.channel, testKey: _testKey.text);
+    await widget.session.joinCall(widget.channel);
     if (mounted) setState(() => _isBusy = false);
   }
 
@@ -101,17 +95,8 @@ class _JoinState extends State<_Join> {
                 )
               else ...[
                 const Text(
-                  'Calls are for testing only for now. Everyone types the same '
-                  'test key, which encrypts the call. Agree on it somewhere '
-                  'other than Null9.',
+                  'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
-                ),
-                LabelledField(
-                  label: 'Test key, at least 16 characters',
-                  controller: _testKey,
-                  isSecret: true,
-                  isEnabled: !_isBusy,
-                  onSubmitted: _join,
                 ),
                 FilledButton(
                   onPressed: _isBusy ? null : _join,
@@ -198,6 +183,7 @@ class _InCall extends StatelessWidget {
                     person: person,
                     state: state,
                     volumes: volumes,
+                    checks: session.codeChecks,
                   ),
                 CallLimits(session: session, channel: channel),
               ],
@@ -239,6 +225,7 @@ class _Person extends StatelessWidget {
     required this.person,
     required this.state,
     required this.volumes,
+    required this.checks,
   });
 
   final Session session;
@@ -246,6 +233,7 @@ class _Person extends StatelessWidget {
   final CallPerson person;
   final CallState state;
   final CallVolumes volumes;
+  final CodeChecks checks;
 
   @override
   Widget build(BuildContext context) {
@@ -262,11 +250,17 @@ class _Person extends StatelessWidget {
         session.muteReason(channel)
       else if (caller?.isMuted ?? false)
         'Muted by a moderator'
-      else if (person.isMuted && !(person.isMe && state.isDeafened))
+      else if (person.isMuted &&
+          person.isConnected &&
+          !(person.isMe && state.isDeafened))
         'Muted',
       if (CallLimits.isFor(channel) && (caller?.isBeingRemoved ?? false))
         'Not yet removed',
-      if (!person.isEncrypted && !person.isMuted && !person.isOnlyListening)
+      if (!person.isConnected) 'Can listen, but is not connected',
+      if (checks.code != null && person.deviceKey == null)
+        'Can not listen yet, no keys',
+      if (checks.isNew(person)) 'New device',
+      if (!person.isEncrypted && !person.isMuted)
         'Blocked until encryption is checked',
       if (volume != 100) 'Volume $volume%',
     ].join('. ');
@@ -294,7 +288,7 @@ class _Person extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  person.isMe ? '${person.name} (you)' : person.name,
+                  person.isMe ? '${person.name} (you)' : checks.nameOf(person),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,

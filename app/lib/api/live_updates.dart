@@ -20,14 +20,22 @@ abstract interface class LiveSocket {
 }
 
 /// Opens a [LiveSocket] over the network.
-Future<LiveSocket> connectLive(ServerAddress address, String token) async {
+Future<LiveSocket> connectLive(ServerAddress address, String token) =>
+    // Notices a connection that died without a word.
+    _connect(address.live, token, pingEvery: const Duration(seconds: 25));
+
+/// The same for the connection that only carries notifications. It sends nothing by
+/// itself, because that would keep a phone awake.
+Future<LiveSocket> connectQuiet(ServerAddress address, String token) =>
+    _connect(address.liveNotifications, token);
+
+Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
   try {
     final socket = await WebSocket.connect(
-      '${address.live}',
+      '$at',
       headers: {HttpHeaders.authorizationHeader: 'Bearer $token'},
     ).timeout(const Duration(seconds: 15));
-    // Notices a connection that died without a word.
-    socket.pingInterval = const Duration(seconds: 25);
+    socket.pingInterval = pingEvery;
     return _NetworkSocket(socket);
   } on WebSocketException catch (error) {
     if (error.httpStatusCode == HttpStatus.unauthorized) {
@@ -111,6 +119,9 @@ sealed class LiveUpdate {
     'call_removed' => _moderated(json, CallModeration.takenOut),
     'call_let_in' => _moderated(json, CallModeration.letIn),
     'call_moved' => _moderated(json, CallModeration.moved),
+    'notifications_changed' => const LiveNotificationsChanged(),
+    // The rest of these are about its keys.
+    final String type when type.startsWith('call_') => LiveCall(json),
     _ => null,
   };
 
@@ -153,6 +164,12 @@ class LiveCallModeration extends LiveUpdate {
 
   /// Only for [CallModeration.moved].
   final String? toChannelId;
+}
+
+/// Something about the keys of a call, as `docs/call-key-messages.md` describes.
+class LiveCall extends LiveUpdate {
+  const LiveCall(this.message);
+  final Json message;
 }
 
 class LiveReady extends LiveUpdate {
@@ -210,6 +227,11 @@ class LiveChannelRead extends LiveUpdate {
   final int seq;
 }
 
+/// Another device changed a notification setting.
+class LiveNotificationsChanged extends LiveUpdate {
+  const LiveNotificationsChanged();
+}
+
 @immutable
 class LiveStatus {
   const LiveStatus({this.isConnected = false, this.retryAt});
@@ -227,6 +249,7 @@ class LiveUpdates {
     required this.cursors,
     required this.onUpdate,
     required this.onSignedOut,
+    required this.onAccountDeleted,
   });
 
   final Future<LiveSocket> Function() connect;
@@ -236,10 +259,17 @@ class LiveUpdates {
   final void Function(LiveUpdate update) onUpdate;
   final void Function() onSignedOut;
 
+  /// The account was deleted, here or on another device.
+  final void Function() onAccountDeleted;
+
   final ValueNotifier<LiveStatus> status = ValueNotifier(const LiveStatus());
 
-  static const _sessionEnded = 4001;
+  static const sessionEnded = 4001;
+  static const accountDeleted = 4002;
   static const _longestWait = 30;
+
+  /// The most that the server may send at once. See `docs/call-key-messages.md`.
+  static const _mostText = 256 * 1024;
 
   final _random = Random();
   LiveSocket? _socket;
@@ -265,6 +295,12 @@ class LiveUpdates {
     _socket = null;
   }
 
+  /// Sends something about the keys of a call. Without a connection it is lost, and the
+  /// call catches up after the next [LiveReady].
+  void send(Json message) {
+    if (status.value.isConnected) _socket?.send(jsonEncode(message));
+  }
+
   Future<void> _run(int attempt) async {
     try {
       final socket = await connect();
@@ -277,6 +313,7 @@ class LiveUpdates {
         if (isBroken) continue;
         final LiveUpdate? update;
         try {
+          if (text.length > _mostText) throw const FormatException('Too long');
           update = LiveUpdate.read(jsonDecode(text) as Json);
         } on Object {
           // Later updates must not hide that this one was missed.
@@ -292,7 +329,11 @@ class LiveUpdates {
         onUpdate(update);
       }
       if (attempt != _attempt) return;
-      if (socket.closeCode == _sessionEnded) return _end();
+      if (socket.closeCode == sessionEnded) return _end();
+      if (socket.closeCode == accountDeleted) {
+        stop();
+        return onAccountDeleted();
+      }
     } on ApiException catch (error) {
       if (attempt != _attempt) return;
       if (error.problem == ApiProblem.signedOut) return _end();

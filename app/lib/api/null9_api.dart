@@ -1,3 +1,8 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import '../notifications/notification_settings.dart';
+import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import 'models.dart';
@@ -15,6 +20,9 @@ abstract interface class Null9Api {
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
 
+  /// Who runs the server and what they ask of people. Needs no [token]. A server that
+  /// does not say gives [HostInfo.nothing].
+  Future<HostInfo> about();
   Future<SignedIn> signIn({required String username, required String password});
   Future<SignedIn> register({
     required String invite,
@@ -25,10 +33,18 @@ abstract interface class Null9Api {
   Future<void> signOut();
   Future<Account> me();
 
+  /// Deletes the person's account for good. The server may end the session before it
+  /// answers.
+  Future<void> deleteAccount(String password);
+
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
   Future<List<Member>> members(String serverId);
   Future<ServerSummary> createServer(String name);
+
+  /// Makes another member the owner.
+  Future<void> handOver(String serverId, String userId);
+  Future<void> deleteServer(String serverId);
 
   /// Answers with the invite's code. Whoever joins with it gets the role.
   Future<String> createInvite(
@@ -73,13 +89,60 @@ abstract interface class Null9Api {
     required String body,
     required String nonce,
     String? threadRootId,
+    List<String> fileIds,
   });
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
+
+  /// Adds or takes back a reaction. With [userId], removes that person's.
+  Future<Message> react(
+    String messageId,
+    String emoji, {
+    required bool reacted,
+    String? userId,
+  });
+
+  /// The reactions to a message, with everyone who reacted.
+  Future<List<Reaction>> reactions(String messageId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
+  /// Makes room for a file in a channel, and answers with its id.
+  Future<String> announceFile(
+    String channelId, {
+    required String name,
+    required int size,
+  });
+
+  /// Gives the server the [content] of an announced file, which has to be exactly
+  /// [size] bytes. Errors in [content] come out as they are.
+  Future<void> uploadFile(String fileId, int size, Stream<List<int>> content);
+
+  /// Takes back a file that no message has yet.
+  Future<void> cancelFile(String fileId);
+
+  /// The content of a shared file. Fails when it is larger than [limit] bytes,
+  /// because all of it is held in memory.
+  Future<Uint8List> readFile(String fileId, {required int limit});
+
+  /// Writes a shared file to [target], however large it is. [onProgress] hears how many
+  /// bytes have arrived.
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  });
+
   Future<CallGrant> joinCall(String channelId);
+
+  /// What the person chose on all of their devices.
+  Future<NotificationSettings> notificationSettings();
+  Future<void> setDoNotDisturb(bool on);
+  Future<void> setServerNotifications(String serverId, NotifyLevel level);
+
+  /// A [level] of null makes the channel follow its server.
+  Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
 
   void close();
 }

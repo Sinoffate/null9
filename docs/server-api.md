@@ -6,7 +6,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 
 - Every address starts with `/api/v1`. Bodies are JSON, in both directions.
 - Ids are UUIDs and times are RFC 3339 text.
-- Except for `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
+- Except for `about`, `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file.
@@ -29,6 +29,21 @@ wording:
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
+## Who runs the server
+
+`GET /about` needs no account, so that people can read it before they make one:
+
+```json
+{ "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16, "privacy_url": null }
+```
+
+- `host_name`, `host_contact` and `privacy_url` are `null` when the host left them out.
+- They are the host's own words. An app must check them again, show the first two as plain
+  text, and say that the server says so. It opens `privacy_url` only when someone asks.
+- The app states `youngest_age` and never asks for an age. It never fills in an age that a
+  server does not give. Nothing about anyone's age is sent or stored.
+- A server from before this answers `404`.
+
 ## Accounts
 
 | Request | Body | Answer |
@@ -41,6 +56,7 @@ wording:
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
 | `GET /me/sessions` | | Signed-in devices. `current` marks this one |
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
+| `POST /me/delete` | `password` | `204`. [Deletes the account](#deleting-an-account) |
 
 - Registering needs an invite and joins that server.
 - A username has 2 to 32 characters: `a` to `z`, digits, dots, dashes and
@@ -50,6 +66,26 @@ wording:
   so it cannot be shown again.
 - `is_admin` means the account may create servers. It gives no access to servers
   that belong to someone else.
+
+### Deleting an account
+
+`POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
+`403`. The answer is `409` while the person owns a server, and for the last account with
+`is_admin`. If no answer arrives, the account may be gone: signing in shows which.
+
+- The username, display name, password hash, sessions, memberships and invites go before
+  the answer. Their live connections close with `4002`, and calls go on without them, with
+  new keys. Someone else can take the username.
+- The server then erases messages, files and reactions, a few hundred at a time. A deleted
+  message that still has replies stays as an empty one. Its `author_id` is
+  `00000000-0000-0000-0000-000000000000`, its `author_username` is empty and its
+  `author_name` is "Deleted account".
+- Other people get `resync` for each server once that is done, and load it again.
+- Bans, timeouts, mutes and removals on the person go too. Those they gave stay, and
+  `banned_by`, `given_by` or `set_by` becomes `null`.
+- The log keeps its entries with `actor_id` or `user_id` set to `null`, and without the
+  `reason` in entries about them.
+- What other people wrote stays as it is. A mention then holds an id that leads to nobody.
 
 ## Servers and members
 
@@ -127,9 +163,10 @@ deleted after 90 days.
 
 Entries come newest first, 50 at a time, as `entries` and `has_more`. For the next ones,
 pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was about) and
-`action` each narrow it down. An entry has `id`, `created_at`, `actor_id`, `action`,
-`user_id`, `role_id`, `channel_id`, `group_id` and `details`. Ids that do not apply are
-`null`. A role, channel or group may have been deleted since.
+`action` each narrow it down. An entry has `id`, `created_at`, `actor_id`, `by_server`,
+`action`, `user_id`, `role_id`, `channel_id`, `group_id` and `details`. Ids that do not apply
+are `null`. Without an `actor_id`, `by_server` tells what the server did by itself from what
+was done by someone who has deleted their account since. A role, channel or group may have been deleted since.
 
 | `action` | `details` |
 | --- | --- |
@@ -442,6 +479,8 @@ kind of message, at the start and whenever it changes:
 - The server pings every 240 seconds. Add `?ping_seconds=` to choose from 30 to 900. It
   drops an app that is silent for two and a half times as long, and the app should do the
   same.
+- With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
+  nothing about the notifications.
 - The close codes are those of `/live`. This connection does not make someone online.
 
 ## Calls
@@ -522,7 +561,7 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `ready` | Updates have started, from `cursors` | Show that it is connected |
 | `event` | Something changed in `server_id` | See below, then store `seq` |
-| `resync` | Too much was missed | Load the server again, and any open channel |
+| `resync` | Too much was missed, or an account was deleted | Load the server again, and any open channel |
 | `joined` | The person joined `server_id` | Load it |
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
@@ -573,6 +612,8 @@ start from now. The server then sends:
   but may still hear it: the media server has not disconnected it, or the call's keys have
   not changed yet. This normally lasts a second or two. It lasts longer when the media
   server cannot be reached. Show "not yet removed" to moderators.
+  If the Null9 server restarts while the media server is away, only people who still have
+  the call's keys are marked, until the media server answers.
 - A person with `being_removed` can have left the server already.
 - This comes from the media server and is for the channel list only. During a call, the
   app shows who can listen from the call's own member list, as in
@@ -584,6 +625,7 @@ start from now. The server then sends:
 | 1013 | Something failed. Connect again after a pause |
 | 4000 | The first message was not a valid `resume` |
 | 4001 | The session has ended. Sign in again |
+| 4002 | The account was deleted |
 
 ## Limits
 
@@ -591,6 +633,7 @@ start from now. The server then sends:
 | --- | --- |
 | Failed sign-ins from one address for one username | 10, then 1 a minute |
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
+| Reading `about` from one address | 60, then 1 a second |
 | Registrations from one address | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
@@ -620,6 +663,10 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_FILE_MB` | Largest file, in MB. 100 unless set |
 | `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
+| `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
+| `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
+| `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
+| `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `NULL9_CALL_SIGNING_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Signs what the server asks of the people in a call, and cannot decrypt anything. Without it, apps cannot agree on call keys. Changing it ends calls |
@@ -642,7 +689,12 @@ input:
 ```sh
 null9-server create-admin ann
 null9-server reset-password ann
+null9-server delete-account ann --give-servers-to ben
 null9-server healthcheck
 ```
+
+`delete-account` shows what will go and reads the username once more to confirm. Without
+`--give-servers-to`, it refuses while the person owns a server. The new owner must be a
+member of all of them.
 
 `GET /healthz` answers `200` when the server and its database work.

@@ -28,6 +28,7 @@ class VoiceInput extends ChangeNotifier {
     );
     _lost = watcher?.lost.listen((_) => unawaited(_applyGate()));
     calls.state.addListener(_onCall);
+    unawaited(calls.setNoiseSuppression(_settings.noise));
   }
 
   final CallService calls;
@@ -73,11 +74,12 @@ class VoiceInput extends ChangeNotifier {
   /// Joins with the microphone closed, whatever the mode.
   ///
   /// Leaving before the call service knows of the call can't cancel it there, so
-  /// [isCancelled] is asked again before that.
+  /// [isCancelled] is asked again before that. Someone who joins [isMuted] stays so
+  /// until they unmute themselves.
   Future<void> join(
     CallAccess access, {
-    bool isMuted = false,
     bool Function()? isCancelled,
+    bool isMuted = false,
   }) async {
     await test.stop();
     if (isCancelled?.call() ?? false) return;
@@ -88,6 +90,7 @@ class VoiceInput extends ChangeNotifier {
     final old = _settings;
     _settings = settings;
     _notice = null;
+    if (settings.talkKey != old.talkKey) _keyResult = null;
     notifyListeners();
     unawaited(save(settings));
     if (settings.mode != old.mode ||
@@ -95,9 +98,16 @@ class VoiceInput extends ChangeNotifier {
         settings.threshold != old.threshold) {
       if (_isInCall) {
         await _applyGate();
-      } else if (settings.talkKey != old.talkKey) {
+      } else if (settings.talkKey != old.talkKey ||
+          (settings.mode != old.mode &&
+              settings.mode == VoiceMode.pushToTalk)) {
+        // Also when the mode changes, because KDE forgets a key that was not asked for
+        // during the calls in between.
         await _tryKey();
       }
+    }
+    if (settings.noise != old.noise) {
+      await calls.setNoiseSuppression(settings.noise);
     }
     if (_isInCall) await _checkDevices();
   }

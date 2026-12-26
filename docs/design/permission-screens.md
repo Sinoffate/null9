@@ -80,6 +80,14 @@ what will happen.
 - A preview never shows someone's unread messages, mentions or anything else private to
   them.
 
+## The server itself
+
+"Server" is the first page of the settings, for people who may manage the server. It has
+the server's name, and the most people may send when they share a screen: the picture, the
+frames per second and the speed. "No limit" is what a new server starts with. The page
+says that each app applies the limits by itself, because the server cannot see inside
+encrypted video.
+
 ## Roles
 
 ![The role list and the permissions of one role](desktop-roles.png)
@@ -148,3 +156,6 @@ move with buttons, so ordering works by keyboard.
 
 The log always says that entries about channels the viewer can't see are not listed. It
 never holds message text. Entries are deleted after 90 days.
+
+Someone who has deleted their account is shown as "Deleted account" in the muted color, and
+what the server did by itself as "The server".

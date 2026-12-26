@@ -94,6 +94,8 @@ Future<void> _raiseWindow() async {
     await const MethodChannel('null9/window').invokeMethod<void>('raise');
   } on PlatformException {
     // The message opens all the same.
+  } on MissingPluginException {
+    // So it does in a runner without the other half.
   }
 }
 

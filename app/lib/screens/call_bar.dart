@@ -8,6 +8,7 @@ import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import 'call_code.dart';
 
 bool canShare(CallService calls) =>
     calls.shareSupport.screens || calls.shareSupport.windows;
@@ -36,7 +37,11 @@ Future<void> pickShare(BuildContext context, Session session) async {
   if (choice == null || !context.mounted) return;
   await attemptCall(
     context,
-    () => session.calls.startShare(choice.source, frameRate: choice.frameRate),
+    () => session.calls.startShare(
+      choice.source,
+      frameRate: choice.frameRate,
+      height: choice.height,
+    ),
   );
 }
 
@@ -159,7 +164,7 @@ class CallBar extends StatelessWidget {
             onTap: () => attemptCall(context, session.leaveCall),
           ),
         ];
-        final about = InkWell(
+        final opener = InkWell(
           onTap: onOpen,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -185,6 +190,14 @@ class CallBar extends StatelessWidget {
               ],
             ],
           ),
+        );
+        final about = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            opener,
+            CodeSign(checks: session.codeChecks),
+          ],
         );
         return Semantics(
           container: true,
@@ -231,8 +244,8 @@ class CallBar extends StatelessWidget {
   }
 }
 
-/// Whether the app has seen encryption work on everything in the call. The
-/// full call signs need the real call keys.
+/// Whether the call is private, and the app has seen encryption work on
+/// everything in it.
 class EncryptionSign extends StatelessWidget {
   const EncryptionSign({super.key, required this.state, required this.colour});
 
@@ -243,13 +256,9 @@ class EncryptionSign extends StatelessWidget {
   Widget build(BuildContext context) {
     // The media server fills a muted person's sound with silence that nobody can
     // decrypt. The call keeps that closed, whatever the server says about them.
-    final heard = state.people.where(
-      (person) => !person.isMuted && !person.isOnlyListening,
-    );
-    final mayNobodySpeak = state.people.every(
-      (person) => person.isOnlyListening,
-    );
+    final heard = state.people.where((person) => !person.isMuted);
     final isChecked =
+        state.isPrivate &&
         state.people.isNotEmpty &&
         heard.every((person) => person.isEncrypted) &&
         state.shares.every((share) => share.isEncrypted);
@@ -258,9 +267,9 @@ class EncryptionSign extends StatelessWidget {
       // Nothing is sent that could prove it.
       true when heard.isEmpty && state.shares.isEmpty => (
         Icons.mic_off_outlined,
-        mayNobodySpeak ? 'Nobody here may speak' : 'Everyone is muted',
+        'Everyone is muted',
       ),
-      true => (Icons.lock_outline, 'Encrypted with a test key'),
+      true => (Icons.lock_outline, 'Encrypted'),
     };
     return Row(
       mainAxisSize: MainAxisSize.min,

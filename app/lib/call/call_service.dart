@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
+import 'noise_removal.dart';
 import 'share_support.dart';
 
 /// Everything the app needs from a call.
@@ -39,6 +40,9 @@ abstract interface class CallService {
   /// Nobody sees this as muting. It never opens a muted microphone.
   Future<void> setMicrophoneOpen(bool open);
 
+  /// Chooses how to take noise out of the microphone, for this call and later ones.
+  Future<void> setNoiseSuppression(NoiseSuppression choice);
+
   /// How loud the microphone is, from 0 to 1, about every 20 ms during a call.
   /// It keeps going while the microphone is closed or muted, and stays on this
   /// device.
@@ -58,7 +62,13 @@ abstract interface class CallService {
   /// The screens and windows to choose from. On some desktops this makes the
   /// system ask the person for permission.
   Future<List<ShareSource>> shareSources();
-  Future<void> startShare(ShareSource source, {required int frameRate});
+
+  /// Shares at most [height] lines, or the full size if that is null.
+  Future<void> startShare(
+    ShareSource source, {
+    required int frameRate,
+    int? height,
+  });
   Future<void> stopShare();
 
   /// Sets the server's limits, for this share and later ones.
@@ -78,6 +88,18 @@ class CallException implements Exception {
   String toString() => message;
 }
 
+enum NotPrivate {
+  /// Nothing is known yet, or keys are being agreed on. Nothing is sent or played.
+  agreeing,
+
+  /// Everyone typed the same test key, so anyone who has it can listen.
+  typedKey,
+
+  /// The server passed on something that an honest one would have refused. The call has
+  /// ended, and only the person may join again.
+  brokenRule,
+}
+
 enum CallPhase { idle, joining, inCall, reconnecting }
 
 @immutable
@@ -86,11 +108,13 @@ class CallState {
     this.phase = CallPhase.idle,
     this.isMuted = false,
     this.isDeafened = false,
-    this.isMicrophoneOpen = false,
     this.maySpeak = true,
+    this.isMicrophoneOpen = false,
     this.delay,
     this.people = const [],
     this.shares = const [],
+    this.code,
+    this.notPrivate = NotPrivate.agreeing,
     this.notice,
   });
 
@@ -98,17 +122,26 @@ class CallState {
   final bool isMuted;
   final bool isDeafened;
 
-  /// Whether others hear what this device's microphone picks up now.
-  final bool isMicrophoneOpen;
-
   /// Whether the media server takes sound from this person. When it stops, they
   /// are muted, and they stay muted once it is allowed again.
   final bool maySpeak;
+
+  /// Whether others hear what this device's microphone picks up now.
+  final bool isMicrophoneOpen;
 
   /// How long a packet takes to reach the server and come back, once known.
   final Duration? delay;
   final List<CallPerson> people;
   final List<CallShare> shares;
+
+  /// The call code, such as `01234 56789 01234 56789 01234 56789`. People who see the same
+  /// one share the same keys. Null until there are keys.
+  final String? code;
+
+  /// Why the call is not known to be private, or null when it is. Whether each person's
+  /// sound is encrypted is in [CallPerson.isEncrypted].
+  final NotPrivate? notPrivate;
+  bool get isPrivate => notPrivate == null;
 
   /// Why the call ended, when the person did not end it.
   final String? notice;
@@ -122,8 +155,9 @@ class CallPerson {
     required this.isMe,
     required this.isMuted,
     required this.isEncrypted,
+    this.isConnected = true,
+    this.deviceKey,
     this.isTalking = false,
-    this.isOnlyListening = false,
     this.volume = 1,
   });
 
@@ -135,15 +169,21 @@ class CallPerson {
 
   String get userId => id.split(':').first;
 
-  /// The media server works this out from loudness, without hearing anything.
+  /// The media server works this out from loudness, without hearing anything. It is only
+  /// shown for the person whose keys the sound uses.
   final bool isTalking;
-
-  /// Whether they send nothing and may not speak, so there is nothing to check
-  /// the encryption of.
-  final bool isOnlyListening;
 
   /// How loud they are on this device. 1 is normal.
   final double volume;
+
+  /// False for someone who has the keys of the call but is not on the media server. That
+  /// is normal for a moment when someone joins or leaves. If it lasts, they may be
+  /// listening in secret.
+  final bool isConnected;
+
+  /// The public key of their device in the keys of the call, as text. The same device
+  /// keeps it for as long as it is in the call. Null while they have no keys.
+  final String? deviceKey;
 
   /// Whether this app has seen encryption work on everything they send.
   final bool isEncrypted;

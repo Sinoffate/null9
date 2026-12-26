@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
@@ -11,12 +12,13 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/updates/update_checks.dart';
 
+import '../fake_voice.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
-import '../fake_voice.dart';
+import '../notifications/fake_notices.dart';
 import 'fake_permission_api.dart';
 
 const desktop = Size(1440, 900);
@@ -63,10 +65,13 @@ ServerDetails serverWith({
   String ownerId = 'ann',
   Set<String> held = all,
   int seq = 100,
+  String name = 'nullHybrid',
+  ScreenLimits screenLimits = const ScreenLimits(),
   DateTime? timedOutUntil,
 }) => ServerDetails(
   id: 's1',
-  name: 'nullHybrid',
+  name: name,
+  screenLimits: screenLimits,
   seq: seq,
   timedOutUntil: timedOutUntil,
   ownerId: ownerId,
@@ -134,6 +139,7 @@ class OpenApp {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final settings = Settings(FakeSettingsStore());
     app = AppModel(
       store: FakeSessionStore()
         ..saved = SavedSession(
@@ -144,12 +150,19 @@ class OpenApp {
       voice: voiceFor(calls),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
+      settings: settings,
     );
-    final settings = Settings(FakeSettingsStore());
+    final notifications = AppNotifications(
+      app: app,
+      device: settings,
+      system: FakeNotices(),
+    );
+    addTearDown(notifications.dispose);
     await tester.pumpWidget(
       Null9(
         app: app,
         settings: settings,
+        notifications: notifications,
         updates: UpdateChecks(settings)..isOn = false,
       ),
     );
