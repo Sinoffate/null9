@@ -70,9 +70,12 @@ wording:
 | `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1) | `create_invites` |
 | `DELETE /servers/{server}/invites/{invite}` | | Your own, or `manage_server` |
 | `POST /invites/accept` | `code` | |
+| `GET /servers/{server}/timeouts` | | `time_out_members` |
+| `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
+| `DELETE /servers/{server}/timeouts/{user}` | | `time_out_members` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
-`owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions`, `roles`, channel `groups`, and the
+`owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. A group has
@@ -83,6 +86,20 @@ unread replies (`unread`) and unread mentions (`mentioned`).
 
 Members come 200 at a time, ordered by id. For the next ones, pass the last id as
 `after`.
+
+### Timeouts
+
+Someone who is timed out can only read. Everything that takes a permission other than
+`view_channel` is refused, in the channels and in the server as a whole. They can still
+leave, and delete their own messages.
+
+- A timeout lasts from 1 minute to 28 days (40,320 minutes) and ends by itself. `until`
+  is when. Giving another one replaces it, and `DELETE` ends it early.
+- Only someone who ranks above a person can time them out, or end their timeout. Ranks
+  count when it is given: it stays if whoever gave it leaves or loses their role.
+- Leaving the server and coming back does not end it.
+- `GET /servers/{server}` has `timed_out_until` for the caller, or `null`. No live event
+  announces that the time is up, so the app loads the server again at that moment.
 
 ## Roles and permissions
 
@@ -97,14 +114,15 @@ All of these need `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `create_invites` | `view_channel`, `send_messages`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `create_invites` | `view_channel`, `send_messages`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
   kick or ban members ranked below them. The owner outranks everyone.
 - Nobody can give away or take away a permission that they lack. For giving, taking or
   deleting a role, that includes what the role allows or denies in channels and groups.
-- `administrator` and the owner can do everything, in every channel.
+- `administrator` and the owner can do everything, in every channel. A timeout still stops
+  an administrator, but never the owner.
 
 ## Channels
 
@@ -203,6 +221,7 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `owner` | They own the server |
 | `administrator` | The roles in `role_ids` make them an administrator |
 | `cannot_view` | They cannot see the channel, so nothing else is allowed |
+| `timeout` | They are timed out |
 | `override_for_person` | The override for them |
 | `override_for_roles` | The overrides for the roles in `role_ids` |
 | `override_for_everyone` | The override for everyone |

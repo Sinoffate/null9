@@ -44,6 +44,7 @@ mod roles;
 mod servers;
 pub mod text;
 mod threads;
+mod timeouts;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -150,6 +151,8 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
+        .route("/servers/{server}/timeouts", get(timeouts::list))
+        .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/servers/{server}/roles", post(roles::create))
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
         .route("/servers/{server}/invites", get(invites::list).post(invites::create))
