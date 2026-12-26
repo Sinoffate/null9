@@ -1,0 +1,6 @@
+-r requirements.in
+aec-audio-processing==1.0.1
+dpdfnet==0.6.0
+onnxruntime==1.32.0
+pyrnnoise==0.4.6
+visqol-python==3.8.0

@@ -2,11 +2,13 @@ name: App builds
 
 on:
   pull_request:
-    paths: ["app/**", "call-keys/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
   push:
     branches: [main]
-    paths: ["app/**", "call-keys/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
   workflow_dispatch:
+  # release.yml makes a release's files with the same steps.
+  workflow_call:
 
 permissions:
   contents: read
@@ -42,7 +44,7 @@ jobs:
           - name: Windows
             os: windows-2025
             command: flutter build windows --release
-            output: app/build/windows/x64/runner/Release
+            output: out/null9-windows-x64.exe
             webrtc: win-x64
             webrtc_sha256: 07bbc368878aa79b4e1dc30f94f6184f34ce6d9b7bec48452b0850221be98120
           - name: Android
@@ -60,7 +62,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libpulse-dev \
-            libsecret-1-dev
+            libsecret-1-dev desktop-file-utils xdotool xvfb
       - name: Install Flutter
         run: |
           git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
@@ -86,6 +88,19 @@ jobs:
           dart format --output=none --set-exit-if-changed .
           flutter analyze
           flutter test
+      # These press real keys on the build machine's own screen.
+      - name: Test push to talk on X11
+        if: matrix.name == 'Linux'
+        working-directory: app/packages/global_keys
+        env:
+          NULL9_TEST_X11: 1
+        run: xvfb-run -a dart test
+      - name: Test push to talk on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app/packages/global_keys
+        env:
+          NULL9_TEST_WINDOWS_KEYS: 1
+        run: dart test
       # It encrypts the calls, and flutter_webrtc would download it without checking it.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.
       - name: Get the WebRTC library
@@ -115,11 +130,61 @@ jobs:
         if: matrix.name == 'Linux'
         run: |
           mkdir out
+          cp release/linux/install.sh app/icon/null9.svg app/build/linux/x64/release/bundle/
           tar -C app/build/linux/x64/release --transform 's/^bundle/null9/' \
             -czf out/null9-linux-x64.tar.gz bundle
+      - name: Install and start the Linux app
+        if: matrix.name == 'Linux'
+        run: |
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -C "$RUNNER_TEMP/unpacked" -xf out/null9-linux-x64.tar.gz
+          # Twice, because people also update with it.
+          "$RUNNER_TEMP/unpacked/null9/install.sh"
+          "$RUNNER_TEMP/unpacked/null9/install.sh"
+          desktop-file-validate ~/.local/share/applications/io.github.sinoffate.null9.desktop
+          status=0
+          timeout 10 xvfb-run -a ~/.local/bin/null9 || status=$?
+          # 124 means that it was still running when the time was up.
+          [ "$status" -eq 124 ]
+      - name: Make the Windows installer
+        if: matrix.name == 'Windows'
+        run: |
+          app=app/build/windows/x64/runner/Release
+          # The app needs these from Microsoft, and a new Windows does not have them.
+          runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
+          cp "$runtime"/{msvcp140,vcruntime140,vcruntime140_1}.dll "$app/"
+          version=$(sed -En 's/^version: ([0-9.]+)\+.*/\1/p' app/pubspec.yaml | tr -d '\r')
+          MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Qp \
+            "/DVersion=$version" "/DAppFolder=$(cygpath -aw "$app")" release\\windows.iss
+      - name: Install, update and remove the Windows app
+        if: matrix.name == 'Windows'
+        shell: pwsh
+        run: release/test_windows.ps1 out/null9-windows-x64.exe
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: null9-${{ matrix.name }}
           path: ${{ matrix.output }}
           if-no-files-found: error
           retention-days: 14
+
+  signing:
+    name: Signing script
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: null9-*
+          merge-multiple: true
+          path: built
+      - name: Install the signing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign apksigner
+      # Makes throwaway keys and signs the files that were just built.
+      - name: Test
+        run: python3 -I release/test_release.py built

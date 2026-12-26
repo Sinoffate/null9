@@ -1,0 +1,172 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../theme/look.dart';
+import '../theme/theme_file.dart';
+
+/// Where [Settings] are kept between two starts of the app.
+abstract interface class SettingsStore {
+  /// Null if nothing was saved, or it can't be read.
+  Future<String?> load();
+
+  /// Answers whether it worked.
+  Future<bool> save(String text);
+}
+
+/// Keeps the settings in a file of the app's own.
+class FileSettingsStore implements SettingsStore {
+  FileSettingsStore([this._folder = getApplicationSupportDirectory]);
+
+  final Future<Directory> Function() _folder;
+
+  Future<File> _file() async => File('${(await _folder()).path}/settings.json');
+
+  @override
+  Future<String?> load() async {
+    try {
+      final file = await _file();
+      return await file.exists() ? await file.readAsString() : null;
+    } on Exception {
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> save(String text) async {
+    try {
+      final file = await _file();
+      await file.parent.create(recursive: true);
+      // Losing power halfway must not damage the settings from before.
+      final fresh = File('${file.path}.new');
+      await fresh.writeAsString(text, flush: true);
+      await fresh.rename(file.path);
+      return true;
+    } on Exception {
+      return false;
+    }
+  }
+}
+
+/// What a person chose on this device, whoever is signed in.
+///
+/// Nothing secret belongs here: the file is not encrypted.
+class Settings extends ChangeNotifier {
+  Settings(this._store);
+
+  final SettingsStore _store;
+  Look _look = Look.standard;
+  List<Look> _themes = const [];
+  final Map<String, Object> _choices = {};
+
+  /// Whether the last change could not be kept.
+  bool hasFailed = false;
+
+  /// How the app looks now.
+  Look get look => _look;
+  set look(Look look) {
+    if (look == _look) return;
+    _look = look;
+    _changed();
+  }
+
+  /// The themes that the person saved, oldest first.
+  List<Look> get themes => _themes;
+
+  /// Keeps [theme], in place of the one with the same name.
+  void saveTheme(Look theme) {
+    _themes = [
+      for (final old in _themes)
+        if (old.name != theme.name) old,
+      theme,
+    ];
+    _changed();
+  }
+
+  void deleteTheme(Look theme) {
+    _themes = [
+      for (final old in _themes)
+        if (old != theme) old,
+    ];
+    _changed();
+  }
+
+  /// A small choice that another part of the app keeps here: a [bool], a [num]
+  /// or a [String]. Null if there is none, or it has another type.
+  T? choice<T extends Object>(String name) {
+    final value = _choices[name];
+    return value is T ? value : null;
+  }
+
+  void setChoice(String name, Object? value) {
+    assert(value == null || value is bool || value is num || value is String);
+    if (value == null) {
+      _choices.remove(name);
+    } else {
+      _choices[name] = value;
+    }
+    _changed();
+  }
+
+  /// Takes what it can read. Anything else stays as in a new app.
+  Future<void> load() async {
+    final Object? saved;
+    try {
+      saved = jsonDecode(await _store.load() ?? '{}');
+    } on FormatException {
+      return;
+    }
+    if (saved is! Map) return;
+    _look = _theme(saved['look']) ?? _look;
+    if (saved['themes'] case final List<Object?> themes) {
+      _themes = [for (final theme in themes) ?_theme(theme)];
+    }
+    if (saved['choices'] case final Map<String, Object?> choices) {
+      for (final MapEntry(:key, :value) in choices.entries) {
+        if (value is bool || value is num || value is String) {
+          _choices[key] = value!;
+        }
+      }
+    }
+    notifyListeners();
+  }
+
+  static Look? _theme(Object? json) {
+    try {
+      return themeFromJson(json);
+    } on ThemeFileException {
+      return null;
+    }
+  }
+
+  bool _isSaving = false;
+  bool _saveAgain = false;
+
+  void _changed() {
+    notifyListeners();
+    _saveAgain = true;
+    if (!_isSaving) unawaited(_save());
+  }
+
+  Future<void> _save() async {
+    _isSaving = true;
+    while (_saveAgain) {
+      _saveAgain = false;
+      final hasFailed = !await _store.save(
+        jsonEncode({
+          'look': themeToJson(_look),
+          'themes': [for (final theme in _themes) themeToJson(theme)],
+          'choices': _choices,
+        }),
+      );
+      if (hasFailed != this.hasFailed) {
+        this.hasFailed = hasFailed;
+        notifyListeners();
+      }
+    }
+    _isSaving = false;
+  }
+}

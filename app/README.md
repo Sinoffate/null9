@@ -48,6 +48,37 @@ It asks for a LiveKit address, a call token and a test key.
 
 [#5](https://github.com/Sinoffate/null9/issues/5) has the details of the Linux tests.
 
+## Push to talk
+
+`packages/global_keys/` tells the app whether the talk key is held, also while a game is in
+front. Calls do not use it yet.
+
+| | Windows | Linux, X11 | Linux, Wayland |
+| --- | --- | --- | --- |
+| Keyboard key | Works | Works | GNOME and KDE, with the limits below |
+| Mouse side button | Works | Works | No. The desktop's shortcut service has no mouse buttons |
+| Ctrl, Shift, Alt or a lock key by itself | Works | Works | No |
+
+What does not work, and what to do instead:
+
+- **Windows, with a game running as administrator:** Windows hides keys from other apps, so
+  the microphone stays closed. Run the game without administrator rights.
+- **Wayland with GNOME:** GNOME sometimes does not report that the key was let go, for
+  example when Shift was pressed after it. The microphone then closes after 10 seconds. The
+  same limit can end a long sentence if other keys are pressed meanwhile. Press again to go
+  on.
+- **Wayland with KDE Plasma before 6.8.4:** letting go of any other key also closes the
+  microphone ([KDE bug 484525](https://bugs.kde.org/show_bug.cgi?id=484525)), which makes
+  it a poor fit for games.
+- **Other Wayland desktops:** not tested. Without the GlobalShortcuts portal it can't work.
+
+On Wayland, an X11 session avoids all of these, where the system still offers one. The
+measurements are in [#74](https://github.com/Sinoffate/null9/issues/74).
+
+The package never listens to typing. On Windows and X11 it asks about the chosen key 100
+times a second. X11 answers for the whole keyboard at once, so the package reads one bit and
+clears the rest. On Wayland the desktop reports only the shortcuts the person agreed to.
+
 ## Where things are
 
 - `lib/theme/` turns the few choices in a `Look` into every colour and size. No screen has
@@ -57,7 +88,11 @@ It asks for a LiveKit address, a call token and a test key.
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
   holds the messages of one channel or thread and sends each message once.
-- `lib/screens/` has the screens.
+- `lib/screens/` has the screens. To add a page to the settings, add it to
+  `settingsPages` in `settings_view.dart`.
+- `lib/state/settings.dart` keeps what a person chose on this device, in one file that is
+  not encrypted. Another part can keep a small choice there with `setChoice`, but nothing
+  secret.
 - `lib/call/call_service.dart` is the only thing the screens know about calls.
   `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
   LiveKit.
@@ -65,10 +100,39 @@ It asks for a LiveKit address, a call token and a test key.
   `call_key_library.dart`. Calls do not use it yet.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/message_body/` draws the text of a message with its formatting. No screen uses it
+  yet. `web_link.dart` decides which links may be opened.
+- `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications. Nothing starts it yet.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
+
+## Theme files
+
+A theme is a JSON file of at most 64 KB, and "Share as a file" writes one:
+
+```json
+{
+  "null9_theme": 1,
+  "name": "Night train",
+  "colors": {
+    "list": "#241a33",
+    "background": "#17131f",
+    "text": "#f1ebf7",
+    "accent": "#ff9ecb"
+  },
+  "layout": {
+    "side": "left",
+    "spacing": "roomy",
+    "corners": "round",
+    "text_size": "medium"
+  }
+}
+```
+
+Themes come from strangers, so `lib/theme/theme_file.dart` refuses a file with anything
+missing, unknown or out of place. A new field needs a new version number.
 
 ## Patch notes
 
@@ -94,6 +158,16 @@ dart format --output=none --set-exit-if-changed .
 flutter analyze
 flutter test
 ```
+
+The talk key has tests of its own, in `packages/global_keys`:
+
+```sh
+dart test
+# These press real keys, so use a machine nobody is working on.
+NULL9_TEST_X11=1 xvfb-run -a dart test
+```
+
+To try a key by hand, also on Wayland, run `dart run example/watch.dart f9` there.
 
 `integration_test/` makes real calls. It needs a desktop, speakers, a local media
 server, and a microphone that hears someone talk without long pauses:
