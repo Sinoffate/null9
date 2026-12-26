@@ -35,7 +35,13 @@ class CallDevices {
 
 /// Our place in the keys of one call, from joining to leaving.
 class CallKeyLink {
-  CallKeyLink._(this.channel, this._device, this._encryption, this._onChanged) {
+  CallKeyLink._(
+    this.channel,
+    this.me,
+    this._device,
+    this._encryption,
+    this._onChanged,
+  ) {
     _keys = KeyAgreement(
       channelId: channel.channelId,
       device: _device,
@@ -59,12 +65,21 @@ class CallKeyLink {
     required void Function() onChanged,
   }) async {
     await loadCallKeyLibrary();
-    return CallKeyLink._(channel, devices.forCall(me), encryption, onChanged);
+    return CallKeyLink._(
+      channel,
+      me,
+      devices.forCall(me),
+      encryption,
+      onChanged,
+    );
   }
 
   static const _longestWait = Duration(seconds: 30);
 
   final KeyChannel channel;
+
+  /// Our identity in the call.
+  final String me;
   final CallDevice _device;
   final CallEncryption _encryption;
   final void Function() _onChanged;

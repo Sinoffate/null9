@@ -1,0 +1,128 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/people_in_call.dart';
+
+/// Someone as the media server describes them, who sends sound with the keys of [keys].
+Sender _sender(
+  String identity, {
+  String? keys,
+  bool isMe = false,
+  bool isOpen = true,
+  bool isSpeaking = false,
+  bool isMuted = false,
+}) => Sender(
+  identity: identity,
+  name: 'Name from the media server',
+  isMe: isMe,
+  isMuted: isMuted,
+  isSpeaking: isSpeaking,
+  tracks: [(owner: keys ?? identity, isAudio: true, isOpen: isOpen)],
+);
+
+void main() {
+  const names = {'1': 'Me', '2': 'Ann', '3': 'Mal'};
+  List<CallPerson> people(
+    List<Sender> senders, {
+    List<String> withKeys = const ['1:a', '2:b', '3:c'],
+  }) => peopleInCall(
+    me: '1:a',
+    senders: senders,
+    withKeys: withKeys,
+    deviceKeys: {for (final id in withKeys) id: 'key of $id'},
+    nameOf: (userId) => names[userId] ?? '',
+    volumes: const {'2:b': 0.5},
+    isMuted: false,
+  );
+  final me = _sender('1:a', isMe: true);
+
+  test('names come from the Null9 server', () {
+    final all = people([me, _sender('2:b'), _sender('3:c')]);
+    expect(all.map((one) => one.name), ['Me', 'Ann', 'Mal']);
+    expect(all.map((one) => one.isMe), [true, false, false]);
+    expect(all.every((one) => one.isEncrypted && one.isConnected), isTrue);
+    expect(all[1].volume, 0.5);
+  });
+
+  test('device keys follow the keys, not the media server', () {
+    final all = people(
+      [me, _sender('3:c', keys: '2:b'), _sender('4:d')],
+      withKeys: ['1:a', '2:b'],
+    );
+    expect(
+      {for (final one in all) one.id: one.deviceKey},
+      {'1:a': 'key of 1:a', '2:b': 'key of 2:b', '4:d': null},
+    );
+  });
+
+  test('sound belongs to the person whose keys it uses', () {
+    // The media server says that Mal, who is talking, is now called Ann.
+    final all = people([
+      me,
+      _sender('2:b', isMuted: true),
+      _sender('2:b', keys: '3:c', isSpeaking: true),
+    ]);
+    expect(all.map((one) => one.id), ['1:a', '2:b', '3:c']);
+    final [_, ann, mal] = all;
+    expect((ann.isTalking, ann.isMuted, ann.isConnected), (false, true, true));
+    expect((mal.isTalking, mal.isMuted, mal.isConnected), (true, false, true));
+  });
+
+  test('two people do not swap when the media server swaps their names', () {
+    final all = people([
+      me,
+      _sender('3:c', keys: '2:b', isSpeaking: true),
+      _sender('2:b', keys: '3:c'),
+    ]);
+    final ann = all.singleWhere((one) => one.id == '2:b');
+    final mal = all.singleWhere((one) => one.id == '3:c');
+    expect((ann.name, ann.isTalking), ('Ann', true));
+    expect((mal.name, mal.isTalking), ('Mal', false));
+  });
+
+  test('we stay ourselves, whatever the media server calls us', () {
+    final all = people([_sender('2:b', keys: '1:a', isMe: true)]);
+    expect(all.where((one) => one.isMe).single.id, '1:a');
+    expect(all.singleWhere((one) => one.id == '2:b').isConnected, isFalse);
+  });
+
+  test('nobody is talking without sending sound', () {
+    final silent = Sender(
+      identity: '2:b',
+      name: '',
+      isMe: false,
+      isMuted: false,
+      isSpeaking: true,
+      tracks: const [],
+    );
+    final ann = people([me, silent])[1];
+    expect(
+      (ann.isTalking, ann.isEncrypted, ann.isConnected),
+      (false, false, true),
+    );
+  });
+
+  test('shows those who only have keys, and those who have none', () {
+    final all = people(
+      [me, _sender('3:c', isOpen: false)],
+      withKeys: ['1:a', '2:b'],
+    );
+    expect(all.map((one) => one.id), ['1:a', '3:c', '2:b']);
+    expect(all.map((one) => one.isConnected), [true, true, false]);
+    expect(all[1].isEncrypted, isFalse);
+    expect(all[2].isMuted, isTrue);
+  });
+
+  test('a test call only has the names from the media server', () {
+    final all = peopleInCall(
+      me: '1:a',
+      senders: [me, _sender('2:b')],
+      withKeys: const [],
+      deviceKeys: const {},
+      nameOf: null,
+      volumes: const {},
+      isMuted: true,
+    );
+    expect(all.map((one) => one.name).toSet(), {'Name from the media server'});
+    expect(all.first.isMuted, isTrue);
+  });
+}

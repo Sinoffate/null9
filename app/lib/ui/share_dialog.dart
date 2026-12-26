@@ -4,13 +4,16 @@ import '../call/call_service.dart';
 import '../call/share_support.dart';
 
 class ShareChoice {
-  const ShareChoice(this.source, this.frameRate);
+  const ShareChoice(this.source, this.frameRate, this.height);
 
   final ShareSource source;
   final int frameRate;
+
+  /// The most lines to send. Null means full size.
+  final int? height;
 }
 
-/// Asks what to share and at how many frames per second.
+/// Asks what to share, how large, and at how many frames per second.
 class ShareDialog extends StatefulWidget {
   const ShareDialog({super.key, required this.calls, this.limits});
 
@@ -25,6 +28,7 @@ class ShareDialog extends StatefulWidget {
 
 class _ShareDialogState extends State<ShareDialog> {
   final _frameRate = TextEditingController(text: '30');
+  final _height = TextEditingController();
   List<ShareSource>? _sources;
   String? _problem;
 
@@ -37,6 +41,7 @@ class _ShareDialogState extends State<ShareDialog> {
   @override
   void dispose() {
     _frameRate.dispose();
+    _height.dispose();
     super.dispose();
   }
 
@@ -51,11 +56,13 @@ class _ShareDialogState extends State<ShareDialog> {
 
   void _pick(ShareSource source) {
     final frameRate = parseFrameRate(_frameRate.text);
-    if (frameRate == null) {
-      setState(() => _problem = 'Enter a whole number from 1 up.');
+    final (height, isHeightValid) = parseHeight(_height.text);
+    if (frameRate == null || !isHeightValid) {
+      final field = frameRate == null ? 'frames per second' : 'picture height';
+      setState(() => _problem = 'For $field, enter a whole number from 1 up.');
       return;
     }
-    Navigator.pop(context, ShareChoice(source, frameRate));
+    Navigator.pop(context, ShareChoice(source, frameRate, height));
   }
 
   @override
@@ -78,6 +85,14 @@ class _ShareDialogState extends State<ShareDialog> {
               controller: _frameRate,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: 'Frames per second'),
+            ),
+            TextField(
+              controller: _height,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Picture height',
+                helperText: 'Such as 1080 or 1440. Leave empty for full size.',
+              ),
             ),
             if (widget.limits case final limits?) Text(limits),
             if (_problem case final problem?)

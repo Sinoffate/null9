@@ -50,7 +50,13 @@ abstract interface class CallService {
   /// The screens and windows to choose from. On some desktops this makes the
   /// system ask the person for permission.
   Future<List<ShareSource>> shareSources();
-  Future<void> startShare(ShareSource source, {required int frameRate});
+
+  /// Shares at most [height] lines, or the full size if that is null.
+  Future<void> startShare(
+    ShareSource source, {
+    required int frameRate,
+    int? height,
+  });
   Future<void> stopShare();
 
   /// Sets the server's limits, for this share and later ones.
@@ -142,7 +148,8 @@ class CallPerson {
 
   String get userId => id.split(':').first;
 
-  /// The media server works this out from loudness, without hearing anything.
+  /// The media server works this out from loudness, without hearing anything. It is only
+  /// shown for the person whose keys the sound uses.
   final bool isTalking;
 
   /// How loud they are on this device. 1 is normal.

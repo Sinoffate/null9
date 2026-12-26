@@ -266,7 +266,10 @@ compared", because an impostor's call is encrypted too. No single sign may stand
   - Once the code is compared, it stays compared only while every device in the group was
     in it at that moment. When any other key arrives, even one seen earlier in the call,
     the app shows the code as not compared.
-- The names shown for people come from the Null9 server.
+- The names shown for people come from the Null9 server. Sound and shares belong to the
+  person whose keys they use, whatever the media server calls the sender. The media server
+  does say when someone is talking, so it could light up the wrong person of those in the
+  call.
 - **From step 3:** the app remembers device keys between calls too, and lets two people
   verify each other once instead of in every call.
 

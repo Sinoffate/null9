@@ -34,7 +34,11 @@ Future<void> pickShare(BuildContext context, Session session) async {
   if (choice == null || !context.mounted) return;
   await attemptCall(
     context,
-    () => session.calls.startShare(choice.source, frameRate: choice.frameRate),
+    () => session.calls.startShare(
+      choice.source,
+      frameRate: choice.frameRate,
+      height: choice.height,
+    ),
   );
 }
 

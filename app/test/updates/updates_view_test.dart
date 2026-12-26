@@ -9,6 +9,7 @@ import 'package:null9/ui/app.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/release_source.dart';
 import 'package:null9/updates/update_checks.dart';
+import 'package:null9/updates/update_file.dart';
 import 'package:null9/updates/update_question.dart';
 import 'package:null9/updates/updater.dart';
 import 'package:null9/updates/updates_view.dart';
@@ -173,5 +174,34 @@ void main() {
     await tester.tap(find.text('Restart to update'));
     await tester.pumpAndSettle();
     expect((installer.installs, quits), (1, 1));
+  });
+
+  testWidgets('says on Android what Android will do', (tester) async {
+    source.releases = [_release('9999.0.0', 'A change')];
+    final checks = UpdateChecks(Settings(FakeSettingsStore()))
+      ..updater = Updater(
+        installed: const AppVersion(0, 2, 0),
+        download: FakeDownload(),
+        installer: FakeInstaller()..system = UpdateSystem.android,
+        calls: FakeCallService().state,
+        quit: () async {},
+        source: source,
+      );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UpdateScope(
+          checks: checks,
+          child: Scaffold(body: UpdatesView(source: source)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await check(tester);
+    expect(find.textContaining('Android asks you'), findsOneWidget);
+    await tester.tap(find.text('Update'));
+    await tester.pumpAndSettle();
+    expect(find.text('Install update'), findsOneWidget);
+    expect(find.textContaining('Open it again'), findsOneWidget);
+    expect(find.textContaining('estart'), findsNothing);
   });
 }

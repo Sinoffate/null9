@@ -85,6 +85,7 @@ class CallEncryption extends E2EEManager {
   final _incoming = <String, _Cryptor>{};
   final _retired = <_Cryptor>[];
   final _received = <TrackPublication, Track>{};
+  final _owners = <Track, String>{};
   EventsListener<RoomEvent>? _events;
   bool _isStopped = false;
 
@@ -94,6 +95,10 @@ class CallEncryption extends E2EEManager {
       hasKeys && _gate.isOpen(track) && _readable.isReadable(track),
     null => false,
   };
+
+  /// The person whose keys a received track is decrypted with. The media server can
+  /// change its mind about who sends it, but that does not change this.
+  String? ownerOf(TrackPublication publication) => _owners[publication.track];
 
   /// Checks that what arrives on every open track can be decrypted.
   Future<void> checkReadable(Iterable<TrackPublication> publications) async {
@@ -142,10 +147,7 @@ class CallEncryption extends E2EEManager {
       })
       ..on<TrackUnsubscribedEvent>((event) {
         final track = event.track;
-        track.mediaStreamTrack.enabled = false;
-        _gate.remove(track);
-        _readable.remove(track);
-        _received.remove(event.publication);
+        _close(track);
         final receiver = track.receiver?.receiverId;
         final cryptor = _incoming[receiver];
         if (cryptor == null || cryptor.track != track) return;
@@ -161,14 +163,16 @@ class CallEncryption extends E2EEManager {
     if (_isStopped || cryptor == null) return;
     // Only the newest track of a publication is ever opened and closed.
     if (_received[event.publication] case final old? when old != track) {
-      old.mediaStreamTrack.enabled = false;
-      _gate.remove(old);
-      _readable.remove(old);
+      _close(old);
     }
+    // The server may never say that what this receiver carried before has ended.
+    if (cryptor.track case final old? when old != track) _close(old);
     _received[event.publication] = track;
+    final owner = _owners[track] = event.participant.identity;
     _gate.add(track);
     cryptor.release();
     cryptor.track = track;
+    onChanged?.call();
     bool isCurrent() =>
         !_isStopped &&
         cryptor.track == track &&
@@ -178,7 +182,7 @@ class CallEncryption extends E2EEManager {
     if (keys case final keys?) {
       final hadKeys = cryptor.hasHadKeys;
       cryptor.hasHadKeys = true;
-      await keys.place(receiver!, event.participant.identity);
+      await keys.place(receiver!, owner);
       // Its last report was about someone else's keys, and the library does not repeat
       // it. So wait until something is decoded with these ones.
       if (hadKeys && !await _isDecoding(track, isCurrent)) return;
@@ -186,6 +190,15 @@ class CallEncryption extends E2EEManager {
     }
     cryptor.onReport = (state) =>
         _onReport(event.publication, track, cryptor, state);
+  }
+
+  /// Stops playing a track for good.
+  void _close(Track track) {
+    track.mediaStreamTrack.enabled = false;
+    _gate.remove(track);
+    _readable.remove(track);
+    _received.removeWhere((_, received) => received == track);
+    _owners.remove(track);
   }
 
   /// Waits until [track] has decoded something that arrived after this was called.
@@ -222,7 +235,11 @@ class CallEncryption extends E2EEManager {
         keyProvider: keyProvider.keyProvider,
       ),
     );
-    if (_incoming[receiver.receiverId] case final old?) _retired.add(old);
+    if (_incoming[receiver.receiverId] case final old?) {
+      if (old.track case final track?) _close(track);
+      old.release();
+      _retired.add(old);
+    }
     _incoming[receiver.receiverId] = cryptor;
     if (!await cryptor.start(0)) {
       throw StateError('The media library refused to decrypt.');

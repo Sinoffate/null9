@@ -4,6 +4,7 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -22,7 +23,7 @@ class _Person {
     keys = KeyAgreement(
       channelId: server.channelId,
       device: device,
-      keys: MediaKeys(
+      keys: media = MediaKeys(
         me: me,
         write: (sender, slot, key) async =>
             slots[(sender, slot)] = Uint8List.fromList(key),
@@ -33,7 +34,15 @@ class _Person {
         said.add(message['type']! as String);
         server.send(message);
       },
-      onChanged: () => phases.add(keys.phase),
+      onChanged: () {
+        phases.add(keys.phase);
+        // As if a receiver for each of them were there at once.
+        for (final member in keys.members) {
+          if (heardFrom.add(member.identity)) {
+            unawaited(media.place(member.identity, member.identity));
+          }
+        }
+      },
     );
     server.messages.listen((message) {
       heard.add(
@@ -49,7 +58,9 @@ class _Person {
   final String me;
   final CallDevice device;
   late final KeyAgreement keys;
+  late final MediaKeys media;
   final slots = <(String, int), Uint8List>{};
+  late final heardFrom = {me};
   final said = <String>[];
   final heard = <String>[];
   final phases = <KeyPhase>[];

@@ -14,6 +14,7 @@ import 'call_service.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'key_agreement.dart';
+import 'people_in_call.dart';
 import 'retry.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
@@ -65,6 +66,9 @@ class LiveKitCallService implements CallService {
   int _attempt = 0;
   final _volumes = <String, double>{};
   int _shareFrameRate = 30;
+  int? _shareHeight;
+  int? _shareSourceHeight;
+  num _shareSettledAt = 0;
   ShareEncoding? _shareEncoding;
   ShareLimits _shareLimits = const ShareLimits();
 
@@ -285,7 +289,10 @@ class LiveKitCallService implements CallService {
     on<TrackUnsubscribedEvent>((_) => _onTracksChanged(room));
     on<LocalTrackPublishedEvent>((event) {
       // A share that is sent again starts at full size.
-      if (event.publication.track == _share) _shareEncoding = null;
+      if (event.publication.track == _share) {
+        _shareEncoding = null;
+        _shareSettledAt = 0;
+      }
       _onTracksChanged(room);
     });
     on<LocalTrackUnpublishedEvent>((event) {
@@ -441,10 +448,17 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> startShare(ShareSource source, {required int frameRate}) async {
+  Future<void> startShare(
+    ShareSource source, {
+    required int frameRate,
+    int? height,
+  }) async {
     final room = _room;
     if (room == null || _share != null) return;
     _shareFrameRate = frameRate;
+    _shareHeight = height;
+    _shareSourceHeight = null;
+    _shareSettledAt = 0;
     final encoding = _shareEncoding = _shareLimits.apply(
       frameRate: frameRate,
       sourceHeight: null,
@@ -501,12 +515,18 @@ class LiveKitCallService implements CallService {
     final share = _share;
     final sender = share?.sender;
     if (share == null || sender == null) return;
-    final sentHeight =
-        (await _report(share, 'outbound-rtp'))?['frameHeight'] as num?;
-    final shrunkBy = _shareEncoding?.shrinkBy ?? 1;
+    final sent = await _report(share, 'outbound-rtp');
+    final sentHeight = sent?['frameHeight'] as num?;
+    final frames = sent?['framesEncoded'] as num? ?? 0;
+    // Just after a change, the report is still about frames from before it.
+    if (sentHeight != null && frames >= _shareSettledAt) {
+      _shareSourceHeight = (sentHeight * (_shareEncoding?.shrinkBy ?? 1))
+          .round();
+    }
     final wanted = _shareLimits.apply(
       frameRate: _shareFrameRate,
-      sourceHeight: sentHeight == null ? null : (sentHeight * shrunkBy).round(),
+      sourceHeight: _shareSourceHeight,
+      height: _shareHeight,
     );
     if (wanted == _shareEncoding) return;
     // Name only what changes. The library refuses a change to anything else.
@@ -526,7 +546,9 @@ class LiveKitCallService implements CallService {
     } catch (_) {
       // The connection is being rebuilt. The next check tries again.
     }
-    if (isDone) _shareEncoding = wanted;
+    if (!isDone) return;
+    _shareEncoding = wanted;
+    _shareSettledAt = frames + 10;
   }
 
   String? get _shareSid => _room?.localParticipant?.trackPublications.values
@@ -568,8 +590,9 @@ class LiveKitCallService implements CallService {
   Future<void> setVolume(CallPerson person, double volume) async {
     _volumes[person.id] = volume;
     for (final other
-        in _room?.remoteParticipants.values ?? const <RemoteParticipant>[]) {
-      if (other.identity == person.id) await _applyVolume(other);
+        in _room?.remoteParticipants.values.toList() ??
+            const <RemoteParticipant>[]) {
+      await _applyVolume(other);
     }
     _refresh();
   }
@@ -577,11 +600,10 @@ class LiveKitCallService implements CallService {
   /// This never opens a closed track. The library keeps those silent whatever
   /// their volume.
   Future<void> _applyVolume(RemoteParticipant person) async {
-    final volume = _volumes[person.identity];
-    if (volume == null) return;
-    for (final publication in person.audioTrackPublications) {
+    for (final publication in person.audioTrackPublications.toList()) {
+      final volume = _volumes[_ownerOf(person, publication)];
       final track = publication.track;
-      if (track != null) {
+      if (volume != null && track != null) {
         await rtc.Helper.setVolume(volume, track.mediaStreamTrack);
       }
     }
@@ -648,7 +670,6 @@ class LiveKitCallService implements CallService {
     final room = _room;
     if (room == null) return;
     final keys = _keys;
-    final deviceKeys = keys?.deviceKeys ?? const <String, String>{};
     final people = <Participant>[
       ?room.localParticipant,
       ...room.remoteParticipants.values,
@@ -681,29 +702,22 @@ class LiveKitCallService implements CallService {
         _ when keys.phase == KeyPhase.ready => null,
         _ => NotPrivate.agreeing,
       },
-      people: [
-        for (final person in people)
-          _describe(person, deviceKeys[person.identity]),
-        // Whoever has the keys can listen, whatever the media server says.
-        for (final id in keys?.people ?? const <String>[])
-          if (!people.any((person) => person.identity == id))
-            CallPerson(
-              id: id,
-              name: keys!.channel.nameOf(id.split(':').first),
-              isMe: false,
-              isMuted: true,
-              isEncrypted: false,
-              isConnected: false,
-              deviceKey: deviceKeys[id],
-            ),
-      ],
+      people: peopleInCall(
+        me: _me,
+        senders: people.map(_describe),
+        withKeys: keys?.people ?? const [],
+        deviceKeys: keys?.deviceKeys ?? const {},
+        nameOf: keys?.channel.nameOf,
+        volumes: _volumes,
+        isMuted: _isMuted,
+      ),
       shares: [
         for (final person in people)
           for (final publication in person.videoTrackPublications)
             if (publication.source == TrackSource.screenShareVideo)
               CallShare(
                 id: publication.sid,
-                name: _nameOf(person),
+                name: _nameOf(_ownerOf(person, publication), person),
                 isMine: person is LocalParticipant,
                 isEncrypted: _isOpen(publication),
               ),
@@ -711,20 +725,32 @@ class LiveKitCallService implements CallService {
     );
   }
 
-  CallPerson _describe(Participant person, String? deviceKey) {
-    final tracks = person.trackPublications.values;
-    return CallPerson(
-      id: person.identity,
-      name: _nameOf(person),
-      isMe: person is LocalParticipant,
-      isMuted: person is LocalParticipant ? _isMuted : person.isMuted,
-      isEncrypted: tracks.isNotEmpty && tracks.every(_isOpen),
-      deviceKey: deviceKey,
-      isTalking: person.isSpeaking,
-      volume: _volumes[person.identity] ?? 1,
-    );
-  }
+  Sender _describe(Participant person) => Sender(
+    identity: person.identity,
+    name: person.name,
+    isMe: person is LocalParticipant,
+    isMuted: person.isMuted,
+    isSpeaking: person.isSpeaking,
+    tracks: [
+      for (final publication in person.trackPublications.values)
+        (
+          owner: _ownerOf(person, publication),
+          isAudio: publication.kind == TrackType.AUDIO,
+          isOpen: _isOpen(publication),
+        ),
+    ],
+  );
 
-  String _nameOf(Participant person) =>
-      person.name.isEmpty ? person.identity : person.name;
+  /// Our own name in the call. With real keys, the media server has no say in it.
+  String get _me => _keys?.me ?? _room?.localParticipant?.identity ?? '';
+
+  /// Whose keys a track uses. Before it has any, nothing of it is played.
+  String _ownerOf(Participant person, TrackPublication publication) =>
+      person is LocalParticipant
+      ? _me
+      : _encryption?.ownerOf(publication) ?? person.identity;
+
+  String _nameOf(String id, Participant person) =>
+      _keys?.channel.nameOf(id.split(':').first) ??
+      (person.name.isEmpty ? id : person.name);
 }

@@ -1,6 +1,6 @@
 # Patch notes
 
-## 0.2.0 - Test version, not released yet
+## 0.2.0 - Test version
 
 The first version of the app, for testing calls between a few people.
 
@@ -10,6 +10,7 @@ The first version of the app, for testing calls between a few people.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
+- React to messages with an emoji, and see who reacted.
 - See the pictures and files that people share, and save them.
 - Search for old messages, see the threads you follow in one list, and make channels.
 - Stay in a voice channel while you read and write elsewhere.
@@ -22,8 +23,8 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
-- On Windows and Linux, install a new version from the Updates page. Nothing changes until you
-  restart Null9.
+- Install a new version from the Updates page. Nothing changes until you restart Null9, or
+  on Android, until you say yes when Android asks.
 - Null9 has its own icon on Windows and Android.
 
 ### Known problems

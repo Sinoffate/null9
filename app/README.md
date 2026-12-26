@@ -104,6 +104,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   `call_key_library.dart`. `key_agreement.dart` agrees on keys through the Null9 server,
   `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
   sound that cannot be decrypted. `call_key_link.dart` joins these for one call.
+  `people_in_call.dart` says who is who, by the keys that each sound uses.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
@@ -157,7 +158,8 @@ runs when the app starts, at most once a day, for people who said yes to it. For
   lists and paragraphs, and leaves any other formatting as typed.
 
 On Windows and Linux, the app installs updates itself if it was installed with our
-installer or the archive's `install.sh`, and `release-keys/` holds the public keys.
+installer or the archive's `install.sh`. On Android, it hands them to Android's own
+installer. All of them need the public keys in `release-keys/`.
 [Decision 0006](../docs/decisions/0006-signed-updates.md) says how.
 
 ## Check a change
