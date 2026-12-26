@@ -1,6 +1,9 @@
 //! Passwords, sessions and the check that runs on every signed-in request.
 
-use std::{net::IpAddr, net::SocketAddr, sync::LazyLock};
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, LazyLock},
+};
 
 use argon2::{
     Argon2,
@@ -13,7 +16,7 @@ use axum::{
 use base64::{Engine, prelude::BASE64_URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
-use tokio::task::spawn_blocking;
+use tokio::{sync::Semaphore, task::spawn_blocking};
 use uuid::Uuid;
 
 use crate::{
@@ -49,26 +52,31 @@ pub fn hash_password_now(password: &str) -> Result<String> {
 /// Runs `work` away from the async threads, a few at a time, because each
 /// password hash uses 19 MiB and a noticeable slice of CPU.
 async fn slowly<T: Send + 'static>(
-    app: &App,
+    slots: &Arc<Semaphore>,
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T> {
-    let _permit = app
-        .password_slots
-        .acquire()
+    let permit = Arc::clone(slots)
+        .acquire_owned()
         .await
         .map_err(|_| Error::Unavailable("The server is stopping."))?;
-    spawn_blocking(work).await.map_err(|e| Error::Internal(e.to_string()))
+    // The work keeps the permit, because it runs on even if the client goes away.
+    spawn_blocking(move || {
+        let _permit = permit;
+        work()
+    })
+    .await
+    .map_err(|e| Error::Internal(e.to_string()))
 }
 
 pub async fn hash_password(app: &App, password: String) -> Result<String> {
-    slowly(app, move || hash(&password)).await?
+    slowly(&app.password_slots, move || hash(&password)).await?
 }
 
 /// Checks a password. Takes as long when there is no such account, so that the
 /// delay does not show which usernames exist.
 pub async fn verify_password(app: &App, password: String, stored: Option<String>) -> Result<bool> {
     static NOBODY: LazyLock<String> = LazyLock::new(|| hash("no such account").unwrap_or_default());
-    slowly(app, move || {
+    slowly(&app.password_slots, move || {
         let exists = stored.is_some();
         let stored = stored.unwrap_or_else(|| NOBODY.clone());
         let matches = PasswordHash::new(&stored)
@@ -188,6 +196,29 @@ mod tests {
         assert_eq!(client_address(ip("9.9.9.9"), header.into_iter(), &proxy), ip("9.9.9.9"));
         assert_eq!(client_address(ip("127.0.0.1"), header.into_iter(), &proxy), ip("2.2.2.2"));
         assert_eq!(client_address(ip("127.0.0.1"), [None].into_iter(), &proxy), ip("127.0.0.1"));
+    }
+
+    #[tokio::test]
+    async fn a_dropped_request_keeps_its_slot_until_the_work_is_done() {
+        let slots = Arc::new(Semaphore::new(1));
+        let (finish, finished) = std::sync::mpsc::channel::<()>();
+        let (started, mut starts) = tokio::sync::mpsc::unbounded_channel();
+        let request = tokio::spawn({
+            let slots = slots.clone();
+            async move {
+                slowly(&slots, move || {
+                    started.send(()).unwrap();
+                    let _ = finished.recv();
+                })
+                .await
+            }
+        });
+        starts.recv().await.unwrap();
+        request.abort();
+        assert!(request.await.unwrap_err().is_cancelled());
+        assert_eq!(slots.available_permits(), 0);
+        finish.send(()).unwrap();
+        assert!(slowly(&slots, || true).await.unwrap());
     }
 
     #[test]

@@ -175,7 +175,7 @@ pub async fn delete(
     if role.position == 0 {
         return invalid("The role that everyone has cannot be deleted.");
     }
-    access.require_above(role.position)?;
+    require_control(&mut tx, &access, &role).await?;
     sqlx::query("DELETE FROM roles WHERE id = $1").bind(role_id).execute(&mut *tx).await?;
     sqlx::query("UPDATE roles SET position = position - 1 WHERE server_id = $1 AND position > $2")
         .bind(server_id)
@@ -198,8 +198,7 @@ pub async fn give(
     if role.position == 0 {
         return invalid("Everyone already has that role.");
     }
-    access.require_above(role.position)?;
-    require_grantable(access.server, role.permissions)?;
+    require_control(&mut tx, &access, &role).await?;
     Access::load(&mut tx, server_id, user_id).await?;
     sqlx::query(
         "INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3)
@@ -223,7 +222,7 @@ pub async fn take(
     let mut tx = app.db.begin().await?;
     let access = manage(&mut tx, server_id, caller).await?;
     let role = find(&mut tx, server_id, role_id).await?;
-    access.require_above(role.position)?;
+    require_control(&mut tx, &access, &role).await?;
     sqlx::query("DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2 AND role_id = $3")
         .bind(server_id)
         .bind(user_id)
@@ -241,6 +240,24 @@ async fn manage(db: &mut PgConnection, server_id: Uuid, caller: Caller) -> Resul
     let access = Access::load(db, server_id, caller.user_id).await?;
     access.require(Permissions::MANAGE_ROLES)?;
     Ok(access)
+}
+
+/// Checks that the caller may give, take or delete this role. Doing so changes what
+/// people can do in every channel where the role has its own settings, so the caller
+/// must hold those permissions there as well. Otherwise a role that opens a private
+/// channel, or one that restricts the caller, would be a way around the rules.
+async fn require_control(db: &mut PgConnection, access: &Access, role: &Role) -> Result<()> {
+    access.require_above(role.position)?;
+    require_grantable(access.server, role.permissions)?;
+    let overrides: Vec<(Uuid, Permissions, Permissions)> =
+        sqlx::query_as("SELECT channel_id, allow, deny FROM channel_overrides WHERE role_id = $1")
+            .bind(role.id)
+            .fetch_all(db)
+            .await?;
+    for (channel_id, allow, deny) in overrides {
+        require_grantable(access.channel(channel_id), allow | deny)?;
+    }
+    Ok(())
 }
 
 async fn top_position(db: &mut PgConnection, server_id: Uuid) -> Result<i32> {

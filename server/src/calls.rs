@@ -87,7 +87,8 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
             can_subscribe: true,
             // An empty list of sources would mean "any source" to LiveKit.
             can_publish: !sources.is_empty(),
-            can_publish_data: true,
+            // The call key design does not trust these messages, so nobody may send them.
+            can_publish_data: false,
             can_publish_sources: sources,
         },
     };

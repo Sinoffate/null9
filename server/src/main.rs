@@ -5,7 +5,10 @@ use std::{
 };
 
 use null9_server::{App, MIGRATOR, accounts, auth, config, error::Error, serve, text};
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{
+    ConnectOptions, Connection, PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -86,14 +89,21 @@ async fn stop_signal() {
 }
 
 async fn database() -> Result<PgPool, String> {
-    let db = PgPoolOptions::new()
+    let options: PgConnectOptions = config::database_url()?
+        .parse()
+        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL address.")?;
+    let unreachable = |e| format!("Cannot connect to the database: {e}");
+    // Updating the tables may take a while, so it gets no time limit.
+    let mut setup = options.connect().await.map_err(unreachable)?;
+    MIGRATOR.run(&mut setup).await.map_err(|e| format!("Cannot update the database: {e}"))?;
+    setup.close().await.map_err(unreachable)?;
+    PgPoolOptions::new()
         .max_connections(20)
         .acquire_timeout(Duration::from_secs(10))
-        .connect(&config::database_url()?)
+        // Stops a query whose client has given up. Requests time out after 30 seconds.
+        .connect_with(options.options([("statement_timeout", "25s")]))
         .await
-        .map_err(|e| format!("Cannot connect to the database: {e}"))?;
-    MIGRATOR.run(&db).await.map_err(|e| format!("Cannot update the database: {e}"))?;
-    Ok(db)
+        .map_err(unreachable)
 }
 
 async fn create_admin(username: &str) -> Result<(), String> {

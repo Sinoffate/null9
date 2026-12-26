@@ -97,7 +97,8 @@ All of these need `manage_roles`. Permissions are lists of names:
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
   kick or ban members ranked below them. The owner outranks everyone.
-- Nobody can give away or take away a permission that they lack.
+- Nobody can give away or take away a permission that they lack. For giving, taking or
+  deleting a role, that includes what the role allows or denies in single channels.
 - `administrator` and the owner can do everything, in every channel.
 
 ## Channels
@@ -159,7 +160,12 @@ All of these need `manage_roles`. Permissions are lists of names:
 The token is a normal LiveKit access token that lasts 5 minutes, which is enough to
 connect. `room` is the channel id. The identity is `<user id>:<session id>`, so one
 person can join from two devices. `speak` allows a microphone, and `share_screen` a
-screen with its sound. The Null9 server never sees call keys.
+screen with its sound. LiveKit's own data messages are off for everyone. The Null9
+server never sees call keys.
+
+**Known gap:** kicking or banning someone, or ending their session, does not yet end a
+call they are in, and a token they already hold still works for up to 5 minutes. See
+[issue 32](https://github.com/Sinoffate/null9/issues/32).
 
 ## Live updates
 
@@ -212,6 +218,10 @@ start from now. The server then sends:
 | Messages and edits by one person | 20, then 2 a second |
 | Searches by one person | 10, then 1 a second |
 | Live connections by one person | 20 |
+
+The first limit counts each address alone, so that a stranger cannot lock someone out
+of their account. It also means that guesses from many addresses are not stopped
+together, which is one reason to use a long password.
 
 ## Running it
 

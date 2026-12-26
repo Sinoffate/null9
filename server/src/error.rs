@@ -63,6 +63,10 @@ impl From<sqlx::Error> for Error {
             sqlx::Error::Database(e) if e.code().as_deref() == Some("22021") => {
                 Error::Invalid("The request contains characters that are not allowed.".into())
             }
+            // A query ran into the time limit set in main.rs.
+            sqlx::Error::Database(e) if e.code().as_deref() == Some("57014") => {
+                Error::Unavailable("That took too long. Try again.")
+            }
             // Only the summary: the details PostgreSQL attaches can hold user data.
             sqlx::Error::Database(e) => Error::Internal(format!(
                 "database error {}: {}",
