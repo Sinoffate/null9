@@ -33,7 +33,13 @@ All targets use the same setup, so that results can be compared.
 | Server memory in the load test | 1 GB or less, growing under 10% in an hour | Media server process only |
 | Reconnecting | Voice back within 5 s after a 10 s network cut, with no clicks | Network cut on each platform |
 | One-hour call | No crash, and no one dropped by the app or server | Real call |
-| Privacy | A recording made at the server cannot be played | Security engineer tries it |
+| Privacy | With full control of both servers, no audio or video can be recovered, none can be faked as coming from someone in the call, and nobody can listen without appearing in everyone's list | Security engineer attacks a test call, including by changing what the server tells the apps |
+
+Most rows are measured in [#4](https://github.com/Sinoffate/null9/issues/4). The rest come from:
+
+- Reconnecting: [#11](https://github.com/Sinoffate/null9/issues/11).
+- Privacy: [#13](https://github.com/Sinoffate/null9/issues/13).
+- Listening test and one-hour call: [#19](https://github.com/Sinoffate/null9/issues/19), which closes step 2.
 
 Voice uses Opus at 48 kHz, mono, 96 kbps. LiveKit's Flutter kit defaults to
 48 kbps, so this must be set. Screen sharing uses 5 Mbps, LiveKit's own preset
@@ -65,13 +71,20 @@ for 1080p at 30 frames a second.
 2. **Lost packets with encryption on.** The Flutter kit turns off its duplicate
    audio packets (RED) whenever end-to-end encryption is on. The 5% loss target
    therefore depends on Opus's built-in repair. Test this early.
-3. **Quiet detection.** The kit stops sending when someone is silent, which
-   shows the server who is talking and when. Security decides if that is
-   acceptable.
+3. **What the server can still see.** Whoever runs the server can see who speaks
+   and when, but not what they say. Turning off silence detection would not hide
+   this, so it stays on.
+4. **Packet sizes.** Opus normally varies packet size with the sound, and sizes
+   stay visible after encryption. Measure Opus at a constant bitrate in
+   [#2](https://github.com/Sinoffate/null9/issues/2), and use it if quality holds at 96 kbps.
 
 ## Work that runs at the same time
 
-Each track owns its own folder, so tracks do not edit the same files.
+Each track owns its own files, with two exceptions:
+
+- `deploy/` belongs to D, except `deploy/livekit.yaml`, which belongs to A.
+- `app/` belongs to B. The network engineer adds encryption and reconnecting there
+  in separate files, and agrees any change to B's files with B first.
 
 | Track | Lead | Owns | Waits for |
 | --- | --- | --- | --- |
