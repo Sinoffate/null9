@@ -4,6 +4,7 @@ import '../api/models.dart';
 import '../call/call_service.dart';
 import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
+import '../state/code_checks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
@@ -148,6 +149,7 @@ class _InCall extends StatelessWidget {
                     person: person,
                     isDeafened: person.isMe && state.isDeafened,
                     volumes: volumes,
+                    checks: session.codeChecks,
                   ),
               ],
             ),
@@ -186,6 +188,7 @@ class _Person extends StatelessWidget {
     required this.person,
     required this.isDeafened,
     required this.volumes,
+    required this.checks,
   });
 
   final CallPerson person;
@@ -193,6 +196,7 @@ class _Person extends StatelessWidget {
   /// Known only for this device.
   final bool isDeafened;
   final CallVolumes volumes;
+  final CodeChecks checks;
 
   @override
   Widget build(BuildContext context) {
@@ -201,7 +205,14 @@ class _Person extends StatelessWidget {
     final volume = (person.volume * 100).round();
     final about = [
       if (isTalking) 'Talking',
-      if (isDeafened) 'Deafened' else if (person.isMuted) 'Muted',
+      if (isDeafened)
+        'Deafened'
+      else if (person.isMuted && person.isConnected)
+        'Muted',
+      if (!person.isConnected) 'Can listen, but is not connected',
+      if (checks.code != null && person.deviceKey == null)
+        'Can not listen yet, no keys',
+      if (checks.isNew(person)) 'New device',
       if (!person.isEncrypted && !person.isMuted)
         'Blocked until encryption is checked',
       if (volume != 100) 'Volume $volume%',
@@ -230,7 +241,7 @@ class _Person extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  person.isMe ? '${person.name} (you)' : person.name,
+                  person.isMe ? '${person.name} (you)' : checks.nameOf(person),
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,

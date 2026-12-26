@@ -214,7 +214,8 @@ class _SoundSettingsState extends State<SoundSettings> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Play a sound when I mute or deafen'),
             subtitle: const Text(
-              'Only you hear it, also while another app is in front.',
+              'Only you hear it, unless your microphone picks up your '
+              'speakers. It also plays while another app is in front.',
             ),
             value: settings.sounds,
             onChanged: (sounds) => _change(settings.withSounds(sounds)),

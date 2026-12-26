@@ -7,12 +7,13 @@ const toneRate = 48000;
 /// The sounds that say what just happened to the person's own microphone or sound.
 ///
 /// They are worked out here, so there are no sound files with a licence of their own.
-/// Closing falls in pitch and opening rises, and deafening is lower and has a note more.
+/// Closing falls in pitch and opening rises, and deafening has a note more. None is lower
+/// than small laptop speakers can play well.
 enum Tone {
   mute([660, 440]),
   unmute([440, 660]),
-  deafen([440, 330, 220]),
-  undeafen([220, 330, 440]);
+  deafen([587, 440, 330]),
+  undeafen([330, 440, 587]);
 
   const Tone(this._notes);
 
