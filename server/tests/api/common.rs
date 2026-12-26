@@ -1,11 +1,11 @@
 //! Runs a real server on a free port, against a real database.
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, path::PathBuf};
 
 use futures_util::{SinkExt, StreamExt};
 use null9_server::{
     App, accounts, auth,
-    config::{CallConfig, Config},
+    config::{CallConfig, Config, FileConfig},
     serve,
 };
 use reqwest::Method;
@@ -23,12 +23,14 @@ pub const CALL_SECRET: &str = "test-only-secret-that-is-32-chars-or-more";
 pub struct TestServer {
     pub address: SocketAddr,
     pub db: PgPool,
+    pub files: PathBuf,
     stop: Option<oneshot::Sender<()>>,
     running: Option<JoinHandle<std::io::Result<()>>>,
 }
 
 impl TestServer {
     pub async fn start(db: PgPool) -> Self {
+        let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {
             listen: ([127, 0, 0, 1], 0).into(),
             trusted_proxies: vec![[127, 0, 0, 1].into()],
@@ -36,6 +38,12 @@ impl TestServer {
                 public_url: "wss://calls.example".into(),
                 api_key: "test-key".into(),
                 api_secret: CALL_SECRET.into(),
+            }),
+            files: Some(FileConfig {
+                dir: files.clone(),
+                max_file_bytes: 200_000,
+                max_total_bytes: 500_000,
+                max_person_bytes: 400_000,
             }),
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
@@ -45,7 +53,7 @@ impl TestServer {
         let running = tokio::spawn(serve(app, listener, async {
             let _ = stopped.await;
         }));
-        Self { address, db, stop: Some(stop), running: Some(running) }
+        Self { address, db, files, stop: Some(stop), running: Some(running) }
     }
 
     pub async fn stop(&mut self) {
@@ -83,6 +91,12 @@ impl TestServer {
             token: Some(text(&reply["token"])),
             id: text(&reply["account"]["id"]),
         }
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.files);
     }
 }
 
@@ -192,6 +206,23 @@ impl Client {
         let path = format!("/servers/{server}/members/{}/roles/{role}", member.id);
         self.put(&path, Value::Null).await.ok(204);
         role
+    }
+
+    /// Announces a file, and returns its id.
+    pub async fn announce(&self, channel: &str, name: &str, size: usize) -> String {
+        let body = json!({ "name": name, "size": size });
+        text(&self.post(&format!("/channels/{channel}/files"), body).await.ok(201)["id"])
+    }
+
+    pub async fn upload(&self, file: &str, content: Vec<u8>) -> u16 {
+        let request = self.raw(Method::PUT, &format!("/files/{file}/content")).body(content);
+        request.send().await.unwrap().status().as_u16()
+    }
+
+    pub fn raw(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let request = client.request(method, format!("http://{}/api/v1{path}", self.address));
+        request.bearer_auth(self.token.as_ref().unwrap())
     }
 
     pub async fn live(&self, cursors: Value) -> Live {

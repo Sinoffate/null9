@@ -9,7 +9,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Except for `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
-- A request body can be up to 64 KB.
+- A request body can be up to 64 KB, except when uploading a file.
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -25,6 +25,7 @@ wording:
 | 403 | `forbidden` | Signed in, but not allowed |
 | 404 | `not_found` | Does not exist, or the person may not see it |
 | 409 | `conflict` | Clashes with how things are now, such as a taken username |
+| 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
@@ -72,7 +73,8 @@ wording:
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions`, `roles`, channel `groups`, and the
-`channels` they can see. Each channel has `name`, `topic`, `group_id`, `position`,
+`channels` they can see. `max_file_bytes` is the largest file that can be shared, or
+`null` when file sharing is off. Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `permissions`, `read_seq`, `unread` and `mentions`. The
 counts leave out threads and stop at 100. `threads` says how many followed threads have
 unread replies (`unread`) and unread mentions (`mentioned`).
@@ -129,7 +131,7 @@ All of these need `manage_roles`. Permissions are lists of names:
 | --- | --- | --- |
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body`, `nonce`, `thread_root_id`? | `send_messages` |
+| `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
@@ -162,6 +164,32 @@ All of these need `manage_roles`. Permissions are lists of names:
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
+
+## Files
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` |
+| `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
+| `GET /files/{file}` | | `view_channel` |
+| `DELETE /files/{file}` | | Having announced it, and not sent it yet |
+
+To share a file:
+
+1. Announce its name and size. The answer holds its `id`. This fails at once when the
+   file is too large, or the person or the server has no space left.
+2. Upload the contents, which must be exactly that size. If the connection drops,
+   upload again from the beginning.
+3. Send a message with the id in `file_ids`, up to 10 for each message. `body` may then
+   be left out.
+
+- A message lists its `files`, each with `id`, `name` and `size`.
+- Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
+  like that for each person, with 5 uploads at once. Unsent files are removed after a day.
+- Deleting a message, channel or server removes its files from the disk.
+- A download can ask for part of a file with `Range`, for example to resume.
+- The server always sends files as unknown data to be saved, whatever they contain. The
+  app may preview a file, but must treat the name and contents as untrusted.
 
 ## Calls
 
@@ -255,11 +283,20 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `DATABASE_URL` | Such as `postgres://user:password@127.0.0.1/null9` |
 | `NULL9_LISTEN` | Address to listen on. `127.0.0.1:8080` unless set |
 | `NULL9_TRUSTED_PROXIES` | IP addresses of your HTTPS proxy, separated by commas |
+| `NULL9_FILES_DIR` | Folder for shared files. File sharing is off without it |
+| `NULL9_MAX_FILE_MB` | Largest file, in MB. 100 unless set |
+| `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
+| `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The same as LiveKit's. The secret needs 32 characters or more |
 
 - Add `_FILE` to any name to read the value from a file, such as
   `DATABASE_URL_FILE`.
+- The server needs to be able to write to the files folder. In Docker, mount a volume
+  at `/files` and set `NULL9_FILES_DIR=/files`.
+- Back up the files folder together with the database, the database first. Everything
+  else keeps working if a file is missing. A file that the database does not know is
+  never served. It only takes up space, and does not count towards the limit.
 - Without the three `LIVEKIT_` settings, everything but calls works.
 - Set `NULL9_TRUSTED_PROXIES` when there is a proxy. Otherwise everyone seems to
   come from one address and shares one sign-in limit.

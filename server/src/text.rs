@@ -27,8 +27,8 @@ pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
 }
 
 /// Message text keeps its line breaks and spacing, which matter in code.
-pub fn message(value: &str) -> Result<&str> {
-    if value.trim().is_empty() {
+pub fn message(value: &str, has_files: bool) -> Result<&str> {
+    if value.trim().is_empty() && !has_files {
         return invalid("The message is empty.");
     }
     if value.contains('\0') {
@@ -98,9 +98,10 @@ mod tests {
 
     #[test]
     fn messages_keep_their_spacing() {
-        assert_eq!(message("  if x:\n\ty").unwrap(), "  if x:\n\ty");
-        assert!(message(" \n ").is_err());
-        assert!(message(&"é".repeat(MESSAGE_CHARS)).is_ok());
-        assert!(message(&"é".repeat(MESSAGE_CHARS + 1)).is_err());
+        assert_eq!(message("  if x:\n\ty", false).unwrap(), "  if x:\n\ty");
+        assert!(message(" \n ", false).is_err());
+        assert!(message("", true).is_ok());
+        assert!(message(&"é".repeat(MESSAGE_CHARS), false).is_ok());
+        assert!(message(&"é".repeat(MESSAGE_CHARS + 1), false).is_err());
     }
 }
