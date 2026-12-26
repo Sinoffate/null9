@@ -1,7 +1,7 @@
 //! The messages that apps and this server exchange about call keys, as described in
 //! `docs/call-key-messages.md`.
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
@@ -106,6 +106,162 @@ impl Ask {
             Self::CallResume { .. } => 7,
         }]
     }
+}
+
+/// A message about a whisper group.
+#[derive(Deserialize)]
+pub struct WhisperFromApp {
+    pub group_id: Uuid,
+    #[serde(flatten)]
+    pub ask: WhisperAsk,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::enum_variant_names)] // The names in the document.
+pub enum WhisperAsk {
+    WhisperStart {
+        channel_id: Uuid,
+        to: To,
+        group_info: Bytes,
+        /// The app does it by itself, because the last group ended.
+        #[serde(default)]
+        again: bool,
+    },
+    WhisperChoose {
+        to: To,
+    },
+    WhisperLetIn {
+        /// The MLS references of key packages that were on offer.
+        packages: Vec<Bytes>,
+    },
+    WhisperCommit {
+        epoch: u64,
+        commit: Bytes,
+        welcome: Option<Bytes>,
+    },
+    WhisperAccept {
+        key_package: Bytes,
+    },
+    WhisperLeave,
+    WhisperRejected {
+        epoch: u64,
+        what: What,
+    },
+    /// The app also says at which epoch, but the answer is the same for all of them.
+    WhisperOutOfStep,
+    WhisperResume {
+        epoch: u64,
+        confirmation_tag: Bytes,
+    },
+}
+
+/// Whom a speaker chose in one channel.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum To {
+    Everyone,
+    People(HashSet<Uuid>),
+}
+
+impl To {
+    pub fn contains(&self, user: Uuid) -> bool {
+        match self {
+            Self::Everyone => true,
+            Self::People(people) => people.contains(&user),
+        }
+    }
+}
+
+impl WhisperAsk {
+    pub const TYPES: [&str; 9] = [
+        "whisper_start",
+        "whisper_choose",
+        "whisper_let_in",
+        "whisper_commit",
+        "whisper_accept",
+        "whisper_leave",
+        "whisper_rejected",
+        "whisper_out_of_step",
+        "whisper_resume",
+    ];
+
+    pub fn name(&self) -> &'static str {
+        Self::TYPES[match self {
+            Self::WhisperStart { .. } => 0,
+            Self::WhisperChoose { .. } => 1,
+            Self::WhisperLetIn { .. } => 2,
+            Self::WhisperCommit { .. } => 3,
+            Self::WhisperAccept { .. } => 4,
+            Self::WhisperLeave => 5,
+            Self::WhisperRejected { .. } => 6,
+            Self::WhisperOutOfStep => 7,
+            Self::WhisperResume { .. } => 8,
+        }]
+    }
+}
+
+#[derive(Serialize)]
+pub struct WhisperToApp {
+    pub group_id: Uuid,
+    #[serde(flatten)]
+    pub say: WhisperSay,
+}
+
+/// A device is written as in its credential.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::enum_variant_names)] // The names in the document.
+pub enum WhisperSay {
+    WhisperStarted,
+    WhisperInvite {
+        channel_id: Uuid,
+        speaker: String,
+        server_key: Bytes,
+    },
+    WhisperOffer {
+        device: String,
+        key_package: Bytes,
+    },
+    WhisperOfferEnded {
+        device: String,
+    },
+    WhisperProposals {
+        epoch: u64,
+        proposals: Vec<Bytes>,
+        commit_now: bool,
+    },
+    WhisperCommit {
+        epoch: u64,
+        commit: Bytes,
+        /// Those that it uses. Listeners see them here first.
+        proposals: Vec<Bytes>,
+    },
+    WhisperWelcome {
+        epoch: u64,
+        confirmation_tag: Bytes,
+        welcome: Bytes,
+    },
+    WhisperResumed {
+        epoch: u64,
+    },
+    WhisperEnded {
+        reason: WhisperEnd,
+    },
+    WhisperRefused {
+        about: &'static str,
+        code: Code,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhisperEnd {
+    Over,
+    Rejected,
+    TimedOut,
+    NotInCall,
+    Removed,
 }
 
 #[derive(Clone, Debug, Serialize)]

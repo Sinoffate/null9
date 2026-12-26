@@ -51,6 +51,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("users.display_name", "goes with the row"),
     ("users.id", "goes with the row"),
     ("users.username", "goes with the row"),
+    ("whisper_blocks.blocked_id", "goes with the row"),
+    ("whisper_blocks.user_id", "goes with the row"),
 ];
 
 /// Columns that say nothing about a person, or nothing without one from the list above in
@@ -82,7 +84,7 @@ const OTHERS: &str = "
     sessions: id token_hash created_at last_used_at expires_at
     thread_follows: root_id seq
     timeouts: server_id created_at until
-    users: password_hash is_admin created_at do_not_disturb being_deleted
+    users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
 ";
 
 fn others() -> Vec<String> {
@@ -188,6 +190,10 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.put(&format!("/servers/{id}/timeouts/{}", bob.id), why).await.ok(200);
     let mute = format!("/channels/{voice}/call/members/{}/mute", bob.id);
     zan.put(&mute, Value::Null).await.ok(204);
+    for (person, blocked) in [(zan, ann), (ann, zan)] {
+        let block = format!("/me/whispers/blocked/{}", blocked.id);
+        person.put(&block, Value::Null).await.ok(204);
+    }
     let deny = json!({ "deny": ["speak"] });
     let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
     ann.put(&exception, deny).await.ok(204);
