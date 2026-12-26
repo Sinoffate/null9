@@ -10,6 +10,7 @@ import '../updates/updates_view.dart';
 import 'account_page.dart';
 import 'channel_list.dart';
 import 'look_page.dart';
+import 'voice_pages.dart';
 
 /// One page of the settings.
 class SettingsPage {
@@ -56,6 +57,16 @@ final settingsPages = [
     'Files',
     Icons.image_outlined,
     (settings, _, _) => FilesPage(settings: settings),
+  ),
+  SettingsPage(
+    'Voice and sound',
+    Icons.mic_none,
+    (_, _, _) => const SoundPage(),
+  ),
+  SettingsPage(
+    'Shortcuts',
+    Icons.keyboard_outlined,
+    (_, _, _) => const ShortcutsPage(),
   ),
   updatesPage,
 ];

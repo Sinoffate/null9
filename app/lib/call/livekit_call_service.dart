@@ -697,6 +697,7 @@ class LiveKitCallService implements CallService {
           : _connection,
       isMuted: _isMuted,
       isDeafened: _isDeafened,
+      isMicrophoneOpen: _mayTalk && _isSending(_microphone),
       delay: _delay,
       code: keys?.code,
       notPrivate: switch (keys) {

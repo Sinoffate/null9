@@ -7,7 +7,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
-import '../call/call_service.dart';
+import '../voice_input/voice_input.dart';
 import 'call_volumes.dart';
 import 'session.dart';
 import 'session_store.dart';
@@ -21,14 +21,16 @@ const perhapsDeleted =
 class AppModel extends ChangeNotifier {
   AppModel({
     required this.store,
-    required this.calls,
+    required this.voice,
     required this.makeApi,
     required this.connectLive,
     required this.settings,
   });
 
   final SessionStore store;
-  final CallService calls;
+
+  /// Every call goes through this, so that the microphone starts closed.
+  final VoiceInput voice;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -129,7 +131,7 @@ class AppModel extends ChangeNotifier {
       api: api,
       account: account,
       connectLive: () => connectLive(address, token),
-      calls: calls,
+      voice: voice,
       onEnded: _onEnded,
     );
     opened.start();

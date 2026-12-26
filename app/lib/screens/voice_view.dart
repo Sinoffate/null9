@@ -6,7 +6,6 @@ import '../state/call_volumes.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
-import 'call_bar.dart';
 import 'parts.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
@@ -108,6 +107,7 @@ class _InCall extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final voice = session.voice;
     final calls = session.calls;
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
@@ -162,13 +162,13 @@ class _InCall extends StatelessWidget {
                 label: 'Microphone',
                 load: calls.microphones,
                 onPicked: (device) =>
-                    attemptCall(context, () => calls.useMicrophone(device)),
+                    voice.change(voice.settings.withMicrophone(device.id)),
               ),
               DevicePicker(
                 label: 'Speaker',
                 load: calls.speakers,
                 onPicked: (device) =>
-                    attemptCall(context, () => calls.useSpeaker(device)),
+                    voice.change(voice.settings.withSpeaker(device.id)),
               ),
             ],
           ),
