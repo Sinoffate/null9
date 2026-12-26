@@ -272,3 +272,23 @@ class PendingTile extends StatelessWidget {
     );
   }
 }
+
+/// Something in a list that opens a message.
+class OpenableMessage extends StatelessWidget {
+  const OpenableMessage({super.key, required this.onTap, required this.child});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: context.palette.corners,
+        onTap: onTap,
+        child: Padding(padding: const EdgeInsets.all(12), child: child),
+      ),
+    ),
+  );
+}

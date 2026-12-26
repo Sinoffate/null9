@@ -1,11 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/screens/null9.dart';
@@ -98,6 +99,22 @@ void main() {
     await waitFor(tester, replies);
     await tester.tap(replies);
     await waitFor(tester, find.text('A reply', findRichText: true));
+
+    // Replying makes someone follow the thread, and search finds the reply.
+    await app.session!.thread!.send('An answer');
+    await app.session!.createChannel('later', ChannelKind.text);
+    await waitFor(tester, find.text('Nothing here yet.'));
+    await tester.tap(find.text('Threads'));
+    await waitFor(tester, find.text('Hello from Ben', findRichText: true));
+    await tester.tap(find.byTooltip('Search'));
+    await waitFor(tester, field('Words to find'));
+    await tester.enterText(field('Words to find'), 'answer');
+    await tester.tap(find.widgetWithText(FilledButton, 'Search'));
+    final answer = find.text('An answer', findRichText: true);
+    await waitFor(tester, answer);
+    await tester.tap(answer);
+    await waitFor(tester, find.text('Thread'));
+    await waitFor(tester, answer);
 
     // Starting again must not ask for the password.
     app.dispose();
