@@ -1,0 +1,371 @@
+//! Sends changes to connected apps as they happen, and lets an app that lost its
+//! connection continue from the last event it saw.
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use axum::{
+    extract::{
+        WebSocketUpgrade,
+        ws::{CloseFrame, Message as Frame, WebSocket, rejection::WebSocketUpgradeRejection},
+    },
+    response::Response,
+};
+use futures_util::{SinkExt, StreamExt, stream::SplitSink};
+use serde::{Deserialize, Serialize};
+use tokio::{sync::broadcast::error::RecvError, time};
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::Access,
+    auth::Caller,
+    error::{Error, Result},
+    events::Wake,
+    messages::{self, Message},
+};
+
+type State = axum::extract::State<App>;
+
+const CONNECTIONS_PER_USER: usize = 20;
+const BATCH: i64 = 200;
+/// How long an app has to say hello, or to take a message we send it.
+const PATIENCE: Duration = Duration::from_secs(10);
+const PING_EVERY: Duration = Duration::from_secs(30);
+const SILENCE_LIMIT: Duration = Duration::from_secs(75);
+
+// Close codes from 4000 up are ours to define.
+const BAD_HELLO: (u16, &str) = (4000, "expected a resume message");
+const SESSION_ENDED: (u16, &str) = (4001, "the session has ended");
+const RESTARTING: (u16, &str) = (1012, "the server is restarting");
+const TRY_AGAIN: (u16, &str) = (1013, "try again");
+
+/// The first message an app sends: the last event it saw in each server.
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum FromApp {
+    Resume {
+        #[serde(default)]
+        cursors: HashMap<Uuid, i64>,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum ToApp {
+    /// Live updates have started, from these event numbers.
+    Ready { cursors: HashMap<Uuid, i64> },
+    /// Too much was missed. Load the server again, then carry on from `seq`.
+    Resync { server_id: Uuid, seq: i64 },
+    Event {
+        server_id: Uuid,
+        seq: i64,
+        kind: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        user_id: Option<Uuid>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message: Option<Box<Message>>,
+    },
+    /// The person joined this server. Load it, then carry on from `seq`.
+    Joined { server_id: Uuid, seq: i64 },
+    /// The person is no longer in this server, or it was deleted.
+    Removed { server_id: Uuid },
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    seq: i64,
+    kind: String,
+    channel_id: Option<Uuid>,
+    subject_id: Option<Uuid>,
+}
+
+/// Counts open connections, so that one person cannot use them all up.
+#[derive(Clone, Default)]
+pub struct Connections(Arc<Mutex<HashMap<Uuid, usize>>>);
+
+struct Slot(Connections, Uuid);
+
+impl Connections {
+    fn open(&self, user: Uuid) -> Result<Slot> {
+        let mut open = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let count = open.entry(user).or_default();
+        if *count >= CONNECTIONS_PER_USER {
+            return Err(Error::TooManyRequests);
+        }
+        *count += 1;
+        Ok(Slot(self.clone(), user))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut open = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = open.get_mut(&self.1) {
+            *count -= 1;
+            if *count == 0 {
+                open.remove(&self.1);
+            }
+        }
+    }
+}
+
+pub async fn connect(
+    app: State,
+    caller: Caller,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Result<Response> {
+    let upgrade = upgrade.map_err(|e| Error::Invalid(e.body_text()))?;
+    let slot = app.connections.open(caller.user_id)?;
+    let app = app.0;
+    Ok(upgrade.max_message_size(64 * 1024).max_frame_size(64 * 1024).on_upgrade(
+        move |socket| async move {
+            let _slot = slot;
+            run(app, caller, socket).await;
+        },
+    ))
+}
+
+/// Why a connection ended.
+enum End {
+    /// The app went away, so there is nobody to tell.
+    Gone,
+    Close((u16, &'static str)),
+}
+
+impl From<Error> for End {
+    fn from(error: Error) -> Self {
+        if let Error::Internal(detail) = error {
+            tracing::error!(detail, "live connection failed");
+        }
+        End::Close(TRY_AGAIN)
+    }
+}
+
+impl From<sqlx::Error> for End {
+    fn from(error: sqlx::Error) -> Self {
+        Error::from(error).into()
+    }
+}
+
+async fn run(app: App, caller: Caller, mut socket: WebSocket) {
+    // Listen before looking at anything, so that no change falls in between.
+    let mut wakes = app.wakes.subscribe();
+    let hello = match time::timeout(PATIENCE, socket.recv()).await {
+        Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
+        _ => None,
+    };
+    let (sink, mut incoming) = socket.split();
+    let mut feed = Feed { app, caller, sink, cursors: HashMap::new() };
+    let Some(FromApp::Resume { cursors }) = hello else {
+        feed.close(BAD_HELLO).await;
+        return;
+    };
+
+    let work = async {
+        feed.start(cursors).await?;
+        let mut ping = time::interval(PING_EVERY);
+        let mut heard = time::Instant::now();
+        loop {
+            tokio::select! {
+                wake = wakes.recv() => match wake {
+                    Ok(Wake::Server(id, seq)) => {
+                        // Someone who joins gets a wake of their own, so other people's
+                        // servers and events already sent need no work.
+                        if feed.cursors.get(&id).is_some_and(|sent| *sent < seq) {
+                            feed.update(id).await?;
+                        }
+                    }
+                    Ok(Wake::User(id)) if id != feed.caller.user_id => {}
+                    Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
+                    // We fell behind and missed some wakes, so check everything.
+                    Ok(Wake::User(_) | Wake::Everyone) | Err(RecvError::Lagged(_)) => {
+                        feed.update_all().await?;
+                    }
+                },
+                frame = incoming.next() => match frame {
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(_)) => heard = time::Instant::now(),
+                },
+                _ = ping.tick() => {
+                    if heard.elapsed() > SILENCE_LIMIT {
+                        return Err(End::Gone);
+                    }
+                    feed.require_session().await?;
+                    feed.send_frame(Frame::Ping(Default::default())).await?;
+                }
+            }
+        }
+    };
+    let ended: Result<(), End> = work.await;
+    if let Err(End::Close(reason)) = ended {
+        feed.close(reason).await;
+    }
+}
+
+struct Feed {
+    app: App,
+    caller: Caller,
+    sink: SplitSink<WebSocket, Frame>,
+    /// The last event sent, for each server the person is in.
+    cursors: HashMap<Uuid, i64>,
+}
+
+impl Feed {
+    async fn start(&mut self, asked: HashMap<Uuid, i64>) -> Result<(), End> {
+        self.require_session().await?;
+        let servers = self.servers().await?;
+        let mut resync = Vec::new();
+        for (&server_id, &(newest, oldest)) in &servers {
+            let from = match asked.get(&server_id) {
+                None => newest,
+                // Everything after the cursor must still be there. A cursor from the
+                // future means that the database was restored from a backup.
+                Some(&from) if from <= newest && from >= oldest - 1 => from,
+                Some(_) => {
+                    resync.push(ToApp::Resync { server_id, seq: newest });
+                    newest
+                }
+            };
+            self.cursors.insert(server_id, from);
+        }
+        self.send(&ToApp::Ready { cursors: self.cursors.clone() }).await?;
+        for message in resync {
+            self.send(&message).await?;
+        }
+        for server_id in asked.into_keys().filter(|id| !servers.contains_key(id)) {
+            self.send(&ToApp::Removed { server_id }).await?;
+        }
+        for server_id in servers.into_keys() {
+            self.update(server_id).await?;
+        }
+        Ok(())
+    }
+
+    /// The newest event and the oldest one kept, for each server the person is in.
+    async fn servers(&self) -> Result<HashMap<Uuid, (i64, i64)>, End> {
+        let rows: Vec<(Uuid, i64, i64)> = sqlx::query_as(
+            "SELECT s.id, s.last_event, coalesce(
+                 (SELECT min(seq) FROM events e WHERE e.server_id = s.id), s.last_event + 1)
+             FROM servers s JOIN members m ON m.server_id = s.id WHERE m.user_id = $1",
+        )
+        .bind(self.caller.user_id)
+        .fetch_all(&self.app.db)
+        .await?;
+        Ok(rows.into_iter().map(|(id, newest, oldest)| (id, (newest, oldest))).collect())
+    }
+
+    async fn update_all(&mut self) -> Result<(), End> {
+        self.require_session().await?;
+        let mut ids: HashSet<Uuid> = self.servers().await?.into_keys().collect();
+        ids.extend(self.cursors.keys());
+        for id in ids {
+            self.update(id).await?;
+        }
+        Ok(())
+    }
+
+    async fn require_session(&self) -> Result<(), End> {
+        let valid: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM sessions WHERE id = $1 AND expires_at > now())",
+        )
+        .bind(self.caller.session_id)
+        .fetch_one(&self.app.db)
+        .await?;
+        if valid { Ok(()) } else { Err(End::Close(SESSION_ENDED)) }
+    }
+
+    /// Sends everything new in one server.
+    async fn update(&mut self, server_id: Uuid) -> Result<(), End> {
+        loop {
+            let mut db = self.app.db.acquire().await?;
+            let access = Access::find(&mut db, server_id, self.caller.user_id).await?;
+            let Some(access) = access else {
+                drop(db);
+                if self.cursors.remove(&server_id).is_some() {
+                    self.send(&ToApp::Removed { server_id }).await?;
+                }
+                return Ok(());
+            };
+            let Some(&cursor) = self.cursors.get(&server_id) else {
+                let seq = sqlx::query_scalar("SELECT last_event FROM servers WHERE id = $1")
+                    .bind(server_id)
+                    .fetch_one(&mut *db)
+                    .await?;
+                drop(db);
+                self.cursors.insert(server_id, seq);
+                return self.send(&ToApp::Joined { server_id, seq }).await;
+            };
+
+            let rows: Vec<Row> = sqlx::query_as(
+                "SELECT seq, kind, channel_id, subject_id FROM events
+                 WHERE server_id = $1 AND seq > $2 ORDER BY seq LIMIT $3",
+            )
+            .bind(server_id)
+            .bind(cursor)
+            .bind(BATCH)
+            .fetch_all(&mut *db)
+            .await?;
+            let full = rows.len() as i64 == BATCH;
+            let rows: Vec<Row> = rows
+                .into_iter()
+                .inspect(|row| {
+                    self.cursors.insert(server_id, row.seq);
+                })
+                .filter(|row| row.channel_id.is_none_or(|id| access.can_view(id)))
+                .collect();
+            let ids: Vec<Uuid> = rows
+                .iter()
+                .filter(|r| r.channel_id.is_some())
+                .filter_map(|r| r.subject_id)
+                .collect();
+            let messages: HashMap<Uuid, Message> = if ids.is_empty() {
+                HashMap::new()
+            } else {
+                messages::by_ids(&mut db, &ids).await?.into_iter().map(|m| (m.id, m)).collect()
+            };
+            // Do not hold a database connection while a slow app takes its messages.
+            drop(db);
+
+            for row in rows {
+                let is_message = row.channel_id.is_some();
+                let message = row.subject_id.and_then(|id| messages.get(&id)).cloned();
+                if is_message && message.is_none() {
+                    // Its channel has been deleted since.
+                    continue;
+                }
+                self.send(&ToApp::Event {
+                    server_id,
+                    seq: row.seq,
+                    kind: row.kind,
+                    user_id: row.subject_id.filter(|_| !is_message),
+                    message: message.map(Box::new),
+                })
+                .await?;
+            }
+            if !full {
+                return Ok(());
+            }
+        }
+    }
+
+    async fn send(&mut self, message: &ToApp) -> Result<(), End> {
+        let text = serde_json::to_string(message).map_err(|e| Error::Internal(e.to_string()))?;
+        self.send_frame(Frame::Text(text.into())).await
+    }
+
+    async fn send_frame(&mut self, frame: Frame) -> Result<(), End> {
+        match time::timeout(PATIENCE, self.sink.send(frame)).await {
+            Ok(Ok(())) => Ok(()),
+            _ => Err(End::Gone),
+        }
+    }
+
+    async fn close(&mut self, (code, reason): (u16, &'static str)) {
+        let frame = Frame::Close(Some(CloseFrame { code, reason: reason.into() }));
+        let _ = self.send_frame(frame).await;
+    }
+}

@@ -31,3 +31,13 @@ npx --yes markdownlint-cli2@0.25.0
 # After a change in deploy/. Needs Docker.
 deploy/test.sh
 ```
+
+For changes in `server/`, run these there. The tests need `DATABASE_URL` to name a
+PostgreSQL server where they may create databases:
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo deny check
+```

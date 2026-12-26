@@ -1,0 +1,23 @@
+# Checked by cargo-deny: known vulnerabilities, licences and where crates come from.
+[graph]
+all-features = false
+
+[licenses]
+# Permissive licences only. Adding one needs a security engineer's review.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+private = { ignore = true }
+
+[bans]
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
