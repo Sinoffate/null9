@@ -21,6 +21,8 @@ before opening a server to the public.
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
 | Messages, files and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
 | Memberships, roles and notification settings | Leaving that server |
+| How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
+| Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
 | The log of moderation and settings | 90 days |
 | Internet addresses, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit |
