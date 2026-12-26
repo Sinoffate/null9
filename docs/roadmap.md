@@ -34,14 +34,74 @@ starts alongside step 2.
   moderation and a log ([#44](https://github.com/Sinoffate/null9/issues/44)).
 - **Screen sharing:** recommended settings when someone starts a share
   ([#29](https://github.com/Sinoffate/null9/issues/29)).
+- **Voice:** shorter gaps when a network loses packets in bursts
+  ([#72](https://github.com/Sinoffate/null9/issues/72)).
+- **Hosting:** an optional way to reach the server over Tailscale, with no router ports
+  open ([#69](https://github.com/Sinoffate/null9/issues/69)).
+- **Talking:** microphone setup ([#73](https://github.com/Sinoffate/null9/issues/73)),
+  push to talk while a game is in front
+  ([#74](https://github.com/Sinoffate/null9/issues/74)) and less background noise
+  ([#75](https://github.com/Sinoffate/null9/issues/75)).
+- **Notifications:** on desktop ([#76](https://github.com/Sinoffate/null9/issues/76)) and on
+  Android without requiring Google ([#77](https://github.com/Sinoffate/null9/issues/77)).
+- **Chat:** reactions ([#78](https://github.com/Sinoffate/null9/issues/78)), formatted text
+  ([#79](https://github.com/Sinoffate/null9/issues/79)) and images
+  ([#80](https://github.com/Sinoffate/null9/issues/80)).
+- **App screens:** settings, the theme maker, making channels, search and followed
+  threads ([#92](https://github.com/Sinoffate/null9/issues/92)).
+- **Updates:** patch notes in the app, asking whether to check for new versions
+  ([#100](https://github.com/Sinoffate/null9/issues/100)), signed releases
+  ([#102](https://github.com/Sinoffate/null9/issues/102)) and installing updates from the app
+  ([#103](https://github.com/Sinoffate/null9/issues/103)).
 
 **Done when:** the group uses it as its main voice app for two weeks.
 
-## 4. Prepare for the public
+## 4. Match TeamSpeak for gaming voice
 
-Simple server installer, updates, backups, any moderation tools still
-missing, developer integrations, load tests and an outside security review. Check the Null9 name
-for trademarks, domains and app stores.
+- Whisper keys, following [their security design](whisper-keys.md)
+- Priority speaker, which makes others quieter while a leader talks
+- An overlay that shows who is talking, on Windows first
+- A soundboard
+- Temporary voice channels, and moving idle people to an away channel
+- Recording a call on a person's own device, with a sign that everyone in the call sees.
+  A changed app could hide that sign, and the app says so.
+
+**Done when:** the group runs a full game night using whisper keys and the overlay.
+
+## 5. Match Discord between friends
+
+- Direct messages and small groups, with calls. The project owner decides before this
+  step whether the person running the server can read them.
+- Cameras in calls, and sharing a screen from Android
+- Profile pictures, and a status people write themselves
+- Pinned messages, voice messages, custom emoji and polls
+- Link previews. `security-engineer` first picks a way to fetch them that exposes neither
+  the reader's address nor the server's private network.
+
+**Done when:** the group no longer opens another app to message or see each other.
+
+## 6. Match Slack for development work
+
+- Incoming webhooks, and bots with their own limited sign-in
+- GitHub pull requests, issues and build results in a channel
+- Forum channels with tags
+- Drafts, scheduled messages, saved messages and reminders
+- Drawing on a shared screen
+- Shared notes for each channel
+
+**Done when:** Null9's own development is followed from inside Null9 for two weeks.
+
+## 7. Prepare for the public
+
+Simple server installer, server updates, backups, load tests and an outside security
+review. Check the Null9 name for trademarks, domains and app stores.
+
+- A second sign-in step for accounts
+- Slow mode, spam limits, word filters, and reporting a message to moderators
+- Staying signed in to several Null9 addresses at once
+  ([#93](https://github.com/Sinoffate/null9/issues/93))
+- Events with reminders
+- The app in more languages
 
 **Done when:** someone outside the group sets up a server using only the
 documentation.
