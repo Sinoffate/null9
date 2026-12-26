@@ -1,6 +1,6 @@
 import 'dart:ui';
 
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide Timeout;
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/parts.dart';
 
@@ -115,6 +115,38 @@ void main() {
       await check();
       await tapOn(tester, button('See the channel list as Tess'));
       await check();
+      semantics.dispose();
+    });
+
+    testWidgets('the moderation pages are as clear at $size', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final time = DateTime(2026, 1, 2);
+      final later = DateTime.now().add(const Duration(days: 9));
+      it.permissions
+        ..timedOut = [Timeout(userId: 'tess', until: later)]
+        ..banned = [Ban(userId: 'x', username: 'x', createdAt: time)]
+        ..open = [Invite(id: 'i', code: 'c', expiresAt: later, maxUses: 3)]
+        ..entries = [
+          LogEntry(
+            id: 'e',
+            createdAt: time,
+            action: 'member_kicked',
+            actorId: 'mako',
+            userId: 'tess',
+            details: const {},
+          ),
+        ];
+      await it.openSettings(tester, 'People', size: size);
+      for (final part in ['People', 'Invites', 'Log']) {
+        if (part != 'People') {
+          if (size.width < 760) await tapOn(tester, find.byTooltip('Back'));
+          await tapOn(tester, find.text(part).first);
+        }
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        expect(tester.takeException(), isNull);
+      }
       semantics.dispose();
     });
   }

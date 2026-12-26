@@ -383,8 +383,13 @@ mod tests {
             signing_key: Some(rand::random()),
         };
         let listen = ([127, 0, 0, 1], 0).into();
-        let config =
-            Config { listen, trusted_proxies: Vec::new(), calls: Some(calls), files: None };
+        let config = Config {
+            listen,
+            trusted_proxies: Vec::new(),
+            calls: Some(calls),
+            files: None,
+            about: Default::default(),
+        };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());
         for _ in 0..20 {

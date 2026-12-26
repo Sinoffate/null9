@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
@@ -64,7 +65,9 @@ class _JoinState extends State<_Join> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 16,
             children: [
-              if (!mayConnect)
+              if (widget.session.server?.timedOutUntil case final until?)
+                TimeoutNote(until: until)
+              else if (!mayConnect)
                 const Text(
                   'You may not join calls here. Ask someone who manages the '
                   'server.',

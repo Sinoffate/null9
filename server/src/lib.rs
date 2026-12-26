@@ -18,6 +18,7 @@ use tokio::{
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
+pub mod about;
 mod access;
 pub mod accounts;
 pub mod auth;
@@ -143,6 +144,7 @@ pub async fn serve(
 
 fn router(app: App) -> Router {
     let api = Router::new()
+        .route("/about", get(about::show))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))

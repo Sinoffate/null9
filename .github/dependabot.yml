@@ -33,6 +33,10 @@ updates:
     directory: "/call-keys"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "cargo"
+    directory: "/app/packages/voice_cleaner/rust"
+    schedule:
+      interval: "weekly"
   - package-ecosystem: "docker"
     directory: "/server"
     schedule:

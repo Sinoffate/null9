@@ -80,7 +80,7 @@ void main() {
       connectLive: () => connectLive(address, person.token),
       // Open whatever is heard, so that the sound never stops.
       voice: voiceFor(service, settings: const VoiceSettings(threshold: 0)),
-      onSignedOut: () => fail('Signed out'),
+      onEnded: (end) => fail('$end'),
     );
     addTearDown(session.dispose);
     session.start();
