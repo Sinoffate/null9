@@ -66,13 +66,14 @@ chose. So the name is not enough:
 - **A new device while the key is held** follows the same table. One that needs confirming
   stays outside the group and hears nothing until then. The whisper goes on for the others.
 - **A code to compare.** Each whisper group has a code like the call code, with the label
-  `null9 whisper code v1`. People who are not in the same call can compare it.
+  `null9 whisper code v1`. People who are not in the same call can compare it. To verify
+  each other for good, they compare their person code.
 - **Listeners check the speaker the same way.** If both are in the same call, the device
   key must match or the listener's app refuses the group. Otherwise it shows the speaker
   as "not verified", unless their key was verified before.
 
-Remembering verified keys comes with step 3 in [call keys](call-keys.md), which is before
-whispers.
+"Verifying a person once" in [call keys](call-keys.md) says how verified keys are
+remembered. That comes before whispers.
 
 ### When the listeners change
 
