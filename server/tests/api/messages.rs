@@ -63,6 +63,8 @@ async fn replies_stay_in_their_thread(db: PgPool) {
     assert_eq!(timeline["messages"][0]["last_reply_by"], ann.id);
     let replies = format!("/messages/{}/replies", text(&root["id"]));
     assert_eq!(bodies(&ann.get(&replies).await.ok(200)), ["answer"]);
+    let start = format!("/messages/{}", text(&answer["thread_root_id"]));
+    assert_eq!(ann.get(&start).await.ok(200), timeline["messages"][0]);
 
     let nested = json!({ "body": "x", "thread_root_id": answer["id"] });
     ann.post_message(&channel, nested).await.ok(400);
@@ -80,6 +82,7 @@ async fn replies_stay_in_their_thread(db: PgPool) {
         (&timeline["messages"][0]["deleted"], &timeline["messages"][0]["body"]),
         (&json!(true), &json!(""))
     );
+    assert_eq!(ann.get(&start).await.ok(200), timeline["messages"][0]);
     ann.delete(&format!("/messages/{}", text(&answer["id"]))).await.ok(204);
     let timeline = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
     assert_eq!(timeline["messages"], json!([]));

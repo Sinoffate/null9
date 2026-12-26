@@ -152,7 +152,10 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/call", post(calls::join))
-        .route("/messages/{message}", patch(messages::update).delete(messages::delete))
+        .route(
+            "/messages/{message}",
+            get(messages::show).patch(messages::update).delete(messages::delete),
+        )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
