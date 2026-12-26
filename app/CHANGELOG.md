@@ -23,6 +23,7 @@ The first version of the app, for testing calls between a few people.
 - Moderate a call: mute someone for everyone, move them to another voice channel, or take
   them out. They see who did it, and nobody's microphone ever turns on by itself.
 - Rename a server, and limit how much people send when they share a screen.
+- Read the licences of the parts that Null9 is made of, below the patch notes.
 - Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
