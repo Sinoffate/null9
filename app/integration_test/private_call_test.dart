@@ -175,6 +175,32 @@ void main() {
     keys.leave();
   });
 
+  testWidgets('someone who leaves and comes back has the same device key', (
+    tester,
+  ) async {
+    final watcher = await call.person();
+    people.add(watcher);
+    final seen = await watcher.joinKeysOnly();
+    final person = await call.person();
+    people.add(person);
+    final service = LiveKitCallService();
+    services.add(service);
+    List<int>? key() => seen.members
+        .where((member) => member.identity.startsWith(person.id))
+        .firstOrNull
+        ?.deviceKey;
+
+    await service.join(await person.access());
+    await _until('they are in', () => key() != null);
+    final before = key();
+    await service.leave();
+    await _until('they are out', () => key() == null);
+    await service.join(await person.access());
+    await _until('they are back', () => key() != null);
+    expect(key(), before);
+    seen.leave();
+  });
+
   testWidgets('someone who is removed is out, and says why', (tester) async {
     final a = await join();
     final b = await join();

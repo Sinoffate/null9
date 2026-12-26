@@ -23,6 +23,16 @@ abstract interface class KeyChannel {
   String nameOf(String userId);
 }
 
+/// Our device keys. Each lasts as long as the app runs, so that others can tell that the
+/// same device came back. Signing in again gives a new identity, and so a new key.
+class CallDevices {
+  final _kept = <String, CallDevice>{};
+
+  /// Our device for one call. Dispose it afterwards, with its unused key packages.
+  CallDevice forCall(String identity) =>
+      (_kept[identity] ??= CallDevice(identity: identity)).forCall();
+}
+
 /// Our place in the keys of one call, from joining to leaving.
 class CallKeyLink {
   CallKeyLink._(this.channel, this._device, this._encryption, this._onChanged) {
@@ -44,16 +54,12 @@ class CallKeyLink {
   static Future<CallKeyLink> open({
     required KeyChannel channel,
     required String me,
+    required CallDevices devices,
     required CallEncryption encryption,
     required void Function() onChanged,
   }) async {
     await loadCallKeyLibrary();
-    return CallKeyLink._(
-      channel,
-      CallDevice(identity: me),
-      encryption,
-      onChanged,
-    );
+    return CallKeyLink._(channel, devices.forCall(me), encryption, onChanged);
   }
 
   static const _longestWait = Duration(seconds: 30);
