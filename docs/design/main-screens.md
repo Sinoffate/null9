@@ -38,21 +38,29 @@ interface: the service's own documentation decides the shape.
 On desktop it is always visible, with servers as tabs above it. On Android it is
 the first screen.
 
+**Decided by the project owner, 2026-12-26:** voice and text channels are separate.
+
+- A **voice channel** holds people, a call and shared screens. A **text channel** holds
+  messages, files and threads. A channel is one or the other.
+- They are listed apart, voice first, each kind with its own icon.
+- Someone can read any text channel while in a call. The call controls stay, with a
+  button to watch a screen being shared in that call.
+
 | Shows | Needs |
 | --- | --- |
 | Servers someone belongs to | Name and number of people online, for each server |
-| Channels in named groups | Groups, channels, their order, and only those this person may see |
-| People inside each channel | Live joins and leaves, sent to anyone allowed to see that channel |
+| Voice channels and text channels | Kind, name and order of each, and only those this person may see |
+| People inside each voice channel | Live joins and leaves, sent to anyone allowed to see that channel |
 | Who is sharing a screen | Live start and stop |
 | Who is talking | Your own call only, from the media server |
-| Unread channels and mentions | Unread state and mention count, the same on every device |
+| Unread text channels and mentions | Unread state and mention count, the same on every device |
 
 **Decided by `security-engineer`, 2026-12-26:** people outside a call see who is in
 it, but not who is talking. Speech activity says a lot about a conversation, and
 the server would have to collect it and pass it on. The project owner can overrule
 this.
 
-## Channel and chat
+## Text channel
 
 ![Desktop window with channels, chat and an open thread](desktop-chat.png)
 
@@ -106,7 +114,8 @@ other screens, and the full call screen has a large hold-to-talk button.
 
 ![Desktop window with a shared screen in the centre](desktop-screen-share.png)
 
-The shared screen takes the centre, with chat beside it and people below.
+The voice channel fills the window: the shared screen in the centre and people below. A
+text channel can stay open beside it, and people choose which one.
 
 | Shows | Needs |
 | --- | --- |
@@ -185,7 +194,7 @@ People start from a ready-made theme and change it with a live preview. The
 
 ![Android call that is not private, with sound, microphone and sharing stopped](android-not-private.png)
 
-- **Empty server:** offers to make the first channel or invite people. Someone who may
+- **Empty server:** offers to make the first voice or text channel, or to invite people. Someone who may
   not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay
   in place, marked as waiting, and are sent once.
@@ -197,9 +206,7 @@ People start from a ready-made theme and change it with a live preview. The
 - **Not drawn yet:** no permission, microphone blocked, and screen capture refused. Each
   says what happened and how to fix it.
 
-## Open questions
+## Open question
 
-- **One kind of channel or two?** The mockups put voice and text in every channel.
-  The project owner has been asked.
 - **Sharing a screen from Android.** The roadmap covers desktop only, so the phone's
   Share button stays out of the first version unless that changes.
