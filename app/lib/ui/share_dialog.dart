@@ -12,9 +12,12 @@ class ShareChoice {
 
 /// Asks what to share and at how many frames per second.
 class ShareDialog extends StatefulWidget {
-  const ShareDialog({super.key, required this.calls});
+  const ShareDialog({super.key, required this.calls, this.limits});
 
   final CallService calls;
+
+  /// What the server allows, in words. Null if it has no limit.
+  final String? limits;
 
   @override
   State<ShareDialog> createState() => _ShareDialogState();
@@ -76,6 +79,7 @@ class _ShareDialogState extends State<ShareDialog> {
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(labelText: 'Frames per second'),
             ),
+            if (widget.limits case final limits?) Text(limits),
             if (_problem case final problem?)
               Text(
                 problem,
