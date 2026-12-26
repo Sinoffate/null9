@@ -23,6 +23,8 @@ pub struct FileConfig {
 pub struct CallConfig {
     /// The address apps use to reach the media server.
     pub public_url: String,
+    /// The address this server uses to reach it.
+    pub url: String,
     pub api_key: String,
     pub api_secret: String,
 }
@@ -49,7 +51,12 @@ impl Config {
                 if api_secret.len() < 32 {
                     return Err("LIVEKIT_API_SECRET must be at least 32 characters".into());
                 }
-                Some(CallConfig { public_url, api_key, api_secret })
+                let url = setting("LIVEKIT_URL")?.unwrap_or("http://127.0.0.1:7880".into());
+                if !url.starts_with("http://") {
+                    return Err("LIVEKIT_URL must start with http://".into());
+                }
+                let url = url.trim_end_matches('/').to_owned();
+                Some(CallConfig { public_url, url, api_key, api_secret })
             }
             (None, None, None) => None,
             _ => {
