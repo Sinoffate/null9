@@ -213,8 +213,8 @@ class CallBar extends StatelessWidget {
   }
 }
 
-/// Whether the app has seen encryption work on everything in the call. The
-/// full call signs need the real call keys.
+/// Whether the call is private, and the app has seen encryption work on
+/// everything in it.
 class EncryptionSign extends StatelessWidget {
   const EncryptionSign({super.key, required this.state, required this.colour});
 
@@ -227,6 +227,7 @@ class EncryptionSign extends StatelessWidget {
     // decrypt. The call keeps that closed, whatever the server says about them.
     final heard = state.people.where((person) => !person.isMuted);
     final isChecked =
+        state.isPrivate &&
         state.people.isNotEmpty &&
         heard.every((person) => person.isEncrypted) &&
         state.shares.every((share) => share.isEncrypted);
@@ -237,7 +238,7 @@ class EncryptionSign extends StatelessWidget {
         Icons.mic_off_outlined,
         'Everyone is muted',
       ),
-      true => (Icons.lock_outline, 'Encrypted with a test key'),
+      true => (Icons.lock_outline, 'Encrypted'),
     };
     return Row(
       mainAxisSize: MainAxisSize.min,

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_key_library.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/frb_generated.dart';
 
@@ -42,6 +43,26 @@ void main() {
       groupId: _groupId,
       serverKey: Uint8List(32),
     );
+
+    test('a device has the same key in its next call', () {
+      List<int> keyOf(CallDevice device, String identity) => CallGroup.create(
+        device: device,
+        groupId: _groupId,
+        serverKey: Uint8List(32),
+      ).members().single.deviceKey;
+
+      final devices = CallDevices();
+      final first = devices.forCall(_me);
+      final key = keyOf(first, _me);
+      first.dispose();
+      expect(keyOf(devices.forCall(_me), _me), key);
+      // Another account, or the same one after signing in again.
+      final other = _me.replaceFirst(
+        RegExp('.\$'),
+        _me.endsWith('0') ? '1' : '0',
+      );
+      expect(keyOf(devices.forCall(other), other), isNot(key));
+    });
 
     test('starts a call and changes its keys', () {
       final group = create();

@@ -1,0 +1,89 @@
+import 'call_service.dart';
+
+/// Someone on the media server, and what that server says about them. It can say anything,
+/// so [identity] and [name] only count for someone who sends nothing.
+class Sender {
+  const Sender({
+    required this.identity,
+    required this.name,
+    required this.isMe,
+    required this.isMuted,
+    required this.isSpeaking,
+    required this.tracks,
+  });
+
+  final String identity;
+  final String name;
+  final bool isMe;
+  final bool isMuted;
+  final bool isSpeaking;
+
+  /// Everything they send. The owner is the person whose keys it is decrypted with.
+  final List<({String owner, bool isAudio, bool isOpen})> tracks;
+}
+
+/// Everyone in the call: who is on the media server, and who only has the keys.
+///
+/// Sound belongs to the person whose keys it uses, because only they can have sent it.
+/// [nameOf] gives someone's name on the Null9 server. It is null in a test call, which has
+/// no such server.
+List<CallPerson> peopleInCall({
+  required String me,
+  required Iterable<Sender> senders,
+  required Iterable<String> withKeys,
+  required String Function(String userId)? nameOf,
+  required Map<String, double> volumes,
+  required bool isMuted,
+}) {
+  final sentBy = <String, List<Sender>>{};
+  for (final sender in senders) {
+    final owners = {
+      if (sender.isMe) me else for (final track in sender.tracks) track.owner,
+    };
+    for (final id in owners.isEmpty ? {sender.identity} : owners) {
+      (sentBy[id] ??= []).add(sender);
+    }
+  }
+  return [
+    // Whoever has the keys can listen, whatever the media server says.
+    for (final id in {...sentBy.keys, ...withKeys})
+      _describe(
+        id,
+        sentBy[id] ?? const [],
+        isMe: id == me,
+        name: nameOf?.call(id.split(':').first),
+        isMuted: id == me ? isMuted : null,
+        volume: volumes[id] ?? 1,
+      ),
+  ];
+}
+
+CallPerson _describe(
+  String id,
+  List<Sender> senders, {
+  required bool isMe,
+  required String? name,
+  required bool? isMuted,
+  required double volume,
+}) {
+  bool isTheirs(({String owner, bool isAudio, bool isOpen}) track) =>
+      isMe || track.owner == id;
+  final tracks = [
+    for (final sender in senders) ...sender.tracks.where(isTheirs),
+  ];
+  final given = senders.firstOrNull?.name ?? '';
+  return CallPerson(
+    id: id,
+    name: name ?? (given.isEmpty ? id : given),
+    isMe: isMe,
+    isMuted: isMuted ?? senders.every((sender) => sender.isMuted),
+    isEncrypted: tracks.isNotEmpty && tracks.every((track) => track.isOpen),
+    isConnected: senders.isNotEmpty,
+    isTalking: senders.any(
+      (sender) =>
+          sender.isSpeaking &&
+          sender.tracks.any((track) => track.isAudio && isTheirs(track)),
+    ),
+    volume: volume,
+  );
+}

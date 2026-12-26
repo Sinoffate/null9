@@ -2,12 +2,12 @@
 
 The Null9 app for Windows, Linux and Android. It signs in to a
 [Null9 server](../docs/server-api.md), shows its servers and channels, and has chat with
-threads and calls. Making channels, search, files, roles and the theme maker are not
-there yet.
+threads, files, search and calls. You can make channels and your own themes. Screens for
+roles are not there yet.
 
-**Calls are for testing only.** Everyone in a call types the same test key, which encrypts
-it. The [real call keys](../docs/call-keys.md) replace this in
-[#9](https://github.com/Sinoffate/null9/issues/9).
+**Calls are for testing only.** They are encrypted with [keys](../docs/call-keys.md) that the
+people in a call agree on. The app does not show the call code yet, so nobody can check that
+the server let in no impostor. No outside expert has reviewed any of this.
 
 ## Run it
 
@@ -103,7 +103,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
   `call_key_library.dart`. `key_agreement.dart` agrees on keys through the Null9 server,
   `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
-  sound that cannot be decrypted. Calls still use the typed test key.
+  sound that cannot be decrypted. `call_key_link.dart` joins these for one call.
+  `people_in_call.dart` says who is who, by the keys that each sound uses.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
@@ -200,14 +201,17 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-`key_agreement_test.dart` agrees on call keys through a real
-[Null9 server](../docs/server-api.md) that has `NULL9_CALL_SIGNING_KEY` set, and needs no
-media server or microphone. Use a server made for this, because the test leaves accounts
-behind. Create the account `ann` with `null9-server create-admin ann`, then:
+Two tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+set. Use one made for this, because they leave accounts behind. Create the account `ann`
+with `null9-server create-admin ann` first.
+
+- `key_agreement_test.dart` only agrees on call keys, and needs no media server.
+- `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,
+  with a media server that shares its key and secret with the Null9 server.
 
 ```sh
-NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD=... \
-  flutter test integration_test/key_agreement_test.dart -d linux
+export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
+flutter test integration_test/private_call_test.dart -d linux
 ```
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real

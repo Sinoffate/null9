@@ -88,9 +88,12 @@ class _UpdatesViewState extends State<UpdatesView> {
           ),
           const SizedBox(height: 8),
           Text(
-            'This asks GitHub, where Null9 is published, for the list of '
-            'versions. GitHub sees your internet address, as any website '
-            'does. $asksWhen',
+            testUpdates == null
+                ? 'This asks GitHub, where Null9 is published, for the list '
+                      'of versions. GitHub sees your internet address, as any '
+                      'website does. $asksWhen'
+                : 'This is a test build. It gets updates from $testUpdates '
+                      'and not from GitHub.',
             style: theme.textTheme.bodySmall,
           ),
           if (checks != null)

@@ -10,6 +10,12 @@ import 'release.dart';
 /// The page where people get new versions. Never taken from the network.
 const releasesPage = 'https://github.com/Sinoffate/null9/releases';
 
+/// Where a build for trying out updates gets them instead of GitHub. Null in
+/// every real release. It is fixed when the app is built, so nothing can change
+/// it in an installed app, and the same signature checks apply.
+final Uri? testUpdates = _testUpdates.isEmpty ? null : Uri.parse(_testUpdates);
+const _testUpdates = String.fromEnvironment('NULL9_TEST_UPDATES');
+
 class UpdateCheckException implements Exception {
   const UpdateCheckException(this.message);
 
@@ -67,7 +73,9 @@ class GitHubReleases implements ReleaseSource {
 
   Future<String> _download(HttpClient client, int page) async {
     final url =
-        _url ?? Uri.https('api.github.com', '/repos/Sinoffate/null9/releases');
+        _url ??
+        testUpdates?.resolve('releases') ??
+        Uri.https('api.github.com', '/repos/Sinoffate/null9/releases');
     final request = await client.getUrl(
       url.replace(
         queryParameters: {

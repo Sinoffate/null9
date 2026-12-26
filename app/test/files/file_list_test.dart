@@ -18,6 +18,10 @@ import '../fake_settings_store.dart';
 
 /// Saves into a folder of its own, as if the person had picked it.
 class _FakeSaver implements FileSaver {
+  _FakeSaver() {
+    addTearDown(() => folder.deleteSync(recursive: true));
+  }
+
   final folder = Directory.systemTemp.createTempSync('null9-test');
   bool isPicked = true;
   Exception? failure;

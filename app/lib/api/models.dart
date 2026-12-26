@@ -66,6 +66,7 @@ class ServerDetails extends ServerSummary {
     required super.name,
     super.seq,
     this.ownerId,
+    this.maxFileBytes,
     this.permissions = const {},
     this.roles = const [],
     this.groups = const [],
@@ -77,6 +78,7 @@ class ServerDetails extends ServerSummary {
 
   ServerDetails.fromJson(super.json)
     : ownerId = json['owner_id'] as String,
+      maxFileBytes = json['max_file_bytes'] as int?,
       permissions = permissionsIn(json['permissions']),
       roles = listOf(json['roles'], Role.fromJson),
       groups = listOf(json['groups'], Group.fromJson),
@@ -87,6 +89,9 @@ class ServerDetails extends ServerSummary {
       super.fromJson();
 
   final String? ownerId;
+
+  /// The largest file that can be shared, or null if this server shares no files.
+  final int? maxFileBytes;
 
   /// What the person may do in the server as a whole.
   final Set<String> permissions;
@@ -106,6 +111,7 @@ class ServerDetails extends ServerSummary {
     name: name,
     seq: seq,
     ownerId: ownerId,
+    maxFileBytes: maxFileBytes,
     permissions: permissions,
     roles: roles,
     groups: groups,
