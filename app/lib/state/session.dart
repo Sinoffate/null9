@@ -130,6 +130,7 @@ class Session extends ChangeNotifier {
 
   // These run at once, because sending and playing must stop before the server
   // hears that something changed.
+  final _callDevices = CallDevices();
   final _callMessages = StreamController<Json>.broadcast(sync: true);
   final _callConnections = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
@@ -888,6 +889,7 @@ class Session extends ChangeNotifier {
     ]) {
       unawaited(stream.close());
     }
+    _callDevices.dispose();
     _ended.complete();
     api.close();
     super.dispose();
@@ -912,6 +914,9 @@ class _CallKeyChannel implements KeyChannel {
 
   @override
   void send(Json message) => _session._live.send(message);
+
+  @override
+  CallDevices get devices => _session._callDevices;
 
   @override
   String nameOf(String userId) => _session.nameOf(userId, serverId: _serverId);
