@@ -9,6 +9,23 @@ import 'parts.dart';
 import 'people_dialog.dart';
 import 'server_dialogs.dart';
 
+/// The channels of [server] under their headings, in the order of the list.
+List<(String, List<Channel>)> channelSections(ServerDetails server) {
+  List<Channel> of(ChannelKind kind, String? groupId) => [
+    for (final channel in server.channels)
+      if (channel.kind == kind && channel.groupId == groupId) channel,
+  ];
+  return [
+    ('Voice', of(ChannelKind.voice, null)),
+    ('Text', of(ChannelKind.text, null)),
+    for (final group in server.groups)
+      (
+        group.name,
+        [...of(ChannelKind.voice, group.id), ...of(ChannelKind.text, group.id)],
+      ),
+  ];
+}
+
 /// The channels of the server on screen, voice first. Groups come last, each
 /// under its own name.
 class ChannelList extends StatelessWidget {
@@ -127,21 +144,8 @@ class ChannelList extends StatelessWidget {
           },
           onTap: () => showPeopleDialog(context, session),
         ),
-        for (final (kind, title) in const [
-          (ChannelKind.voice, 'Voice'),
-          (ChannelKind.text, 'Text'),
-        ])
-          ...section(title, [
-            for (final channel in server.channels)
-              if (channel.kind == kind && channel.groupId == null) channel,
-          ]),
-        for (final group in server.groups)
-          ...section(group.name, [
-            for (final kind in const [ChannelKind.voice, ChannelKind.text])
-              for (final channel in server.channels)
-                if (channel.kind == kind && channel.groupId == group.id)
-                  channel,
-          ]),
+        for (final (title, channels) in channelSections(server))
+          ...section(title, channels),
         const SizedBox(height: 18),
         if (session.serverPlaces.isNotEmpty)
           ListButton(

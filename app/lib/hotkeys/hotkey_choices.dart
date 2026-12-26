@@ -33,6 +33,9 @@ enum HotkeyAction {
 class HotkeyChoices {
   const HotkeyChoices() : this._(_defaults);
 
+  /// No action has a key.
+  const HotkeyChoices.none() : this._(const {});
+
   const HotkeyChoices._(this._keys);
 
   /// Reads saved choices. What it can't read, or what clashes, gets no key: a damaged file

@@ -26,6 +26,13 @@ class SettingsPage {
   build;
 }
 
+/// Only where the app can watch keys.
+final hotkeysPage = SettingsPage(
+  'Hotkeys',
+  Icons.keyboard_outlined,
+  (_, _, _) => const HotkeysPage(),
+);
+
 final updatesPage = SettingsPage(
   'Updates',
   Icons.system_update_outlined,
@@ -64,18 +71,20 @@ final settingsPages = [
     Icons.mic_none,
     (_, _, _) => const SoundPage(),
   ),
-  SettingsPage(
-    'Shortcuts',
-    Icons.keyboard_outlined,
-    (_, _, _) => const ShortcutsPage(),
-  ),
+  hotkeysPage,
   updatesPage,
 ];
 
 /// The pages to choose from, in place of the channels.
 class SettingsList extends StatelessWidget {
-  const SettingsList({super.key, required this.onSelected, this.selected});
+  const SettingsList({
+    super.key,
+    required this.onSelected,
+    required this.hasHotkeys,
+    this.selected,
+  });
 
+  final bool hasHotkeys;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -100,14 +109,15 @@ class SettingsList extends StatelessWidget {
           ),
         ),
         for (final page in settingsPages)
-          ListButton(
-            icon: page.icon,
-            text: page.title,
-            colour: page == selected ? palette.listText : palette.listMuted,
-            isBold: page == selected,
-            isSelected: page == selected,
-            onTap: () => onSelected(page),
-          ),
+          if (page != hotkeysPage || hasHotkeys)
+            ListButton(
+              icon: page.icon,
+              text: page.title,
+              colour: page == selected ? palette.listText : palette.listMuted,
+              isBold: page == selected,
+              isSelected: page == selected,
+              onTap: () => onSelected(page),
+            ),
       ],
     );
   }

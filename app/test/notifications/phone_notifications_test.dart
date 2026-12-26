@@ -299,6 +299,17 @@ void main() {
     expect(phone.isHeld, isFalse);
   });
 
+  test('turning it off takes away what is on screen', () async {
+    final notifications = await start();
+    await go(AppLifecycleState.paused);
+    await show([_notice(1001)]);
+    await go(AppLifecycleState.resumed);
+    expect(system.visible, isNotEmpty);
+    await notifications.phone!.setOn(false);
+    await pumpEventQueue();
+    expect(system.visible, isEmpty);
+  });
+
   test('says when the phone stopped it, and goes on as usual', () async {
     final notifications = await start();
     await go(AppLifecycleState.paused);

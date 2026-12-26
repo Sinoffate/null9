@@ -49,6 +49,7 @@ class AppNotifications {
           connect: connectQuiet,
           onNotices: (notices, known) =>
               unawaited(_notifier!.replace(notices, known)),
+          onTurnedOff: _onTurnedOff,
         );
       }
     }
@@ -119,6 +120,12 @@ class AppNotifications {
         }),
       ],
     ];
+  }
+
+  /// Once nothing runs in the background, nothing would hide them on a locked phone.
+  void _onTurnedOff() {
+    _waiting.clear();
+    unawaited(_notifier!.clearAll());
   }
 
   Future<void> _onArrival(ArrivedMessage arrival) async {

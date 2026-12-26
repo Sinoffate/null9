@@ -38,6 +38,8 @@ The first version of the app, for testing calls between a few people.
   Linux, a short sound tells you what happened.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. The call bar always says whether others hear you.
+- Set your own hotkeys to mute, deafen, leave a call and share your screen on Windows and
+  Linux, also when a game is in front. Others change the channel and open the search.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows
   and Linux. You can turn this down or off in the settings.
 - See who is online, who is in each voice channel, and who shares a screen there.
@@ -56,4 +58,5 @@ The first version of the app, for testing calls between a few people.
 
 - On Linux with Wayland, only whole screens can be shared, and the desktop asks twice.
 - Calls and screen sharing have not been tried on Windows or Android yet.
-- On Android, there are no notifications, and you cannot share your screen.
+- On Android, you cannot share your screen, and notifications have only been tried on a
+  simulated phone.
