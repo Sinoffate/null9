@@ -270,7 +270,8 @@ The app asks the Null9 server for it when the person starts to share, and not be
   data, or changing its own name or details. It is valid for 5 minutes, which only
   limits connecting. The app asks for a new one for each new connection.
 - **Whatever ends or limits the device's place in the call does the same to its share
-  part.** Leaving, a removal, a kick, a ban, a timeout and signing out disconnect both, and
+  part.** Leaving, a removal, a kick, a ban, a timeout, moving to another channel and signing
+  out disconnect both, and
   neither gets a new token. Losing `share_screen` disconnects the share part only. The
   server also disconnects a share part whose device is no longer in the group or on the
   media server, within the same second-by-second check. "Not yet removed" stays until both
@@ -278,6 +279,12 @@ The app asks the Null9 server for it when the person starts to share, and not be
 - In `presence`, the server counts it as its device sharing, and never as another device.
 - The server's limits for shares apply to it.
 - The part also tells the kit to subscribe to nothing, although its token doesn't allow it.
+- **One fixed set of rights, not the device's.** The token allows `screen_share` only, no
+  receiving and no data. The server's per-second check that corrects a member's rights uses
+  this same fixed set for a share part, and never works it out from the person's
+  permissions. So the check can never widen the share part to its device's rights, such as
+  the microphone or receiving. A share part that loses `share_screen` is disconnected
+  instead.
 
 ### Leaving room for the voice
 
@@ -299,6 +306,13 @@ delay and losses of the voice, and lowers the limit during the share when those 
   they are dropped.
 - **When the pipe closes, it stops at once and ends.** So a share never outlives the app,
   also after a crash.
+- **Every command is numbered, and the share part confirms each one.** If the app gets no
+  answer within a short fixed time, such as one second, it ends the process. Before it sends
+  `call_rejected` or `call_out_of_step` to the Null9 server, it waits for the confirmation
+  of the slot change, or for that end, so that a frozen share part can't keep sending with an
+  old key after someone was removed. The closed pipe covers a crashed app; this covers a
+  frozen one.
+- **The share part stops by itself** if it hears nothing from the app for a few seconds.
 - Each side checks the length and form of every message, and takes anything unknown as a
   reason to stop.
 
@@ -316,9 +330,14 @@ delay and losses of the voice, and lowers the limit during the share when those 
 The checks in the app do not cover this connection, so the share part does its own. All of
 "Failing safely", below, applies to it. In particular:
 
-- Encryption is attached before it agrees with the media server to send. It starts on the
-  slot without a key, and until the first picture was encrypted with the real key, it sends
-  nothing else.
+- **The share part attaches encryption itself,** on the slot without a key, before it agrees
+  with the media server to send anything. The Rust kit does not guarantee this on its own, so
+  the share part needs the same kind of small patch that the Flutter kit carries (see
+  "Failing safely"). Nothing else is built until a trial with real packets has passed.
+- Until the first picture was encrypted with the real key, it sends nothing else. It drops
+  every frame while encryption is not ready, and marks any frame that would go out
+  unencrypted with random bytes, so the others refuse it, exactly as `null9 media v1` tracks
+  do.
 - It checks which codec is really in use, and allows VP8 and H.264 only. It has no
   backup codecs, no dynacast, and no more than one version of the picture.
 - Whatever the server says about encryption, codecs or tracks changes none of this.
@@ -327,6 +346,9 @@ The checks in the app do not cover this connection, so the share part does its o
   the beginning.
 - If a check fails, it stops, and the app says why. The app never falls back to sharing
   in another way by itself.
+- **One share part has a key at a time.** When a share stops and starts again within one
+  epoch, the app lets the old process end before a new one gets the key, so that two
+  connections never encrypt with the same key.
 - **When the app stops trusting the group,** such as while it reconnects or waits for a new
   group, it tells the share part to use the slot without a key. The picture stops
   for everyone until the app has a key again.
