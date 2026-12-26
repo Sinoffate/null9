@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../files/file_list.dart';
 import '../message_body/message_body.dart';
+import '../reactions/reaction_dialogs.dart';
+import '../reactions/reaction_row.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
@@ -23,6 +27,9 @@ class MessageTile extends StatefulWidget {
     required this.session,
     required this.message,
     this.isInThread = false,
+    this.mayReact = false,
+    this.mayModerate = false,
+    required this.onReact,
     this.onEdit,
     this.onDelete,
   });
@@ -30,6 +37,11 @@ class MessageTile extends StatefulWidget {
   final Session session;
   final Message message;
   final bool isInThread;
+  final bool mayReact;
+
+  /// Whether this person may remove the reactions of others.
+  final bool mayModerate;
+  final React onReact;
 
   /// Null when this person may not.
   final VoidCallback? onEdit;
@@ -57,10 +69,35 @@ class _MessageTileState extends State<MessageTile> {
     super.dispose();
   }
 
+  Future<void> _addReaction() async {
+    final emoji = await chooseEmoji(context);
+    if (emoji != null && mounted) widget.onReact(emoji, reacted: true);
+  }
+
+  void _showReactions() => unawaited(
+    showReactions(
+      context,
+      api: widget.session.api,
+      messageId: widget.message.id,
+      ownId: widget.session.account.id,
+      mayRemove: widget.mayModerate,
+    ),
+  );
+
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
     final items = [
+      if (widget.mayReact && !message.isDeleted)
+        MenuItemButton(
+          onPressed: () => unawaited(_addReaction()),
+          child: const Text('Add a reaction'),
+        ),
+      if (message.reactions.isNotEmpty)
+        MenuItemButton(
+          onPressed: _showReactions,
+          child: const Text('See who reacted'),
+        ),
       if (!widget.isInThread && !message.isDeleted)
         MenuItemButton(
           onPressed: () => session.openThread(message),
@@ -125,6 +162,15 @@ class _MessageTileState extends State<MessageTile> {
             )
           else
             MessageContent(session: session, message: message),
+          if (message.reactions.isNotEmpty)
+            ReactionRow(
+              reactions: message.reactions,
+              ownId: session.account.id,
+              mayReact: widget.mayReact,
+              onReact: widget.onReact,
+              onAdd: () => unawaited(_addReaction()),
+              onShowPeople: _showReactions,
+            ),
           if (message.replyCount > 0 && !widget.isInThread)
             _Replies(session: session, message: message),
         ],

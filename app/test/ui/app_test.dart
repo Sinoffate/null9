@@ -151,28 +151,39 @@ void main() {
     await tester.tap(_button('Share screen'));
     await tester.pumpAndSettle();
     await tester.enterText(_field('Frames per second'), '144');
+    await tester.enterText(_field('Picture height'), '1440');
     await tester.tap(find.text('Notes'));
     await tester.pumpAndSettle();
     expect(calls.shared?.id, '7');
     expect(calls.sharedFrameRate, 144);
+    expect(calls.sharedHeight, 1440);
     expect(find.text('picture x'), findsOneWidget);
     await tester.tap(_button('Stop sharing'));
     await tester.pumpAndSettle();
     expect(find.text('picture x'), findsNothing);
   });
 
-  testWidgets('does not share at an impossible frame rate', (tester) async {
-    await _open(tester, calls);
-    await _join(tester);
-    await tester.tap(_button('Share screen'));
-    await tester.pumpAndSettle();
-    await tester.enterText(_field('Frames per second'), '0');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Notes'));
-    await tester.pumpAndSettle();
-    expect(calls.shared, isNull);
-    expect(find.text('Enter a whole number from 1 up.'), findsOneWidget);
-  });
+  for (final field in ['Frames per second', 'Picture height']) {
+    testWidgets('does not share with an impossible value: $field', (
+      tester,
+    ) async {
+      await _open(tester, calls);
+      await _join(tester);
+      await tester.tap(_button('Share screen'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_field(field), '0');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Notes'));
+      await tester.pumpAndSettle();
+      expect(calls.shared, isNull);
+      expect(
+        find.text(
+          'For ${field.toLowerCase()}, enter a whole number from 1 up.',
+        ),
+        findsOneWidget,
+      );
+    });
+  }
 
   testWidgets('says why sharing failed and stays in the call', (tester) async {
     calls.shareError = const CallException('Sharing was not allowed.');

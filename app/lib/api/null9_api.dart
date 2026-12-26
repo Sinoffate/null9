@@ -78,6 +78,17 @@ abstract interface class Null9Api {
   });
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
+
+  /// Adds or takes back a reaction. With [userId], removes that person's.
+  Future<Message> react(
+    String messageId,
+    String emoji, {
+    required bool reacted,
+    String? userId,
+  });
+
+  /// The reactions to a message, with everyone who reacted.
+  Future<List<Reaction>> reactions(String messageId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
 
