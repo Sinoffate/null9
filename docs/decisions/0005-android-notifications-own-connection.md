@@ -67,7 +67,7 @@ addresses, and this record must be replaced.
   are still there. Today the server checks every 30 seconds, which may keep a phone
   awake. The battery test sets the pace.
 - That pace has a ceiling. nginx closes a connection that is quiet for 60 seconds unless
-  told otherwise, so the self-hosting guide must give the setting to change.
+  told otherwise, so the self-hosting guide gives the setting to change.
 - A person can still stop the service from Android's list of running apps, and some
   phone makers stop background apps by themselves. The app shows when notifications are
   not working, instead of failing silently.

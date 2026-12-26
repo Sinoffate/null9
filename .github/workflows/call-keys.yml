@@ -59,11 +59,11 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
           rustup default "$RUST_VERSION"
       - name: Check formatting
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: Check for mistakes
-        run: cargo clippy --locked --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked --workspace
 
   dependencies:
     needs: changes
@@ -90,7 +90,7 @@ jobs:
         run: |
           for system in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc \
             aarch64-linux-android armv7-linux-androideabi x86_64-linux-android; do
-            built=$(cargo tree --locked --edges all --prefix none --target "$system")
+            built=$(cargo tree --locked --workspace --edges all --prefix none --target "$system")
             grep -q '^openmls ' <<< "$built"
             if grep '^proc-macro-error2 ' <<< "$built"; then exit 1; fi
           done
