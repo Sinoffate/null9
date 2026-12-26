@@ -134,6 +134,7 @@ pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was 
 | `member_banned` | `reason` |
 | `timeout_given` | `minutes`, `reason` |
 | `message_deleted` | None. Only when someone deletes another person's message |
+| `reaction_removed` | None. Only when someone removes another person's reaction |
 | `role_created`, `role_deleted` | `name`, `permissions` |
 | `role_updated` | Changed: `name`, `position`, `permissions` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
@@ -173,7 +174,7 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `attach_files`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
@@ -302,6 +303,8 @@ time, because saying it only sometimes would give a hidden channel away.
 | `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
+| `GET /messages/{message}/reactions` | | `view_channel` |
+| `PUT /messages/{message}/reactions` | `emoji`, `reacted`, `user_id`? | `add_reactions` to add. `manage_messages` to remove someone else's |
 | `PUT /channels/{channel}/read` | `seq` | `view_channel` |
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
@@ -328,7 +331,16 @@ time, because saying it only sometimes would give a hidden channel away.
   told about a thread in a channel that they cannot see. The list puts the thread with
   the newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
-- **Deleting** erases the text at once. A deleted message that still has replies
+- **Reactions.** `PUT` with `reacted` set to true or false adds or removes the caller's
+  own reaction, and answers with the message. Repeating it changes nothing. A message
+  lists its `reactions` in the order they were first used, each with `emoji`, `count`,
+  `mine` (whether the caller is one of them) and `people`, the first 10 to react with
+  their `user_id` and `name`. `GET` gives the same list with everyone in it.
+  Only a single standard emoji is accepted, and a message holds up to 20 different ones.
+  Taking back a reaction needs only `view_channel`. To remove someone else's, send their
+  `user_id` with `reacted` set to false. A reaction arrives live as `message_updated`
+  and leaves `edited_at` alone.
+- **Deleting** erases the text, files and reactions at once. A deleted message that still has replies
   stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
   by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
@@ -493,6 +505,7 @@ start from now. The server then sends:
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
+| Reactions added or removed by one person | 20, then 1 a second |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Live connections by one person | 20 |

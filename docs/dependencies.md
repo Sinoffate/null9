@@ -37,6 +37,7 @@ would warn us.
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
+| emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
 vulnerabilities and one warning: `proc-macro-error2` is no longer maintained. We don't use
