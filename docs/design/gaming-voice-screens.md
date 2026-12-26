@@ -262,7 +262,7 @@ overlay, and a short sound plays, because the person is looking at a game.
 - While recording, the person's own panel has the time and a "Stop" button. If the sign can
   no longer be sent, recording stops, the app says so, and it does not start again by itself.
 - A changed app can record without the sign, and a dishonest server can hide it. The
-  person who starts a recording and whoever manages the server both read this.
+  window that starts a recording says both, and the server's settings say the first.
 - Several people can record at once. The sign then names them all.
 - The sound can't be turned off. It plays for someone who is deafened too.
 - On Android, people see and hear the sign, but can't record.
