@@ -130,7 +130,8 @@ void main() {
     checks.mark(checks.others.single, seen: checks.code!, matches: true);
     await joinWithApp();
     await _until('a third is in', () => checks.others.length == 2);
-    expect(checks.news, endsWith(' joined'));
+    // Whoever came back a moment ago can still be named after them.
+    expect(checks.news, contains(' joined'));
     expect(checks.comparedCount, 0);
   });
 
