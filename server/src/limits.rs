@@ -57,6 +57,8 @@ pub struct Limits {
     reactions: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
+    call_messages: Bucket<Uuid>,
+    call_changes: Bucket<Uuid>,
 }
 
 impl Default for Limits {
@@ -72,6 +74,8 @@ impl Default for Limits {
             reactions: Bucket::new(20.0, 1.0),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
+            call_messages: Bucket::new(60.0, 5.0),
+            call_changes: Bucket::new(10.0, 0.1),
         }
     }
 }
@@ -123,6 +127,15 @@ impl Limits {
 
     pub fn file(&self, user: Uuid) -> Result<()> {
         self.files.take(user)
+    }
+
+    pub fn call_message(&self, session: Uuid) -> Result<()> {
+        self.call_messages.take(session)
+    }
+
+    /// For messages that can change the keys of everyone in a call.
+    pub fn call_change(&self, session: Uuid) -> Result<()> {
+        self.call_changes.take(session)
     }
 }
 

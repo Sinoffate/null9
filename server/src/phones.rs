@@ -26,7 +26,7 @@ use crate::{
     error::Result,
     events::{Personal, Wake},
     extract::Query,
-    live::{self, End, Line, RESTARTING},
+    live::{self, End, RESTARTING, Wire},
     messages::Message,
     notifications::{self, Level, Settings},
 };
@@ -38,6 +38,8 @@ type State = axum::extract::State<App>;
 const GATHER: Duration = Duration::from_secs(3);
 /// The most conversations to notify about.
 const MOST: usize = 20;
+/// In bytes. The phone has nothing to say.
+const LARGEST_MESSAGE: usize = 1024;
 
 #[derive(Deserialize)]
 pub struct Pace {
@@ -84,7 +86,9 @@ pub async fn connect(
     let app = app.0;
     // Counted apart: a phone in a pocket does not make its owner online.
     let slot = app.phones.open(caller.user_id)?;
-    live::accept(upgrade, slot, move |socket| run(app, caller, pace.ping_every(), socket))
+    live::accept(upgrade, slot, LARGEST_MESSAGE, move |socket| {
+        run(app, caller, pace.ping_every(), socket)
+    })
 }
 
 async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) {
@@ -92,17 +96,17 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
     let mut wakes = app.wakes.subscribe();
     let (sink, mut incoming) = socket.split();
     let mut phone = Phone {
-        line: Line { db: app.db.clone(), caller, sink },
+        wire: Wire { db: app.db.clone(), caller, sink },
         app,
         settings: Settings::default(),
         cursors: HashMap::new(),
         shown: Vec::new(),
     };
     let work = async {
-        phone.line.require_session().await?;
+        phone.wire.require_session().await?;
         phone.reload().await?;
         phone.shown = phone.notices().await?;
-        phone.line.send(&Notices { notices: &phone.shown }).await?;
+        phone.wire.send(&Notices { notices: &phone.shown }).await?;
 
         let mut ping = time::interval(ping_every);
         let mut heard = time::Instant::now();
@@ -120,7 +124,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                     }
                     Ok(Wake::User(_) | Wake::Everyone | Wake::Missed)
                     | Err(RecvError::Lagged(_)) => {
-                        phone.line.require_session().await?;
+                        phone.wire.require_session().await?;
                         phone.reload().await?;
                         true
                     }
@@ -141,8 +145,8 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                     if heard.elapsed() > ping_every * 5 / 2 {
                         return Err(End::Gone);
                     }
-                    phone.line.require_session().await?;
-                    phone.line.send_frame(Frame::Ping(Default::default())).await?;
+                    phone.wire.require_session().await?;
+                    phone.wire.send_frame(Frame::Ping(Default::default())).await?;
                     false
                 }
             };
@@ -153,13 +157,13 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
     };
     let ended: Result<(), End> = work.await;
     if let Err(End::Close(reason)) = ended {
-        phone.line.close(reason).await;
+        phone.wire.close(reason).await;
     }
 }
 
 struct Phone {
     app: App,
-    line: Line,
+    wire: Wire,
     settings: Settings,
     /// The last event looked at, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
@@ -168,7 +172,7 @@ struct Phone {
 
 impl Phone {
     async fn reload(&mut self) -> Result<(), End> {
-        let user_id = self.line.caller.user_id;
+        let user_id = self.wire.caller.user_id;
         let mut db = self.app.db.acquire().await?;
         self.settings = notifications::load(&mut db, user_id).await?;
         let servers: Vec<(Uuid, i64)> = sqlx::query_as(
@@ -201,7 +205,7 @@ impl Phone {
         if self.shown.iter().any(|notice| notice.message_id == message.id) {
             return true;
         }
-        let me = self.line.caller.user_id;
+        let me = self.wire.caller.user_id;
         !message.deleted
             && message.author_id != me
             && !self.settings.silences()
@@ -225,6 +229,12 @@ impl Phone {
                 self.shown.iter().any(|n| n.thread_root_id == Some(root_id))
             }
             Personal::ThreadFollowed { .. } => true,
+            // For the calls of a device that is on `/live`.
+            Personal::CallMuted { .. }
+            | Personal::CallUnmuted { .. }
+            | Personal::CallRemoved { .. }
+            | Personal::CallLetIn { .. }
+            | Personal::CallMoved { .. } => false,
             Personal::NotificationsChanged => {
                 self.reload().await?;
                 true
@@ -233,10 +243,10 @@ impl Phone {
     }
 
     async fn update(&mut self) -> Result<(), End> {
-        self.line.require_session().await?;
+        self.wire.require_session().await?;
         let notices = self.notices().await?;
         if notices != self.shown {
-            self.line.send(&Notices { notices: &notices }).await?;
+            self.wire.send(&Notices { notices: &notices }).await?;
             self.shown = notices;
         }
         Ok(())
@@ -244,7 +254,7 @@ impl Phone {
 
     async fn notices(&self) -> Result<Vec<Notice>, End> {
         let mut db = self.app.db.acquire().await?;
-        Ok(find(&mut db, self.line.caller.user_id).await?)
+        Ok(find(&mut db, self.wire.caller.user_id).await?)
     }
 }
 

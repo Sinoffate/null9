@@ -53,6 +53,7 @@ impl TestServer {
                 url: url.into(),
                 api_key: "test-key".into(),
                 api_secret: CALL_SECRET.into(),
+                signing_key: Some([7; 32]),
             }),
             files: Some(FileConfig {
                 dir: files.clone(),
@@ -140,6 +141,11 @@ impl Reply {
 }
 
 impl Client {
+    /// The same signed-in device, after the server came back at another address.
+    pub fn on(&self, server: &TestServer) -> Self {
+        Self { address: server.address, ..self.clone() }
+    }
+
     pub async fn send(&self, method: Method, path: &str, body: Option<Value>) -> Reply {
         self.send_from("192.0.2.1", method, path, body).await
     }
@@ -295,7 +301,8 @@ impl Live {
     }
 
     async fn next_of_any(&mut self) -> Value {
-        let wait = std::time::Duration::from_secs(10);
+        // Longer than the 10 seconds in which calls change nothing after a restart.
+        let wait = std::time::Duration::from_secs(20);
         loop {
             let frame = tokio::time::timeout(wait, self.0.next()).await.expect("nothing arrived");
             match frame {

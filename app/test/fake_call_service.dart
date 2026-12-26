@@ -48,7 +48,7 @@ class FakeCallService implements CallService {
   );
 
   @override
-  Future<void> join(CallAccess access) async {
+  Future<void> join(CallAccess access, {bool microphoneOpen = true}) async {
     if (joinError case final error?) throw error;
     joined = access;
     state.value = const CallState(phase: CallPhase.joining);
