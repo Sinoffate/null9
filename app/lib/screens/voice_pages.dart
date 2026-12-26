@@ -2,6 +2,7 @@ import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import '../sounds/sound_player.dart';
 import '../voice_input/sound_settings.dart';
 import '../voice_input/talk_key_settings.dart';
 import '../voice_input/voice_input.dart';
@@ -64,6 +65,7 @@ class _SoundPageState extends State<SoundPage> {
         speakers: voice.calls.speakers,
         test: voice.test,
         callLevel: _level,
+        hasSounds: SoundPlayer.forThisSystem() != null,
         canHoldKey: voice.watcher != null,
       ),
     );

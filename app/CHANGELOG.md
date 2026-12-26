@@ -29,7 +29,8 @@ The first version of the app, for testing calls between a few people.
   others as a file.
 - Join a call that is encrypted between the people in it. Their apps agree on the keys by
   themselves, and make new ones whenever someone joins or leaves.
-- Choose your microphone and speaker, mute yourself, or deafen the whole call.
+- Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
+  Linux, a short sound that only you hear tells you what happened.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. The call bar always says whether others hear you.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows

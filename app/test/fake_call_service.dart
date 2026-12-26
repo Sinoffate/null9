@@ -99,9 +99,13 @@ class FakeCallService implements CallService {
   @override
   Future<void> setMuted(bool muted) async => _change(isMuted: muted);
 
+  bool _wasMuted = false;
+
   @override
-  Future<void> setDeafened(bool deafened) async =>
-      _change(isMuted: deafened, isDeafened: deafened);
+  Future<void> setDeafened(bool deafened) async {
+    if (deafened) _wasMuted = state.value.isMuted;
+    _change(isMuted: deafened || _wasMuted, isDeafened: deafened);
+  }
 
   @override
   Future<void> setMicrophoneOpen(bool open) async {

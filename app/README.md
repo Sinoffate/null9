@@ -116,6 +116,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   time and camera out of photos before they are sent, or has the person decide.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens.
+- `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
+  `tones.dart` works them out, so there are no sound files. Phones have none.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
@@ -185,6 +187,12 @@ The talk key has tests of its own, in `packages/global_keys`:
 dart test
 # These press real keys, so use a machine nobody is working on.
 NULL9_TEST_X11=1 xvfb-run -a dart test
+```
+
+The sounds for muting have a test that plays them, where PulseAudio runs:
+
+```sh
+NULL9_TEST_PULSE=1 flutter test test/sounds
 ```
 
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9` there.

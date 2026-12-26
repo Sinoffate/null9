@@ -124,6 +124,16 @@ void main() {
     expect(settings.microphoneId, 'gone');
   });
 
+  testWidgets('the sounds can be turned off', (tester) async {
+    await show(tester);
+    const name = 'Play a sound when I mute or deafen';
+    await tester.ensureVisible(find.text(name));
+    await tester.tap(find.text(name));
+    await tester.pump();
+    expect(settings.sounds, isFalse);
+    expect(VoiceSettings.fromJson(settings.toJson()).sounds, isFalse);
+  });
+
   testWidgets('a phone does not offer a key to hold', (tester) async {
     await show(tester, canHoldKey: false);
     expect(find.text('While I hold a key'), findsNothing);

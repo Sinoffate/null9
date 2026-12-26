@@ -17,6 +17,7 @@ class SoundSettings extends StatefulWidget {
     required this.speakers,
     required this.test,
     this.callLevel,
+    this.hasSounds = true,
     this.canHoldKey = true,
   });
 
@@ -29,6 +30,9 @@ class SoundSettings extends StatefulWidget {
   /// How loud the microphone is in the current call, or null outside a call. The
   /// test is off during a call, because it would play over the other people.
   final Stream<double>? callLevel;
+
+  /// Whether this system can play the sounds for muting and deafening.
+  final bool hasSounds;
 
   /// Whether this device has a key to hold. A phone has none.
   final bool canHoldKey;
@@ -204,6 +208,16 @@ class _SoundSettingsState extends State<SoundSettings> {
               problem,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
+          ),
+        if (widget.hasSounds)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Play a sound when I mute or deafen'),
+            subtitle: const Text(
+              'Only you hear it, also while another app is in front.',
+            ),
+            value: settings.sounds,
+            onChanged: (sounds) => _change(settings.withSounds(sounds)),
           ),
         Text('Open my microphone', style: text.titleSmall),
         if (_offersKey)
