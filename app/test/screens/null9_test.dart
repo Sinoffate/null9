@@ -1,0 +1,552 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/screens/null9.dart';
+import 'package:null9/screens/parts.dart';
+import 'package:null9/state/app_model.dart';
+import 'package:null9/state/session_store.dart';
+
+import '../fake_call_service.dart';
+import '../fake_live.dart';
+import '../fake_null9_api.dart';
+import '../fake_session_store.dart';
+
+const _desktop = Size(1440, 900);
+const _phone = Size(390, 844);
+
+/// Runs as on Linux. Tests count as Android otherwise.
+void _testDesktop(String about, WidgetTesterCallback body) => testWidgets(
+  about,
+  body,
+  variant: TargetPlatformVariant.only(TargetPlatform.linux),
+);
+
+void main() {
+  late FakeNull9Api api;
+  late FakeLive live;
+  late FakeCallService calls;
+  late FakeSessionStore store;
+  late AppModel app;
+
+  setUp(() {
+    api = FakeNull9Api();
+    live = FakeLive();
+    calls = FakeCallService();
+    store = FakeSessionStore();
+  });
+
+  Future<void> open(
+    WidgetTester tester, {
+    Size size = _desktop,
+    bool isSignedIn = true,
+  }) async {
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    if (isSignedIn) {
+      store.saved = SavedSession(
+        ServerAddress.parse('voice.example.org'),
+        'token',
+        api.account,
+      );
+    }
+    app = AppModel(
+      store: store,
+      calls: calls,
+      makeApi: (_) => api,
+      connectLive: (_, _) => live.connect(),
+    );
+    await tester.pumpWidget(Null9(app: app));
+    await app.start();
+    await tester.pumpAndSettle();
+    if (isSignedIn) {
+      live.ready({'s1': 100});
+      await tester.pumpAndSettle();
+    }
+    // Stops its timers before the test looks for leftover ones.
+    addTearDown(app.dispose);
+  }
+
+  Finder field(String label) => find.descendant(
+    of: find.byWidgetPredicate((w) => w is LabelledField && w.label == label),
+    matching: find.byType(EditableText),
+  );
+  Finder button(String label) => find.ancestor(
+    of: find.text(label),
+    matching: find.bySubtype<ButtonStyleButton>(),
+  );
+  Future<void> tapOn(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  Finder message(String text) => find.text(text, findRichText: true);
+
+  group('signing in', () {
+    testWidgets('leads to the channels', (tester) async {
+      await open(tester, isSignedIn: false);
+      await tester.enterText(field('Server address'), 'voice.example.org');
+      await tester.enterText(field('Username'), ' Ann ');
+      await tester.enterText(field('Password'), 'long enough');
+      await tapOn(tester, button('Join server'));
+      expect(api.log.first, 'sign in ann');
+      expect(find.text('nullHybrid'), findsOneWidget);
+      expect(store.saved, isNotNull);
+    });
+
+    testWidgets('says what is wrong and keeps what was typed', (tester) async {
+      await open(tester, isSignedIn: false);
+      await tester.enterText(field('Server address'), 'http://a.example');
+      await tapOn(tester, button('Join server'));
+      expect(find.textContaining('must start with https://'), findsOneWidget);
+      api.failure = const ApiException(ApiProblem.signedOut, 'Wrong password.');
+      await tester.enterText(field('Server address'), 'a.example');
+      await tapOn(tester, button('Join server'));
+      expect(find.text('Wrong password.'), findsOneWidget);
+      expect(find.text('a.example'), findsOneWidget);
+    });
+
+    testWidgets('hides the password', (tester) async {
+      await open(tester, isSignedIn: false);
+      expect(
+        tester.widget<EditableText>(field('Password')).obscureText,
+        isTrue,
+      );
+    });
+
+    testWidgets('makes an account from an invite', (tester) async {
+      await open(tester, isSignedIn: false, size: _phone);
+      await tapOn(tester, button('I have an invite'));
+      await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      await tester.enterText(field('Name that others see'), 'Ann B');
+      await tester.enterText(field('Username'), 'ann');
+      await tester.enterText(
+        field('Password, at least 10 characters'),
+        'long enough',
+      );
+      await tester.ensureVisible(button('Make account'));
+      await tapOn(tester, button('Make account'));
+      expect(api.log.first, 'register ann as Ann B with c0de');
+    });
+  });
+
+  group('on a desktop', () {
+    _testDesktop('lists voice channels first, then text', (tester) async {
+      await open(tester);
+      final voice = tester.getTopLeft(find.text('Workshop')).dy;
+      final text = tester.getTopLeft(find.text('releases')).dy;
+      expect(voice, lessThan(text));
+      expect(find.text('Voice path, packet loss and delay'), findsOneWidget);
+    });
+
+    _testDesktop('sends with Enter and keeps the box ready', (tester) async {
+      await open(tester);
+      await tester.enterText(find.byType(TextField), 'Hi @ben');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(api.posted.single.body, 'Hi <@ben>');
+      expect(message('Hi @Ben'), findsOneWidget);
+      final box = tester.widget<TextField>(find.byType(TextField));
+      expect(box.controller!.text, isEmpty);
+      expect(box.focusNode!.hasFocus, isTrue);
+    });
+
+    _testDesktop('keeps what was started when changing channel', (
+      tester,
+    ) async {
+      api.serverList = [
+        api.serverList.single.withChannels([
+          for (final channel in api.serverList.single.channels)
+            Channel(
+              id: channel.id,
+              name: channel.name,
+              kind: channel.kind,
+              permissions: FakeNull9Api.everything,
+            ),
+        ]),
+      ];
+      await open(tester);
+      await tester.enterText(find.byType(TextField), 'half a tho');
+      await tapOn(tester, find.text('releases'));
+      expect(find.text('half a tho'), findsNothing);
+      await tapOn(tester, find.text('netcode'));
+      expect(find.text('half a tho'), findsOneWidget);
+    });
+
+    _testDesktop('has no box where the person may not write', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.text('releases'));
+      expect(find.byType(TextField), findsNothing);
+      expect(find.textContaining('not write in it'), findsOneWidget);
+    });
+
+    _testDesktop('shows mentions beside the channel', (tester) async {
+      await open(tester);
+      final posted = api.post('releases', 'look <@ann>');
+      live.event('message_created', posted.seq, message: posted);
+      await tester.pumpAndSettle();
+      expect(find.text('1'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('releases, text channel, 1 mentions, 1 unread'),
+        findsOneWidget,
+      );
+    });
+
+    _testDesktop('opens a thread beside the channel', (tester) async {
+      final root = api.post('netcode', 'root');
+      api.post('netcode', 'a reply', root: root.id);
+      await open(tester);
+      expect(message('a reply'), findsNothing);
+      await tapOn(tester, find.textContaining('1 reply', findRichText: true));
+      expect(message('a reply'), findsOneWidget);
+      expect(message('root'), findsNWidgets(2));
+      await tapOn(tester, find.byTooltip('Close thread'));
+      expect(message('a reply'), findsNothing);
+    });
+
+    _testDesktop('offers only what may be done to a message', (tester) async {
+      api.serverList = [
+        api.serverList.single.withChannels(const [
+          Channel(
+            id: 'netcode',
+            name: 'netcode',
+            kind: ChannelKind.text,
+            permissions: {'view_channel', 'send_messages'},
+          ),
+        ]),
+      ];
+      api
+        ..post('netcode', 'theirs')
+        ..post('netcode', 'mine', by: 'ann');
+      await open(tester);
+      final menus = find.byTooltip('Message options');
+      await tapOn(tester, menus.at(1));
+      expect(find.text('Reply in a thread'), findsOneWidget);
+      expect(find.text('Delete'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tapOn(tester, menus.at(0));
+      expect(find.text('Copy text'), findsOneWidget);
+      await tapOn(tester, find.text('Edit'));
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'changed',
+      );
+      await tapOn(tester, button('Save'));
+      expect(message('changed'), findsOneWidget);
+      expect(find.text('edited'), findsOneWidget);
+    });
+
+    _testDesktop('asks before deleting', (tester) async {
+      api.post('netcode', 'mine', by: 'ann');
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Message options'));
+      await tapOn(tester, find.text('Delete'));
+      expect(api.log, isNot(contains('delete m101')));
+      await tapOn(tester, button('Delete'));
+      expect(api.log, contains('delete m101'));
+    });
+
+    _testDesktop('holds new messages while someone reads back', (tester) async {
+      for (var n = 1; n <= 40; n++) {
+        api.post('netcode', 'message $n');
+      }
+      await open(tester);
+      expect(message('message 40'), findsOneWidget);
+      await tester.drag(find.byType(ListView).last, const Offset(0, 900));
+      await tester.pumpAndSettle();
+      final top = tester.getTopLeft(message('message 25'));
+      final late = api.post('netcode', 'the latest');
+      live.event('message_created', late.seq, message: late);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(message('message 25')), top);
+      expect(api.log, isNot(contains('read netcode ${late.seq}')));
+      await tapOn(tester, button('New messages'));
+      expect(message('the latest'), findsOneWidget);
+      expect(api.log, contains('read netcode ${late.seq}'));
+    });
+
+    _testDesktop('asks before trying again for older messages', (tester) async {
+      for (var n = 1; n <= 60; n++) {
+        api.post('netcode', 'message $n');
+      }
+      await open(tester);
+      api
+        ..failure = ApiException.offline
+        ..log.clear();
+      final list = find.byType(ListView).last;
+      for (var n = 0; n < 5; n++) {
+        await tester.drag(list, const Offset(0, 2000));
+        await tester.pumpAndSettle();
+      }
+      expect(api.log, ['messages netcode']);
+      expect(find.text(ApiException.offline.message), findsOneWidget);
+      api.failure = null;
+      await tapOn(tester, button('Try again'));
+      expect(find.text(ApiException.offline.message), findsNothing);
+      await tester.drag(list, const Offset(0, 3000));
+      await tester.pumpAndSettle();
+      expect(message('message 1'), findsOneWidget);
+    });
+
+    _testDesktop('keeps an edit that could not be saved', (tester) async {
+      api.post('netcode', 'teh', by: 'ann');
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Message options'));
+      await tapOn(tester, find.text('Edit'));
+      api.failure = ApiException.offline;
+      final box = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(box, 'the');
+      await tapOn(tester, button('Save'));
+      expect(find.text(ApiException.offline.message), findsOneWidget);
+      expect(find.text('the'), findsOneWidget);
+      api.failure = null;
+      await tapOn(tester, button('Save'));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(message('the'), findsOneWidget);
+    });
+
+    _testDesktop('says when chat is offline and keeps messages', (
+      tester,
+    ) async {
+      await open(tester);
+      api.failure = ApiException.offline;
+      live
+        ..failure = ApiException.offline
+        ..drop();
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('Chat is offline.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Did it restart?');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Waiting to send'), findsOneWidget);
+      api.failure = null;
+      live.failure = null;
+      await tester.tap(button('Try now'));
+      await tester.pump();
+      live.ready();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Chat is offline.'), findsNothing);
+      expect(find.text('Waiting to send'), findsNothing);
+      expect(api.posted.single.body, 'Did it restart?');
+    });
+
+    _testDesktop('a refused message can be changed', (tester) async {
+      await open(tester);
+      api.failure = const ApiException(ApiProblem.refused, 'Not like that.');
+      await tester.enterText(find.byType(TextField), 'oops @ben');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Not sent. Not like that.'), findsOneWidget);
+      await tapOn(tester, button('Change it'));
+      expect(find.text('oops @ben'), findsOneWidget);
+      expect(find.textContaining('Not sent.'), findsNothing);
+    });
+
+    _testDesktop('makes an invite that carries the address', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.text('Invite people'));
+      await tapOn(tester, button('Make invite'));
+      expect(api.log, contains('invite to s1 for 1, 168 hours'));
+      expect(find.text('voice.example.org#c0de'), findsOneWidget);
+    });
+
+    _testDesktop('greets the owner of a new server', (tester) async {
+      api.memberList = [api.memberList.first];
+      await open(tester);
+      expect(find.text('Your server is ready'), findsOneWidget);
+    });
+
+    _testDesktop('starts without any server', (tester) async {
+      api.serverList = [];
+      await open(tester);
+      expect(find.text('You are not in a server yet'), findsOneWidget);
+      await tester.enterText(field('Name of a new server'), 'nullHybrid');
+      await tapOn(tester, button('Make server'));
+      expect(api.log, contains('create server nullHybrid'));
+      expect(find.text('nullHybrid'), findsOneWidget);
+    });
+
+    _testDesktop('refuses an invite for another address', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Add a server'));
+      await tester.enterText(field('Invite'), 'other.example#c0de');
+      await tapOn(tester, button('Use invite'));
+      expect(find.textContaining('other.example'), findsWidgets);
+      expect(api.log, isNot(contains('accept c0de')));
+    });
+
+    _testDesktop('signs out', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Sign out'));
+      expect(find.text('Join a server'), findsOneWidget);
+      expect(store.saved, isNull);
+    });
+  });
+
+  group('calls', () {
+    Future<void> join(WidgetTester tester) async {
+      await tapOn(tester, find.text('Workshop'));
+      await tester.enterText(
+        field('Test key, at least 16 characters'),
+        'correct horse battery',
+      );
+      await tapOn(tester, button('Join call'));
+    }
+
+    _testDesktop('keep their controls whatever is open', (tester) async {
+      await open(tester);
+      await join(tester);
+      expect(find.text('Ana (you)'), findsOneWidget);
+      expect(find.text('Encrypted with a test key'), findsOneWidget);
+      await tapOn(tester, find.text('netcode'));
+      expect(find.text('In Workshop'), findsOneWidget);
+      await tapOn(tester, button('Mute'));
+      expect(calls.state.value.isMuted, isTrue);
+      expect(button('Unmute'), findsOneWidget);
+      await tapOn(tester, button('Leave'));
+      expect(find.text('In Workshop'), findsNothing);
+    });
+
+    _testDesktop('never call themselves encrypted before the check', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        people: [
+          FakeCallService.me,
+          CallPerson(
+            id: 'ben:2',
+            name: 'Ben',
+            isMe: false,
+            isMuted: false,
+            isEncrypted: false,
+          ),
+        ],
+        shares: [
+          CallShare(id: 'x', name: 'Ben', isMine: false, isEncrypted: false),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted with a test key'), findsNothing);
+      expect(find.text('Checking encryption'), findsOneWidget);
+      expect(find.text('picture x'), findsNothing);
+      expect(find.textContaining("Watch Ben's screen"), findsNothing);
+    });
+
+    _testDesktop('share no faster than the server allows', (tester) async {
+      api.grant = const CallGrant(
+        url: 'wss://calls.example',
+        token: 't',
+        maxFps: 15,
+      );
+      await open(tester);
+      await join(tester);
+      await tapOn(tester, button('Share'));
+      await tapOn(tester, find.text('Screen 1'));
+      expect(calls.sharedFrameRate, 15);
+    });
+
+    _testDesktop('say why one could not be joined', (tester) async {
+      await open(tester);
+      calls.joinError = const CallException('The microphone is blocked.');
+      await join(tester);
+      expect(find.text('The microphone is blocked.'), findsOneWidget);
+    });
+
+    _testDesktop('say why one ended, whatever is open', (tester) async {
+      await open(tester);
+      await join(tester);
+      await tapOn(tester, find.text('netcode'));
+      calls.state.value = const CallState(notice: 'Encryption stopped.');
+      await tester.pumpAndSettle();
+      expect(find.text('Encryption stopped.'), findsOneWidget);
+      await tapOn(tester, button('OK'));
+      expect(find.text('Encryption stopped.'), findsNothing);
+    });
+
+    _testDesktop('offer mute once it works', (tester) async {
+      final hold = calls.holdJoin = Completer();
+      await open(tester);
+      await join(tester);
+      expect(find.text('Joining Workshop'), findsOneWidget);
+      expect(tester.widget<ButtonStyleButton>(button('Mute')).enabled, isFalse);
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<ButtonStyleButton>(button('Mute')).enabled, isTrue);
+    });
+
+    _testDesktop('show no lock before anyone is in them', (tester) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted with a test key'), findsNothing);
+    });
+  });
+
+  group('on a phone', () {
+    testWidgets('goes from the list to a channel and back', (tester) async {
+      final root = api.post('netcode', 'root');
+      api.post('netcode', 'a reply', root: root.id);
+      await open(tester, size: _phone);
+      expect(message('root'), findsNothing);
+      await tapOn(tester, find.text('netcode'));
+      await tapOn(tester, find.textContaining('1 reply', findRichText: true));
+      expect(find.text('in netcode'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(message('root'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Back'));
+      expect(find.text('releases'), findsOneWidget);
+    });
+
+    testWidgets('does not mark a channel read behind the list', (tester) async {
+      final posted = api.post('netcode', 'hello');
+      await open(tester, size: _phone);
+      expect(api.log, isNot(contains('read netcode ${posted.seq}')));
+      await tapOn(tester, find.text('netcode'));
+      expect(api.log, contains('read netcode ${posted.seq}'));
+    });
+
+    testWidgets('fits with very large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      api.post('netcode', 'hello there, this is a longer message');
+      await open(tester, size: _phone);
+      await tapOn(tester, find.text('netcode'));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  for (final size in [_desktop, _phone]) {
+    testWidgets('has readable text and named buttons at $size', (tester) async {
+      final handle = tester.ensureSemantics();
+      final root = api.post('netcode', 'root `code` <@ann>');
+      api.post('netcode', 'reply', root: root.id);
+      await open(tester, size: size);
+      if (size == _phone) await tapOn(tester, find.text('netcode'));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      handle.dispose();
+    });
+  }
+}

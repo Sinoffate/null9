@@ -1,0 +1,290 @@
+//! Shows what permissions lead to: why someone may do something, what others see, and
+//! what a change would do before it is saved.
+//!
+//! Nothing here may name or count a channel that the person asking cannot see.
+
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sqlx::{PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::{self, Access, Reason, everywhere},
+    auth::Caller,
+    error::{Error, Result, invalid},
+    extract::{Json, Path, Query},
+    layers::{Layer, Layers},
+    overrides::{self, Override, Place},
+    permissions::Permissions,
+    roles,
+};
+
+type State = axum::extract::State<App>;
+
+/// How many people a trial run names.
+const PEOPLE: usize = 200;
+
+/// One permission, and what settled it.
+#[derive(Serialize)]
+pub struct Explanation {
+    permission: &'static str,
+    allowed: bool,
+    decided_by: &'static str,
+    /// The roles, or the roles in an override, that led to this.
+    role_ids: Vec<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct Explained {
+    /// Set when the overrides are those of the channel's group.
+    group_id: Option<Uuid>,
+    permissions: Vec<Explanation>,
+}
+
+/// Why someone may or may not do each thing in a channel.
+pub async fn explain(
+    app: State,
+    caller: Caller,
+    Path((channel_id, user_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Explained>> {
+    // One transaction, so that the answer and its reasons cannot disagree.
+    let mut tx = snapshot(&app).await?;
+    let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
+    access.require_in(channel_id, Permissions::MANAGE_ROLES)?;
+    let person = Access::load(&mut tx, access.server_id, user_id).await?;
+    let everyone = roles::everyone(&mut tx, access.server_id).await?;
+    let overrides = overrides::in_force(&mut tx, channel_id).await?;
+    let group_id = sqlx::query_scalar(
+        "SELECT CASE WHEN follows_group THEN group_id END FROM channels WHERE id = $1",
+    )
+    .bind(channel_id)
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let permissions = Permissions::CHANNEL
+        .each()
+        .map(|(permission, name)| {
+            let allowed = person.channel(channel_id).contains(permission);
+            let (decided_by, role_ids) = match person.reason(channel_id, permission) {
+                Reason::Owner => ("owner", vec![]),
+                Reason::Administrator(roles) => ("administrator", roles),
+                Reason::CannotView => ("cannot_view", vec![]),
+                Reason::Timeout => ("timeout", vec![]),
+                Reason::Roles(roles) => ("roles", roles),
+                Reason::Override(layer) => {
+                    let involved = overrides
+                        .iter()
+                        .filter(|o| {
+                            let about = o.layer(user_id, everyone, |id| person.has_role(id));
+                            let says = if allowed { o.allow } else { o.deny };
+                            about == Some(layer) && says.contains(permission)
+                        })
+                        .filter_map(|o| o.role_id);
+                    let decided_by = match layer {
+                        Layer::Everyone => "override_for_everyone",
+                        Layer::Roles => "override_for_roles",
+                        Layer::Person => "override_for_person",
+                    };
+                    (decided_by, involved.collect())
+                }
+            };
+            Explanation { permission: name, allowed, decided_by, role_ids }
+        })
+        .collect();
+    Ok(Json(Explained { group_id, permissions }))
+}
+
+#[derive(Deserialize)]
+pub struct Whom {
+    role_id: Option<Uuid>,
+    user_id: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+pub struct Seen {
+    permissions: Permissions,
+    channels: Vec<SeenChannel>,
+}
+
+#[derive(Serialize)]
+pub struct SeenChannel {
+    id: Uuid,
+    permissions: Permissions,
+}
+
+/// What a role or person ranked below the caller can see and do.
+pub async fn see_as(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Query(whom): Query<Whom>,
+) -> Result<Json<Seen>> {
+    let mut tx = snapshot(&app).await?;
+    let access = Access::load(&mut tx, server_id, caller.user_id).await?;
+    access.require(Permissions::MANAGE_ROLES)?;
+    let other = match (whom.role_id, whom.user_id) {
+        (Some(id), None) => {
+            access.require_above(roles::find(&mut tx, server_id, id).await?.position)?;
+            Access::of_role(&mut tx, server_id, id).await?
+        }
+        (None, Some(id)) => {
+            let person = Access::load(&mut tx, server_id, id).await?;
+            access.require_above_member(&mut tx, id).await?;
+            person
+        }
+        _ => return invalid("Choose either a role_id or a user_id."),
+    };
+    let channels = access
+        .visible_channels(&mut tx)
+        .await?
+        .into_iter()
+        .filter(|id| other.can_view(*id))
+        .map(|id| SeenChannel { id, permissions: other.channel(id) })
+        .collect();
+    Ok(Json(Seen { permissions: other.server, channels }))
+}
+
+/// Everything read in it is from the same moment.
+async fn snapshot(app: &App) -> Result<Transaction<'static, Postgres>> {
+    Ok(app.db.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").await?)
+}
+
+/// Goes in the address of a request that changes permissions.
+///
+/// Unknown names are refused, or a misspelled `dry_run` would save the change.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Trial {
+    /// Answer with what the change would do, and save nothing.
+    #[serde(default)]
+    dry_run: bool,
+    /// The `check` from an earlier trial run. Save only if it would still do the same.
+    expect: Option<String>,
+}
+
+/// What a change does, the same in every one of `channels`.
+#[derive(Serialize)]
+pub struct Effect {
+    channels: Vec<Uuid>,
+    /// Channels in the same group with overrides of their own.
+    unchanged_channels: Vec<Uuid>,
+    people: Vec<Person>,
+    /// Whether more people are affected than are listed.
+    more_people: bool,
+    check: String,
+}
+
+#[derive(Serialize)]
+struct Person {
+    user_id: Uuid,
+    gained: Permissions,
+    lost: Permissions,
+}
+
+/// Saves a change that was made in `tx`, or for a trial run undoes it and says what it
+/// would have done. `before` and `after` are the overrides in force in that place.
+pub async fn finish(
+    mut tx: Transaction<'static, Postgres>,
+    access: &Access,
+    trial: Trial,
+    before: &[Override],
+    after: &[Override],
+    place: Place,
+) -> Result<Response> {
+    if trial.dry_run || trial.expect.is_some() {
+        let effect = effect(&mut tx, access, before, after, place).await?;
+        if trial.dry_run {
+            tx.rollback().await?;
+            return Ok(Json(effect).into_response());
+        }
+        if trial.expect.is_some_and(|expected| expected != effect.check) {
+            return Err(Error::Conflict("This would now do something else. Look again first."));
+        }
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn effect(
+    db: &mut PgConnection,
+    access: &Access,
+    before: &[Override],
+    after: &[Override],
+    place: Place,
+) -> Result<Effect> {
+    let (channels, unchanged_channels) = match place {
+        Place::Channel(id) => (vec![id], vec![]),
+        Place::Group(id) => {
+            let all: Vec<(Uuid, bool)> = sqlx::query_as(
+                "SELECT id, follows_group FROM channels WHERE group_id = $1 ORDER BY id",
+            )
+            .bind(id)
+            .fetch_all(&mut *db)
+            .await?;
+            let (following, own): (Vec<_>, Vec<_>) =
+                all.into_iter().filter(|c| access.can_view(c.0)).partition(|c| c.1);
+            (following.iter().map(|c| c.0).collect(), own.iter().map(|c| c.0).collect())
+        }
+    };
+    let mut people = if channels.is_empty() {
+        vec![]
+    } else {
+        affected(db, access.server_id, before, after).await?
+    };
+    let check = serde_json::to_vec(&(&channels, &unchanged_channels, &people))
+        .map_err(|e| Error::Internal(e.to_string()))?;
+    let check = Sha256::digest(&check).iter().map(|byte| format!("{byte:02x}")).collect();
+    let more_people = people.len() > PEOPLE;
+    people.truncate(PEOPLE);
+    Ok(Effect { channels, unchanged_channels, people, more_people, check })
+}
+
+/// Compares what each member may do under the two sets of overrides. Timeouts are left
+/// out, because the change will still be there when they end.
+async fn affected(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    before: &[Override],
+    after: &[Override],
+) -> Result<Vec<Person>> {
+    let everyone = roles::everyone(db, server_id).await?;
+    let members: Vec<(Uuid, bool, Permissions, Vec<Uuid>)> = sqlx::query_as(
+        "SELECT m.user_id, m.user_id = s.owner_id, bit_or(r.permissions), array_agg(r.id)
+         FROM servers s
+         JOIN members m ON m.server_id = s.id
+         CROSS JOIN LATERAL (
+             SELECT $2::uuid AS id
+             UNION ALL
+             SELECT role_id FROM member_roles
+             WHERE server_id = m.server_id AND user_id = m.user_id) held
+         JOIN roles r ON r.id = held.id
+         WHERE s.id = $1 GROUP BY m.user_id, s.owner_id ORDER BY m.user_id",
+    )
+    .bind(server_id)
+    .bind(everyone)
+    .fetch_all(db)
+    .await?;
+    let people = members.into_iter().filter_map(|(user_id, is_owner, held, role_ids)| {
+        let held = everywhere(is_owner, held);
+        if held == Permissions::ALL {
+            return None;
+        }
+        let result = |overrides: &[Override]| {
+            let mut layers = Layers::default();
+            for o in overrides {
+                if let Some(layer) = o.layer(user_id, everyone, |id| role_ids.contains(&id)) {
+                    layers.add(layer, o.allow, o.deny);
+                }
+            }
+            layers.apply(held)
+        };
+        let (old, new) = (result(before), result(after));
+        (old != new).then(|| Person { user_id, gained: new & !old, lost: old & !new })
+    });
+    Ok(people.collect())
+}

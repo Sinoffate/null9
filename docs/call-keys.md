@@ -1,8 +1,9 @@
 # Call keys
 
 How the people in a call agree on keys that no server sees. The choice of MLS and
-OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). Nothing here is
-built yet.
+OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
+for groups and commits, and the app's side of a group, are in `call-keys/`. The app does
+not use them yet.
 
 ## The idea
 
@@ -301,8 +302,8 @@ From step 3 it also stores each device's public key, next to the session.
 
 - **Whoever runs the server** can see who is in a call, who speaks and when, and packet
   sizes. LiveKit reads a loudness value from each audio packet, so turning off quiet
-  detection would not hide this. A constant bitrate would hide what packet sizes reveal,
-  and step 2 measures its effect on quality.
+  detection would not hide this. The app sends voice at a constant bitrate, which hides
+  what packet sizes reveal. See [voice settings](voice-settings.md).
 - **A member faking another member.** Everyone in a call can work out every sender's
   key, so someone who also controls the media server could fake another member's audio.
 - **A member disrupting a call.** Someone allowed into a call can interrupt it, with
@@ -324,11 +325,14 @@ From step 3 it also stores each device's public key, next to the session.
 - **Faking by a removed person.** With the media server's help, they could fake audio
   until the old keys are overwritten.
 - **Blocking.** A hostile server can always refuse, delay or end a call.
+- **Reading the app's memory.** OpenMLS's own store deletes old secrets without
+  overwriting them first, so someone who can already read the app's memory might find
+  them. Nothing is written to disk, and media keys are overwritten.
 - A device that is already compromised, or a person who records the call.
 
 ## What gets built when
 
-| Step 2 | Step 3 | Step 4 |
+| Step 2 | Step 3 | Step 7 |
 | --- | --- | --- |
 | The group, commits, welcomes and recovery | Device keys remembered between calls | Outside security review |
 | Keys for each sender, changed on every join and leave | Verifying a person once | Protection against future quantum computers, if the standard is ready |

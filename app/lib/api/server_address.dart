@@ -1,0 +1,83 @@
+import 'package:flutter/foundation.dart';
+
+/// Where a Null9 server is. Always HTTPS, except on this machine.
+@immutable
+class ServerAddress {
+  const ServerAddress._(this._base);
+
+  /// Reads what someone typed. Throws a [FormatException] with a message for
+  /// them if it can't be used.
+  factory ServerAddress.parse(String typed) {
+    final text = typed.trim();
+    final uri = Uri.tryParse(text.contains('://') ? text : 'https://$text');
+    if (uri == null ||
+        !_host.hasMatch(uri.host) ||
+        !const {'http', 'https'}.contains(uri.scheme) ||
+        uri.userInfo.isNotEmpty ||
+        !const {'', '/'}.contains(uri.path) ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      throw const FormatException(
+        'Enter a server address like voice.example.org.',
+      );
+    }
+    if (uri.scheme == 'http' && !_thisMachine.contains(uri.host)) {
+      throw const FormatException(
+        'That address is not protected. It must start with https://.',
+      );
+    }
+    return ServerAddress._(
+      Uri(
+        scheme: uri.scheme,
+        host: uri.host,
+        port: uri.hasPort ? uri.port : null,
+      ),
+    );
+  }
+
+  static const _thisMachine = {'localhost', '127.0.0.1', '::1'};
+  static final _host = RegExp(r'^[a-z0-9.:-]+$');
+
+  final Uri _base;
+
+  Uri api(String path, [Map<String, String>? query]) => _base.replace(
+    path: '/api/v1$path',
+    queryParameters: query == null || query.isEmpty ? null : query,
+  );
+
+  Uri get live => api('/live').replace(scheme: _isPlain ? 'ws' : 'wss');
+
+  bool get _isPlain => _base.scheme == 'http';
+
+  @override
+  bool operator ==(Object other) =>
+      other is ServerAddress && other._base == _base;
+
+  @override
+  int get hashCode => _base.hashCode;
+
+  /// As people write it. [ServerAddress.parse] reads it back.
+  @override
+  String toString() => _isPlain ? '$_base' : _base.authority;
+}
+
+/// An invite as people pass it on: the server's address and a code.
+class Invitation {
+  const Invitation(this.address, this.code);
+
+  factory Invitation.parse(String typed) {
+    final [address, ...rest] = typed.trim().split('#');
+    if (rest.length != 1 || rest.single.trim().isEmpty) {
+      throw const FormatException(
+        'Paste the whole invite, like voice.example.org#code.',
+      );
+    }
+    return Invitation(ServerAddress.parse(address), rest.single.trim());
+  }
+
+  final ServerAddress address;
+  final String code;
+
+  @override
+  String toString() => '$address#$code';
+}

@@ -1,0 +1,242 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+import 'models.dart';
+import 'null9_api.dart';
+import 'server_address.dart';
+
+/// One connection for live updates.
+abstract interface class LiveSocket {
+  Stream<String> get messages;
+
+  /// Why the server closed it, once [messages] has ended.
+  int? get closeCode;
+  void send(String message);
+  void close();
+}
+
+/// Opens a [LiveSocket] over the network.
+Future<LiveSocket> connectLive(ServerAddress address, String token) async {
+  try {
+    final socket = await WebSocket.connect(
+      '${address.live}',
+      headers: {HttpHeaders.authorizationHeader: 'Bearer $token'},
+    ).timeout(const Duration(seconds: 15));
+    // Notices a connection that died without a word.
+    socket.pingInterval = const Duration(seconds: 25);
+    return _NetworkSocket(socket);
+  } on WebSocketException catch (error) {
+    if (error.httpStatusCode == HttpStatus.unauthorized) {
+      throw const ApiException(
+        ApiProblem.signedOut,
+        'You have been signed out. Sign in again.',
+      );
+    }
+    throw ApiException.offline;
+  } on IOException {
+    throw ApiException.offline;
+  } on TimeoutException {
+    throw ApiException.offline;
+  }
+}
+
+class _NetworkSocket implements LiveSocket {
+  _NetworkSocket(this._socket);
+
+  final WebSocket _socket;
+
+  @override
+  Stream<String> get messages =>
+      _socket.where((message) => message is String).cast<String>();
+
+  @override
+  int? get closeCode => _socket.closeCode;
+
+  @override
+  void send(String message) => _socket.add(message);
+
+  @override
+  void close() => unawaited(_socket.close());
+}
+
+sealed class LiveUpdate {
+  const LiveUpdate();
+
+  /// Null for a kind that this version of the app does not know.
+  static LiveUpdate? read(Json json) => switch (json['type']) {
+    'ready' => LiveReady((json['cursors'] as Json).cast<String, int>()),
+    'event' => LiveEvent(
+      serverId: json['server_id'] as String,
+      seq: json['seq'] as int,
+      kind: json['kind'] as String,
+      message: switch (json['message']) {
+        final Json message => Message.fromJson(message),
+        _ => null,
+      },
+    ),
+    'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
+    'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
+    'removed' => LiveRemoved(json['server_id'] as String),
+    'channel_read' => LiveChannelRead(
+      json['channel_id'] as String,
+      json['seq'] as int,
+    ),
+    _ => null,
+  };
+}
+
+class LiveReady extends LiveUpdate {
+  const LiveReady(this.cursors);
+  final Map<String, int> cursors;
+}
+
+class LiveEvent extends LiveUpdate {
+  const LiveEvent({
+    required this.serverId,
+    required this.seq,
+    required this.kind,
+    this.message,
+  });
+
+  final String serverId;
+  final int seq;
+  final String kind;
+  final Message? message;
+}
+
+/// Too much was missed: load the server again.
+class LiveResync extends LiveUpdate {
+  const LiveResync(this.serverId, this.seq);
+  final String serverId;
+  final int seq;
+}
+
+class LiveJoined extends LiveUpdate {
+  const LiveJoined(this.serverId, this.seq);
+  final String serverId;
+  final int seq;
+}
+
+class LiveRemoved extends LiveUpdate {
+  const LiveRemoved(this.serverId);
+  final String serverId;
+}
+
+class LiveChannelRead extends LiveUpdate {
+  const LiveChannelRead(this.channelId, this.seq);
+  final String channelId;
+  final int seq;
+}
+
+@immutable
+class LiveStatus {
+  const LiveStatus({this.isConnected = false, this.retryAt});
+
+  final bool isConnected;
+
+  /// When it tries again, while there is no connection.
+  final DateTime? retryAt;
+}
+
+/// Keeps a connection for live updates open, and opens it again when it is lost.
+class LiveUpdates {
+  LiveUpdates({
+    required this.connect,
+    required this.cursors,
+    required this.onUpdate,
+    required this.onSignedOut,
+  });
+
+  final Future<LiveSocket> Function() connect;
+
+  /// The last event seen in each server.
+  final Map<String, int> Function() cursors;
+  final void Function(LiveUpdate update) onUpdate;
+  final void Function() onSignedOut;
+
+  final ValueNotifier<LiveStatus> status = ValueNotifier(const LiveStatus());
+
+  static const _sessionEnded = 4001;
+  static const _longestWait = 30;
+
+  final _random = Random();
+  LiveSocket? _socket;
+  Timer? _retry;
+  int _failures = 0;
+
+  /// Changes with every attempt, so that an old one can tell it was replaced.
+  int _attempt = 0;
+
+  void start() => unawaited(_run(++_attempt));
+
+  void tryNow() {
+    if (_retry?.isActive ?? false) {
+      _retry!.cancel();
+      start();
+    }
+  }
+
+  void stop() {
+    _attempt++;
+    _retry?.cancel();
+    _socket?.close();
+    _socket = null;
+  }
+
+  Future<void> _run(int attempt) async {
+    try {
+      final socket = await connect();
+      if (attempt != _attempt) return socket.close();
+      _socket = socket;
+      socket.send(jsonEncode({'type': 'resume', 'cursors': cursors()}));
+      var isBroken = false;
+      await for (final text in socket.messages) {
+        if (attempt != _attempt) return;
+        if (isBroken) continue;
+        final LiveUpdate? update;
+        try {
+          update = LiveUpdate.read(jsonDecode(text) as Json);
+        } on Object {
+          // Later updates must not hide that this one was missed.
+          isBroken = true;
+          socket.close();
+          continue;
+        }
+        if (update == null) continue;
+        if (update is LiveReady) {
+          _failures = 0;
+          status.value = const LiveStatus(isConnected: true);
+        }
+        onUpdate(update);
+      }
+      if (attempt != _attempt) return;
+      if (socket.closeCode == _sessionEnded) return _end();
+    } on ApiException catch (error) {
+      if (attempt != _attempt) return;
+      if (error.problem == ApiProblem.signedOut) return _end();
+    } on IOException {
+      if (attempt != _attempt) return;
+    }
+    _socket = null;
+    _waitThenRetry();
+  }
+
+  void _end() {
+    stop();
+    onSignedOut();
+  }
+
+  void _waitThenRetry() {
+    final seconds = min(_longestWait, 1 << min(_failures++, 5));
+    // Spread out, so that a restarted server is not asked by everyone at once.
+    final wait = Duration(
+      milliseconds: seconds * 1000 - _random.nextInt(seconds * 250),
+    );
+    status.value = LiveStatus(retryAt: DateTime.now().add(wait));
+    _retry = Timer(wait, start);
+  }
+}

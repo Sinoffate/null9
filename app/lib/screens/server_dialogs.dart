@@ -1,0 +1,256 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/null9_api.dart';
+import '../api/server_address.dart';
+import '../state/session.dart';
+import '../theme/palette.dart';
+import 'parts.dart';
+
+Future<void> showInviteDialog(BuildContext context, Session session) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Invite people'),
+        scrollable: true,
+        content: SizedBox(width: 520, child: InviteMaker(session: session)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+
+/// Makes an invite to the server on screen.
+class InviteMaker extends StatefulWidget {
+  const InviteMaker({super.key, required this.session});
+
+  final Session session;
+
+  @override
+  State<InviteMaker> createState() => _InviteMakerState();
+}
+
+class _InviteMakerState extends State<InviteMaker> {
+  int _people = 1;
+  int _days = 7;
+  bool _isBusy = false;
+  String? _invite;
+  String? _problem;
+
+  Future<void> _make() async {
+    setState(() {
+      _isBusy = true;
+      _problem = _invite = null;
+    });
+    try {
+      final session = widget.session;
+      final code = await session.api.createInvite(
+        session.serverId!,
+        maxUses: _people,
+        expiresInHours: _days * 24,
+      );
+      _invite = '${Invitation(session.address, code)}';
+    } on ApiException catch (error) {
+      _problem = error.message;
+    }
+    if (mounted) setState(() => _isBusy = false);
+  }
+
+  Widget _choice(
+    String label,
+    int value,
+    Map<int, String> choices,
+    void Function(int) onChanged,
+  ) => SizedBox(
+    width: 240,
+    child: DropdownButtonFormField<int>(
+      initialValue: value,
+      decoration: InputDecoration(labelText: label),
+      items: [
+        for (final MapEntry(:key, value: text) in choices.entries)
+          DropdownMenuItem(value: key, child: Text(text)),
+      ],
+      onChanged: (picked) => setState(() => onChanged(picked!)),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 16,
+    children: [
+      Wrap(
+        spacing: 16,
+        runSpacing: 16,
+        children: [
+          _choice('Invite works for', _people, const {
+            1: '1 person',
+            5: '5 people',
+            25: '25 people',
+            100: '100 people',
+          }, (people) => _people = people),
+          _choice('Invite ends after', _days, const {
+            1: '1 day',
+            7: '7 days',
+            30: '30 days',
+          }, (days) => _days = days),
+        ],
+      ),
+      if (_problem case final problem?) Problem(problem),
+      if (_invite case final invite?) ...[
+        SelectableText(
+          invite,
+          style: const TextStyle(fontFamily: Palette.codeFont, fontSize: 16),
+        ),
+        Text(
+          'Anyone who has this can join, so send it only to those you mean.',
+          style: TextStyle(color: context.palette.muted),
+        ),
+      ],
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        children: [
+          if (_invite case final invite?)
+            FilledButton(
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.maybeOf(context);
+                await Clipboard.setData(ClipboardData(text: invite));
+                messenger?.showSnackBar(
+                  const SnackBar(content: Text('Invite copied.')),
+                );
+              },
+              child: const Text('Copy invite'),
+            ),
+          if (_invite == null)
+            FilledButton(
+              onPressed: _isBusy ? null : _make,
+              child: const Text('Make invite'),
+            )
+          else
+            OutlinedButton(
+              onPressed: _isBusy ? null : _make,
+              child: const Text('Make another'),
+            ),
+        ],
+      ),
+    ],
+  );
+}
+
+Future<void> showAddServerDialog(BuildContext context, Session session) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Add a server'),
+        scrollable: true,
+        content: SizedBox(
+          width: 420,
+          child: ServerAdder(
+            session: session,
+            onDone: () => Navigator.pop(context),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+
+/// Joins another server with an invite, or makes one.
+class ServerAdder extends StatefulWidget {
+  const ServerAdder({super.key, required this.session, this.onDone});
+
+  final Session session;
+  final VoidCallback? onDone;
+
+  @override
+  State<ServerAdder> createState() => _ServerAdderState();
+}
+
+class _ServerAdderState extends State<ServerAdder> {
+  final _invite = TextEditingController();
+  final _name = TextEditingController();
+  bool _isBusy = false;
+  String? _problem;
+
+  @override
+  void dispose() {
+    _invite.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _do(Future<void> Function() action) async {
+    if (_isBusy) return;
+    setState(() {
+      _isBusy = true;
+      _problem = null;
+    });
+    try {
+      await action();
+      if (mounted) widget.onDone?.call();
+    } on FormatException catch (error) {
+      _problem = error.message;
+    } on ApiException catch (error) {
+      _problem = error.message;
+    }
+    if (mounted) setState(() => _isBusy = false);
+  }
+
+  Future<void> _join() => _do(() async {
+    final invite = Invitation.parse(_invite.text);
+    if (invite.address != widget.session.address) {
+      throw FormatException(
+        'That invite is for ${invite.address}. Sign out to join it.',
+      );
+    }
+    await widget.session.acceptInvite(invite.code);
+  });
+
+  Future<void> _make() => _do(() async {
+    final name = _name.text.trim();
+    if (name.isEmpty) throw const FormatException('Give the server a name.');
+    await widget.session.createServer(name);
+  });
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 16,
+    children: [
+      LabelledField(
+        label: 'Invite',
+        hint: 'voice.example.org#code',
+        controller: _invite,
+        isEnabled: !_isBusy,
+        onSubmitted: _join,
+      ),
+      FilledButton(
+        onPressed: _isBusy ? null : _join,
+        child: const Text('Use invite'),
+      ),
+      if (widget.session.account.isAdmin) ...[
+        LabelledField(
+          label: 'Name of a new server',
+          controller: _name,
+          isEnabled: !_isBusy,
+          onSubmitted: _make,
+        ),
+        OutlinedButton(
+          onPressed: _isBusy ? null : _make,
+          child: const Text('Make server'),
+        ),
+      ],
+      if (_problem case final problem?) Problem(problem),
+    ],
+  );
+}

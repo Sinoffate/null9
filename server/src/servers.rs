@@ -1,5 +1,6 @@
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -66,6 +67,9 @@ pub struct Details {
     server: Server,
     /// What the caller may do in the server as a whole.
     permissions: Permissions,
+    /// When the caller's timeout ends, if they have one.
+    #[serde(with = "time::serde::rfc3339::option")]
+    timed_out_until: Option<OffsetDateTime>,
     roles: Vec<Role>,
     groups: Vec<Group>,
     /// Only the channels the caller can see.
@@ -169,6 +173,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     Ok(Details {
         server,
         permissions: access.server,
+        timed_out_until: access.timed_out_until,
         roles,
         groups,
         channels,

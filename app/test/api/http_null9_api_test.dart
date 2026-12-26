@@ -1,0 +1,181 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/http_null9_api.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/api/server_address.dart';
+
+const _message = {
+  'id': 'm1',
+  'channel_id': 'c1',
+  'seq': 7,
+  'author_id': 'u1',
+  'author_username': 'ann',
+  'author_name': 'Ann',
+  'thread_root_id': null,
+  'body': 'Hello',
+  'nonce': 'n1',
+  'created_at': '2026-12-26T10:00:00Z',
+  'edited_at': null,
+  'deleted': false,
+  'reply_count': 2,
+  'last_reply_at': '2026-12-26T11:00:00Z',
+  'last_reply_by': 'u2',
+};
+
+/// Talks to a real HTTP server on this machine.
+void main() {
+  late HttpServer server;
+  late HttpNull9Api api;
+  late Future<void> Function(HttpRequest request, Object? body) answer;
+  final requests = <(String, String, Object?, String?)>[];
+
+  Future<void> reply(HttpRequest request, int status, [Object? body]) async {
+    request.response.statusCode = status;
+    if (body != null) request.response.write(jsonEncode(body));
+    await request.response.close();
+  }
+
+  setUp(() async {
+    requests.clear();
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      final text = await utf8.decodeStream(request);
+      final body = text.isEmpty ? null : jsonDecode(text);
+      requests.add((
+        request.method,
+        '${request.uri}',
+        body,
+        request.headers.value('authorization'),
+      ));
+      await answer(request, body);
+    });
+    api = HttpNull9Api(
+      ServerAddress.parse('http://127.0.0.1:${server.port}'),
+      timeout: const Duration(milliseconds: 500),
+    );
+  });
+  tearDown(() async {
+    api.close();
+    await server.close(force: true);
+  });
+
+  test('signs in without a token, then sends the one it is given', () async {
+    answer = (request, _) => reply(request, 200, {
+      'account': {
+        'id': 'u1',
+        'username': 'ann',
+        'display_name': 'Ann',
+        'is_admin': true,
+      },
+      'token': 'secret',
+    });
+    final signedIn = await api.signIn(username: 'ann', password: 'long enough');
+    expect(signedIn.account.displayName, 'Ann');
+    expect(signedIn.account.isAdmin, isTrue);
+    expect(requests.single.$2, '/api/v1/sign-in');
+    expect(requests.single.$4, isNull);
+
+    api.token = signedIn.token;
+    answer = (request, _) => reply(request, 204);
+    await api.signOut();
+    expect(requests.last.$4, 'Bearer secret');
+  });
+
+  test('reads a page of messages', () async {
+    answer = (request, _) => reply(request, 200, {
+      'messages': [_message],
+      'has_more': true,
+    });
+    final page = await api.messages('c1', before: 9);
+    expect(requests.single.$2, '/api/v1/channels/c1/messages?before=9');
+    expect(page.hasMore, isTrue);
+    expect(page.messages.single.body, 'Hello');
+    expect(page.messages.single.replyCount, 2);
+    expect(
+      page.messages.single.createdAt.toUtc(),
+      DateTime.utc(2026, 12, 26, 10),
+    );
+  });
+
+  test('sends a reply with its nonce', () async {
+    answer = (request, _) => reply(request, 201, _message);
+    await api.send('c1', body: 'Hi', nonce: 'n1', threadRootId: 'm0');
+    expect(requests.single.$3, {
+      'body': 'Hi',
+      'nonce': 'n1',
+      'thread_root_id': 'm0',
+    });
+  });
+
+  test('passes on what the server says is wrong', () async {
+    answer = (request, _) => reply(request, 403, {
+      'error': {'code': 'forbidden', 'message': 'Not allowed here.'},
+    });
+    await expectLater(
+      api.servers(),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.problem, 'problem', ApiProblem.forbidden)
+            .having((e) => e.message, 'message', 'Not allowed here.'),
+      ),
+    );
+  });
+
+  test('reports an ended session, but not a wrong password', () async {
+    var ended = 0;
+    api.onSignedOut = () => ended++;
+    answer = (request, _) => reply(request, 401, {
+      'error': {'code': 'unauthorized', 'message': 'No.'},
+    });
+    await expectLater(
+      api.signIn(username: 'ann', password: 'wrong'),
+      throwsA(isA<ApiException>()),
+    );
+    expect(ended, 0);
+    api.token = 'old';
+    await expectLater(api.servers(), throwsA(isA<ApiException>()));
+    expect(ended, 1);
+  });
+
+  test('says so when something else answers', () async {
+    answer = (request, _) async {
+      request.response.write('<html>Welcome to nginx</html>');
+      await request.response.close();
+    };
+    await expectLater(
+      api.servers(),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.problem,
+          'problem',
+          ApiProblem.notNull9,
+        ),
+      ),
+    );
+  });
+
+  test('never follows a redirect with the token', () async {
+    api.token = 'secret';
+    answer = (request, _) =>
+        request.response.redirect(Uri.parse('/api/v1/elsewhere'));
+    await expectLater(api.servers(), throwsA(isA<ApiException>()));
+    expect(requests, hasLength(1));
+  });
+
+  test('counts silence and refusal as offline', () async {
+    final offline = throwsA(
+      isA<ApiException>().having(
+        (e) => e.problem,
+        'problem',
+        ApiProblem.offline,
+      ),
+    );
+    answer = (request, _) => Completer<void>().future;
+    await expectLater(api.servers(), offline);
+    await server.close(force: true);
+    await expectLater(api.servers(), offline);
+  });
+}

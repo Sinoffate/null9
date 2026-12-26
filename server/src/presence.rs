@@ -1,0 +1,153 @@
+//! Keeps track of who is online and who is in each voice channel. Nothing is stored:
+//! once a second it looks at the open connections and asks the media server, so the
+//! answer is right again soon after either server restarts.
+
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
+    time::Duration,
+};
+
+use serde::Serialize;
+use tokio::time::{self, MissedTickBehavior};
+use uuid::Uuid;
+
+use crate::{App, access::Access, calls, error::Result, media::Media};
+
+const EVERY: Duration = Duration::from_secs(1);
+/// For how many seconds in a row the media server may fail before its calls are taken
+/// to have ended.
+const FAILURES_ALLOWED: u32 = 10;
+
+/// Every server that has someone online or in a call.
+pub type Everywhere = HashMap<Uuid, Arc<Present>>;
+pub type Calls = BTreeMap<Uuid, BTreeMap<Uuid, InCall>>;
+
+/// One person in a call, whichever device they use.
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+pub struct InCall {
+    sharing_screen: bool,
+}
+
+/// Who is present in one server.
+#[derive(Clone, Default, PartialEq, Serialize)]
+pub struct Present {
+    online: BTreeSet<Uuid>,
+    /// The people in each voice channel.
+    calls: Calls,
+}
+
+impl Present {
+    /// Without the channels that this person cannot see.
+    pub fn seen_by(&self, access: &Access) -> Self {
+        let calls = self.calls.iter().filter(|(id, _)| access.can_view(**id));
+        Self { online: self.online.clone(), calls: calls.map(|(k, v)| (*k, v.clone())).collect() }
+    }
+}
+
+/// Keeps `app.presence` up to date, and calls in line with permissions, for ever.
+pub async fn watch(app: App) {
+    let mut ticks = time::interval(EVERY);
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut calls = Calls::new();
+    let mut failures = 0;
+    let mut database_failed = false;
+    loop {
+        ticks.tick().await;
+        if let Some(media) = &app.media {
+            match look(&app, media).await {
+                Ok(now) => {
+                    if failures >= FAILURES_ALLOWED {
+                        tracing::info!("the media server answers again");
+                    }
+                    failures = 0;
+                    calls = now;
+                }
+                Err(error) => {
+                    failures = failures.saturating_add(1);
+                    if failures == FAILURES_ALLOWED {
+                        tracing::warn!(?error, "the media server does not answer");
+                        calls.clear();
+                    }
+                }
+            }
+        }
+        let online = app.connections.people();
+        if online.is_empty() {
+            // Nobody to tell, so leave the database alone.
+            app.presence.send_replace(Arc::default());
+            continue;
+        }
+        match find(&app, &online, &calls).await {
+            Ok(now) => {
+                database_failed = false;
+                publish(&app, now);
+            }
+            Err(error) => {
+                if !database_failed {
+                    tracing::warn!(?error, "could not work out who is present");
+                }
+                database_failed = true;
+            }
+        }
+    }
+}
+
+/// Finds everyone in a call, and corrects what they may do there.
+async fn look(app: &App, media: &Media) -> Result<Calls> {
+    let devices = media.devices().await?;
+    if let Err(error) = calls::enforce(app, media, &devices).await {
+        tracing::warn!(?error, "could not bring calls in line with permissions, trying again");
+    }
+    let mut calls = Calls::new();
+    for device in devices {
+        if let Some((user, _)) = device.owner() {
+            let people = calls.entry(device.channel_id).or_default();
+            people.entry(user).or_default().sharing_screen |= device.sharing_screen;
+        }
+    }
+    Ok(calls)
+}
+
+async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid, Present>> {
+    let mut found = HashMap::<Uuid, Present>::new();
+    let members: Vec<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT server_id, user_id FROM members WHERE user_id = ANY($1)")
+            .bind(online)
+            .fetch_all(&app.db)
+            .await?;
+    for (server, user) in members {
+        found.entry(server).or_default().online.insert(user);
+    }
+    if !calls.is_empty() {
+        let channels: Vec<(Uuid, Uuid)> =
+            sqlx::query_as("SELECT server_id, id FROM channels WHERE id = ANY($1)")
+                .bind(calls.keys().copied().collect::<Vec<_>>())
+                .fetch_all(&app.db)
+                .await?;
+        for (server, channel) in channels {
+            found.entry(server).or_default().calls.insert(channel, calls[&channel].clone());
+        }
+    }
+    Ok(found)
+}
+
+/// Keeps the same `Arc` for a server where nothing changed, so that connections can
+/// tell at a glance.
+fn publish(app: &App, now: HashMap<Uuid, Present>) {
+    app.presence.send_if_modified(|before| {
+        let next: Everywhere = now
+            .into_iter()
+            .map(|(id, present)| match before.get(&id) {
+                Some(same) if **same == present => (id, Arc::clone(same)),
+                _ => (id, Arc::new(present)),
+            })
+            .collect();
+        let changed = next.len() != before.len()
+            || next.iter().any(|(id, p)| !before.get(id).is_some_and(|b| Arc::ptr_eq(b, p)));
+        if changed {
+            *before = Arc::new(next);
+        }
+        changed
+    });
+}

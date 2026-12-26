@@ -11,6 +11,7 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::{Json, Path, Query},
+    overrides,
     permissions::Permissions,
     text,
 };
@@ -136,7 +137,8 @@ pub async fn ban(
     let banned = sqlx::query(
         "INSERT INTO bans (server_id, user_id, banned_by, reason)
          SELECT $1, id, $3, $4 FROM users WHERE id = $2
-         ON CONFLICT (server_id, user_id) DO UPDATE SET reason = excluded.reason",
+         ON CONFLICT (server_id, user_id) DO UPDATE
+             SET reason = excluded.reason, banned_by = excluded.banned_by",
     )
     .bind(server_id)
     .bind(user_id)
@@ -184,6 +186,7 @@ async fn remove_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) ->
         .bind(user_id)
         .execute(&mut *db)
         .await?;
+    overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
     Ok(true)
 }
