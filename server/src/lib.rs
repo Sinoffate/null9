@@ -1,0 +1,178 @@
+//! The Null9 server: accounts, servers, channels, roles, messages and call access.
+//! The interface it offers to apps is described in `docs/server-api.md`.
+
+use std::{net::SocketAddr, ops::Deref, sync::Arc, time::Duration, time::Instant};
+
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, MatchedPath, Request, State},
+    http::{HeaderValue, StatusCode, header::CACHE_CONTROL},
+    middleware::{self, Next},
+    response::Response,
+    routing::{delete, get, patch, post, put},
+};
+use sqlx::{PgPool, migrate::Migrator};
+use tokio::{
+    net::TcpListener,
+    sync::{Semaphore, broadcast},
+};
+use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
+
+mod access;
+pub mod accounts;
+pub mod auth;
+mod calls;
+mod channels;
+pub mod config;
+pub mod error;
+pub mod events;
+mod extract;
+mod invites;
+mod limits;
+mod live;
+mod members;
+mod messages;
+mod permissions;
+mod roles;
+mod servers;
+pub mod text;
+
+pub static MIGRATOR: Migrator = sqlx::migrate!();
+
+/// What every request handler shares.
+#[derive(Clone)]
+pub struct App(Arc<Shared>);
+
+pub struct Shared {
+    pub db: PgPool,
+    pub config: config::Config,
+    limits: limits::Limits,
+    password_slots: Semaphore,
+    connections: live::Connections,
+    wakes: broadcast::Sender<events::Wake>,
+}
+
+impl Deref for App {
+    type Target = Shared;
+    fn deref(&self) -> &Shared {
+        &self.0
+    }
+}
+
+impl App {
+    pub fn new(db: PgPool, config: config::Config) -> Self {
+        Self(Arc::new(Shared {
+            db,
+            config,
+            limits: limits::Limits::default(),
+            password_slots: Semaphore::new(4),
+            connections: live::Connections::default(),
+            wakes: broadcast::Sender::new(1024),
+        }))
+    }
+}
+
+/// Serves requests until `stop` completes.
+pub async fn serve(
+    app: App,
+    listener: TcpListener,
+    stop: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
+    let background = [
+        tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
+        tokio::spawn(events::clean_up(app.db.clone())),
+    ];
+    let wakes = app.wakes.clone();
+    let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
+    let result = axum::serve(listener, service)
+        .with_graceful_shutdown(async move {
+            stop.await;
+            let _ = wakes.send(events::Wake::Stopping);
+        })
+        .await;
+    for task in background {
+        task.abort();
+    }
+    result
+}
+
+fn router(app: App) -> Router {
+    let api = Router::new()
+        .route("/register", post(accounts::register))
+        .route("/sign-in", post(accounts::sign_in))
+        .route("/sign-out", post(accounts::sign_out))
+        .route("/me", get(accounts::me).patch(accounts::update_me))
+        .route("/me/password", put(accounts::change_password))
+        .route("/me/sessions", get(accounts::sessions))
+        .route("/me/sessions/{session}", delete(accounts::delete_session))
+        .route("/invites/accept", post(invites::accept))
+        .route("/servers", get(servers::list).post(servers::create))
+        .route(
+            "/servers/{server}",
+            get(servers::get).patch(servers::update).delete(servers::delete),
+        )
+        .route("/servers/{server}/owner", put(servers::change_owner))
+        .route("/servers/{server}/search", post(messages::search))
+        .route("/servers/{server}/members", get(members::list))
+        .route("/servers/{server}/members/{user}", delete(members::remove))
+        .route(
+            "/servers/{server}/members/{user}/roles/{role}",
+            put(roles::give).delete(roles::take),
+        )
+        .route("/servers/{server}/bans", get(members::bans))
+        .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
+        .route("/servers/{server}/roles", post(roles::create))
+        .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
+        .route("/servers/{server}/invites", get(invites::list).post(invites::create))
+        .route("/servers/{server}/invites/{invite}", delete(invites::delete))
+        .route("/servers/{server}/groups", post(channels::create_group))
+        .route(
+            "/servers/{server}/groups/{group}",
+            patch(channels::update_group).delete(channels::delete_group),
+        )
+        .route("/servers/{server}/channels", post(channels::create))
+        .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
+        .route("/channels/{channel}/overrides", get(channels::overrides))
+        .route("/channels/{channel}/overrides/{role}", put(channels::set_override))
+        .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
+        .route("/channels/{channel}/read", put(messages::mark_read))
+        .route("/channels/{channel}/call", post(calls::join))
+        .route("/messages/{message}", patch(messages::update).delete(messages::delete))
+        .route("/messages/{message}/replies", get(messages::replies))
+        .route("/live", get(live::connect));
+    Router::new()
+        .route("/healthz", get(health))
+        .nest("/api/v1", api)
+        .fallback(async || error::Error::NotFound)
+        .layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::SERVICE_UNAVAILABLE,
+            Duration::from_secs(30),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
+        .layer(middleware::from_fn(log))
+        .with_state(app)
+}
+
+async fn health(State(app): State<App>) -> error::Result<&'static str> {
+    sqlx::query("SELECT 1").execute(&app.db).await?;
+    Ok("ok")
+}
+
+/// Logs the route's pattern, never the address itself, a header or a body.
+async fn log(request: Request, next: Next) -> Response {
+    let method = request.method().clone();
+    let route = request.extensions().get::<MatchedPath>().cloned();
+    let started = Instant::now();
+    let response = next.run(request).await;
+    tracing::info!(
+        %method,
+        route = route.as_ref().map_or("unknown", MatchedPath::as_str),
+        status = response.status().as_u16(),
+        ms = started.elapsed().as_millis() as u64,
+    );
+    response
+}

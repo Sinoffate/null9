@@ -1,0 +1,160 @@
+//! Records changes, so that connected apps hear about them and others can catch up.
+
+use std::time::Duration;
+
+use sqlx::{PgConnection, PgPool, postgres::PgListener};
+use tokio::sync::broadcast;
+use uuid::Uuid;
+
+use crate::error::{Error, Result};
+
+const CHANNEL: &str = "null9";
+
+/// How long an app can be away and still catch up without loading everything again.
+const KEEP: &str = "7 days";
+
+/// Tells live connections that there may be something to do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wake {
+    /// A server, and the number of its newest event.
+    Server(Uuid, i64),
+    User(Uuid),
+    Everyone,
+    Stopping,
+}
+
+#[derive(Clone, Copy)]
+pub enum Event {
+    ServerUpdated,
+    /// Roles, or who holds them, or channel permissions changed.
+    AccessChanged,
+    ChannelsChanged,
+    MemberJoined(Uuid),
+    MemberLeft(Uuid),
+    MessageCreated {
+        channel: Uuid,
+        message: Uuid,
+    },
+    MessageUpdated {
+        channel: Uuid,
+        message: Uuid,
+    },
+}
+
+impl Event {
+    fn parts(self) -> (&'static str, Option<Uuid>, Option<Uuid>) {
+        match self {
+            Event::ServerUpdated => ("server_updated", None, None),
+            Event::AccessChanged => ("access_changed", None, None),
+            Event::ChannelsChanged => ("channels_changed", None, None),
+            Event::MemberJoined(user) => ("member_joined", None, Some(user)),
+            Event::MemberLeft(user) => ("member_left", None, Some(user)),
+            Event::MessageCreated { channel, message } => {
+                ("message_created", Some(channel), Some(message))
+            }
+            Event::MessageUpdated { channel, message } => {
+                ("message_updated", Some(channel), Some(message))
+            }
+        }
+    }
+}
+
+/// Makes other changes to this server wait until the transaction ends. Take this
+/// before checking permissions for a change to roles, members or channels.
+pub async fn lock_server(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+    sqlx::query_scalar::<_, i32>("SELECT 1 FROM servers WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(server_id)
+        .fetch_one(db)
+        .await?;
+    Ok(())
+}
+
+/// Records an event and returns its number. Call inside the transaction that makes
+/// the change: both then commit together, or not at all.
+pub async fn emit(db: &mut PgConnection, server_id: Uuid, event: Event) -> Result<i64> {
+    let (kind, channel_id, subject_id) = event.parts();
+    let seq: i64 = sqlx::query_scalar(
+        "WITH next AS (
+             UPDATE servers SET last_event = last_event + 1 WHERE id = $1 RETURNING last_event)
+         INSERT INTO events (server_id, seq, kind, channel_id, subject_id)
+         SELECT $1, last_event, $2, $3, $4 FROM next RETURNING seq",
+    )
+    .bind(server_id)
+    .bind(kind)
+    .bind(channel_id)
+    .bind(subject_id)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or(Error::NotFound)?;
+    notify(db, format!("server:{server_id}:{seq}")).await?;
+    Ok(seq)
+}
+
+/// For a server that was deleted, and so cannot have events of its own.
+pub async fn wake_server(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
+    notify(db, format!("server:{server_id}:{}", i64::MAX)).await
+}
+
+pub async fn wake_user(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
+    notify(db, format!("user:{user_id}")).await
+}
+
+/// PostgreSQL sends this only once the transaction commits.
+async fn notify(db: &mut PgConnection, payload: String) -> Result<()> {
+    sqlx::query("SELECT pg_notify($1, $2)").bind(CHANNEL).bind(payload).execute(db).await?;
+    Ok(())
+}
+
+fn parse(payload: &str) -> Option<Wake> {
+    match payload.split(':').collect::<Vec<_>>()[..] {
+        ["server", id, seq] => Some(Wake::Server(id.parse().ok()?, seq.parse().ok()?)),
+        ["user", id] => Some(Wake::User(id.parse().ok()?)),
+        _ => None,
+    }
+}
+
+/// Passes PostgreSQL's notifications on to live connections, for ever.
+pub async fn listen(db: PgPool, wakes: broadcast::Sender<Wake>) {
+    loop {
+        if let Err(error) = listen_once(&db, &wakes).await {
+            tracing::warn!(%error, "lost the notification connection, retrying");
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
+async fn listen_once(db: &PgPool, wakes: &broadcast::Sender<Wake>) -> sqlx::Result<()> {
+    let mut listener = PgListener::connect_with(db).await?;
+    listener.listen(CHANNEL).await?;
+    loop {
+        // Notifications sent while we were not listening are lost, so have every
+        // connection check for itself.
+        let _ = wakes.send(Wake::Everyone);
+        while let Some(notification) = listener.try_recv().await? {
+            if let Some(wake) = parse(notification.payload()) {
+                let _ = wakes.send(wake);
+            }
+        }
+    }
+}
+
+/// Removes old events and sessions once an hour, for ever.
+pub async fn clean_up(db: PgPool) {
+    let mut hourly = tokio::time::interval(Duration::from_secs(3600));
+    loop {
+        hourly.tick().await;
+        if let Err(error) = clean_up_once(&db).await {
+            tracing::warn!(%error, "clean-up failed");
+        }
+    }
+}
+
+pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM events WHERE created_at < now() - $1::text::interval")
+        .bind(KEEP)
+        .execute(db)
+        .await?;
+    sqlx::query("DELETE FROM sessions WHERE expires_at < now()").execute(db).await?;
+    sqlx::query("DELETE FROM invites WHERE expires_at < now()").execute(db).await?;
+    Ok(())
+}

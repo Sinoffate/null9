@@ -1,0 +1,255 @@
+use crate::common::{CALL_SECRET, TestServer, text};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, get_current_timestamp};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+/// The id of the role that every member has.
+async fn everyone(client: &crate::common::Client, server: &str) -> String {
+    let roles = client.get(&format!("/servers/{server}")).await.ok(200)["roles"].clone();
+    text(&roles.as_array().unwrap().iter().find(|r| r["position"] == 0).unwrap()["id"])
+}
+
+#[sqlx::test]
+async fn outsiders_cannot_tell_that_a_server_exists(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let message = text(&ann.say(&channel, "secret").await["id"]);
+    let eve = server.admin("eve").await;
+
+    for path in [
+        format!("/servers/{id}"),
+        format!("/servers/{id}/members"),
+        format!("/servers/{id}/bans"),
+        format!("/servers/{id}/invites"),
+        format!("/channels/{channel}/messages"),
+        format!("/channels/{channel}/overrides"),
+        format!("/messages/{message}/replies"),
+    ] {
+        eve.get(&path).await.ok(404);
+    }
+    eve.post_message(&channel, json!({ "body": "hi" })).await.ok(404);
+    eve.post(&format!("/channels/{channel}/call"), Value::Null).await.ok(404);
+    eve.post(&format!("/servers/{id}/search"), json!({ "query": "secret" })).await.ok(404);
+    eve.put(&format!("/channels/{channel}/read"), json!({ "seq": 1 })).await.ok(404);
+    eve.patch(&format!("/messages/{message}"), json!({ "body": "x" })).await.ok(404);
+    eve.delete(&format!("/messages/{message}")).await.ok(404);
+    eve.delete(&format!("/channels/{channel}")).await.ok(404);
+    eve.delete(&format!("/servers/{id}")).await.ok(404);
+    eve.put(&format!("/servers/{id}/members/{}/roles/{id}", eve.id), Value::Null).await.ok(404);
+}
+
+#[sqlx::test]
+async fn members_cannot_do_what_their_roles_do_not_allow(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let message = text(&ann.say(&channel, "hello").await["id"]);
+
+    bob.patch(&format!("/servers/{id}"), json!({ "name": "Bob's" })).await.ok(403);
+    bob.delete(&format!("/servers/{id}")).await.ok(403);
+    bob.put(&format!("/servers/{id}/owner"), json!({ "user_id": bob.id })).await.ok(403);
+    bob.post(&format!("/servers/{id}/roles"), json!({ "name": "x" })).await.ok(403);
+    bob.post(&format!("/servers/{id}/invites"), json!({})).await.ok(403);
+    bob.post(&format!("/servers/{id}/channels"), json!({ "name": "x" })).await.ok(403);
+    bob.post(&format!("/servers/{id}/groups"), json!({ "name": "x" })).await.ok(403);
+    bob.patch(&format!("/channels/{channel}"), json!({ "name": "x" })).await.ok(403);
+    bob.delete(&format!("/channels/{channel}")).await.ok(403);
+    bob.delete(&format!("/servers/{id}/members/{}", cat.id)).await.ok(403);
+    bob.put(&format!("/servers/{id}/bans/{}", cat.id), json!({})).await.ok(403);
+    bob.patch(&format!("/messages/{message}"), json!({ "body": "x" })).await.ok(403);
+    bob.delete(&format!("/messages/{message}")).await.ok(403);
+}
+
+#[sqlx::test]
+async fn a_role_manager_cannot_raise_their_own_power(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    // Each new role goes below the ones before it.
+    let high = ann.give_role(&id, &ann, json!(["ban_members"])).await;
+    let managers = ann.give_role(&id, &bob, json!(["manage_roles", "kick_members"])).await;
+    let low = ann.give_role(&id, &ann, json!(["ban_members"])).await;
+
+    let roles = format!("/servers/{id}/roles");
+    bob.post(&roles, json!({ "name": "x", "permissions": ["administrator"] })).await.ok(403);
+    bob.post(&roles, json!({ "name": "x", "permissions": ["kick_members"] })).await.ok(201);
+    // Not their own role, nor one above, nor one below that holds more than they do.
+    let grant = json!({ "permissions": ["manage_roles", "ban_members"] });
+    bob.patch(&format!("{roles}/{managers}"), grant.clone()).await.ok(403);
+    bob.patch(&format!("{roles}/{high}"), json!({ "name": "x" })).await.ok(403);
+    bob.patch(&format!("{roles}/{low}"), json!({ "permissions": [] })).await.ok(403);
+    bob.patch(&format!("{roles}/{low}"), json!({ "position": 4 })).await.ok(403);
+    bob.delete(&format!("{roles}/{high}")).await.ok(403);
+    for role in [&high, &low] {
+        let path = format!("/servers/{id}/members/{}/roles/{role}", bob.id);
+        bob.put(&path, Value::Null).await.ok(403);
+    }
+    let base = everyone(&ann, &id).await;
+    bob.patch(&format!("{roles}/{base}"), grant).await.ok(403);
+    let change = json!({ "allow": ["manage_messages"] });
+    bob.put(&format!("/channels/{channel}/overrides/{base}"), change).await.ok(403);
+}
+
+#[sqlx::test]
+async fn moving_and_deleting_roles_keeps_them_in_order(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let mut roles = Vec::new();
+    for name in ["d", "c", "b", "a"] {
+        let role = ann.post(&format!("/servers/{id}/roles"), json!({ "name": name })).await;
+        roles.push(text(&role.ok(201)["id"]));
+    }
+    let order = async || {
+        let details = ann.get(&format!("/servers/{id}")).await.ok(200);
+        let list = details["roles"].as_array().unwrap().clone();
+        for (i, role) in list.iter().rev().enumerate() {
+            assert_eq!(role["position"], i);
+        }
+        list.iter().map(|r| text(&r["name"])).collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(order().await, "d c b a everyone");
+    let role = |i: usize| format!("/servers/{id}/roles/{}", roles[i]);
+    ann.patch(&role(3), json!({ "position": 3 })).await.ok(200);
+    assert_eq!(order().await, "d a c b everyone");
+    ann.patch(&role(0), json!({ "position": 1 })).await.ok(200);
+    assert_eq!(order().await, "a c b d everyone");
+    ann.patch(&role(0), json!({ "position": 0 })).await.ok(400);
+    ann.patch(&role(0), json!({ "position": 5 })).await.ok(400);
+    ann.delete(&role(1)).await.ok(204);
+    assert_eq!(order().await, "a b d everyone");
+}
+
+#[sqlx::test]
+async fn roles_and_groups_from_another_server_are_refused(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    let eve = server.admin("eve").await;
+    let (hers, her_channel) = eve.create_server().await;
+    let foreign = everyone(&eve, &hers).await;
+    let group = eve.post(&format!("/servers/{hers}/groups"), json!({ "name": "g" })).await.ok(201);
+    ann.put(&format!("/channels/{channel}/overrides/{foreign}"), json!({})).await.ok(404);
+    ann.patch(&format!("/channels/{channel}"), json!({ "group_id": group["id"] })).await.ok(400);
+    eve.patch(&format!("/channels/{her_channel}"), json!({ "group_id": group["id"] }))
+        .await
+        .ok(204);
+}
+
+#[sqlx::test]
+async fn a_private_channel_is_hidden_until_a_role_opens_it(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let base = everyone(&ann, &id).await;
+    let group =
+        ann.post(&format!("/servers/{id}/groups"), json!({ "name": "Staff" })).await.ok(201);
+    let body = json!({
+        "name": "staff", "group_id": group["id"],
+        "overrides": [{ "role_id": base, "deny": ["view_channel"] }],
+    });
+    let channel = text(&ann.post(&format!("/servers/{id}/channels"), body).await.ok(201)["id"]);
+    let message = text(&ann.say(&channel, "the plan").await["id"]);
+
+    let details = bob.get(&format!("/servers/{id}")).await.ok(200);
+    assert_eq!(details["channels"].as_array().unwrap().len(), 1);
+    assert_eq!(details["groups"], json!([]));
+    bob.get(&format!("/channels/{channel}/messages")).await.ok(404);
+    bob.get(&format!("/messages/{message}/replies")).await.ok(404);
+    bob.post_message(&channel, json!({ "body": "hi" })).await.ok(404);
+    bob.post(&format!("/channels/{channel}/call"), Value::Null).await.ok(404);
+    let search = json!({ "query": "plan" });
+    let found = bob.post(&format!("/servers/{id}/search"), search.clone()).await.ok(200);
+    assert_eq!(found["messages"], json!([]));
+    let asked = json!({ "query": "plan", "channel_id": channel });
+    let found = bob.post(&format!("/servers/{id}/search"), asked).await.ok(200);
+    assert_eq!(found["messages"], json!([]));
+
+    let staff = ann.give_role(&id, &bob, json!([])).await;
+    let open = json!({ "allow": ["view_channel"], "deny": ["send_messages"] });
+    ann.put(&format!("/channels/{channel}/overrides/{staff}"), open).await.ok(204);
+    let details = bob.get(&format!("/servers/{id}")).await.ok(200);
+    assert_eq!(details["groups"][0]["name"], "Staff");
+    let found = bob.post(&format!("/servers/{id}/search"), search).await.ok(200);
+    assert_eq!(found["messages"][0]["id"], message);
+    bob.post_message(&channel, json!({ "body": "hi" })).await.ok(403);
+}
+
+#[sqlx::test]
+async fn kicks_and_bans_respect_rank_and_a_ban_lasts(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let dan = server.join(&ann, &id, "dan").await;
+    let powers = json!(["kick_members", "ban_members", "create_invites"]);
+    let role = ann.give_role(&id, &bob, powers).await;
+    ann.put(&format!("/servers/{id}/members/{}/roles/{role}", cat.id), Value::Null).await.ok(204);
+
+    let member = |who: &crate::common::Client| format!("/servers/{id}/members/{}", who.id);
+    let ban = |who: &crate::common::Client| format!("/servers/{id}/bans/{}", who.id);
+    for target in [&ann, &cat] {
+        bob.delete(&member(target)).await.ok(403);
+        bob.put(&ban(target), json!({})).await.ok(403);
+    }
+    bob.put(&ban(&dan), json!({ "reason": "spam" })).await.ok(204);
+    dan.get(&format!("/channels/{channel}/messages")).await.ok(404);
+    let code = json!({ "code": ann.invite(&id).await });
+    dan.post("/invites/accept", code.clone()).await.ok(403);
+    bob.delete(&ban(&dan)).await.ok(204);
+    dan.post("/invites/accept", code).await.ok(200);
+
+    // Someone kicked cannot come back with an invite they made earlier.
+    let own = json!({ "code": cat.invite(&id).await });
+    ann.delete(&member(&cat)).await.ok(204);
+    cat.post("/invites/accept", own).await.ok(403);
+
+    ann.delete(&member(&ann)).await.ok(409);
+    ann.put(&format!("/servers/{id}/owner"), json!({ "user_id": bob.id })).await.ok(204);
+    ann.delete(&member(&ann)).await.ok(204);
+    bob.delete(&format!("/servers/{id}")).await.ok(204);
+}
+
+#[sqlx::test]
+async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let path = format!("/channels/{channel}/call");
+    let claims = |call: &Value| -> Value {
+        let token = text(&call["token"]);
+        let key = DecodingKey::from_secret(CALL_SECRET.as_bytes()).unwrap();
+        let rules = Validation::new(Algorithm::HS256);
+        let claims = decode::<Value>(&token, &key, &rules).unwrap().claims;
+        let left = claims["exp"].as_u64().unwrap() - get_current_timestamp();
+        assert!((240..=300).contains(&left), "{left}");
+        claims
+    };
+
+    let call = bob.post(&path, Value::Null).await.ok(200);
+    assert_eq!((&call["url"], &call["room"]), (&json!("wss://calls.example"), &json!(channel)));
+    let session = text(&bob.get("/me/sessions").await.ok(200)[0]["id"]);
+    let all = claims(&call);
+    assert_eq!(all["iss"], "test-key");
+    assert_eq!(all["sub"], format!("{}:{session}", bob.id));
+    let sources = json!(["microphone", "screen_share", "screen_share_audio"]);
+    assert_eq!(all["video"]["canPublishSources"], sources);
+    assert_eq!(all["video"]["roomJoin"], true);
+
+    let base = everyone(&ann, &id).await;
+    let limit = format!("/channels/{channel}/overrides/{base}");
+    ann.put(&limit, json!({ "deny": ["speak", "share_screen"] })).await.ok(204);
+    assert_eq!(claims(&bob.post(&path, Value::Null).await.ok(200))["video"]["canPublish"], false);
+    ann.put(&limit, json!({ "deny": ["connect"] })).await.ok(204);
+    bob.post(&path, Value::Null).await.ok(403);
+    ann.put(&limit, json!({})).await.ok(204);
+    ann.patch(&format!("/channels/{channel}"), json!({ "has_voice": false })).await.ok(204);
+    bob.post(&path, Value::Null).await.ok(403);
+}

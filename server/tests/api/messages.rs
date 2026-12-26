@@ -1,0 +1,171 @@
+use crate::common::{TestServer, text};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+
+fn bodies(page: &Value) -> Vec<String> {
+    page["messages"].as_array().unwrap().iter().map(|m| text(&m["body"])).collect()
+}
+
+#[sqlx::test]
+async fn sending_again_does_not_post_twice(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    let message = json!({ "body": "once", "nonce": uuid::Uuid::new_v4() });
+    let (a, b) = tokio::join!(
+        ann.post_message(&channel, message.clone()),
+        ann.post_message(&channel, message.clone())
+    );
+    let mut statuses = [a.status, b.status];
+    statuses.sort();
+    assert_eq!(statuses, [200, 201]);
+    assert_eq!(a.body["id"], b.body["id"]);
+    let page = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    assert_eq!(bodies(&page), ["once"]);
+}
+
+#[sqlx::test]
+async fn history_pages_both_ways_without_gaps(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    for n in 1..=5 {
+        ann.say(&channel, &n.to_string()).await;
+    }
+    let path = format!("/channels/{channel}/messages?limit=2");
+    let newest = ann.get(&path).await.ok(200);
+    assert_eq!(
+        (bodies(&newest), &newest["has_more"]),
+        (vec!["4".into(), "5".into()], &json!(true))
+    );
+    let older = ann.get(&format!("{path}&before={}", newest["messages"][0]["seq"])).await.ok(200);
+    assert_eq!(bodies(&older), ["2", "3"]);
+    let oldest = ann.get(&format!("{path}&before={}", older["messages"][0]["seq"])).await.ok(200);
+    assert_eq!((bodies(&oldest), &oldest["has_more"]), (vec!["1".into()], &json!(false)));
+    let next = ann.get(&format!("{path}&after={}", oldest["messages"][0]["seq"])).await.ok(200);
+    assert_eq!((bodies(&next), &next["has_more"]), (vec!["2".into(), "3".into()], &json!(true)));
+    ann.get(&format!("{path}&after=1&before=2")).await.ok(400);
+}
+
+#[sqlx::test]
+async fn replies_stay_in_their_thread(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let root = ann.say(&channel, "question").await;
+    let reply = json!({ "body": "answer", "thread_root_id": root["id"] });
+    let answer = ann.post_message(&channel, reply).await.ok(201);
+
+    let timeline = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    assert_eq!(bodies(&timeline), ["question"]);
+    assert_eq!(timeline["messages"][0]["reply_count"], 1);
+    assert_eq!(timeline["messages"][0]["last_reply_at"], answer["created_at"]);
+    assert_eq!(timeline["messages"][0]["last_reply_by"], ann.id);
+    let replies = format!("/messages/{}/replies", text(&root["id"]));
+    assert_eq!(bodies(&ann.get(&replies).await.ok(200)), ["answer"]);
+
+    let nested = json!({ "body": "x", "thread_root_id": answer["id"] });
+    ann.post_message(&channel, nested).await.ok(400);
+    let other = ann.post(&format!("/servers/{id}/channels"), json!({ "name": "b" })).await.ok(201);
+    let elsewhere = json!({ "body": "x", "thread_root_id": root["id"] });
+    ann.post_message(&text(&other["id"]), elsewhere).await.ok(400);
+
+    // A deleted question still holds its thread together, and goes with the last reply.
+    ann.delete(&format!("/messages/{}", text(&root["id"]))).await.ok(204);
+    let timeline = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    assert_eq!(
+        (&timeline["messages"][0]["deleted"], &timeline["messages"][0]["body"]),
+        (&json!(true), &json!(""))
+    );
+    ann.delete(&format!("/messages/{}", text(&answer["id"]))).await.ok(204);
+    let timeline = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    assert_eq!(timeline["messages"], json!([]));
+}
+
+#[sqlx::test]
+async fn deleting_a_message_erases_its_text(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let message = text(&ann.say(&channel, "regrettable").await["id"]);
+    ann.delete(&format!("/messages/{message}")).await.ok(204);
+    ann.patch(&format!("/messages/{message}"), json!({ "body": "back" })).await.ok(404);
+    let left: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM messages m WHERE m::text LIKE '%regrettable%')
+              + (SELECT count(*) FROM events e WHERE e::text LIKE '%regrettable%')",
+    )
+    .fetch_one(&server.db)
+    .await
+    .unwrap();
+    assert_eq!(left, 0);
+    let found = ann.post(&format!("/servers/{id}/search"), json!({ "query": "regrettable" })).await;
+    assert_eq!(found.ok(200)["messages"], json!([]));
+}
+
+#[sqlx::test]
+async fn search_understands_code_and_phrases(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let first = ann.say(&channel, "Call `parse_config(path)` before start").await;
+    ann.say(&channel, "The config parser is slow").await;
+    ann.say(&channel, "日本語 Grüße").await;
+    let search = async |body: Value| {
+        bodies(&ann.post(&format!("/servers/{id}/search"), body).await.ok(200)).len()
+    };
+    assert_eq!(search(json!({ "query": "parse_config" })).await, 1);
+    assert_eq!(search(json!({ "query": "CONFIG" })).await, 2);
+    assert_eq!(search(json!({ "query": "config -parser" })).await, 1);
+    assert_eq!(search(json!({ "query": "\"config parser\"" })).await, 1);
+    assert_eq!(search(json!({ "query": "grüße" })).await, 1);
+    assert_eq!(search(json!({ "query": "'; DROP TABLE messages; --" })).await, 0);
+    assert_eq!(search(json!({ "query": "config", "before": first["seq"] })).await, 0);
+    assert_eq!(search(json!({ "query": "config", "author_id": uuid::Uuid::nil() })).await, 0);
+}
+
+#[sqlx::test]
+async fn unread_and_mentions_follow_the_person(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    ann.say(&channel, "before bob").await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let eve = server.admin("eve").await;
+    let counts = async || {
+        let details = bob.get(&format!("/servers/{id}")).await.ok(200);
+        let c = &details["channels"][0];
+        (c["unread"].as_i64().unwrap(), c["mentions"].as_i64().unwrap())
+    };
+    assert_eq!(counts().await, (0, 0));
+
+    let root = ann.say(&channel, &format!("hi <@{}> and <@{}>", bob.id, eve.id)).await;
+    let reply = format!("<@{}> see this", bob.id);
+    let reply = json!({ "body": reply, "thread_root_id": root["id"] });
+    let reply = ann.post_message(&channel, reply).await.ok(201);
+    bob.say(&channel, "my own words are not unread").await;
+    assert_eq!(counts().await, (1, 2));
+
+    ann.patch(&format!("/messages/{}", text(&reply["id"])), json!({ "body": "never mind" }))
+        .await
+        .ok(200);
+    assert_eq!(counts().await, (1, 1));
+    let read = format!("/channels/{channel}/read");
+    bob.put(&read, json!({ "seq": i64::MAX })).await.ok(204);
+    assert_eq!(counts().await, (0, 0));
+    bob.put(&read, json!({ "seq": 0 })).await.ok(204);
+    assert_eq!(counts().await, (0, 0));
+    ann.say(&channel, "new").await;
+    assert_eq!(counts().await, (1, 0));
+}
+
+#[sqlx::test]
+async fn a_flood_of_messages_is_slowed_down(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    let mut slowed = false;
+    for _ in 0..40 {
+        slowed |= ann.post_message(&channel, json!({ "body": "spam" })).await.status == 429;
+    }
+    assert!(slowed);
+}

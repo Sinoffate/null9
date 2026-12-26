@@ -1,0 +1,189 @@
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::Access,
+    auth::Caller,
+    error::{Error, Result},
+    events::{self, Event},
+    extract::{Json, Path, Query},
+    permissions::Permissions,
+    text,
+};
+
+type State = axum::extract::State<App>;
+
+const PAGE: i64 = 200;
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Member {
+    id: Uuid,
+    username: String,
+    display_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    joined_at: OffsetDateTime,
+    role_ids: Vec<Uuid>,
+}
+
+#[derive(Deserialize)]
+pub struct Page {
+    after: Option<Uuid>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Ban {
+    user_id: Uuid,
+    username: String,
+    reason: String,
+    banned_by: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339")]
+    created_at: OffsetDateTime,
+}
+
+#[derive(Deserialize)]
+pub struct CreateBan {
+    #[serde(default)]
+    reason: String,
+}
+
+/// Up to 200 members, ordered by id. Ask again with `after` for the next ones.
+pub async fn list(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Query(page): Query<Page>,
+) -> Result<Json<Vec<Member>>> {
+    let mut db = app.db.acquire().await?;
+    Access::load(&mut db, server_id, caller.user_id).await?;
+    let members = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, m.joined_at,
+             ARRAY(SELECT role_id FROM member_roles mr
+                   WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
+         FROM members m JOIN users u ON u.id = m.user_id
+         WHERE m.server_id = $1 AND ($2::uuid IS NULL OR m.user_id > $2)
+         ORDER BY m.user_id LIMIT $3",
+    )
+    .bind(server_id)
+    .bind(page.after)
+    .bind(PAGE)
+    .fetch_all(&mut *db)
+    .await?;
+    Ok(Json(members))
+}
+
+/// Leaves the server, or kicks someone else out of it.
+pub async fn remove(
+    app: State,
+    caller: Caller,
+    Path((server_id, user_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    events::lock_server(&mut tx, server_id).await?;
+    let access = Access::load(&mut tx, server_id, caller.user_id).await?;
+    if user_id == caller.user_id {
+        if access.is_owner {
+            return Err(Error::Conflict("Hand the server to someone else, or delete it, first."));
+        }
+    } else {
+        access.require(Permissions::KICK_MEMBERS)?;
+        access.require_above_member(&mut tx, user_id).await?;
+    }
+    if !remove_member(&mut tx, server_id, user_id).await? {
+        return Err(Error::NotFound);
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn bans(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+) -> Result<Json<Vec<Ban>>> {
+    let mut db = app.db.acquire().await?;
+    let access = Access::load(&mut db, server_id, caller.user_id).await?;
+    access.require(Permissions::BAN_MEMBERS)?;
+    let bans = sqlx::query_as(
+        "SELECT b.user_id, u.username, b.reason, b.banned_by, b.created_at
+         FROM bans b JOIN users u ON u.id = b.user_id
+         WHERE b.server_id = $1 ORDER BY b.created_at DESC",
+    )
+    .bind(server_id)
+    .fetch_all(&mut *db)
+    .await?;
+    Ok(Json(bans))
+}
+
+pub async fn ban(
+    app: State,
+    caller: Caller,
+    Path((server_id, user_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<CreateBan>,
+) -> Result<StatusCode> {
+    let reason = text::line("The reason", &body.reason, 200)?;
+    let mut tx = app.db.begin().await?;
+    events::lock_server(&mut tx, server_id).await?;
+    let access = Access::load(&mut tx, server_id, caller.user_id).await?;
+    access.require(Permissions::BAN_MEMBERS)?;
+    if user_id == caller.user_id {
+        return Err(Error::Conflict("You cannot ban yourself."));
+    }
+    access.require_above_member(&mut tx, user_id).await?;
+    let banned = sqlx::query(
+        "INSERT INTO bans (server_id, user_id, banned_by, reason)
+         SELECT $1, id, $3, $4 FROM users WHERE id = $2
+         ON CONFLICT (server_id, user_id) DO UPDATE SET reason = excluded.reason",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .bind(caller.user_id)
+    .bind(reason)
+    .execute(&mut *tx)
+    .await?;
+    if banned.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    remove_member(&mut tx, server_id, user_id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn unban(
+    app: State,
+    caller: Caller,
+    Path((server_id, user_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let mut db = app.db.acquire().await?;
+    let access = Access::load(&mut db, server_id, caller.user_id).await?;
+    access.require(Permissions::BAN_MEMBERS)?;
+    let removed = sqlx::query("DELETE FROM bans WHERE server_id = $1 AND user_id = $2")
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&mut *db)
+        .await?;
+    if removed.rows_affected() == 0 { Err(Error::NotFound) } else { Ok(StatusCode::NO_CONTENT) }
+}
+
+/// Returns false if they were not a member. Their invites go too, so that they
+/// cannot use one to come straight back.
+async fn remove_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) -> Result<bool> {
+    let removed = sqlx::query("DELETE FROM members WHERE server_id = $1 AND user_id = $2")
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&mut *db)
+        .await?;
+    if removed.rows_affected() == 0 {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM invites WHERE server_id = $1 AND created_by = $2")
+        .bind(server_id)
+        .bind(user_id)
+        .execute(&mut *db)
+        .await?;
+    events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
+    Ok(true)
+}

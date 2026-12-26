@@ -1,0 +1,98 @@
+use axum::{
+    Json,
+    extract::rejection::{JsonRejection, PathRejection, QueryRejection},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use serde_json::json;
+
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+#[derive(Debug)]
+pub enum Error {
+    /// The request is malformed or breaks a rule. The text is shown to the caller.
+    Invalid(String),
+    Unauthorized(&'static str),
+    Forbidden(&'static str),
+    /// Also used for things the caller may not know exist.
+    NotFound,
+    Conflict(&'static str),
+    TooManyRequests,
+    Unavailable(&'static str),
+    Internal(String),
+}
+
+pub fn invalid<T>(message: impl Into<String>) -> Result<T> {
+    Err(Error::Invalid(message.into()))
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let (status, code, message) = match self {
+            Error::Invalid(m) => (StatusCode::BAD_REQUEST, "invalid", m),
+            Error::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.into()),
+            Error::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m.into()),
+            Error::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into()),
+            Error::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.into()),
+            Error::TooManyRequests => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "too_many_requests",
+                "Too many requests. Wait a moment and try again.".into(),
+            ),
+            Error::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m.into()),
+            Error::Internal(detail) => {
+                tracing::error!(detail, "request failed");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Something went wrong on the server.".into(),
+                )
+            }
+        };
+        let body = json!({ "error": { "code": code, "message": message } });
+        (status, Json(body)).into_response()
+    }
+}
+
+impl From<sqlx::Error> for Error {
+    fn from(error: sqlx::Error) -> Self {
+        match &error {
+            sqlx::Error::RowNotFound => Error::NotFound,
+            sqlx::Error::PoolTimedOut => Error::Unavailable("The server is busy. Try again."),
+            // PostgreSQL cannot store a zero character in text.
+            sqlx::Error::Database(e) if e.code().as_deref() == Some("22021") => {
+                Error::Invalid("The request contains characters that are not allowed.".into())
+            }
+            // Only the summary: the details PostgreSQL attaches can hold user data.
+            sqlx::Error::Database(e) => Error::Internal(format!(
+                "database error {}: {}",
+                e.code().unwrap_or_default(),
+                e.message()
+            )),
+            _ => Error::Internal(error.to_string()),
+        }
+    }
+}
+
+impl From<JsonRejection> for Error {
+    fn from(rejection: JsonRejection) -> Self {
+        Error::Invalid(rejection.body_text())
+    }
+}
+
+impl From<PathRejection> for Error {
+    fn from(_: PathRejection) -> Self {
+        Error::NotFound
+    }
+}
+
+impl From<QueryRejection> for Error {
+    fn from(rejection: QueryRejection) -> Self {
+        Error::Invalid(rejection.body_text())
+    }
+}
+
+/// True when `error` is a broken UNIQUE constraint.
+pub fn is_duplicate(error: &sqlx::Error) -> bool {
+    matches!(error, sqlx::Error::Database(e) if e.is_unique_violation())
+}

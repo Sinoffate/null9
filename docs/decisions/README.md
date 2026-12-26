@@ -9,3 +9,4 @@ decision, and what follows from it.
 | Number | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-build-on-livekit.md) | Build on LiveKit with a Flutter app and Rust services | Proposed |
+| [0003](0003-number-every-change.md) | Number every change so that apps can catch up | Proposed |

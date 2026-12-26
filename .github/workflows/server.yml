@@ -1,0 +1,90 @@
+name: Server
+
+on:
+  pull_request:
+    paths: ["server/**", ".github/workflows/server.yml"]
+  push:
+    branches: [main]
+    paths: ["server/**", ".github/workflows/server.yml"]
+  # New vulnerabilities turn up in code that has not changed.
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: server
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          # Exists only while the tests run, on a machine nobody else can reach.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres@127.0.0.1/postgres
+      RUST_VERSION: 1.100.1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_VERSION"
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Check for mistakes
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cargo-deny
+        env:
+          VERSION: 0.22.3
+          SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+        run: |
+          curl -fsSL -o /tmp/cargo-deny.tar.gz "https://github.com/EmbarkStudios/cargo-deny/releases/download/$VERSION/cargo-deny-$VERSION-x86_64-unknown-linux-musl.tar.gz"
+          echo "$SHA256  /tmp/cargo-deny.tar.gz" | sha256sum --check
+          tar -xzf /tmp/cargo-deny.tar.gz -C /tmp --strip-components=1
+      - name: Check vulnerabilities, licences and sources
+        run: /tmp/cargo-deny --locked check
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image and run it locked down
+        run: |
+          docker build -t null9-server .
+          docker network create null9
+          docker run -d --name db --network null9 -e POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+          docker run -d --name server --network null9 --restart on-failure:10 \
+            --read-only --cap-drop ALL --security-opt no-new-privileges --user 12345:12345 \
+            -e DATABASE_URL=postgres://postgres@db/postgres null9-server
+          for _ in $(seq 30); do
+            if docker exec server /null9-server healthcheck; then exit 0; fi
+            sleep 1
+          done
+          docker logs server
+          exit 1

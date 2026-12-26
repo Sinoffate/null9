@@ -21,6 +21,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | --- | --- |
 | What gets built, and in what order | [Roadmap](docs/roadmap.md) |
 | How the pieces fit together | [Architecture](docs/architecture.md) |
+| How apps talk to the Null9 server | [Server interface](docs/server-api.md) |
 | What is protected, and from whom | [Security model](docs/security-model.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
