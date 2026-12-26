@@ -47,7 +47,7 @@ pub struct Channel {
     read_seq: i64,
     /// Unread messages outside threads, counted up to 100.
     unread: i64,
-    /// Unread messages that mention this person, threads included, up to 100.
+    /// Unread messages outside threads that mention this person, up to 100.
     mentions: i64,
     /// What this person may do here.
     #[sqlx(skip)]
@@ -116,11 +116,7 @@ pub struct UpdateGroup {
 
 /// The channels that `access` can see, each with its unread counts.
 pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>> {
-    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM channels WHERE server_id = $1")
-        .bind(access.server_id)
-        .fetch_all(&mut *db)
-        .await?;
-    let ids: Vec<Uuid> = ids.into_iter().filter(|id| access.can_view(*id)).collect();
+    let ids = access.visible_channels(&mut *db).await?;
     let mut channels: Vec<Channel> = sqlx::query_as(
         "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind,
              read.seq AS read_seq, unread.count AS unread, mentioned.count AS mentions
@@ -136,8 +132,9 @@ pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Chann
                  LIMIT 100) few) unread
          CROSS JOIN LATERAL (
              SELECT count(*) FROM (
-                 SELECT FROM mentions x
+                 SELECT FROM mentions x JOIN messages w ON w.id = x.message_id
                  WHERE x.user_id = $2 AND x.channel_id = c.id AND x.seq > read.seq
+                     AND w.thread_root_id IS NULL
                  LIMIT 100) few) mentioned
          WHERE c.id = ANY($1) ORDER BY c.position, c.id",
     )

@@ -23,6 +23,7 @@ not ready yet, so for now this is for testing.
 | 80 and 443, TCP | Getting the certificate, and everything except media, over HTTPS |
 | 7882, UDP | Voice, video and screen sharing |
 | 7881, TCP | The same, for networks that block UDP |
+| 3478, UDP | Telling an app its own public address, so that no outside company is asked |
 
 ## Install Docker
 
@@ -107,8 +108,8 @@ machine's own address on the local network:
 
 - Turn on WebSockets if the proxy has a setting for it. Calls and live updates need it.
 - Let the proxy get the certificate.
-- Only web traffic goes through the proxy. Ports 7881 and 7882 still have to reach this
-  machine directly.
+- Only web traffic goes through the proxy. Ports 3478, 7881 and 7882 still have to
+  reach this machine directly.
 - Don't forward the port you picked in the router: it has no HTTPS. If this machine has
   a firewall, allow the port from the proxy only.
 - Turn off the proxy's access log for this name, or its log will hold the tokens that
@@ -202,9 +203,13 @@ itself. Logs leave out access tokens, but they do contain the network addresses 
 callers. Callers can see the server's private network address as well as its public
 one, so that people on the same network can connect directly.
 
+The service on port 3478 is LiveKit's TURN server with all forwarding turned off, so
+nobody can send traffic to other machines through it. The exact versions of all parts
+are fixed in [compose.yaml](../deploy/compose.yaml).
+
 ## Test a change to the packaging
 
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports
-18080, 18443 and 18480 in place of 80 and 443, needs 7879 to 7882 free, and refuses
-to run while a Null9 server is set up in that folder or running on the machine.
+18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
+refuses to run while a Null9 server is set up in that folder or running on the machine.

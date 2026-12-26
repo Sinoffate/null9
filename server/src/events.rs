@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgPool, postgres::PgListener};
 use tokio::sync::broadcast;
 use uuid::Uuid;
@@ -19,8 +20,20 @@ pub enum Wake {
     /// A server, and the number of its newest event.
     Server(Uuid, i64),
     User(Uuid),
+    /// Something that only one person's own devices need to hear.
+    Personal(Uuid, Personal),
     Everyone,
     Stopping,
+}
+
+/// Keeps a person's devices in step with each other. These are not numbered or stored:
+/// an app that was away gets the current state when it loads the server.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Personal {
+    ChannelRead { channel_id: Uuid, seq: i64 },
+    ThreadRead { root_id: Uuid, seq: i64 },
+    ThreadFollowed { root_id: Uuid, following: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -99,6 +112,11 @@ pub async fn wake_user(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
     notify(db, format!("user:{user_id}")).await
 }
 
+pub async fn tell_person(db: &mut PgConnection, user_id: Uuid, change: Personal) -> Result<()> {
+    let change = serde_json::to_string(&change).map_err(|e| Error::Internal(e.to_string()))?;
+    notify(db, format!("personal:{user_id}:{change}")).await
+}
+
 /// PostgreSQL sends this only once the transaction commits.
 async fn notify(db: &mut PgConnection, payload: String) -> Result<()> {
     sqlx::query("SELECT pg_notify($1, $2)").bind(CHANNEL).bind(payload).execute(db).await?;
@@ -106,8 +124,11 @@ async fn notify(db: &mut PgConnection, payload: String) -> Result<()> {
 }
 
 fn parse(payload: &str) -> Option<Wake> {
-    match payload.split(':').collect::<Vec<_>>()[..] {
+    match payload.splitn(3, ':').collect::<Vec<_>>()[..] {
         ["server", id, seq] => Some(Wake::Server(id.parse().ok()?, seq.parse().ok()?)),
+        ["personal", id, change] => {
+            Some(Wake::Personal(id.parse().ok()?, serde_json::from_str(change).ok()?))
+        }
         ["user", id] => Some(Wake::User(id.parse().ok()?)),
         _ => None,
     }

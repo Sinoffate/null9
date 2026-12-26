@@ -9,5 +9,12 @@ rtc:
   use_external_ip: false
   # Also offer the local address, for people on the same network as the server.
   advertise_internal_ip: true
+# Apps use this to learn their own public address. Without it, LiveKit sends them to
+# an outside company's servers.
+turn:
+  enabled: true
+  udp_port: 3478
+  # Only answer that question. Never forward anyone's traffic to another address.
+  deny_peer_cidrs: ["0.0.0.0/0", "::/0"]
 logging:
   level: info

@@ -36,6 +36,7 @@ mod permissions;
 mod roles;
 mod servers;
 pub mod text;
+mod threads;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -139,6 +140,9 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/call", post(calls::join))
         .route("/messages/{message}", patch(messages::update).delete(messages::delete))
         .route("/messages/{message}/replies", get(messages::replies))
+        .route("/messages/{message}/follow", put(threads::set_following))
+        .route("/messages/{message}/read", put(threads::mark_read))
+        .route("/servers/{server}/threads", get(threads::list))
         .route("/live", get(live::connect));
     Router::new()
         .route("/healthz", get(health))
