@@ -8,6 +8,13 @@ import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
 
+typedef _Send = Future<HttpClientResponse> Function(
+  String method,
+  String path, {
+  Json? body,
+  Map<String, String>? query,
+});
+
 class HttpNull9Api implements Null9Api {
   HttpNull9Api(this.address, {this.timeout = const Duration(seconds: 15)})
     : _client = HttpClient()..connectionTimeout = timeout;
@@ -36,25 +43,41 @@ class HttpNull9Api implements Null9Api {
     Json? body,
     Map<String, String>? query,
   }) async {
-    final HttpClientResponse response;
-    final String text;
+    final (status, text) = await _guard(
+      (request) => () async {
+        final response = await request(method, path, body: body, query: query);
+        return (response.statusCode, await _read(response));
+      }().timeout(timeout),
+    );
+    return _answer(status, text);
+  }
+
+  /// Runs [work], which gets the way to send one request. Turns what can go wrong on
+  /// the way into an [ApiException].
+  Future<T> _guard<T>(Future<T> Function(_Send request) work) async {
     HttpClientRequest? request;
+    Future<HttpClientResponse> send(
+      String method,
+      String path, {
+      Json? body,
+      Map<String, String>? query,
+    }) async {
+      final opened = await _client.openUrl(method, address.api(path, query));
+      request = opened;
+      // A redirect could carry the token to another server.
+      opened.followRedirects = false;
+      if (token case final token?) {
+        opened.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      }
+      if (body != null) {
+        opened.headers.contentType = ContentType.json;
+        opened.add(utf8.encode(jsonEncode(body)));
+      }
+      return opened.close();
+    }
+
     try {
-      (response, text) = await () async {
-        final opened = await _client.openUrl(method, address.api(path, query));
-        request = opened;
-        // A redirect could carry the token to another server.
-        opened.followRedirects = false;
-        if (token case final token?) {
-          opened.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-        }
-        if (body != null) {
-          opened.headers.contentType = ContentType.json;
-          opened.add(utf8.encode(jsonEncode(body)));
-        }
-        final response = await opened.close();
-        return (response, await _read(response));
-      }().timeout(timeout);
+      return await work(send);
     } on TimeoutException {
       request?.abort();
       throw ApiException.offline;
@@ -63,21 +86,27 @@ class HttpNull9Api implements Null9Api {
         ApiProblem.notNull9,
         'The connection to that server is not secure, so it was stopped.',
       );
+    } on FileSystemException {
+      rethrow;
     } on IOException {
       throw ApiException.offline;
     } on FormatException {
       throw _notNull9;
     }
-    if (response.statusCode == HttpStatus.noContent) return null;
+  }
+
+  /// What the server said, or an [ApiException] if it refused.
+  Object? _answer(int status, String text) {
+    if (status == HttpStatus.noContent) return null;
     final Object? answer;
     try {
       answer = jsonDecode(text);
     } on FormatException {
       // A proxy answers by itself when the server behind it is down.
-      if (response.statusCode >= 500) throw ApiException.offline;
+      if (status >= 500) throw ApiException.offline;
       throw _notNull9;
     }
-    if (response.statusCode case >= 200 && < 300) return answer;
+    if (status case >= 200 && < 300) return answer;
     if (answer case {
       'error': {'code': final String code, 'message': final String message},
     }) {
@@ -331,6 +360,65 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> markThreadRead(String rootId, int seq) =>
       _ask('PUT', '/messages/$rootId/read', body: {'seq': seq});
+
+  @override
+  Future<Uint8List> readFile(String fileId, {required int limit}) async {
+    final bytes = BytesBuilder(copy: false);
+    await _receive(fileId, (parts) async {
+      await for (final part in parts) {
+        bytes.add(part);
+        if (bytes.length > limit) {
+          throw const ApiException(
+            ApiProblem.refused,
+            'That file is too large to show.',
+          );
+        }
+      }
+    });
+    return bytes.takeBytes();
+  }
+
+  @override
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  }) => _receive(fileId, (parts) async {
+    var received = 0;
+    final file = await target.open(mode: FileMode.write);
+    try {
+      await for (final part in parts) {
+        received += part.length;
+        // Or a server could fill the disk.
+        if (received > size) {
+          throw const ApiException(
+            ApiProblem.refused,
+            'The file is larger than the server said.',
+          );
+        }
+        await file.writeFrom(part);
+        onProgress?.call(received);
+      }
+    } finally {
+      await file.close();
+    }
+  });
+
+  /// Has [take] receive a shared file. It may take long, as long as something keeps
+  /// coming.
+  Future<void> _receive(
+    String fileId,
+    Future<void> Function(Stream<List<int>> parts) take,
+  ) => _guard((request) async {
+    final response = await request('GET', '/files/$fileId').timeout(timeout);
+    if (response.statusCode != HttpStatus.ok) {
+      final text = await _read(response).timeout(timeout);
+      _answer(response.statusCode, text);
+      throw _notNull9;
+    }
+    await take(response.timeout(timeout));
+  });
 
   @override
   Future<CallGrant> joinCall(String channelId) =>

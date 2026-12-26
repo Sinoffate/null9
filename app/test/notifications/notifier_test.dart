@@ -18,6 +18,7 @@ ArrivedMessage _message({
   bool mention = false,
   bool followed = false,
   Duration age = Duration.zero,
+  String body = 'Dinner at eight?',
 }) => ArrivedMessage(
   serverId: 'home',
   serverName: 'Home',
@@ -35,7 +36,7 @@ ArrivedMessage _message({
     createdAt: _now.subtract(age),
     authorId: 'ana',
     authorName: 'Ana',
-    body: 'Dinner at eight?',
+    body: body,
     nonce: '$seq',
   ),
   isMention: mention,
@@ -133,6 +134,11 @@ void main() {
       await notifier.arrived(_message(mention: true));
       expect(system.visible.values.single.title, 'Ana · #general · Home');
       expect(system.visible.values.single.body, 'Dinner at eight?');
+    });
+
+    test('a message with only files says so', () async {
+      await notifier.arrived(_message(mention: true, body: ''));
+      expect(system.visible.values.single.body, 'Sent a file');
     });
 
     test('the text can be hidden', () async {

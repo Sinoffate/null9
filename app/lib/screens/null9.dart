@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../state/app_model.dart';
 import '../state/settings.dart';
@@ -28,7 +29,10 @@ class Null9 extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: settings,
-    builder: (_, _) => _app(Palette.of(settings.look)),
+    builder: (_, _) => FileSettings(
+      settings: settings,
+      child: _app(Palette.of(settings.look)),
+    ),
   );
 
   Widget _app(Palette palette) {

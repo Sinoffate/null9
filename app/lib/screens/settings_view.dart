@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
 import '../state/session.dart';
@@ -44,6 +45,11 @@ final settingsPages = [
       working: notifications.working,
       servers: {for (final server in session.servers) server.id: server.name},
     ),
+  ),
+  SettingsPage(
+    'Files',
+    Icons.image_outlined,
+    (settings, _, _) => FilesPage(settings: settings),
   ),
   updatesPage,
 ];

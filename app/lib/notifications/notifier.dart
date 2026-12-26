@@ -64,9 +64,11 @@ class Notifier {
     final notice = Notice(
       id: id,
       title: noticeTitle(arrival),
-      body: _settings.value.hideText
-          ? 'Sent a message'
-          : noticeText(_textOf(arrival)),
+      body: switch (arrival.message.body) {
+        _ when _settings.value.hideText => 'Sent a message',
+        '' => 'Sent a file',
+        _ => noticeText(_textOf(arrival)),
+      },
     );
     return _inOrder(() => _system.show(notice));
   }
