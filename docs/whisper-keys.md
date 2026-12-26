@@ -58,11 +58,12 @@ chose. So the name is not enough:
 | The device | What the speaker's app does |
 | --- | --- |
 | Belongs to someone chosen from the speaker's call | Adds it only if the call's group has the same identity with the same device key. A compared call code then covers the whisper too |
-| Has a key that the speaker verified before | Adds it |
+| Has the same user id and the same key as a verified device | Adds it |
 | Any other | Shows the person's name and "not verified", and adds it only after the speaker confirms. It asks once for each device key |
 
 - **A key that does not match** is never added, and there is no way to confirm it. The app
-  says that the device is not the one in the call.
+  says that the device is not the one in the call. A verified key offered under another user
+  id is refused the same way, with no way to confirm it.
 - **A new device while the key is held** follows the same table. One that needs confirming
   stays outside the group and hears nothing until then. The whisper goes on for the others.
 - **A code to compare.** Each whisper group has a code like the call code, with the label
@@ -70,7 +71,7 @@ chose. So the name is not enough:
   each other for good, they compare their person code.
 - **Listeners check the speaker the same way.** If both are in the same call, the device
   key must match or the listener's app refuses the group. Otherwise it shows the speaker
-  as "not verified", unless their key was verified before.
+  as "not verified", unless the same user id and key were verified before.
 
 "Verifying a person once" in [call keys](call-keys.md) says how verified keys are
 remembered. That comes before whispers.

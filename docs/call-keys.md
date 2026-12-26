@@ -298,12 +298,18 @@ key on two Null9 servers or for two accounts, so that nobody can link them.
 | --- | --- | --- |
 | The app closes, or the device restarts | Stays | Stays |
 | The person signs out, or deletes the account | Deleted | Deleted |
-| The server ends the sign-in, also from another device or after 30 days without use | Deleted | Stays until someone else signs in to that server in this app, or the person clears it |
+| The server ends the sign-in, also from another device or after 30 days without use | Deleted | Stays, kept for this account alone |
 | The app is installed again without its key store | Gone | Gone |
 
 After signing in again, the device has a new key, so others see a new device and verify it
 again. That is on purpose: a key that outlives its sign-in could be used by whoever has the
 device next. A server cannot make the app forget whom the person verified.
+
+The list of verified and seen devices is deleted only when the person signs out, deletes
+the account in this app, or clears it by hand. A message from the server is never enough: if
+the account id changes, or the server reports that the account was deleted elsewhere
+(`SessionEnd.deletedElsewhere`), the app keeps the old list, says that it could not confirm
+the change, and asks the person. It never shows one account's list to another.
 
 - **Where:** the system's key store, next to the sign-in token but as an entry of its own.
   Never in a backup or a log, and never sent anywhere. It is in no file, except where the
@@ -337,12 +343,20 @@ other person's name:
   64 bytes: the user id and the session id as 16 raw bytes each, not as the text used in
   the group, and then the device key, 32 bytes.
 - Each app takes its own entry from the key it holds, never from the server.
-- It has six groups of five digits, made as for the call code, and changes with every
-  epoch. A code that changed since it was shown does not count.
+- It has twelve groups of five digits, made as for the call code, and changes with every
+  epoch. A code that changed since it was shown does not count. It is twice the length of
+  the call code because this mark lasts: someone in between, with a group on each side, has
+  far longer to search for a pair of codes that match, so the call code's length is not
+  enough here.
 
 If the server showed either person the wrong entry, the two codes differ. People compare it
 like the call code: by voice with someone they know, or better, somewhere other than Null9.
 Both must do it, because each app remembers only what its own person confirmed.
+
+Confirming is tied to exactly what was on screen with the code: the two device entries, the
+user id, the names shown, and the code itself. If any of them changes before the person
+confirms, the app starts the comparison again, so a name swapped at the last moment cannot
+save a key under the wrong person. The app saves the name that was on screen.
 
 The call code stays, for a quick look at whether everyone is in one group. Comparing it
 marks devices for that call only, and never as verified.
@@ -351,25 +365,36 @@ marks devices for that call only, and never as verified.
 
 All of it is in the key store, for one account on one server, and is never sent anywhere:
 
-- **Verified devices:** the user id, the device key, the day, and the name the person had
-  then. They stay until the person removes them.
+- **Verified devices:** the user id, the device key, the day, and both the display name and
+  the username the person had then. They stay until the person removes them.
 - **Seen devices:** the user id, the device key and the day it was last seen in a call. The
   app forgets one after 90 days. This list only serves to notice a new device. Being on it
   is never shown as a sign of trust. The app keeps the newest 1,000, so that a server
   can't fill the key store. It saves this list once for each call, because some key stores
   write everything again each time.
+- **Removed devices:** the user id and the device key of each device whose verification the
+  person removed. The app warns if one comes back, so that removing is not silently undone.
 
 ### What the app shows
 
 | The device in the call | What the app says |
 | --- | --- |
-| Same user id and same key as a verified one | "Verified" |
-| Another key, for someone with a verified device | A warning that this is not the device that was verified |
-| Another key, for someone seen before | "On a new device" |
+| Same user id and same key as a verified device | "Verified" |
+| Same user id, another key, for someone with a verified device | A warning that this is not the device that was verified |
+| A verified device's key, under another user id | The same warning, and never "verified" |
+| The name matches a verified person, but no verified key does | A warning that this may not be that person |
+| A key seen before, never verified | "On a new device" |
+| A key whose verification was removed, coming back | A warning that a removed device is back |
 | Never seen | "Not verified" |
 
+- When more than one row fits, the most serious warning wins. "Verified" shows only when no
+  row warns.
 - The rule goes by user id and key together. A verified key under another user id is not
   verified, and gets the same warning.
+- **The name match** compares the device's display name and username, ignoring case, spaces
+  and look-alike letters, against both the name saved at verifying and the one shown now. A
+  server can hand a new user id the name of someone verified, so a bare "not verified" is
+  not enough. The warning never turns into "verified"; only comparing a code does that.
 - If the server now gives a verified person another name, the app shows the name they were
   verified under as well.
 - One person's devices are verified one by one. A sign for the whole call says "verified"
