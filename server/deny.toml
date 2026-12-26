@@ -14,6 +14,13 @@ allow = [
     "Zlib",
 ]
 private = { ignore = true }
+# Part of OpenMLS. Fine to use unchanged, and changes to these files would have to be
+# published. See docs/decisions/0002-call-keys-with-mls.md.
+exceptions = [
+    { crate = "hpke-rs", allow = ["MPL-2.0"] },
+    { crate = "hpke-rs-crypto", allow = ["MPL-2.0"] },
+    { crate = "hpke-rs-rust-crypto", allow = ["MPL-2.0"] },
+]
 
 [bans]
 wildcards = "deny"

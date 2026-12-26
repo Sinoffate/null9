@@ -28,6 +28,9 @@ pub mod error;
 pub mod events;
 mod extract;
 mod files;
+// Used once the call messages are in.
+#[allow(dead_code)]
+mod group;
 mod invites;
 mod layers;
 mod limits;
