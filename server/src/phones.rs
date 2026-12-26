@@ -1,0 +1,326 @@
+//! A quiet connection for phones, open all day. It carries only what to show as
+//! notifications, because everything that arrives wakes the phone.
+
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    time::Duration,
+};
+
+use axum::{
+    extract::{
+        WebSocketUpgrade,
+        ws::{Message as Frame, WebSocket, rejection::WebSocketUpgradeRejection},
+    },
+    response::Response,
+};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use tokio::{sync::broadcast::error::RecvError, time};
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::Access,
+    auth::Caller,
+    error::Result,
+    events::{Personal, Wake},
+    extract::Query,
+    live::{self, End, RESTARTING, Wire},
+    messages::Message,
+    notifications::{self, Level, Settings},
+};
+
+type State = axum::extract::State<App>;
+
+/// Changes wait this long, so that a run of messages wakes the phone once, and one
+/// that is read at once on another device never does.
+const GATHER: Duration = Duration::from_secs(3);
+/// The most conversations to notify about.
+const MOST: usize = 20;
+/// In bytes. The phone has nothing to say.
+const LARGEST_MESSAGE: usize = 1024;
+
+#[derive(Deserialize)]
+pub struct Pace {
+    /// How often to check that the phone is still there.
+    ping_seconds: Option<u64>,
+}
+
+impl Pace {
+    fn ping_every(&self) -> Duration {
+        Duration::from_secs(self.ping_seconds.unwrap_or(240).clamp(30, 900))
+    }
+}
+
+/// What the phone is told: everything to show now, in place of what it had before.
+#[derive(Serialize)]
+struct Notices<'a> {
+    notices: &'a [Notice],
+}
+
+/// The newest message to notify about in one channel or thread.
+#[derive(PartialEq, Serialize, sqlx::FromRow)]
+struct Notice {
+    message_id: Uuid,
+    server_id: Uuid,
+    server_name: String,
+    channel_id: Uuid,
+    channel_name: String,
+    thread_root_id: Option<Uuid>,
+    seq: i64,
+    author_name: String,
+    /// The start of the text.
+    body: String,
+    /// Display names of the people it mentions.
+    #[sqlx(json)]
+    names: HashMap<Uuid, String>,
+}
+
+pub async fn connect(
+    app: State,
+    caller: Caller,
+    Query(pace): Query<Pace>,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Result<Response> {
+    let app = app.0;
+    // Counted apart: a phone in a pocket does not make its owner online.
+    let slot = app.phones.open(caller.user_id)?;
+    live::accept(upgrade, slot, LARGEST_MESSAGE, move |socket| {
+        run(app, caller, pace.ping_every(), socket)
+    })
+}
+
+async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) {
+    // Listen before looking at anything, so that no change falls in between.
+    let mut wakes = app.wakes.subscribe();
+    let (sink, mut incoming) = socket.split();
+    let mut phone = Phone {
+        wire: Wire { db: app.db.clone(), caller, sink },
+        app,
+        settings: Settings::default(),
+        cursors: HashMap::new(),
+        shown: Vec::new(),
+    };
+    let work = async {
+        phone.wire.require_session().await?;
+        phone.reload().await?;
+        phone.shown = phone.notices().await?;
+        phone.wire.send(&Notices { notices: &phone.shown }).await?;
+
+        let mut ping = time::interval(ping_every);
+        let mut heard = time::Instant::now();
+        let mut due: Option<time::Instant> = None;
+        loop {
+            let changed = tokio::select! {
+                wake = wakes.recv() => match wake {
+                    Ok(Wake::Server(id, seq)) => phone.concerns(id, seq).await?,
+                    Ok(Wake::Personal(id, change)) => {
+                        id == caller.user_id && phone.changes(change).await?
+                    }
+                    Ok(Wake::User(id)) if id != caller.user_id => false,
+                    Ok(Wake::Stopping) | Err(RecvError::Closed) => {
+                        return Err(End::Close(RESTARTING));
+                    }
+                    Ok(Wake::User(_) | Wake::Everyone | Wake::Missed)
+                    | Err(RecvError::Lagged(_)) => {
+                        phone.wire.require_session().await?;
+                        phone.reload().await?;
+                        true
+                    }
+                },
+                () = time::sleep_until(due.unwrap_or_else(time::Instant::now)), if due.is_some() => {
+                    due = None;
+                    phone.update().await?;
+                    false
+                }
+                frame = incoming.next() => match frame {
+                    Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
+                    Some(Ok(_)) => {
+                        heard = time::Instant::now();
+                        false
+                    }
+                },
+                _ = ping.tick() => {
+                    if heard.elapsed() > ping_every * 5 / 2 {
+                        return Err(End::Gone);
+                    }
+                    phone.wire.require_session().await?;
+                    phone.wire.send_frame(Frame::Ping(Default::default())).await?;
+                    false
+                }
+            };
+            if changed && due.is_none() {
+                due = Some(time::Instant::now() + GATHER);
+            }
+        }
+    };
+    let ended: Result<(), End> = work.await;
+    if let Err(End::Close(reason)) = ended {
+        phone.wire.close(reason).await;
+    }
+}
+
+struct Phone {
+    app: App,
+    wire: Wire,
+    settings: Settings,
+    /// The last event looked at, for each server the person is in.
+    cursors: HashMap<Uuid, i64>,
+    shown: Vec<Notice>,
+}
+
+impl Phone {
+    async fn reload(&mut self) -> Result<(), End> {
+        let user_id = self.wire.caller.user_id;
+        let mut db = self.app.db.acquire().await?;
+        self.settings = notifications::load(&mut db, user_id).await?;
+        let servers: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT s.id, s.last_event FROM servers s
+             JOIN members m ON m.server_id = s.id WHERE m.user_id = $1",
+        )
+        .bind(user_id)
+        .fetch_all(&mut *db)
+        .await?;
+        self.cursors = servers.into_iter().collect();
+        Ok(())
+    }
+
+    /// Whether what happened in a server could change the notifications. Finding out
+    /// what they are takes more work, so most messages must not get that far.
+    async fn concerns(&mut self, server_id: Uuid, newest: i64) -> Result<bool, End> {
+        // Someone who joins gets a wake of their own.
+        let Some(cursor) = self.cursors.get_mut(&server_id) else { return Ok(false) };
+        if *cursor >= newest {
+            return Ok(false);
+        }
+        let cursor = std::mem::replace(cursor, newest);
+        let batch = self.app.batches.get(&self.app.db, server_id, cursor, newest).await?;
+        Ok(batch.is_full()
+            || !batch.only_messages_up_to(newest)
+            || batch.messages.values().any(|message| self.concerns_message(server_id, message)))
+    }
+
+    fn concerns_message(&self, server_id: Uuid, message: &Message) -> bool {
+        if self.shown.iter().any(|notice| notice.message_id == message.id) {
+            return true;
+        }
+        let me = self.wire.caller.user_id;
+        !message.deleted
+            && message.author_id != me
+            && !self.settings.silences()
+            && match self.settings.level(server_id, message.channel_id) {
+                Level::All => true,
+                // It may be in a thread that the person follows.
+                Level::Mentions => {
+                    message.thread_root_id.is_some() || message.body.contains(&format!("<@{me}>"))
+                }
+                Level::Nothing => false,
+            }
+    }
+
+    /// The same for something that the person did on another device.
+    async fn changes(&mut self, change: Personal) -> Result<bool, End> {
+        Ok(match change {
+            Personal::ChannelRead { channel_id, .. } => {
+                self.shown.iter().any(|n| n.channel_id == channel_id && n.thread_root_id.is_none())
+            }
+            Personal::ThreadRead { root_id, .. } => {
+                self.shown.iter().any(|n| n.thread_root_id == Some(root_id))
+            }
+            Personal::ThreadFollowed { .. } => true,
+            // For the calls of a device that is on `/live`.
+            Personal::CallMuted { .. }
+            | Personal::CallUnmuted { .. }
+            | Personal::CallRemoved { .. }
+            | Personal::CallLetIn { .. }
+            | Personal::CallMoved { .. } => false,
+            Personal::NotificationsChanged => {
+                self.reload().await?;
+                true
+            }
+        })
+    }
+
+    async fn update(&mut self) -> Result<(), End> {
+        self.wire.require_session().await?;
+        let notices = self.notices().await?;
+        if notices != self.shown {
+            self.wire.send(&Notices { notices: &notices }).await?;
+            self.shown = notices;
+        }
+        Ok(())
+    }
+
+    async fn notices(&self) -> Result<Vec<Notice>, End> {
+        let mut db = self.app.db.acquire().await?;
+        Ok(find(&mut db, self.wire.caller.user_id).await?)
+    }
+}
+
+/// What a person should be notified about now: unread, from the last day, wanted, and
+/// in channels that they can see at this moment. The newest is first.
+async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
+    let mut notices: Vec<Notice> = sqlx::query_as(
+        "WITH wanted AS (
+             SELECT s.id AS server_id, s.name AS server_name, c.id AS channel_id,
+                 c.name AS channel_name, coalesce(n.level, m.notify) AS level,
+                 coalesce(r.seq, 0) AS read_seq
+             FROM members m
+             JOIN users u ON u.id = m.user_id AND NOT u.do_not_disturb
+             JOIN servers s ON s.id = m.server_id
+             JOIN channels c ON c.server_id = m.server_id
+             LEFT JOIN channel_notify n ON n.user_id = m.user_id AND n.channel_id = c.id
+             LEFT JOIN read_markers r ON r.user_id = m.user_id AND r.channel_id = c.id
+             WHERE m.user_id = $1 AND coalesce(n.level, m.notify) <> 'nothing'),
+         newest AS (
+             SELECT w.*, found.id FROM wanted w CROSS JOIN LATERAL (
+                 SELECT msg.id FROM messages msg
+                 WHERE msg.channel_id = w.channel_id AND msg.thread_root_id IS NULL
+                     AND msg.seq > w.read_seq AND msg.deleted_at IS NULL
+                     AND msg.author_id <> $1
+                 ORDER BY msg.seq DESC LIMIT 1) found
+             WHERE w.level = 'all'
+             UNION ALL
+             SELECT w.*, found.id FROM wanted w CROSS JOIN LATERAL (
+                 SELECT msg.id FROM mentions x JOIN messages msg ON msg.id = x.message_id
+                 WHERE x.user_id = $1 AND x.channel_id = w.channel_id AND x.seq > w.read_seq
+                     AND msg.thread_root_id IS NULL AND msg.author_id <> $1
+                 ORDER BY x.seq DESC LIMIT 1) found
+             WHERE w.level = 'mentions'
+             UNION ALL
+             SELECT w.*, found.id FROM thread_follows f
+             JOIN messages root ON root.id = f.root_id
+             JOIN wanted w ON w.channel_id = root.channel_id
+             CROSS JOIN LATERAL (
+                 SELECT msg.id FROM messages msg
+                 WHERE msg.thread_root_id = f.root_id AND msg.seq > f.seq
+                     AND msg.deleted_at IS NULL AND msg.author_id <> $1
+                 ORDER BY msg.seq DESC LIMIT 1) found
+             WHERE f.user_id = $1)
+         SELECT msg.id AS message_id, w.server_id, w.server_name, w.channel_id,
+             w.channel_name, msg.thread_root_id, msg.seq, author.display_name AS author_name,
+             left(msg.body, 500) AS body,
+             (SELECT coalesce(jsonb_object_agg(p.id, p.display_name), '{}')
+              FROM mentions x JOIN users p ON p.id = x.user_id
+              WHERE x.message_id = msg.id) AS names
+         FROM newest w JOIN messages msg ON msg.id = w.id
+         JOIN users author ON author.id = msg.author_id
+         WHERE msg.created_at > now() - interval '1 day'
+         ORDER BY msg.created_at DESC, msg.id",
+    )
+    .bind(user_id)
+    .fetch_all(&mut *db)
+    .await?;
+    let mut servers: HashMap<Uuid, Option<Access>> = HashMap::new();
+    for notice in &notices {
+        if let Entry::Vacant(unknown) = servers.entry(notice.server_id) {
+            unknown.insert(Access::find(db, notice.server_id, user_id).await?);
+        }
+    }
+    notices.retain(|notice| {
+        servers[&notice.server_id].as_ref().is_some_and(|a| a.can_view(notice.channel_id))
+    });
+    notices.truncate(MOST);
+    Ok(notices)
+}
