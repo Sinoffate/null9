@@ -45,6 +45,7 @@ The app then asks for:
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications. Nothing starts it yet.
 - `lib/updates/` has the Updates page.
+- `icon/` has the app icon.
 
 ## Patch notes
 
