@@ -161,24 +161,40 @@ network. Then turn on "Host access to custom networks" in Unraid's Docker settin
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
+### Shared files
+
+Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with
+2 GB for each person and 10 GB in all. To change that, put any of these lines in
+`deploy/settings.env`, then run `docker compose up -d`:
+
+```sh
+NULL9_MAX_FILE_MB=100
+NULL9_MAX_PERSON_FILES_GB=2
+NULL9_MAX_FILES_GB=10
+```
+
+If another web proxy is in front, it may have an upload limit of its own.
+
 ### Back up and restore
 
 Back up before every update. This works while the server is running:
 
 ```sh
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc null9 > null9.backup)
+(umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 
-Copy `null9.backup` to another machine, and keep it private: it holds every message
-and a hash of every password. To put it back:
+Do them in that order, so that every file a message mentions is there. Copy both to
+another machine, and keep them private: they hold every message and shared file, and a
+hash of every password. To put them back:
 
 ```sh
-./restore.sh null9.backup
+./restore.sh null9.backup null9-files.tar
 ```
 
-This replaces everything on the server with what is in the file, and everyone has to
-sign in again. Password changes, bans and removals made after the backup are undone,
-so repeat the ones that matter. If the file can't be read, nothing changes.
+This replaces all accounts and messages with the ones in the backup, and everyone has to
+sign in again. Files shared since then stay on the disk, but nobody can open them. Password changes, bans and removals made after the backup are undone,
+so repeat the ones that matter. If a backup can't be read, nothing changes.
 
 The keys in `deploy/secrets/` are not in the backup. Losing them is harmless,
 because `setup.sh` makes new ones. Anyone who has them can join any call as anyone,
