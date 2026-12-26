@@ -92,7 +92,7 @@ async fn hidden_channels_stay_silent(db: PgPool) {
     let bob = server.join(&ann, &id, "bob").await;
     let roles = ann.get(&format!("/servers/{id}")).await.ok(200)["roles"].clone();
     let deny = json!([{ "role_id": roles[0]["id"], "deny": ["view_channel"] }]);
-    let body = json!({ "name": "staff", "overrides": deny });
+    let body = json!({ "name": "staff", "kind": "text", "overrides": deny });
     let hidden = text(&ann.post(&format!("/servers/{id}/channels"), body).await.ok(201)["id"]);
 
     let mut live = bob.live(json!({})).await;

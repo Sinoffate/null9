@@ -156,10 +156,17 @@ impl Client {
         self.send(Method::DELETE, path, None).await
     }
 
-    /// Creates a server and returns its id and the id of its first channel.
+    /// Creates a server and returns its id and the id of its text channel.
     pub async fn create_server(&self) -> (String, String) {
         let server = self.post("/servers", json!({ "name": "Test" })).await.ok(201);
         (text(&server["id"]), text(&server["channels"][0]["id"]))
+    }
+
+    /// The id of the voice channel that a new server starts with.
+    pub async fn voice_channel(&self, server: &str) -> String {
+        let details = self.get(&format!("/servers/{server}")).await.ok(200);
+        let channels = details["channels"].as_array().unwrap();
+        text(&channels.iter().find(|c| c["kind"] == "voice").unwrap()["id"])
     }
 
     pub async fn invite(&self, server: &str) -> String {

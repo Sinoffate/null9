@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::{
     App, access,
     auth::Caller,
+    channels::Kind,
     error::{Error, Result},
     extract::{Json, Path},
     permissions::Permissions,
@@ -51,15 +52,15 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::CONNECT)?;
-    let (has_voice, name): (bool, String) = sqlx::query_as(
-        "SELECT c.has_voice, u.display_name FROM channels c, users u WHERE c.id = $1 AND u.id = $2",
+    let (kind, name): (Kind, String) = sqlx::query_as(
+        "SELECT c.kind, u.display_name FROM channels c, users u WHERE c.id = $1 AND u.id = $2",
     )
     .bind(channel_id)
     .bind(caller.user_id)
     .fetch_one(&mut *db)
     .await?;
-    if !has_voice {
-        return Err(Error::Forbidden("This channel is for text only."));
+    if kind != Kind::Voice {
+        return Err(Error::Forbidden("Text channels do not hold calls."));
     }
     let Some(config) = &app.config.calls else {
         return Err(Error::Unavailable("Calls are not set up on this server."));
