@@ -93,8 +93,56 @@ sealed class LiveUpdate {
       json['root_id'] as String,
       isFollowing: json['following'] as bool,
     ),
+    'presence' => LivePresence(json['server_id'] as String, {
+      for (final MapEntry(key: channelId, value: people)
+          in (json['calls'] as Json).entries)
+        channelId: {
+          for (final MapEntry(key: userId, value: person)
+              in (people as Json).entries)
+            userId: Caller.fromJson(person as Json),
+        },
+    }),
+    'call_muted' => _moderated(json, CallModeration.muted),
+    'call_unmuted' => _moderated(json, CallModeration.unmuted),
+    'call_removed' => _moderated(json, CallModeration.takenOut),
+    'call_let_in' => _moderated(json, CallModeration.letIn),
+    'call_moved' => _moderated(json, CallModeration.moved),
     _ => null,
   };
+
+  static LiveCallModeration _moderated(Json json, CallModeration what) =>
+      LiveCallModeration(
+        what,
+        channelId: json['channel_id'] as String,
+        by: json['by'] as String,
+        toChannelId: json['to_channel_id'] as String?,
+      );
+}
+
+/// Who is in each call of a server, by channel.
+class LivePresence extends LiveUpdate {
+  const LivePresence(this.serverId, this.calls);
+  final String serverId;
+  final Map<String, Map<String, Caller>> calls;
+}
+
+enum CallModeration { muted, unmuted, takenOut, letIn, moved }
+
+/// A moderator did something to this person in a call.
+class LiveCallModeration extends LiveUpdate {
+  const LiveCallModeration(
+    this.what, {
+    required this.channelId,
+    required this.by,
+    this.toChannelId,
+  });
+
+  final CallModeration what;
+  final String channelId;
+  final String by;
+
+  /// Only for [CallModeration.moved].
+  final String? toChannelId;
 }
 
 class LiveReady extends LiveUpdate {

@@ -238,4 +238,41 @@ class HttpPermissionApi implements PermissionApi {
     ),
     LogPage.fromJson,
   );
+
+  static String _inCall(String channelId, String userId) =>
+      '/channels/$channelId/call/members/$userId';
+
+  @override
+  Future<List<CallLimit>> callLimits(String channelId) => readAnswers(
+    _ask('GET', '/channels/$channelId/call/limits'),
+    CallLimit.fromJson,
+  );
+
+  @override
+  Future<void> setMutedInCall(
+    String channelId,
+    String userId, {
+    required bool isMuted,
+  }) => _ask(isMuted ? 'PUT' : 'DELETE', '${_inCall(channelId, userId)}/mute');
+
+  @override
+  Future<void> setTakenOut(
+    String channelId,
+    String userId, {
+    required bool isTakenOut,
+  }) => _ask(
+    isTakenOut ? 'PUT' : 'DELETE',
+    '${_inCall(channelId, userId)}/removal',
+  );
+
+  @override
+  Future<void> moveToCall(
+    String channelId,
+    String userId, {
+    required String toChannelId,
+  }) => _ask(
+    'POST',
+    '${_inCall(channelId, userId)}/move',
+    body: {'channel_id': toChannelId},
+  );
 }

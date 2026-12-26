@@ -64,6 +64,7 @@ class CallBar extends StatelessWidget {
       valueListenable: calls.state,
       builder: (context, state, _) {
         final isIn = state.phase == CallPhase.inCall;
+        final maySpeak = state.maySpeak && !channel.isMutedHere;
         final watch = state.shares
             .where((share) => !share.isMine && share.isEncrypted)
             .firstOrNull;
@@ -75,11 +76,16 @@ class CallBar extends StatelessWidget {
         final buttons = [
           _CallButton(
             icon: state.isMuted ? Icons.mic_off_outlined : Icons.mic_none,
-            text: state.isMuted ? 'Unmute' : 'Mute',
+            text: !maySpeak
+                ? 'Muted'
+                : state.isMuted
+                ? 'Unmute'
+                : 'Mute',
+            label: maySpeak ? null : session.muteReason(channel),
             back: state.isMuted ? palette.accent : palette.selection,
             front: state.isMuted ? palette.onAccent : palette.listText,
             // There is no microphone to mute yet while joining.
-            onTap: state.phase == CallPhase.joining
+            onTap: state.phase == CallPhase.joining || !maySpeak
                 ? null
                 : () => attemptCall(
                     context,
@@ -129,6 +135,11 @@ class CallBar extends StatelessWidget {
                 ),
               ),
               if (isIn) EncryptionSign(state: state, colour: palette.listText),
+              if (isIn && !maySpeak)
+                Text(
+                  session.muteReason(channel),
+                  style: TextStyle(fontSize: 14, color: palette.listText),
+                ),
             ],
           ),
         );
@@ -187,21 +198,28 @@ class EncryptionSign extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final senders = state.people.where((person) => !person.isOnlyListening);
     final isChecked =
-        state.people.isNotEmpty &&
-        state.people.every((person) => person.isEncrypted);
+        senders.isNotEmpty && senders.every((person) => person.isEncrypted);
+    final isQuiet = state.people.isNotEmpty && senders.isEmpty;
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
         Icon(
-          isChecked ? Icons.lock_outline : Icons.warning_amber_rounded,
+          isChecked || isQuiet
+              ? Icons.lock_outline
+              : Icons.warning_amber_rounded,
           size: 16,
           color: colour,
         ),
         Flexible(
           child: Text(
-            isChecked ? 'Encrypted with a test key' : 'Checking encryption',
+            isChecked
+                ? 'Encrypted with a test key'
+                : isQuiet
+                ? 'Nobody here may speak'
+                : 'Checking encryption',
             style: TextStyle(fontSize: 14, color: colour),
           ),
         ),

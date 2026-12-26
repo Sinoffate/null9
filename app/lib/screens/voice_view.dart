@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../permissions/call_moderation.dart';
+import '../permissions/parts.dart' show attempt;
+import '../permissions/person_menu.dart';
 import '../permissions/timeouts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -20,7 +23,7 @@ class VoiceView extends StatelessWidget {
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: session.calls.state,
     builder: (context, state, _) => session.callChannel?.id == channel.id
-        ? _InCall(session: session, state: state)
+        ? _InCall(session: session, state: state, channel: channel)
         : _Join(session: session, channel: channel),
   );
 }
@@ -67,6 +70,17 @@ class _JoinState extends State<_Join> {
             children: [
               if (widget.session.server?.timedOutUntil case final until?)
                 TimeoutNote(until: until)
+              else if (widget.channel.isTakenOut)
+                Note(
+                  text:
+                      'A moderator took you out of this call. You can come '
+                      'back when one lets you in, or after the call has ended.',
+                  action: OutlinedButton(
+                    onPressed: () =>
+                        attempt(context, widget.session, () async {}),
+                    child: const Text('Try again'),
+                  ),
+                )
               else if (!mayConnect)
                 const Text(
                   'You may not join calls here. Ask someone who manages the '
@@ -98,6 +112,7 @@ class _JoinState extends State<_Join> {
                   ),
                 ),
               ],
+              CallLimits(session: widget.session, channel: widget.channel),
             ],
           ),
         ),
@@ -107,15 +122,22 @@ class _JoinState extends State<_Join> {
 }
 
 class _InCall extends StatelessWidget {
-  const _InCall({required this.session, required this.state});
+  const _InCall({
+    required this.session,
+    required this.state,
+    required this.channel,
+  });
 
   final Session session;
+  final Channel channel;
   final CallState state;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final calls = session.calls;
+    final callers = session.callers(channel.id);
+    final maySpeak = state.maySpeak && !channel.isMutedHere;
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
       child: Column(
@@ -127,6 +149,14 @@ class _InCall extends StatelessWidget {
               text:
                   'Reconnecting. Sound and sharing start again by themselves '
                   'once encryption is checked.',
+            ),
+          if (state.phase == CallPhase.inCall && !maySpeak)
+            Note(
+              icon: Icons.mic_off_outlined,
+              text:
+                  '${session.muteReason(channel)}. You can still listen'
+                  '${channel.may('share_screen') && canShare(calls) ? ', and share your screen without its sound' : ''}.'
+                  '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
             ),
           for (final share in state.shares)
             Expanded(
@@ -169,8 +199,20 @@ class _InCall extends StatelessWidget {
                               ),
                               Text(
                                 [
-                                  if (person.isMuted) 'Muted',
-                                  if (!person.isEncrypted)
+                                  if (person.isMe && !maySpeak)
+                                    session.muteReason(channel)
+                                  else if (callers[_userId(person)]?.isMuted ??
+                                      false)
+                                    'Muted by a moderator'
+                                  else if (person.isMuted)
+                                    'Muted',
+                                  if (CallLimits.isFor(channel) &&
+                                      (callers[_userId(person)]
+                                              ?.isBeingRemoved ??
+                                          false))
+                                    'Not yet removed',
+                                  if (!person.isEncrypted &&
+                                      !person.isOnlyListening)
                                     'Blocked until encryption is checked',
                                 ].join('. '),
                                 style: TextStyle(
@@ -181,9 +223,16 @@ class _InCall extends StatelessWidget {
                             ],
                           ),
                         ),
+                        if (!person.isMe)
+                          PersonMenu(
+                            session: session,
+                            userId: _userId(person),
+                            call: channel,
+                          ),
                       ],
                     ),
                   ),
+                CallLimits(session: session, channel: channel),
               ],
             ),
           ),

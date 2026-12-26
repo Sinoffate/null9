@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'call_moderation.dart';
 import 'models.dart';
 import 'names.dart';
 import 'navigation.dart';
@@ -15,11 +17,14 @@ import 'timeouts.dart';
 
 /// What can be done about one person, as entries for a menu. Leaves out what the
 /// viewer cannot do, so it can be empty.
+///
+/// Give [call] for someone who is in the call in that channel.
 List<Widget> personActions(
   BuildContext context,
   Session session,
-  String userId,
-) {
+  String userId, {
+  Channel? call,
+}) {
   final server = session.server;
   if (server == null || session.memberOf(userId) == null) return const [];
   final may = server.permissions.contains;
@@ -28,6 +33,7 @@ List<Widget> personActions(
   final canOpen =
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
   return [
+    if (call != null && isBelow) ...callActions(context, session, userId, call),
     if (isBelow && may('time_out_members'))
       MenuItemButton(
         leadingIcon: const Icon(Icons.schedule),
@@ -95,18 +101,25 @@ class PersonMenu extends StatelessWidget {
     super.key,
     required this.session,
     required this.userId,
+    this.call,
     this.before = const [],
   });
 
   final Session session;
   final String userId;
 
+  /// The channel of the call that they are shown in.
+  final Channel? call;
+
   /// More entries, above the others.
   final List<Widget> before;
 
   @override
   Widget build(BuildContext context) {
-    final items = [...before, ...personActions(context, session, userId)];
+    final items = [
+      ...before,
+      ...personActions(context, session, userId, call: call),
+    ];
     if (items.isEmpty) return const SizedBox.shrink();
     return MenuAnchor(
       menuChildren: items,

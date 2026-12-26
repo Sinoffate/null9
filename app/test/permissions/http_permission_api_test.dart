@@ -124,6 +124,25 @@ void main() {
     expect(requests.last.$4, {'role_id': 'r1'});
   });
 
+  test('moderates a call', () async {
+    answer = [
+      {'user_id': 'u1', 'kind': 'muted', 'set_by': 'u2', 'created_at': 'x'},
+      {'user_id': 'u1', 'kind': 'removed', 'set_by': null, 'created_at': 'x'},
+    ];
+    final limits = await api.callLimits('c1');
+    expect(limits.map((limit) => limit.isTakenOut), [false, true]);
+
+    await api.setMutedInCall('c1', 'u1', isMuted: true);
+    expect(requests.last.$1, 'PUT');
+    expect(requests.last.$2, '/channels/c1/call/members/u1/mute');
+    await api.setTakenOut('c1', 'u1', isTakenOut: false);
+    expect(requests.last.$1, 'DELETE');
+    expect(requests.last.$2, '/channels/c1/call/members/u1/removal');
+    await api.moveToCall('c1', 'u1', toChannelId: 'c2');
+    expect(requests.last.$2, '/channels/c1/call/members/u1/move');
+    expect(requests.last.$3, {'channel_id': 'c2'});
+  });
+
   test('takes an answer that it cannot read for another kind of server', () {
     answer = {'people': 'none'};
     expect(
