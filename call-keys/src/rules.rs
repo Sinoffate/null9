@@ -197,8 +197,8 @@ pub fn check_proposal(message: ProcessedMessage) -> Result<QueuedProposal, Error
     }
 }
 
-/// The members there will be after these proposals. Refuses it if one name or one device
-/// key would be there twice.
+/// Checks the members there will be after these proposals. Refuses it if one name or one
+/// device key would be there twice, or if someone to remove is not there.
 pub fn check_members<'a>(
     members: impl Iterator<Item = Member>,
     proposals: impl Iterator<Item = &'a QueuedProposal>,
@@ -217,8 +217,15 @@ pub fn check_members<'a>(
             _ => return Err(Error::NotAllowed),
         }
     }
-    let staying = members.filter(|member| !removed.contains(&member.index));
-    entries.extend(staying.map(|member| (member.credential, member.signature_key)));
+    for member in members {
+        if !removed.remove(&member.index) {
+            entries.push((member.credential, member.signature_key));
+        }
+    }
+    // A removal of nobody.
+    if !removed.is_empty() {
+        return Err(Error::NotInGroup);
+    }
 
     let (mut names, mut keys) = (HashSet::new(), HashSet::new());
     for (credential, key) in entries {
