@@ -13,7 +13,8 @@ the project owner must agree to an outside change before it is built or merged.
    `planner` to scope one.
 2. Branch from `main`. Name the branch with the release it is for and the feature,
    such as `0.2.0-voice-reconnect`. [docs/team.md](docs/team.md) lists the releases.
-3. Keep the pull request to one purpose. Add tests for any change in behaviour.
+3. Keep the pull request to one purpose. Add tests for any change in behaviour, and a
+   line in the [patch notes](app/CHANGELOG.md) if people will notice it in the app.
 4. Run the checks listed in [CLAUDE.md](CLAUDE.md).
 5. Open a pull request and fill in the template.
 6. A security engineer and a QC reviewer review every pull request.

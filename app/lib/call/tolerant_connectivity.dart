@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 
 /// Lets calls start on Linux systems without NetworkManager.
@@ -11,21 +13,29 @@ class TolerantConnectivity extends ConnectivityPlatform {
   final ConnectivityPlatform _system;
 
   @override
-  Future<List<ConnectivityResult>> checkConnectivity() async {
-    try {
-      return await _system.checkConnectivity();
-    } catch (_) {
-      return [ConnectivityResult.other];
-    }
-  }
+  Future<List<ConnectivityResult>> checkConnectivity() async =>
+      await _ask() ?? [ConnectivityResult.other];
 
   @override
   Stream<List<ConnectivityResult>> get onConnectivityChanged async* {
-    try {
-      await _system.checkConnectivity();
-    } catch (_) {
-      return;
-    }
-    yield* _system.onConnectivityChanged;
+    if (await _ask() != null) yield* _system.onConnectivityChanged;
+  }
+
+  /// Returns null if the system cannot say.
+  ///
+  /// Without a message bus the question fails a second time in the background,
+  /// so this catches everything that goes wrong while asking.
+  Future<List<ConnectivityResult>?> _ask() {
+    final answer = Completer<List<ConnectivityResult>?>();
+    runZonedGuarded(
+      () async {
+        final result = await _system.checkConnectivity();
+        if (!answer.isCompleted) answer.complete(result);
+      },
+      (_, _) {
+        if (!answer.isCompleted) answer.complete(null);
+      },
+    );
+    return answer.future;
   }
 }

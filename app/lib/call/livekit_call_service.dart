@@ -9,6 +9,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'call_access.dart';
 import 'call_encryption.dart';
 import 'call_service.dart';
+import 'gated_tracks.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
 
@@ -40,8 +41,8 @@ class LiveKitCallService implements CallService {
   CallEncryption? _encryption;
   Room? _room;
   EventsListener<RoomEvent>? _events;
-  LocalAudioTrack? _microphone;
-  LocalVideoTrack? _share;
+  GatedMicrophone? _microphone;
+  GatedScreen? _share;
   bool _isMuted = false;
 
   /// The connection itself, so that tests can break it.
@@ -50,27 +51,29 @@ class LiveKitCallService implements CallService {
 
   @override
   Future<void> join(CallAccess access) async {
-    if (_room != null) throw const CallException('You are already in a call.');
+    if (state.value.phase != CallPhase.idle) {
+      throw const CallException('You are already in a call.');
+    }
     state.value = const CallState(phase: CallPhase.joining);
     _isMuted = false;
-    final encryption = _encryption = await CallEncryption.withTestKey(
-      access.testKey,
-    );
-    // The options mark what we send as encrypted. The manager does the work.
-    final room = _room = Room(
-      roomOptions: RoomOptions(
-        encryption: E2EEOptions(keyProvider: encryption.keyProvider),
-      ),
-    );
-    encryption
-      ..onChanged = _refresh
-      ..onSendingFailed = () =>
-          _end('Encryption stopped working, so you left the call.');
-    await encryption.takeOver(room);
-    _listen(room);
-
-    var problem = 'Could not join. Check the address and the token.';
+    var problem = 'Could not set up encryption.';
     try {
+      final encryption = _encryption = await CallEncryption.withTestKey(
+        access.testKey,
+      );
+      // The options mark what we send as encrypted. The manager does the work.
+      final room = _room = Room(
+        roomOptions: RoomOptions(
+          encryption: E2EEOptions(keyProvider: encryption.keyProvider),
+        ),
+      );
+      encryption
+        ..onChanged = _refresh
+        ..onSendingFailed = () =>
+            _end('Encryption stopped working, so you left the call.');
+      await encryption.takeOver(room);
+      _listen(room);
+      problem = 'Could not join. Check the address and the token.';
       await room.connect(
         access.server,
         access.token,
@@ -127,7 +130,11 @@ class LiveKitCallService implements CallService {
       ..on<ParticipantConnectedEvent>((_) => _refresh())
       ..on<ParticipantDisconnectedEvent>((_) => _refresh())
       ..on<ParticipantNameUpdatedEvent>((_) => _refresh())
-      ..on<TrackMutedEvent>((_) => _refresh())
+      ..on<TrackMutedEvent>((event) {
+        // Whoever runs the call can mute someone too.
+        if (event.publication.track == _microphone) _isMuted = true;
+        _refresh();
+      })
       ..on<TrackUnmutedEvent>((_) => _refresh())
       ..on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting))
       ..on<RoomReconnectingEvent>((_) {
@@ -138,6 +145,7 @@ class LiveKitCallService implements CallService {
       ..on<RoomReconnectedEvent>((_) {
         _refresh(CallPhase.inCall);
         _receiveAll(room);
+        unawaited(_encryption?.checkCodecsAgain(_publications(room)));
       })
       ..on<RoomDisconnectedEvent>(
         (event) => _end(switch (event.reason) {
@@ -179,10 +187,9 @@ class LiveKitCallService implements CallService {
   // Sending
 
   Future<void> _sendMicrophone(Room room) async {
-    final track = _microphone = await LocalAudioTrack.create(
-      const AudioCaptureOptions(),
+    final track = _microphone = await GatedMicrophone.open(
+      () => !_isMuted && _isSending(_microphone),
     );
-    track.mediaStreamTrack.enabled = false;
     await room.localParticipant!.publishAudioTrack(
       track,
       publishOptions: const AudioPublishOptions(
@@ -196,9 +203,14 @@ class LiveKitCallService implements CallService {
     final track = _microphone;
     if (track == null) return;
     _isMuted = muted;
-    // The microphone stays open while muted, so that unmuting is instant.
-    if (muted) await track.mute(stopOnMute: false);
-    if (!muted && track.muted) await track.unmute(stopOnMute: false);
+    // Close the microphone first, without waiting for the server.
+    _refresh();
+    if (muted) {
+      await track.mute();
+    } else {
+      await track.unmuteByPerson();
+    }
+    _isMuted = track.muted;
     _refresh();
   }
 
@@ -230,15 +242,15 @@ class LiveKitCallService implements CallService {
   Future<void> startShare(ShareSource source, {required int frameRate}) async {
     final room = _room;
     if (room == null || _share != null) return;
-    LocalVideoTrack? track;
+    GatedScreen? track;
     try {
-      track = _share = await LocalVideoTrack.createScreenShareTrack(
+      track = _share = await GatedScreen.open(
         ScreenShareCaptureOptions(
           sourceId: source.id,
           maxFrameRate: frameRate.toDouble(),
         ),
+        () => _isSending(_share),
       );
-      track.mediaStreamTrack.enabled = false;
       await room.localParticipant!.publishVideoTrack(
         track,
         publishOptions: VideoPublishOptions(
@@ -317,6 +329,19 @@ class LiveKitCallService implements CallService {
     return VideoTrackRenderer(track, fit: VideoViewFit.contain);
   }
 
+  Iterable<TrackPublication> _publications(Room room) => [
+    ...?room.localParticipant?.trackPublications.values,
+    for (final person in room.remoteParticipants.values)
+      ...person.trackPublications.values,
+  ];
+
+  /// Whether encryption works on one of our own tracks.
+  bool _isSending(LocalTrack? track) =>
+      _room?.localParticipant?.trackPublications.values.any(
+        (publication) => publication.track == track && _isOpen(publication),
+      ) ??
+      false;
+
   bool _isOpen(TrackPublication publication) =>
       _encryption?.isWorkingOn(publication) ?? false;
 
@@ -328,9 +353,7 @@ class LiveKitCallService implements CallService {
       ?room.localParticipant,
       ...room.remoteParticipants.values,
     ];
-    for (final publication in people.expand(
-      (person) => person.trackPublications.values,
-    )) {
+    for (final publication in _publications(room)) {
       final isMyMutedMicrophone = publication.track == _microphone && _isMuted;
       publication.track?.mediaStreamTrack.enabled =
           _isOpen(publication) && !isMyMutedMicrophone;

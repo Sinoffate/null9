@@ -74,8 +74,9 @@ ends, or a moderator lets the person back in, none of their devices is:
 - allowed to commit
 - counted when others report on a commit, and their own reports are ignored
 
-This also covers people who lose permission to join the channel. Leaving, or losing
-connection, does not block anyone from coming back.
+This also covers people who lose permission to join the channel, and people in a timeout.
+When the timeout ends or a moderator ends it, the block it caused ends too. A block with
+another cause stays. Leaving, or losing connection, does not block anyone from coming back.
 
 New keys are not enough on their own. Someone whose app has lost the Null9 server keeps
 talking with the old key, because the call carries on without that server. So as soon as

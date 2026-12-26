@@ -2,6 +2,7 @@
 
 mod accounts;
 mod common;
+mod files;
 mod live;
 mod messages;
 mod permissions;

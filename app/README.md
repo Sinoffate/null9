@@ -44,6 +44,24 @@ The app then asks for:
 - `lib/ui/` has the screens.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications. Nothing starts it yet.
+- `lib/updates/` has the Updates page.
+
+## Patch notes
+
+[CHANGELOG.md](CHANGELOG.md) ships inside the app, so its Updates page shows the notes
+without a network. Add a line there, in plain words, with every change that people will
+notice. The top entry is the installed version, and a test fails if it differs from
+`pubspec.yaml`.
+
+"Check for updates" reads this repository's published GitHub releases, and only when
+someone presses it. For the app to see a release:
+
+- The tag is the version alone, such as `0.3.0`, without a `v`.
+- It is not marked as a draft or a prerelease.
+- Its description is that version's entry from the changelog. The app shows headings,
+  lists and paragraphs, and leaves any other formatting as typed.
+
+The app does not download or install anything yet.
 
 ## Check a change
 
