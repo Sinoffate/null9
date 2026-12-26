@@ -1,9 +1,16 @@
 import 'dart:io';
 
+import 'package:dbus/dbus.dart';
+
+import 'hold_trigger.dart';
 import 'hold_watcher.dart';
+import 'hotkey.dart';
+import 'hotkey_watcher.dart';
 import 'lock_aware_watcher.dart';
+import 'polling_hotkeys.dart';
 import 'polling_watcher.dart';
-import 'portal_watcher.dart';
+import 'portal_shortcuts.dart';
+import 'screen_lock.dart';
 import 'windows_reader.dart';
 import 'x11_reader.dart';
 
@@ -41,18 +48,43 @@ enum KeySystem {
     return none;
   }
 
-  /// Null when this system has no way to do it.
-  HoldWatcher? createWatcher({required String appId}) => switch (this) {
-    windows => PollingWatcher(WindowsReader.open),
-    x11 => LockAwareWatcher(PollingWatcher(X11Reader.open)),
-    wayland => PortalWatcher(
-      appId: appId,
-      silenceLimit: losesReleases(Platform.environment)
-          ? defaultSilenceLimit
-          : null,
-    ),
-    none => null,
-  };
+  /// Null when this system has no way to do it. [nameOf] gives an action the name that a
+  /// Wayland desktop shows to the person.
+  KeyWatchers? createWatchers({
+    required String appId,
+    required String Function(String action) nameOf,
+  }) {
+    switch (this) {
+      case windows:
+        return KeyWatchers(
+          talk: PollingWatcher(WindowsReader.open),
+          hotkeys: PollingHotkeys(WindowsReader.open),
+        );
+      case x11:
+        return KeyWatchers(
+          talk: LockAwareWatcher(PollingWatcher(X11Reader.open)),
+          hotkeys: PollingHotkeys(
+            X11Reader.open,
+            lock: ScreenLock(DBusClient.session),
+          ),
+        );
+      case wayland:
+        final portal = PortalShortcuts(
+          appId: appId,
+          nameOf: nameOf,
+          silenceLimit: losesReleases(Platform.environment)
+              ? defaultSilenceLimit
+              : null,
+        );
+        return KeyWatchers(
+          talk: portal.talk,
+          hotkeys: portal.hotkeys,
+          onChosen: portal.choose,
+        );
+      case none:
+        return null;
+    }
+  }
 
   /// GNOME can lose the release of the key. See issue 74. KDE does not, and no other
   /// desktop has been tested, so they get the limit too.
@@ -65,4 +97,20 @@ enum KeySystem {
   /// A shorter limit cuts off long sentences spoken while pressing other keys. A longer one
   /// leaves the microphone open for longer after the desktop loses a release.
   static const defaultSilenceLimit = Duration(seconds: 10);
+}
+
+/// Watches a person's keys on this system.
+class KeyWatchers {
+  const KeyWatchers({required this.talk, required this.hotkeys, this.onChosen});
+
+  final HoldWatcher talk;
+  final HotkeyWatcher hotkeys;
+
+  /// Says which keys the person uses, before either one starts and after every change.
+  /// Wayland desktops want to hear about all of them at once. Null where nobody asks.
+  final void Function({
+    required HoldTrigger? talkKey,
+    required Map<String, Hotkey> hotkeys,
+  })?
+  onChosen;
 }

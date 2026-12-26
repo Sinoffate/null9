@@ -80,8 +80,24 @@ What does not work, and what to do instead:
 On Wayland, an X11 session avoids all of these, where the system still offers one. The
 measurements are in [#74](https://github.com/Sinoffate/null9/issues/74).
 
-The package never listens to typing. On Windows and X11 it asks about the chosen key 100
-times a second. X11 answers for the whole keyboard at once, so the package reads one bit and
+### Hotkeys
+
+The same package tells when a hotkey is pressed. `lib/hotkeys/` has the actions, the choices
+and the settings page. **The app does not use them yet:** the page and the actions still have
+to be connected.
+
+- A press counts once, when the key goes down while exactly the chosen Ctrl, Shift and left
+  Alt are held. A key that was already down when the call began or the screen was unlocked
+  has to be let go first.
+- Keys that type need Ctrl or Alt. Right Alt never counts, because it types characters on
+  many keyboards.
+- The limits above apply, and one more on X11: with a separate locker such as i3lock, a
+  hotkey pressed on the lock screen still works.
+- On Wayland, a key that the desktop uses itself never reaches Null9. The talk key and the
+  hotkeys go into one request, because KDE forgets the keys that a newer request leaves out.
+
+The package never listens to typing. On Windows and X11 it asks about the chosen keys 100
+times a second, and about Ctrl, Shift and Alt when one of them goes down. X11 answers for the whole keyboard at once, so the package reads one bit and
 clears the rest. On Wayland the desktop reports only the shortcuts the person agreed to.
 
 ## Where things are
@@ -118,7 +134,9 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
-- `packages/global_keys/` watches the talk key and knows nothing about calls.
+- `lib/hotkeys/` has the hotkeys and their settings page.
+- `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
+  calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
   there that uses the system's notifications. Android has none yet.
 - `lib/updates/` has the Updates page.
@@ -178,7 +196,7 @@ flutter analyze
 flutter test
 ```
 
-The talk key has tests of its own, in `packages/global_keys`:
+The talk key and the hotkeys have tests of their own, in `packages/global_keys`:
 
 ```sh
 dart test
@@ -186,7 +204,8 @@ dart test
 NULL9_TEST_X11=1 xvfb-run -a dart test
 ```
 
-To try a key by hand, also on Wayland, run `dart run example/watch.dart f9` there.
+To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
+there.
 
 `call_test.dart`, `voice_input_test.dart` and `microphone_test_test.dart` in
 `integration_test/` use real sound. They need a desktop on X11 with `xdotool`, PulseAudio's

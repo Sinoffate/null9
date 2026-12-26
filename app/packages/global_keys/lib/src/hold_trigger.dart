@@ -149,6 +149,31 @@ enum HoldKey implements HoldTrigger {
     vk: 0x22,
     shortcut: 'Page_Down',
   ),
+  arrowRight(
+    'arrow-right',
+    'Right',
+    usb: 0x4f,
+    linux: 106,
+    vk: 0x27,
+    shortcut: 'Right',
+  ),
+  arrowLeft(
+    'arrow-left',
+    'Left',
+    usb: 0x50,
+    linux: 105,
+    vk: 0x25,
+    shortcut: 'Left',
+  ),
+  arrowDown(
+    'arrow-down',
+    'Down',
+    usb: 0x51,
+    linux: 108,
+    vk: 0x28,
+    shortcut: 'Down',
+  ),
+  arrowUp('arrow-up', 'Up', usb: 0x52, linux: 103, vk: 0x26, shortcut: 'Up'),
   // Windows gives the number pad other codes while Num Lock is off, so they are left out.
   numpadDivide(
     'numpad-divide',
@@ -227,7 +252,10 @@ enum HoldKey implements HoldTrigger {
   final String? shortcut;
 
   /// Holding a key like this also types into whatever is in front, so the app should warn.
-  bool get typesText => typed != null;
+  bool get typesText => switch (this) {
+    numpadDivide || numpadMultiply || numpadSubtract || numpadAdd => true,
+    _ => typed != null,
+  };
 
   /// The name for the desktop's shortcut service, or null if it can't use this key.
   String? get shortcutName => shortcut ?? typed;

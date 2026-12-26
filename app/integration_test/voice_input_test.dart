@@ -38,7 +38,9 @@ void main() {
     final b = LiveKitCallService();
     final input = VoiceInput(
       calls: a,
-      watcher: KeySystem.current.createWatcher(appId: 'test'),
+      watcher: KeySystem.current
+          .createWatchers(appId: 'test', nameOf: (action) => action)
+          ?.talk,
       test: LoopbackMicrophoneTest(),
       save: (_) async {},
       settings: const VoiceSettings(

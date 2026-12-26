@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dbus/dbus.dart';
 
 const _services = [
@@ -49,5 +51,75 @@ Future<bool> _isActive(DBusClient client, String name, String path) async {
     return answer.values.single.asBoolean();
   } on Object {
     return false;
+  }
+}
+
+/// Follows whether the screen is locked, from [start] until [stop].
+class ScreenLock {
+  ScreenLock(this._connect);
+
+  final DBusClient Function() _connect;
+  final _changes = StreamController<bool>.broadcast(sync: true);
+  DBusClient? _client;
+  var _isLocked = false;
+  var _turn = 0;
+
+  bool get isLocked => _isLocked;
+  Stream<bool> get changes => _changes.stream;
+
+  /// Returns false if a later [stop] or [start] overtook it.
+  Future<bool> start() async {
+    // Counted before any wait, so that a later stop() or start() always wins.
+    final turn = ++_turn;
+    await _disconnect();
+    if (turn != _turn) return false;
+    final client = _client = _tryConnect();
+    if (client == null) return true;
+    for (final changes in screenLockChanges(client)) {
+      changes.listen((locked) {
+        if (identical(client, _client)) _set(locked);
+      }, onError: (_) {});
+    }
+    var locked = false;
+    try {
+      // The bus answers in order, so the subscriptions are in place after this.
+      await client.ping().timeout(const Duration(seconds: 1));
+      locked = await isScreenLocked(client);
+    } on Object {
+      // A desktop without a session bus has no lock signal to miss.
+    }
+    if (turn != _turn) return false;
+    if (locked) _set(true);
+    return true;
+  }
+
+  Future<void> stop() {
+    _turn++;
+    return _disconnect();
+  }
+
+  void _set(bool locked) {
+    if (locked == _isLocked) return;
+    _isLocked = locked;
+    _changes.add(locked);
+  }
+
+  DBusClient? _tryConnect() {
+    try {
+      return _connect();
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _disconnect() async {
+    final client = _client;
+    _client = null;
+    _isLocked = false;
+    try {
+      await client?.close();
+    } on Object {
+      // It never connected.
+    }
   }
 }

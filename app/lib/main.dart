@@ -11,6 +11,7 @@ import 'call/livekit_call_service.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
 import 'call/microphone_test.dart';
+import 'hotkeys/hotkey_choices.dart';
 import 'screens/null9.dart';
 import 'state/app_model.dart';
 import 'state/session_store.dart';
@@ -33,11 +34,13 @@ Future<void> main() async {
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();
+  final keys = KeySystem.current.createWatchers(
+    appId: 'io.github.sinoffate.null9',
+    nameOf: (action) => HotkeyAction.values.byName(action).title,
+  );
   final voice = VoiceInput(
     calls: LiveKitCallService(),
-    watcher: KeySystem.current.createWatcher(
-      appId: 'io.github.sinoffate.null9',
-    ),
+    watcher: keys?.talk,
     test: LoopbackMicrophoneTest(),
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),

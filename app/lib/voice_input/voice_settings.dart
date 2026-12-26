@@ -57,23 +57,23 @@ class VoiceSettings {
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
   VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
   VoiceSettings withThreshold(double threshold) => _copy(threshold: threshold);
-  VoiceSettings withTalkKey(HoldTrigger key) => _copy(talkKey: key);
+  VoiceSettings withTalkKey(HoldTrigger? key) => _copy(talkKey: () => key);
   VoiceSettings withNoise(NoiseSuppression noise) => _copy(noise: noise);
 
-  // The ids are functions so that null can mean "the system's own choice".
+  // Some are functions, because null means something for them.
   VoiceSettings _copy({
     String? Function()? microphoneId,
     String? Function()? speakerId,
     VoiceMode? mode,
     double? threshold,
-    HoldTrigger? talkKey,
+    HoldTrigger? Function()? talkKey,
     NoiseSuppression? noise,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
     mode: mode ?? this.mode,
     threshold: threshold ?? this.threshold,
-    talkKey: talkKey ?? this.talkKey,
+    talkKey: talkKey == null ? this.talkKey : talkKey(),
     noise: noise ?? this.noise,
   );
 
