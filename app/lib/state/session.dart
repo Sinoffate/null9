@@ -78,7 +78,10 @@ class Session extends ChangeNotifier {
       onSignedOut: _onSignedOut,
       onAccountDeleted: () => _end(SessionEnd.deletedElsewhere),
     );
-    codeChecks = CodeChecks(calls.state);
+    codeChecks = CodeChecks(
+      calls.state,
+      usernameOf: (userId) => _members[_callServerId]?[userId]?.username,
+    );
     calls.state.addListener(_onCallState);
   }
 

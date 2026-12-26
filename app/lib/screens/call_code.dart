@@ -97,7 +97,9 @@ class NewDeviceNote extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: checks,
     builder: (context, _) {
-      final names = {for (final person in checks.warnings) person.name};
+      final names = {
+        for (final person in checks.warnings) checks.personName(person),
+      };
       if (names.isEmpty) return const SizedBox.shrink();
       return Padding(
         padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
@@ -220,7 +222,7 @@ class _CodeDialogState extends State<_CodeDialog> {
           children: [
             for (final person in _checks.others)
               CheckboxListTile(
-                key: ValueKey(person.deviceKey),
+                key: ValueKey((person.id, person.deviceKey)),
                 contentPadding: EdgeInsets.zero,
                 secondary: Avatar(
                   id: person.userId,

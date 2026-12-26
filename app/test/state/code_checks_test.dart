@@ -10,7 +10,7 @@ void main() {
 
   setUp(() {
     state = ValueNotifier(const CallState());
-    checks = CodeChecks(state);
+    checks = CodeChecks(state, usernameOf: (userId) => '$userId.name');
   });
   tearDown(() => checks.dispose());
 
@@ -122,6 +122,72 @@ void main() {
       show('2', [ben]);
       expect(checks.news, 'ben joined');
       expect(checks.isNew(ben), isFalse);
+      time.flushTimers();
+    });
+  });
+
+  test('announce everyone who arrives, together or one soon after another', () {
+    fakeAsync((time) {
+      show('1', [ben]);
+      show('2', []);
+      final eve = person('eve:1', 'e');
+      show('3', [eve, tess]);
+      expect(checks.news, 'eve and tess joined');
+      time.elapse(const Duration(seconds: 6));
+      final orrin = person('orrin:1', 'o');
+      show('4', [eve, tess, ben, orrin]);
+      expect(checks.news, 'eve, tess and orrin joined. ben is back');
+      // Leaving at once does not hide that they were here.
+      show('5', [tess, ben]);
+      expect(checks.news, contains('orrin'));
+      time.elapse(const Duration(seconds: 4));
+      expect(checks.news, 'orrin joined. ben is back');
+      time.elapse(const Duration(seconds: 6));
+      expect(checks.news, isNull);
+    });
+  });
+
+  test('clear every tick when a key moves to another person in one step', () {
+    fakeAsync((time) {
+      final eve = person('eve:1', 'e');
+      show('1', [eve, tess]);
+      mark(eve, '1');
+      mark(tess, '1');
+      final bob = person('bob:1', 'e');
+      show('2', [bob, tess]);
+      expect(checks.isCompared(bob), isFalse);
+      expect(checks.comparedCount, 0);
+      expect(checks.news, 'bob joined');
+      // A tick for who it was before is ignored.
+      mark(eve, '2');
+      expect(checks.comparedCount, 0);
+      time.flushTimers();
+    });
+  });
+
+  test('tell people with the same name apart by their usernames', () {
+    fakeAsync((time) {
+      CallPerson named(String id, String name) => CallPerson(
+        id: id,
+        name: name,
+        isMe: false,
+        isMuted: false,
+        isEncrypted: true,
+        deviceKey: 'key of $id',
+      );
+      final one = named('t1:1', 'Tess');
+      final other = named('t2:1', 'tess ');
+      final likeMe = named('x:1', 'Ann');
+      show('1', [ben]);
+      show('2', [ben, one, other, likeMe]);
+      expect(checks.nameOf(ben), 'ben');
+      expect(checks.nameOf(one), 'Tess (@t1.name)');
+      expect(checks.nameOf(other), 'tess (@t2.name)');
+      expect(checks.nameOf(likeMe), 'Ann (@x.name)');
+      expect(
+        checks.news,
+        'Tess (@t1.name), tess (@t2.name) and Ann (@x.name) joined',
+      );
       time.flushTimers();
     });
   });
