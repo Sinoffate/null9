@@ -103,8 +103,9 @@ class _TalkButtonState extends State<_TalkButton> {
   bool get _isOn => _finger != null || _isPressed;
 
   String get _closed => widget.pressesOnce ? 'Press to talk' : 'Hold to talk';
-  String get _open =>
-      widget.pressesOnce ? 'Microphone open. Press to stop' : 'Others hear you';
+  String get _open => widget.pressesOnce || _isPressed
+      ? 'Microphone open. Press to stop'
+      : 'Others hear you';
 
   @override
   void initState() {
@@ -155,8 +156,12 @@ class _TalkButtonState extends State<_TalkButton> {
   }
 
   void _onDown(PointerDownEvent event) {
-    if (!widget.canTalk || widget.pressesOnce || _isOn) return;
-    setState(() => _finger = event.pointer);
+    if (!widget.canTalk || widget.pressesOnce || _finger != null) return;
+    setState(() {
+      _finger = event.pointer;
+      // Takes over from a tool that pressed it, so that lifting the finger closes it.
+      _isPressed = false;
+    });
     widget.voice.hold(true);
   }
 
@@ -210,7 +215,7 @@ class _TalkButtonState extends State<_TalkButton> {
                 ? Icons.mic_off_outlined
                 : !isOpen
                 ? Icons.mic_none
-                : widget.pressesOnce
+                : widget.pressesOnce || _isPressed
                 ? Icons.stop_circle_outlined
                 : Icons.mic,
             color: front,

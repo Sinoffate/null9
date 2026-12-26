@@ -214,6 +214,25 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('a finger takes over from a tool that pressed the button', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    // Switch Access presses it without the app knowing that it is there.
+    await open(tester);
+    tester.semantics.tap(find.semantics.byLabel('Talk'));
+    expect(await isHeard(tester), isTrue);
+    expect(find.text('Microphone open. Press to stop'), findsOneWidget);
+    final finger = await tester.startGesture(
+      tester.getCenter(talk('Microphone open. Press to stop')),
+    );
+    expect(await isHeard(tester), isTrue);
+    await finger.up();
+    expect(await isHeard(tester), isFalse);
+    expect(find.text('Hold to talk'), findsOneWidget);
+    semantics.dispose();
+  });
+
   testWidgets('changes between the button and speaking up', (tester) async {
     await open(tester);
     await tester.tap(find.text('Open my microphone when I speak'));
