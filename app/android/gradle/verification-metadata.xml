@@ -13,10 +13,10 @@
    <components>
       <component group="com.github.davidliu" name="audioswitch" version="039a35aefab7747c557242fa216c9ea11743b604">
          <artifact name="audioswitch-039a35aefab7747c557242fa216c9ea11743b604.aar">
-            <sha256 value="0000000000000000000000000000000000000000000000000000000000000000"/>
+            <sha256 value="c8240221daa9a96d4ea01a4dc6f6f6b10b4903d2a71f9b57f838bdfeb6c3fcbc"/>
          </artifact>
          <artifact name="audioswitch-039a35aefab7747c557242fa216c9ea11743b604.pom">
-            <sha256 value="0000000000000000000000000000000000000000000000000000000000000000"/>
+            <sha256 value="b01278803fe0a007591a44143e1919a406c0c529794b13aa30e86a87532095fd"/>
          </artifact>
       </component>
       <component group="io.github.webrtc-sdk" name="android" version="150.7871.10">
