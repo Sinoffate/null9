@@ -7,7 +7,7 @@ use crate::{
     access::Access,
     auth::Caller,
     channels::{self, Channel, Group},
-    error::{Error, Result},
+    error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
     permissions::Permissions,
@@ -24,6 +24,40 @@ pub struct Server {
     owner_id: Uuid,
     /// The newest event at the time of reading. Live updates continue from here.
     seq: i64,
+    #[sqlx(flatten)]
+    screen_limits: ScreenLimits,
+}
+
+/// The most that people should send when sharing a screen, to spare the owner's
+/// connection. Empty means no limit. The app applies these: the media server passes
+/// video on without being able to see inside it.
+#[derive(Default, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(default)]
+pub struct ScreenLimits {
+    #[sqlx(rename = "screen_max_height")]
+    pub max_height: Option<i32>,
+    #[sqlx(rename = "screen_max_fps")]
+    pub max_fps: Option<i32>,
+    #[sqlx(rename = "screen_max_kbps")]
+    pub max_kbps: Option<i32>,
+}
+
+impl ScreenLimits {
+    fn check(&self) -> Result<()> {
+        // The lowest values that still give a readable picture.
+        let rules = [
+            ("max_height", self.max_height, 360..=8640),
+            ("max_fps", self.max_fps, 5..=480),
+            ("max_kbps", self.max_kbps, 250..=500_000),
+        ];
+        for (name, value, range) in rules {
+            if value.is_some_and(|value| !range.contains(&value)) {
+                let (low, high) = range.into_inner();
+                return invalid(format!("{name} must be from {low} to {high}."));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize)]
@@ -44,13 +78,21 @@ pub struct Name {
 }
 
 #[derive(Deserialize)]
+pub struct Update {
+    name: Option<String>,
+    /// Replaces all three limits. Those left out are lifted.
+    screen_limits: Option<ScreenLimits>,
+}
+
+#[derive(Deserialize)]
 pub struct NewOwner {
     user_id: Uuid,
 }
 
 pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
     let servers = sqlx::query_as(
-        "SELECT s.id, s.name, s.owner_id, s.last_event AS seq
+        "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
+             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -105,7 +147,8 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     // Read the event number first: anything that changes while the rest loads is
     // then delivered again as a live update instead of being missed.
     let server: Server = sqlx::query_as(
-        "SELECT s.id, s.name, s.owner_id, s.last_event AS seq
+        "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
+             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -124,18 +167,33 @@ pub async fn update(
     app: State,
     caller: Caller,
     Path(id): Path<Uuid>,
-    Json(body): Json<Name>,
+    Json(body): Json<Update>,
 ) -> Result<StatusCode> {
-    let name = text::name("The server name", &body.name, 60)?;
+    let name = body.name.map(|n| text::name("The server name", &n, 60)).transpose()?;
+    if let Some(limits) = &body.screen_limits {
+        limits.check()?;
+    }
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
     let access = Access::load(&mut tx, id, caller.user_id).await?;
     access.require(Permissions::MANAGE_SERVER)?;
-    sqlx::query("UPDATE servers SET name = $2 WHERE id = $1")
+    sqlx::query("UPDATE servers SET name = coalesce($2, name) WHERE id = $1")
         .bind(id)
         .bind(name)
         .execute(&mut *tx)
         .await?;
+    if let Some(limits) = body.screen_limits {
+        sqlx::query(
+            "UPDATE servers SET screen_max_height = $2, screen_max_fps = $3, screen_max_kbps = $4
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(limits.max_height)
+        .bind(limits.max_fps)
+        .bind(limits.max_kbps)
+        .execute(&mut *tx)
+        .await?;
+    }
     events::emit(&mut tx, id, Event::ServerUpdated).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
