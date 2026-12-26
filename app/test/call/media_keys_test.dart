@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -12,7 +13,11 @@ class _Library {
   int? slot;
   bool isBroken = false;
 
+  /// How long each write takes.
+  Duration delay = Duration.zero;
+
   Future<void> write(String sender, int slot, Uint8List key) async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
     if (isBroken) throw StateError('no');
     writes.add((sender, slot));
     // Random keys are not all one number.
@@ -144,6 +149,40 @@ void main() {
     keys.clear();
     await tester.pump();
     expect(library.writes, [('me', 0), ('you', 0)]);
+  });
+
+  testKeys('says when every key is overwritten, however slow it is', (
+    tester,
+  ) async {
+    load(0);
+    await tester.pump();
+    library.delay = const Duration(seconds: 1);
+    var isDone = false;
+    unawaited(keys.clear().then((_) => isDone = true));
+    await tester.pump(const Duration(milliseconds: 1500));
+    expect(isDone, isFalse);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(isDone, isTrue);
+    expect(library.keys.values, everyElement(isNull));
+  });
+
+  testKeys('never sends with a new group before its key is there', (
+    tester,
+  ) async {
+    library.delay = const Duration(seconds: 1);
+    load(0);
+    keys.clear();
+    load(0);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+      if (library.slot != null) break;
+    }
+    expect(library.slot, 0);
+    expect(keys.slot, 0);
+    expect(library.keys[('me', 0)], 1);
+    library.delay = Duration.zero;
+    await tester.pump(const Duration(seconds: 10));
   });
 
   testKeys('overwrites the copies it was given', (tester) async {

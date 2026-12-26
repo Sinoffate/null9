@@ -32,6 +32,9 @@ class MediaKeys {
   final _epochs = <int, Map<String, Uint8List>>{};
   final _timers = <Timer>[];
   int? _sending;
+
+  /// Counts the groups, because each one starts with the same epoch numbers.
+  int _group = 0;
   Future<void> _work = Future.value();
 
   /// The slot that what we send must use, or null while the library has no key.
@@ -57,8 +60,10 @@ class MediaKeys {
     if (_epochs.containsKey(epoch)) _switchTo(epoch);
   }
 
-  /// Overwrites every key at once, because the group has ended.
-  void clear() {
+  /// Overwrites every key at once, because the group has ended. Completes when the
+  /// library has none of them left.
+  Future<void> clear() {
+    _group++;
     for (final timer in _timers) {
       timer.cancel();
     }
@@ -66,6 +71,7 @@ class MediaKeys {
     _sending = null;
     _slot = null;
     _epochs.keys.toList().forEach(_forget);
+    return _work;
   }
 
   void _switchTo(int epoch) {
@@ -121,10 +127,12 @@ class MediaKeys {
     }
   }
 
-  /// Runs everything in order. After a failure it only overwrites keys.
+  /// Runs everything in order. After a failure, or for a group that has ended, it only
+  /// overwrites keys.
   void _run(Future<void> Function() action, {bool always = false}) {
+    final group = _group;
     _work = _work.then((_) async {
-      if (_hasFailed && !always) return;
+      if ((_hasFailed || group != _group) && !always) return;
       try {
         await action();
       } catch (_) {

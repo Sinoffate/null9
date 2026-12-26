@@ -52,8 +52,14 @@ class CallEncryption extends E2EEManager {
   MediaKeys? keys;
 
   Future<void> _sendWith(int slot) async {
-    for (final sender in _senders.values.toList()) {
-      if (!await sender.setKeyIndex(slot)) {
+    for (final MapEntry(key: id, value: sender) in _senders.entries.toList()) {
+      var isSet = false;
+      try {
+        isSet = await sender.setKeyIndex(slot);
+      } catch (_) {
+        // The track may have gone, and then this does not matter.
+      }
+      if (!isSet && _senders[id] == sender) {
         throw StateError('The media library refused to change keys.');
       }
     }
@@ -174,8 +180,11 @@ class CallEncryption extends E2EEManager {
   /// Call this only once the connection is closed.
   Future<void> dispose() async {
     stopAttaching();
+    // By now they could end the next call.
+    onChanged = onSendingFailed = null;
     _gate.clear();
-    keys?.clear();
+    // The provider takes no more keys once it is gone.
+    await keys?.clear();
     await _events?.dispose();
     for (final cryptor in _cryptors.values.toList()) {
       await cryptor.dispose();
