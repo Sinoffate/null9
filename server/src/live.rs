@@ -389,7 +389,11 @@ impl Feed {
             let messages: HashMap<Uuid, Message> = if ids.is_empty() {
                 HashMap::new()
             } else {
-                messages::by_ids(&mut db, &ids).await?.into_iter().map(|m| (m.id, m)).collect()
+                messages::by_ids(&mut db, &ids, self.caller.user_id)
+                    .await?
+                    .into_iter()
+                    .map(|m| (m.id, m))
+                    .collect()
             };
             // Do not hold a database connection while a slow app takes its messages.
             drop(db);

@@ -32,6 +32,7 @@ permissions! {
     CONNECT = 10, "connect";
     SPEAK = 11, "speak";
     SHARE_SCREEN = 12, "share_screen";
+    ADD_REACTIONS = 18, "add_reactions";
 }
 
 impl Permissions {
@@ -41,6 +42,7 @@ impl Permissions {
     pub const DEFAULT: Self = Self(
         Self::VIEW_CHANNEL.0
             | Self::SEND_MESSAGES.0
+            | Self::ADD_REACTIONS.0
             | Self::CONNECT.0
             | Self::SPEAK.0
             | Self::SHARE_SCREEN.0,

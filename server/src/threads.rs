@@ -136,8 +136,11 @@ pub async fn list(
     let has_more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
     let ids: Vec<Uuid> = rows.iter().map(|row| row.root_id).collect();
-    let mut roots: HashMap<Uuid, Message> =
-        messages::by_ids(&mut db, &ids).await?.into_iter().map(|m| (m.id, m)).collect();
+    let mut roots: HashMap<Uuid, Message> = messages::by_ids(&mut db, &ids, caller.user_id)
+        .await?
+        .into_iter()
+        .map(|m| (m.id, m))
+        .collect();
     let threads = rows
         .into_iter()
         .filter_map(|row| {

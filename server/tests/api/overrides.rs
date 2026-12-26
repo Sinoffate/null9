@@ -240,9 +240,8 @@ async fn someone_can_run_one_group_and_nothing_else(db: PgPool) {
 /// Servers made before groups had permissions must keep exactly the access they had.
 #[sqlx::test(migrations = false)]
 async fn the_update_changes_nobodys_access(db: PgPool) {
-    let (before, after): (Vec<_>, Vec<_>) =
-        null9_server::MIGRATOR.iter().partition(|m| m.version < 6);
-    for migration in before {
+    let up_to = |last| null9_server::MIGRATOR.iter().filter(move |m| m.version <= last);
+    for migration in up_to(5) {
         raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
     }
     raw_sql(
@@ -266,7 +265,8 @@ async fn the_update_changes_nobodys_access(db: PgPool) {
     .execute(&db)
     .await
     .unwrap();
-    for migration in after {
+    // Later updates are not what this is about.
+    for migration in up_to(6).skip(up_to(5).count()) {
         raw_sql(migration.sql.clone()).execute(&db).await.unwrap();
     }
     let kept: Vec<(String, bool, Option<i64>, Option<i64>)> = sqlx::query_as(
