@@ -68,7 +68,8 @@ This says what each screen shows and what it needs. The rules from
 - While removing someone, the card says "Whisper paused, nobody hears you" until the new
   key is in use.
 - If the whisper isn't ready, pressing the key shows "Raid leads isn't ready. Nobody hears
-  you", and nothing is sent.
+  you", and nothing is sent. The normal microphone stays closed while the key is held,
+  because the person is whispering already.
 
 ### A device that is not verified
 
@@ -82,6 +83,9 @@ This says what each screen shows and what it needs. The rules from
   before that. So the first screen says how to check without adding it.
 - After "Add it", the code opens by itself. "Codes match" ticks belong to the code on
   screen, as they do for the call code.
+- The name and the kind of device come from the server, so the app writes "says it is Vee's
+  laptop" until a code was compared.
+- Both answers belong to the device's key, not to its name. A new key gets a new question.
 - "Leave it out" is remembered until the whisper is edited or "Check" is pressed.
 - A device whose key does not match the one in the call gets no question. The app says "A
   device claims to be Vee's laptop, but it is not the one in your call. It was left out."
@@ -142,7 +146,7 @@ overlay, and a short sound plays, because the person is looking at a game.
 | Who talks, whispers or is muted | The same signs as in the call |
 | Recording, "nobody hears you" and the away warning | The same states as in the app |
 | Place, size and background | Kept on the device |
-| Hidden from the person's own share | A window setting in Windows that keeps it out of captures |
+| Kept out of screen shares and recordings | A window setting in Windows, from Windows 10 version 2004. On older ones the switch is disabled, with the reason |
 
 - It shows people who talk first, then the rest, up to eight, then "and 4 more". Rows keep
   their order for a moment after someone stops, so the list does not jump.
@@ -150,9 +154,13 @@ overlay, and a short sound plays, because the person is looking at a game.
   gives the text a dark outline.
 - "Move it by hand" shows the overlay with a frame. It moves with the mouse or the arrow
   keys. Enter keeps the place and Esc puts it back.
-- It starts turned off. "Hide it when I share my screen" starts turned on.
-- Where it works is written from the trial in
-  [#222](https://github.com/Sinoffate/null9/issues/222). The text in the picture is a guess.
+- It starts turned off. "Keep it out of screen shares and recordings" starts turned on.
+  Windows can't tell one from the other, so it leaves the overlay out of the person's own
+  recordings too.
+- Where it works comes from the trial in
+  [#222](https://github.com/Sinoffate/null9/issues/222), on a machine without a graphics
+  card. Exclusive full screen still has to be tried with real games. If Windows says that a
+  game has the screen to itself, this page says so.
 - It uses the person's theme and can't be reached with a screen reader, because everything
   in it is announced by the app already.
 
@@ -174,6 +182,8 @@ overlay, and a short sound plays, because the person is looking at a game.
 - Without permission to speak, or while muted by a moderator, the sounds are disabled and
   the reason is above them. After muting themselves, people can still play sounds.
 - Names of sounds are not sent to others.
+- The media server could change the mark for a sound, so only the sign and the volume
+  depend on it.
 - 15 seconds for each sound is a proposal.
 - On Android, people hear soundboards and can turn them down, but can't play sounds.
 
@@ -219,11 +229,13 @@ overlay, and a short sound plays, because the person is looking at a game.
   without talking uses neither Null9 nor their microphone, and would be moved out of their
   own match. Suggestion: where the system says how long the whole computer has been idle,
   count that too. It gives a length of time and not which keys were used, and it would
-  stay on the device.
+  stay on the device. `security-engineer` agrees, as long as only that length is read.
 
 ## Recording
 
 ![Before recording: what others see, and where the file goes](desktop-record-start.png)
+
+![What the person who records sees, with someone who is not recorded yet](desktop-recording-own.png)
 
 ![What everyone in the call sees while Mako records](desktop-recording-sign.png)
 
@@ -234,6 +246,7 @@ overlay, and a short sound plays, because the person is looking at a game.
 | "Record this call", or why it isn't offered | The server's request not to record |
 | Who records, in the call panel, beside the name and on the channel | A live state from the server, for everyone who may see the channel |
 | The sign before being heard | The state must arrive with the answer to joining |
+| Who is not recorded yet | Each app confirms to the one that records that it shows the sign |
 | Folder, size and free space | The device |
 
 - The sign in the call panel can't be closed. The message at the top can.
@@ -241,14 +254,18 @@ overlay, and a short sound plays, because the person is looking at a game.
   they unmute.
 - **When recording starts during a call,** nobody is muted. A sound plays first, and the
   recording begins after it.
+- **Whispers are never in a recording.** Someone who whispers from another channel is not in
+  this call and would not see the sign.
+- Someone whose app has not confirmed the sign is left out of the file until it does. The
+  person who records sees who that is.
+- The app says before the start that the file is not encrypted.
 - While recording, the person's own panel has the time and a "Stop" button. If the sign can
-  no longer be sent, recording stops and the app says so.
+  no longer be sent, recording stops, the app says so, and it does not start again by itself.
+- A changed app can record without the sign, and a dishonest server can hide it. The
+  person who starts a recording and whoever manages the server both read this.
 - Several people can record at once. The sign then names them all.
 - The sound can't be turned off. It plays for someone who is deafened too.
 - On Android, people see and hear the sign, but can't record.
-- **To settle in [#226](https://github.com/Sinoffate/null9/issues/226):** a recording that
-  includes whispers has to be shown to whoever whispers, also from another channel, before
-  they speak. If that can't be done, recording whispers from others should not be offered.
 
 ## New permissions
 
@@ -256,9 +273,11 @@ overlay, and a short sound plays, because the person is looking at a game.
 the [permission screens](permission-screens.md), each with one line saying what it allows.
 The first two are set for a channel, the third for a channel group.
 
-## Questions for `security-engineer`
+## Decided by `security-engineer`, 2026-12-26
 
-- People outside a call would see that it is being recorded. They need it before joining,
-  and it says nothing about who talks.
-- "Quieter" and "Hears you" are shown only on the device that works them out.
-- Is one "not available" for every reason enough, given that Android is one of them?
+- People outside a call see that it is being recorded, if they may see the channel. They
+  need it before joining, and it says nothing about who talks.
+- "Quieter" and "Hears you" are worked out on the device that shows them. Nothing about
+  them is sent.
+- One "not available" covers every reason, Android too. The server's answer also takes the
+  same time for each of them.
