@@ -1,0 +1,144 @@
+# 0006: Sign every release, and let the app install updates
+
+**Status:** Proposed, 2026-12-26. It needs `security-engineer`'s approval, and the
+project owner's answer on who holds the keys, before any of it is built.
+
+## Context
+
+People should be able to update Null9 from inside the app on Windows, Linux and
+Android. An updater can put code on everyone's computer, so it is the most valuable thing
+to attack. Taking over our GitHub account must not be enough to ship an update.
+
+## Decision
+
+Each release carries a signed list of its files. The app installs a file only if the
+signature, version, size and hash are all right, and only after the person presses
+Update.
+
+### The signed list
+
+A release has two extra files: `null9-update.json` and its
+[minisign](https://jedisct1.github.io/minisign/) signature, `null9-update.json.minisig`.
+
+```json
+{
+  "format": 1,
+  "version": "0.3.0",
+  "files": [
+    { "system": "windows-x64", "name": "null9-windows-x64.exe", "size": 1, "sha256": "…" },
+    { "system": "linux-x64", "name": "null9-linux-x64.tar.gz", "size": 1, "sha256": "…" },
+    { "system": "android", "name": "null9-android.apk", "size": 1, "sha256": "…" }
+  ]
+}
+```
+
+The app checks the signature with
+[`minisign-verify`](https://crates.io/crates/minisign-verify) (MIT, no dependencies, by the
+author of minisign), through the Rust library that [call keys](0002-call-keys-with-mls.md)
+also need. We write no cryptography. The hashes GitHub shows do not count, because whoever
+can change a release can change those too.
+
+### What the app does
+
+1. It finds a newer version with the check on the Updates page.
+2. The person presses **Update**. Nothing is downloaded before that.
+3. The app downloads the list and its signature. It checks the signature before reading
+   anything in the list.
+4. It stops unless the list's version equals the release's and is higher than the
+   installed one. It never installs an older or equal version.
+5. It downloads the one file for its system, and stops if the size grows past the signed
+   size. The address is built from fixed text, the version and the signed name. Redirects
+   may only go to GitHub's own hosts, over HTTPS.
+6. It checks the size and hash. A file that fails is deleted and the person is told.
+7. It offers **Restart to update**. During a call it waits until the call ends.
+
+The download goes to a new folder that only this user can write to. The app keeps the file
+open from the check until it is used, and uses that same file, so that it cannot be
+swapped in between.
+
+### Installing
+
+| System | How | Asks for a password |
+| --- | --- | --- |
+| Windows | A normal installer that installs for one person only | No |
+| Linux (Ubuntu and Arch) | An archive unpacked beside the old version in the person's own folder, then one link is switched to it | No |
+| Android | The app hands the file to Android's installer | Android asks the person to confirm |
+
+- **Linux:** if Null9 was installed by the system's package tool, the app only says that a
+  version is out. It never asks for a password or runs anything as administrator.
+- **Android:** the app needs the permission to install apps, which the person grants in
+  Android's settings. Android refuses an update signed with a different key. A version
+  published in an app store must leave the updater out.
+
+## Keys
+
+`security-engineer` recommends that the project owner holds these offline, not GitHub:
+
+| Key | Used for | If lost | If stolen |
+| --- | --- | --- | --- |
+| Main update key | Signing each list | Sign with the backup key | See below |
+| Backup update key, kept in another place | Replacing the main key | Make a new one, and ship it in a release signed with the main key | See below |
+| Android release key | Signing every Android version | People must uninstall and install again | Move to a new key with Android's key rotation |
+
+- The app holds both public update keys and accepts either.
+- **To replace a key,** publish a release that holds the new pair and is signed with
+  the key that is still good. Apps that install it no longer accept the old one.
+- **If a key is stolen,** do that at once and publish a security notice. The thief also
+  needs to change our GitHub releases to reach anyone. An app that has not installed the
+  replacement stays at risk, so the notice says to install it.
+- **If both update keys are lost,** people must install the next version by hand.
+- Private keys have a strong password and never go in the repository, an issue, a chat or
+  a GitHub secret.
+
+## Making a release
+
+1. The build workflow makes the files from the tagged commit, in a draft release.
+2. The owner runs one script on their own computer. It downloads the files and checks
+   GitHub's proof that they came from that workflow and commit. It then signs the Android
+   file, writes the list, and signs the list.
+3. The owner uploads the results and publishes the release.
+
+## What this does not stop
+
+- **A bad change that got merged.** The signature proves who released a file, not that
+  the code is good. Reviews cover that.
+- **A build changed inside GitHub.** Someone who controls our account could run a changed
+  workflow. The script checks the commit, and the owner must know that it is the reviewed
+  one. Builds that anyone can repeat exactly would close this gap, later.
+- **Hiding an update.** Someone who controls our releases can hide new versions, but
+  cannot make an app install a wrong or older one.
+- **A harmful program already running as the same person.** See "What we do not promise"
+  in the [security model](../security-model.md).
+
+## Other ways we looked at
+
+- **[desktop_updater](https://pub.dev/packages/desktop_updater)** also uses signed lists,
+  but calls its Linux support a preview, and does not cover Android.
+- **[velopack_flutter](https://pub.dev/packages/velopack_flutter)** describes no signature
+  check for downloads, and calls its Linux support untested.
+- **System package sources** for Ubuntu and Arch need a source to host and a second key,
+  and do nothing for Windows or Android. They can be added later.
+- **A key in GitHub's secrets** makes releases automatic, but then a stolen GitHub account
+  can ship an update.
+
+## What follows
+
+- The Rust library must be in the app first, and `minisign-verify` needs a row in
+  [dependencies](../dependencies.md) when it is added.
+- `infrastructure-engineer` adds the Windows installer, the draft release and the signing
+  script. The app ID and the Android key cannot change after the first release.
+- Windows warns about programs from unknown publishers. Removing that warning needs a
+  paid certificate, which is a separate choice.
+- **Google will limit apps from outside its store.** From 2027, Android's rules for
+  verified developers
+  [roll out worldwide](https://developer.android.com/developer-verification/guides/faq).
+  Apps from an unregistered developer, and their updates, will then install only after a
+  one-time setup with a day's wait, or from a computer. A free account without an ID
+  check covers up to 50 devices. A full account needs an ID check and costs 25 US dollars.
+  The owner should choose before the public release.
+
+## Not checked yet
+
+- Nothing here has been built or tried on any system.
+- The licences of the two packages we did not choose.
+- How Windows treats an unsigned installer that the app itself downloaded.
