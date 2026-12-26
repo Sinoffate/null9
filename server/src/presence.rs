@@ -3,7 +3,7 @@
 //! answer is right again soon after either server restarts.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
     time::Duration,
 };
@@ -27,6 +27,8 @@ pub type Calls = BTreeMap<Uuid, BTreeMap<Uuid, InCall>>;
 #[derive(Clone, Copy, Default, PartialEq, Serialize)]
 pub struct InCall {
     sharing_screen: bool,
+    /// By a moderator. The server does not know who muted themselves.
+    muted: bool,
 }
 
 /// Who is present in one server.
@@ -50,13 +52,14 @@ pub async fn watch(app: App) {
     let mut ticks = time::interval(EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut calls = Calls::new();
+    let mut seen = calls::Seen::default();
     let mut failures = 0;
     let mut database_failed = false;
     let mut enforcing_failed = false;
     loop {
         ticks.tick().await;
         if let Some(media) = &app.media {
-            match look(&app, media, &mut enforcing_failed).await {
+            match look(&app, media, &mut seen, &mut enforcing_failed).await {
                 Ok(now) => {
                     if failures >= FAILURES_ALLOWED {
                         tracing::info!("the media server answers again");
@@ -65,6 +68,7 @@ pub async fn watch(app: App) {
                     calls = now;
                 }
                 Err(error) => {
+                    seen.lost();
                     failures = failures.saturating_add(1);
                     if failures == FAILURES_ALLOWED {
                         tracing::warn!(?error, "the media server does not answer");
@@ -95,9 +99,15 @@ pub async fn watch(app: App) {
 }
 
 /// Finds everyone in a call, and corrects what they may do there.
-async fn look(app: &App, media: &Media, failed: &mut bool) -> Result<Calls> {
+async fn look(
+    app: &App,
+    media: &Media,
+    seen: &mut calls::Seen,
+    failed: &mut bool,
+) -> Result<Calls> {
     let devices = media.devices().await?;
-    match calls::enforce(app, media, &devices).await {
+    let enforced = calls::enforce(app, media, &devices).await;
+    match enforced.and(calls::end_removals(app, seen, &devices).await) {
         Ok(()) if *failed => {
             tracing::info!("calls are in line with permissions again");
             *failed = false;
@@ -136,8 +146,21 @@ async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid,
                 .bind(calls.keys().copied().collect::<Vec<_>>())
                 .fetch_all(&app.db)
                 .await?;
+        let muted: HashSet<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT channel_id, user_id FROM call_limits
+             WHERE kind = 'muted' AND channel_id = ANY($1)",
+        )
+        .bind(channels.iter().map(|(_, channel)| *channel).collect::<Vec<_>>())
+        .fetch_all(&app.db)
+        .await?
+        .into_iter()
+        .collect();
         for (server, channel) in channels {
-            found.entry(server).or_default().calls.insert(channel, calls[&channel].clone());
+            let mut people = calls[&channel].clone();
+            for (user, in_call) in &mut people {
+                in_call.muted = muted.contains(&(channel, *user));
+            }
+            found.entry(server).or_default().calls.insert(channel, people);
         }
     }
     Ok(found)

@@ -429,14 +429,23 @@ class HttpNull9Api implements Null9Api {
   Future<void> downloadFile(
     String fileId,
     File target, {
+    required int size,
     void Function(int received)? onProgress,
   }) => _receive(fileId, (parts) async {
     var received = 0;
     final file = await target.open(mode: FileMode.write);
     try {
       await for (final part in parts) {
+        received += part.length;
+        // Or a server could fill the disk.
+        if (received > size) {
+          throw const ApiException(
+            ApiProblem.refused,
+            'The file is larger than the server said.',
+          );
+        }
         await file.writeFrom(part);
-        onProgress?.call(received += part.length);
+        onProgress?.call(received);
       }
     } finally {
       await file.close();

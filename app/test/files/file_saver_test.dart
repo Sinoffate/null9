@@ -12,6 +12,19 @@ void main() {
   });
   tearDown(() => folder.deleteSync(recursive: true));
 
+  test('offers only a plain name, whatever the server calls it', () {
+    expect(safeFileName('Größe v2.tar.gz'), 'Größe v2.tar.gz');
+    expect(safeFileName(r'..\..\Startup\run.bat'), 'run.bat');
+    expect(safeFileName('/etc/passwd'), 'passwd');
+    expect(safeFileName('%APPDATA%.txt'), '_APPDATA_.txt');
+    expect(safeFileName('a:b\n.txt'), 'a_b_.txt');
+    // Would show as "photo_exe.jpg".
+    expect(safeFileName('photo_\u202Egpj.exe'), 'photo__gpj.exe');
+    for (final empty in ['', '..', 'folder/', ' . ']) {
+      expect(safeFileName(empty), 'file');
+    }
+  });
+
   test('replaces the file that the person picked', () async {
     await saveTo(old.path, (file) => file.writeAsString('new'));
     expect(old.readAsStringSync(), 'new');

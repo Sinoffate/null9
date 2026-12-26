@@ -170,18 +170,25 @@ pub fn check_key_package(
     if Identity::from_credential(package.leaf_node().credential())? != owner {
         return Err(Error::NotAllowed);
     }
-    // One that fits no group of ours would make every app refuse the server's whole list.
-    let supports = package.leaf_node().capabilities();
-    if package.ciphersuite() != CIPHERSUITE
-        || !supports.ciphersuites().contains(&CIPHERSUITE.into())
+    if package.ciphersuite() != CIPHERSUITE || package.extensions().iter().next().is_some() {
+        return Err(Error::WrongSettings);
+    }
+    check_leaf(package.leaf_node())?;
+    Ok(package)
+}
+
+/// Checks that a member's entry fits our calls. One that fits no group of ours would make
+/// every app refuse the server's whole list.
+pub fn check_leaf(leaf: &LeafNode) -> Result<(), Error> {
+    let supports = leaf.capabilities();
+    if !supports.ciphersuites().contains(&CIPHERSUITE.into())
         || !supports.versions().contains(&ProtocolVersion::Mls10)
         || !supports.credentials().contains(&CredentialType::Basic)
-        || package.extensions().iter().next().is_some()
-        || package.leaf_node().extensions().iter().next().is_some()
+        || leaf.extensions().iter().next().is_some()
     {
         return Err(Error::WrongSettings);
     }
-    Ok(package)
+    Ok(())
 }
 
 /// Takes a proposal out of a checked message. Only the server may propose, and only to

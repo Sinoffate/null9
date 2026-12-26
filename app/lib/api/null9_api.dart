@@ -81,6 +81,7 @@ abstract interface class Null9Api {
   Future<void> downloadFile(
     String fileId,
     File target, {
+    required int size,
     void Function(int received)? onProgress,
   });
 

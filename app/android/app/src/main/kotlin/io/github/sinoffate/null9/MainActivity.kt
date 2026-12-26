@@ -28,6 +28,9 @@ class MainActivity : FlutterActivity() {
     private val reading = mutableMapOf<Int, InputStream>()
     private var lastReading = 0
 
+    /** Those of them that hold nothing the person could lose. */
+    private val empty = mutableSetOf<String>()
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "null9/files")
@@ -90,9 +93,33 @@ class MainActivity : FlutterActivity() {
             return
         }
         val place = data?.data?.toString().takeIf { resultCode == Activity.RESULT_OK }
-        if (place != null) picked.add(place)
-        picking?.success(place)
+        val result = picking ?: return
         picking = null
+        if (place == null) {
+            result.success(null)
+            return
+        }
+        thread {
+            val isNew = holdsNothing(Uri.parse(place))
+            runOnUiThread {
+                picked.add(place)
+                if (isNew) empty.add(place) else empty.remove(place)
+                result.success(place)
+            }
+        }
+    }
+
+    /**
+     * Whether a place surely holds nothing. The person can also pick a file that they
+     * already have, to replace it.
+     */
+    private fun holdsNothing(place: Uri): Boolean = try {
+        contentResolver.query(place, null, null, null, null)?.use {
+            val size = it.getColumnIndex(OpenableColumns.SIZE)
+            it.moveToFirst() && size >= 0 && !it.isNull(size) && it.getLong(size) == 0L
+        } ?: false
+    } catch (e: Exception) {
+        false
     }
 
     /** Answers with the place, name and size of each file that the person picked. */
@@ -211,6 +238,7 @@ class MainActivity : FlutterActivity() {
             runOnUiThread {
                 if (problem == null) {
                     picked.remove(place)
+                    empty.remove(place)
                     result.success(null)
                 } else {
                     result.error("write", "The file could not be written", null)
@@ -219,9 +247,9 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /** Takes away the empty file that picking a place made. */
+    /** Takes away the empty file that picking a place made, and never one with content. */
     private fun remove(place: String, result: MethodChannel.Result) {
-        if (picked.remove(place)) {
+        if (picked.remove(place) && empty.remove(place)) {
             try {
                 DocumentsContract.deleteDocument(contentResolver, Uri.parse(place))
             } catch (e: Exception) {

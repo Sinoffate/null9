@@ -2,8 +2,12 @@
 // the kit that it keeps for itself.
 // ignore_for_file: invalid_use_of_internal_member
 
+import 'dart:math';
+
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
+
+import 'loudness.dart';
 
 /// Keeps a track closed until [isAllowed] says that it may carry something.
 mixin _Gated on LocalTrack {
@@ -86,6 +90,25 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   static Future<GatedMicrophone> open(bool Function() isAllowed) async {
     final stream = await LocalTrack.createStream(const AudioCaptureOptions());
     return GatedMicrophone(stream, stream.getAudioTracks().first, isAllowed);
+  }
+
+  /// Reports how loud the microphone is about every 20 ms, also while closed or
+  /// muted. Ends with the track, or when the returned function is called.
+  Future<void> Function() listenToLevel(void Function(double level) onLevel) {
+    // Sound arrives in pieces of 10 ms.
+    double? previous;
+    return addAudioRenderer(
+      options: const AudioRendererOptions(sampleRate: 48000),
+      onFrame: (piece) {
+        final level = loudness(piece.data);
+        if (previous case final other?) {
+          onLevel(max(level, other));
+          previous = null;
+        } else {
+          previous = level;
+        }
+      },
+    );
   }
 
   @override

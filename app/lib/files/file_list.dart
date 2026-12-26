@@ -138,6 +138,7 @@ class _SaveButtonState extends State<_SaveButton> {
         (target) => widget.api.downloadFile(
           file.id,
           target,
+          size: file.size,
           onProgress: (received) {
             if (mounted) setState(() => _progress = received / file.size);
           },
