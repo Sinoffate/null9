@@ -65,30 +65,52 @@ because an honest server would not have passed it on.
 So adding someone takes both the server, which allows it, and the people in the call,
 who all see it.
 
+### When someone is removed by a moderator
+
+The server records the removal on disk before it proposes it. From then until the call
+ends, or a moderator lets the person back in, none of their devices is:
+
+- proposed for any group in this call, or picked to create one
+- allowed to commit
+- counted when others report on a commit, and their own reports are ignored
+
+This also covers people who lose permission to join the channel. Leaving, or losing
+connection, does not block anyone from coming back.
+
 ### When a commit does not work
 
 A member can send a commit that follows these rules but that other members cannot use,
 for example with a broken membership tag. The server cannot see that, so it relies on
-what the apps report.
+what the apps report. An app that cannot use a commit stops sending and playing at once,
+says that it is reconnecting, and waits to be back in a working group. Its old keys may be
+known to someone who was just removed.
 
-- **Fewer than half of the other members reject it:** the server removes those devices
-  and lets them join again.
-- **At least half reject it:** the server starts a new group for everyone. The sender of
-  that commit does not create it.
+The server counts people, not devices, and leaves out the sender and anyone being removed
+or added. A person counts as rejecting if any of their devices does. The server decides as
+soon as half have rejected, or after 5 seconds.
+
+- **At least half reject it:** the server starts a new group. The sender of that commit
+  does not create it.
+- **Fewer than half reject it:** the server removes the devices that rejected it and lets
+  them join again.
 - **A new person cannot use the welcome:** the server removes them and adds them again,
   with a commit from someone else.
 
-A sender whose commit caused a new group, or two of whose commits or welcomes were
-rejected, makes no more commits in that call while anyone else can. Moderators are told
-who it was. The report can be false, so this only takes away the job of committing. It
-does not remove anyone.
+Each of these is a strike against the sender. A sender whose commit caused a new group, or
+who has two strikes, makes no more commits in that call while anyone else can. Strikes
+last until the call ends, also across new groups. Moderators are told who sent the commit
+and who rejected it. Either could be lying, so a strike only takes away the job of
+committing. It does not remove anyone.
 
 ### Starting a new group during a call
 
 The server names a new group id, picks someone to create the group, and proposes everyone
-else who is connected. Each app stops sending and playing, says that it is reconnecting,
-and starts again by itself only when every check below passes in the new group. The code
-then counts as not compared.
+else who is connected, except people blocked by a removal. Someone who does not create the
+group within 10 seconds gets a strike, and the server tries a different person.
+
+Each app stops sending and playing, says that it is reconnecting, and starts again by
+itself only when every check below passes in the new group. The code then counts as not
+compared. The device keys seen earlier in the call are still remembered.
 
 The server also starts a new group when a change is waiting and nobody has made a valid
 commit for 10 seconds. If the device asking to join is the only one left in the group, it
@@ -97,18 +119,23 @@ does so at once. Someone who crashes while alone can therefore get back in.
 ### When the Null9 server restarts
 
 Sound and pictures carry on without the Null9 server, but nobody can join until it is
-back. It keeps its signing key and the list of people being removed on disk, and loses
-the state of each group.
+back. It does not ask the apps what the group looked like, because a member could answer
+with an old or made-up one. It uses its own saved copy.
 
-1. For 10 seconds after starting, it creates no groups. Apps reconnect and report their
-   call, group id, epoch and confirmation tag.
-2. For each call, it picks the report shared by the most people, counting each person
-   once. It asks one of those devices for the group information and member tree.
-3. It checks that these match the report, that the group passes the checks below, and that
-   every entry belongs to a session it knows. It then follows the group as before.
-4. It proposes again any removal that had not finished. Members still missing after 30
-   seconds are removed as usual. Devices that reported something else join again.
-5. If there is a tie, or the checks fail with every device it asks, it starts a new group.
+1. Before sending out an accepted commit, the server saves that commit and the public side
+   of the group it leads to. Neither holds a call key.
+2. After a restart, it loads each group, its removals and its strikes. It makes no
+   changes for 10 seconds, so that apps can reconnect and report their group id, epoch and
+   confirmation tag.
+3. Apps that match the saved group carry on. An app exactly one epoch behind gets the
+   saved commit again. All others join again.
+4. The server proposes again any removal that had not finished. Members still missing
+   after 30 seconds are removed as usual.
+5. If the saved copy is missing or damaged, it starts a new group. If its record of
+   removals is missing or damaged too, it ends the call instead.
+
+Restoring a database backup ends every saved call, because an old copy could bring back
+someone who was removed since.
 
 ### Checks when a group starts
 
@@ -222,8 +249,6 @@ in the standard encoding.
 | Server | Everyone ready | Epoch |
 | App | Out of step | Epoch. For an app that missed messages. The server removes the device and lets it join again |
 | App | Still in a call | Call, group id, epoch, confirmation tag. Sent on every reconnect |
-| Server | Send the group | Call. Asks one device for the group information and member tree |
-| App | Group state | Group information and member tree |
 | Server | Join again | Call, and the new group id if there is one |
 
 The server must:
@@ -237,7 +262,9 @@ The server must:
   close together in one change. Removals never count towards the limit and never wait
   for it
 - accept a commit with no proposals only when the hourly key change is due
-- save a removal to disk before proposing it, so that a restart cannot undo it
+- save removals, strikes, and each group's public side with its latest commit, as
+  described under "When the Null9 server restarts". This shows who was in the call, so
+  delete it when the call ends
 - show a moderator "not yet removed" until the epoch changes
 - keep the commits of the current call in memory, so that someone who reconnects can
   catch up, and delete them when the call ends
@@ -286,9 +313,9 @@ From step 3 it also stores each device's public key, next to the session.
 A throwaway program with OpenMLS 0.10.0 has already shown that the server can propose
 changes, that two people committing at once is recoverable, that an app can refuse an
 unapproved guest, and that keys change after a removal, with OpenMLS refusing to give
-the removed person new ones. It also showed that a server that has lost its state can pick
-a group up again from one member's copy and follow the next change, and that a welcome into
-another group has a different confirmation tag. It ran on one machine with no media.
+the removed person new ones. It also showed that a server can load its saved public side
+of a group and follow the next change, and that a welcome into another group has a
+different confirmation tag. It ran on one machine, with storage in memory and no media.
 
 [Issue 9](https://github.com/Sinoffate/null9/issues/9) needs automated tests
 for each rule under "Joining, leaving and being removed", "Media keys" and "Failing
@@ -296,10 +323,13 @@ safely", and a check that every platform works out the same key. They include:
 
 - a commit with a broken membership tag, sent by one member of a call of four. The other
   three end up together in a new group that the sender did not create
+- a commit that removes someone from a call of three, rejected by their friend. The new
+  group does not include the removed person, who cannot decrypt anything sent in it
 - a welcome into a different group with the same id, which the new person refuses
 - a person who returns with a different device key after the code was compared
 - a Null9 server that restarts during a call, with and without a removal waiting, followed
-  by a new person joining. Everyone ends up in one group
+  by a new person joining. Everyone ends up in one group, except the person removed
+- the same restart while two members report an older epoch, which the server ignores
 - someone who crashes while alone in a call and joins again
 
 For [issue 13](https://github.com/Sinoffate/null9/issues/13), the security
@@ -313,6 +343,6 @@ engineer runs changed servers that try to:
 6. keep a removed person's keys working after the commit that removes them
 
 The attempts include changing what the server says about tracks and codecs, and forcing
-reconnects. Test 5 has two parts. A server that pretends to be
-someone from the start must be caught by comparing the call code. After that comparison, no server may be able to do it without
-the app announcing a new device and showing the code as not compared.
+reconnects. Test 5 has two parts. A server that pretends to be someone from the start must
+be caught by comparing the call code. After that comparison, no server may be able to do
+it without the app announcing a new device and showing the code as not compared.

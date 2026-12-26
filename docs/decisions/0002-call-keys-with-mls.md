@@ -52,8 +52,8 @@ below 0.10.0, the version we checked.
 
 - The Null9 server relays and orders key messages, but never holds a call key.
 - Joining a call needs the Null9 server and one person already in the call. A call
-  in progress carries on without the server, and the server picks the group up again
-  from the apps after a restart.
+  in progress carries on without the server, and after a restart the server carries on
+  from its own saved copy of the group's public side.
 - Four parts of OpenMLS's dependencies (`hpke-rs`) use the MPL 2.0 licence. It allows
   use in a project under any licence, but changes to those files must be published.
 - Upgrades to OpenMLS need a security review, because it is still before version 1.0.
