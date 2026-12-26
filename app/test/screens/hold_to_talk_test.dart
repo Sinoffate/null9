@@ -141,11 +141,23 @@ void main() {
       final finger = await hold(tester);
       expect(await isHeard(tester), isTrue);
       await end(tester, finger);
+      // At once, because the system can stop the app before any time has passed.
       await tester.pump();
-      await tester.pump(VoiceGate.keyTail);
       expect(calls.isMicrophoneOpen, isFalse);
     });
   }
+
+  testWidgets('closes when the app goes to the back right after the finger '
+      'lifts', (tester) async {
+    await open(tester);
+    final finger = await hold(tester);
+    expect(await isHeard(tester), isTrue);
+    await finger.up();
+    expect(calls.isMicrophoneOpen, isTrue);
+    await endings['the app goes to the back']!(tester, finger);
+    await tester.pump();
+    expect(calls.isMicrophoneOpen, isFalse);
+  });
 
   testWidgets('a finger from before does not open it later', (tester) async {
     await open(tester);

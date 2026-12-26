@@ -99,6 +99,25 @@ void main() {
       }
     });
 
+    test(
+      'closes at once when the button is taken away, unless the key is held',
+      () {
+        run(talkKey, (async) {
+          gate.hold(true);
+          gate.letGo();
+          expect(calls, [true, false]);
+          watcher.hold(true);
+          gate.hold(true);
+          gate.letGo();
+          async.elapse(const Duration(seconds: 1));
+          expect(calls, [true, false, true]);
+          watcher.hold(false);
+          async.elapse(VoiceGate.keyTail);
+          expect(calls, [true, false, true, false]);
+        });
+      },
+    );
+
     test('forgets a held button when it stops or starts again', () {
       run(talkKey, (async) {
         gate.hold(true);

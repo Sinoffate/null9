@@ -92,6 +92,9 @@ class VoiceInput extends ChangeNotifier {
   /// Says whether the person holds the button on the screen.
   void hold(bool held) => _gate.hold(held);
 
+  /// Says that something took the button away from the finger.
+  void letGo() => _gate.letGo();
+
   Future<void> change(VoiceSettings settings) async {
     final old = _settings;
     _settings = settings;

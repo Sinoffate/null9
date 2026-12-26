@@ -115,6 +115,7 @@ class CallBar extends StatelessWidget {
     required this.session,
     required this.onOpen,
     this.isPhone = false,
+    this.isCallOpen = true,
   });
 
   final Session session;
@@ -122,6 +123,9 @@ class CallBar extends StatelessWidget {
   /// Opens the voice channel.
   final VoidCallback onOpen;
   final bool isPhone;
+
+  /// Whether the call itself is on screen, with the button to talk.
+  final bool isCallOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -218,7 +222,11 @@ class CallBar extends StatelessWidget {
               if (isIn) ...[
                 EncryptionSign(state: state, colour: palette.listText),
                 if (maySpeak)
-                  MicrophoneSign(voice: session.voice, state: state)
+                  MicrophoneSign(
+                    voice: session.voice,
+                    state: state,
+                    isCallOpen: isCallOpen,
+                  )
                 else
                   Text(
                     session.muteReason(channel),
@@ -324,10 +332,16 @@ class EncryptionSign extends StatelessWidget {
 
 /// Says whether others hear this device now, and if not, what it takes.
 class MicrophoneSign extends StatelessWidget {
-  const MicrophoneSign({super.key, required this.voice, required this.state});
+  const MicrophoneSign({
+    super.key,
+    required this.voice,
+    required this.state,
+    this.isCallOpen = true,
+  });
 
   final VoiceInput voice;
   final CallState state;
+  final bool isCallOpen;
 
   String get _text {
     if (state.isMuted) return 'You are muted';
@@ -336,7 +350,9 @@ class MicrophoneSign extends StatelessWidget {
     if (settings.mode == VoiceMode.voiceActivation) {
       return 'Opens when you speak';
     }
-    if (voice.usesButton) return 'Hold to talk';
+    if (voice.usesButton) {
+      return isCallOpen ? 'Hold to talk' : 'Open the call to talk';
+    }
     final key = settings.talkKey;
     if (key == null) return 'Choose a key to talk in the settings';
     return switch (voice.keyResult) {

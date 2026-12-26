@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
@@ -108,7 +110,13 @@ class _TalkButtonState extends State<_TalkButton> {
   void initState() {
     super.initState();
     // Another app came to the front, or the screen locked.
-    _lifecycle = AppLifecycleListener(onInactive: () => setState(_stop));
+    _lifecycle = AppLifecycleListener(
+      onInactive: () {
+        setState(_stop);
+        // Also for a finger that lifted a moment ago.
+        widget.voice.letGo();
+      },
+    );
   }
 
   @override
@@ -131,11 +139,19 @@ class _TalkButtonState extends State<_TalkButton> {
     super.dispose();
   }
 
+  void _release() {
+    _finger = null;
+    _isPressed = false;
+    widget.voice.hold(false);
+  }
+
+  /// Stops without the person asking for it.
   void _stop() {
     if (!_isOn) return;
     _finger = null;
     _isPressed = false;
-    widget.voice.hold(false);
+    // This also runs while widgets are built, and closing the microphone changes some.
+    scheduleMicrotask(widget.voice.letGo);
   }
 
   void _onDown(PointerDownEvent event) {
@@ -144,13 +160,17 @@ class _TalkButtonState extends State<_TalkButton> {
     widget.voice.hold(true);
   }
 
-  void _onUp(PointerEvent event) {
+  void _onUp(PointerUpEvent event) {
+    if (event.pointer == _finger) setState(_release);
+  }
+
+  void _onCancel(PointerCancelEvent event) {
     if (event.pointer == _finger) setState(_stop);
   }
 
   void _press() {
     if (_isOn) {
-      setState(_stop);
+      setState(_release);
     } else {
       setState(() => _isPressed = true);
       widget.voice.hold(true);
@@ -229,7 +249,7 @@ class _TalkButtonState extends State<_TalkButton> {
       child: Listener(
         onPointerDown: _onDown,
         onPointerUp: _onUp,
-        onPointerCancel: _onUp,
+        onPointerCancel: _onCancel,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: canTalk && once ? _press : null,

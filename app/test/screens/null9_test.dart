@@ -873,6 +873,22 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('say where the button to talk is, on other screens', (
+      tester,
+    ) async {
+      voice = voiceFor(
+        calls,
+        settings: const VoiceSettings(mode: VoiceMode.pushToTalk),
+      );
+      await open(tester, size: _phone);
+      await join(tester);
+      expect(find.text('Open the call to talk'), findsNothing);
+      await tapOn(tester, find.byTooltip('Back'));
+      expect(find.text('Open the call to talk'), findsOneWidget);
+      await tapOn(tester, find.text('In Workshop'));
+      expect(find.text('Hold to talk'), findsNWidgets(2));
+    });
+
     for (final (width, scale) in [
       (390.0, 1.0),
       (360.0, 1.0),

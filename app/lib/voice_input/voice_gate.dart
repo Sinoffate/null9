@@ -79,6 +79,14 @@ class VoiceGate {
     _follow();
   }
 
+  /// Says that the button was taken away from the finger. Closes at once, because the
+  /// system can stop the app before the time for the end of a word has passed.
+  void letGo() {
+    if (!_isPushToTalk) return;
+    _isButtonHeld = false;
+    if (!_isKeyHeld) _close();
+  }
+
   /// Letting go of the key does not close what the button still holds open, and the
   /// other way round.
   void _follow() =>
