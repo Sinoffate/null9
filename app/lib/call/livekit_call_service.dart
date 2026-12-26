@@ -11,6 +11,7 @@ import 'call_encryption.dart';
 import 'call_service.dart';
 import 'constant_bitrate.dart';
 import 'gated_tracks.dart';
+import 'retry.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
 
@@ -68,14 +69,14 @@ class LiveKitCallService implements CallService {
   CallEncryption? get encryption => _encryption;
 
   @override
-  Future<void> join(CallAccess access) async {
+  Future<void> join(CallAccess access, {bool microphoneOpen = true}) async {
     if (state.value.phase != CallPhase.idle) {
       throw const CallException('You are already in a call.');
     }
     state.value = const CallState(phase: CallPhase.joining);
     _isMuted = false;
     _isDeafened = false;
-    _isMicrophoneOpen = true;
+    _isMicrophoneOpen = microphoneOpen;
     _delay = null;
     // Leaving can happen during any wait below. Then stop, and close whatever
     // was opened since.
@@ -120,6 +121,7 @@ class LiveKitCallService implements CallService {
         return;
       }
       _microphone = microphone;
+      _listenToLevel();
       await _send(room, microphone);
       if (isCancelled()) {
         await microphone.stop();
@@ -168,6 +170,7 @@ class LiveKitCallService implements CallService {
     _events = null;
     _encryption = null;
     _microphone = null;
+    _stopLevel = null;
     _share = null;
     // Stop these first. The room only knows the ones it already sends.
     for (final device in devices) {
@@ -305,12 +308,20 @@ class LiveKitCallService implements CallService {
   bool get _mayTalk => !_isMuted && _isMicrophoneOpen;
 
   @override
-  Stream<double> get microphoneLevel async* {
-    while (true) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-      final source = await _report(_microphone, 'media-source');
-      yield (source?['audioLevel'] as num?)?.toDouble() ?? 0;
-    }
+  Stream<double> get microphoneLevel => _level.stream;
+
+  late final _level = StreamController<double>.broadcast(
+    onListen: _listenToLevel,
+    onCancel: () {
+      unawaited(_stopLevel?.call());
+      _stopLevel = null;
+    },
+  );
+  Future<void> Function()? _stopLevel;
+
+  /// Works out the level only while something uses it.
+  void _listenToLevel() {
+    if (_level.hasListener) _stopLevel = _microphone?.listenToLevel(_level.add);
   }
 
   @override
@@ -454,7 +465,8 @@ class LiveKitCallService implements CallService {
 
   Future<void> _useDevice(Future<void> Function() select) async {
     try {
-      await select();
+      // Just after a switch, the library sometimes can't find a device it lists.
+      await retryBriefly(select);
     } catch (_) {
       throw const CallException('Could not switch to that device.');
     }

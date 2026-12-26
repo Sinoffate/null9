@@ -11,9 +11,12 @@ import 'share_support.dart';
 abstract interface class CallService {
   ValueListenable<CallState> get state;
 
-  /// Joins with the microphone on. Throws a [CallException] if it can't.
-  /// Leaving in the meantime cancels it.
-  Future<void> join(CallAccess access);
+  /// Joins unmuted. Throws a [CallException] if it can't. Leaving in the
+  /// meantime cancels it.
+  ///
+  /// Push to talk and voice activation start with [microphoneOpen] false, so
+  /// that nobody is heard before they mean to. See [setMicrophoneOpen].
+  Future<void> join(CallAccess access, {bool microphoneOpen = true});
   Future<void> leave();
 
   /// Muting shows to everyone in the call.
@@ -25,12 +28,12 @@ abstract interface class CallService {
 
   /// Opens or closes the microphone for push to talk and voice activation.
   ///
-  /// Nobody sees this as muting. It never opens a muted microphone. Each call
-  /// starts with it open.
+  /// Nobody sees this as muting. It never opens a muted microphone.
   Future<void> setMicrophoneOpen(bool open);
 
-  /// How loud the microphone is, from 0 to 1, about ten times a second. It keeps
-  /// going while the microphone is closed or muted, and stays on this device.
+  /// How loud the microphone is, from 0 to 1, about every 20 ms during a call.
+  /// It keeps going while the microphone is closed or muted, and stays on this
+  /// device.
   Stream<double> get microphoneLevel;
 
   /// Changes how loud one person is, for this device only. 1 is normal.
