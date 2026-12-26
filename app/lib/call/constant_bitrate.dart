@@ -40,34 +40,29 @@ class _EditedSignals extends EventsEmitter<SignalEvent> {
 }
 
 /// Asks for a constant bitrate wherever [sdp], which describes a connection, uses Opus.
+///
+/// A dishonest server may write it so that the media library reads it differently from
+/// us. So this first removes all it says on the subject, whichever codec that is for.
 String withConstantBitrate(String sdp) {
-  final edited = <String>[];
-  for (final section in sdp.split(RegExp('^(?=m=)', multiLine: true))) {
-    var text = section;
-    for (final opus in _opus.allMatches(section)) {
-      final settings = RegExp(
-        '^a=fmtp:${opus[1]} ([^\r\n]*)\r?\n',
-        multiLine: true,
-      );
-      final others = [
-        for (final setting in (settings.firstMatch(text)?[1] ?? '').split(';'))
-          if (setting.trim().isNotEmpty && !setting.trim().startsWith('cbr='))
-            setting.trim(),
-      ];
-      text = text
-          .replaceAll(settings, '')
-          .replaceFirst(
-            opus[0]!,
-            '${opus[0]}a=fmtp:${opus[1]} ${[...others, 'cbr=1'].join(';')}\r\n',
-          );
+  final edited = StringBuffer();
+  for (final line in sdp.split(RegExp('[\r\n]+'))) {
+    if (line.isEmpty) continue;
+    final settings = _settings.firstMatch(line);
+    if (settings == null) {
+      edited.write('$line\r\n');
+    } else {
+      final others = settings[2]!
+          .split(';')
+          .where((setting) => !setting.trim().toLowerCase().startsWith('cbr'))
+          .join(';');
+      if (others.isNotEmpty) edited.write('${settings[1]}$others\r\n');
     }
-    edited.add(text);
+    // A codec can have more than one line of settings.
+    final opus = _opus.firstMatch(line);
+    if (opus != null) edited.write('a=fmtp:${opus[1]} cbr=1\r\n');
   }
-  return edited.join();
+  return edited.toString();
 }
 
-final _opus = RegExp(
-  '^a=rtpmap:(\\d+) opus/[^\r\n]*\r?\n',
-  multiLine: true,
-  caseSensitive: false,
-);
+final _opus = RegExp(r'^a=rtpmap:\s*(\S+)\s+opus/', caseSensitive: false);
+final _settings = RegExp(r'^(a=fmtp:\s*\S+\s+)(.*)$', dotAll: true);

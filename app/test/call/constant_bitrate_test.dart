@@ -16,37 +16,43 @@ void main() {
       'a=rtpmap:96 VP8/90000\r\n'
       'a=fmtp:96 max-fs=12288\r\n';
 
-  test('asks for a constant bitrate on the Opus line only', () {
-    expect(
-      withConstantBitrate(answer),
-      answer.replaceFirst(
-        'minptime=10;useinbandfec=1',
-        'minptime=10;useinbandfec=1;cbr=1',
-      ),
-    );
+  const opus = 'a=rtpmap:111 opus/48000/2\r\n';
+  final asked = answer.replaceFirst(opus, '${opus}a=fmtp:111 cbr=1\r\n');
+
+  test('asks for a constant bitrate in Opus only', () {
+    expect(withConstantBitrate(answer), asked);
   });
 
   test('covers every Opus line, also for others in the call', () {
-    final edited = withConstantBitrate('$answer$answer');
-    expect('cbr=1'.allMatches(edited), hasLength(2));
+    expect(withConstantBitrate('$answer$answer'), '$asked$asked');
   });
 
   test('replaces what the server says about it', () {
-    final edited = withConstantBitrate(
-      answer.replaceFirst('minptime=10', 'cbr=0;minptime=10'),
-    );
-    expect(edited, contains('a=fmtp:111 minptime=10;useinbandfec=1;cbr=1\r\n'));
-    expect(withConstantBitrate(edited), edited);
+    final server = answer.replaceFirst('minptime=10', 'cbr=0;minptime=10');
+    expect(withConstantBitrate(server), asked);
+    expect(withConstantBitrate(asked), asked);
   });
 
-  test('adds the line if the server leaves it out', () {
-    final edited = withConstantBitrate(
-      answer.replaceFirst('a=fmtp:111 minptime=10;useinbandfec=1\r\n', ''),
-    );
-    expect(
-      edited,
-      contains('a=rtpmap:111 opus/48000/2\r\na=fmtp:111 cbr=1\r\n'),
-    );
+  group('a server cannot switch it off', () {
+    for (final (trick, extra) in [
+      ('another spelling of the number', 'a=fmtp:0111 cbr=0\r\n'),
+      ('a second line', 'a=fmtp:111 cbr=0\r\n'),
+      ('spaces and capitals', 'a=fmtp: 111  CBR = 0 ; cbr =0\r\n'),
+      ('a false section', 'a=x\rm=audio 9 x 111\r\na=fmtp:111 cbr=0\r\n'),
+      ('an odd line ending', 'a=x\u2028m=audio\na=fmtp:111 cbr=0\n'),
+    ]) {
+      test('with $trick', () {
+        final edited = withConstantBitrate(
+          answer.replaceFirst('m=video', '${extra}m=video'),
+        );
+        expect(edited.toLowerCase(), isNot(contains(RegExp(r'cbr\s*=\s*0'))));
+        expect(edited, contains('cbr=1'));
+        expect(
+          edited.replaceAll('\r\n', ''),
+          isNot(contains(RegExp('[\r\n]'))),
+        );
+      });
+    }
   });
 
   test('edits an answer before the kit sees it', () async {
