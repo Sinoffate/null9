@@ -8,6 +8,7 @@ use uuid::Uuid;
 use crate::{
     error::{Error, Result},
     events,
+    layers::{Layer, Layers},
     permissions::Permissions,
 };
 
@@ -20,20 +21,12 @@ pub struct Access {
     /// What they may do in the server as a whole.
     pub server: Permissions,
     /// The overrides that apply to this person, by the id of the channel or group.
-    overrides: HashMap<Uuid, [Layer; 3]>,
+    overrides: HashMap<Uuid, Layers>,
+    roles: Vec<Held>,
 }
 
-/// Overrides of one kind, taken together. They apply in the order of the constants
-/// below, and a later layer beats an earlier one. Within a layer an allow beats a deny.
-#[derive(Clone, Copy, Default)]
-struct Layer {
-    allow: Permissions,
-    deny: Permissions,
-}
-
-const EVERYONE: usize = 0;
-const ROLES: usize = 1;
-const PERSON: usize = 2;
+/// A role that someone has: its id, position and permissions.
+type Held = (Uuid, i32, Permissions);
 
 impl Access {
     /// Fails with `NotFound` for someone who is not a member.
@@ -55,9 +48,8 @@ impl Access {
         .fetch_optional(&mut *db)
         .await?;
         let Some(owner) = owner else { return Ok(None) };
-        let is_owner = owner == user_id;
 
-        let roles: Vec<(Uuid, i32, Permissions)> = sqlx::query_as(
+        let roles: Vec<Held> = sqlx::query_as(
             "SELECT r.id, r.position, r.permissions FROM roles r
              WHERE r.server_id = $1 AND (r.position = 0 OR EXISTS (
                  SELECT FROM member_roles mr WHERE mr.role_id = r.id AND mr.user_id = $2))",
@@ -66,14 +58,34 @@ impl Access {
         .bind(user_id)
         .fetch_all(&mut *db)
         .await?;
-        let mut server = roles.iter().fold(Permissions::NONE, |all, role| all | role.2);
-        if is_owner || server.contains(Permissions::ADMINISTRATOR) {
-            server = Permissions::ALL;
-        }
+        Self::build(db, server_id, user_id, owner == user_id, roles).await.map(Some)
+    }
+
+    /// What a member would have with only this role, and the one everybody has.
+    pub async fn of_role(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Self> {
+        let roles: Vec<Held> = sqlx::query_as(
+            "SELECT id, position, permissions FROM roles
+             WHERE server_id = $1 AND (position = 0 OR id = $2)",
+        )
+        .bind(server_id)
+        .bind(role_id)
+        .fetch_all(&mut *db)
+        .await?;
+        // Nobody has the nil id, so no exceptions apply.
+        Self::build(db, server_id, Uuid::nil(), false, roles).await
+    }
+
+    async fn build(
+        db: &mut PgConnection,
+        server_id: Uuid,
+        user_id: Uuid,
+        is_owner: bool,
+        roles: Vec<Held>,
+    ) -> Result<Self> {
+        let server = everywhere(is_owner, roles.iter().fold(Permissions::NONE, |all, r| all | r.2));
         let highest_role =
             if is_owner { i32::MAX } else { roles.iter().map(|r| r.1).max().unwrap_or(0) };
-
-        let mut overrides = HashMap::<Uuid, [Layer; 3]>::new();
+        let mut overrides = HashMap::<Uuid, Layers>::new();
         if server != Permissions::ALL {
             let role_ids: Vec<Uuid> = roles.iter().map(|r| r.0).collect();
             // Those of each group and channel, and again those of the group for every
@@ -94,16 +106,14 @@ impl Access {
             .await?;
             for (place, role_id, allow, deny) in rows {
                 let layer = match role_id {
-                    None => PERSON,
-                    Some(id) if roles.iter().any(|r| r.0 == id && r.1 == 0) => EVERYONE,
-                    Some(_) => ROLES,
+                    None => Layer::Person,
+                    Some(id) if roles.iter().any(|r| r.0 == id && r.1 == 0) => Layer::Everyone,
+                    Some(_) => Layer::Roles,
                 };
-                let layer = &mut overrides.entry(place).or_default()[layer];
-                layer.allow = layer.allow | allow;
-                layer.deny = layer.deny | deny;
+                overrides.entry(place).or_default().add(layer, allow, deny);
             }
         }
-        Ok(Some(Self { server_id, user_id, is_owner, highest_role, server, overrides }))
+        Ok(Self { server_id, user_id, is_owner, highest_role, server, overrides, roles })
     }
 
     /// What they may do in one channel of this server.
@@ -121,10 +131,32 @@ impl Access {
         if self.server == Permissions::ALL {
             return Permissions::ALL;
         }
-        let layers = self.overrides.get(&place).copied().unwrap_or_default();
-        let result =
-            layers.iter().fold(self.server, |held, layer| (held & !layer.deny) | layer.allow);
-        if result.contains(Permissions::VIEW_CHANNEL) { result } else { Permissions::NONE }
+        self.overrides.get(&place).copied().unwrap_or_default().apply(self.server)
+    }
+
+    /// What settles one permission in a channel, using the same data as `channel`.
+    pub fn reason(&self, channel_id: Uuid, permission: Permissions) -> Reason {
+        let holders = |wanted| {
+            self.roles.iter().filter(|r| r.2.contains(wanted)).map(|r| r.0).collect::<Vec<_>>()
+        };
+        if self.is_owner {
+            return Reason::Owner;
+        }
+        if self.server == Permissions::ALL {
+            return Reason::Administrator(holders(Permissions::ADMINISTRATOR));
+        }
+        if permission != Permissions::VIEW_CHANNEL && !self.can_view(channel_id) {
+            return Reason::CannotView;
+        }
+        let layers = self.overrides.get(&channel_id).copied().unwrap_or_default();
+        match layers.decides(permission) {
+            Some((layer, _)) => Reason::Override(layer),
+            None => Reason::Roles(holders(permission)),
+        }
+    }
+
+    pub fn has_role(&self, role_id: Uuid) -> bool {
+        self.roles.iter().any(|r| r.0 == role_id)
     }
 
     pub async fn visible_channels(&self, db: &mut PgConnection) -> Result<Vec<Uuid>> {
@@ -172,6 +204,21 @@ impl Access {
         }
         Ok(())
     }
+}
+
+pub enum Reason {
+    Owner,
+    /// These roles make them an administrator.
+    Administrator(Vec<Uuid>),
+    CannotView,
+    Override(Layer),
+    /// These roles allow it. None of them means that it was never given.
+    Roles(Vec<Uuid>),
+}
+
+/// What someone may do in the server as a whole, from what their roles add up to.
+pub fn everywhere(is_owner: bool, roles: Permissions) -> Permissions {
+    if is_owner || roles.contains(Permissions::ADMINISTRATOR) { Permissions::ALL } else { roles }
 }
 
 /// Nobody can give away, or take away, a permission they lack.

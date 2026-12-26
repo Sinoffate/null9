@@ -29,12 +29,14 @@ pub mod events;
 mod extract;
 mod files;
 mod invites;
+mod layers;
 mod limits;
 mod live;
 mod members;
 mod messages;
 mod overrides;
 mod permissions;
+mod previews;
 mod roles;
 mod servers;
 pub mod text;
@@ -157,6 +159,8 @@ fn router(app: App) -> Router {
             "/servers/{server}/groups/{group}/overrides/members/{user}",
             put(overrides::set_group_member),
         )
+        .route("/channels/{channel}/access/{user}", get(previews::explain))
+        .route("/servers/{server}/preview", get(previews::see_as))
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/call", post(calls::join))

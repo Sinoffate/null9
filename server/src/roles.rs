@@ -73,6 +73,15 @@ pub async fn all(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Role>> {
     Ok(roles)
 }
 
+/// The id of the role that every member has.
+pub async fn everyone(db: &mut PgConnection, server_id: Uuid) -> Result<Uuid> {
+    let id = sqlx::query_scalar("SELECT id FROM roles WHERE server_id = $1 AND position = 0")
+        .bind(server_id)
+        .fetch_one(db)
+        .await?;
+    Ok(id)
+}
+
 /// Fails with `NotFound` when the role belongs to another server.
 pub async fn find(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Role> {
     let role = sqlx::query_as(

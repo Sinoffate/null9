@@ -163,6 +163,53 @@ Without `view_channel` at the end, nothing in the channel is allowed.
   open for a moment: `[{ "role_id": "<everyone>", "deny": ["view_channel"] }]`.
 - Up to 100 people can have an override in one channel or group.
 
+When rank or a missing permission stops one of these changes, the error also has the
+`role_id` or `user_id` of the override that was in the way.
+
+### Trying a change first
+
+Add `?dry_run=true` to a `PUT` of an override or to `PATCH /channels/{channel}`. Nothing
+is saved, and the answer says what the change would do:
+
+| Field | Meaning |
+| --- | --- |
+| `channels` | Channels that would change |
+| `unchanged_channels` | Channels in the same group that have overrides of their own |
+| `people` | Each `user_id` affected, with the permissions `gained` and `lost` in those channels |
+| `more_people` | True when more than 200 people are affected. Only the first 200 are listed |
+| `check` | Stands for this result |
+
+To save exactly what was shown, send the same request with `?expect=<check>` instead. If
+it would now do something else, for example because someone joined, the answer is `409`
+and nothing is saved.
+
+### Seeing what permissions lead to
+
+| Request | Needs |
+| --- | --- |
+| `GET /channels/{channel}/access/{user}` | `manage_roles` in the channel |
+| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `manage_roles`, and a role or person ranked below |
+
+`access` explains what one person may do in a channel. `group_id` is set when the
+overrides are the group's. Each entry in `permissions` has `permission`, `allowed`,
+`role_ids` and `decided_by`:
+
+| `decided_by` | Meaning |
+| --- | --- |
+| `owner` | They own the server |
+| `administrator` | The roles in `role_ids` make them an administrator |
+| `cannot_view` | They cannot see the channel, so nothing else is allowed |
+| `override_for_person` | The override for them |
+| `override_for_roles` | The overrides for the roles in `role_ids` |
+| `override_for_everyone` | The override for everyone |
+| `roles` | The roles in `role_ids` allow it. An empty list means that none does |
+
+`preview` gives the `permissions` that a role or person has in the server, and in each of
+the `channels` they can see.
+
+All of these leave out channels that the person asking cannot see. Apps say so every
+time, because saying it only sometimes would give a hidden channel away.
+
 ## Messages
 
 | Request | Body | Needs |

@@ -140,6 +140,7 @@ fn explain(error: Error) -> String {
         Error::Invalid(m) | Error::Internal(m) => m,
         Error::Unauthorized(m)
         | Error::Forbidden(m)
+        | Error::Blocked { message: m, .. }
         | Error::Conflict(m)
         | Error::Gone(m)
         | Error::Unavailable(m) => m.into(),

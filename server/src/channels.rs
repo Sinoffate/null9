@@ -1,4 +1,4 @@
-use axum::http::StatusCode;
+use axum::{http::StatusCode, response::Response};
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -9,9 +9,10 @@ use crate::{
     auth::Caller,
     error::{Error, Result, invalid},
     events::{self, Event},
-    extract::{Json, Path},
+    extract::{Json, Path, Query},
     overrides::{self, Override, Place},
     permissions::Permissions,
+    previews::{self, Trial},
     text,
 };
 
@@ -260,8 +261,9 @@ pub async fn update(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
+    Query(trial): Query<Trial>,
     Json(body): Json<Update>,
-) -> Result<StatusCode> {
+) -> Result<Response> {
     let name = body.name.map(|n| text::name("The channel name", &n, 60)).transpose()?;
     let topic = body.topic.map(|t| text::line("The topic", &t, 250)).transpose()?;
     let mut tx = app.db.begin().await?;
@@ -271,6 +273,7 @@ pub async fn update(
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
+    let before = overrides::in_force(&mut tx, channel_id).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
     if let Some(group_id) = group.filter(|_| moved) {
@@ -311,8 +314,8 @@ pub async fn update(
     if new_overrides {
         events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
     }
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    let after = overrides::in_force(&mut tx, channel_id).await?;
+    previews::finish(tx, &access, trial, &before, &after, Place::Channel(channel_id)).await
 }
 
 /// Deletes the channel and every message in it.
