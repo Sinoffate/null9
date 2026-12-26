@@ -1,0 +1,392 @@
+//! Files that people share in channels. The app announces a file, uploads it, and then
+//! sends a message that carries it.
+
+use std::{
+    collections::HashSet,
+    path::{Path as FilePath, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use axum::{
+    body::Body,
+    extract::Request,
+    http::{
+        HeaderValue, StatusCode,
+        header::{
+            CONTENT_DISPOSITION, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS,
+        },
+    },
+    response::{IntoResponse, Response},
+};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use sqlx::{PgConnection, PgPool};
+use tokio::{fs, io::AsyncWriteExt, sync::Notify, time::timeout};
+use tower_http::services::ServeFile;
+use uuid::Uuid;
+
+use crate::{
+    App, access,
+    auth::Caller,
+    channels::Kind,
+    config::FileConfig,
+    error::{Error, Result, invalid},
+    extract::{Json, Path},
+    permissions::Permissions,
+    text,
+};
+
+type State = axum::extract::State<App>;
+
+pub const FILES_PER_MESSAGE: usize = 10;
+/// Files one person may have announced or uploaded without sending them yet.
+const WAITING_PER_PERSON: i64 = 20;
+const STALLED: Duration = Duration::from_secs(30);
+
+/// A file as it appears in a message.
+#[derive(Clone, Serialize, Deserialize, sqlx::FromRow)]
+pub struct File {
+    pub id: Uuid,
+    pub name: String,
+    pub size: i64,
+}
+
+#[derive(Deserialize)]
+pub struct Announce {
+    name: String,
+    size: i64,
+}
+
+/// Where files are kept, and which are arriving at this moment.
+pub struct Store {
+    pub config: FileConfig,
+    arriving: Mutex<HashSet<Uuid>>,
+    /// Woken when there may be files to remove from disk.
+    pub removed: Notify,
+}
+
+impl Store {
+    pub fn new(config: FileConfig) -> Self {
+        Self { config, arriving: Mutex::default(), removed: Notify::new() }
+    }
+
+    /// Creates the folders, and clears uploads that a crash cut short.
+    pub async fn prepare(&self) -> std::io::Result<()> {
+        let partial = self.partial();
+        if fs::try_exists(&partial).await? {
+            fs::remove_dir_all(&partial).await?;
+        }
+        fs::create_dir_all(&partial).await
+    }
+
+    fn partial(&self) -> PathBuf {
+        self.config.dir.join("partial")
+    }
+
+    /// Spread over 256 folders. The path never holds anything a person typed.
+    fn path(&self, id: Uuid) -> PathBuf {
+        self.config.dir.join(format!("{:02x}", id.as_bytes()[15])).join(id.to_string())
+    }
+}
+
+fn store(app: &App) -> Result<&Arc<Store>> {
+    app.files.as_ref().ok_or(Error::Unavailable("File sharing is not set up on this server."))
+}
+
+/// Reserves space for a file, so that a full disk shows up before the upload.
+pub async fn announce(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(body): Json<Announce>,
+) -> Result<(StatusCode, Json<File>)> {
+    let config = &store(&app)?.config;
+    let name = file_name(&body.name)?;
+    if body.size <= 0 {
+        return invalid("The file is empty.");
+    }
+    text::at_most("The file size in bytes", body.size, config.max_file_bytes)?;
+    let mut tx = app.db.begin().await?;
+    let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
+    let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if kind != Kind::Text {
+        return Err(Error::Forbidden("Voice channels do not hold files."));
+    }
+    // One reservation at a time, or two could both take the last of the space.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))")
+        .execute(&mut *tx)
+        .await?;
+    let (used, waiting): (i64, i64) = sqlx::query_as(
+        "SELECT coalesce(sum(size), 0)::bigint,
+             count(*) FILTER (WHERE uploader_id = $1 AND message_id IS NULL) FROM files",
+    )
+    .bind(caller.user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if waiting >= WAITING_PER_PERSON {
+        return Err(Error::Conflict("Send or cancel the files you already added first."));
+    }
+    if used.saturating_add(body.size) > config.max_total_bytes {
+        return Err(Error::Conflict("This server has no space left for files."));
+    }
+    let file = sqlx::query_as(
+        "INSERT INTO files (id, channel_id, uploader_id, name, size) VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, name, size",
+    )
+    .bind(Uuid::now_v7())
+    .bind(channel_id)
+    .bind(caller.user_id)
+    .bind(name)
+    .bind(body.size)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(file)))
+}
+
+/// Takes the file's contents. After a failure, the app starts again from the beginning.
+pub async fn upload(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Result<StatusCode> {
+    let store = store(&app)?;
+    let (size, uploaded): (i64, bool) = sqlx::query_as(
+        "SELECT size, uploaded FROM files
+         WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL",
+    )
+    .bind(id)
+    .bind(caller.user_id)
+    .fetch_one(&app.db)
+    .await?;
+    if uploaded {
+        // The app did not hear that it had worked, so it tried again.
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let _arriving = Arriving::start(store, id)?;
+    let partial = Partial(store.partial().join(id.to_string()));
+    receive(&partial.0, request.into_body(), size).await?;
+
+    let path = store.path(id);
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).await.map_err(disk_error)?;
+    }
+    fs::rename(&partial.0, &path).await.map_err(disk_error)?;
+    let kept = sqlx::query("UPDATE files SET uploaded = true WHERE id = $1")
+        .bind(id)
+        .execute(&app.db)
+        .await?;
+    if kept.rows_affected() == 0 {
+        // It was cancelled, or its channel deleted, while it was arriving.
+        fs::remove_file(&path).await.map_err(disk_error)?;
+        return Err(Error::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Writes exactly `size` bytes to `path`.
+async fn receive(path: &FilePath, body: Body, size: i64) -> Result<()> {
+    const WRONG_SIZE: &str = "The upload is not the size that was announced.";
+    let mut file = fs::File::create(path).await.map_err(disk_error)?;
+    let mut body = body.into_data_stream();
+    let mut left = size as usize;
+    loop {
+        let chunk = timeout(STALLED, body.next())
+            .await
+            .map_err(|_| Error::Invalid("The upload stalled.".into()))?;
+        let Some(chunk) = chunk else { break };
+        let chunk = chunk.map_err(|_| Error::Invalid("The upload was cut off.".into()))?;
+        left = left.checked_sub(chunk.len()).ok_or(Error::Invalid(WRONG_SIZE.into()))?;
+        file.write_all(&chunk).await.map_err(disk_error)?;
+    }
+    if left > 0 {
+        return invalid(WRONG_SIZE);
+    }
+    file.sync_all().await.map_err(disk_error)
+}
+
+/// Allows one upload of a file at a time.
+struct Arriving(Arc<Store>, Uuid);
+
+impl Arriving {
+    fn start(store: &Arc<Store>, id: Uuid) -> Result<Self> {
+        let mut arriving = store.arriving.lock().unwrap_or_else(|e| e.into_inner());
+        if !arriving.insert(id) {
+            return Err(Error::Conflict("That file is already being uploaded."));
+        }
+        Ok(Self(Arc::clone(store), id))
+    }
+}
+
+impl Drop for Arriving {
+    fn drop(&mut self) {
+        self.0.arriving.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
+    }
+}
+
+/// Removes an unfinished upload, even when the app disconnects halfway.
+struct Partial(PathBuf);
+
+impl Drop for Partial {
+    fn drop(&mut self) {
+        // After a complete upload the file has moved, and there is nothing to remove.
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Sends a file to anyone who can see the message it is in.
+pub async fn download(
+    app: State,
+    caller: Caller,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Result<Response> {
+    let store = store(&app)?;
+    let mut db = app.db.acquire().await?;
+    let (channel_id, name, sent, uploader_id): (Uuid, String, bool, Uuid) = sqlx::query_as(
+        "SELECT channel_id, name, message_id IS NOT NULL, uploader_id FROM files
+         WHERE id = $1 AND uploaded",
+    )
+    .bind(id)
+    .fetch_one(&mut *db)
+    .await?;
+    if !sent && uploader_id != caller.user_id {
+        return Err(Error::NotFound);
+    }
+    access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    drop(db);
+
+    // Handles requests for part of a file, so that a download can resume.
+    let mut response =
+        ServeFile::new(store.path(id)).try_call(request).await.map_err(disk_error)?.into_response();
+    if response.status() == StatusCode::NOT_FOUND {
+        return Err(Error::Internal(format!("file {id} is missing from the disk")));
+    }
+    // A stranger chose the contents, so a browser must save them and never open them as
+    // a page from this server.
+    let headers = response.headers_mut();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
+    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers
+        .insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
+    let disposition = format!("attachment; filename*=UTF-8''{}", percent_encode(&name));
+    headers.insert(
+        CONTENT_DISPOSITION,
+        HeaderValue::from_str(&disposition).map_err(|e| Error::Internal(e.to_string()))?,
+    );
+    Ok(response)
+}
+
+/// Cancels a file that has not been sent. Deleting a message removes the files in it.
+pub async fn cancel(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let store = store(&app)?;
+    let cancelled =
+        sqlx::query("DELETE FROM files WHERE id = $1 AND uploader_id = $2 AND message_id IS NULL")
+            .bind(id)
+            .bind(caller.user_id)
+            .execute(&app.db)
+            .await?;
+    if cancelled.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    store.removed.notify_one();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Puts files into a message, in the order given.
+pub async fn attach(
+    db: &mut PgConnection,
+    ids: &[Uuid],
+    message_id: Uuid,
+    channel_id: Uuid,
+    author_id: Uuid,
+) -> Result<()> {
+    let attached = sqlx::query(
+        "UPDATE files SET message_id = $2, position = array_position($1, id)
+         WHERE id = ANY($1) AND channel_id = $3 AND uploader_id = $4
+             AND uploaded AND message_id IS NULL",
+    )
+    .bind(ids)
+    .bind(message_id)
+    .bind(channel_id)
+    .bind(author_id)
+    .execute(db)
+    .await?;
+    if attached.rows_affected() != ids.len() as u64 {
+        return invalid("One of the files is not ready, or was already sent.");
+    }
+    Ok(())
+}
+
+/// Removes files from disk when their message, channel or server is deleted, for ever.
+pub async fn remove_deleted(db: PgPool, store: Arc<Store>) {
+    loop {
+        if let Err(error) = remove_deleted_once(&db, &store).await {
+            tracing::warn!(?error, "could not remove deleted files");
+        }
+        // The regular check catches anything deleted without a wake.
+        let _ = timeout(Duration::from_secs(300), store.removed.notified()).await;
+    }
+}
+
+async fn remove_deleted_once(db: &PgPool, store: &Store) -> Result<()> {
+    loop {
+        let ids: Vec<Uuid> =
+            sqlx::query_scalar("SELECT id FROM removed_files LIMIT 500").fetch_all(db).await?;
+        if ids.is_empty() {
+            return Ok(());
+        }
+        for id in &ids {
+            match fs::remove_file(store.path(*id)).await {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(disk_error(e)),
+                _ => {}
+            }
+        }
+        // Only now, so that a crash in between tries again.
+        sqlx::query("DELETE FROM removed_files WHERE id = ANY($1)").bind(&ids).execute(db).await?;
+    }
+}
+
+fn disk_error(error: std::io::Error) -> Error {
+    Error::Internal(format!("file storage: {error}"))
+}
+
+/// Refuses names that could point outside the folder where someone saves the file.
+fn file_name(name: &str) -> Result<String> {
+    let name = text::name("The file name", name, 200)?;
+    if name.contains(['/', '\\']) || name.chars().all(|c| c == '.') {
+        return invalid("That file name is not allowed.");
+    }
+    Ok(name)
+}
+
+fn percent_encode(name: &str) -> String {
+    name.bytes().fold(String::new(), |mut out, byte| {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            out.push(byte.into());
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+        out
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names_cannot_leave_their_folder() {
+        assert_eq!(file_name("Größe v2.tar.gz").unwrap(), "Größe v2.tar.gz");
+        for bad in ["", ".", "..", "../x", "a/b", "a\\b", "a\nb"] {
+            assert!(file_name(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(percent_encode("é \"x\".md"), "%C3%A9%20%22x%22.md");
+    }
+}
