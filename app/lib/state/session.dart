@@ -544,7 +544,7 @@ class Session extends ChangeNotifier {
           _count(serverId, message);
           if (!message.isDeleted) _announce(serverId, message);
         }
-      case 'member_joined' || 'member_left':
+      case 'member_joined' || 'member_left' || 'member_updated':
         unawaited(_loadMembers(serverId));
       case _:
         if (event.kind == 'access_changed') unawaited(_loadMembers(serverId));

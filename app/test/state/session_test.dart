@@ -154,6 +154,17 @@ void main() {
     expect(session.timeline!.messages.single.body, 'hello');
   });
 
+  test('shows the new name of someone who changed it', () async {
+    await start();
+    api.memberList = const [
+      Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+      Member(id: 'ben', username: 'ben', displayName: 'Benny'),
+    ];
+    live.event('member_updated', 101);
+    await pumpEventQueue();
+    expect(session.nameOf('ben'), 'Benny');
+  });
+
   test('resumes after the last event it saw', () async {
     await start();
     live.event('member_joined', 140);
