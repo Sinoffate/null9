@@ -5,9 +5,9 @@ The Null9 app for Windows, Linux and Android. It signs in to a
 threads and calls. Making channels, search, files, roles and the theme maker are not
 there yet.
 
-**Calls are for testing only.** Everyone in a call types the same test key, which encrypts
-it. The [real call keys](../docs/call-keys.md) replace this in
-[#9](https://github.com/Sinoffate/null9/issues/9).
+**Calls are for testing only.** They are encrypted with [keys](../docs/call-keys.md) that the
+people in a call agree on. The app does not show the call code yet, so nobody can check that
+the server let in no impostor. No outside expert has reviewed any of this.
 
 ## Run it
 

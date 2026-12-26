@@ -2,8 +2,9 @@
 
 How the people in a call agree on keys that no server sees. The choice of MLS and
 OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
-for groups and commits, and the app's side of a group, are in `call-keys/`. The Null9
-server's half is built. The app does not use its half yet.
+for groups and commits, and the app's side of a group, are in `call-keys/`. The app and
+the Null9 server use them for every call. The app does not show the call code or announce
+new devices yet, and makes a new device key for each call.
 
 ## The idea
 

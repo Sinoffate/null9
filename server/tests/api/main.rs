@@ -11,6 +11,7 @@ mod messages;
 mod notifications;
 mod overrides;
 mod permissions;
+mod phones;
 mod presence;
 mod previews;
 mod reactions;

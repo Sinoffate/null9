@@ -18,7 +18,7 @@ use crate::{
 
 type State = axum::extract::State<App>;
 
-#[derive(Clone, Copy, Serialize, Deserialize, sqlx::Type)]
+#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum Level {
@@ -28,7 +28,7 @@ pub enum Level {
     Nothing,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct Settings {
     do_not_disturb: bool,
     /// Every server the person is in.
@@ -53,27 +53,42 @@ pub struct SetChannel {
     level: Option<Level>,
 }
 
+impl Settings {
+    pub fn silences(&self) -> bool {
+        self.do_not_disturb
+    }
+
+    pub fn level(&self, server_id: Uuid, channel_id: Uuid) -> Level {
+        let own = self.channels.get(&channel_id).or_else(|| self.servers.get(&server_id));
+        own.copied().unwrap_or(Level::Nothing)
+    }
+}
+
 pub async fn get(app: State, caller: Caller) -> Result<Json<Settings>> {
     let mut db = app.db.acquire().await?;
+    Ok(Json(load(&mut db, caller.user_id).await?))
+}
+
+pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Settings> {
     let do_not_disturb = sqlx::query_scalar("SELECT do_not_disturb FROM users WHERE id = $1")
-        .bind(caller.user_id)
+        .bind(user_id)
         .fetch_one(&mut *db)
         .await?;
     let servers: Vec<(Uuid, Level)> =
         sqlx::query_as("SELECT server_id, notify FROM members WHERE user_id = $1")
-            .bind(caller.user_id)
+            .bind(user_id)
             .fetch_all(&mut *db)
             .await?;
     let channels: Vec<(Uuid, Level)> =
         sqlx::query_as("SELECT channel_id, level FROM channel_notify WHERE user_id = $1")
-            .bind(caller.user_id)
+            .bind(user_id)
             .fetch_all(&mut *db)
             .await?;
-    Ok(Json(Settings {
+    Ok(Settings {
         do_not_disturb,
         servers: servers.into_iter().collect(),
         channels: channels.into_iter().collect(),
-    }))
+    })
 }
 
 pub async fn set_do_not_disturb(
