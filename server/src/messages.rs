@@ -480,10 +480,10 @@ async fn set_mentions(
     }
     let new = sqlx::query_scalar(
         "INSERT INTO mentions (message_id, user_id, channel_id, seq)
-             SELECT m.id, p.user_id, m.channel_id, m.seq FROM messages m, members p
-             WHERE m.id = $1 AND p.server_id = $2 AND p.user_id = ANY($3)
-                 AND p.user_id <> m.author_id
-             ON CONFLICT DO NOTHING RETURNING user_id",
+         SELECT m.id, p.user_id, m.channel_id, m.seq FROM messages m, members p
+         WHERE m.id = $1 AND p.server_id = $2 AND p.user_id = ANY($3)
+             AND p.user_id <> m.author_id
+         ON CONFLICT DO NOTHING RETURNING user_id",
     )
     .bind(message_id)
     .bind(server_id)
