@@ -288,7 +288,7 @@ class _Person extends StatelessWidget {
         'Not yet removed',
       if (!person.isConnected) 'Can listen, but is not connected',
       if (checks.code != null && person.deviceKey == null)
-        'Can not listen yet, no keys',
+        'Cannot listen yet, no keys',
       if (checks.isNew(person)) 'New device',
       if (!person.isEncrypted && !person.isMuted)
         'Blocked until encryption is checked',

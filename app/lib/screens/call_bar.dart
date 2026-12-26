@@ -300,7 +300,6 @@ class MicrophoneSign extends StatelessWidget {
     if (settings.mode == VoiceMode.voiceActivation) {
       return 'Opens when you speak';
     }
-    // On one line, or the button would move under the finger when this changes.
     if (voice.usesButton) return 'Hold to talk';
     final key = settings.talkKey;
     if (key == null) return 'Choose a key to talk in the settings';
@@ -313,35 +312,50 @@ class MicrophoneSign extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: voice,
+    builder: (context, _) {
+      final now = _line(
+        context,
+        _text,
+        isOpen: state.isMicrophoneOpen && !state.isMuted,
+      );
+      if (!voice.usesButton) return now;
+      // Keeps the room of the longest, or the button to talk would move under the finger
+      // when this changes.
+      return IndexedStack(
+        children: [
+          now,
+          _line(context, 'Others hear you', isOpen: true),
+          _line(context, 'You are muted', isOpen: false),
+        ],
+      );
+    },
+  );
+
+  Widget _line(BuildContext context, String text, {required bool isOpen}) {
     final palette = context.palette;
-    return ListenableBuilder(
-      listenable: voice,
-      builder: (context, _) {
-        final isOpen = state.isMicrophoneOpen && !state.isMuted;
-        final colour = isOpen ? palette.listAccent : palette.listText;
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
-          children: [
-            Icon(
-              isOpen ? Icons.mic : Icons.mic_off_outlined,
-              size: 16,
+    final colour = isOpen ? palette.listAccent : palette.listText;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Icon(
+          isOpen ? Icons.mic : Icons.mic_off_outlined,
+          size: 16,
+          color: colour,
+        ),
+        Flexible(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 14,
               color: colour,
+              fontWeight: isOpen ? FontWeight.bold : null,
             ),
-            Flexible(
-              child: Text(
-                _text,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: colour,
-                  fontWeight: isOpen ? FontWeight.bold : null,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 }

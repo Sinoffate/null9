@@ -51,8 +51,8 @@ class TalkModeSwitch extends StatelessWidget {
     builder: (context, _) {
       final settings = voice.settings;
       final usesButton = settings.mode == VoiceMode.pushToTalk;
-      return TextButton(
-        style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+      return OutlinedButton(
+        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
         onPressed: () => voice.change(
           settings.withMode(
             usesButton ? VoiceMode.voiceActivation : VoiceMode.pushToTalk,
@@ -99,6 +99,10 @@ class _TalkButtonState extends State<_TalkButton> {
   var _isPressed = false;
 
   bool get _isOn => _finger != null || _isPressed;
+
+  String get _closed => widget.pressesOnce ? 'Press to talk' : 'Hold to talk';
+  String get _open =>
+      widget.pressesOnce ? 'Microphone open. Press to stop' : 'Others hear you';
 
   @override
   void initState() {
@@ -159,19 +163,13 @@ class _TalkButtonState extends State<_TalkButton> {
     final canTalk = widget.canTalk;
     final once = widget.pressesOnce;
     final isOpen = widget.state.isMicrophoneOpen;
-    final text =
-        widget.refusal ??
-        switch ((isOpen, once)) {
-          (true, true) => 'Microphone open. Press to stop',
-          (true, false) => 'Others hear you',
-          (false, true) => 'Press to talk',
-          (false, false) => 'Hold to talk',
-        };
+    final text = widget.refusal ?? (isOpen ? _open : _closed);
     final front = canTalk ? palette.onAccent : palette.text;
     final radius = BorderRadius.circular(isOpen ? 48 : 20);
     final face = Container(
       constraints: const BoxConstraints(minHeight: 88),
-      padding: const EdgeInsets.all(16),
+      // The border of the usual look takes the other 4.
+      padding: EdgeInsets.all(canTalk ? 16 : 20),
       decoration: canTalk
           ? BoxDecoration(
               color: palette.accent,
@@ -187,24 +185,33 @@ class _TalkButtonState extends State<_TalkButton> {
         mainAxisAlignment: MainAxisAlignment.center,
         spacing: 12,
         children: [
-          if (canTalk)
-            Icon(
-              !isOpen
-                  ? Icons.mic_none
-                  : once
-                  ? Icons.stop_circle_outlined
-                  : Icons.mic,
-              color: front,
-            ),
+          Icon(
+            !canTalk
+                ? Icons.mic_off_outlined
+                : !isOpen
+                ? Icons.mic_none
+                : widget.pressesOnce
+                ? Icons.stop_circle_outlined
+                : Icons.mic,
+            color: front,
+          ),
           Flexible(
-            child: Text(
-              text,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: canTalk ? 20 : 17,
-                fontWeight: canTalk ? FontWeight.bold : null,
-                color: front,
-              ),
+            // Keeps the room of the longest, so that the button does not change its size
+            // under the finger.
+            child: IndexedStack(
+              alignment: Alignment.center,
+              children: [
+                for (final each in [text, _closed, _open])
+                  Text(
+                    each,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      color: front,
+                    ),
+                  ),
+              ],
             ),
           ),
         ],

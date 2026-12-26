@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'dart:async';
 
 import 'package:flutter/services.dart';
@@ -871,6 +873,46 @@ void main() {
       expect(button('Leave').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    for (final (width, scale) in [
+      (390.0, 1.0),
+      (360.0, 1.0),
+      (360.0, 1.3),
+      (360.0, 2.0),
+    ]) {
+      testWidgets('keep the button to talk under the finger, on $width wide '
+          'at $scale', (tester) async {
+        // The usual font of tests is much wider than any real one.
+        await tester.runAsync(() async {
+          final font = File('fonts/AtkinsonHyperlegibleNext.ttf');
+          final bytes = font.readAsBytesSync();
+          await (FontLoader(
+            'Atkinson Hyperlegible Next',
+          )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+        });
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        voice = voiceFor(
+          calls,
+          settings: const VoiceSettings(mode: VoiceMode.pushToTalk),
+        );
+        await open(tester, size: Size(width, 844));
+        await join(tester);
+        withCode(code, [device('ben:1', 'Ben')]);
+        await tester.pumpAndSettle();
+        final place = tester.getRect(find.byType(TalkButton));
+        final finger = await tester.startGesture(place.center);
+        await tester.pumpAndSettle();
+        expect(calls.state.value.isMicrophoneOpen, isTrue);
+        expect(tester.getRect(find.byType(TalkButton)), place);
+        await finger.up();
+        await tester.pumpAndSettle(VoiceGate.keyTail);
+        await calls.setMuted(true);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byType(TalkButton)), place);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     _testDesktop('never call themselves encrypted before the check', (
       tester,
