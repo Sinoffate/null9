@@ -22,6 +22,7 @@ class FakeNull9Api implements Null9Api {
   static const everything = {
     'view_channel',
     'send_messages',
+    'add_reactions',
     'manage_messages',
     'connect',
     'speak',
@@ -252,7 +253,62 @@ class FakeNull9Api implements Null9Api {
     );
   }
 
-  Message _change(String messageId, String body, {bool isDeleted = false}) {
+  /// Who reacted with what to each message.
+  final Map<String, Map<String, List<Member>>> _reacted = {};
+
+  List<Reaction> _reactions(String messageId) => [
+    for (final MapEntry(key: emoji, value: people)
+        in (_reacted[messageId] ?? const {}).entries)
+      Reaction(
+        emoji: emoji,
+        count: people.length,
+        mine: people.any((person) => person.id == account.id),
+        people: [
+          for (final person in people)
+            (id: person.id, name: person.displayName),
+        ],
+      ),
+  ];
+
+  /// Changes a reaction as if [userId] had done it.
+  Message setReaction(
+    String messageId,
+    String emoji,
+    String userId, {
+    required bool reacted,
+  }) {
+    final kinds = _reacted.putIfAbsent(messageId, () => {});
+    final people = kinds.putIfAbsent(emoji, () => [])
+      ..removeWhere((person) => person.id == userId);
+    if (reacted) people.add(memberList.firstWhere((m) => m.id == userId));
+    kinds.removeWhere((_, people) => people.isEmpty);
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<Message> react(
+    String messageId,
+    String emoji, {
+    required bool reacted,
+    String? userId,
+  }) async {
+    _check('${reacted ? 'react' : 'take back'} $emoji ${userId ?? 'own'}');
+    return setReaction(
+      messageId,
+      emoji,
+      userId ?? account.id,
+      reacted: reacted,
+    );
+  }
+
+  @override
+  Future<List<Reaction>> reactions(String messageId) async {
+    _check('reactions $messageId');
+    return _reactions(messageId);
+  }
+
+  /// Without a [body], only the reactions are different.
+  Message _change(String messageId, String? body, {bool isDeleted = false}) {
     final at = posted.indexWhere((m) => m.id == messageId);
     final old = posted[at];
     return posted[at] = Message(
@@ -261,12 +317,13 @@ class FakeNull9Api implements Null9Api {
       seq: old.seq,
       authorId: old.authorId,
       authorName: old.authorName,
-      body: body,
+      body: body ?? old.body,
       nonce: old.nonce,
       createdAt: old.createdAt,
       threadRootId: old.threadRootId,
-      isEdited: !isDeleted,
+      isEdited: body == null ? old.isEdited : !isDeleted,
       isDeleted: isDeleted,
+      reactions: isDeleted ? const [] : _reactions(messageId),
       replyCount: old.replyCount,
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,

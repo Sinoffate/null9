@@ -20,6 +20,16 @@ const _message = {
   'created_at': '2026-12-26T10:00:00Z',
   'edited_at': null,
   'deleted': false,
+  'reactions': [
+    {
+      'emoji': '👍',
+      'count': 12,
+      'mine': true,
+      'people': [
+        {'user_id': 'u1', 'name': 'Ann'},
+      ],
+    },
+  ],
   'reply_count': 2,
   'last_reply_at': '2026-12-26T11:00:00Z',
   'last_reply_by': 'u2',
@@ -60,6 +70,26 @@ void main() {
   tearDown(() async {
     api.close();
     await server.close(force: true);
+  });
+
+  test('reacts, and lists everyone who did', () async {
+    answer = (request, _) => reply(request, 200, _message);
+    final message = await api.react('m1', '👍', reacted: true);
+    expect(requests.single.$1, 'PUT');
+    expect(requests.single.$2, '/api/v1/messages/m1/reactions');
+    expect(requests.single.$3, {'emoji': '👍', 'reacted': true});
+    final [reaction] = message.reactions;
+    expect((reaction.emoji, reaction.count, reaction.mine), ('👍', 12, true));
+    expect(reaction.people, [(id: 'u1', name: 'Ann')]);
+
+    await api.react('m1', '👍', reacted: false, userId: 'u2');
+    expect(requests.last.$3, {
+      'emoji': '👍',
+      'reacted': false,
+      'user_id': 'u2',
+    });
+    answer = (request, _) => reply(request, 200, _message['reactions']);
+    expect((await api.reactions('m1')).single.count, 12);
   });
 
   test('signs in without a token, then sends the one it is given', () async {

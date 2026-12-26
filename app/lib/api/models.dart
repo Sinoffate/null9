@@ -174,6 +174,36 @@ class Member {
   final String displayName;
 }
 
+/// One kind of reaction to a message.
+@immutable
+class Reaction {
+  const Reaction({
+    required this.emoji,
+    required this.count,
+    this.mine = false,
+    this.people = const [],
+  });
+
+  Reaction.fromJson(Json json)
+    : emoji = json['emoji'] as String,
+      count = json['count'] as int,
+      mine = json['mine'] as bool,
+      people = listOf(
+        json['people'],
+        (person) =>
+            (id: person['user_id'] as String, name: person['name'] as String),
+      );
+
+  final String emoji;
+  final int count;
+
+  /// Whether this person is one of them.
+  final bool mine;
+
+  /// Those who reacted first, or everyone when asked for that.
+  final List<({String id, String name})> people;
+}
+
 @immutable
 class Message {
   const Message({
@@ -188,6 +218,7 @@ class Message {
     this.threadRootId,
     this.isEdited = false,
     this.isDeleted = false,
+    this.reactions = const [],
     this.replyCount = 0,
     this.lastReplyAt,
     this.lastReplyBy,
@@ -205,6 +236,7 @@ class Message {
       threadRootId = json['thread_root_id'] as String?,
       isEdited = json['edited_at'] != null,
       isDeleted = json['deleted'] as bool,
+      reactions = listOf(json['reactions'] ?? const [], Reaction.fromJson),
       replyCount = json['reply_count'] as int,
       lastReplyAt = switch (json['last_reply_at']) {
         final String time => DateTime.parse(time).toLocal(),
@@ -229,6 +261,9 @@ class Message {
   final String? threadRootId;
   final bool isEdited;
   final bool isDeleted;
+
+  /// In the order in which they were first used.
+  final List<Reaction> reactions;
   final int replyCount;
   final DateTime? lastReplyAt;
   final String? lastReplyBy;
@@ -251,6 +286,7 @@ class Message {
       threadRootId: threadRootId,
       isEdited: isEdited,
       isDeleted: isDeleted,
+      reactions: reactions,
       replyCount: replyCount + 1,
       lastReplyAt: reply.createdAt,
       lastReplyBy: reply.authorId,
