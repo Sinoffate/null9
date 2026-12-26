@@ -79,6 +79,18 @@ async fn guessing_passwords_is_cut_off_for_that_address_only(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn new_names_are_slowed_down(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    for n in 0..10 {
+        ann.patch("/me", json!({ "display_name": format!("Ann {n}") })).await.ok(200);
+    }
+    ann.patch("/me", json!({ "display_name": "Ann" })).await.ok(429);
+    // Everything else still works.
+    assert_eq!(ann.get("/me").await.ok(200)["display_name"], "Ann 9");
+}
+
+#[sqlx::test]
 async fn sessions_end_when_revoked_expired_or_signed_out(db: PgPool) {
     let server = TestServer::start(db).await;
     let laptop = server.admin("ann").await;
