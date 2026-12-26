@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import '../call/call_service.dart';
@@ -70,13 +72,28 @@ class Updater extends ChangeNotifier {
     _enter(UpdatePhase.installing);
     try {
       await _installer.install(update);
-    } on UpdateException catch (error) {
+      // A call may have started meanwhile.
+      if (isInCall) {
+        _enter(UpdatePhase.ready);
+        return;
+      }
+      await _installer.start(update);
+      await _quit();
+    } on Exception catch (error) {
+      debugPrint('Update install: ${error.runtimeType}');
       _update = null;
-      await update.delete();
-      _enter(UpdatePhase.idle, error.message);
-      return;
+      try {
+        await update.delete();
+      } on FileSystemException {
+        // The next start deletes it.
+      }
+      _enter(
+        UpdatePhase.idle,
+        error is UpdateException
+            ? error.message
+            : 'The update could not be installed.',
+      );
     }
-    await _quit();
   }
 
   void _onProgress(double part) {
