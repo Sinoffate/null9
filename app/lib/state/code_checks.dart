@@ -66,18 +66,17 @@ class CodeChecks extends ChangeNotifier {
         : '${person.name}, device ${same.indexOf(person.id) + 1}';
   }
 
-  /// Those with more than one device here, by name.
-  Map<String, int> get withSeveral {
-    final counts = <String, int>{};
-    final names = <String, String>{};
+  /// Everyone with more than one device here, and how many. Two people can have the
+  /// same name.
+  List<(String name, int count)> get withSeveral {
+    final devices = <String, List<CallPerson>>{};
     for (final person in _others) {
-      counts[person.userId] = (counts[person.userId] ?? 0) + 1;
-      names[person.userId] = person.name;
+      (devices[person.userId] ??= []).add(person);
     }
-    return {
-      for (final MapEntry(key: id, value: count) in counts.entries)
-        if (count > 1) names[id]!: count,
-    };
+    return [
+      for (final same in devices.values)
+        if (same.length > 1) (same.first.name, same.length),
+    ];
   }
 
   /// Notes that the person compared [seen], the code on screen when they did so.
@@ -147,9 +146,9 @@ class CodeChecks extends ChangeNotifier {
     notifyListeners();
   }
 
-  static List<String> _describe(List<CallPerson> people) => [
+  static List<Object> _describe(List<CallPerson> people) => [
     for (final person in people)
-      '${person.id} ${person.deviceKey} ${person.name}',
+      (person.id, person.deviceKey, person.name, person.isConnected),
   ];
 
   void _onArrival(CallPerson person) {

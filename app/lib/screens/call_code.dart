@@ -241,8 +241,7 @@ class _CodeDialogState extends State<_CodeDialog> {
               ),
           ],
         ),
-        for (final MapEntry(key: name, value: count)
-            in _checks.withSeveral.entries)
+        for (final (name, count) in _checks.withSeveral)
           Text(
             '$name is here on $count devices. Ask $name whether they are all '
             'theirs.',

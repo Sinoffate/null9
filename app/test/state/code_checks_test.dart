@@ -51,7 +51,7 @@ void main() {
     expect(checks.comparedCount, 1);
     expect(checks.isCompared(phone), isFalse);
     expect(checks.nameOf(phone), 'ben, device 2');
-    expect(checks.withSeveral, {'ben': 2});
+    expect(checks.withSeveral, [('ben', 2)]);
     mark(ben, '1', matches: false);
     expect(checks.comparedCount, 0);
   });
@@ -156,6 +156,26 @@ void main() {
     show('2', [person('ben:1', 'x')]);
     expect(checks.comparedCount, 0);
     expect(checks.warnings, isEmpty);
+  });
+
+  test('follow who is connected, and keep the ticks', () {
+    show('1', [ben]);
+    mark(ben, '1');
+    for (final isConnected in [false, true]) {
+      show('1', [
+        CallPerson(
+          id: ben.id,
+          name: ben.name,
+          isMe: false,
+          isMuted: false,
+          isEncrypted: true,
+          isConnected: isConnected,
+          deviceKey: ben.deviceKey,
+        ),
+      ]);
+      expect(checks.others.single.isConnected, isConnected);
+      expect(checks.comparedCount, 1);
+    }
   });
 
   test('stay quiet while only the sound changes', () {
