@@ -612,10 +612,6 @@ void main() {
   group('calls', () {
     Future<void> join(WidgetTester tester) async {
       await tapOn(tester, find.text('Workshop'));
-      await tester.enterText(
-        field('Test key, at least 16 characters'),
-        'correct horse battery',
-      );
       await tapOn(tester, button('Join call'));
     }
 
@@ -623,7 +619,7 @@ void main() {
       await open(tester);
       await join(tester);
       expect(find.text('Ana (you)'), findsOneWidget);
-      expect(find.text('Encrypted with a test key'), findsOneWidget);
+      expect(find.text('Encrypted'), findsOneWidget);
       await tapOn(tester, find.text('netcode'));
       expect(find.text('In Workshop'), findsOneWidget);
       await tapOn(tester, button('Mute'));
@@ -655,17 +651,17 @@ void main() {
         ],
       );
       await tester.pumpAndSettle();
-      expect(find.text('Encrypted with a test key'), findsNothing);
+      expect(find.text('Encrypted'), findsNothing);
       expect(find.text('Checking encryption'), findsOneWidget);
       expect(find.text('picture x'), findsNothing);
       expect(find.textContaining("Watch Ben's screen"), findsNothing);
     });
 
     _testDesktop('share no faster than the server allows', (tester) async {
-      api.grant = const CallGrant(
+      api.grant = CallGrant(
         url: 'wss://calls.example',
-        token: 't',
-        screenLimits: ScreenLimits(maxFps: 15),
+        token: FakeNull9Api.callToken('${FakeNull9Api.ann.id}:1'),
+        screenLimits: const ScreenLimits(maxFps: 15),
       );
       await open(tester);
       await join(tester);
@@ -763,6 +759,19 @@ void main() {
       expect(tester.widget<ButtonStyleButton>(button('Mute')).enabled, isTrue);
     });
 
+    _testDesktop('show no lock until they are known to be private', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        people: [FakeCallService.me],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted'), findsNothing);
+    });
+
     CallPerson someone(String name, {bool isMuted = false}) => CallPerson(
       id: '$name:1',
       name: name,
@@ -776,10 +785,11 @@ void main() {
       await join(tester);
       calls.state.value = CallState(
         phase: CallPhase.inCall,
+        notPrivate: null,
         people: [FakeCallService.me, someone('Ben', isMuted: true)],
       );
       await tester.pumpAndSettle();
-      expect(find.text('Encrypted with a test key'), findsOneWidget);
+      expect(find.text('Encrypted'), findsOneWidget);
       expect(find.text('Muted'), findsOneWidget);
       expect(find.textContaining('Blocked'), findsNothing);
     });
@@ -789,10 +799,11 @@ void main() {
       await join(tester);
       calls.state.value = CallState(
         phase: CallPhase.inCall,
+        notPrivate: null,
         people: [someone('Ben', isMuted: true)],
       );
       await tester.pumpAndSettle();
-      expect(find.text('Encrypted with a test key'), findsNothing);
+      expect(find.text('Encrypted'), findsNothing);
       expect(find.text('Everyone is muted'), findsOneWidget);
     });
 
@@ -801,6 +812,7 @@ void main() {
       await join(tester);
       calls.state.value = CallState(
         phase: CallPhase.inCall,
+        notPrivate: null,
         people: [FakeCallService.me, someone('Ben', isMuted: true)],
         shares: const [
           CallShare(id: 'x', name: 'Ben', isMine: false, isEncrypted: false),
@@ -813,9 +825,12 @@ void main() {
     _testDesktop('show no lock before anyone is in them', (tester) async {
       await open(tester);
       await join(tester);
-      calls.state.value = const CallState(phase: CallPhase.inCall);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+      );
       await tester.pumpAndSettle();
-      expect(find.text('Encrypted with a test key'), findsNothing);
+      expect(find.text('Encrypted'), findsNothing);
     });
   });
 
@@ -851,7 +866,6 @@ void main() {
       await open(tester, size: _phone);
       await app.session!.joinCall(
         app.session!.server!.channels.firstWhere((c) => c.id == 'workshop'),
-        testKey: 'correct horse battery',
       );
       await tester.pumpAndSettle();
       for (final text in ['Mute', 'Deafen', 'Leave']) {
@@ -1166,10 +1180,6 @@ void main() {
     _testDesktop('open beside the call controls', (tester) async {
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
-      await tester.enterText(
-        field('Test key, at least 16 characters'),
-        'correct horse battery',
-      );
       await tapOn(tester, button('Join call'));
       await openSettings(tester);
       expect(find.text('Colors'), findsOneWidget);

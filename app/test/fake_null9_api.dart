@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -84,7 +85,14 @@ class FakeNull9Api implements Null9Api {
   Completer<void>? holdServers;
   int pageSize = 50;
   int seq = 100;
-  CallGrant grant = const CallGrant(url: 'wss://calls.example', token: 't');
+  CallGrant grant = CallGrant(
+    url: 'wss://calls.example',
+    token: callToken('${ann.id}:1'),
+  );
+
+  /// Looks like a token for the call server that was given to [identity].
+  static String callToken(String identity) =>
+      'x.${base64Url.encode(utf8.encode(jsonEncode({'sub': identity})))}.x';
 
   /// Puts a message in the history, as if someone had sent it.
   Message post(
