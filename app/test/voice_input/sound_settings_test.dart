@@ -17,7 +17,7 @@ void main() {
     WidgetTester tester, {
     VoiceSettings initial = const VoiceSettings(),
     Stream<double>? callLevel,
-    bool canHoldKey = true,
+    bool usesButton = false,
   }) async {
     test = FakeTest();
     settings = initial;
@@ -35,7 +35,7 @@ void main() {
                 speakers: () async => const [],
                 test: test,
                 callLevel: callLevel,
-                canHoldKey: canHoldKey,
+                usesButton: usesButton,
               ),
             ),
           ),
@@ -134,22 +134,11 @@ void main() {
     expect(VoiceSettings.fromJson(settings.toJson()).sounds, isFalse);
   });
 
-  testWidgets('a phone does not offer a key to hold', (tester) async {
-    await show(tester, canHoldKey: false);
+  testWidgets('a phone offers a button to hold, not a key', (tester) async {
+    await show(tester, usesButton: true);
     expect(find.text('While I hold a key'), findsNothing);
-    expect(find.byType(Slider), findsOneWidget);
-  });
-
-  testWidgets('a phone that waits for a key offers the way back', (
-    tester,
-  ) async {
-    await show(
-      tester,
-      initial: const VoiceSettings(mode: VoiceMode.pushToTalk),
-      canHoldKey: false,
-    );
-    await tester.tap(find.text('When I speak'));
+    await tester.tap(find.text('While I hold a button'));
     await tester.pump();
-    expect(settings.mode, VoiceMode.voiceActivation);
+    expect(settings.mode, VoiceMode.pushToTalk);
   });
 }

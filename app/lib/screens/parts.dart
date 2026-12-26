@@ -282,3 +282,7 @@ class _PageHeadingState extends State<PageHeading> {
     );
   }
 }
+
+/// Whether text is so large that things side by side on a phone need lines of their own.
+bool hasLargeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(14) > 16;

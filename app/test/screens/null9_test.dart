@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
@@ -12,6 +14,7 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
@@ -848,6 +851,84 @@ void main() {
       expect(find.text('57462'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('fit a button to talk on a phone, with very large text', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      voice = voiceFor(
+        calls,
+        settings: const VoiceSettings(mode: VoiceMode.pushToTalk),
+      );
+      await open(tester, size: _phone);
+      await join(tester);
+      withCode(code, [device('ben:1', 'Ben')]);
+      await tester.pumpAndSettle();
+      final talk = find.descendant(
+        of: find.byType(TalkButton),
+        matching: find.text('Hold to talk'),
+      );
+      expect(talk.hitTestable(), findsOneWidget);
+      expect(button('Leave').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('say where the button to talk is, on other screens', (
+      tester,
+    ) async {
+      voice = voiceFor(
+        calls,
+        settings: const VoiceSettings(mode: VoiceMode.pushToTalk),
+      );
+      await open(tester, size: _phone);
+      await join(tester);
+      expect(find.text('Open the call to talk'), findsNothing);
+      await tapOn(tester, find.byTooltip('Back'));
+      expect(find.text('Open the call to talk'), findsOneWidget);
+      await tapOn(tester, find.text('In Workshop'));
+      expect(find.text('Hold to talk'), findsNWidgets(2));
+    });
+
+    for (final (width, scale) in [
+      (390.0, 1.0),
+      (360.0, 1.0),
+      (360.0, 1.3),
+      (360.0, 2.0),
+    ]) {
+      testWidgets('keep the button to talk under the finger, on $width wide '
+          'at $scale', (tester) async {
+        // The usual font of tests is much wider than any real one.
+        await tester.runAsync(() async {
+          final font = File('fonts/AtkinsonHyperlegibleNext.ttf');
+          final bytes = font.readAsBytesSync();
+          await (FontLoader(
+            'Atkinson Hyperlegible Next',
+          )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+        });
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        voice = voiceFor(
+          calls,
+          settings: const VoiceSettings(mode: VoiceMode.pushToTalk),
+        );
+        await open(tester, size: Size(width, 844));
+        await join(tester);
+        withCode(code, [device('ben:1', 'Ben')]);
+        await tester.pumpAndSettle();
+        final place = tester.getRect(find.byType(TalkButton));
+        final finger = await tester.startGesture(place.center);
+        await tester.pumpAndSettle();
+        expect(calls.state.value.isMicrophoneOpen, isTrue);
+        expect(tester.getRect(find.byType(TalkButton)), place);
+        await finger.up();
+        await tester.pumpAndSettle(VoiceGate.keyTail);
+        await calls.setMuted(true);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byType(TalkButton)), place);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     _testDesktop('never call themselves encrypted before the check', (
       tester,

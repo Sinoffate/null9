@@ -532,7 +532,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             SizedBox(height: MediaQuery.paddingOf(context).top),
           _notices(),
           Expanded(child: page),
-          CallBar(session: _session, onOpen: _openCall, isPhone: true),
+          CallBar(
+            session: _session,
+            onOpen: _openCall,
+            isPhone: true,
+            isCallOpen:
+                !isList &&
+                _pane == _Pane.channel &&
+                !hasThread &&
+                _session.channel?.id == _session.callChannel?.id,
+          ),
           ColoredBox(
             color: palette.main,
             child: SizedBox(height: MediaQuery.paddingOf(context).bottom),

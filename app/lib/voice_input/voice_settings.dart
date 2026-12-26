@@ -15,6 +15,7 @@ class VoiceSettings {
     this.mode = VoiceMode.voiceActivation,
     this.threshold = 0.05,
     this.talkKey,
+    this.pressesOnce = false,
     this.noise = NoiseSuppression.strong,
     this.sounds = true,
   });
@@ -33,6 +34,7 @@ class VoiceSettings {
           ? threshold.toDouble()
           : defaults.threshold,
       talkKey: talkKey is String ? HoldTrigger.fromId(talkKey) : null,
+      pressesOnce: json['pressesOnce'] == true,
       noise:
           NoiseSuppression.values.asNameMap()[json['noise']] ?? defaults.noise,
       sounds: json['sounds'] != false,
@@ -52,6 +54,10 @@ class VoiceSettings {
   /// Null until the person picks one. Push to talk stays closed without it.
   final HoldTrigger? talkKey;
 
+  /// Whether the button on the screen opens the microphone with one press and closes it
+  /// with the next, for people who can't hold it.
+  final bool pressesOnce;
+
   /// How to take background noise out of the microphone.
   final NoiseSuppression noise;
 
@@ -63,6 +69,8 @@ class VoiceSettings {
   VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
   VoiceSettings withThreshold(double threshold) => _copy(threshold: threshold);
   VoiceSettings withTalkKey(HoldTrigger? key) => _copy(talkKey: () => key);
+  VoiceSettings withPressesOnce(bool pressesOnce) =>
+      _copy(pressesOnce: pressesOnce);
   VoiceSettings withNoise(NoiseSuppression noise) => _copy(noise: noise);
   VoiceSettings withSounds(bool sounds) => _copy(sounds: sounds);
 
@@ -73,6 +81,7 @@ class VoiceSettings {
     VoiceMode? mode,
     double? threshold,
     HoldTrigger? Function()? talkKey,
+    bool? pressesOnce,
     NoiseSuppression? noise,
     bool? sounds,
   }) => VoiceSettings(
@@ -81,6 +90,7 @@ class VoiceSettings {
     mode: mode ?? this.mode,
     threshold: threshold ?? this.threshold,
     talkKey: talkKey == null ? this.talkKey : talkKey(),
+    pressesOnce: pressesOnce ?? this.pressesOnce,
     noise: noise ?? this.noise,
     sounds: sounds ?? this.sounds,
   );
@@ -91,6 +101,7 @@ class VoiceSettings {
     'mode': mode.name,
     'threshold': threshold,
     'talkKey': talkKey?.id,
+    'pressesOnce': pressesOnce,
     'noise': noise.name,
     'sounds': sounds,
   };

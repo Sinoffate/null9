@@ -54,7 +54,8 @@ It asks for a LiveKit address, a call token and a test key.
 `packages/global_keys/` tells the app whether the talk key is held, also while a game is in
 front. `lib/voice_input/` uses that, or how loud someone is, to open their microphone in a
 call. People choose in the settings, under "Voice and sound" and "Hotkeys". A phone has no
-key to hold, so there it is only how loud someone is.
+key to hold, so the call has a large button there. It closes the microphone when the finger
+lifts, the call reconnects, or anything else takes its place.
 
 | | Windows | Linux, X11 | Linux, Wayland |
 | --- | --- | --- | --- |
