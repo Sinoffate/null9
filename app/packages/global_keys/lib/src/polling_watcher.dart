@@ -38,14 +38,14 @@ class PollingWatcher implements HoldWatcher {
 
   @override
   Future<StartResult> start(HoldTrigger trigger) async {
-    await stop();
+    _stop();
     try {
       final reader = _reader = _open();
       reader.isDown(trigger);
       _timer = Timer.periodic(interval, (_) => _check(reader, trigger));
       return const Watching();
     } on Object {
-      await stop();
+      _stop();
       return const CannotWatch(CannotWatchReason.systemError);
     }
   }
@@ -55,7 +55,7 @@ class PollingWatcher implements HoldWatcher {
     try {
       down = reader.isDown(trigger);
     } on Object {
-      unawaited(stop());
+      _stop();
       _lost.add(null);
       return;
     }
@@ -63,7 +63,10 @@ class PollingWatcher implements HoldWatcher {
   }
 
   @override
-  Future<void> stop() async {
+  Future<void> stop() async => _stop();
+
+  /// Has no wait in it, so that a start can't be overtaken halfway.
+  void _stop() {
     _timer?.cancel();
     _timer = null;
     _reader?.close();
