@@ -292,7 +292,8 @@ impl Live {
     }
 
     async fn next_of_any(&mut self) -> Value {
-        let wait = std::time::Duration::from_secs(10);
+        // Longer than the 10 seconds in which calls change nothing after a restart.
+        let wait = std::time::Duration::from_secs(20);
         loop {
             let frame = tokio::time::timeout(wait, self.0.next()).await.expect("nothing arrived");
             match frame {
