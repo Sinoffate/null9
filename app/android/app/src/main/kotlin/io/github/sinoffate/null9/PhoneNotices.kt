@@ -96,6 +96,8 @@ class PhoneNotices(private val context: Context, messenger: BinaryMessenger) {
 
     private fun post(id: Int, alerts: Boolean) {
         val notice = shown[id]!!
+        // Android may not have said yet that the phone was locked.
+        if (keyguard.isKeyguardLocked) isLocked = true
         val hidden = builder(alerts).setContentTitle(context.getString(R.string.new_message))
         if (isLocked && hidesWhenLocked) return manager.notify(id, finish(hidden, id))
         val builder = builder(alerts)

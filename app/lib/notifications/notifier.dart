@@ -137,7 +137,7 @@ class Notifier {
     ]);
   }
 
-  /// For when the session ends, here or from another device.
+  /// For when the session ends, or the person turns notifications off.
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.
     _shown.clear();

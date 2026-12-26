@@ -21,6 +21,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     required this._device,
     required this._connect,
     required this._onNotices,
+    required this._onTurnedOff,
   }) {
     _phone.listen(onWake: _onWake, onStopped: _onStopped);
     unawaited(_phone.hideWhenLocked(!showsWhenLocked));
@@ -39,6 +40,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
 
   /// [known] holds, for each server, the last event that the app saw on screen.
   final void Function(Notices notices, Map<String, int> known) _onNotices;
+  final void Function() _onTurnedOff;
 
   Session? _session;
 
@@ -62,6 +64,7 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> setOn(bool on) async {
     if (on) await _phone.askToNotify();
     _device.setChoice(_on, on);
+    if (!on) _onTurnedOff();
     await refresh();
   }
 
