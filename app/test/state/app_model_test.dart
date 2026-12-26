@@ -1,28 +1,38 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/state/app_model.dart';
+import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
+import 'package:null9/state/settings.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
+import '../fake_settings_store.dart';
 
 void main() {
   late FakeNull9Api api;
   late FakeSessionStore store;
   late AppModel app;
+  late FakeLive live;
+  late Settings settings;
   final address = ServerAddress.parse('voice.example.org');
 
   setUp(() {
     api = FakeNull9Api();
     store = FakeSessionStore();
+    live = FakeLive();
+    settings = Settings(FakeSettingsStore());
     app = AppModel(
       store: store,
       calls: FakeCallService(),
       makeApi: (_) => api,
-      connectLive: (_, _) => FakeLive().connect(),
+      connectLive: (_, _) => live.connect(),
+      settings: settings,
     );
     addTearDown(() => app.dispose());
   });
@@ -116,5 +126,95 @@ void main() {
     await app.signIn(address, username: 'ann', password: 'long enough');
     expect(app.session, isNotNull);
     expect(app.notice, contains('sign in again'));
+  });
+
+  test('asks a server about itself without an account', () async {
+    expect((await app.about(address)).youngestAge, 16);
+    expect(api.log, ['about', 'close']);
+  });
+
+  group('deleting the account', () {
+    late Session session;
+
+    setUp(() async {
+      settings
+        ..setChoice('volume.ben', 0.5)
+        ..setChoice('photos.clean', false);
+      await app.start();
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      await pumpEventQueue();
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      session = app.session!;
+      session.timeline!.draft = 'half a tho';
+    });
+
+    void expectForgotten() {
+      expect(app.session, isNull);
+      expect(store.saved, isNull);
+      expect(settings.choice<num>('volume.ben'), isNull);
+      expect(settings.choice<bool>('photos.clean'), isFalse);
+    }
+
+    test('forgets it on this device', () async {
+      await session.deleteAccount('long enough');
+      await pumpEventQueue();
+      expect(api.log, contains('delete account with long enough'));
+      expectForgotten();
+      expect(app.notice, startsWith('Your account was deleted. Removing'));
+    });
+
+    test('says the same when the session ends before the answer', () async {
+      api.onDeleteAccount = () => live.drop(4002);
+      await session.deleteAccount('long enough');
+      await pumpEventQueue();
+      expectForgotten();
+      expect(app.notice, startsWith('Your account was deleted. Removing'));
+    });
+
+    test('changes nothing after a wrong password', () async {
+      const wrong = ApiException(ApiProblem.forbidden, 'Wrong.');
+      api.failure = wrong;
+      await expectLater(session.deleteAccount('nope'), throwsA(wrong));
+      expect(app.session, session);
+      expect(store.saved, isNotNull);
+      expect(settings.choice<num>('volume.ben'), 0.5);
+    });
+
+    test('is sure when only the answer got lost', () async {
+      api
+        ..failure = ApiException.offline
+        ..holdDeletion = Completer()
+        ..onDeleteAccount = () => live.drop(4002);
+      final asked = session.deleteAccount('long enough');
+      await pumpEventQueue();
+      expect(app.session, session, reason: 'the answer may still come');
+      api.holdDeletion!.complete();
+      await asked;
+      await pumpEventQueue();
+      expectForgotten();
+      expect(app.notice, startsWith('Your account was deleted. Removing'));
+    });
+
+    test('does not claim that it failed when no answer came', () async {
+      api.failure = ApiException.offline;
+      await expectLater(
+        session.deleteAccount('long enough'),
+        throwsA(ApiException.offline),
+      );
+      expect(app.session, session);
+      // The next connection is refused, because the account is gone.
+      live.drop(4001);
+      await pumpEventQueue();
+      expect(app.session, isNull);
+      expect(app.notice, perhapsDeleted);
+    });
+
+    test('on another device says why the session ended', () async {
+      live.drop(4002);
+      await pumpEventQueue();
+      expectForgotten();
+      expect(app.notice, 'This account was deleted.');
+    });
   });
 }

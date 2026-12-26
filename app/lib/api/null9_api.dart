@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../notifications/notification_settings.dart';
+import 'host_info.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -14,6 +15,9 @@ abstract interface class Null9Api {
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
 
+  /// Who runs the server and what they ask of people. Needs no [token]. A server that
+  /// does not say gives [HostInfo.nothing].
+  Future<HostInfo> about();
   Future<SignedIn> signIn({required String username, required String password});
   Future<SignedIn> register({
     required String invite,
@@ -24,10 +28,18 @@ abstract interface class Null9Api {
   Future<void> signOut();
   Future<Account> me();
 
+  /// Deletes the person's account for good. The server may end the session before it
+  /// answers.
+  Future<void> deleteAccount(String password);
+
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
   Future<List<Member>> members(String serverId);
   Future<ServerSummary> createServer(String name);
+
+  /// Makes another member the owner.
+  Future<void> handOver(String serverId, String userId);
+  Future<void> deleteServer(String serverId);
 
   /// Answers with the invite's code.
   Future<String> createInvite(

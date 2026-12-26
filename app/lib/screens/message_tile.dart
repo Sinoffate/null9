@@ -241,9 +241,12 @@ class MessageFrame extends StatelessWidget {
                 children: [
                   Text(
                     name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
+                      color: authorId == deletedAccountId
+                          ? context.palette.muted
+                          : null,
                     ),
                   ),
                   Text(timeOf(context, time), style: small),

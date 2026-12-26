@@ -26,16 +26,17 @@ Future<void> main() async {
       );
     }
   });
+  final settings = Settings(FileSettingsStore());
+  // First, so that the app does not start in another look.
+  await settings.load();
   final calls = LiveKitCallService();
   final app = AppModel(
     store: SystemSessionStore(),
     calls: calls,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
+    settings: settings,
   );
-  final settings = Settings(FileSettingsStore());
-  // First, so that the app does not start in another look.
-  await settings.load();
   final updates = UpdateChecks(settings);
   final notifications = AppNotifications(
     app: app,

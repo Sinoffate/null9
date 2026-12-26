@@ -25,6 +25,8 @@ The first version of the app, for testing calls between a few people.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call.
 - See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Linux, at the frame rate you choose.
+- See who runs a server, how to reach them and its youngest age before you make an account.
+- Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or

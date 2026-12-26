@@ -508,4 +508,93 @@ void main() {
     await server.close(force: true);
     await expectLater(api.servers(), offline);
   });
+
+  group('about a server', () {
+    test('needs no account and gives what the host wrote', () async {
+      api.token = null;
+      answer = (request, _) => reply(request, 200, {
+        'host_name': 'Ann',
+        'host_contact': 'ann@example.org',
+        'youngest_age': 13,
+        'privacy_url': 'https://example.org/privacy',
+      });
+      final host = await api.about();
+      expect(requests.single, ('GET', '/api/v1/about', null, null));
+      expect((host.name, host.contact), ('Ann', 'ann@example.org'));
+      expect(host.youngestAge, 13);
+      expect('${host.privacy}', 'https://example.org/privacy');
+    });
+
+    test('counts anything else as not saying', () async {
+      Future<void> raw(HttpRequest request, int status, String text) async {
+        request.response
+          ..statusCode = status
+          ..write(text);
+        await request.response.close();
+      }
+
+      for (final (status, text) in [
+        (404, '{"error":{"code":"not_found","message":"Not found."}}'),
+        (404, '<html>'),
+        (200, '<html>'),
+        (200, '[]'),
+        (200, 'null'),
+        (302, ''),
+        // More than anyone needs to say this.
+        (200, '{"host_name":"Ann","more":"${'x' * 17000}"}'),
+      ]) {
+        answer = (request, _) => raw(request, status, text);
+        expect((await api.about()).saysNothing, isTrue, reason: '$status');
+      }
+    });
+
+    test('says when the server cannot be reached or is busy', () async {
+      answer = (request, _) => reply(request, 502);
+      await expectLater(api.about(), throwsA(ApiException.offline));
+      answer = (request, _) => reply(request, 429, {
+        'error': {'code': 'too_many_requests', 'message': 'Slow down.'},
+      });
+      await expectLater(api.about(), throwsA(isA<ApiException>()));
+    });
+  });
+
+  test('a new account says nothing about age', () async {
+    answer = (request, _) => reply(request, 201, {
+      'token': 't',
+      'account': {
+        'id': 'u1',
+        'username': 'ann',
+        'display_name': 'Ann',
+        'is_admin': false,
+      },
+    });
+    await api.register(
+      invite: 'c0de',
+      username: 'ann',
+      password: 'long enough',
+      displayName: 'Ann',
+    );
+    expect((requests.single.$3! as Map).keys, {
+      'invite',
+      'username',
+      'password',
+      'display_name',
+      'device_name',
+    });
+  });
+
+  test('deletes an account, and hands over or deletes a server', () async {
+    answer = (request, _) => reply(request, 204);
+    await api.deleteAccount('long enough');
+    await api.handOver('s1', 'u2');
+    await api.deleteServer('s1');
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('POST', '/api/v1/me/delete', '{password: long enough}'),
+        ('PUT', '/api/v1/servers/s1/owner', '{user_id: u2}'),
+        ('DELETE', '/api/v1/servers/s1', 'null'),
+      ],
+    );
+  });
 }

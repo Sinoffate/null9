@@ -7,6 +7,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../updates/updates_view.dart';
+import 'account_page.dart';
 import 'channel_list.dart';
 import 'look_page.dart';
 
@@ -32,6 +33,11 @@ final updatesPage = SettingsPage(
 
 /// Every page of the settings. Add one here to show it.
 final settingsPages = [
+  SettingsPage(
+    'Account',
+    Icons.person_outline,
+    (_, session, _) => AccountPage(session: session),
+  ),
   SettingsPage(
     'Look',
     Icons.palette_outlined,

@@ -2,13 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../api/host_info.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_service.dart';
+import 'call_volumes.dart';
 import 'session.dart';
 import 'session_store.dart';
+import 'settings.dart';
+
+const perhapsDeleted =
+    'The server did not answer, so your account may already be deleted. Sign in '
+    'again to find out.';
 
 /// Whether someone is signed in, and to which server.
 class AppModel extends ChangeNotifier {
@@ -17,6 +24,7 @@ class AppModel extends ChangeNotifier {
     required this.calls,
     required this.makeApi,
     required this.connectLive,
+    required this.settings,
   });
 
   final SessionStore store;
@@ -24,6 +32,9 @@ class AppModel extends ChangeNotifier {
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
+
+  /// What this device keeps, some of it about people.
+  final Settings settings;
 
   bool isStarting = true;
 
@@ -48,6 +59,16 @@ class AppModel extends ChangeNotifier {
     }
     isStarting = false;
     notifyListeners();
+  }
+
+  /// What the server at [address] says about itself, before anyone joins it.
+  Future<HostInfo> about(ServerAddress address) async {
+    final api = makeApi(address);
+    try {
+      return await api.about();
+    } finally {
+      api.close();
+    }
   }
 
   Future<void> signIn(
@@ -109,10 +130,25 @@ class AppModel extends ChangeNotifier {
       account: account,
       connectLive: () => connectLive(address, token),
       calls: calls,
-      onSignedOut: () =>
-          unawaited(_close('You were signed out. Sign in to go on.')),
+      onEnded: _onEnded,
     );
     opened.start();
+  }
+
+  void _onEnded(SessionEnd end) {
+    if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
+      CallVolumes.forget(settings);
+    }
+    unawaited(
+      _close(switch (end) {
+        SessionEnd.signedOut => 'You were signed out. Sign in to go on.',
+        SessionEnd.deleted =>
+          'Your account was deleted. Removing your messages and files can take '
+              'a while if there are many.',
+        SessionEnd.deletedElsewhere => 'This account was deleted.',
+        SessionEnd.perhapsDeleted => perhapsDeleted,
+      }),
+    );
   }
 
   Future<void> signOut() async {

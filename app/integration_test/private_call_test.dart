@@ -77,7 +77,7 @@ void main() {
       account: await api.me(),
       connectLive: () => connectLive(address, person.token),
       calls: service,
-      onSignedOut: () => fail('Signed out'),
+      onEnded: (end) => fail('$end'),
     );
     addTearDown(session.dispose);
     session.start();

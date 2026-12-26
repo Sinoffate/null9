@@ -63,6 +63,7 @@ class ServerDetails extends ServerSummary {
     required super.id,
     required super.name,
     super.seq,
+    this.ownerId,
     this.maxFileBytes,
     this.permissions = const {},
     this.groups = const [],
@@ -73,7 +74,8 @@ class ServerDetails extends ServerSummary {
   });
 
   ServerDetails.fromJson(super.json)
-    : maxFileBytes = json['max_file_bytes'] as int?,
+    : ownerId = json['owner_id'] as String,
+      maxFileBytes = json['max_file_bytes'] as int?,
       permissions = _permissions(json),
       groups = listOf(json['groups'], Group.fromJson),
       channels = listOf(json['channels'], Channel.fromJson),
@@ -81,6 +83,8 @@ class ServerDetails extends ServerSummary {
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       super.fromJson();
+
+  final String? ownerId;
 
   /// The largest file that can be shared, or null if this server shares no files.
   final int? maxFileBytes;
@@ -97,6 +101,7 @@ class ServerDetails extends ServerSummary {
     id: id,
     name: name,
     seq: seq,
+    ownerId: ownerId,
     maxFileBytes: maxFileBytes,
     permissions: permissions,
     groups: groups,
@@ -257,6 +262,9 @@ class SharedFile {
   /// In bytes.
   final int size;
 }
+
+/// The author of messages whose account was deleted. The server keeps no more of them.
+const deletedAccountId = '00000000-0000-0000-0000-000000000000';
 
 @immutable
 class Message {

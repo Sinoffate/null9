@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/notifications/notification_settings.dart';
@@ -35,6 +36,11 @@ class FakeNull9Api implements Null9Api {
   };
 
   Account account = ann;
+  HostInfo host = const HostInfo(
+    name: 'Ann',
+    contact: 'ann@example.org',
+    youngestAge: 16,
+  );
   List<ServerDetails> serverList = [
     const ServerDetails(
       maxFileBytes: 25000000,
@@ -206,6 +212,52 @@ class FakeNull9Api implements Null9Api {
     final server = ServerDetails(id: 's-$name', name: name, seq: seq);
     serverList = [...serverList, server];
     return server;
+  }
+
+  @override
+  Future<HostInfo> about() async {
+    _check('about');
+    return host;
+  }
+
+  /// Runs before the server answers that the account is gone.
+  void Function()? onDeleteAccount;
+
+  /// Holds back that answer until it completes.
+  Completer<void>? holdDeletion;
+
+  @override
+  Future<void> deleteAccount(String password) async {
+    log.add('delete account with $password');
+    onDeleteAccount?.call();
+    await holdDeletion?.future;
+    if (failure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> handOver(String serverId, String userId) async {
+    _check('hand $serverId to $userId');
+    serverList = [
+      for (final server in serverList)
+        server.id == serverId
+            ? ServerDetails(
+                id: server.id,
+                name: server.name,
+                seq: server.seq,
+                ownerId: userId,
+                channels: server.channels,
+              )
+            : server,
+    ];
+  }
+
+  @override
+  Future<void> deleteServer(String serverId) async {
+    _check('delete server $serverId');
+    serverList = [
+      for (final server in serverList)
+        if (server.id != serverId) server,
+    ];
   }
 
   @override
@@ -423,6 +475,28 @@ class FakeNull9Api implements Null9Api {
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,
     );
+  }
+
+  /// Empties what someone wrote, as when they delete their account.
+  void eraseAuthor(String userId) {
+    for (final (at, old) in posted.indexed.toList()) {
+      if (old.authorId != userId) continue;
+      posted[at] = Message(
+        id: old.id,
+        channelId: old.channelId,
+        seq: old.seq,
+        authorId: deletedAccountId,
+        authorName: 'Deleted account',
+        body: '',
+        nonce: old.nonce,
+        createdAt: old.createdAt,
+        threadRootId: old.threadRootId,
+        isDeleted: true,
+        replyCount: old.replyCount,
+        lastReplyAt: old.lastReplyAt,
+        lastReplyBy: old.lastReplyBy,
+      );
+    }
   }
 
   @override

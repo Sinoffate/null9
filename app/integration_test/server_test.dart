@@ -42,13 +42,14 @@ void main() {
     tester,
   ) async {
     final name = 'Test ${DateTime.now().millisecondsSinceEpoch}';
+    final settings = Settings(FakeSettingsStore());
     AppModel make() => AppModel(
       store: SystemSessionStore(),
       calls: LiveKitCallService(),
       makeApi: HttpNull9Api.new,
       connectLive: connectLive,
+      settings: settings,
     );
-    final settings = Settings(FakeSettingsStore());
     // Already answered, so that no question covers the screen.
     final updates = UpdateChecks(settings)..isOn = false;
     var app = make();
