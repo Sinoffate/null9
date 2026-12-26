@@ -1,0 +1,314 @@
+use std::sync::Arc;
+
+use openmls::prelude::{
+    MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig, MlsMessageBodyIn, OpenMlsProvider,
+    PURE_PLAINTEXT_WIRE_FORMAT_POLICY, ProcessMessageError, ProcessedMessage,
+    ProcessedMessageContent, ProtocolMessage, Sender, StageCommitError, StagedWelcome,
+    tls_codec::Serialize as _,
+};
+use zeroize::Zeroizing;
+
+use crate::{
+    device::{Device, write},
+    rules::{
+        CIPHERSUITE, Call, Error, Identity, MAX_MESSAGE, check_commit, check_members,
+        check_proposal, read,
+    },
+};
+
+const MEDIA_LABEL: &str = "null9 media v1";
+const CODE_LABEL: &str = "null9 call code v1";
+
+/// This device's place in the group of one call. After any [`Error`] from
+/// [`Group::receive_commit`] it gives out no more keys, so that the app cannot carry on by
+/// mistake.
+pub struct Group {
+    device: Arc<Device>,
+    group: MlsGroup,
+    /// Our own commit that the server has not accepted yet.
+    sent: Option<Vec<u8>>,
+    stopped: bool,
+}
+
+/// Someone in the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Person {
+    pub identity: Identity,
+    pub device_key: Vec<u8>,
+}
+
+/// A commit for the server, with a welcome if it adds someone.
+#[derive(Debug)]
+pub struct Commit {
+    pub commit: Vec<u8>,
+    pub welcome: Option<Vec<u8>>,
+}
+
+/// The welcome, and what the server says it leads to.
+pub struct Welcome {
+    pub epoch: u64,
+    pub confirmation_tag: Vec<u8>,
+    pub message: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// There are new keys.
+    NewEpoch,
+    /// This device is no longer in the call, and has no keys any more.
+    Removed,
+    /// For an epoch that is over. Nothing changed.
+    AlreadyUsed,
+    /// For a later epoch, so this app missed something. Nothing changed.
+    OutOfStep,
+}
+
+impl Group {
+    /// Starts the group of a call, alone in it. Also returns the group information for
+    /// the server.
+    pub fn create(device: Arc<Device>, call: Call) -> Result<(Self, Vec<u8>), Error> {
+        let config = MlsGroupCreateConfig::builder()
+            .ciphersuite(CIPHERSUITE)
+            .wire_format_policy(PURE_PLAINTEXT_WIRE_FORMAT_POLICY)
+            .use_ratchet_tree_extension(true)
+            .with_group_context_extensions(call.settings()?)
+            .build();
+        let group = MlsGroup::new_with_group_id(
+            &device.provider,
+            &device.signer,
+            &config,
+            call.mls_group_id(),
+            device.credential(),
+        )
+        .map_err(|_| Error::Internal)?;
+        let info = group
+            .export_group_info(device.provider.crypto(), &device.signer, true)
+            .map_err(|_| Error::Internal)?;
+        let info = write(&info)?;
+        Ok((Self { device, group, sent: None, stopped: false }, info))
+    }
+
+    /// Joins with a welcome, and checks that it leads where the server says.
+    pub fn join(device: Arc<Device>, call: Call, welcome: &Welcome) -> Result<Self, Error> {
+        let MlsMessageBodyIn::Welcome(message) = read(&welcome.message, MAX_MESSAGE)? else {
+            return Err(Error::Invalid);
+        };
+        let config = MlsGroupJoinConfig::builder()
+            .wire_format_policy(PURE_PLAINTEXT_WIRE_FORMAT_POLICY)
+            .use_ratchet_tree_extension(true)
+            .build();
+        let staged = StagedWelcome::new_from_welcome(&device.provider, &config, message, None)
+            .map_err(|_| Error::Invalid)?;
+        call.check_group(staged.group_context())?;
+        check_members(staged.members(), std::iter::empty())?;
+        let group = staged.into_group(&device.provider).map_err(|_| Error::Invalid)?;
+
+        let joined = Self { device, group, sent: None, stopped: false };
+        if joined.epoch() != welcome.epoch || joined.confirmation_tag()? != welcome.confirmation_tag
+        {
+            return Err(Error::WrongGroup);
+        }
+        let own = joined.group.own_leaf_node().ok_or(Error::NotInGroup)?;
+        if *own.credential() != joined.device.identity.credential()
+            || own.signature_key().as_slice() != joined.device.signer.public()
+        {
+            return Err(Error::NotInGroup);
+        }
+        Ok(joined)
+    }
+
+    pub fn own_identity(&self) -> Identity {
+        self.device.identity
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.group.epoch().as_u64()
+    }
+
+    /// A short value that only this exact group and epoch can have.
+    pub fn confirmation_tag(&self) -> Result<Vec<u8>, Error> {
+        self.group.confirmation_tag().tls_serialize_detached().map_err(|_| Error::Internal)
+    }
+
+    /// Everyone in the group, in order of their place in it. Show all of them.
+    pub fn members(&self) -> Result<Vec<Person>, Error> {
+        self.check_running()?;
+        self.group
+            .members()
+            .map(|member| {
+                Ok(Person {
+                    identity: Identity::from_credential(&member.credential)?,
+                    device_key: member.signature_key,
+                })
+            })
+            .collect()
+    }
+
+    /// Takes the server's complete list for this epoch, which replaces the last one. If
+    /// anything in it is refused, the list counts as empty.
+    pub fn set_proposals(&mut self, epoch: u64, proposals: &[Vec<u8>]) -> Result<(), Error> {
+        self.check_running()?;
+        if epoch != self.epoch() {
+            return Err(Error::WrongGroup);
+        }
+        self.drop_commit()?;
+        self.clear_proposals()?;
+        let taken = self.take_proposals(proposals);
+        if taken.is_err() {
+            self.clear_proposals()?;
+        }
+        taken
+    }
+
+    /// Makes a commit of every listed proposal, or only new keys if there are none. It
+    /// takes effect when the server sends it back through [`Group::receive_commit`].
+    pub fn commit(&mut self) -> Result<Commit, Error> {
+        self.check_running()?;
+        self.drop_commit()?;
+        let (commit, welcome, _) = self
+            .group
+            .commit_to_pending_proposals(&self.device.provider, &self.device.signer)
+            .map_err(|_| Error::Internal)?;
+        let commit = write(&commit)?;
+        let welcome = welcome.as_ref().map(write).transpose()?;
+        self.sent = Some(commit.clone());
+        Ok(Commit { commit, welcome })
+    }
+
+    /// Takes the commit that the server accepted for `epoch`.
+    pub fn receive_commit(&mut self, epoch: u64, commit: &[u8]) -> Result<Outcome, Error> {
+        self.check_running()?;
+        if epoch != self.epoch() {
+            let used = epoch < self.epoch();
+            return Ok(if used { Outcome::AlreadyUsed } else { Outcome::OutOfStep });
+        }
+        let used = self.use_commit(commit);
+        if used != Ok(Outcome::NewEpoch) {
+            self.stop();
+        }
+        used
+    }
+
+    /// The key for what `sender` sends in this epoch.
+    pub fn media_key(&self, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {
+        if !self.members()?.iter().any(|person| person.identity == sender) {
+            return Err(Error::NotInGroup);
+        }
+        self.export(MEDIA_LABEL, sender.to_string().as_bytes())
+    }
+
+    /// Six groups of five digits. Two people who see the same code share this group.
+    pub fn call_code(&self) -> Result<[u32; 6], Error> {
+        let secret = self.export::<30>(CODE_LABEL, b"")?;
+        let mut code = [0; 6];
+        for (digits, bytes) in code.iter_mut().zip(secret.as_chunks::<5>().0) {
+            let number = bytes.iter().fold(0_u64, |number, byte| number << 8 | u64::from(*byte));
+            *digits = (number % 100_000) as u32;
+        }
+        Ok(code)
+    }
+
+    /// Forgets the group's secrets. Call this when leaving, and before joining again.
+    pub fn stop(&mut self) {
+        // Only once, because this device may already be back in the same group.
+        if std::mem::replace(&mut self.stopped, true) {
+            return;
+        }
+        self.sent = None;
+        // Only memory is behind this, so it cannot fail in a way that matters.
+        let _ = self.group.delete(self.device.provider.storage());
+    }
+
+    fn check_running(&self) -> Result<(), Error> {
+        if self.stopped { Err(Error::Stopped) } else { Ok(()) }
+    }
+
+    fn export<const N: usize>(
+        &self,
+        label: &str,
+        context: &[u8],
+    ) -> Result<Zeroizing<[u8; N]>, Error> {
+        self.check_running()?;
+        let secret = self
+            .group
+            .export_secret(self.device.provider.crypto(), label, context, N)
+            .map_err(|_| Error::Internal)?;
+        let mut key = Zeroizing::new([0; N]);
+        key.copy_from_slice(secret.as_slice());
+        Ok(key)
+    }
+
+    fn drop_commit(&mut self) -> Result<(), Error> {
+        self.sent = None;
+        self.group.clear_pending_commit(self.device.provider.storage()).map_err(|_| Error::Internal)
+    }
+
+    fn clear_proposals(&mut self) -> Result<(), Error> {
+        self.group
+            .clear_pending_proposals(self.device.provider.storage())
+            .map_err(|_| Error::Internal)
+    }
+
+    fn take_proposals(&mut self, proposals: &[Vec<u8>]) -> Result<(), Error> {
+        for proposal in proposals {
+            let proposal = check_proposal(
+                self.process(proposal, |from| matches!(from, Sender::External(_)))?,
+            )?;
+            self.group
+                .store_pending_proposal(self.device.provider.storage(), proposal)
+                .map_err(|_| Error::Internal)?;
+        }
+        check_members(self.group.members(), self.group.pending_proposals())
+    }
+
+    /// Checks a message's signature, group and epoch. `from` is who may send it: MLS also
+    /// lets an outsider commit itself into a group, and nobody may do that here.
+    fn process(
+        &mut self,
+        message: &[u8],
+        from: impl Fn(&Sender) -> bool,
+    ) -> Result<ProcessedMessage, Error> {
+        let MlsMessageBodyIn::PublicMessage(message) = read(message, MAX_MESSAGE)? else {
+            return Err(Error::Invalid);
+        };
+        if !from(message.sender()) {
+            return Err(Error::NotAllowed);
+        }
+        let message = ProtocolMessage::PublicMessage(Box::new(message));
+        self.group.process_message(&self.device.provider, message).map_err(|error| match error {
+            ProcessMessageError::InvalidCommit(StageCommitError::MissingProposal) => {
+                Error::MissingProposal
+            }
+            _ => Error::Invalid,
+        })
+    }
+
+    fn use_commit(&mut self, commit: &[u8]) -> Result<Outcome, Error> {
+        if self.sent.as_deref() == Some(commit) {
+            self.sent = None;
+            self.group.merge_pending_commit(&self.device.provider).map_err(|_| Error::Internal)?;
+            return Ok(Outcome::NewEpoch);
+        }
+        self.drop_commit()?;
+        let message = self.process(commit, |from| matches!(from, Sender::Member(_)))?;
+        let &Sender::Member(place) = message.sender() else {
+            return Err(Error::NotAllowed);
+        };
+        let ProcessedMessageContent::StagedCommitMessage(staged) = message.into_content() else {
+            return Err(Error::NotAllowed);
+        };
+        let before = self.group.public_group().leaf(place).ok_or(Error::NotInGroup)?;
+        check_commit(&staged, before, self.group.pending_proposals())?;
+        let removed = staged.self_removed();
+        self.group
+            .merge_staged_commit(&self.device.provider, *staged)
+            .map_err(|_| Error::Internal)?;
+        Ok(if removed { Outcome::Removed } else { Outcome::NewEpoch })
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

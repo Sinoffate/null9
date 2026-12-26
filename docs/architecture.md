@@ -1,7 +1,8 @@
 # Architecture
 
 This is the proposed design, and step 2 of the [roadmap](roadmap.md) tests it. A first
-version of the Null9 server is in `server/`, and its
+version of the Null9 server is in `server/`, the library for call keys is in
+`call-keys/`, and the server's
 [interface](server-api.md) is documented. A [test client](../app/README.md) is in `app/`.
 
 | Part | Job | Proposed technology |

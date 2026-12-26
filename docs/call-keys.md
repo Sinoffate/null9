@@ -1,8 +1,9 @@
 # Call keys
 
 How the people in a call agree on keys that no server sees. The choice of MLS and
-OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). Nothing here is
-built yet.
+OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
+for groups and commits, and the app's side of a group, are in `call-keys/`. The app does
+not use them yet.
 
 ## The idea
 
