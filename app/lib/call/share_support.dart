@@ -46,6 +46,14 @@ int? parseFrameRate(String text) {
   return rate != null && rate > 0 ? rate : null;
 }
 
+/// Reads a typed picture height. Nothing typed means full size, which is null.
+/// The second part says whether the text is valid. There is no upper limit.
+(int?, bool) parseHeight(String text) {
+  if (text.trim().isEmpty) return (null, true);
+  final height = parseFrameRate(text);
+  return (height, height != null);
+}
+
 /// The most a server lets a share use. Null means no limit.
 class ShareLimits {
   const ShareLimits({this.maxFrameRate, this.maxHeight, this.maxKbps});
@@ -54,15 +62,24 @@ class ShareLimits {
   final int? maxHeight;
   final int? maxKbps;
 
-  /// What a share may use, for the chosen [frameRate] and the height of the
-  /// screen or window if it is known.
-  ShareEncoding apply({required int frameRate, required int? sourceHeight}) {
+  /// What a share may use, for the chosen [frameRate] and [height], and the
+  /// height of the screen or window if it is known. No height means full size.
+  ShareEncoding apply({
+    required int frameRate,
+    required int? sourceHeight,
+    int? height,
+  }) {
     final rate = min(frameRate, maxFrameRate ?? frameRate);
-    final bitrate = shareBitrate(rate);
+    final wanted = min<num>(
+      height ?? double.infinity,
+      maxHeight ?? double.infinity,
+    );
+    final sentHeight = min(sourceHeight ?? 0, wanted);
+    final bitrate = shareBitrate(rate, height: sentHeight);
     return ShareEncoding(
       frameRate: rate,
       bitrate: min(bitrate, (maxKbps ?? bitrate) * 1000),
-      shrinkBy: max(1, (sourceHeight ?? 0) / (maxHeight ?? double.infinity)),
+      shrinkBy: max(1, (sourceHeight ?? 0) / wanted),
     );
   }
 }
@@ -94,6 +111,9 @@ class ShareEncoding {
 }
 
 /// Bits per second for a share: 8 million at 30 frames per second, and more or
-/// less for other rates. The settings check in issue 29 will replace this.
-int shareBitrate(int frameRate) =>
-    (8000000 * frameRate / 30).clamp(4000000, 40000000).round();
+/// less for other rates. Above 1080 lines it grows with the number of pixels.
+/// The settings check in issue 29 will replace this.
+int shareBitrate(int frameRate, {num height = 0}) =>
+    (8000000 * frameRate / 30 * pow(max(1, height / 1080), 2))
+        .clamp(4000000, 40000000)
+        .round();

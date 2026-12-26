@@ -50,7 +50,13 @@ abstract interface class CallService {
   /// The screens and windows to choose from. On some desktops this makes the
   /// system ask the person for permission.
   Future<List<ShareSource>> shareSources();
-  Future<void> startShare(ShareSource source, {required int frameRate});
+
+  /// Shares at most [height] lines, or the full size if that is null.
+  Future<void> startShare(
+    ShareSource source, {
+    required int frameRate,
+    int? height,
+  });
   Future<void> stopShare();
 
   /// Sets the server's limits, for this share and later ones.
