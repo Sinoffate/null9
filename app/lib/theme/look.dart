@@ -1,5 +1,7 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
+
 enum ListSide { left, right }
 
 enum Spacing { roomy, compact }
@@ -10,6 +12,7 @@ enum TextSize { small, medium, large }
 
 /// Everything a person chooses about how the app looks. The rest is worked out
 /// from these by `Palette`.
+@immutable
 class Look {
   const Look({
     required this.name,
@@ -81,4 +84,45 @@ class Look {
   final Spacing spacing;
   final Corners corners;
   final TextSize textSize;
+
+  Look copyWith({
+    String? name,
+    Color? list,
+    Color? background,
+    Color? text,
+    Color? accent,
+    ListSide? side,
+    Spacing? spacing,
+    Corners? corners,
+    TextSize? textSize,
+  }) => Look(
+    name: name ?? this.name,
+    list: list ?? this.list,
+    background: background ?? this.background,
+    text: text ?? this.text,
+    accent: accent ?? this.accent,
+    side: side ?? this.side,
+    spacing: spacing ?? this.spacing,
+    corners: corners ?? this.corners,
+    textSize: textSize ?? this.textSize,
+  );
+
+  List<Object> get _choices => [
+    name,
+    list,
+    background,
+    text,
+    accent,
+    side,
+    spacing,
+    corners,
+    textSize,
+  ];
+
+  @override
+  bool operator ==(Object other) =>
+      other is Look && listEquals(other._choices, _choices);
+
+  @override
+  int get hashCode => Object.hashAll(_choices);
 }
