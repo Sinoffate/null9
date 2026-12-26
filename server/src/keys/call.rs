@@ -9,6 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use null9_call_keys::Identity;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -33,17 +34,8 @@ const TURN_MS: u64 = 500;
 /// How long to keep a commit for someone who comes back.
 const KEEP: Duration = Duration::from_secs(60);
 
-/// A user, and one of their sessions.
-pub type Device = (Uuid, Uuid);
-
-fn name((user, session): Device) -> String {
-    format!("{user}:{session}")
-}
-
-fn device(name: &str) -> Option<Device> {
-    let (user, session) = name.split_once(':')?;
-    Some((user.parse().ok()?, session.parse().ok()?))
-}
+/// One session of a user.
+pub type Device = Identity;
 
 pub struct Call {
     server: Arc<ServerKey>,
@@ -137,13 +129,14 @@ struct SavedCommit {
     tag: Bytes,
     commit: Bytes,
     proposals: Vec<Bytes>,
-    sender: Device,
-    added: HashSet<Device>,
+    /// The user and the session.
+    sender: (Uuid, Uuid),
+    added: Vec<(Uuid, Uuid)>,
 }
 
 impl Open {
     fn members(&self) -> Vec<Device> {
-        self.group.members().iter().filter_map(|name| device(name)).collect()
+        self.group.members()
     }
 
     fn tag(&self) -> Bytes {
@@ -182,8 +175,8 @@ impl Call {
             tag: last.tag,
             commit: last.commit,
             proposals: last.proposals,
-            sender: last.sender,
-            added: last.added,
+            sender: Device { user: last.sender.0, session: last.sender.1 },
+            added: last.added.into_iter().map(|(user, session)| Device { user, session }).collect(),
             rejected: HashSet::new(),
             at: now,
             decided: false,
@@ -237,8 +230,8 @@ impl Call {
                     tag: past.tag.clone(),
                     commit: past.commit.clone(),
                     proposals: past.proposals.clone(),
-                    sender: past.sender,
-                    added: past.added.clone(),
+                    sender: (past.sender.user, past.sender.session),
+                    added: past.added.iter().map(|d| (d.user, d.session)).collect(),
                 }),
             }),
             _ => None,
@@ -265,7 +258,7 @@ impl Call {
         }
         let mut stranded = false;
         if let Phase::Open(open) = &self.phase {
-            open.group.check_package(&name(device), &package.0).map_err(code)?;
+            open.group.check_package(device, &package.0).map_err(code)?;
             stranded = open.members().contains(&device);
         }
         let seat = Seat { connection: Some(from), lost: None, package: Some(package), stranded };
@@ -305,7 +298,7 @@ impl Call {
             Phase::Creating { id, by, .. } if (id, by) == (group_id, device) => {}
             _ => return Err(Code::Stale),
         }
-        let group = Group::start(&self.server, group_id, &name(device), &info.0).map_err(code)?;
+        let group = Group::start(&self.server, group_id, device, &info.0).map_err(code)?;
         self.phase = Phase::Open(Box::new(Open {
             id: group_id,
             group,
@@ -343,7 +336,7 @@ impl Call {
         let welcome_bytes = welcome.as_ref().map(|welcome| &*welcome.0);
         let checked: Checked =
             open.group.check(epoch, &commit.0, welcome_bytes, open.keys_due).map_err(code)?;
-        if checked.sender != name(device) {
+        if checked.sender != device {
             return Err(Code::Invalid);
         }
 
@@ -436,10 +429,10 @@ impl Call {
         let past = open.past.iter_mut().find(|past| Some(past.epoch) == ended);
         match past {
             Some(past) if what == What::Welcome && past.added.contains(&device) => {
-                let (sender, epoch) = (past.sender.0, past.epoch);
+                let (sender, epoch) = (past.sender.user, past.epoch);
                 open.goes_last = Some(sender);
                 self.strand(device, Reason::Rejected);
-                self.strike(sender, (group_id, epoch), Some(device.0), false);
+                self.strike(sender, (group_id, epoch), Some(device.user), false);
             }
             Some(past)
                 if what == What::Commit
@@ -555,7 +548,7 @@ impl Call {
                 let group_id = self.group_id();
                 self.say(device, Say::CallEnded { group_id, reason: Reason::Removed });
                 self.seats.remove(&device);
-                self.forgive_reports_by(device.0);
+                self.forgive_reports_by(device.user);
             }
         }
         self.tick(now);
@@ -591,10 +584,10 @@ impl Call {
             Phase::Creating { id, by, until } => {
                 let (id, by, late) = (*id, *by, now >= *until);
                 if late {
-                    self.strike(by.0, (id, 0), None, false);
+                    self.strike(by.user, (id, 0), None, false);
                 }
                 if late || !self.seats.contains_key(&by) {
-                    self.start_group(Some(by.0), Reason::TimedOut, now);
+                    self.start_group(Some(by.user), Reason::TimedOut, now);
                 }
             }
             Phase::Open(_) => {
@@ -624,19 +617,23 @@ impl Call {
             let counts = |device: &&Device| {
                 members.contains(device)
                     && !past.added.contains(device)
-                    && device.0 != past.sender.0
+                    && device.user != past.sender.user
                     && self.seats.get(device).is_some_and(|seat| !seat.stranded)
             };
-            let voters: BTreeSet<Uuid> = members.iter().filter(counts).map(|d| d.0).collect();
+            let voters: BTreeSet<Uuid> = members.iter().filter(counts).map(|d| d.user).collect();
             let against: BTreeSet<Uuid> =
-                past.rejected.iter().filter(counts).map(|d| d.0).collect();
+                past.rejected.iter().filter(counts).map(|d| d.user).collect();
             if !against.is_empty() && against.len() * 2 >= voters.len() {
                 past.decided = true;
-                culprits.push((past.sender.0, past.epoch, against));
+                culprits.push((past.sender.user, past.epoch, against));
             } else if now >= past.at + REPORTS {
                 past.decided = true;
                 if !past.rejected.is_empty() {
-                    leftovers.push((past.sender.0, past.epoch, std::mem::take(&mut past.rejected)));
+                    leftovers.push((
+                        past.sender.user,
+                        past.epoch,
+                        std::mem::take(&mut past.rejected),
+                    ));
                 }
             }
         }
@@ -647,8 +644,8 @@ impl Call {
         }
         for (sender, epoch, devices) in leftovers {
             for device in devices {
-                if device.0 != sender {
-                    self.strike(sender, (group, epoch), Some(device.0), false);
+                if device.user != sender {
+                    self.strike(sender, (group, epoch), Some(device.user), false);
                 }
                 self.strand(device, Reason::Rejected);
             }
@@ -680,12 +677,12 @@ impl Call {
         let before = open.proposals();
         let mut failed = false;
         for member in members.iter().filter(|member| !stays(member)) {
-            failed |= open.group.propose_remove(&self.server, &name(*member)).is_err();
+            failed |= open.group.propose_remove(&self.server, *member).is_err();
         }
         for joining in open.group.joining() {
-            let waits = device(&joining).and_then(|device| self.seats.get(&device));
+            let waits = self.seats.get(&joining);
             if waits.is_none_or(|seat| seat.package.is_none()) {
-                failed |= open.group.propose_remove(&self.server, &joining).is_err();
+                failed |= open.group.propose_remove(&self.server, joining).is_err();
             }
         }
         // Nobody new is added to a list that is already out. Otherwise people who keep
@@ -699,7 +696,7 @@ impl Call {
                 if members.contains(&device) {
                     continue;
                 }
-                match open.group.propose_add(&self.server, &name(device), &package.0) {
+                match open.group.propose_add(&self.server, device, &package.0) {
                     Ok(()) => {}
                     Err(Refusal::Full) => break,
                     Err(_) => unusable.push(device),
@@ -742,7 +739,7 @@ impl Call {
         };
         let by = self.seats.keys().copied().min_by_key(|device| {
             let place = order.iter().position(|member| member == device);
-            let avoid = (Some(device.0) == not_by, self.has_lost_the_job(device.0));
+            let avoid = (Some(device.user) == not_by, self.has_lost_the_job(device.user));
             (avoid, place.unwrap_or(usize::MAX))
         });
         let Some(by) = by else {
@@ -783,10 +780,10 @@ impl Call {
                     .get(device)
                     .is_some_and(|seat| !seat.stranded && seat.connection.is_some())
         });
-        if able.iter().any(|device| !self.has_lost_the_job(device.0)) {
-            able.retain(|device| !self.has_lost_the_job(device.0));
+        if able.iter().any(|device| !self.has_lost_the_job(device.user)) {
+            able.retain(|device| !self.has_lost_the_job(device.user));
         }
-        able.sort_by_key(|device| Some(device.0) == open.goes_last);
+        able.sort_by_key(|device| Some(device.user) == open.goes_last);
         able
     }
 
@@ -795,7 +792,7 @@ impl Call {
         if strikes.iter().any(|strike| strike.broke_the_group) {
             return true;
         }
-        let people: BTreeSet<Uuid> = self.seats.keys().map(|device| device.0).collect();
+        let people: BTreeSet<Uuid> = self.seats.keys().map(|device| device.user).collect();
         let reporters: BTreeSet<Option<&Uuid>> = strikes
             .iter()
             .flat_map(|strike| {
@@ -934,6 +931,10 @@ fn code(refusal: Refusal) -> Code {
     match refusal {
         Refusal::Invalid(rule) => {
             tracing::debug!(rule, "refused a call key message");
+            Code::Invalid
+        }
+        Refusal::Shared(rule) => {
+            tracing::debug!(?rule, "refused a call key message");
             Code::Invalid
         }
         Refusal::TooLarge => Code::TooLarge,

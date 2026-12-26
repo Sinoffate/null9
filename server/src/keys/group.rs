@@ -7,14 +7,16 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use null9_call_keys::{
+    Call, Error, Identity, MAX_KEY_PACKAGE, MAX_MESSAGE,
+    rules::{CIPHERSUITE, check_commit, check_key_package, check_proposal, read},
+};
 use openmls::{
-    ciphersuite::hash_ref::ProposalRef,
     prelude::{
-        BasicCredential, Ciphersuite, Credential, Extension, Extensions, ExternalProposal,
-        ExternalSender, GroupContext, GroupId, KeyPackage, LeafNodeIndex, MlsMessageBodyIn,
-        MlsMessageIn, MlsMessageOut, OpenMlsCrypto, OpenMlsProvider, ProcessedMessageContent,
-        ProposalOrRefType, ProposalStore, ProtocolMessage, ProtocolVersion, PublicGroup, Sender,
-        SenderExtensionIndex, SignatureScheme, StagedCommit, VLBytes,
+        ExternalProposal, GroupId, KeyPackage, LeafNodeIndex, MlsMessageBodyIn, MlsMessageOut,
+        OpenMlsCrypto, OpenMlsProvider, ProcessedMessageContent, ProposalOrRefType, ProposalStore,
+        ProtocolMessage, PublicGroup, QueuedProposal, Sender, SenderExtensionIndex,
+        SignatureScheme, StagedCommit, VLBytes,
         tls_codec::{Deserialize as _, Serialize as _, Size as _},
     },
     treesync::{LeafNode, LeafNodeSource, RatchetTreeIn},
@@ -23,12 +25,6 @@ use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 use uuid::Uuid;
 
-const CIPHERSUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
-const SERVER_NAME: &[u8] = b"null9-server";
-/// The member tree holds most of each one. With a hundred of this size, a welcome still
-/// fits in `MESSAGE_BYTES`.
-const KEY_PACKAGE_BYTES: usize = 512;
-const MESSAGE_BYTES: usize = 64 * 1024;
 pub const DEVICES: usize = 100;
 /// Nobody new can join once the key package of a member has expired.
 const PACKAGE_LASTS: Duration = Duration::from_secs(24 * 60 * 60);
@@ -38,6 +34,8 @@ const PACKAGE_LASTS: Duration = Duration::from_secs(24 * 60 * 60);
 pub enum Refusal {
     /// Broken, or against the rule named here.
     Invalid(&'static str),
+    /// Against a rule that the apps check as well.
+    Shared(Error),
     TooLarge,
     /// Made for an earlier epoch, or without the newest proposals.
     Stale,
@@ -46,39 +44,53 @@ pub enum Refusal {
 
 type Result<T, E = Refusal> = std::result::Result<T, E>;
 
+impl From<Error> for Refusal {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::TooLarge => Self::TooLarge,
+            Error::WrongProposals => Self::Stale,
+            other => Self::Shared(other),
+        }
+    }
+}
+
 fn rule<T>(broken: &'static str) -> Result<T> {
     Err(Refusal::Invalid(broken))
 }
 
 /// This server's own key, which signs its proposals. It cannot decrypt anything.
-pub struct ServerKey(SignatureKeyPair);
+pub struct ServerKey {
+    pair: SignatureKeyPair,
+    public: [u8; 32],
+}
 
 impl ServerKey {
     pub fn new(secret: [u8; 32]) -> Self {
         let public = ed25519_dalek::SigningKey::from_bytes(&secret).verifying_key();
+        let public = public.to_bytes();
         let scheme = SignatureScheme::ED25519;
-        Self(SignatureKeyPair::from_raw(scheme, secret.to_vec(), public.to_bytes().to_vec()))
+        Self { pair: SignatureKeyPair::from_raw(scheme, secret.to_vec(), public.to_vec()), public }
     }
 
     pub fn public(&self) -> &[u8] {
-        self.0.public()
+        &self.public
     }
 
-    fn sender(&self) -> ExternalSender {
-        let name = BasicCredential::new(SERVER_NAME.to_vec());
-        ExternalSender::new(self.0.public().into(), name.into())
+    /// What everyone in the call has to agree on about its group.
+    pub fn call(&self, group_id: Uuid) -> Call {
+        Call { group_id, server_key: self.public }
     }
 }
 
 pub struct Group {
     provider: OpenMlsRustCrypto,
     public: PublicGroup,
-    /// What the members are asked to do in this epoch, by the identity it is about.
-    proposals: BTreeMap<String, Proposed>,
+    /// What the members are asked to do in this epoch, by the device it is about.
+    proposals: BTreeMap<Identity, Proposed>,
 }
 
 struct Proposed {
-    reference: ProposalRef,
+    queued: QueuedProposal,
     message: Vec<u8>,
     /// Set when a device is asked in.
     package: Option<KeyPackage>,
@@ -86,21 +98,18 @@ struct Proposed {
 
 /// A commit that passed every check, but that has not been used yet.
 pub struct Checked {
-    pub sender: String,
+    pub sender: Identity,
     staged: Box<StagedCommit>,
 }
 
 impl Group {
     /// Checks a group that `creator` made, alone in it.
-    pub fn start(server: &ServerKey, id: Uuid, creator: &str, info: &[u8]) -> Result<Self> {
-        let MlsMessageBodyIn::GroupInfo(info) = read(info, MESSAGE_BYTES)? else {
+    pub fn start(server: &ServerKey, id: Uuid, creator: Identity, info: &[u8]) -> Result<Self> {
+        let MlsMessageBodyIn::GroupInfo(info) = read(info, MAX_MESSAGE)? else {
             return rule("not group information");
         };
-        if info.group_id().as_slice() != id.as_bytes() {
-            return rule("another group id");
-        }
-        if info.ciphersuite() != CIPHERSUITE || info.epoch().as_u64() != 0 {
-            return rule("another cipher suite, or not a new group");
+        if info.epoch().as_u64() != 0 {
+            return rule("not a new group");
         }
         let Some(tree) = info.extensions().ratchet_tree() else {
             return rule("no ratchet tree");
@@ -115,11 +124,9 @@ impl Group {
             ProposalStore::new(),
         )
         .map_err(|_| Refusal::Invalid("the group does not check out"))?;
-        if *public.group_context().extensions() != settings(server)? {
-            return rule("other group settings");
-        }
+        server.call(id).check_group(public.group_context())?;
         let group = Self { provider, public, proposals: BTreeMap::new() };
-        if group.members() != [creator] {
+        if !group.public.members().map(|m| m.credential).eq([creator.credential()]) {
             return rule("not alone in the group, or under another name");
         }
         for member in group.public.members() {
@@ -163,14 +170,18 @@ impl Group {
     }
 
     /// Everyone in the group, in order of their place in it.
-    pub fn members(&self) -> Vec<String> {
-        self.public.members().map(|member| name_of(&member.credential)).collect()
+    pub fn members(&self) -> Vec<Identity> {
+        // `start` and `propose_add` let in nobody whose name cannot be read.
+        self.public
+            .members()
+            .filter_map(|m| Identity::from_credential(&m.credential).ok())
+            .collect()
     }
 
     /// The devices that the members are asked to let in.
-    pub fn joining(&self) -> Vec<String> {
+    pub fn joining(&self) -> Vec<Identity> {
         let adds = self.proposals.iter().filter(|(_, proposed)| proposed.package.is_some());
-        adds.map(|(name, _)| name.clone()).collect()
+        adds.map(|(device, _)| *device).collect()
     }
 
     /// The proposals of this epoch. Whoever commits must use all of them.
@@ -179,47 +190,52 @@ impl Group {
     }
 
     /// Asks the members to let a device in.
-    pub fn propose_add(&mut self, server: &ServerKey, name: &str, package: &[u8]) -> Result<()> {
-        if self.members().iter().any(|member| member == name) {
+    pub fn propose_add(
+        &mut self,
+        server: &ServerKey,
+        device: Identity,
+        package: &[u8],
+    ) -> Result<()> {
+        if self.find(device).is_some() {
             return rule("already in the group");
         }
-        let package = self.check_package(name, package)?;
-        let others = self.proposals.iter().filter(|(other, _)| *other != name);
+        let package = self.check_package(device, package)?;
+        let others = self.proposals.iter().filter(|(other, _)| **other != device);
         let joining = others.filter(|(_, proposed)| proposed.package.is_some()).count();
         if self.public.members().count() + joining >= DEVICES {
             return Err(Refusal::Full);
         }
-        self.withdraw(name)?;
+        self.withdraw(device)?;
         let kept = package.clone();
         let proposal = ExternalProposal::new_add::<OpenMlsRustCrypto>(
             package,
             self.public.group_id().clone(),
             self.public.group_context().epoch(),
-            &server.0,
+            &server.pair,
             SenderExtensionIndex::new(0),
         )
         .map_err(|_| Refusal::Invalid("could not propose this device"))?;
-        self.queue(name, proposal, Some(kept))
+        self.queue(device, proposal, Some(kept))
     }
 
     /// Asks the members to remove a device. Does nothing if that is already proposed.
-    pub fn propose_remove(&mut self, server: &ServerKey, name: &str) -> Result<()> {
-        let Some(place) = self.find(name) else {
+    pub fn propose_remove(&mut self, server: &ServerKey, device: Identity) -> Result<()> {
+        let Some(place) = self.find(device) else {
             // Not in yet, so it is enough to stop asking for it.
-            return self.withdraw(name);
+            return self.withdraw(device);
         };
-        if self.proposals.contains_key(name) {
+        if self.proposals.contains_key(&device) {
             return Ok(());
         }
         let proposal = ExternalProposal::new_remove::<OpenMlsRustCrypto>(
             place,
             self.public.group_id().clone(),
             self.public.group_context().epoch(),
-            &server.0,
+            &server.pair,
             SenderExtensionIndex::new(0),
         )
         .map_err(|_| Refusal::Invalid("could not propose the removal"))?;
-        self.queue(name, proposal, None)
+        self.queue(device, proposal, None)
     }
 
     /// Checks a commit and the welcome that belongs to it. `may_be_empty` is true when
@@ -234,7 +250,7 @@ impl Group {
         if epoch != self.epoch() {
             return Err(Refusal::Stale);
         }
-        let MlsMessageBodyIn::PublicMessage(commit) = read(commit, MESSAGE_BYTES)? else {
+        let MlsMessageBodyIn::PublicMessage(commit) = read(commit, MAX_MESSAGE)? else {
             return rule("not a plain commit");
         };
         // An outsider can commit itself into a group in MLS. Nobody may do that here.
@@ -250,35 +266,20 @@ impl Group {
             return rule("not a commit");
         };
 
-        // Exactly what this server proposed: nothing left out, and nothing slipped in.
-        let mut used = HashSet::new();
-        for proposal in staged.queued_proposals() {
-            if proposal.proposal_or_ref_type() != ProposalOrRefType::Reference
-                || !matches!(proposal.sender(), Sender::External(_))
-            {
-                return rule("a proposal that the server did not make");
-            }
-            used.insert(proposal.proposal_reference_ref());
-        }
-        if used != self.proposals.values().map(|proposed| &proposed.reference).collect() {
-            return Err(Refusal::Stale);
-        }
-        if used.is_empty() && !may_be_empty {
-            return rule("a commit with nothing to do");
+        // Never by accident, unlike a commit from before the list changed.
+        let own = |p: &QueuedProposal| p.proposal_or_ref_type() != ProposalOrRefType::Reference;
+        if staged.queued_proposals().any(own) {
+            return rule("a proposal that the server did not make");
         }
         let Some(before) = self.public.leaf(place) else {
             return rule("a commit from outside the group");
         };
-        if staged.update_path_leaf_node().is_some_and(|after| {
-            after.credential() != before.credential()
-                || after.signature_key() != before.signature_key()
-                || after.capabilities() != before.capabilities()
-                || after.extensions() != before.extensions()
-        }) {
-            return rule("a member that changes its own entry");
+        check_commit(&staged, before, self.proposals.values().map(|proposed| &proposed.queued))?;
+        if self.proposals.is_empty() && !may_be_empty {
+            return rule("a commit with nothing to do");
         }
         self.check_welcome(&staged, welcome)?;
-        Ok(Checked { sender: name_of(before.credential()), staged })
+        Ok(Checked { sender: Identity::from_credential(before.credential())?, staged })
     }
 
     /// Moves on to the epoch after a commit.
@@ -301,7 +302,7 @@ impl Group {
         let Some(welcome) = welcome else {
             return if added.is_empty() { Ok(()) } else { rule("no welcome for a new device") };
         };
-        let MlsMessageBodyIn::Welcome(welcome) = read(welcome, MESSAGE_BYTES)? else {
+        let MlsMessageBodyIn::Welcome(welcome) = read(welcome, MAX_MESSAGE)? else {
             return rule("not a welcome");
         };
         let welcomed: HashSet<_> = welcome.secrets().iter().map(|s| s.new_member()).collect();
@@ -312,23 +313,12 @@ impl Group {
     }
 
     /// Whether this device could be let in, once an older entry of its own is gone.
-    pub fn check_package(&self, name: &str, package: &[u8]) -> Result<KeyPackage> {
-        let MlsMessageBodyIn::KeyPackage(package) = read(package, KEY_PACKAGE_BYTES)? else {
-            return rule("not a key package");
-        };
-        let package = package
-            .validate(self.provider.crypto(), ProtocolVersion::Mls10)
-            .map_err(|_| Refusal::Invalid("a broken key package"))?;
+    pub fn check_package(&self, device: Identity, package: &[u8]) -> Result<KeyPackage> {
+        let package = check_key_package(self.provider.crypto(), device, package)?;
         self.public
             .validate_key_package_for_add(&package)
             .map_err(|_| Refusal::Invalid("a key package that does not fit the group"))?;
         let leaf = package.leaf_node();
-        if name_of(leaf.credential()) != name {
-            return rule("another name than the session's");
-        }
-        if package.extensions().iter().next().is_some() {
-            return rule("extensions that the design does not use");
-        }
         check_leaf(leaf)?;
 
         // With any of these in the group's proposals, no member could make a commit, so
@@ -339,10 +329,10 @@ impl Group {
         self.check_encryption_key(init)?;
         let mut taken: HashSet<Vec<u8>> = HashSet::new();
         let members = self.public.members();
-        for member in members.filter(|member| name_of(&member.credential) != name) {
+        for member in members.filter(|member| member.credential != device.credential()) {
             taken.extend([member.signature_key, member.encryption_key]);
         }
-        for (_, other) in self.proposals.iter().filter(|(other, _)| *other != name) {
+        for (_, other) in self.proposals.iter().filter(|(other, _)| **other != device) {
             if let Some(other) = &other.package {
                 let leaf = other.leaf_node();
                 taken.insert(leaf.signature_key().as_slice().into());
@@ -366,27 +356,28 @@ impl Group {
     }
 
     /// Takes back a proposal, if there is one about this device.
-    fn withdraw(&mut self, name: &str) -> Result<()> {
-        let Some(proposed) = self.proposals.remove(name) else { return Ok(()) };
+    fn withdraw(&mut self, device: Identity) -> Result<()> {
+        let Some(proposed) = self.proposals.remove(&device) else { return Ok(()) };
         self.public
-            .remove_proposal(self.provider.storage(), &proposed.reference)
+            .remove_proposal(self.provider.storage(), proposed.queued.proposal_reference_ref())
             .map_err(|_| Refusal::Invalid("could not take back a proposal"))
     }
 
-    fn find(&self, name: &str) -> Option<LeafNodeIndex> {
-        self.public.members().find(|m| name_of(&m.credential) == name).map(|m| m.index)
+    fn find(&self, device: Identity) -> Option<LeafNodeIndex> {
+        let credential = device.credential();
+        self.public.members().find(|m| m.credential == credential).map(|m| m.index)
     }
 
     fn queue(
         &mut self,
-        name: &str,
+        device: Identity,
         proposal: MlsMessageOut,
         package: Option<KeyPackage>,
     ) -> Result<()> {
         let message_bytes = proposal
             .tls_serialize_detached()
             .map_err(|_| Refusal::Invalid("could not write the proposal"))?;
-        let MlsMessageBodyIn::PublicMessage(message) = read(&message_bytes, MESSAGE_BYTES)? else {
+        let MlsMessageBodyIn::PublicMessage(message) = read(&message_bytes, MAX_MESSAGE)? else {
             return rule("not a plain proposal");
         };
         // Through the same checks as everything else, which the members will do too.
@@ -397,22 +388,14 @@ impl Group {
                 ProtocolMessage::PublicMessage(Box::new(message)),
             )
             .map_err(|_| Refusal::Invalid("the proposal does not check out"))?;
-        let ProcessedMessageContent::ProposalMessage(queued) = processed.into_content() else {
-            return rule("not a proposal");
-        };
-        let reference = queued.proposal_reference_ref().clone();
+        let queued = check_proposal(processed)?;
         self.public
-            .add_proposal(self.provider.storage(), *queued)
+            .add_proposal(self.provider.storage(), queued.clone())
             .map_err(|_| Refusal::Invalid("could not keep the proposal"))?;
-        let proposed = Proposed { reference, message: message_bytes, package };
-        self.proposals.insert(name.into(), proposed);
+        let proposed = Proposed { queued, message: message_bytes, package };
+        self.proposals.insert(device, proposed);
         Ok(())
     }
-}
-
-pub fn settings(server: &ServerKey) -> Result<Extensions<GroupContext>> {
-    Extensions::single(Extension::ExternalSenders(vec![server.sender()]))
-        .map_err(|_| Refusal::Invalid("the server's own settings"))
 }
 
 /// Everyone who joins later has to fetch this and find it valid.
@@ -420,7 +403,7 @@ fn check_leaf(leaf: &LeafNode) -> Result<()> {
     if leaf.extensions().iter().next().is_some() {
         return rule("extensions that the design does not use");
     }
-    if leaf.tls_serialized_len() > KEY_PACKAGE_BYTES {
+    if leaf.tls_serialized_len() > MAX_KEY_PACKAGE {
         return Err(Refusal::TooLarge);
     }
     if let LeafNodeSource::KeyPackage(lifetime) = leaf.leaf_node_source() {
@@ -431,16 +414,6 @@ fn check_leaf(leaf: &LeafNode) -> Result<()> {
     Ok(())
 }
 
-/// Reads exactly one MLS message.
-fn read(bytes: &[u8], limit: usize) -> Result<MlsMessageBodyIn> {
-    if bytes.len() > limit {
-        return Err(Refusal::TooLarge);
-    }
-    MlsMessageIn::tls_deserialize_exact(bytes)
-        .map(MlsMessageIn::extract)
-        .map_err(|_| Refusal::Invalid("not an MLS message"))
-}
-
 fn encryption_key(package: &KeyPackage) -> Result<Vec<u8>> {
     // OpenMLS gives this one out only in its encoded form.
     let encoded = package.leaf_node().encryption_key().tls_serialize_detached();
@@ -448,14 +421,6 @@ fn encryption_key(package: &KeyPackage) -> Result<Vec<u8>> {
         .and_then(VLBytes::tls_deserialize_exact)
         .map(Into::into)
         .map_err(|_| Refusal::Invalid("a broken key package"))
-}
-
-/// The identity in a credential. Anything odd becomes a name that no session has.
-fn name_of(credential: &Credential) -> String {
-    BasicCredential::try_from(credential.clone())
-        .ok()
-        .and_then(|name| String::from_utf8(name.identity().to_vec()).ok())
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

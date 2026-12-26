@@ -1,10 +1,7 @@
 //! Whole calls, with real MLS clients that follow `docs/call-key-messages.md`, and a
 //! clock that the test moves.
 
-use super::{
-    super::group::{clients::App, settings},
-    *,
-};
+use super::{super::group::clients::App, *};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Mood {
@@ -72,13 +69,13 @@ impl Room {
 
     /// Someone new joins. Returns who.
     fn enter(&mut self) -> usize {
-        self.enter_as((Uuid::now_v7(), Uuid::now_v7()))
+        self.enter_as(Device { user: Uuid::now_v7(), session: Uuid::now_v7() })
     }
 
     fn enter_as(&mut self, device: Device) -> usize {
         self.lines += 1;
         self.phones.push(Phone {
-            app: App::new(&name(device)),
+            app: App::new(&device.to_string()),
             device,
             line: self.lines,
             online: true,
@@ -148,7 +145,8 @@ impl Room {
                 if phone.mood == Mood::Idle {
                     return;
                 }
-                let info = phone.app.create(group_id, settings(&self.server).unwrap());
+                let info =
+                    phone.app.create(group_id, self.server.call(group_id).settings().unwrap());
                 phone.stopped = false;
                 self.call.group_created(line, device, group_id, &info.into(), now)
             }
@@ -395,8 +393,8 @@ fn joining_and_leaving_over_and_over_cannot_hold_up_a_removal() {
     room.kick(&[2]);
     let mut out_after = None;
     for tenth in 0..30 {
-        let device = (Uuid::now_v7(), Uuid::now_v7());
-        let package = App::new(&name(device)).package().into();
+        let device = Device { user: Uuid::now_v7(), session: Uuid::now_v7() };
+        let package = App::new(&device.to_string()).package().into();
         let _ = room.call.join(1000 + tenth, device, package, room.now);
         let _ = room.call.leave(1000 + tenth, device, room.now);
         room.settle();
@@ -464,9 +462,9 @@ fn a_few_rejections_only_affect_those_who_reject() {
 
     // In a larger call, the same person cannot take the job away alone.
     let sender = turns[0];
-    room.call.strike(sender.0, (group, 99), Some(turns[5].0), false);
+    room.call.strike(sender.user, (group, 99), Some(turns[5].user), false);
     assert!(room.call.turns().contains(&sender));
-    room.call.strike(sender.0, (group, 100), Some(turns[4].0), false);
+    room.call.strike(sender.user, (group, 100), Some(turns[4].user), false);
     assert!(!room.call.turns().contains(&sender));
     // What a removed person said no longer counts.
     room.kick(&[liar]);
@@ -559,7 +557,8 @@ fn only_one_connection_speaks_for_a_device() {
     assert_eq!(room.call.leave(other, device, now), Err(Code::NotInCall));
     assert_eq!(room.call.ready(line + 50, device, (group, 1)), Err(Code::NotInCall));
     assert_eq!(room.call.ready(line, device, (Uuid::nil(), 1)), Err(Code::Stale));
-    let info = room.phones[0].app.create(Uuid::nil(), settings(&room.server).unwrap());
+    let info =
+        room.phones[0].app.create(Uuid::nil(), room.server.call(Uuid::nil()).settings().unwrap());
     let created = room.call.group_created(line, device, Uuid::nil(), &info.into(), now);
     assert_eq!(created, Err(Code::Stale));
 }
@@ -640,7 +639,7 @@ fn a_damaged_copy_means_a_new_group() {
 #[test]
 fn whoever_does_not_create_the_group_loses_a_turn() {
     let mut room = Room::new(0);
-    let first = room.enter_as((Uuid::now_v7(), Uuid::now_v7()));
+    let first = room.enter_as(Device { user: Uuid::now_v7(), session: Uuid::now_v7() });
     let line = room.phones[first].line;
     room.disconnect(first);
     room.phones[first].online = true;

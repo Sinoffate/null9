@@ -1781,6 +1781,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "null9-call-keys"
+version = "0.1.0"
+dependencies = [
+ "openmls",
+ "openmls_basic_credential",
+ "openmls_rust_crypto",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "null9-server"
 version = "0.1.0"
 dependencies = [
@@ -1790,6 +1801,7 @@ dependencies = [
  "ed25519-dalek",
  "futures-util",
  "jsonwebtoken",
+ "null9-call-keys",
  "openmls",
  "openmls_basic_credential",
  "openmls_rust_crypto",

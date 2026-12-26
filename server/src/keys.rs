@@ -67,7 +67,7 @@ impl Calls {
         let id = self.next_line.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = mpsc::channel(QUEUE);
         lock(&self.lines).insert(id, sender);
-        (Line { id, device: (user, session), calls: HashSet::new() }, receiver)
+        (Line { id, device: Device { user, session }, calls: HashSet::new() }, receiver)
     }
 
     fn send(&self, line: u64, channel_id: Uuid, say: Say) {
@@ -119,7 +119,7 @@ fn refuse_broken(app: &App, line: &Line, text: &str) {
 async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code> {
     let FromApp { channel_id, ask } = message;
     let (from, device) = (line.id, line.device);
-    check_pace(&app.limits, device.1, &ask)?;
+    check_pace(&app.limits, device.session, &ask)?;
     let Some(server) = &app.keys.server else { return Err(Code::Unavailable) };
 
     // Leaving is always allowed. For anything else, look at the permissions of this moment.
@@ -320,23 +320,23 @@ async fn permitted(
             .fetch_optional(&mut *db)
             .await?;
     let Some(server_id) = server_id else { return Ok(None) };
-    let sessions: Vec<Device> = sqlx::query_as(
+    let sessions: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT user_id, id FROM sessions WHERE id = ANY($1) AND expires_at > now()",
     )
-    .bind(devices.iter().map(|device| device.1).collect::<Vec<_>>())
+    .bind(devices.iter().map(|device| device.session).collect::<Vec<_>>())
     .fetch_all(&mut *db)
     .await?;
     let mut people = HashMap::new();
     let mut allowed = HashSet::new();
-    for device in sessions {
-        if let Entry::Vacant(empty) = people.entry(device.0) {
-            let access = Access::find(&mut db, server_id, device.0).await?;
+    for (user, session) in sessions {
+        if let Entry::Vacant(empty) = people.entry(user) {
+            let access = Access::find(&mut db, server_id, user).await?;
             empty.insert(
                 access.is_some_and(|a| a.channel(channel_id).contains(Permissions::CONNECT)),
             );
         }
-        if people[&device.0] {
-            allowed.insert(device);
+        if people[&user] {
+            allowed.insert(Device { user, session });
         }
     }
     Ok(Some(allowed))

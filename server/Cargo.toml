@@ -11,6 +11,7 @@ base64 = "0.23.1"
 ed25519-dalek = "3.0.0"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+null9-call-keys = { path = "../call-keys", version = "0.1.0" }
 openmls = "0.10.0"
 openmls_basic_credential = "0.7.0"
 openmls_rust_crypto = "0.7.0"

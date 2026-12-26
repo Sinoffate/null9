@@ -2,7 +2,7 @@
 //! covers what can go wrong within a call.
 
 use base64::{Engine, prelude::BASE64_STANDARD};
-use openmls::prelude::{BasicCredential, Extension, Extensions, ExternalSender};
+use null9_call_keys::Call;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -71,10 +71,11 @@ impl Phone {
     async fn create_group(&mut self) {
         let asked = self.hear_of("call_create_group").await;
         self.group = asked["group_id"].clone();
-        let name = BasicCredential::new(b"null9-server".to_vec());
-        let sender = ExternalSender::new(bytes(&asked["server_key"]).into(), name.into());
-        let settings = Extensions::single(Extension::ExternalSenders(vec![sender])).unwrap();
-        let info = self.app.create(text(&self.group).parse().unwrap(), settings);
+        let call = Call {
+            group_id: text(&self.group).parse().unwrap(),
+            server_key: bytes(&asked["server_key"]).try_into().unwrap(),
+        };
+        let info = self.app.create(call.group_id, call.settings().unwrap());
         self.say("call_group_created", json!({ "group_info": base64(info) })).await;
         assert_eq!(self.hear_of("call_everyone_ready").await["epoch"], 0);
     }

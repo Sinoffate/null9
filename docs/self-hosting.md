@@ -130,7 +130,7 @@ open Unraid's terminal:
 mkdir -p /mnt/user/appdata/null9
 cd /mnt/user/appdata/null9
 curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
-docker build -t null9-server server
+docker build -t null9-server -f server/Dockerfile .
 cd deploy
 ./setup.sh --proxy-port 8480 voice.example.org
 docker compose up -d
