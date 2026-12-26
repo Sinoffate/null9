@@ -1,0 +1,230 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/hotkeys/hotkey_choices.dart';
+import 'package:null9/hotkeys/hotkey_settings.dart';
+import 'package:null9/hotkeys/hotkeys.dart';
+import 'package:null9/ui/share_dialog.dart';
+
+import '../permissions/open_app.dart';
+import '../voice_input/fake_watcher.dart';
+import 'fake_hotkey_watcher.dart';
+
+/// The hotkeys on the app's real screens. The channels of [OpenApp] are listed as netcode,
+/// Staff room and roadmap.
+void main() {
+  late OpenApp app;
+  late FakeHotkeyWatcher watcher;
+  late int raised;
+
+  Future<void> open(WidgetTester tester) async {
+    app = OpenApp();
+    watcher = FakeHotkeyWatcher();
+    raised = 0;
+    const window = MethodChannel('null9/window');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      window,
+      (call) async => call.method == 'raise' ? raised++ : null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        window,
+        null,
+      ),
+    );
+    final hotkeys = app.hotkeys = Hotkeys(
+      voice: app.voice,
+      watchers: KeyWatchers(talk: FakeWatcher(), hotkeys: watcher),
+      save: (_) {},
+      choices: const HotkeyChoices().having(
+        HotkeyAction.mute,
+        const Hotkey(HoldKey.m, ctrl: true),
+      ),
+    );
+    addTearDown(hotkeys.dispose);
+    await app.open(tester);
+  }
+
+  void inCall({
+    CallPhase phase = CallPhase.inCall,
+    bool isMuted = false,
+    bool isDeafened = false,
+    List<CallShare> shares = const [],
+  }) => app.calls.state.value = CallState(
+    phase: phase,
+    isMuted: isMuted,
+    isDeafened: isDeafened,
+    shares: shares,
+  );
+
+  Future<void> press(WidgetTester tester, HotkeyAction action) async {
+    watcher.press(action.name);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> keys(
+    WidgetTester tester,
+    LogicalKeyboardKey held,
+    LogicalKeyboardKey key,
+  ) async {
+    await tester.sendKeyDownEvent(held);
+    await tester.sendKeyEvent(key);
+    await tester.sendKeyUpEvent(held);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> next(WidgetTester tester) =>
+      keys(tester, LogicalKeyboardKey.altLeft, LogicalKeyboardKey.arrowDown);
+  Future<void> previous(WidgetTester tester) =>
+      keys(tester, LogicalKeyboardKey.altLeft, LogicalKeyboardKey.arrowUp);
+
+  CallState state() => app.calls.state.value;
+
+  testDesktop('mute and deafen as their buttons do', (tester) async {
+    await open(tester);
+    inCall();
+    await press(tester, HotkeyAction.mute);
+    expect(state().isMuted, isTrue);
+    await press(tester, HotkeyAction.mute);
+    expect(state().isMuted, isFalse);
+    await press(tester, HotkeyAction.deafen);
+    expect(state().isDeafened, isTrue);
+    await press(tester, HotkeyAction.mute);
+    expect((state().isDeafened, state().isMuted), (false, false));
+    await press(tester, HotkeyAction.deafen);
+    await press(tester, HotkeyAction.deafen);
+    expect(state().isDeafened, isFalse);
+    expect(raised, 0);
+  });
+
+  testDesktop('mute works over a dialog, and by a key in the window', (
+    tester,
+  ) async {
+    await open(tester);
+    watcher.results['ctrl+m'] = const CannotWatch(
+      CannotWatchReason.noShortcutService,
+    );
+    inCall();
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.byTooltip('Add a server'));
+    await keys(tester, LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyM);
+    expect(state().isMuted, isTrue);
+  });
+
+  testDesktop('leave the call', (tester) async {
+    await open(tester);
+    inCall();
+    await press(tester, HotkeyAction.leave);
+    expect(app.calls.leaveCount, 1);
+    expect(state().phase, CallPhase.idle);
+  });
+
+  testDesktop('sharing brings the window to the front and opens one picker', (
+    tester,
+  ) async {
+    await open(tester);
+    inCall();
+    await press(tester, HotkeyAction.share);
+    expect(raised, 1);
+    expect(find.byType(ShareDialog), findsOneWidget);
+    expect(app.calls.shared, isNull);
+    await press(tester, HotkeyAction.share);
+    expect(find.byType(ShareDialog), findsOneWidget);
+    expect(raised, 2);
+    await tapOn(tester, find.text('Cancel'));
+    await press(tester, HotkeyAction.share);
+    expect(find.byType(ShareDialog), findsOneWidget);
+  });
+
+  testDesktop('sharing stops at once, behind the other app', (tester) async {
+    await open(tester);
+    inCall(
+      shares: const [
+        CallShare(id: 'x', name: 'Ann', isMine: true, isEncrypted: true),
+      ],
+    );
+    await press(tester, HotkeyAction.share);
+    expect(state().shares, isEmpty);
+    expect(find.byType(ShareDialog), findsNothing);
+    expect(raised, 0);
+  });
+
+  testDesktop('nothing is shared while the call reconnects', (tester) async {
+    await open(tester);
+    inCall(phase: CallPhase.reconnecting);
+    await press(tester, HotkeyAction.share);
+    expect(find.byType(ShareDialog), findsNothing);
+    expect(raised, 0);
+  });
+
+  testDesktop('channels change in the order of the list', (tester) async {
+    await open(tester);
+    final seen = [app.session.channel!.id];
+    for (var i = 0; i < 3; i++) {
+      await next(tester);
+      seen.add(app.session.channel!.id);
+    }
+    expect(seen, ['netcode', 'room', 'roadmap', 'netcode']);
+    expect(app.calls.joined, isNull);
+    await previous(tester);
+    expect(app.session.channel!.id, 'roadmap');
+  });
+
+  testDesktop('channels also change while someone writes', (tester) async {
+    await open(tester);
+    await tapOn(tester, find.byType(EditableText).last);
+    await next(tester);
+    expect(app.session.channel!.id, 'room');
+  });
+
+  testDesktop('channels stay where they are behind a dialog or settings', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapOn(tester, find.byTooltip('Add a server'));
+    await next(tester);
+    expect(app.session.channel!.id, 'netcode');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Server settings'));
+    await next(tester);
+    expect(app.session.channel!.id, 'netcode');
+    expect(find.byTooltip('Close server settings'), findsOneWidget);
+  });
+
+  testDesktop('search opens, but not behind a dialog', (tester) async {
+    await open(tester);
+    Future<void> search() =>
+        keys(tester, LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyK);
+    await tapOn(tester, find.byTooltip('Add a server'));
+    await search();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Close search'), findsNothing);
+    await search();
+    expect(find.byTooltip('Close search'), findsOneWidget);
+  });
+
+  testDesktop('the settings have a page for them', (tester) async {
+    await open(tester);
+    await tapOn(tester, find.byTooltip('You'));
+    await tapOn(tester, find.text('Settings'));
+    await tapOn(tester, find.text('Hotkeys'));
+    expect(find.byType(HotkeySettings), findsOneWidget);
+    expect(find.text('Ctrl + M'), findsOneWidget);
+    // Choosing a key must not also press it.
+    await tapOn(tester, find.text('Set').last);
+    await keys(tester, LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.keyK);
+    expect(find.byTooltip('Close search'), findsNothing);
+  });
+
+  testWidgets('a phone has no page for them', (tester) async {
+    await (app = OpenApp()).open(tester, size: phone);
+    await tapOn(tester, find.byTooltip('You'));
+    await tapOn(tester, find.text('Settings'));
+    expect(find.text('Hotkeys'), findsNothing);
+    expect(find.text('Voice and sound'), findsOneWidget);
+  });
+}

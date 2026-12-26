@@ -57,11 +57,50 @@ String? _inWords(ScreenLimits limits) {
             'lowered.';
 }
 
-Future<void> _toggleMute(CallService calls) async {
-  final state = calls.state.value;
-  // Nobody means to talk to people they can't hear.
-  if (state.isDeafened) await calls.setDeafened(false);
-  await calls.setMuted(!state.isMuted);
+/// What a person can do to their call right now, by a button or by a hotkey. Null is what
+/// they can't do.
+class CallActions {
+  CallActions(this._context, this._session);
+
+  final BuildContext _context;
+  final Session _session;
+
+  CallService get _calls => _session.calls;
+  CallState get _state => _calls.state.value;
+
+  /// There is no microphone to mute yet while joining.
+  bool get _hasSound => switch (_state.phase) {
+    CallPhase.inCall || CallPhase.reconnecting => true,
+    CallPhase.idle || CallPhase.joining => false,
+  };
+
+  Future<void> Function()? get mute =>
+      _hasSound ? () => attemptCall(_context, _toggleMute) : null;
+
+  Future<void> _toggleMute() async {
+    final state = _state;
+    // Nobody means to talk to people they can't hear.
+    if (state.isDeafened) await _calls.setDeafened(false);
+    await _calls.setMuted(!state.isMuted);
+  }
+
+  Future<void> Function()? get deafen => _hasSound
+      ? () =>
+            attemptCall(_context, () => _calls.setDeafened(!_state.isDeafened))
+      : null;
+
+  bool get isSharing => _state.shares.any((share) => share.isMine);
+
+  Future<void> Function()? get stopSharing =>
+      isSharing ? () => attemptCall(_context, _calls.stopShare) : null;
+
+  /// Asks what to share. Nothing is shared before the person chooses.
+  Future<void> Function()? get share =>
+      _state.phase == CallPhase.inCall && !isSharing && canShare(_calls)
+      ? () => pickShare(_context, _session)
+      : null;
+
+  Future<void> leave() => attemptCall(_context, _session.leaveCall);
 }
 
 /// The call this device is in. It stays on screen whatever else is open.
@@ -89,6 +128,7 @@ class CallBar extends StatelessWidget {
       valueListenable: calls.state,
       builder: (context, state, _) {
         final isIn = state.phase == CallPhase.inCall;
+        final actions = CallActions(context, session);
         final watch = state.shares
             .where((share) => !share.isMine && share.isEncrypted)
             .firstOrNull;
@@ -107,10 +147,7 @@ class CallBar extends StatelessWidget {
             text: state.isMuted ? 'Unmute' : 'Mute',
             back: state.isMuted ? palette.accent : palette.selection,
             front: state.isMuted ? palette.onAccent : palette.listText,
-            // There is no microphone to mute yet while joining.
-            onTap: state.phase == CallPhase.joining
-                ? null
-                : () => attemptCall(context, () => _toggleMute(calls)),
+            onTap: actions.mute,
           ),
           _CallButton(
             icon: state.isDeafened
@@ -123,22 +160,17 @@ class CallBar extends StatelessWidget {
                 : 'Deafen, to hear nothing and be muted',
             back: state.isDeafened ? palette.accent : palette.selection,
             front: state.isDeafened ? palette.onAccent : palette.listText,
-            onTap: state.phase == CallPhase.joining
-                ? null
-                : () => attemptCall(
-                    context,
-                    () => calls.setDeafened(!state.isDeafened),
-                  ),
+            onTap: actions.deafen,
           ),
           if (!isPhone && canShare(calls))
-            if (state.shares.any((share) => share.isMine))
+            if (actions.isSharing)
               _CallButton(
                 icon: Icons.stop_screen_share_outlined,
                 text: 'Stop',
                 label: 'Stop sharing',
                 back: palette.accent,
                 front: palette.onAccent,
-                onTap: () => attemptCall(context, calls.stopShare),
+                onTap: actions.stopSharing,
               )
             else
               _CallButton(
@@ -147,7 +179,7 @@ class CallBar extends StatelessWidget {
                 label: 'Share your screen',
                 back: palette.selection,
                 front: palette.listText,
-                onTap: isIn ? () => pickShare(context, session) : null,
+                onTap: actions.share,
               ),
           _CallButton(
             icon: Icons.logout,
@@ -155,7 +187,7 @@ class CallBar extends StatelessWidget {
             label: 'Leave call',
             back: palette.leave,
             front: palette.onLeave,
-            onTap: () => attemptCall(context, session.leaveCall),
+            onTap: actions.leave,
           ),
         ];
         final opener = InkWell(

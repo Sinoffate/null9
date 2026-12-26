@@ -622,6 +622,7 @@ class _Connection {
     if (_closed.isCompleted) return;
     _closed.completeError(_Closed());
     _signals.release();
+    _presses.stop();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel().catchError((_) {}));
     }

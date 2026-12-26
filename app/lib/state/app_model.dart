@@ -7,6 +7,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../hotkeys/hotkeys.dart';
 import '../voice_input/voice_input.dart';
 import 'call_volumes.dart';
 import 'session.dart';
@@ -25,12 +26,16 @@ class AppModel extends ChangeNotifier {
     required this.makeApi,
     required this.connectLive,
     required this.settings,
+    this.hotkeys,
   });
 
   final SessionStore store;
 
   /// Every call goes through this, so that the microphone starts closed.
   final VoiceInput voice;
+
+  /// Null on a phone, which has no keys to press.
+  final Hotkeys? hotkeys;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
