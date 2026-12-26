@@ -3,7 +3,8 @@
 How someone in a call can hold a key and talk only to chosen people or channels, so that
 nobody else can hear it. This is the security design for
 [#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. Nothing here
-is built yet. It builds on [call keys](call-keys.md), so read that first.
+is built yet. It builds on [call keys](call-keys.md), so read that first. The exact
+messages are in [call-key-messages.md](call-key-messages.md#whispers).
 
 ## The idea
 
@@ -38,9 +39,10 @@ It follows [call keys](call-keys.md), with these differences:
 | A commit fails for some | Strikes, or a new group | The server removes those devices and adds them again. If it fails for half or more, the speaker starts a new group. A device that rejects twice is left out until the speaker chooses it again |
 | The Null9 server restarts | The group is loaded again | The group ends, and the speaker makes a new one |
 
-- **Adding takes both sides.** The speaker chooses the targets. The server proposes the
-  matching devices, signed with its key. The speaker's app commits only devices that pass
-  the checks below.
+- **Adding takes both sides.** The speaker chooses the targets. The server passes the
+  matching devices to the speaker's app, which lets in only those that pass the checks
+  below. The server then proposes these, signed with its key, and the app commits them. A
+  device that still waits for a check therefore never holds up a removal.
 - **The speaker is the group's first member.** A listener's app accepts a group only if
   that entry also signed the welcome, and it refuses a commit or sound from anyone else.
   It takes the speaker's name from that entry, never from the server's word. It also
@@ -48,7 +50,8 @@ It follows [call keys](call-keys.md), with these differences:
 - **Key packages** are asked for when needed, because everyone involved is online. Each is
   used once.
 - **Limits:** 10 whisper groups for each speaker, in at most 4 channels besides the
-  speaker's own, 100 devices in each, and 50 groups that one device listens to.
+  speaker's own, 100 devices in each, and 50 groups that one device listens to. The
+  speaker and the listeners must be in calls of the same server.
 
 ### Which devices may be added
 
@@ -232,7 +235,6 @@ first four:
 
 ## Still to settle when it is built
 
-- The exact messages, to be added to the page on call key messages.
 - What each extra connection costs. `network-engineer` suggested starting with 4, and
   measures this before the limits above are final.
 - Whether a hidden connection can work with a small patch to the kit, so that a channel
