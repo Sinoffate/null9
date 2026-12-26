@@ -200,6 +200,10 @@ differences:
   are answered with `not_in_call`. After a lost connection, `call_resume` goes first.
 - There is no ready message and no taking turns, because only the speaker sends sound and
   makes commits.
+- The speaker makes the group with the `server_key` of its own call. A listener refuses an
+  invite with another key than that of its call.
+- The app refuses a `call_create_group` or `call_wait` that names a whisper group it is in,
+  and an invite that names any group it is in.
 
 A device is written as `<user id>:<session id>`, as in its credential.
 
@@ -207,9 +211,9 @@ A device is written as `<user id>:<session id>`, as in its credential.
 
 | `type` | Carries | Who and when |
 | --- | --- | --- |
-| `whisper_start` | `channel_id`, `to`, `group_info` | The speaker made a group, alone in it |
+| `whisper_start` | `channel_id`, `to`, `group_info`, `again`? | The speaker made a group, alone in it. `again` is `true` when the app does it by itself, because the last one ended |
 | `whisper_choose` | `to` | The speaker chose other people, or the same ones again |
-| `whisper_let_in` | `devices`: a list | The speaker's app checked these offered devices |
+| `whisper_let_in` | `packages`: a list | The speaker's app checked these offered key packages |
 | `whisper_commit` | `epoch`, `commit`, `welcome`? | The speaker, when `commit_now` is `true` |
 | `whisper_accept` | `key_package` | The answer to `whisper_invite`. Always a new key package |
 | `whisper_leave` | | A speaker ends the group. A listener refuses an invite, or leaves |
@@ -246,8 +250,7 @@ The server invites a device that is in the group of its channel's call, if the s
 chose its owner and the owner accepts whispers from the speaker.
 
 - The app answers with `whisper_accept`, or with `whisper_leave` if its own settings
-  refuse whispers from this person. It refuses an invite with the `group_id` of any group
-  that it is in.
+  refuse whispers from this person.
 - `speaker` is only the server's word. Once the app has joined, the first member of the
   group must be that device, and must have signed the welcome. Otherwise the app sends
   `whisper_leave` and plays nothing.
@@ -258,11 +261,16 @@ chose its owner and the owner accepts whispers from the speaker.
 
 Every accepted invite reaches the speaker's app as a `whisper_offer`. The app checks the
 device as `whisper-keys.md` says, and asks the person where that is needed. Then it
-sends `whisper_let_in`. Only after that does the server propose the device. A device that
-is no longer on offer is ignored without an answer.
+sends `whisper_let_in`. Only after that does the server propose the device.
 
-An offer that is not let in holds up nothing, and the server never repeats it, except
-after `whisper_resumed`.
+- **`packages` names key packages, not devices.** Each is the `KeyPackageRef` of RFC 9420,
+  section 5.2, in base64. One that is no longer on offer is ignored without an answer.
+- **Letting in counts for that one key package, once.** It ends when the device is removed
+  or its owner is no longer chosen. The app then forgets it.
+- **What the person confirms is the device key on the screen.** A newer offer for the same
+  device never takes over a confirmation, unless it has the same device key.
+- An offer that is not let in holds up nothing, and the server never repeats it, except
+  after `whisper_resumed`.
 
 **The server never says why someone is missing.** Nobody by that id, someone offline,
 someone in another channel or in one that the speaker cannot see, and someone who does
@@ -275,18 +283,30 @@ starts at `whisper_started`, `whisper_choose`, or when someone leaves the group.
 - `proposals` is always the complete list for this epoch, as in a call. With `commit_now`,
   the speaker's app commits it at once. An empty list with `commit_now` is the hourly key
   change. An empty list without it means that the last proposal was taken back.
-- The app refuses a list that adds a device it did not let in, or adds it with another
-  device key than in the offer. No honest server sends that. The app ends the group, says
-  that whispering is not private, and leaves starting again to the person.
+- The app refuses a list that adds a key package it did not let in, or one that it let in
+  and used before. No honest server sends that. The app ends the group, says that
+  whispering is not private, and leaves starting again to the person.
 - From a list with a removal until that commit is accepted, the app sends no whisper.
+- **The app does not wait for the server to drop someone.** Once the person chooses fewer
+  people, or takes back a confirmation, the app sends no whisper until nobody else is in
+  the group. If that takes 10 seconds, it ends the group and starts a new one.
 - If a removal or another change is not committed within 10 seconds, the server ends the
   group.
 - Every listener's app refuses a commit from anyone but the first member.
 
 **When a commit or welcome does not work.** The server removes the device and invites it
-again. After the second time, it is left out until the speaker chooses again with
-`whisper_choose`, or starts a new group. So is a device that sent `whisper_leave`. If half or more of the people who were already
-listening reject the same commit, the server ends the group.
+again. If half or more of the people who were already listening reject the same commit, the
+server ends the group. A device that rejects twice is left out, and so is one that sent
+`whisper_leave`. This lasts until the speaker chooses again with `whisper_choose`, or
+starts a group without `again`. Otherwise one listener could stop a whisper for good.
+
+**When the call changes.** Whenever someone joins the group of their call, both sides check
+the members of their whisper groups against it again. If a device is in both with another
+device key, the speaker's app stops sending and ends the group, and a listener's app stops
+playing and leaves it.
+
+**When the speaker moves.** The groups stay if the speaker is in another call of the same
+server within 10 seconds. Until then the app can't change them, and sends no whisper.
 
 ### After a lost connection
 
@@ -294,12 +314,14 @@ A device has 30 seconds to come back before it is removed. If it is the speaker,
 ends. The answer to `whisper_resume` is one of these:
 
 - `whisper_resumed`, with the epoch that the group is in. If the app missed one commit,
-  that commit follows. The speaker also gets all open offers again, and the
-  `whisper_proposals` if any are open.
+  that commit comes next. After it, the speaker gets all open offers again, and then always
+  `whisper_proposals`, even if the list is empty. The speaker's app sends no whisper before
+  it has that list.
 - `whisper_ended`. A listener who missed more than one commit, or who is not in the group
   any more, may be invited again after it.
 
-After a restart of the server, every whisper group is gone.
+After a restart of the server, every whisper group is gone, because they are only kept in
+memory. The server never logs who whispers to whom, or when.
 
 ### Whispers that end
 
@@ -329,12 +351,19 @@ key that the person set up. After that, the person has to press it again.
 
 `POST /channels/{channel}/whisper` returns `url`, `room` and `token` for whispering to a
 channel that the device is not in. It has no body. It works only while the device is the
-speaker of a whisper group for that channel, so it comes after `whisper_started`. The
-token allows sending a microphone track, and neither other tracks nor receiving anything.
+speaker of a whisper group for that channel that somebody listens to. Nobody there can see
+the connection before that. The token allows sending microphone tracks, and neither other
+tracks nor receiving anything. It lasts 5 minutes, and the app asks for a new one each time
+it has to connect again.
 
-The server disconnects the extra connection when its last group for that channel ends. An
-app that moves into the channel closes the connection first, then sends `whisper_leave`,
-and only then asks for the token of the call.
+- Each group has its own key, so it needs a track of its own.
+- The server disconnects the extra connection when its last group for that channel ends, or
+  when the speaker may not whisper there any more. A changed app that comes back with an
+  old token is disconnected again each time, within about a second.
+- An app that moves into the channel closes the connection first, then sends
+  `whisper_leave`, and only then asks for the token of the call. The server also makes sure
+  that the old connection is gone before it gives out that token. Both have the same
+  identity, so a late disconnect would end the call.
 
 ### Limits for whispers
 
