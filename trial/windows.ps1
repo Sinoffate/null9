@@ -51,7 +51,7 @@ function Push-Part($Pattern) {
     [Win.Api]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
     Write-Host "Pressed $($part.Name)"
 }
-function Get-Version { (Get-Content "$app\data\flutter_assets\version.json" | ConvertFrom-Json).version }
+function Get-Version { (Get-Item "$app\null9.exe").VersionInfo.ProductVersion -replace '\+.*' }
 
 $release = '[{"tag_name": "0.3.1", "draft": false, "prerelease": false, "body": "- A change"}]'
 Set-Content "$Trial\releases" $release -NoNewline
