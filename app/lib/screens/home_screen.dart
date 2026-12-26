@@ -71,17 +71,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     listenable: Listenable.merge([_session.liveStatus, widget.app]),
     builder: (context, _) => Column(
       children: [
-        if (widget.app.notice case final notice?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-            child: Note(
-              text: notice,
-              action: OutlinedButton(
-                onPressed: widget.app.dismissNotice,
-                child: const Text('OK'),
+        for (final (notice, onDismiss) in [
+          (widget.app.notice, widget.app.dismissNotice),
+          (_session.callNotice, _session.dismissCallNotice),
+        ])
+          if (notice != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+              child: Note(
+                text: notice,
+                action: OutlinedButton(
+                  onPressed: onDismiss,
+                  child: const Text('OK'),
+                ),
               ),
             ),
-          ),
         if (_session.liveStatus.value
             case LiveStatus(isConnected: false, :final retryAt?)
             when _session.problem == null)

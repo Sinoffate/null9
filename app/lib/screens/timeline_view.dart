@@ -130,16 +130,16 @@ class _TimelineViewState extends State<TimelineView>
   }
 
   Future<void> _edit(Message message) async {
-    final changed = await showDialog<String>(
+    await showDialog<void>(
       context: context,
-      builder: (_) =>
-          _EditDialog(readMentions(message.body, _session.usernameOf)),
-    );
-    if (changed == null || !mounted) return;
-    final body = writeMentions(changed, _session.idOf);
-    if (body == message.body) return;
-    await _attempt(
-      () async => _timeline.apply(await _session.api.edit(message.id, body)),
+      builder: (_) => _EditDialog(
+        text: readMentions(message.body, _session.usernameOf),
+        onSave: (text) async {
+          final body = writeMentions(text, _session.idOf);
+          if (body == message.body) return;
+          _timeline.apply(await _session.api.edit(message.id, body));
+        },
+      ),
     );
   }
 
@@ -206,6 +206,15 @@ class _TimelineViewState extends State<TimelineView>
       itemBuilder: (context, index) {
         final gap = EdgeInsets.only(top: palette.gap);
         if (index == count) {
+          if (_timeline.olderProblem case final problem?) {
+            return Note(
+              text: problem.message,
+              action: OutlinedButton(
+                onPressed: _timeline.retryOlder,
+                child: const Text('Try again'),
+              ),
+            );
+          }
           if (_timeline.hasOlder) {
             return const Center(child: Text('Loading older messages…'));
           }
@@ -447,9 +456,12 @@ class _Composer extends StatelessWidget {
 }
 
 class _EditDialog extends StatefulWidget {
-  const _EditDialog(this.text);
+  const _EditDialog({required this.text, required this.onSave});
 
   final String text;
+
+  /// Throws an [ApiException] when it could not be saved.
+  final Future<void> Function(String text) onSave;
 
   @override
   State<_EditDialog> createState() => _EditDialogState();
@@ -457,6 +469,8 @@ class _EditDialog extends StatefulWidget {
 
 class _EditDialogState extends State<_EditDialog> {
   late final _text = TextEditingController(text: widget.text);
+  bool _isSaving = false;
+  String? _problem;
 
   @override
   void dispose() {
@@ -464,16 +478,43 @@ class _EditDialogState extends State<_EditDialog> {
     super.dispose();
   }
 
+  Future<void> _save() async {
+    setState(() {
+      _isSaving = true;
+      _problem = null;
+    });
+    try {
+      await widget.onSave(_text.text.trim());
+      if (mounted) Navigator.pop(context);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _problem = error.message;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Edit message'),
     content: SizedBox(
       width: 520,
-      child: TextField(
-        controller: _text,
-        autofocus: true,
-        minLines: 2,
-        maxLines: 12,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Flexible(
+            child: TextField(
+              controller: _text,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 12,
+            ),
+          ),
+          if (_problem case final problem?) Problem(problem),
+        ],
       ),
     ),
     actions: [
@@ -486,9 +527,9 @@ class _EditDialogState extends State<_EditDialog> {
         builder: (context, _) {
           final text = _text.text.trim();
           return FilledButton(
-            onPressed: text.isEmpty || _tooLong(text) > 0
+            onPressed: _isSaving || text.isEmpty || _tooLong(text) > 0
                 ? null
-                : () => Navigator.pop(context, _text.text.trim()),
+                : _save,
             child: const Text('Save'),
           );
         },

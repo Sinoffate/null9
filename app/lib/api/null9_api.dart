@@ -88,6 +88,10 @@ class ApiException implements Exception {
   final ApiProblem problem;
   final String message;
 
+  /// Whether the same request may work a little later.
+  bool get isPassing =>
+      problem == ApiProblem.offline || problem == ApiProblem.tooFast;
+
   @override
   String toString() => message;
 }

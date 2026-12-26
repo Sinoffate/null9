@@ -93,6 +93,58 @@ void main() {
     expect(timeline.problem, isNull);
   });
 
+  testWidgets('tries a failed load again by itself', (tester) async {
+    api.failure = ApiException.offline;
+    await timeline.load();
+    expect(timeline.needsLoad, isTrue);
+    api.failure = null;
+    await tester.pump(const Duration(seconds: 10));
+    expect(timeline.isLoaded, isTrue);
+    expect(timeline.needsLoad, isFalse);
+  });
+
+  test('waits to be asked after older messages could not load', () async {
+    api.pageSize = 1;
+    api.post('netcode', 'old');
+    api.post('netcode', 'new');
+    await timeline.load();
+    api.failure = ApiException.offline;
+    await timeline.loadOlder();
+    expect(timeline.olderProblem, ApiException.offline);
+    api
+      ..failure = null
+      ..log.clear();
+    await timeline.loadOlder();
+    expect(api.log, isEmpty);
+    await timeline.retryOlder();
+    expect(bodies(), ['old', 'new']);
+    expect(timeline.olderProblem, isNull);
+  });
+
+  test('drops an older page when everything was loaded again', () async {
+    api.pageSize = 1;
+    for (final body in ['a', 'b']) {
+      api.post('netcode', body);
+    }
+    await timeline.load();
+    final hold = api.holdPages = Completer();
+    final older = timeline.loadOlder();
+    await pumpEventQueue();
+    api.holdPages = null;
+    for (final body in ['missed', 'c']) {
+      api.post('netcode', body);
+    }
+    await timeline.load();
+    hold.complete();
+    await older;
+    expect(bodies(), ['c']);
+    expect(timeline.hasOlder, isTrue);
+    for (var n = 0; n < 3; n++) {
+      await timeline.loadOlder();
+    }
+    expect(bodies(), ['a', 'b', 'missed', 'c']);
+  });
+
   group('sending', () {
     test('shows the message at once and then the real one', () async {
       await timeline.load();
@@ -133,6 +185,18 @@ void main() {
       expect(timeline.pending, isEmpty);
       await timeline.sendWaiting();
       expect(bodies(), ['Hi']);
+    });
+
+    testWidgets('keeps the order when told to slow down', (tester) async {
+      timeline = Timeline.channel(api, 'netcode');
+      await timeline.load();
+      api.failure = const ApiException(ApiProblem.tooFast, 'Slow down.');
+      await timeline.send('one');
+      await timeline.send('two');
+      expect([for (final p in timeline.pending) p.problem], [null, null]);
+      api.failure = null;
+      await tester.pump(const Duration(seconds: 10));
+      expect(bodies(), ['one', 'two']);
     });
 
     test('says why a message was refused, and can try again', () async {

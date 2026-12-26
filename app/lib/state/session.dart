@@ -42,6 +42,7 @@ class Session extends ChangeNotifier {
   /// Why nothing could be loaded yet.
   ApiException? problem;
   Timer? _startAgain;
+  bool _isStarting = false;
 
   /// Whether [servers] came from the server yet.
   bool isLoaded = false;
@@ -62,6 +63,16 @@ class Session extends ChangeNotifier {
   final Map<String, String> _channelIds = {};
   final Map<String, Timeline> _timelines = {};
   Timeline? thread;
+
+  /// Closed threads that still have something to send or to finish writing, by
+  /// the message that started them.
+  final Map<String, Timeline> _closedThreads = {};
+
+  Iterable<Timeline> get _open => [
+    ..._timelines.values,
+    ?thread,
+    ..._closedThreads.values,
+  ];
 
   ValueListenable<LiveStatus> get liveStatus => _live.status;
 
@@ -99,6 +110,8 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> _start() async {
+    if (_isStarting) return;
+    _isStarting = true;
     try {
       account = await api.me();
       final found = await api.servers();
@@ -115,7 +128,9 @@ class Session extends ChangeNotifier {
     } on ApiException catch (error) {
       if (_isDisposed) return;
       problem = error;
-      _startAgain = Timer(const Duration(seconds: 10), start);
+      _startAgain = Timer(_pause, start);
+    } finally {
+      _isStarting = false;
     }
     notifyListeners();
   }
@@ -129,8 +144,12 @@ class Session extends ChangeNotifier {
     }
   }
 
-  /// Loads a server. Asking again while it loads makes it load once more after.
+  static const _pause = Duration(seconds: 10);
+  final Map<String, Timer> _loadLater = {};
+
+  /// Loads a server. Tries again by itself if the server could not answer. Asking again while it loads makes it load once more after.
   Future<void> _load(String serverId) {
+    _loadLater.remove(serverId)?.cancel();
     if (_loading[serverId] case final loading?) {
       _loadAgain.add(serverId);
       return loading;
@@ -151,15 +170,29 @@ class Session extends ChangeNotifier {
           needsMembers ? api.members(serverId) : Future.value(null),
         ).wait;
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
+        final old = _details[serverId];
         _details[serverId] = details;
+        servers = [
+          for (final server in servers)
+            server.id == serverId ? details : server,
+          if (!servers.any((server) => server.id == serverId)) details,
+        ];
+        _serverId ??= serverId;
+        _dropChannels({
+          for (final channel in old?.channels ?? const <Channel>[])
+            if (_channel(details, channel.id) == null) channel.id,
+        });
         if (members != null) _setMembers(serverId, members);
         for (final message in _sinceLoad.remove(serverId)!) {
           if (message.seq > details.seq) _count(serverId, message);
         }
         _tidy(serverId);
       } on ParallelWaitError {
-        // The live connection asks for it again once it is back.
         _sinceLoad.remove(serverId);
+        if (_isDisposed) return;
+        if (_cursors.containsKey(serverId)) {
+          _loadLater[serverId] = Timer(_pause, () => _load(serverId));
+        }
       }
       if (_isDisposed) return;
       notifyListeners();
@@ -193,9 +226,7 @@ class Session extends ChangeNotifier {
       }
     }
     if (serverId == _serverId) _openTimeline();
-    if (_callServerId == serverId && callChannel == null) {
-      unawaited(leaveCall());
-    }
+    if (_callServerId == serverId && callChannel == null) _loseCall();
   }
 
   void _openTimeline() {
@@ -203,7 +234,7 @@ class Session extends ChangeNotifier {
     if (open == null || open.kind != ChannelKind.text) return;
     if (!_timelines.containsKey(open.id)) {
       _timelines[open.id] = Timeline.channel(api, open.id)..load();
-    } else if (!timeline!.isLoaded) {
+    } else if (timeline!.needsLoad) {
       unawaited(timeline!.load());
     }
   }
@@ -228,7 +259,9 @@ class Session extends ChangeNotifier {
 
   void openThread(Message root) {
     _closeThread();
-    thread = Timeline.thread(api, root)..load();
+    final kept = _closedThreads.remove(root.id);
+    kept?.root = root;
+    thread = (kept ?? Timeline.thread(api, root))..load();
     notifyListeners();
   }
 
@@ -238,11 +271,34 @@ class Session extends ChangeNotifier {
   }
 
   void _closeThread() {
-    final closing = thread;
+    if (thread case final closing?) _closedThreads[closing.root!.id] = closing;
     thread = null;
-    // Widgets may still listen until the next frame.
-    if (closing != null) scheduleMicrotask(closing.dispose);
+    final done = [
+      for (final MapEntry(:key, :value) in _closedThreads.entries)
+        if (value.pending.isEmpty && value.draft.trim().isEmpty) key,
+    ];
+    _disposeLater([for (final id in done) _closedThreads.remove(id)!]);
   }
+
+  /// Forgets the messages of channels that are gone. They may come back with
+  /// more than was here.
+  void _dropChannels(Set<String> channelIds) {
+    final closing = [
+      for (final timeline in _open)
+        if (channelIds.contains(timeline.channelId)) timeline,
+    ];
+    if (closing.contains(thread)) thread = null;
+    _timelines.removeWhere((_, timeline) => closing.contains(timeline));
+    _closedThreads.removeWhere((_, timeline) => closing.contains(timeline));
+    _disposeLater(closing);
+  }
+
+  /// Widgets may still listen until the next frame.
+  void _disposeLater(List<Timeline> closing) => scheduleMicrotask(() {
+    for (final timeline in closing) {
+      timeline.dispose();
+    }
+  });
 
   void _onUpdate(LiveUpdate update) {
     switch (update) {
@@ -275,7 +331,9 @@ class Session extends ChangeNotifier {
 
   void _onReady(Map<String, int> cursors) {
     for (final MapEntry(key: serverId, value: seq) in cursors.entries) {
-      _cursors[serverId] = max(_cursors[serverId] ?? 0, seq);
+      // It may have been joined on another device in the meantime.
+      if (!_cursors.containsKey(serverId)) unawaited(_join(serverId, seq));
+      _cursors[serverId] = max(_cursors[serverId]!, seq);
     }
     // Reads on other devices are not repeated after a lost connection.
     for (final server in servers) {
@@ -284,8 +342,10 @@ class Session extends ChangeNotifier {
       }
     }
     _wasReady = true;
-    for (final timeline in [..._timelines.values, ?thread]) {
-      if (!timeline.isLoaded) unawaited(timeline.load());
+    for (final timeline in _open) {
+      // A closed thread loads when it is opened again.
+      final isClosed = _closedThreads.containsValue(timeline);
+      if (timeline.needsLoad && !isClosed) unawaited(timeline.load());
       unawaited(timeline.sendWaiting());
     }
   }
@@ -314,7 +374,9 @@ class Session extends ChangeNotifier {
   void _onMessage(Message message) {
     final timeline = _timelines[message.channelId];
     timeline?.apply(message);
-    thread?.apply(message);
+    for (final thread in [?thread, ..._closedThreads.values]) {
+      thread.apply(message);
+    }
     if (message.threadRootId == null) return;
     if (message.isDeleted) {
       unawaited(_refreshRoot(message));
@@ -398,28 +460,23 @@ class Session extends ChangeNotifier {
       notifyListeners();
     }
     final reply = thread?.messages.lastOrNull;
-    if (reply != null && reply.seq > _threadRead) {
-      _threadRead = reply.seq;
-      _ignoreProblems(api.markThreadRead(thread!.root!.id, reply.seq));
+    if (reply == null) return;
+    final rootId = thread!.root!.id;
+    if (reply.seq > (_threadReads[rootId] ?? 0)) {
+      _threadReads[rootId] = reply.seq;
+      _ignoreProblems(api.markThreadRead(rootId, reply.seq));
     }
   }
 
-  int _threadRead = 0;
+  /// The newest reply that was marked as read in each thread.
+  final Map<String, int> _threadReads = {};
 
   void _ignoreProblems(Future<void> request) =>
       unawaited(request.catchError((_) {}, test: (e) => e is ApiException));
 
-  Future<void> _join(String serverId, int seq) async {
+  Future<void> _join(String serverId, int seq) {
     _cursors[serverId] = max(_cursors[serverId] ?? 0, seq);
-    await _load(serverId);
-    final details = _details[serverId];
-    if (details == null || _isDisposed) return;
-    if (!servers.any((server) => server.id == serverId)) {
-      servers = [...servers, details];
-    }
-    _serverId ??= serverId;
-    if (_serverId == serverId) _tidy(serverId);
-    notifyListeners();
+    return _load(serverId);
   }
 
   void _forget(String serverId) {
@@ -429,6 +486,7 @@ class Session extends ChangeNotifier {
         if (server.id != serverId) server,
     ];
     _cursors.remove(serverId);
+    _loadLater.remove(serverId)?.cancel();
     _members.remove(serverId);
     _channelIds.remove(serverId);
     if (_serverId == serverId) {
@@ -436,17 +494,11 @@ class Session extends ChangeNotifier {
       _serverId = servers.firstOrNull?.id;
       _openTimeline();
     }
-    if (_callServerId == serverId) unawaited(leaveCall());
-    notifyListeners();
-    final closing = [
-      for (final channel in gone?.channels ?? const <Channel>[])
-        ?_timelines.remove(channel.id),
-    ];
-    scheduleMicrotask(() {
-      for (final timeline in closing) {
-        timeline.dispose();
-      }
+    if (_callServerId == serverId) _loseCall();
+    _dropChannels({
+      for (final channel in gone?.channels ?? const <Channel>[]) channel.id,
     });
+    notifyListeners();
   }
 
   Future<void> createServer(String name) async {
@@ -474,9 +526,32 @@ class Session extends ChangeNotifier {
   /// The most frames a second that the server's owner wants for a share.
   int? get maxFps => _maxFps;
 
-  /// Throws an [ApiException], a [CallAccessException] or a [CallException]
-  /// when it does not work out.
+  /// Why the last call ended or could not be joined, for the person to read.
+  String? callNotice;
+
+  void dismissCallNotice() => _sayOfCall(null);
+
+  void _sayOfCall(String? notice) {
+    callNotice = notice;
+    notifyListeners();
+  }
+
+  /// Joins the call in [channel]. If that does not work out, [callNotice] says
+  /// why, because the person may have gone elsewhere in the meantime.
   Future<void> joinCall(Channel channel, {required String testKey}) async {
+    _sayOfCall(null);
+    try {
+      await _joinCall(channel, testKey);
+    } on ApiException catch (error) {
+      _sayOfCall(error.message);
+    } on CallAccessException catch (error) {
+      _sayOfCall(error.message);
+    } on CallException catch (error) {
+      _sayOfCall(error.message);
+    }
+  }
+
+  Future<void> _joinCall(Channel channel, String testKey) async {
     final serverId = _serverId;
     final attempt = ++_callAttempt;
     // Signing out, leaving or losing the channel can happen during any wait.
@@ -510,7 +585,9 @@ class Session extends ChangeNotifier {
       rethrow;
     }
     // Leaving early may have found nothing to close yet.
-    if (isOff()) await calls.leave();
+    if (isOff()) return calls.leave();
+    // It can also end before this gets to know of it.
+    _onCallState();
   }
 
   /// Brings the call's channel on screen.
@@ -527,15 +604,23 @@ class Session extends ChangeNotifier {
     await calls.leave();
   }
 
+  void _loseCall() {
+    callNotice =
+        'You left the call, because its channel is gone or you may no longer '
+        'use it.';
+    unawaited(leaveCall());
+  }
+
   void _endCall() {
     _callServerId = _callChannelId = null;
     notifyListeners();
   }
 
   void _onCallState() {
-    if (calls.state.value.phase == CallPhase.idle && _callChannelId != null) {
-      _endCall();
-    }
+    final state = calls.state.value;
+    if (state.phase != CallPhase.idle || _callChannelId == null) return;
+    callNotice = state.notice ?? callNotice;
+    _endCall();
   }
 
   @override
@@ -551,7 +636,10 @@ class Session extends ChangeNotifier {
     calls.state.removeListener(_onCallState);
     _startAgain?.cancel();
     _live.stop();
-    for (final timeline in [..._timelines.values, ?thread]) {
+    for (final timer in _loadLater.values) {
+      timer.cancel();
+    }
+    for (final timeline in _open) {
       timeline.dispose();
     }
     api.close();

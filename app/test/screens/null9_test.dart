@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -274,6 +276,49 @@ void main() {
       expect(api.log, contains('read netcode ${late.seq}'));
     });
 
+    _testDesktop('asks before trying again for older messages', (tester) async {
+      for (var n = 1; n <= 60; n++) {
+        api.post('netcode', 'message $n');
+      }
+      await open(tester);
+      api
+        ..failure = ApiException.offline
+        ..log.clear();
+      final list = find.byType(ListView).last;
+      for (var n = 0; n < 5; n++) {
+        await tester.drag(list, const Offset(0, 2000));
+        await tester.pumpAndSettle();
+      }
+      expect(api.log, ['messages netcode']);
+      expect(find.text(ApiException.offline.message), findsOneWidget);
+      api.failure = null;
+      await tapOn(tester, button('Try again'));
+      expect(find.text(ApiException.offline.message), findsNothing);
+      await tester.drag(list, const Offset(0, 3000));
+      await tester.pumpAndSettle();
+      expect(message('message 1'), findsOneWidget);
+    });
+
+    _testDesktop('keeps an edit that could not be saved', (tester) async {
+      api.post('netcode', 'teh', by: 'ann');
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Message options'));
+      await tapOn(tester, find.text('Edit'));
+      api.failure = ApiException.offline;
+      final box = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(box, 'the');
+      await tapOn(tester, button('Save'));
+      expect(find.text(ApiException.offline.message), findsOneWidget);
+      expect(find.text('the'), findsOneWidget);
+      api.failure = null;
+      await tapOn(tester, button('Save'));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(message('the'), findsOneWidget);
+    });
+
     _testDesktop('says when chat is offline and keeps messages', (
       tester,
     ) async {
@@ -425,6 +470,36 @@ void main() {
       calls.joinError = const CallException('The microphone is blocked.');
       await join(tester);
       expect(find.text('The microphone is blocked.'), findsOneWidget);
+    });
+
+    _testDesktop('say why one ended, whatever is open', (tester) async {
+      await open(tester);
+      await join(tester);
+      await tapOn(tester, find.text('netcode'));
+      calls.state.value = const CallState(notice: 'Encryption stopped.');
+      await tester.pumpAndSettle();
+      expect(find.text('Encryption stopped.'), findsOneWidget);
+      await tapOn(tester, button('OK'));
+      expect(find.text('Encryption stopped.'), findsNothing);
+    });
+
+    _testDesktop('offer mute once it works', (tester) async {
+      final hold = calls.holdJoin = Completer();
+      await open(tester);
+      await join(tester);
+      expect(find.text('Joining Workshop'), findsOneWidget);
+      expect(tester.widget<ButtonStyleButton>(button('Mute')).enabled, isFalse);
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<ButtonStyleButton>(button('Mute')).enabled, isTrue);
+    });
+
+    _testDesktop('show no lock before anyone is in them', (tester) async {
+      await open(tester);
+      await join(tester);
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted with a test key'), findsNothing);
     });
   });
 

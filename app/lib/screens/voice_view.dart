@@ -1,8 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../api/null9_api.dart';
-import '../call/call_access.dart';
 import '../call/call_service.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -22,18 +20,15 @@ class VoiceView extends StatelessWidget {
     valueListenable: session.calls.state,
     builder: (context, state, _) => session.callChannel?.id == channel.id
         ? _InCall(session: session, state: state)
-        : _Join(session: session, channel: channel, notice: state.notice),
+        : _Join(session: session, channel: channel),
   );
 }
 
 class _Join extends StatefulWidget {
-  const _Join({required this.session, required this.channel, this.notice});
+  const _Join({required this.session, required this.channel});
 
   final Session session;
   final Channel channel;
-
-  /// Why the last call ended.
-  final String? notice;
 
   @override
   State<_Join> createState() => _JoinState();
@@ -42,7 +37,6 @@ class _Join extends StatefulWidget {
 class _JoinState extends State<_Join> {
   final _testKey = TextEditingController();
   bool _isBusy = false;
-  String? _problem;
 
   @override
   void dispose() {
@@ -52,19 +46,8 @@ class _JoinState extends State<_Join> {
 
   Future<void> _join() async {
     if (_isBusy) return;
-    setState(() {
-      _isBusy = true;
-      _problem = null;
-    });
-    try {
-      await widget.session.joinCall(widget.channel, testKey: _testKey.text);
-    } on ApiException catch (error) {
-      _problem = error.message;
-    } on CallAccessException catch (error) {
-      _problem = error.message;
-    } on CallException catch (error) {
-      _problem = error.message;
-    }
+    setState(() => _isBusy = true);
+    await widget.session.joinCall(widget.channel, testKey: _testKey.text);
     if (mounted) setState(() => _isBusy = false);
   }
 
@@ -81,7 +64,6 @@ class _JoinState extends State<_Join> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 16,
             children: [
-              if (widget.notice case final notice?) Note(text: notice),
               if (!mayConnect)
                 const Text(
                   'You may not join calls here. Ask someone who manages the '
@@ -102,7 +84,6 @@ class _JoinState extends State<_Join> {
                   isEnabled: !_isBusy,
                   onSubmitted: _join,
                 ),
-                if (_problem case final problem?) Problem(problem),
                 FilledButton(
                   onPressed: _isBusy ? null : _join,
                   child: Text(

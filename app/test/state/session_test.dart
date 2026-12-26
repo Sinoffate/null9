@@ -172,6 +172,60 @@ void main() {
     expect(session.timeline!.messages.single.body, 'missed');
   });
 
+  testWidgets('keeps trying to load what a resync asked for', (tester) async {
+    session.start();
+    await tester.pump();
+    live.ready({'s1': 100});
+    await tester.pump();
+    final missed = api.post('releases', 'missed');
+    api.post('netcode', 'missed too');
+    api.serverList = [
+      api.serverList.single.withChannels([
+        for (final channel in api.serverList.single.channels)
+          channel.id == 'releases' ? channel.withRead(unread: 1) : channel,
+      ]),
+    ];
+    api.failure = ApiException.offline;
+    live.push({'type': 'resync', 'server_id': 's1', 'seq': missed.seq + 1});
+    await tester.pump();
+    expect(session.timeline!.messages, isEmpty);
+    api.failure = null;
+    await tester.pump(const Duration(seconds: 10));
+    expect(session.timeline!.messages.single.body, 'missed too');
+    expect(channel('releases').unread, 1);
+    expect(session.nameOf('ben'), 'Ben');
+  });
+
+  test('shows a server that was joined elsewhere while offline', () async {
+    await start();
+    live.drop();
+    await pumpEventQueue();
+    api.serverList = [
+      ...api.serverList,
+      const ServerDetails(id: 's2', name: 'Friday raids', seq: 7),
+    ];
+    session.tryNow();
+    await pumpEventQueue();
+    live.ready({'s1': 100, 's2': 7});
+    await pumpEventQueue();
+    expect([for (final s in session.servers) s.id], ['s1', 's2']);
+  });
+
+  test('starts once however often it is asked to', () async {
+    api.failure = ApiException.offline;
+    session.start();
+    await pumpEventQueue();
+    api
+      ..failure = null
+      ..log.clear();
+    session
+      ..tryNow()
+      ..tryNow();
+    await pumpEventQueue();
+    expect(api.log.where((line) => line == 'me'), hasLength(1));
+    expect(live.attempts, 1);
+  });
+
   test('sends waiting messages when the connection is back', () async {
     await start();
     api.failure = ApiException.offline;
@@ -215,7 +269,97 @@ void main() {
     expect(session.channel!.id, 'netcode');
   });
 
+  test('loads a channel again when it comes back', () async {
+    await start();
+    final all = api.serverList;
+    api.serverList = [
+      all.single.withChannels([
+        for (final channel in all.single.channels)
+          if (channel.id != 'netcode') channel,
+      ]),
+    ];
+    live.event('access_changed', 105);
+    await pumpEventQueue();
+    expect(session.channel!.id, 'releases');
+    api.post('netcode', 'missed');
+    api.serverList = all;
+    live.event('access_changed', 110);
+    await pumpEventQueue();
+    session.selectChannel('netcode');
+    await pumpEventQueue();
+    expect(session.timeline!.messages.single.body, 'missed');
+  });
+
   group('threads', () {
+    test('send waiting replies after being closed', () async {
+      final root = api.post('netcode', 'root');
+      await start();
+      session.openThread(root);
+      await pumpEventQueue();
+      api.failure = ApiException.offline;
+      await session.thread!.send('late reply');
+      session.selectChannel('releases');
+      live.drop();
+      await pumpEventQueue();
+      api.failure = null;
+      session.tryNow();
+      await pumpEventQueue();
+      live.ready({'s1': 101});
+      await pumpEventQueue();
+      expect(api.posted.last.body, 'late reply');
+      expect(api.posted.last.threadRootId, root.id);
+    });
+
+    test('keep what was started when they are opened again', () async {
+      final root = api.post('netcode', 'root');
+      final other = api.post('netcode', 'other');
+      await start();
+      session.openThread(root);
+      session.thread!.draft = 'half a thought';
+      session.openThread(other);
+      expect(session.thread!.draft, '');
+      api.post('netcode', 'reply', root: root.id);
+      session.openThread(root);
+      await pumpEventQueue();
+      expect(session.thread!.draft, 'half a thought');
+      expect(session.thread!.messages.single.body, 'reply');
+    });
+
+    test('are forgotten with their channel', () async {
+      final root = api.post('netcode', 'root');
+      await start();
+      session.openThread(root);
+      api.failure = ApiException.offline;
+      await session.thread!.send('too late');
+      api
+        ..failure = null
+        ..serverList = [api.serverList.single.withChannels(const [])];
+      live.event('access_changed', 105);
+      await pumpEventQueue();
+      expect(session.thread, isNull);
+      api.log.clear();
+      live.ready({'s1': 105});
+      await pumpEventQueue();
+      expect(api.log, isNot(contains('send too late')));
+    });
+
+    test('are each marked as read', () async {
+      final first = api.post('netcode', 'first');
+      final second = api.post('netcode', 'second');
+      final early = api.post('netcode', 'early', root: first.id);
+      final late = api.post('netcode', 'late', root: second.id);
+      await start();
+      for (final root in [second, first, second]) {
+        session.openThread(root);
+        await pumpEventQueue();
+        session.markRead();
+      }
+      expect(api.log.where((line) => line.startsWith('read thread')), [
+        'read thread ${second.id} ${late.seq}',
+        'read thread ${first.id} ${early.seq}',
+      ]);
+    });
+
     test('open beside the channel and take live replies', () async {
       await start();
       final root = api.post('netcode', 'root');
@@ -272,6 +416,26 @@ void main() {
       await session.joinCall(channel('workshop'), testKey: key);
       calls.state.value = const CallState(notice: 'The call ended.');
       expect(session.callChannel, isNull);
+      expect(session.callNotice, 'The call ended.');
+      session.dismissCallNotice();
+      expect(session.callNotice, isNull);
+    });
+
+    test('say why they could not be joined', () async {
+      await start();
+      calls.joinError = const CallException('No microphone.');
+      await session.joinCall(channel('workshop'), testKey: key);
+      expect(session.callNotice, 'No microphone.');
+      expect(session.callChannel, isNull);
+      calls.joinError = null;
+      await session.joinCall(channel('workshop'), testKey: 'short');
+      expect(session.callNotice, contains('16'));
+      api.failure = ApiException.offline;
+      await session.joinCall(channel('workshop'), testKey: key);
+      expect(session.callNotice, ApiException.offline.message);
+      api.failure = null;
+      await session.joinCall(channel('workshop'), testKey: key);
+      expect(session.callNotice, isNull);
     });
 
     test('are left when you lose access to the channel', () async {
@@ -280,6 +444,7 @@ void main() {
       live.push({'type': 'removed', 'server_id': 's1'});
       await pumpEventQueue();
       expect(calls.leaveCount, 1);
+      expect(session.callNotice, contains('You left the call'));
     });
 
     /// Starts to join, holds it at each wait in turn, and does [meanwhile].

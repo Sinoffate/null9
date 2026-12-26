@@ -48,6 +48,7 @@ class FakeCallService implements CallService {
   Future<void> join(CallAccess access) async {
     if (joinError case final error?) throw error;
     joined = access;
+    state.value = const CallState(phase: CallPhase.joining);
     await holdJoin?.future;
     state.value = const CallState(phase: CallPhase.inCall, people: [me]);
   }

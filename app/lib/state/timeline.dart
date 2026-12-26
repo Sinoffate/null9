@@ -16,7 +16,7 @@ class PendingMessage {
   final String nonce;
   final DateTime createdAt;
 
-  /// The server could not be reached. It is sent once that works again.
+  /// The server could not take it yet. It is sent once that works again.
   bool isWaiting = false;
 
   /// Why the server refused it.
@@ -64,40 +64,81 @@ class Timeline extends ChangeNotifier {
 
   bool isLoaded = false;
   bool hasOlder = false;
+
+  /// Whether what is here may be out of date.
+  bool needsLoad = true;
   ApiException? problem;
+
+  /// Why older messages could not be loaded. Nothing tries again until asked.
+  ApiException? olderProblem;
 
   /// What arrived live during a request. It is newer than the answer.
   final Map<String, Message> _sinceRequest = {};
   int _requests = 0;
+
+  /// Counts the loads. Answers from before the latest one no longer fit.
+  int _load = 0;
   bool _isLoadingOlder = false;
   bool _isDisposed = false;
   Future<void> _sending = Future.value();
   Timer? _retryTimer;
+  Timer? _loadTimer;
+  static const _pause = Duration(seconds: 10);
 
-  /// Loads the newest messages, replacing what is there.
-  Future<void> load() => _request(null);
+  /// Loads the newest messages, replacing what is there. Tries again by itself
+  /// if the server could not answer.
+  Future<void> load() {
+    _loadTimer?.cancel();
+    _load++;
+    needsLoad = true;
+    return _request(null);
+  }
 
   Future<void> loadOlder() async {
-    if (_isLoadingOlder || !hasOlder || _messages.isEmpty) return;
+    if (_isLoadingOlder ||
+        !hasOlder ||
+        _messages.isEmpty ||
+        olderProblem != null) {
+      return;
+    }
     _isLoadingOlder = true;
     await _request(_messages.first.seq);
     _isLoadingOlder = false;
   }
 
+  Future<void> retryOlder() {
+    olderProblem = null;
+    notifyListeners();
+    return loadOlder();
+  }
+
   Future<void> _request(int? before) async {
+    final load = _load;
     _requests++;
     try {
       final page = switch (root) {
         final root? => await _api.replies(root.id, before: before),
         null => await _api.messages(channelId, before: before),
       };
+      if (load != _load) return;
       hasOlder = page.hasMore;
       _messages = [...page.messages, if (before != null) ..._messages];
-      isLoaded = true;
-      problem = null;
+      if (before == null) {
+        isLoaded = true;
+        needsLoad = false;
+        problem = olderProblem = null;
+      }
       _sinceRequest.values.forEach(_put);
     } on ApiException catch (error) {
-      problem = error;
+      if (load != _load) return;
+      if (before != null) {
+        olderProblem = error;
+      } else {
+        problem = error;
+        if (error.isPassing && !_isDisposed) {
+          _loadTimer = Timer(_pause, this.load);
+        }
+      }
     } finally {
       if (--_requests == 0) _sinceRequest.clear();
       notifyListeners();
@@ -181,12 +222,12 @@ class Timeline extends ChangeNotifier {
         apply(sent);
         if (root != null) noteReply(sent);
       } on ApiException catch (error) {
-        if (error.problem == ApiProblem.offline) {
+        if (error.isPassing) {
           for (final pending in _pending) {
             pending.isWaiting = true;
           }
           if (!_isDisposed) {
-            _retryTimer = Timer(const Duration(seconds: 10), sendWaiting);
+            _retryTimer = Timer(_pause, sendWaiting);
           }
           notifyListeners();
           return;
@@ -206,6 +247,7 @@ class Timeline extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _retryTimer?.cancel();
+    _loadTimer?.cancel();
     super.dispose();
   }
 }

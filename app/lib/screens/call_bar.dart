@@ -78,8 +78,13 @@ class CallBar extends StatelessWidget {
             text: state.isMuted ? 'Unmute' : 'Mute',
             back: state.isMuted ? palette.accent : palette.selection,
             front: state.isMuted ? palette.onAccent : palette.listText,
-            onTap: () =>
-                attemptCall(context, () => calls.setMuted(!state.isMuted)),
+            // There is no microphone to mute yet while joining.
+            onTap: state.phase == CallPhase.joining
+                ? null
+                : () => attemptCall(
+                    context,
+                    () => calls.setMuted(!state.isMuted),
+                  ),
           ),
           if (!isPhone && canShare(calls))
             if (state.shares.any((share) => share.isMine))
@@ -182,7 +187,9 @@ class EncryptionSign extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isChecked = state.people.every((person) => person.isEncrypted);
+    final isChecked =
+        state.people.isNotEmpty &&
+        state.people.every((person) => person.isEncrypted);
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
