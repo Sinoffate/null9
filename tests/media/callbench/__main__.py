@@ -7,6 +7,7 @@ import multiprocessing
 import statistics
 import sys
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 
 from callbench import analysis, call, report, server, sounds
 from callbench.impair import Impairment
@@ -35,6 +36,9 @@ def arguments():
     parser.add_argument("--frame", type=int, choices=[10, 20], default=20, metavar="MS",
                         help="sound in each packet, 10 or 20 ms")
     parser.add_argument("--music", action="store_true", help="also play music, which takes longer")
+    parser.add_argument("--dtx", action="store_true",
+                        help="silence detection: send almost nothing during pauses")
+    parser.add_argument("--pauses", action="store_true", help="also play speech with pauses")
     parser.add_argument("--no-encryption", action="store_true")
     parser.add_argument("--seed", type=int, default=1, help="picks which packets are lost")
     parser.add_argument("--json", action="store_true")
@@ -67,8 +71,16 @@ def run(options):
         channels=2 if options.stereo else 1,
         constant=options.constant,
         frame_ms=options.frame,
+        silence_detection=options.dtx,
     )
-    clips = {clip.name: clip.samples() for clip in sounds.CLIPS if options.music or not clip.music}
+    chosen = [clip for clip in sounds.CLIPS if options.music or not clip.music]
+    if options.pauses:
+        chosen.append(sounds.PAUSES)
+    clips = {clip.name: clip.samples() for clip in chosen}
+    words = {
+        clip.name: partial(sounds.words, seconds=clip.pause_seconds, repeat=clip.repeat)
+        for clip in chosen
+    }
     sound, starts = sounds.playlist(clips)
     heard = asyncio.run(hold_calls(options, profile, sound))
 
@@ -76,12 +88,15 @@ def run(options):
     # Workers start fresh, because copying a process that has threads can hang it.
     with ProcessPoolExecutor(mp_context=multiprocessing.get_context("spawn")) as pool:
         alone = {
-            name: pool.submit(sounds.score, clip, sounds.opus_alone(clip, profile))
+            name: pool.submit(
+                sounds.score, words[name](clip),
+                words[name](sounds.opus_alone(clip, profile)[: len(clip)]),
+            )
             for name, clip in clips.items()
         }
         waiting = {
             percent: measure(
-                pool, calls, clips, starts, len(calls) if percent else SCORED_WITHOUT_LOSS
+                pool, calls, clips, words, starts, len(calls) if percent else SCORED_WITHOUT_LOSS
             )
             for percent, calls in heard.items()
         }
@@ -104,7 +119,7 @@ def run(options):
         }
 
 
-def measure(pool, calls, clips, starts, scored):
+def measure(pool, calls, clips, words, starts, scored):
     """Delay over all calls, and for each clip its pending scores and longest gap."""
     every_delay = []
     measured = {name: ([], []) for name in clips}
@@ -119,7 +134,7 @@ def measure(pool, calls, clips, starts, scored):
             gaps.append(analysis.longest_gap_ms(sent[part], received[part], sounds.RATE))
             if number < scored:
                 piece = received[start + late :][: len(clip)]
-                scores.append(pool.submit(sounds.score, clip, piece))
+                scores.append(pool.submit(sounds.score, words[name](clip), words[name](piece)))
     return analysis.summary(every_delay), {
         name: (scores, None if None in gaps else max(gaps))
         for name, (scores, gaps) in measured.items()

@@ -27,7 +27,7 @@ All targets use the same setup, so that results can be compared.
 | Voice delay, desktop to desktop | Median 120 ms or less, 95% under 150 ms | Click played into one microphone, recorded at the other speaker |
 | Voice delay with Android | Median 180 ms or less | Same, with the phone's own speaker and microphone |
 | Voice quality, good network | Within 0.2 of Opus alone on the ViSQOL scale | Same speech clips through Opus only, then through a call |
-| Voice quality, 5% packet loss | Within 0.5 of Opus alone, no gap over 100 ms | Same clips with loss added on the network |
+| Voice quality, 5% random packet loss | Within 0.5 of Opus alone, no gap over 100 ms | Same clips with loss added on the network |
 | Listening test | Most listeners rate Null9 equal to or better than TeamSpeak | Blind comparison, at least 5 people |
 | Screen sharing | 1080p at 28 frames a second or more, 250 ms delay or less | On-screen timer filmed next to the viewer's screen |
 | Server CPU in the load test | 50% or less of the machine | Average over 10 minutes |
@@ -67,7 +67,9 @@ share window, and recommends settings that stay smooth. This is [#29](https://gi
 - **Delay.** ITU-T G.114 says most uses feel natural under 150 ms. A small
   university test measured Jitsi, which also uses WebRTC, at 235 ms there and
   back on a local network, or about 118 ms one way. That makes 120 ms demanding
-  but realistic.
+  but realistic. In the [first tests](https://github.com/Sinoffate/null9/pull/66) the median was
+  101 ms, of which about 18 ms was the test's own recording. That leaves about
+  37 ms for a real microphone and speaker. If they need more, try 10 ms packets.
 - **Quality.** Comparing with Opus alone shows what the app and network cost,
   whatever the voice. The 0.2 and 0.5 limits are our estimates. The first
   baseline run may show that they need changing; if so, the project owner decides.
@@ -76,7 +78,11 @@ share window, and recommends settings that stay smooth. This is [#29](https://gi
   core, so 50% of two cores leaves room.
 - **Upload speed matters more than CPU.** One 5 Mbps screen share to 24 people
   needs about 120 Mbps of upload from the server. A 10-person call needs about
-  45 Mbps. Many home connections cannot do this.
+  45 Mbps. Many home connections cannot do this. Voice takes
+  108 kbps from each person talking to each listener, and about 9 kbps from someone
+  unmuted but quiet. A call of 25 with everyone unmuted and 5 talking needs about
+  17 Mbps for voice alone. In loud rooms silence is not detected, so the worst case
+  is about 65 Mbps.
 
 ## Risks to settle first
 
@@ -89,13 +95,19 @@ share window, and recommends settings that stay smooth. This is [#29](https://gi
    to add some of this ourselves with either kit. [#27](https://github.com/Sinoffate/null9/issues/27) finds out how much.
 3. **Lost packets with encryption on.** The Flutter kit turns off its duplicate
    audio packets (RED) whenever end-to-end encryption is on. The 5% loss target
-   therefore depends on Opus's built-in repair. Test this early.
+   therefore depends on Opus's built-in repair. In the [first tests](https://github.com/Sinoffate/null9/pull/66),
+   random loss met the target, with a longest gap of 80 ms. Bursts of about 60 ms
+   did not: the longest gap was 230 ms, or 160 ms with 10 ms packets. The project
+   owner decided on 2026-12-26 that step 2 passes on random loss. [#4](https://github.com/Sinoffate/null9/issues/4) records
+   bursts with no pass mark, and [#72](https://github.com/Sinoffate/null9/issues/72) improves them in step 3.
 4. **What the server can still see.** Whoever runs the server can see who speaks
    and when, but not what they say. Turning off silence detection would not hide
-   this, so it stays on.
+   this, so it stays on. It saves upload, and in the
+   [first tests](https://github.com/Sinoffate/null9/pull/66) it cost little or no quality.
 5. **Packet sizes.** Opus normally varies packet size with the sound, and sizes
-   stay visible after encryption. Measure Opus at a constant bitrate in
-   [#2](https://github.com/Sinoffate/null9/issues/2), and use it if quality holds at 96 kbps.
+   stay visible after encryption. A constant bitrate hides this, and the
+   [first tests](https://github.com/Sinoffate/null9/pull/66) found no measurable loss of quality at 96 kbps. LiveKit has
+   no setting for it, so the app needs its own change, in [#67](https://github.com/Sinoffate/null9/issues/67).
 
 The first two risks decide the client kit in [#7](https://github.com/Sinoffate/null9/issues/7). Compare three options:
 
@@ -134,7 +146,8 @@ Only four things make one track wait for another:
 2. The key design ([#12](https://github.com/Sinoffate/null9/issues/12)) comes before keys go into the client ([#9](https://github.com/Sinoffate/null9/issues/9)).
 3. The call access token format ([#17](https://github.com/Sinoffate/null9/issues/17)) comes before the client uses real sign-in.
    Until then the client uses tokens made by a development script.
-4. Measurements against targets ([#4](https://github.com/Sinoffate/null9/issues/4)) need the client ([#8](https://github.com/Sinoffate/null9/issues/8)) and keys ([#9](https://github.com/Sinoffate/null9/issues/9)).
+4. Measurements against targets ([#4](https://github.com/Sinoffate/null9/issues/4)) need the client ([#8](https://github.com/Sinoffate/null9/issues/8)), keys ([#9](https://github.com/Sinoffate/null9/issues/9))
+   and the final voice settings ([#67](https://github.com/Sinoffate/null9/issues/67)).
 
 ## Tasks
 
@@ -143,11 +156,12 @@ Only four things make one track wait for another:
 | [#1](https://github.com/Sinoffate/null9/issues/1) Run a pinned LiveKit server | `network-engineer` | |
 | [#2](https://github.com/Sinoffate/null9/issues/2) Build the delay and quality tests | `network-engineer` | |
 | [#3](https://github.com/Sinoffate/null9/issues/3) Load test the server | `network-engineer` | [#1](https://github.com/Sinoffate/null9/issues/1) |
-| [#4](https://github.com/Sinoffate/null9/issues/4) Measure the client against every target | `network-engineer` | [#2](https://github.com/Sinoffate/null9/issues/2), [#3](https://github.com/Sinoffate/null9/issues/3), [#9](https://github.com/Sinoffate/null9/issues/9), [#10](https://github.com/Sinoffate/null9/issues/10), [#27](https://github.com/Sinoffate/null9/issues/27) |
+| [#4](https://github.com/Sinoffate/null9/issues/4) Measure the client against every target | `network-engineer` | [#2](https://github.com/Sinoffate/null9/issues/2), [#3](https://github.com/Sinoffate/null9/issues/3), [#9](https://github.com/Sinoffate/null9/issues/9), [#10](https://github.com/Sinoffate/null9/issues/10), [#27](https://github.com/Sinoffate/null9/issues/27), [#67](https://github.com/Sinoffate/null9/issues/67) |
 | [#5](https://github.com/Sinoffate/null9/issues/5) Test Linux screen sharing | `software-engineer` | |
 | [#7](https://github.com/Sinoffate/null9/issues/7) Choose the client kit | `software-engineer` | [#5](https://github.com/Sinoffate/null9/issues/5), first findings from [#27](https://github.com/Sinoffate/null9/issues/27) |
 | [#8](https://github.com/Sinoffate/null9/issues/8) Hold a call on all three platforms | `software-engineer` | [#7](https://github.com/Sinoffate/null9/issues/7) |
 | [#9](https://github.com/Sinoffate/null9/issues/9) Encrypt calls with the agreed keys | `network-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8), [#12](https://github.com/Sinoffate/null9/issues/12) |
+| [#67](https://github.com/Sinoffate/null9/issues/67) Send voice at a constant bitrate from the app | `network-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8) |
 | [#10](https://github.com/Sinoffate/null9/issues/10) Share a screen from Windows and Linux | `software-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8) |
 | [#27](https://github.com/Sinoffate/null9/issues/27) Use graphics hardware for screen sharing | `network-engineer` | [#7](https://github.com/Sinoffate/null9/issues/7) to finish |
 | [#11](https://github.com/Sinoffate/null9/issues/11) Reconnect without help | `network-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8) |

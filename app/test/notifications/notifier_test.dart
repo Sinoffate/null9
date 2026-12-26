@@ -1,0 +1,228 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/notifications/notifier.dart';
+import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/notifications/system_notices.dart';
+
+class FakeNotices implements SystemNotices {
+  final visible = <int, Notice>{};
+  late void Function(int id) click;
+  bool broken = false;
+  Completer<void>? slow;
+
+  @override
+  Future<void> start({required void Function(int id) onOpened}) async =>
+      click = onOpened;
+
+  @override
+  Future<void> show(Notice notice) async {
+    if (broken) throw StateError('no notification service');
+    await slow?.future;
+    visible[notice.id] = notice;
+  }
+
+  @override
+  Future<void> clear(int id) async => visible.remove(id);
+
+  @override
+  Future<void> clearAll() async => visible.clear();
+}
+
+final _now = DateTime.utc(2026, 12, 26, 12);
+
+Arrival _message({
+  int seq = 10,
+  String channel = 'general',
+  String? thread,
+  bool mention = false,
+  bool followed = false,
+  Duration age = Duration.zero,
+}) => Arrival(
+  messageId: 'message-$seq',
+  serverId: 'home',
+  channelId: channel,
+  threadRootId: thread,
+  seq: seq,
+  createdAt: _now.subtract(age),
+  authorName: 'Ana',
+  channelName: channel,
+  serverName: 'Home',
+  text: 'Dinner at eight?',
+  isMention: mention,
+  isFollowedThread: followed,
+);
+
+void main() {
+  late FakeNotices system;
+  late ValueNotifier<NotificationSettings> settings;
+  late List<Arrival> opened;
+  String? onScreen;
+  late Notifier notifier;
+
+  setUp(() async {
+    system = FakeNotices();
+    settings = ValueNotifier(const NotificationSettings());
+    opened = [];
+    onScreen = null;
+    notifier = Notifier(
+      system: system,
+      settings: settings,
+      isOnScreen: (arrival) => arrival.conversationId == onScreen,
+      open: opened.add,
+      now: () => _now,
+    );
+    await notifier.start();
+  });
+
+  Future<bool> shows(Arrival arrival) async {
+    system.visible.clear();
+    await notifier.arrived(arrival);
+    return system.visible.isNotEmpty;
+  }
+
+  group('which messages', () {
+    test('mentions and followed threads only, unless asked', () async {
+      expect(await shows(_message()), isFalse);
+      expect(await shows(_message(mention: true)), isTrue);
+      expect(await shows(_message(thread: 't', followed: true)), isTrue);
+      expect(await shows(_message(thread: 't')), isFalse);
+    });
+
+    test('all messages', () async {
+      settings.value = settings.value.withServer('home', NotifyLevel.all);
+      expect(await shows(_message()), isTrue);
+      expect(await shows(_message(thread: 't')), isFalse);
+      expect(await shows(_message(thread: 't', mention: true)), isTrue);
+    });
+
+    test('nothing means no mentions either', () async {
+      settings.value = settings.value.withServer('home', NotifyLevel.nothing);
+      expect(await shows(_message(mention: true)), isFalse);
+      expect(await shows(_message(thread: 't', followed: true)), isFalse);
+    });
+
+    test('a channel can differ from its server, and follow it again', () async {
+      settings.value = settings.value
+          .withServer('home', NotifyLevel.nothing)
+          .withChannel('general', NotifyLevel.all);
+      expect(await shows(_message()), isTrue);
+      expect(await shows(_message(channel: 'other')), isFalse);
+      settings.value = settings.value.withChannel('general', null);
+      expect(await shows(_message()), isFalse);
+    });
+
+    test('do not disturb silences everything', () async {
+      settings.value = settings.value
+          .withChannel('general', NotifyLevel.all)
+          .copyWith(doNotDisturb: true);
+      expect(await shows(_message(mention: true)), isFalse);
+    });
+
+    test('not what is on screen', () async {
+      onScreen = 'general';
+      expect(await shows(_message(mention: true)), isFalse);
+      expect(await shows(_message(thread: 't', mention: true)), isTrue);
+    });
+
+    test('not old messages after a lost connection', () async {
+      const old = Duration(minutes: 3);
+      expect(await shows(_message(mention: true, age: old)), isFalse);
+    });
+
+    test('not what another device has already read', () async {
+      await notifier.read('general', 10);
+      expect(await shows(_message(seq: 10, mention: true)), isFalse);
+      expect(await shows(_message(seq: 11, mention: true)), isTrue);
+    });
+  });
+
+  group('what they say', () {
+    test('who, where and what', () async {
+      await notifier.arrived(_message(mention: true));
+      expect(system.visible.values.single.title, 'Ana · #general · Home');
+      expect(system.visible.values.single.body, 'Dinner at eight?');
+    });
+
+    test('the text can be hidden', () async {
+      settings.value = settings.value.copyWith(hideText: true);
+      await notifier.arrived(_message(mention: true));
+      final notice = system.visible.values.single;
+      expect('${notice.title} ${notice.body}', isNot(contains('Dinner')));
+    });
+  });
+
+  group('one for each channel or thread', () {
+    test('a newer message replaces the last one', () async {
+      await notifier.arrived(_message(seq: 1, mention: true));
+      await notifier.arrived(_message(seq: 2, mention: true));
+      await notifier.arrived(_message(seq: 3, thread: 't', mention: true));
+      expect(system.visible, hasLength(2));
+    });
+
+    test('reading clears it, but not when a newer message came', () async {
+      await notifier.arrived(_message(seq: 5, mention: true));
+      await notifier.read('general', 4);
+      expect(system.visible, hasLength(1));
+      await notifier.read('general', 5);
+      expect(system.visible, isEmpty);
+    });
+
+    test('reading clears it even while it is still being shown', () async {
+      system.slow = Completer();
+      final showing = notifier.arrived(_message(seq: 5, mention: true));
+      final reading = notifier.read('general', 5);
+      system.slow!.complete();
+      await Future.wait([showing, reading]);
+      expect(system.visible, isEmpty);
+    });
+
+    test('deleting its message clears it, but an older one does not', () async {
+      await notifier.arrived(_message(seq: 1, mention: true));
+      await notifier.arrived(_message(seq: 2, mention: true));
+      await notifier.deleted('message-1');
+      expect(system.visible, hasLength(1));
+      await notifier.deleted('message-2');
+      expect(system.visible, isEmpty);
+    });
+
+    test('losing a channel clears it and its threads', () async {
+      await notifier.arrived(_message(seq: 1, mention: true));
+      await notifier.arrived(_message(seq: 2, thread: 't', mention: true));
+      await notifier.arrived(_message(seq: 3, channel: 'other', mention: true));
+      await notifier.lostChannel('general');
+      expect(system.visible.values.single.title, contains('#other'));
+    });
+
+    test('the next person is not held to what the last one read', () async {
+      await notifier.read('general', 10);
+      await notifier.clearAll();
+      expect(await shows(_message(seq: 5, mention: true)), isTrue);
+    });
+
+    test('ending the session clears everything', () async {
+      await notifier.arrived(_message(seq: 1, mention: true));
+      await notifier.arrived(_message(seq: 2, channel: 'other', mention: true));
+      await notifier.clearAll();
+      expect(system.visible, isEmpty);
+    });
+
+    test('clicking opens the newest message', () async {
+      await notifier.arrived(_message(seq: 1, mention: true));
+      await notifier.arrived(_message(seq: 2, mention: true));
+      system.click(system.visible.keys.single);
+      expect(opened.single.seq, 2);
+    });
+  });
+
+  test('says when the system refuses, and recovers', () async {
+    system.broken = true;
+    await notifier.arrived(_message(seq: 1, mention: true));
+    expect(notifier.working.value, isFalse);
+    system.broken = false;
+    await notifier.arrived(_message(seq: 2, mention: true));
+    expect(notifier.working.value, isTrue);
+    expect(system.visible, hasLength(1));
+  });
+}
