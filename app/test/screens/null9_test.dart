@@ -7,6 +7,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
@@ -32,6 +33,18 @@ void _testDesktop(String about, WidgetTesterCallback body) => testWidgets(
   about,
   body,
   variant: TargetPlatformVariant.only(TargetPlatform.linux),
+);
+
+OutgoingFile _file(String name, {int size = 1}) => OutgoingFile(
+  name: name,
+  size: size,
+  open: () => Stream.fromIterable(
+    size == 1
+        ? [
+            [1],
+          ]
+        : [List.filled(size ~/ 2, 1), List.filled(size - size ~/ 2, 1)],
+  ),
 );
 
 void main() {
@@ -405,6 +418,69 @@ void main() {
       await tapOn(tester, button('Change it'));
       expect(find.text('oops @ben'), findsOneWidget);
       expect(find.textContaining('Not sent.'), findsNothing);
+    });
+
+    _testDesktop('sends files without any text', (tester) async {
+      await open(tester);
+      expect(find.byTooltip('Add files'), findsOneWidget);
+      final files = app.session!.timeline!.draftFiles;
+      files.value = [_file('a.txt'), _file('b.txt')];
+      await tester.pump();
+      await tapOn(tester, find.byTooltip('Remove b.txt'));
+      expect(find.text('b.txt, 1 byte'), findsNothing);
+      await tapOn(tester, find.byTooltip('Send'));
+      await tester.pumpAndSettle();
+      expect(files.value, isEmpty);
+      expect(api.posted.single.body, '');
+      expect(api.posted.single.files.single.name, 'a.txt');
+      expect(find.text('a.txt'), findsOneWidget);
+    });
+
+    _testDesktop('shows how far files are, and can stop them', (tester) async {
+      await open(tester);
+      final rest = Completer<void>();
+      api.onUpload = () => rest.future;
+      app.session!.timeline!.draftFiles.value = [_file('a.txt', size: 4)];
+      await tester.enterText(find.byType(TextField), 'Look');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Sending… 50%'), findsOneWidget);
+      await tester.tap(button('Cancel'));
+      await tester.pump();
+      expect(find.text('a.txt, 4 bytes'), findsOneWidget);
+      expect(find.text('Look'), findsOneWidget, reason: 'back in the box');
+      rest.complete();
+      await tester.pumpAndSettle();
+      expect(api.posted, isEmpty);
+      expect(api.announced, isEmpty);
+    });
+
+    _testDesktop('refuses more files than a message can hold', (tester) async {
+      await open(tester);
+      app.session!.timeline!.draftFiles.value = [
+        for (var n = 0; n < 11; n++) _file('$n.txt'),
+      ];
+      await tester.pump();
+      expect(find.text('A message can hold 10 files.'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Send'));
+      expect(api.posted, isEmpty);
+    });
+
+    _testDesktop('offers no files when the server shares none', (tester) async {
+      final old = api.serverList.first;
+      api.serverList = [
+        ServerDetails(
+          id: old.id,
+          name: old.name,
+          seq: old.seq,
+          permissions: old.permissions,
+          channels: old.channels,
+        ),
+      ];
+      await open(tester);
+      expect(find.byTooltip('Add files'), findsNothing);
+      expect(find.byTooltip('Send'), findsOneWidget);
     });
 
     _testDesktop('reactions show at once, live and by keyboard', (
