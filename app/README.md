@@ -6,8 +6,8 @@ threads, files, search and calls. You can make channels and your own themes, and
 roles and permissions.
 
 **Calls are for testing only.** They are encrypted with [keys](../docs/call-keys.md) that the
-people in a call agree on. The app does not show the call code yet, so nobody can check that
-the server let in no impostor. No outside expert has reviewed any of this.
+people in a call agree on. Compare the call code with the others to check that the server let
+in no impostor. No outside expert has reviewed any of this.
 
 ## Run it
 
