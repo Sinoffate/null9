@@ -1,0 +1,213 @@
+// Whole calls: a real Null9 server, a real media server and real sound. The README says
+// how to run it.
+// The server limits how fast people can sign up, so a test may have to wait.
+@Timeout(Duration(minutes: 3))
+library;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:null9/api/http_null9_api.dart';
+import 'package:null9/api/live_updates.dart';
+import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/state/session.dart';
+
+import 'test_server.dart';
+
+Future<void> _until(String what, bool Function() isTrue) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 20));
+  while (!isTrue()) {
+    if (DateTime.now().isAfter(deadline)) fail('Timed out waiting until $what');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
+}
+
+/// Whether [who] is in a private call with [others] other people, and hears them all.
+bool _hears(LiveKitCallService who, int others) {
+  final state = who.state.value;
+  return state.phase == CallPhase.inCall &&
+      state.isPrivate &&
+      state.people.length == others + 1 &&
+      state.people.every((person) => person.isEncrypted);
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  late TestCall call;
+  late List<LiveKitCallService> services;
+  late List<TestPerson> people;
+
+  setUp(() async {
+    call = await TestCall.create();
+    services = [];
+    people = [];
+  });
+  tearDown(() async {
+    for (final service in services) {
+      await service.leave();
+    }
+    for (final person in people) {
+      await person.disconnect();
+    }
+  });
+
+  Future<LiveKitCallService> join() async {
+    final person = await call.person();
+    final service = LiveKitCallService();
+    people.add(person);
+    services.add(service);
+    await service.join(await person.access());
+    return service;
+  }
+
+  /// Someone in the call through everything that the app itself uses.
+  Future<Session> joinWithApp() async {
+    final person = await call.person();
+    // Only the app's own connection may speak for them.
+    await person.disconnect();
+    final service = LiveKitCallService();
+    services.add(service);
+    final address = ServerAddress.parse('http://$testServer');
+    final api = HttpNull9Api(address)..token = person.token;
+    final session = Session(
+      address: address,
+      api: api,
+      account: await api.me(),
+      connectLive: () => connectLive(address, person.token),
+      calls: service,
+      onSignedOut: () => fail('Signed out'),
+    );
+    addTearDown(session.dispose);
+    session.start();
+    await _until(
+      'the app is connected',
+      () => session.liveStatus.value.isConnected && session.server != null,
+    );
+    await session.joinCall(
+      session.server!.channels.firstWhere((one) => one.id == call.channel),
+    );
+    expect(session.callNotice, isNull);
+    return session;
+  }
+
+  testWidgets('the app itself joins and leaves a private call', (tester) async {
+    final a = await joinWithApp();
+    final b = await joinWithApp();
+    await _until(
+      'they hear each other',
+      () => _hears(services[0], 1) && _hears(services[1], 1),
+    );
+    expect(services[0].state.value.code, services[1].state.value.code);
+    await b.leaveCall();
+    await _until('one is left', () => _hears(services[0], 0));
+    expect(a.callChannel, isNotNull);
+  });
+
+  testWidgets('three people hear each other and see one code', (tester) async {
+    final a = await join();
+    final b = await join();
+    await _until('two hear each other', () => _hears(a, 1) && _hears(b, 1));
+    final before = a.state.value.code;
+    expect(before, matches(RegExp(r'^\d{5}( \d{5}){5}$')));
+    expect(b.state.value.code, before);
+
+    final c = await join();
+    await _until(
+      'three hear each other',
+      () => [a, b, c].every((one) => _hears(one, 2)),
+    );
+    expect(a.state.value.code, isNot(before));
+    expect({for (final one in services) one.state.value.code}, hasLength(1));
+
+    await c.leave();
+    await _until('two are left', () => _hears(a, 1) && _hears(b, 1));
+  });
+
+  testWidgets('sound goes on while the Null9 server is away', (tester) async {
+    final a = await join();
+    final b = await join();
+    await _until('they hear each other', () => _hears(a, 1) && _hears(b, 1));
+    final phases = <CallPhase>{};
+    b.state.addListener(() => phases.add(b.state.value.phase));
+    await people[1].disconnect();
+    await Future<void>.delayed(const Duration(seconds: 5));
+    await people[1].connect();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(phases.difference({CallPhase.inCall}), isEmpty);
+    expect(_hears(a, 1) && _hears(b, 1), isTrue);
+  });
+
+  testWidgets('comes back by itself with new keys', (tester) async {
+    final a = await join();
+    final b = await join();
+    await _until('they hear each other', () => _hears(a, 1) && _hears(b, 1));
+    final before = a.state.value.code;
+
+    people[1].pretend({'type': 'call_rejoin', 'reason': 'out_of_step'});
+    // At once, not a moment later.
+    expect(b.state.value.phase, CallPhase.reconnecting);
+    expect(b.state.value.isPrivate, isFalse);
+    expect(b.state.value.code, isNull);
+    expect(b.state.value.people.any((one) => one.isEncrypted), isFalse);
+    await _until(
+      'they hear each other again',
+      () => _hears(a, 1) && _hears(b, 1) && a.state.value.code != before,
+    );
+    expect(b.state.value.code, a.state.value.code);
+  });
+
+  testWidgets('someone who only has the keys is in the list', (tester) async {
+    final a = await join();
+    final b = await join();
+    await _until('they hear each other', () => _hears(a, 1) && _hears(b, 1));
+    await b.room!.disconnect();
+    // Leaving the media server also ends their call, so join the keys by hand.
+    await _until('b is gone', () => a.state.value.people.length == 1);
+    final hidden = await call.person();
+    people.add(hidden);
+    final keys = await hidden.joinKeysOnly();
+    await _until('a sees them', () => a.state.value.people.length == 2);
+    final other = a.state.value.people.last;
+    expect(other.isConnected, isFalse);
+    expect(other.id, startsWith(hidden.id));
+    keys.leave();
+  });
+
+  testWidgets('someone who leaves and comes back has the same device key', (
+    tester,
+  ) async {
+    final watcher = await call.person();
+    people.add(watcher);
+    final seen = await watcher.joinKeysOnly();
+    final person = await call.person();
+    people.add(person);
+    final service = LiveKitCallService();
+    services.add(service);
+    List<int>? key() => seen.members
+        .where((member) => member.identity.startsWith(person.id))
+        .firstOrNull
+        ?.deviceKey;
+
+    await service.join(await person.access());
+    await _until('they are in', () => key() != null);
+    final before = key();
+    await service.leave();
+    await _until('they are out', () => key() == null);
+    await service.join(await person.access());
+    await _until('they are back', () => key() != null);
+    expect(key(), before);
+    seen.leave();
+  });
+
+  testWidgets('someone who is removed is out, and says why', (tester) async {
+    final a = await join();
+    final b = await join();
+    await _until('they hear each other', () => _hears(a, 1) && _hears(b, 1));
+    await call.remove(people[1]);
+    await _until('b is out', () => b.state.value.phase == CallPhase.idle);
+    expect(b.state.value.notice, contains('removed'));
+    await _until('a is alone', () => _hears(a, 0));
+  });
+}

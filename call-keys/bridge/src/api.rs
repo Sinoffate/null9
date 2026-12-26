@@ -71,6 +71,12 @@ impl CallDevice {
         Ok(Self(Arc::new(Device::new(identity.parse::<Identity>()?)?)))
     }
 
+    /// The same device and key for one call, without anything from other calls.
+    #[frb(sync)]
+    pub fn for_call(&self) -> Self {
+        Self(Arc::new(self.0.for_call()))
+    }
+
     #[frb(sync)]
     pub fn key_package(&self) -> Result<Vec<u8>, CallKeyError> {
         Ok(self.0.key_package()?)

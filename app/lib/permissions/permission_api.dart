@@ -1,0 +1,62 @@
+import 'models.dart';
+
+/// Everything the app asks of a Null9 server about roles and permissions.
+///
+/// Each call throws an `ApiException` when it does not work out.
+abstract interface class PermissionApi {
+  Future<void> createRole(
+    String serverId, {
+    required String name,
+    Set<String> permissions,
+  });
+  Future<List<ReadyMadeRole>> readyMadeRoles();
+  Future<void> updateRole(
+    String serverId,
+    String roleId, {
+    String? name,
+    Set<String>? permissions,
+    int? position,
+  });
+  Future<void> deleteRole(String serverId, String roleId);
+  Future<void> setMemberRole(
+    String serverId, {
+    required String userId,
+    required String roleId,
+    required bool isGiven,
+  });
+
+  Future<List<PermissionOverride>> overrides(String serverId, Place place);
+
+  /// What saving [change] would do. Saves nothing.
+  Future<Effect> tryOverride(
+    String serverId,
+    Place place,
+    PermissionOverride change,
+  );
+
+  /// Fails with a conflict if it would no longer do what [check] stands for.
+  Future<void> saveOverride(
+    String serverId,
+    Place place,
+    PermissionOverride change, {
+    required String check,
+  });
+
+  /// The same two steps for an edit to a channel.
+  Future<Effect> tryChannel(String channelId, ChannelChange change);
+  Future<void> saveChannel(
+    String channelId,
+    ChannelChange change, {
+    String? check,
+  });
+  Future<void> deleteChannel(String channelId);
+
+  /// Answers with the new group's id.
+  Future<String> createGroup(String serverId, String name);
+  Future<void> renameGroup(String serverId, String groupId, String name);
+  Future<void> deleteGroup(String serverId, String groupId);
+
+  /// Why one person can or cannot do each thing in a channel.
+  Future<Reasons> reasons(String channelId, String userId);
+  Future<Preview> preview(String serverId, Subject subject);
+}
