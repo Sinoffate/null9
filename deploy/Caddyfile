@@ -1,0 +1,29 @@
+{
+	admin off
+	# Only test.sh changes these.
+	http_port {$NULL9_HTTP_PORT:80}
+	https_port {$NULL9_HTTPS_PORT:443}
+	# Joining a call puts the access token in the address, so never log what
+	# follows the "?".
+	log {
+		format filter {
+			request>uri regexp \?.* ""
+			wrap json
+		}
+	}
+}
+
+{$NULL9_DOMAIN} {
+	# Only the paths the app needs. The media server's admin API stays private
+	# to this machine.
+	@calls path /rtc /rtc/*
+	handle @calls {
+		reverse_proxy 127.0.0.1:7880
+	}
+	handle / {
+		respond "This is a Null9 server."
+	}
+	handle {
+		respond 404
+	}
+}

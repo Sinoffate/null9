@@ -54,7 +54,7 @@ Apps refuse a commit that:
 
 The server applies the same rules before it accepts a commit, and takes none from a
 device it is removing. An app that still receives a commit it must refuse stops sending
-and shows that the call is not private. It never rejoins silently.
+and playing, and shows that the call is not private. It never rejoins silently.
 
 So adding someone takes both the server, which allows it, and the people in the call,
 who all see it.
@@ -112,7 +112,8 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   server.
 - If the kit cannot guarantee one of these, we carry a small patch and offer it to
   LiveKit.
-- If a check fails, stop sending and say so. Never fall back to an unencrypted call.
+- If a check fails, stop sending, stop playing sound and pictures from the call, and say
+  so. Never fall back to an unencrypted call.
 - Do not trust LiveKit data messages. The kit accepts unencrypted ones.
 - Never log keys, key packages, welcomes or tokens. Log only epoch numbers and error
   types.

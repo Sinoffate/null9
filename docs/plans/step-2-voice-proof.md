@@ -46,6 +46,22 @@ Voice uses Opus at 48 kHz, mono, 96 kbps. LiveKit's Flutter kit defaults to
 48 kbps, so this must be set. Screen sharing uses 5 Mbps, LiveKit's own preset
 for 1080p at 30 frames a second.
 
+### Screen sharing beyond the target
+
+The app sets no limit of its own on resolution or frame rate. The person sharing
+picks both. Their hardware, their connection and the server's upload speed set the
+real limit, and the app lowers quality instead of freezing when it is reached.
+
+1080p at 28 frames a second is the minimum to pass. [#4](https://github.com/Sinoffate/null9/issues/4) also records 1080p,
+1440p and 4K at 60 frames a second, and 1080p at 144, so that we know what works.
+These have no pass mark.
+
+Encoding and decoding use the graphics hardware where the machine has it, and fall
+back to software where it does not. This is [#27](https://github.com/Sinoffate/null9/issues/27).
+
+In step 3, the app also checks a person's computer and connection when they open the
+share window, and recommends settings that stay smooth. This is [#29](https://github.com/Sinoffate/null9/issues/29), and it builds on #27.
+
 ### Why these numbers
 
 - **Delay.** ITU-T G.114 says most uses feel natural under 150 ms. A small
@@ -67,17 +83,28 @@ for 1080p at 30 frames a second.
 1. **Linux screen sharing.** The Flutter kit's current README now says screen
    sharing works on all platforms. Nobody has tested it for Null9. It must work
    on Wayland (GNOME and KDE) and on X11.
-   Switch to the Rust kit if it fails on any of these and the fix would mean
-   keeping our own copy of the WebRTC library.
-2. **Lost packets with encryption on.** The Flutter kit turns off its duplicate
+2. **Hardware encoding on the desktop.** From reading the source, the Flutter kit's
+   media library uses WebRTC's built-in encoders on Windows and Linux. The Rust kit
+   lists hardware encoding on Linux for NVIDIA and AMD, but none for Windows. Expect
+   to add some of this ourselves with either kit. [#27](https://github.com/Sinoffate/null9/issues/27) finds out how much.
+3. **Lost packets with encryption on.** The Flutter kit turns off its duplicate
    audio packets (RED) whenever end-to-end encryption is on. The 5% loss target
    therefore depends on Opus's built-in repair. Test this early.
-3. **What the server can still see.** Whoever runs the server can see who speaks
+4. **What the server can still see.** Whoever runs the server can see who speaks
    and when, but not what they say. Turning off silence detection would not hide
    this, so it stays on.
-4. **Packet sizes.** Opus normally varies packet size with the sound, and sizes
+5. **Packet sizes.** Opus normally varies packet size with the sound, and sizes
    stay visible after encryption. Measure Opus at a constant bitrate in
    [#2](https://github.com/Sinoffate/null9/issues/2), and use it if quality holds at 96 kbps.
+
+The first two risks decide the client kit in [#7](https://github.com/Sinoffate/null9/issues/7). Compare three options:
+
+- Flutter for everything.
+- Flutter for the interface, with the Rust kit handling media.
+- The Rust kit for everything.
+
+Prefer the one that shares screens on Linux and uses the graphics hardware without
+keeping our own copy of the WebRTC library.
 
 ## Work that runs at the same time
 
@@ -102,7 +129,8 @@ has its own issue and its own files.
 
 Only four things make one track wait for another:
 
-1. The client kit choice ([#7](https://github.com/Sinoffate/null9/issues/7)) decides how D builds the app.
+1. The client kit choice ([#7](https://github.com/Sinoffate/null9/issues/7)) decides how D builds the app. It uses the first
+   findings from [#27](https://github.com/Sinoffate/null9/issues/27).
 2. The key design ([#12](https://github.com/Sinoffate/null9/issues/12)) comes before keys go into the client ([#9](https://github.com/Sinoffate/null9/issues/9)).
 3. The call access token format ([#17](https://github.com/Sinoffate/null9/issues/17)) comes before the client uses real sign-in.
    Until then the client uses tokens made by a development script.
@@ -115,12 +143,13 @@ Only four things make one track wait for another:
 | [#1](https://github.com/Sinoffate/null9/issues/1) Run a pinned LiveKit server | `network-engineer` | |
 | [#2](https://github.com/Sinoffate/null9/issues/2) Build the delay and quality tests | `network-engineer` | |
 | [#3](https://github.com/Sinoffate/null9/issues/3) Load test the server | `network-engineer` | [#1](https://github.com/Sinoffate/null9/issues/1) |
-| [#4](https://github.com/Sinoffate/null9/issues/4) Measure the client against every target | `network-engineer` | [#2](https://github.com/Sinoffate/null9/issues/2), [#3](https://github.com/Sinoffate/null9/issues/3), [#9](https://github.com/Sinoffate/null9/issues/9), [#10](https://github.com/Sinoffate/null9/issues/10) |
+| [#4](https://github.com/Sinoffate/null9/issues/4) Measure the client against every target | `network-engineer` | [#2](https://github.com/Sinoffate/null9/issues/2), [#3](https://github.com/Sinoffate/null9/issues/3), [#9](https://github.com/Sinoffate/null9/issues/9), [#10](https://github.com/Sinoffate/null9/issues/10), [#27](https://github.com/Sinoffate/null9/issues/27) |
 | [#5](https://github.com/Sinoffate/null9/issues/5) Test Linux screen sharing | `software-engineer` | |
 | [#7](https://github.com/Sinoffate/null9/issues/7) Choose the client kit | `software-engineer` | [#5](https://github.com/Sinoffate/null9/issues/5) |
 | [#8](https://github.com/Sinoffate/null9/issues/8) Hold a call on all three platforms | `software-engineer` | [#7](https://github.com/Sinoffate/null9/issues/7) |
 | [#9](https://github.com/Sinoffate/null9/issues/9) Encrypt calls with the agreed keys | `network-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8), [#12](https://github.com/Sinoffate/null9/issues/12) |
 | [#10](https://github.com/Sinoffate/null9/issues/10) Share a screen from Windows and Linux | `software-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8) |
+| [#27](https://github.com/Sinoffate/null9/issues/27) Use graphics hardware for screen sharing | `network-engineer` | [#7](https://github.com/Sinoffate/null9/issues/7) to finish |
 | [#11](https://github.com/Sinoffate/null9/issues/11) Reconnect without help | `network-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8) |
 | [#12](https://github.com/Sinoffate/null9/issues/12) Design the call keys | `security-engineer` | |
 | [#13](https://github.com/Sinoffate/null9/issues/13) Try to listen in from the server | `security-engineer` | [#9](https://github.com/Sinoffate/null9/issues/9) |
@@ -142,6 +171,8 @@ Android screen sharing, installers, and app store releases.
 
 ## Sources
 
+- [LiveKit Rust kit](https://github.com/livekit/rust-sdks)
+- [Media library behind the Flutter kit](https://github.com/webrtc-sdk/libwebrtc)
 - [ITU-T G.114](https://www.itu.int/rec/T-REC-G.114/index.html)
 - [Delay measurements of seven call tools](https://mm.aueb.gr/publications/7c4be7d2-6799-47d6-8a9e-3a9c923b1b30.pdf)
 - [LiveKit benchmarks](https://docs.livekit.io/transport/self-hosting/benchmark/)

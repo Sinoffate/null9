@@ -31,6 +31,21 @@ lead agents each own a part of the work. Their instructions are in
 6. **Follow up.** `tech-debt-engineer` looks over merged work and opens issues
    or small clean-up pull requests.
 
+## Branch names
+
+Name a branch `x.x.x-feature`: the release the work is for, then the feature in a
+few lower-case words joined by hyphens, such as `0.2.0-call-server`.
+
+| Release | Work |
+| --- | --- |
+| `0.2.0` | [Step 2](roadmap.md): prove the voice and screen sharing |
+| `0.3.0` | Step 3: the version nullHybrid uses daily |
+| `1.0.0` | Step 4: the public release |
+
+Use the current step's release for docs and repo upkeep. A fix to a finished
+release raises the last number, such as `0.2.1-mute-button`. Branches opened before
+this rule keep their names, and Dependabot names its own.
+
 ## Merging
 
 `qc-reviewer` merges a pull request when all of these are true for its latest
@@ -97,6 +112,9 @@ A lead whose work piles up can start sub-agents in its own role:
   overwrite each other.
 - The lead stays responsible for their work, and checks it before asking for review.
 - A sub-agent that wrote a change, or its lead, never reviews that change.
+- A sub-agent may check its own team's work before review. It signs that comment
+  "Pre-review for" and the lead's role, never "Review by". Only the reviews by the
+  `qc-reviewer` and `security-engineer` leads themselves count towards a merge.
 - Stop them when the extra work is done, because each one adds cost.
 
 Before changing files another lead owns, say so on that lead's issue or pull request.
