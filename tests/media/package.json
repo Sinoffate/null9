@@ -1,0 +1,8 @@
+{
+  "name": "null9-media-tests",
+  "private": true,
+  "description": "Pins the LiveKit web client that the media tests drive.",
+  "dependencies": {
+    "livekit-client": "2.26.3"
+  }
+}

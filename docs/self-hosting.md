@@ -10,12 +10,13 @@ not ready yet, so for now this is for testing.
   It must be x86-64 or 64-bit ARM.
   Some internet providers share one address between customers. If `setup.sh` warns
   about an address between 100.64 and 100.127, ask yours for a public one.
-- [Docker Engine](https://docs.docker.com/engine/install/) with the Compose
-  plugin.
+- Docker Engine with its Compose and Buildx plugins, and Git. The next section
+  installs them.
 - A domain name, or a free dynamic DNS name, that points to that address. Apps
   need it for a trusted HTTPS connection.
 - These ports open in the firewall, and forwarded if the server is behind a home
-  router. Nothing else on the machine may use them.
+  router. Nothing else on the machine may use them, except that
+  [another web proxy](#if-the-machine-already-has-a-web-proxy) can keep 80 and 443.
 
 | Port | Used for |
 | --- | --- |
@@ -23,6 +24,33 @@ not ready yet, so for now this is for testing.
 | 7882, UDP | Voice, video and screen sharing |
 | 7881, TCP | The same, for networks that block UDP |
 | 3478, UDP | Telling an app its own public address, so that no outside company is asked |
+
+## Install Docker
+
+Ubuntu and Arch Linux are supported first, and every change to the server package is
+tested on both. Other systems need Docker Engine 25 or newer, installed with
+[Docker's own steps](https://docs.docker.com/engine/install/).
+
+**Ubuntu 24.04 or newer:**
+
+```sh
+sudo apt update
+sudo apt install git docker.io docker-compose-v2 docker-buildx
+```
+
+**Arch Linux:**
+
+```sh
+sudo pacman -Syu git docker docker-compose docker-buildx
+sudo systemctl enable --now docker.service
+```
+
+Run every command below as root, or with `sudo` in front of it. You can also add
+yourself to the `docker` group, but anyone in that group has full control of the
+machine.
+
+**Windows:** not supported yet. Docker Desktop can't give the media server the
+machine's real address, so calls would fail.
 
 ## How much upload speed you need
 
@@ -64,13 +92,72 @@ Ctrl+D:
 docker compose exec -T server /null9-server create-admin yourname
 ```
 
+## If the machine already has a web proxy
+
+Null9 can share a machine with other containers. If a proxy such as Traefik, Nginx
+Proxy Manager or Caddy already has ports 80 and 443, let it handle HTTPS for Null9
+too. Pick a free port and give it to `setup.sh`, every time you run it:
+
+```sh
+./setup.sh --proxy-port 8480 voice.example.org
+docker compose up -d
+```
+
+Then, in your proxy, send `voice.example.org` to `http://192.168.1.10:8480`, with your
+machine's own address on the local network:
+
+- Turn on WebSockets if the proxy has a setting for it. Calls and live updates need it.
+- Let the proxy get the certificate.
+- Only web traffic goes through the proxy. Ports 3478, 7881 and 7882 still have to
+  reach this machine directly.
+- Don't forward the port you picked in the router: it has no HTTPS. If this machine has
+  a firewall, allow the port from the proxy only.
+- Turn off the proxy's access log for this name, or its log will hold the tokens that
+  let people join calls.
+
+Null9 believes what the proxy says about who is calling, and any device on your local
+network could claim the same. That only weakens the limit on password guesses.
+
+### Unraid with Nginx Proxy Manager
+
+Install **Compose Manager Plus** from the Apps tab, which adds `docker compose`. Then
+open Unraid's terminal:
+
+```sh
+mkdir -p /mnt/user/appdata/null9
+cd /mnt/user/appdata/null9
+curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
+docker build -t null9-server server
+cd deploy
+./setup.sh --proxy-port 8480 voice.example.org
+docker compose up -d
+```
+
+`docker build` is a step of its own because the builder in some Unraid versions is too
+old for `docker compose` to use. To update, run everything from `cd` on again, with
+`--force-recreate` added at the end.
+
+In Nginx Proxy Manager, add a proxy host:
+
+| Setting | Value |
+| --- | --- |
+| Domain name | `voice.example.org` |
+| Scheme, address and port | `http`, Unraid's own address, `8480` |
+| Websockets Support | On |
+| Block Common Exploits and Cache Assets | Off |
+| SSL | Request a new certificate, and turn on Force SSL |
+| Custom Nginx configuration | `access_log off;` |
+
+If it answers "502 Bad Gateway", the proxy may have an address of its own on your
+network. Then turn on "Host access to custom networks" in Unraid's Docker settings.
+
 ## Look after it
 
 | To | Run in `deploy/` |
 | --- | --- |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
-| Update | `git pull && docker compose up -d --build --force-recreate` (this ends calls in progress) |
+| Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress). Give `setup.sh` everything you gave it the first time |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
@@ -124,5 +211,5 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports
-18080 and 18443 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and refuses
-to run while a Null9 server is set up in that folder or running on the machine.
+18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
+refuses to run while a Null9 server is set up in that folder or running on the machine.
