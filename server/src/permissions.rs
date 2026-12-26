@@ -38,6 +38,7 @@ permissions! {
     TIME_OUT_MEMBERS = 16, "time_out_members";
     VIEW_LOG = 17, "view_log";
     ADD_REACTIONS = 18, "add_reactions";
+    MAKE_TEMPORARY_CHANNELS = 19, "make_temporary_channels";
 }
 
 impl Permissions {
@@ -70,6 +71,7 @@ impl Permissions {
         Self::DEFAULT.0
             | Self::MANAGE_ROLES.0
             | Self::MANAGE_CHANNELS.0
+            | Self::MAKE_TEMPORARY_CHANNELS.0
             | Self::MANAGE_MESSAGES.0
             | Self::MUTE_MEMBERS.0
             | Self::MOVE_MEMBERS.0,
