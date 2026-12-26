@@ -9,9 +9,12 @@ would warn us.
 | Part | Version | Licence | Known problems | Notes |
 | --- | --- | --- | --- | --- |
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
+| LiveKit command-line tool | 2.20.2 | Apache 2.0 | Not checked yet | Plays the people in the load test. Not part of what we ship |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
+| markdown | 7.4.0 | BSD 3-Clause | None found on pub.dev | Reads the formatting in messages. By the Dart team. Our code picks the rules, so its HTML, images and link definitions stay off |
+| url_launcher | 6.3.3 | BSD 3-Clause | None found on pub.dev | Opens a clicked link in the browser. By the Flutter team. Only `openInBrowser` may call it |
 | connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
 | dbus (Dart) | 0.8.1 | MPL 2.0 | Not in a database we could reach | Talks to the Linux desktop for push to talk under Wayland. The Flutter kit already uses it |
 | ffi (Dart) | 2.2.0 | BSD 3-Clause | Not in a database we could reach | Calls Windows and X11 for push to talk. The Flutter kit already uses it |
@@ -21,15 +24,27 @@ would warn us.
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
+| openmls_basic_credential | 0.7.0 | MIT | None found | Holds the device key |
+| zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
-| flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the device key in the system's key store |
+| flutter_rust_bridge_hooks | 2.13.0 | MIT | Not in a database we could reach | Builds the Rust library as part of the app, with native_toolchain_rust 1.2.0 (MIT). Both run only while building |
+| flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the session, and later the device key, in the system's key store. Linux needs `libsecret` |
+| file_selector | 1.1.0 | BSD 3-Clause | Not in a database we could reach | The system's own windows for opening and saving a file, for sharing themes |
+| path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
+| Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
+| Inno Setup | 6.7.1 | [Its own](https://jrsoftware.org/files/is/license.txt), any use allowed | Not in a database we could reach | Makes the Windows installer. Already on GitHub's build machine |
+| Microsoft Visual C++ runtime | The build machine's | Microsoft's, may be shipped with apps built by Visual Studio | Not checked yet | Three files that the Windows app needs and a new Windows lacks |
+| minisign | 0.11 or newer | ISC | Not in a database we could reach | Only on the owner's computer. [Signs releases](releasing.md) |
+| apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | Only on the owner's computer. Signs the Android app |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
+| emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
-vulnerabilities and one warning: `proc-macro-error2`, a build-time helper, is no longer
-maintained.
+vulnerabilities and one warning: `proc-macro-error2` is no longer maintained. We don't use
+it. `Cargo.lock` lists it because the authors of a library below OpenMLS need it for their
+proofs, and no build of ours includes it. The "Call keys" workflow fails if one ever does.
 
 ## Must be fixed before a release
 
@@ -52,5 +67,6 @@ maintained.
 ## Licences
 
 Everything above can be used in a project under any licence we are likely to choose.
+The fonts may be shipped with the app but not sold alone.
 Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
 to publish any changes to its own files.

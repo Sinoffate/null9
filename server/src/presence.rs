@@ -3,7 +3,7 @@
 //! answer is right again soon after either server restarts.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
     time::Duration,
 };
@@ -12,7 +12,7 @@ use serde::Serialize;
 use tokio::time::{self, MissedTickBehavior};
 use uuid::Uuid;
 
-use crate::{App, access::Access, error::Result, media::InCall};
+use crate::{App, access::Access, calls, error::Result, media::Media};
 
 const EVERY: Duration = Duration::from_secs(1);
 /// For how many seconds in a row the media server may fail before its calls are taken
@@ -22,6 +22,14 @@ const FAILURES_ALLOWED: u32 = 10;
 /// Every server that has someone online or in a call.
 pub type Everywhere = HashMap<Uuid, Arc<Present>>;
 pub type Calls = BTreeMap<Uuid, BTreeMap<Uuid, InCall>>;
+
+/// One person in a call, whichever device they use.
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+pub struct InCall {
+    sharing_screen: bool,
+    /// By a moderator. The server does not know who muted themselves.
+    muted: bool,
+}
 
 /// Who is present in one server.
 #[derive(Clone, Default, PartialEq, Serialize)]
@@ -39,24 +47,19 @@ impl Present {
     }
 }
 
-/// Keeps `app.presence` up to date, for ever.
+/// Keeps `app.presence` up to date, and calls in line with permissions, for ever.
 pub async fn watch(app: App) {
     let mut ticks = time::interval(EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut calls = Calls::new();
+    let mut seen = calls::Seen::default();
     let mut failures = 0;
     let mut database_failed = false;
+    let mut enforcing_failed = false;
     loop {
         ticks.tick().await;
-        let online = app.connections.people();
-        if online.is_empty() {
-            // Nobody to tell, so leave the media server and the database alone.
-            calls.clear();
-            app.presence.send_replace(Arc::default());
-            continue;
-        }
         if let Some(media) = &app.media {
-            match media.calls().await {
+            match look(&app, media, &mut seen, &mut enforcing_failed).await {
                 Ok(now) => {
                     if failures >= FAILURES_ALLOWED {
                         tracing::info!("the media server answers again");
@@ -65,6 +68,7 @@ pub async fn watch(app: App) {
                     calls = now;
                 }
                 Err(error) => {
+                    seen.lost();
                     failures = failures.saturating_add(1);
                     if failures == FAILURES_ALLOWED {
                         tracing::warn!(?error, "the media server does not answer");
@@ -72,6 +76,12 @@ pub async fn watch(app: App) {
                     }
                 }
             }
+        }
+        let online = app.connections.people();
+        if online.is_empty() {
+            // Nobody to tell, so leave the database alone.
+            app.presence.send_replace(Arc::default());
+            continue;
         }
         match find(&app, &online, &calls).await {
             Ok(now) => {
@@ -86,6 +96,38 @@ pub async fn watch(app: App) {
             }
         }
     }
+}
+
+/// Finds everyone in a call, and corrects what they may do there.
+async fn look(
+    app: &App,
+    media: &Media,
+    seen: &mut calls::Seen,
+    failed: &mut bool,
+) -> Result<Calls> {
+    let devices = media.devices().await?;
+    let enforced = calls::enforce(app, media, &devices).await;
+    match enforced.and(calls::end_removals(app, seen, &devices).await) {
+        Ok(()) if *failed => {
+            tracing::info!("calls are in line with permissions again");
+            *failed = false;
+        }
+        Ok(()) => {}
+        Err(error) => {
+            if !*failed {
+                tracing::warn!(?error, "could not bring calls in line with permissions");
+            }
+            *failed = true;
+        }
+    }
+    let mut calls = Calls::new();
+    for device in devices {
+        if let Some((user, _)) = device.owner() {
+            let people = calls.entry(device.channel_id).or_default();
+            people.entry(user).or_default().sharing_screen |= device.sharing_screen;
+        }
+    }
+    Ok(calls)
 }
 
 async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid, Present>> {
@@ -104,8 +146,21 @@ async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid,
                 .bind(calls.keys().copied().collect::<Vec<_>>())
                 .fetch_all(&app.db)
                 .await?;
+        let muted: HashSet<(Uuid, Uuid)> = sqlx::query_as(
+            "SELECT channel_id, user_id FROM call_limits
+             WHERE kind = 'muted' AND channel_id = ANY($1)",
+        )
+        .bind(channels.iter().map(|(_, channel)| *channel).collect::<Vec<_>>())
+        .fetch_all(&app.db)
+        .await?
+        .into_iter()
+        .collect();
         for (server, channel) in channels {
-            found.entry(server).or_default().calls.insert(channel, calls[&channel].clone());
+            let mut people = calls[&channel].clone();
+            for (user, in_call) in &mut people {
+                in_call.muted = muted.contains(&(channel, *user));
+            }
+            found.entry(server).or_default().calls.insert(channel, people);
         }
     }
     Ok(found)

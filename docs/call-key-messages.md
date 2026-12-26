@@ -1,8 +1,9 @@
 # Call key messages
 
 The exact messages behind [call-keys.md](call-keys.md), which explains why each one
-exists and what must be checked. If the two disagree, `call-keys.md` wins. Nothing here
-is built yet.
+exists and what must be checked. If the two disagree, `call-keys.md` wins. The library in
+`call-keys/` makes and checks the contents. The Null9 server's half is built, in
+`server/src/keys/`. The app does not send these messages yet.
 
 ## How messages travel
 
@@ -87,7 +88,8 @@ does not know as `server_problem`.
 
 An app **stops sending and playing before** it sends `call_rejected` or
 `call_out_of_step`. The group may have moved on without it, and someone who was just
-removed may know its old keys.
+removed may know its old keys. From then on it ignores everything about that group, until
+`call_rejoin`, `call_create_group` or `call_ended` arrives.
 
 ### Taking turns
 
@@ -132,6 +134,9 @@ the same rules. So the app does not go by what that server says next.
   those in first, because it may have missed them. The checks are the same as for a new
   commit, so the app needs no other rule for a repeated one.
 
+An app that joins the same group again has to delete its old state of that group first,
+because OpenMLS refuses to replace it.
+
 ### Coming back
 
 After any lost connection, the app sends `call_resume` for a call that it is still in.
@@ -160,6 +165,7 @@ whose `call_commit` is refused drops that commit, whatever the code.
 | `too_large` | Over a limit | The same |
 | `slow_down` | Too often | Wait at least 5 seconds |
 | `full` | The call has 100 devices | Say so |
+| `unavailable` | The server has a problem, or calls are not set up on it | Try again later |
 
 A refusal never says more than this, and the server never logs the contents.
 

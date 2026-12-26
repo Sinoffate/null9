@@ -58,6 +58,8 @@ async fn run() -> Result<(), String> {
         tracing::warn!(
             "calls are off: set LIVEKIT_PUBLIC_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET"
         );
+    } else if config.calls.as_ref().is_some_and(|calls| calls.signing_key.is_none()) {
+        tracing::warn!("apps cannot agree on call keys: set NULL9_CALL_SIGNING_KEY");
     }
     let db = database().await?;
     let listener =
@@ -140,6 +142,7 @@ fn explain(error: Error) -> String {
         Error::Invalid(m) | Error::Internal(m) => m,
         Error::Unauthorized(m)
         | Error::Forbidden(m)
+        | Error::Blocked { message: m, .. }
         | Error::Conflict(m)
         | Error::Gone(m)
         | Error::Unavailable(m) => m.into(),

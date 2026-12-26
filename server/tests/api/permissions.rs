@@ -24,6 +24,7 @@ async fn outsiders_cannot_tell_that_a_server_exists(db: PgPool) {
         format!("/servers/{id}/invites"),
         format!("/channels/{channel}/messages"),
         format!("/channels/{channel}/overrides"),
+        format!("/messages/{message}"),
         format!("/messages/{message}/replies"),
     ] {
         eve.get(&path).await.ok(404);
@@ -204,6 +205,7 @@ async fn a_private_channel_is_hidden_until_a_role_opens_it(db: PgPool) {
     assert_eq!(details["channels"].as_array().unwrap().len(), 2);
     assert_eq!(details["groups"], json!([]));
     bob.get(&format!("/channels/{channel}/messages")).await.ok(404);
+    bob.get(&format!("/messages/{message}")).await.ok(404);
     bob.get(&format!("/messages/{message}/replies")).await.ok(404);
     bob.post_message(&channel, json!({ "body": "hi" })).await.ok(404);
     bob.post(&format!("/channels/{channel}/call"), Value::Null).await.ok(404);
@@ -318,6 +320,12 @@ async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     assert_eq!(all["video"]["canPublishSources"], sources);
     assert_eq!(all["video"]["roomJoin"], true);
     assert_eq!(all["video"]["canPublishData"], false);
+
+    let mute = format!("/channels/{channel}/call/members/{}/mute", bob.id);
+    ann.put(&mute, Value::Null).await.ok(204);
+    let muted = claims(&bob.post(&path, Value::Null).await.ok(200));
+    assert_eq!(muted["video"]["canPublishSources"], json!(["screen_share"]));
+    ann.delete(&mute).await.ok(204);
 
     let base = everyone(&ann, &id).await;
     let limit = format!("/channels/{channel}/overrides/{base}");

@@ -1,9 +1,39 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'api/http_null9_api.dart';
+import 'api/live_updates.dart';
 import 'call/livekit_call_service.dart';
-import 'ui/app.dart';
+import 'screens/null9.dart';
+import 'state/app_model.dart';
+import 'state/session_store.dart';
+import 'state/settings.dart';
+import 'updates/update_checks.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(Null9App(calls: LiveKitCallService()));
+  LicenseRegistry.addLicense(() async* {
+    for (final font in ['Next', 'Mono']) {
+      yield LicenseEntryWithLineBreaks(
+        ['Atkinson Hyperlegible $font'],
+        await rootBundle.loadString('fonts/OFL-AtkinsonHyperlegible$font.txt'),
+      );
+    }
+  });
+  final app = AppModel(
+    store: SystemSessionStore(),
+    calls: LiveKitCallService(),
+    makeApi: HttpNull9Api.new,
+    connectLive: connectLive,
+  );
+  final settings = Settings(FileSettingsStore());
+  // First, so that the app does not start in another look.
+  await settings.load();
+  final updates = UpdateChecks(settings);
+  runApp(Null9(app: app, settings: settings, updates: updates));
+  unawaited(updates.start());
+  await app.start();
 }

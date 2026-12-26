@@ -51,10 +51,14 @@ pub struct Limits {
     sign_in_account: Bucket<(IpAddr, String)>,
     register: Bucket<IpAddr>,
     password: Bucket<Uuid>,
+    names: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
+    reactions: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
+    call_messages: Bucket<Uuid>,
+    call_changes: Bucket<Uuid>,
 }
 
 impl Default for Limits {
@@ -64,10 +68,14 @@ impl Default for Limits {
             sign_in_account: Bucket::new(10.0, 1.0 / 60.0),
             register: Bucket::new(20.0, 1.0 / 60.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
+            names: Bucket::new(10.0, 1.0 / 60.0),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
+            reactions: Bucket::new(20.0, 1.0),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
+            call_messages: Bucket::new(60.0, 5.0),
+            call_changes: Bucket::new(10.0, 0.1),
         }
     }
 }
@@ -96,6 +104,11 @@ impl Limits {
         self.password.take(user)
     }
 
+    /// Every app that shares a server with this person hears of a new name.
+    pub fn name_change(&self, user: Uuid) -> Result<()> {
+        self.names.take(user)
+    }
+
     pub fn request(&self, user: Uuid) -> Result<()> {
         self.requests.take(user)
     }
@@ -104,12 +117,25 @@ impl Limits {
         self.messages.take(user)
     }
 
+    pub fn reaction(&self, user: Uuid) -> Result<()> {
+        self.reactions.take(user)
+    }
+
     pub fn search(&self, user: Uuid) -> Result<()> {
         self.searches.take(user)
     }
 
     pub fn file(&self, user: Uuid) -> Result<()> {
         self.files.take(user)
+    }
+
+    pub fn call_message(&self, session: Uuid) -> Result<()> {
+        self.call_messages.take(session)
+    }
+
+    /// For messages that can change the keys of everyone in a call.
+    pub fn call_change(&self, session: Uuid) -> Result<()> {
+        self.call_changes.take(session)
     }
 }
 

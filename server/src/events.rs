@@ -19,7 +19,10 @@ pub enum Wake {
     User(Uuid),
     /// Something that only one person's own devices need to hear.
     Personal(Uuid, Personal),
+    /// This server now listens for changes. Look for any from just before.
     Everyone,
+    /// The database connection was lost, and with it any changes sent meanwhile.
+    Missed,
     Stopping,
 }
 
@@ -28,9 +31,43 @@ pub enum Wake {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Personal {
-    ChannelRead { channel_id: Uuid, seq: i64 },
-    ThreadRead { root_id: Uuid, seq: i64 },
-    ThreadFollowed { root_id: Uuid, following: bool },
+    ChannelRead {
+        channel_id: Uuid,
+        seq: i64,
+    },
+    ThreadRead {
+        root_id: Uuid,
+        seq: i64,
+    },
+    ThreadFollowed {
+        root_id: Uuid,
+        following: bool,
+    },
+    /// A moderator did something to the person in a call. `by` is that moderator.
+    CallMuted {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    /// They may speak again. The app must leave the microphone off until they turn it on.
+    CallUnmuted {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    CallRemoved {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    CallLetIn {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    CallMoved {
+        channel_id: Uuid,
+        to_channel_id: Uuid,
+        by: Uuid,
+    },
+    /// The person changed what they want to be notified about.
+    NotificationsChanged,
 }
 
 #[derive(Clone, Copy)]
@@ -41,6 +78,8 @@ pub enum Event {
     ChannelsChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
+    /// A new display name.
+    MemberUpdated(Uuid),
     MessageCreated {
         channel: Uuid,
         message: Uuid,
@@ -59,6 +98,7 @@ impl Event {
             Event::ChannelsChanged => ("channels_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
+            Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
             Event::MessageCreated { channel, message } => {
                 ("message_created", Some(channel), Some(message))
             }
@@ -81,6 +121,11 @@ pub async fn lock_server(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
 
 /// Records an event and returns its number. Call inside the transaction that makes
 /// the change: both then commit together, or not at all.
+///
+/// Every change to who can see a channel needs an event without a channel, such as
+/// `AccessChanged`. Live connections only look up again what someone may see after such
+/// an event, so without one they would keep sending messages from channels that are now
+/// hidden.
 pub async fn emit(db: &mut PgConnection, server_id: Uuid, event: Event) -> Result<i64> {
     let (kind, channel_id, subject_id) = event.parts();
     let seq: i64 = sqlx::query_scalar(
@@ -133,21 +178,28 @@ fn parse(payload: &str) -> Option<Wake> {
 
 /// Passes PostgreSQL's notifications on to live connections, for ever.
 pub async fn listen(db: PgPool, wakes: broadcast::Sender<Wake>) {
+    let mut first = Wake::Everyone;
     loop {
-        if let Err(error) = listen_once(&db, &wakes).await {
+        if let Err(error) = listen_once(&db, &wakes, first).await {
             tracing::warn!(%error, "lost the notification connection, retrying");
         }
+        first = Wake::Missed;
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
 
-async fn listen_once(db: &PgPool, wakes: &broadcast::Sender<Wake>) -> sqlx::Result<()> {
+async fn listen_once(
+    db: &PgPool,
+    wakes: &broadcast::Sender<Wake>,
+    mut first: Wake,
+) -> sqlx::Result<()> {
     let mut listener = PgListener::connect_with(db).await?;
     listener.listen(CHANNEL).await?;
     loop {
         // Notifications sent while we were not listening are lost, so have every
         // connection check for itself.
-        let _ = wakes.send(Wake::Everyone);
+        let _ = wakes.send(first);
+        first = Wake::Missed;
         while let Some(notification) = listener.try_recv().await? {
             if let Some(wake) = parse(notification.payload()) {
                 let _ = wakes.send(wake);
@@ -175,6 +227,10 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM events WHERE created_at < now() - interval '7 days' LIMIT 5000))",
         "DELETE FROM sessions WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM sessions WHERE expires_at < now() LIMIT 5000))",
+        "DELETE FROM log WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM log WHERE created_at < now() - interval '90 days' LIMIT 5000))",
+        "DELETE FROM timeouts WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
         // Files that were announced or uploaded, but never sent.

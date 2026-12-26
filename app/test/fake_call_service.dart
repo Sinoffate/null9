@@ -17,6 +17,14 @@ class FakeCallService implements CallService {
   @override
   final ShareSupport shareSupport;
 
+  int leaveCount = 0;
+  CallAccess? joined;
+
+  /// Holds back leaving until it completes.
+  Completer<void>? holdLeave;
+
+  /// Holds back joining until it completes.
+  Completer<void>? holdJoin;
   CallException? joinError;
   CallException? shareError;
   AudioDevice? microphone;
@@ -42,12 +50,19 @@ class FakeCallService implements CallService {
   @override
   Future<void> join(CallAccess access, {bool microphoneOpen = true}) async {
     if (joinError case final error?) throw error;
+    joined = access;
+    state.value = const CallState(phase: CallPhase.joining);
+    await holdJoin?.future;
     isMicrophoneOpen = microphoneOpen;
     state.value = const CallState(phase: CallPhase.inCall, people: [me]);
   }
 
   @override
-  Future<void> leave() async => state.value = const CallState();
+  Future<void> leave() async {
+    leaveCount++;
+    await holdLeave?.future;
+    state.value = const CallState();
+  }
 
   @override
   Future<void> setMuted(bool muted) async => state.value = CallState(

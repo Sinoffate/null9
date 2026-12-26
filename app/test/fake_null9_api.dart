@@ -1,0 +1,305 @@
+import 'dart:async';
+
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+
+/// Mentions only count with an id like the ones that the server makes.
+const benId = '0190f3c2-7b1e-7a10-8c55-3f2d9a7b6c01';
+
+/// A Null9 server in memory, as one person sees it.
+class FakeNull9Api implements Null9Api {
+  @override
+  String? token;
+  @override
+  void Function()? onSignedOut;
+
+  static const ann = Account(
+    id: 'ann',
+    username: 'ann',
+    displayName: 'Ann',
+    isAdmin: true,
+  );
+  static const everything = {
+    'view_channel',
+    'send_messages',
+    'manage_messages',
+    'connect',
+    'speak',
+    'share_screen',
+  };
+
+  Account account = ann;
+  List<ServerDetails> serverList = [
+    const ServerDetails(
+      id: 's1',
+      name: 'nullHybrid',
+      seq: 100,
+      permissions: {'create_invites'},
+      channels: [
+        Channel(
+          id: 'workshop',
+          name: 'Workshop',
+          kind: ChannelKind.voice,
+          permissions: everything,
+        ),
+        Channel(
+          id: 'netcode',
+          name: 'netcode',
+          kind: ChannelKind.text,
+          topic: 'Voice path, packet loss and delay',
+          permissions: everything,
+        ),
+        Channel(
+          id: 'releases',
+          name: 'releases',
+          kind: ChannelKind.text,
+          permissions: {'view_channel'},
+        ),
+      ],
+    ),
+  ];
+  List<Member> memberList = const [
+    Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+    Member(id: benId, username: 'ben', displayName: 'Ben'),
+  ];
+  final List<Message> posted = [];
+  final List<String> log = [];
+
+  /// Thrown by every request while it is set.
+  ApiException? failure;
+
+  /// Holds back every page of messages until it completes.
+  Completer<void>? holdPages;
+
+  /// Holds back the way into a call until it completes.
+  Completer<void>? holdCall;
+
+  /// Holds back every answer about a server until it completes.
+  Completer<void>? holdServers;
+  int pageSize = 50;
+  int seq = 100;
+  CallGrant grant = const CallGrant(url: 'wss://calls.example', token: 't');
+
+  /// Puts a message in the history, as if someone had sent it.
+  Message post(
+    String channelId,
+    String body, {
+    String by = benId,
+    String? nonce,
+    String? root,
+  }) {
+    final message = Message(
+      id: 'm${++seq}',
+      channelId: channelId,
+      seq: seq,
+      authorId: by,
+      authorName: memberList.firstWhere((m) => m.id == by).displayName,
+      body: body,
+      nonce: nonce ?? 'n$seq',
+      createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
+      threadRootId: root,
+    );
+    posted.add(message);
+    if (root != null) {
+      final at = posted.indexWhere((m) => m.id == root);
+      posted[at] = posted[at].withReply(message);
+    }
+    return message;
+  }
+
+  void _check(String what) {
+    log.add(what);
+    if (failure case final failure?) {
+      if (failure.problem == ApiProblem.signedOut) onSignedOut?.call();
+      throw failure;
+    }
+  }
+
+  Future<MessagePage> _page(
+    Iterable<Message> all,
+    int? before,
+    int? after,
+  ) async {
+    final found = [
+      for (final message in all)
+        if (message.seq < (before ?? 1 << 40) && message.seq > (after ?? 0))
+          message,
+    ];
+    final hasMore = found.length > pageSize;
+    final page = !hasMore
+        ? found
+        : after != null
+        ? found.sublist(0, pageSize)
+        : found.sublist(found.length - pageSize);
+    await holdPages?.future;
+    return MessagePage(page, hasMore: hasMore);
+  }
+
+  @override
+  Future<SignedIn> signIn({
+    required String username,
+    required String password,
+  }) async {
+    _check('sign in $username');
+    return SignedIn(account, 'token-of-$username');
+  }
+
+  @override
+  Future<SignedIn> register({
+    required String invite,
+    required String username,
+    required String password,
+    String? displayName,
+  }) async {
+    _check('register $username as $displayName with $invite');
+    return SignedIn(account, 'token-of-$username');
+  }
+
+  @override
+  Future<void> signOut() async => _check('sign out');
+
+  @override
+  Future<Account> me() async {
+    _check('me');
+    return account;
+  }
+
+  @override
+  Future<List<ServerSummary>> servers() async {
+    _check('servers');
+    return serverList;
+  }
+
+  @override
+  Future<ServerDetails> server(String serverId) async {
+    _check('server $serverId');
+    final server = serverList.firstWhere((s) => s.id == serverId);
+    await holdServers?.future;
+    return server;
+  }
+
+  @override
+  Future<List<Member>> members(String serverId) async {
+    _check('members $serverId');
+    return memberList;
+  }
+
+  @override
+  Future<ServerSummary> createServer(String name) async {
+    _check('create server $name');
+    final server = ServerDetails(id: 's-$name', name: name, seq: seq);
+    serverList = [...serverList, server];
+    return server;
+  }
+
+  @override
+  Future<String> createInvite(
+    String serverId, {
+    required int maxUses,
+    required int expiresInHours,
+  }) async {
+    _check('invite to $serverId for $maxUses, $expiresInHours hours');
+    return 'c0de';
+  }
+
+  @override
+  Future<String> acceptInvite(String code) async {
+    _check('accept $code');
+    serverList = [
+      ...serverList,
+      ServerDetails(id: 's2', name: 'Friday raids', seq: seq),
+    ];
+    return 's2';
+  }
+
+  @override
+  Future<MessagePage> messages(
+    String channelId, {
+    int? before,
+    int? after,
+    int? limit,
+  }) async {
+    _check('messages $channelId');
+    final all = posted.where(
+      (m) => m.channelId == channelId && m.threadRootId == null,
+    );
+    return _page(limit == null ? all : all.take(limit), before, after);
+  }
+
+  @override
+  Future<MessagePage> replies(String rootId, {int? before}) async {
+    _check('replies $rootId');
+    return _page(posted.where((m) => m.threadRootId == rootId), before, null);
+  }
+
+  @override
+  Future<Message> send(
+    String channelId, {
+    required String body,
+    required String nonce,
+    String? threadRootId,
+  }) async {
+    _check('send $body');
+    for (final message in posted) {
+      if (message.nonce == nonce) return message;
+    }
+    return post(
+      channelId,
+      body,
+      by: account.id,
+      nonce: nonce,
+      root: threadRootId,
+    );
+  }
+
+  Message _change(String messageId, String body, {bool isDeleted = false}) {
+    final at = posted.indexWhere((m) => m.id == messageId);
+    final old = posted[at];
+    return posted[at] = Message(
+      id: old.id,
+      channelId: old.channelId,
+      seq: old.seq,
+      authorId: old.authorId,
+      authorName: old.authorName,
+      body: body,
+      nonce: old.nonce,
+      createdAt: old.createdAt,
+      threadRootId: old.threadRootId,
+      isEdited: !isDeleted,
+      isDeleted: isDeleted,
+      replyCount: old.replyCount,
+      lastReplyAt: old.lastReplyAt,
+      lastReplyBy: old.lastReplyBy,
+    );
+  }
+
+  @override
+  Future<Message> edit(String messageId, String body) async {
+    _check('edit $messageId');
+    return _change(messageId, body);
+  }
+
+  @override
+  Future<void> delete(String messageId) async {
+    _check('delete $messageId');
+    _change(messageId, '', isDeleted: true);
+  }
+
+  @override
+  Future<void> markRead(String channelId, int seq) async =>
+      _check('read $channelId $seq');
+
+  @override
+  Future<void> markThreadRead(String rootId, int seq) async =>
+      _check('read thread $rootId $seq');
+
+  @override
+  Future<CallGrant> joinCall(String channelId) async {
+    _check('call $channelId');
+    await holdCall?.future;
+    return grant;
+  }
+
+  @override
+  void close() => log.add('close');
+}

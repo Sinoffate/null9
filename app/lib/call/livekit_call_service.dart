@@ -9,7 +9,9 @@ import 'package:livekit_client/livekit_client.dart';
 import 'call_access.dart';
 import 'call_encryption.dart';
 import 'call_service.dart';
+import 'constant_bitrate.dart';
 import 'gated_tracks.dart';
+import 'retry.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
 
@@ -88,8 +90,8 @@ class LiveKitCallService implements CallService {
       if (isCancelled()) return await encryption.dispose();
       _encryption = encryption;
       // The options mark what we send as encrypted. The manager does the work.
-      room = _room = Room(
-        roomOptions: RoomOptions(
+      room = _room = roomWithConstantBitrate(
+        RoomOptions(
           encryption: E2EEOptions(keyProvider: encryption.keyProvider),
         ),
       );
@@ -162,6 +164,7 @@ class LiveKitCallService implements CallService {
     final room = _room;
     final events = _events;
     final encryption = _encryption;
+    encryption?.stopAttaching();
     _checks?.cancel();
     _room = null;
     _events = null;
@@ -415,17 +418,22 @@ class LiveKitCallService implements CallService {
     );
     if (wanted == _shareEncoding) return;
     // Name only what changes. The library refuses a change to anything else.
-    final isDone = await sender.setParameters(
-      rtc.RTCRtpParameters(
-        encodings: [
-          rtc.RTCRtpEncoding(
-            maxFramerate: wanted.frameRate,
-            maxBitrate: wanted.bitrate,
-            scaleResolutionDownBy: wanted.shrinkBy,
-          ),
-        ],
-      ),
-    );
+    var isDone = false;
+    try {
+      isDone = await sender.setParameters(
+        rtc.RTCRtpParameters(
+          encodings: [
+            rtc.RTCRtpEncoding(
+              maxFramerate: wanted.frameRate,
+              maxBitrate: wanted.bitrate,
+              scaleResolutionDownBy: wanted.shrinkBy,
+            ),
+          ],
+        ),
+      );
+    } catch (_) {
+      // The connection is being rebuilt. The next check tries again.
+    }
     if (isDone) _shareEncoding = wanted;
   }
 
@@ -457,7 +465,8 @@ class LiveKitCallService implements CallService {
 
   Future<void> _useDevice(Future<void> Function() select) async {
     try {
-      await select();
+      // Just after a switch, the library sometimes can't find a device it lists.
+      await retryBriefly(select);
     } catch (_) {
       throw const CallException('Could not switch to that device.');
     }
@@ -497,9 +506,14 @@ class LiveKitCallService implements CallService {
   }
 
   /// One of the media library's reports about a track that we send.
+  /// Null while the connection is being rebuilt, because the library throws then.
   Future<Map<dynamic, dynamic>?> _report(LocalTrack? track, String type) async {
-    final reports = await track?.sender?.getStats() ?? const [];
-    return reports.where((report) => report.type == type).firstOrNull?.values;
+    try {
+      final reports = await track?.sender?.getStats() ?? const [];
+      return reports.where((report) => report.type == type).firstOrNull?.values;
+    } catch (_) {
+      return null;
+    }
   }
 
   // What the app shows

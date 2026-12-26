@@ -63,6 +63,8 @@ async fn replies_stay_in_their_thread(db: PgPool) {
     assert_eq!(timeline["messages"][0]["last_reply_by"], ann.id);
     let replies = format!("/messages/{}/replies", text(&root["id"]));
     assert_eq!(bodies(&ann.get(&replies).await.ok(200)), ["answer"]);
+    let start = format!("/messages/{}", text(&answer["thread_root_id"]));
+    assert_eq!(ann.get(&start).await.ok(200), timeline["messages"][0]);
 
     let nested = json!({ "body": "x", "thread_root_id": answer["id"] });
     ann.post_message(&channel, nested).await.ok(400);
@@ -80,6 +82,7 @@ async fn replies_stay_in_their_thread(db: PgPool) {
         (&timeline["messages"][0]["deleted"], &timeline["messages"][0]["body"]),
         (&json!(true), &json!(""))
     );
+    assert_eq!(ann.get(&start).await.ok(200), timeline["messages"][0]);
     ann.delete(&format!("/messages/{}", text(&answer["id"]))).await.ok(204);
     let timeline = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
     assert_eq!(timeline["messages"], json!([]));
@@ -269,6 +272,20 @@ async fn people_follow_the_threads_they_take_part_in(db: PgPool) {
     assert_eq!((threads(&ann).await, threads(&cat).await), (vec![], vec![(1, 1)]));
     ann.put(&follow, json!({ "following": true })).await.ok(204);
     assert_eq!(threads(&ann).await, [(0, 0)]);
+
+    // Editing in a mention counts, but only the first time.
+    let edit = async |message: &str, body: String| {
+        bob.patch(&format!("/messages/{message}"), json!({ "body": body })).await.ok(200);
+    };
+    cat.put(&follow, json!({ "following": false })).await.ok(204);
+    let late = json!({ "body": "hm", "thread_root_id": root });
+    let late = text(&bob.post_message(&channel, late).await.ok(201)["id"]);
+    edit(&late, format!("<@{}>!", cat.id)).await;
+    assert_eq!(threads(&cat).await, [(1, 1)]);
+    cat.put(&follow, json!({ "following": false })).await.ok(204);
+    edit(&late, format!("<@{}>!!", cat.id)).await;
+    assert_eq!(threads(&cat).await, []);
+    cat.put(&follow, json!({ "following": true })).await.ok(204);
 
     // Losing sight of the channel hides its threads.
     let details = ann.get(&format!("/servers/{id}")).await.ok(200);

@@ -1,0 +1,82 @@
+// The library's own rules are tested in call-keys/. This tests that Dart can use it.
+import 'dart:io';
+
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/call_key_library.dart';
+import 'package:null9/call/keys/api.dart';
+import 'package:null9/call/keys/frb_generated.dart';
+
+const _me =
+    '2f1d3b5a-0000-4000-8000-000000000001:2f1d3b5a-0000-4000-8000-000000000002';
+const _groupId = '2f1d3b5a-0000-4000-8000-000000000003';
+
+void main() {
+  test('opens only the library that came with the app', () {
+    expect(
+      libraryPath('linux', '/opt/null9/null9'),
+      '/opt/null9/lib/libnull9_call_keys_bridge.so',
+    );
+    expect(
+      libraryPath('windows', r'C:\Apps\Null9\null9.exe'),
+      r'C:\Apps\Null9\null9_call_keys_bridge.dll',
+    );
+    expect(
+      libraryPath('android', '/system/bin/app_process64'),
+      'libnull9_call_keys_bridge.so',
+    );
+  });
+
+  group('the library', () {
+    // `flutter test` builds it, but puts it somewhere else than an app does.
+    setUpAll(
+      () => RustLib.init(
+        externalLibrary: ExternalLibrary.open(
+          'build/native_assets/linux/libnull9_call_keys_bridge.so',
+        ),
+      ),
+    );
+
+    CallGroup create() => CallGroup.create(
+      device: CallDevice(identity: _me),
+      groupId: _groupId,
+      serverKey: Uint8List(32),
+    );
+
+    test('starts a call and changes its keys', () {
+      final group = create();
+      expect(group.takeGroupInfo(), isNotEmpty);
+      expect(group.members().single.identity, _me);
+      expect(group.callCode(), hasLength(6));
+      final key = group.mediaKey(sender: _me);
+      expect(key, hasLength(32));
+
+      final sent = group.commit();
+      expect(sent.welcome, isNull);
+      expect(
+        group.receiveCommit(epoch: 0, commit: sent.commit),
+        CommitResult.newEpoch,
+      );
+      expect(group.epoch(), 1);
+      expect(group.mediaKey(sender: _me), isNot(key));
+    });
+
+    test('says why something is refused', () {
+      final group = create();
+      expect(
+        () => group.receiveCommit(epoch: 0, commit: [1, 2, 3]),
+        throwsA(CallKeyError.unusable),
+      );
+      // It stopped, so it has no keys any more.
+      expect(() => group.mediaKey(sender: _me), throwsA(CallKeyError.unusable));
+      expect(
+        () => create().setProposals(epoch: -1, proposals: []),
+        throwsA(CallKeyError.unusable),
+      );
+      expect(
+        () => CallDevice(identity: 'someone'),
+        throwsA(CallKeyError.unusable),
+      );
+    });
+  }, skip: Platform.isLinux ? false : 'Built for Linux tests only');
+}

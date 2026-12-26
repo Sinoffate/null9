@@ -42,7 +42,39 @@ The unit tests need neither a browser nor a server:
 .venv/bin/python -m unittest
 ```
 
-## How it measures
+## Load test
+
+This fills one call and measures what the LiveKit server needs: 24 people who receive
+everything, 5 who talk, and 4 video streams of about 6.6 Mbps together in place of one
+screen share. It needs only the Python packages above, and downloads LiveKit's own
+command-line tool to play the people.
+
+```sh
+.venv/bin/python -m callbench.load
+```
+
+It runs for 10 minutes, with the server on the first two processor cores and the people
+on the others, so the machine needs at least four. It ends with status 1 if a target is
+missed. Memory growth is only judged with `--minutes 70`: ten minutes to settle, then an
+hour. The "Load test" workflow on GitHub does that when someone starts it by hand.
+
+A result that counts needs a second machine to play the people. On the server's machine,
+give the address that the other one can reach it at:
+
+```sh
+.venv/bin/python -m callbench.load --listen 192.0.2.7
+```
+
+It prints the command to run on the other machine, with keys made for that one test. That
+machine shows how many packets each person lost. The server listens on ports 7880 and 6789
+(TCP), 7881 (TCP), and 7882 and 3478 (UDP) while the test runs, so use a network you trust.
+
+The load test does not cover three things. The people send voice at about 20 kbps instead
+of 96, in just as many packets. Their media is not end-to-end encrypted, because the tool
+cannot do that. The server never decrypts media, so this should cost it nothing extra. And
+everyone receives everything, with no bad connections.
+
+## How the delay and quality tests measure
 
 - **Setup:** 24 calls for each network, 12 at a time, each with one person talking and
   one listening. Voice is Opus at 96 kbps mono in 20 ms packets.

@@ -23,16 +23,20 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    batches::Batch,
     error::{Error, Result},
     events::Wake,
-    messages::{self, Message},
+    keys,
+    messages::Message,
     presence::Present,
+    reactions,
 };
 
 type State = axum::extract::State<App>;
 
 const CONNECTIONS_PER_USER: usize = 20;
-const BATCH: i64 = 200;
+/// A call's commit and welcome have to fit, in base64.
+const MESSAGE_BYTES: usize = 192 * 1024;
 /// How long an app has to say hello, or to take a message we send it.
 const PATIENCE: Duration = Duration::from_secs(10);
 const PING_EVERY: Duration = Duration::from_secs(30);
@@ -68,7 +72,7 @@ enum ToApp {
         #[serde(skip_serializing_if = "Option::is_none")]
         user_id: Option<Uuid>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        message: Option<Box<Message>>,
+        message: Option<Arc<Message>>,
     },
     /// The person joined this server. Load it, then carry on from `seq`.
     Joined { server_id: Uuid, seq: i64 },
@@ -80,14 +84,6 @@ enum ToApp {
         #[serde(flatten)]
         present: Arc<Present>,
     },
-}
-
-#[derive(sqlx::FromRow)]
-struct Row {
-    seq: i64,
-    kind: String,
-    channel_id: Option<Uuid>,
-    subject_id: Option<Uuid>,
 }
 
 /// Counts open connections, so that one person cannot use them all up.
@@ -133,7 +129,7 @@ pub async fn connect(
     let upgrade = upgrade.map_err(|e| Error::Invalid(e.body_text()))?;
     let slot = app.connections.open(caller.user_id)?;
     let app = app.0;
-    Ok(upgrade.max_message_size(64 * 1024).max_frame_size(64 * 1024).on_upgrade(
+    Ok(upgrade.max_message_size(MESSAGE_BYTES).max_frame_size(MESSAGE_BYTES).on_upgrade(
         move |socket| async move {
             let _slot = slot;
             run(app, caller, socket).await;
@@ -172,12 +168,21 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         _ => None,
     };
     let (sink, mut incoming) = socket.split();
-    let mut feed = Feed { app, caller, sink, cursors: HashMap::new(), present: HashMap::new() };
+    let mut feed = Feed {
+        app,
+        caller,
+        sink,
+        cursors: HashMap::new(),
+        access: HashMap::new(),
+        present: HashMap::new(),
+    };
     let Some(FromApp::Resume { cursors }) = hello else {
         feed.close(BAD_HELLO).await;
         return;
     };
 
+    let (mut line, mut calls) = feed.app.keys.connect(feed.caller.user_id, feed.caller.session_id);
+    let app = feed.app.clone();
     let work = async {
         feed.start(cursors).await?;
         let mut ping = time::interval(PING_EVERY);
@@ -189,7 +194,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         // Someone who joins gets a wake of their own, so other people's
                         // servers and events already sent need no work.
                         if feed.cursors.get(&id).is_some_and(|sent| *sent < seq) {
-                            feed.update(id).await?;
+                            feed.update(id, Some(seq)).await?;
                         }
                     }
                     Ok(Wake::Personal(id, change)) => {
@@ -199,9 +204,12 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     }
                     Ok(Wake::User(id)) if id != feed.caller.user_id => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
-                    // We fell behind and missed some wakes, so check everything.
-                    Ok(Wake::User(_) | Wake::Everyone) | Err(RecvError::Lagged(_)) => {
+                    Ok(Wake::User(_) | Wake::Everyone) => feed.update_all().await?,
+                    // Events are still in the database. What only this person's devices
+                    // hear is not, so have the app load that again.
+                    Ok(Wake::Missed) | Err(RecvError::Lagged(_)) => {
                         feed.update_all().await?;
+                        feed.resync_all().await?;
                     }
                 },
                 Ok(()) = presence.changed() => {
@@ -209,7 +217,17 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
-                    Some(Ok(_)) => heard = time::Instant::now(),
+                    Some(Ok(frame)) => {
+                        heard = time::Instant::now();
+                        if let Frame::Text(text) = frame {
+                            keys::receive(&app, &mut line, &text).await;
+                        }
+                    }
+                },
+                message = calls.recv() => match message {
+                    Some(text) => feed.send_frame(Frame::Text(text.into())).await?,
+                    // Too slow for the call.
+                    None => return Err(End::Close(TRY_AGAIN)),
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENCE_LIMIT {
@@ -222,6 +240,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         }
     };
     let ended: Result<(), End> = work.await;
+    keys::disconnect(&app, line).await;
     if let Err(End::Close(reason)) = ended {
         feed.close(reason).await;
     }
@@ -233,6 +252,8 @@ struct Feed {
     sink: SplitSink<WebSocket, Frame>,
     /// The last event sent, for each server the person is in.
     cursors: HashMap<Uuid, i64>,
+    /// What the person may do in each server, as of the event in `cursors` or later.
+    access: HashMap<Uuid, Arc<Access>>,
     present: HashMap<Uuid, Shown>,
 }
 
@@ -271,7 +292,7 @@ impl Feed {
             self.send(&ToApp::Removed { server_id }).await?;
         }
         for server_id in servers.into_keys() {
-            self.update(server_id).await?;
+            self.update(server_id, None).await?;
         }
         self.update_presence().await
     }
@@ -324,7 +345,14 @@ impl Feed {
         let mut ids: HashSet<Uuid> = self.servers().await?.into_keys().collect();
         ids.extend(self.cursors.keys());
         for id in ids {
-            self.update(id).await?;
+            self.update(id, None).await?;
+        }
+        Ok(())
+    }
+
+    async fn resync_all(&mut self) -> Result<(), End> {
+        for (server_id, seq) in self.cursors.clone() {
+            self.send(&ToApp::Resync { server_id, seq }).await?;
         }
         Ok(())
     }
@@ -339,66 +367,53 @@ impl Feed {
         if valid { Ok(()) } else { Err(End::Close(SESSION_ENDED)) }
     }
 
-    /// Sends everything new in one server.
-    async fn update(&mut self, server_id: Uuid) -> Result<(), End> {
+    /// Sends everything new in one server. `newest` is the event that this is about, if
+    /// it is known.
+    ///
+    /// Every change to what people can see comes with an event that is not a message, in
+    /// the same transaction. So what someone may do is only looked up again after such an
+    /// event, or when in doubt, and always after reading the events: what is looked up
+    /// before could already be out of date for them.
+    async fn update(&mut self, server_id: Uuid, newest: Option<i64>) -> Result<(), End> {
         loop {
-            let mut db = self.app.db.acquire().await?;
-            let access = Access::find(&mut db, server_id, self.caller.user_id).await?;
-            let Some(access) = access else {
-                drop(db);
-                self.present.remove(&server_id);
-                if self.cursors.remove(&server_id).is_some() {
-                    self.send(&ToApp::Removed { server_id }).await?;
-                }
-                return Ok(());
-            };
             let Some(&cursor) = self.cursors.get(&server_id) else {
-                let seq = sqlx::query_scalar("SELECT last_event FROM servers WHERE id = $1")
-                    .bind(server_id)
-                    .fetch_one(&mut *db)
-                    .await?;
-                drop(db);
-                self.cursors.insert(server_id, seq);
-                self.send(&ToApp::Joined { server_id, seq }).await?;
-                // It may have been looked at already, before the person had joined.
-                return self.update_presence().await;
+                return self.join(server_id).await;
             };
-
-            let rows: Vec<Row> = sqlx::query_as(
-                "SELECT seq, kind, channel_id, subject_id FROM events
-                 WHERE server_id = $1 AND seq > $2 ORDER BY seq LIMIT $3",
-            )
-            .bind(server_id)
-            .bind(cursor)
-            .bind(BATCH)
-            .fetch_all(&mut *db)
-            .await?;
-            let full = rows.len() as i64 == BATCH;
-            let rows: Vec<Row> = rows
-                .into_iter()
-                .inspect(|row| {
-                    self.cursors.insert(server_id, row.seq);
-                })
-                .filter(|row| row.channel_id.is_none_or(|id| access.can_view(id)))
-                .collect();
-            let ids: Vec<Uuid> = rows
-                .iter()
-                .filter(|r| r.channel_id.is_some())
-                .filter_map(|r| r.subject_id)
-                .collect();
-            let messages: HashMap<Uuid, Message> = if ids.is_empty() {
-                HashMap::new()
-            } else {
-                messages::by_ids(&mut db, &ids).await?.into_iter().map(|m| (m.id, m)).collect()
+            let batch = match newest {
+                Some(newest) => {
+                    self.app.batches.get(&self.app.db, server_id, cursor, newest).await?
+                }
+                None => Arc::new(Batch::read(&self.app.db, server_id, cursor).await?),
             };
-            // Do not hold a database connection while a slow app takes its messages.
-            drop(db);
+            let known = self
+                .access
+                .get(&server_id)
+                .filter(|_| newest.is_some_and(|newest| batch.only_messages_up_to(newest)));
+            let access = match known {
+                Some(access) => Arc::clone(access),
+                None => {
+                    let Some(access) = self.find_access(server_id).await? else {
+                        return self.leave(server_id).await;
+                    };
+                    let access = Arc::new(access);
+                    self.access.insert(server_id, Arc::clone(&access));
+                    access
+                }
+            };
+            if let Some(last) = batch.rows.last() {
+                self.cursors.insert(server_id, last.seq);
+            }
 
-            // Any of these may have changed which channels the person can see.
-            let recheck = rows.iter().any(|row| row.channel_id.is_none());
-            for row in rows {
+            for row in &batch.rows {
+                if row.channel_id.is_some_and(|id| !access.can_view(id)) {
+                    continue;
+                }
                 let is_message = row.channel_id.is_some();
-                let message = row.subject_id.and_then(|id| messages.get(&id)).cloned();
+                let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
+                if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
+                    let own = Arc::make_mut(shared);
+                    reactions::seen_by(&mut own.reactions, self.caller.user_id);
+                }
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.
                     continue;
@@ -406,19 +421,48 @@ impl Feed {
                 self.send(&ToApp::Event {
                     server_id,
                     seq: row.seq,
-                    kind: row.kind,
+                    kind: row.kind.clone(),
                     user_id: row.subject_id.filter(|_| !is_message),
-                    message: message.map(Box::new),
+                    message,
                 })
                 .await?;
             }
+            // Any of these may have changed which channels the person can see.
+            let recheck = batch.rows.iter().any(|row| row.channel_id.is_none());
             if recheck && let Some(shown) = self.present.get(&server_id) {
                 self.show_presence(Arc::clone(&shown.all), &access).await?;
             }
-            if !full {
+            if !batch.is_full() {
                 return Ok(());
             }
         }
+    }
+
+    async fn find_access(&self, server_id: Uuid) -> Result<Option<Access>, End> {
+        let mut db = self.app.db.acquire().await?;
+        Ok(Access::find(&mut db, server_id, self.caller.user_id).await?)
+    }
+
+    /// Starts sending what happens in a server that the person was not in before.
+    async fn join(&mut self, server_id: Uuid) -> Result<(), End> {
+        if self.find_access(server_id).await?.is_none() {
+            return Ok(());
+        }
+        let seq = sqlx::query_scalar("SELECT last_event FROM servers WHERE id = $1")
+            .bind(server_id)
+            .fetch_one(&self.app.db)
+            .await?;
+        self.cursors.insert(server_id, seq);
+        self.send(&ToApp::Joined { server_id, seq }).await?;
+        // It may have been looked at already, before the person had joined.
+        self.update_presence().await
+    }
+
+    async fn leave(&mut self, server_id: Uuid) -> Result<(), End> {
+        self.present.remove(&server_id);
+        self.access.remove(&server_id);
+        self.cursors.remove(&server_id);
+        self.send(&ToApp::Removed { server_id }).await
     }
 
     async fn send(&mut self, message: &impl Serialize) -> Result<(), End> {

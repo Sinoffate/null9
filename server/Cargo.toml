@@ -8,8 +8,14 @@ publish = false
 argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["macros", "ws"] }
 base64 = "0.23.1"
+ed25519-dalek = "3.0.0"
+emojis = "0.9.1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
+null9-call-keys = { path = "../call-keys", version = "0.1.0" }
+openmls = "0.10.0"
+openmls_basic_credential = "0.7.0"
+openmls_rust_crypto = "0.7.0"
 rand = "0.10.5"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
@@ -21,9 +27,11 @@ tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "rt-
 tower-http = { version = "0.7.1", features = ["fs", "set-header", "timeout"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-properties = { version = "0.1.5", default-features = false, features = ["emoji"] }
 uuid = { version = "1.30.0", features = ["serde", "v4", "v7"] }
 
 [dev-dependencies]
+openmls_basic_credential = { version = "0.7.0", features = ["test-utils"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }
 tokio-tungstenite = "0.29"
 
@@ -38,4 +46,9 @@ unsafe_code = "forbid"
 [profile.dev.package.argon2]
 opt-level = 3
 [profile.dev.package.blake2]
+opt-level = 3
+# Tests with a hundred MLS clients take minutes without this.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+[profile.dev.package.sha2]
 opt-level = 3

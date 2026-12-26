@@ -1,19 +1,22 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, TestServer};
+use crate::common::{Client, TestServer, text};
 
 /// Stands in for LiveKit. Holds the participants of each room, or nothing when it is
-/// failing.
+/// failing. Disconnecting a device takes as long as the second part says.
 #[derive(Clone, Default)]
-struct Media(Arc<Mutex<Option<Value>>>);
+pub struct Media(Arc<Mutex<Option<Value>>>, Arc<Mutex<Duration>>);
 
 impl Media {
-    async fn start() -> (Self, String) {
-        let media = Self(Arc::new(Mutex::new(Some(json!({})))));
+    pub async fn start() -> (Self, String) {
+        let media = Self(Arc::new(Mutex::new(Some(json!({})))), Arc::default());
         let rooms = async |State(media): State<Media>| {
             let rooms = media.0.lock().unwrap().clone().ok_or(StatusCode::BAD_GATEWAY)?;
             let names = rooms.as_object().unwrap().keys().map(|name| json!({ "name": name }));
@@ -27,9 +30,19 @@ impl Media {
                 people => Ok(Json(json!({ "participants": people }))),
             }
         };
+        let remove = async |State(media): State<Media>, Json(body): Json<Value>| {
+            let delay = *media.1.lock().unwrap();
+            tokio::time::sleep(delay).await;
+            media.edit(&body, |people, at| drop(people.remove(at)))
+        };
+        let update = async |State(media): State<Media>, Json(body): Json<Value>| {
+            media.edit(&body, |people, at| people[at]["permission"] = body["permission"].clone())
+        };
         let router = Router::new()
             .route("/twirp/livekit.RoomService/ListRooms", post(rooms))
             .route("/twirp/livekit.RoomService/ListParticipants", post(people))
+            .route("/twirp/livekit.RoomService/RemoveParticipant", post(remove))
+            .route("/twirp/livekit.RoomService/UpdateParticipant", post(update))
             .with_state(media.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -37,14 +50,74 @@ impl Media {
         (media, url)
     }
 
-    fn set(&self, rooms: Value) {
+    pub fn set(&self, rooms: Value) {
         *self.0.lock().unwrap() = Some(rooms);
+    }
+
+    pub fn slow_down(&self, delay: Duration) {
+        *self.1.lock().unwrap() = delay;
+    }
+
+    pub fn fail(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+
+    fn edit(
+        &self,
+        body: &Value,
+        change: impl FnOnce(&mut Vec<Value>, usize),
+    ) -> Result<Json<Value>, StatusCode> {
+        let mut rooms = self.0.lock().unwrap();
+        let rooms = rooms.as_mut().ok_or(StatusCode::BAD_GATEWAY)?;
+        let people = rooms[body["room"].as_str().unwrap()].as_array_mut().unwrap();
+        let at = people.iter().position(|p| p["identity"] == body["identity"]);
+        change(people, at.ok_or(StatusCode::NOT_FOUND)?);
+        Ok(Json(json!({})))
+    }
+
+    /// Waits until the first device in the room has exactly this permission.
+    pub async fn wait_for_permission(&self, room: &str, wanted: &Value) {
+        let mut now = Value::Null;
+        for _ in 0..100 {
+            now = self.0.lock().unwrap().as_ref().unwrap()[room][0]["permission"].clone();
+            if now == *wanted {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(now, *wanted);
+    }
+
+    /// Waits until exactly these devices are left in the room.
+    pub async fn wait_for(&self, room: &str, wanted: &[&Value]) {
+        let identities = |people: &[Value]| -> Vec<Value> {
+            people.iter().map(|p| p["identity"].clone()).collect()
+        };
+        let wanted: Vec<Value> = wanted.iter().map(|d| d["identity"].clone()).collect();
+        for _ in 0..100 {
+            if let Some(rooms) = &*self.0.lock().unwrap()
+                && identities(rooms[room].as_array().unwrap()) == wanted
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("wanted {wanted:?}, found {:?}", self.0.lock().unwrap());
     }
 }
 
-fn device(person: &Client, tracks: Value) -> Value {
-    let identity = format!("{}:{}", person.id, uuid::Uuid::new_v4());
-    json!({ "identity": identity, "state": "ACTIVE", "tracks": tracks })
+/// A device in a call, using the person's real session.
+pub async fn device(person: &Client, tracks: Value) -> Value {
+    let sessions = person.get("/me/sessions").await.ok(200);
+    let current = sessions.as_array().unwrap().iter().find(|s| s["current"] == true).unwrap();
+    let identity = format!("{}:{}", person.id, text(&current["id"]));
+    let permission = json!({
+        "can_publish": true,
+        "can_publish_sources": ["MICROPHONE", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"],
+    });
+    json!({
+        "identity": identity, "state": "ACTIVE", "tracks": tracks, "permission": permission,
+    })
 }
 
 #[sqlx::test]
@@ -95,14 +168,13 @@ async fn people_see_who_is_in_the_calls_of_channels_they_can_see(db: PgPool) {
 
     // Rooms that are not ours, and people who are leaving, do not count.
     let sharing = json!([{ "source": "MICROPHONE" }, { "source": "SCREEN_SHARE" }]);
-    let mut leaving = device(&bob, json!([]));
+    let mut leaving = device(&bob, json!([])).await;
     leaving["state"] = json!("DISCONNECTED");
     media.set(json!({
-        (lounge.as_str()): [device(&ann, json!([])), device(&ann, sharing), leaving],
-        "test": [device(&bob, json!([]))],
-        (uuid::Uuid::new_v4().to_string()): [device(&bob, json!([]))],
+        (lounge.as_str()): [device(&ann, json!([])).await, device(&ann, sharing).await, leaving],
+        "test": [device(&bob, json!([])).await],
     }));
-    let calls = json!({ (lounge.as_str()): { (ann.id.as_str()): { "sharing_screen": true } } });
+    let calls = json!({ (lounge.as_str()): { (ann.id.as_str()): { "sharing_screen": true, "muted": false } } });
     anns.wait_for_presence(&id, &both, calls.clone()).await;
     bobs.wait_for_presence(&id, &both, calls.clone()).await;
 
@@ -116,8 +188,8 @@ async fn people_see_who_is_in_the_calls_of_channels_they_can_see(db: PgPool) {
     bobs.wait_for_presence(&id, &both, calls).await;
 
     let paused = json!([{ "source": "SCREEN_SHARE", "muted": true }]);
-    media.set(json!({ (lounge.as_str()): [device(&ann, paused)] }));
-    let calls = json!({ (lounge.as_str()): { (ann.id.as_str()): { "sharing_screen": false } } });
+    media.set(json!({ (lounge.as_str()): [device(&ann, paused).await] }));
+    let calls = json!({ (lounge.as_str()): { (ann.id.as_str()): { "sharing_screen": false, "muted": false } } });
     bobs.wait_for_presence(&id, &both, calls).await;
     media.set(json!({ (lounge.as_str()): [] }));
     bobs.wait_for_presence(&id, &both, json!({})).await;
@@ -134,4 +206,90 @@ async fn someone_who_joins_a_server_sees_who_is_there(db: PgPool) {
     let code = ann.invite(&id).await;
     bob.post("/invites/accept", json!({ "code": code })).await.ok(200);
     bobs.wait_for_presence(&id, &[&ann, &bob], json!({})).await;
+}
+
+#[sqlx::test]
+async fn losing_access_ends_that_persons_part_in_a_call(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let lounge = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let phone = server.sign_in("bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let none = json!([]);
+    let host = device(&ann, none.clone()).await;
+    let (bobs, phones) = (device(&bob, none.clone()).await, device(&phone, none.clone()).await);
+    let cats = device(&cat, none).await;
+    // A session of one person cannot be used under another person's name.
+    let session = text(&cats["identity"]).split_off(37);
+    let mut fake = cats.clone();
+    fake["identity"] = json!(format!("{}:{session}", ann.id));
+    let mut stranger = cats.clone();
+    stranger["identity"] = json!("listener");
+    media.set(json!({
+        (lounge.as_str()): [host, bobs, phones, cats, fake, stranger],
+        // Not named after a channel, so not ours to touch.
+        "test": [stranger],
+    }));
+    media.wait_for(&lounge, &[&host, &bobs, &phones, &cats]).await;
+    media.wait_for("test", &[&stranger]).await;
+
+    // Signing out one device leaves the other in the call.
+    phone.post("/sign-out", Value::Null).await.ok(204);
+    media.wait_for(&lounge, &[&host, &bobs, &cats]).await;
+    // A timeout ends their part too, for as long as it lasts.
+    let timeout = format!("/servers/{id}/timeouts/{}", bob.id);
+    ann.put(&timeout, json!({ "minutes": 5 })).await.ok(200);
+    media.wait_for(&lounge, &[&host, &cats]).await;
+    ann.delete(&timeout).await.ok(204);
+    media.set(json!({ (lounge.as_str()): [host, bobs, cats] }));
+    // Even when the media server is away at that moment.
+    media.fail();
+    ann.delete(&format!("/servers/{id}/members/{}", bob.id)).await.ok(204);
+    media.set(json!({ (lounge.as_str()): [host, bobs, cats] }));
+    media.wait_for(&lounge, &[&host, &cats]).await;
+    // Coming back with an old token does not help.
+    media.set(json!({ (lounge.as_str()): [host, bobs, cats] }));
+    media.wait_for(&lounge, &[&host, &cats]).await;
+
+    let details = ann.get(&format!("/servers/{id}")).await.ok(200);
+    let everyone = text(&details["roles"][0]["id"]);
+    let limit = format!("/channels/{lounge}/overrides/{everyone}");
+    ann.put(&limit, json!({ "deny": ["connect"] })).await.ok(204);
+    media.wait_for(&lounge, &[&host]).await;
+    ann.delete(&format!("/channels/{lounge}")).await.ok(204);
+    media.wait_for(&lounge, &[]).await;
+}
+
+#[sqlx::test]
+async fn losing_speak_or_share_takes_effect_during_the_call(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let lounge = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let bobs = device(&bob, json!([])).await;
+    media.set(json!({ (lounge.as_str()): [bobs] }));
+    let details = ann.get(&format!("/servers/{id}")).await.ok(200);
+    let limit = format!("/channels/{lounge}/overrides/{}", text(&details["roles"][0]["id"]));
+
+    let screen = json!(["SCREEN_SHARE"]);
+    let all = json!(["MICROPHONE", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"]);
+    for (deny, may_send) in [
+        (json!(["speak"]), screen),
+        (json!(["speak", "share_screen"]), json!([])),
+        (json!([]), all),
+    ] {
+        ann.put(&limit, json!({ "deny": deny })).await.ok(204);
+        let wanted = json!({
+            "can_subscribe": true,
+            "can_publish": may_send != json!([]),
+            "can_publish_data": false,
+            "can_publish_sources": may_send,
+        });
+        media.wait_for_permission(&lounge, &wanted).await;
+    }
 }

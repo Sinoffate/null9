@@ -3,7 +3,16 @@
 mod accounts;
 mod common;
 mod files;
+mod invites;
+mod keys;
 mod live;
+mod log;
 mod messages;
+mod notifications;
+mod overrides;
 mod permissions;
 mod presence;
+mod previews;
+mod reactions;
+mod timeouts;
+mod voice;

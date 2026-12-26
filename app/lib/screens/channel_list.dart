@@ -1,0 +1,231 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../state/session.dart';
+import '../theme/palette.dart';
+import 'server_dialogs.dart';
+
+/// The channels of the server on screen, voice first.
+class ChannelList extends StatelessWidget {
+  const ChannelList({
+    super.key,
+    required this.session,
+    required this.onSelected,
+    this.showSelection = true,
+  });
+
+  final Session session;
+  final void Function(Channel channel) onSelected;
+  final bool showSelection;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final server = session.server;
+    if (server == null) {
+      return Center(
+        child: Text(
+          session.servers.isEmpty && session.problem == null
+              ? ''
+              : 'Loading channels…',
+          style: TextStyle(color: palette.listMuted),
+        ),
+      );
+    }
+
+    Widget heading(String text) => Semantics(
+      header: true,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 18, 12, 6),
+        child: Text(
+          text,
+          style: TextStyle(fontSize: 14, color: palette.listMuted),
+        ),
+      ),
+    );
+    Widget row(Channel channel) => _ChannelRow(
+      channel: channel,
+      isSelected: showSelection && channel.id == session.channel?.id,
+      isInCall: channel.id == session.callChannel?.id,
+      onTap: () => onSelected(channel),
+    );
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+      children: [
+        for (final (kind, title) in const [
+          (ChannelKind.voice, 'Voice'),
+          (ChannelKind.text, 'Text'),
+        ])
+          if (server.channels.any((channel) => channel.kind == kind)) ...[
+            heading(title),
+            for (final channel in server.channels)
+              if (channel.kind == kind && channel.groupId == null) row(channel),
+            for (final group in server.groups)
+              if (server.channels.any(
+                (channel) =>
+                    channel.kind == kind && channel.groupId == group.id,
+              )) ...[
+                heading('$title, ${group.name}'),
+                for (final channel in server.channels)
+                  if (channel.kind == kind && channel.groupId == group.id)
+                    row(channel),
+              ],
+          ],
+        if (server.permissions.contains('create_invites')) ...[
+          const SizedBox(height: 18),
+          ListButton(
+            icon: Icons.person_add_alt,
+            text: 'Invite people',
+            colour: palette.listMuted,
+            onTap: () => showInviteDialog(context, session),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ChannelRow extends StatelessWidget {
+  const _ChannelRow({
+    required this.channel,
+    required this.isSelected,
+    required this.isInCall,
+    required this.onTap,
+  });
+
+  final Channel channel;
+  final bool isSelected;
+  final bool isInCall;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final stands = isSelected || channel.unread > 0;
+    final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
+    return ListButton(
+      icon: channel.kind == ChannelKind.voice
+          ? Icons.volume_up_outlined
+          : Icons.tag,
+      text: channel.name,
+      label: [
+        '${channel.name}, $kind channel',
+        if (isInCall) 'you are in this call',
+        if (channel.mentions > 0) '${channel.mentions} mentions',
+        if (channel.unread > 0) '${channel.unread} unread',
+      ].join(', '),
+      isBold: stands,
+      isSelected: isSelected,
+      colour: stands ? palette.listText : palette.listMuted,
+      trailing: channel.mentions > 0
+          ? _Badge(channel.mentions)
+          : isInCall
+          ? Text(
+              "You're here",
+              style: TextStyle(fontSize: 13, color: palette.listMuted),
+            )
+          : null,
+      onTap: onTap,
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: palette.accent,
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Text(
+        count > 99 ? '99+' : '$count',
+        style: TextStyle(
+          color: palette.onAccent,
+          fontSize: 13,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+}
+
+/// A row in the list beside the messages.
+class ListButton extends StatelessWidget {
+  const ListButton({
+    super.key,
+    required this.icon,
+    required this.text,
+    required this.colour,
+    required this.onTap,
+    this.label,
+    this.isBold = false,
+    this.isSelected = false,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String text;
+  final String? label;
+  final Color colour;
+  final bool isBold;
+  final bool isSelected;
+  final Widget? trailing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
+    return Semantics(
+      label: label ?? text,
+      button: true,
+      selected: isSelected,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: isSelected ? palette.selection : Colors.transparent,
+        borderRadius: palette.corners,
+        child: InkWell(
+          borderRadius: palette.corners,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: isTouch ? 48 : palette.rowHeight,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                spacing: 8,
+                children: [
+                  Icon(icon, size: 18, color: palette.listMuted),
+                  Expanded(
+                    child: Text(
+                      text,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: colour,
+                        fontWeight: isBold ? FontWeight.bold : null,
+                      ),
+                    ),
+                  ),
+                  ?trailing,
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,17 +1,24 @@
 //! Lets people into voice channels. The media server does the rest: this server
 //! never sees audio, video or the keys that encrypt them.
 
+use std::{
+    collections::{HashMap, HashSet, hash_map::Entry},
+    time::{Duration, Instant},
+};
+
+use futures_util::{StreamExt, stream};
 use jsonwebtoken::get_current_timestamp;
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::{
-    App, access,
+    App,
+    access::{self, Access},
     auth::Caller,
     channels::Kind,
     error::{Error, Result},
     extract::{Json, Path},
-    media,
+    media::{self, Device, Media},
     permissions::Permissions,
     servers::ScreenLimits,
 };
@@ -77,13 +84,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     };
 
     let permissions = access.channel(channel_id);
-    let mut sources = Vec::new();
-    if permissions.contains(Permissions::SPEAK) {
-        sources.push("microphone");
-    }
-    if permissions.contains(Permissions::SHARE_SCREEN) {
-        sources.extend(["screen_share", "screen_share_audio"]);
-    }
+    let sources = media::sources(permissions);
     let room = channel_id.to_string();
     let now = get_current_timestamp();
     let grant = Grant {
@@ -105,4 +106,166 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     };
     let token = media::sign(config, &grant)?;
     Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
+}
+
+/// A call that has been empty for this long is over. Shorter than that, and people may
+/// only have lost their connection.
+const OVER_AFTER: Duration = Duration::from_secs(30);
+
+/// Remembers which calls had people in them, to know when one is over.
+#[derive(Default)]
+pub struct Seen {
+    /// Since when the media server has answered without a gap. Before that, a call may
+    /// have been going on unseen.
+    since: Option<Instant>,
+    occupied: HashMap<Uuid, Instant>,
+}
+
+impl Seen {
+    /// The media server did not answer.
+    pub fn lost(&mut self) {
+        *self = Self::default();
+    }
+
+    fn update(&mut self, now: Instant, occupied: impl IntoIterator<Item = Uuid>) {
+        self.since.get_or_insert(now);
+        self.occupied.retain(|_, last| now.duration_since(*last) < OVER_AFTER);
+        self.occupied.extend(occupied.into_iter().map(|id| (id, now)));
+    }
+
+    fn is_over(&self, now: Instant, channel_id: Uuid) -> bool {
+        let long_enough = self.since.is_some_and(|since| now.duration_since(since) >= OVER_AFTER);
+        long_enough && !self.occupied.contains_key(&channel_id)
+    }
+}
+
+/// Lets people whom a moderator took out come back once that call is over.
+pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Result<()> {
+    let removed: HashSet<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT channel_id, user_id FROM call_limits WHERE kind = 'removed'")
+            .fetch_all(&app.db)
+            .await?
+            .into_iter()
+            .collect();
+    // Someone who was taken out and has yet to go does not keep the call going.
+    let present = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
+    let now = Instant::now();
+    seen.update(now, present.filter(|p| !removed.contains(p)).map(|p| p.0));
+    let over: Vec<Uuid> = removed.iter().map(|r| r.0).filter(|id| seen.is_over(now, *id)).collect();
+    if !over.is_empty() {
+        // Not a new one: its call may have been too short to be seen.
+        sqlx::query(
+            "DELETE FROM call_limits WHERE kind = 'removed' AND channel_id = ANY($1)
+             AND created_at < now() - make_interval(secs => $2)",
+        )
+        .bind(over)
+        .bind(OVER_AFTER.as_secs_f64())
+        .execute(&app.db)
+        .await?;
+    }
+    Ok(())
+}
+
+/// What has to happen to a device so that it matches what its owner may do now.
+enum Fix {
+    Remove,
+    Limit(Vec<&'static str>),
+}
+
+/// Brings every call in line with what people may do at this moment. This is how being
+/// kicked, banned, signed out or limited reaches a call. It compares everything instead
+/// of following changes, so nothing is lost when either server restarts, and someone who
+/// comes back with an old token is taken out again.
+pub async fn enforce(app: &App, media: &Media, devices: &[Device]) -> Result<()> {
+    let fixes = find_fixes(app, devices).await?;
+    // A list first: the compiler cannot follow the lifetimes through a mapped stream.
+    let work: Vec<_> = fixes.into_iter().map(|(device, fix)| apply(media, device, fix)).collect();
+    let results: Vec<Result<()>> = stream::iter(work).buffer_unordered(8).collect().await;
+    // Try all of them, even when one fails. The next round tries again.
+    results.into_iter().collect()
+}
+
+async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
+    match fix {
+        Fix::Remove => media.remove(device).await,
+        Fix::Limit(sources) => media.limit(device, &sources).await,
+    }
+}
+
+async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Vec<(&'a Device, Fix)>> {
+    if devices.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut db = app.db.acquire().await?;
+    let session_ids: Vec<Uuid> = devices.iter().filter_map(Device::owner).map(|o| o.1).collect();
+    let sessions: HashSet<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT user_id, id FROM sessions WHERE id = ANY($1) AND expires_at > now()",
+    )
+    .bind(session_ids)
+    .fetch_all(&mut *db)
+    .await?
+    .into_iter()
+    .collect();
+    let channel_ids: Vec<Uuid> = devices.iter().map(|d| d.channel_id).collect();
+    let servers: HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT id, server_id FROM channels WHERE id = ANY($1) AND kind = 'voice'",
+    )
+    .bind(channel_ids)
+    .fetch_all(&mut *db)
+    .await?
+    .into_iter()
+    .collect();
+
+    let mut known = HashMap::<(Uuid, Uuid), Option<Access>>::new();
+    let mut fixes = Vec::new();
+    for device in devices {
+        let owner = device.owner().filter(|owner| sessions.contains(owner));
+        let server = servers.get(&device.channel_id);
+        let (Some((user, _)), Some(&server)) = (owner, server) else {
+            // Signed out, the channel is gone, or this server never let them in.
+            fixes.push((device, Fix::Remove));
+            continue;
+        };
+        let access = match known.entry((server, user)) {
+            Entry::Occupied(found) => found.into_mut(),
+            Entry::Vacant(empty) => empty.insert(Access::find(&mut db, server, user).await?),
+        };
+        let permissions =
+            access.as_ref().map_or(Permissions::NONE, |access| access.channel(device.channel_id));
+        if !permissions.contains(Permissions::CONNECT) {
+            fixes.push((device, Fix::Remove));
+            continue;
+        }
+        let sources = media::sources(permissions);
+        if !device.may_send(&sources) {
+            fixes.push((device, Fix::Limit(sources)));
+        }
+    }
+    Ok(fixes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_is_over_only_after_it_was_seen_empty_for_a_while() {
+        let (id, start) = (Uuid::nil(), Instant::now());
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let mut seen = Seen::default();
+        // Nobody there, but this server has only just started looking.
+        seen.update(at(0), []);
+        assert!(!seen.is_over(at(0), id));
+        seen.update(at(20), [id]);
+        seen.update(at(49), []);
+        assert!(!seen.is_over(at(49), id));
+        seen.update(at(50), []);
+        assert!(seen.is_over(at(50), id));
+        // While the media server is away, a call may go on unseen.
+        seen.lost();
+        seen.update(at(90), []);
+        assert!(!seen.is_over(at(90), id));
+        seen.update(at(120), []);
+        assert!(seen.is_over(at(120), id));
+    }
 }

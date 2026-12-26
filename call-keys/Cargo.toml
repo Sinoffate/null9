@@ -1,0 +1,24 @@
+[package]
+name = "null9-call-keys"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+openmls = "0.10.0"
+openmls_basic_credential = "0.7.0"
+openmls_rust_crypto = "0.7.0"
+uuid = "1.30.0"
+zeroize = "1"
+
+[dev-dependencies]
+uuid = { version = "1.30.0", features = ["v4"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[workspace]
+members = ["bridge"]
+
+[profile.release]
+strip = true

@@ -1,0 +1,73 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../state/settings.dart';
+import '../theme/palette.dart';
+import '../updates/updates_view.dart';
+import 'channel_list.dart';
+import 'look_page.dart';
+
+/// One page of the settings.
+class SettingsPage {
+  const SettingsPage(this.title, this.icon, this.build);
+
+  final String title;
+  final IconData icon;
+  final Widget Function(Settings settings) build;
+}
+
+final updatesPage = SettingsPage(
+  'Updates',
+  Icons.system_update_outlined,
+  (_) => const UpdatesView(),
+);
+
+/// Every page of the settings. Add one here to show it.
+final settingsPages = [
+  SettingsPage(
+    'Look',
+    Icons.palette_outlined,
+    (settings) => LookPage(settings: settings),
+  ),
+  updatesPage,
+];
+
+/// The pages to choose from, in place of the channels.
+class SettingsList extends StatelessWidget {
+  const SettingsList({super.key, required this.onSelected, this.selected});
+
+  final SettingsPage? selected;
+  final void Function(SettingsPage page) onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+      children: [
+        Semantics(
+          header: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
+            child: Text(
+              'Settings',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: palette.listText,
+              ),
+            ),
+          ),
+        ),
+        for (final page in settingsPages)
+          ListButton(
+            icon: page.icon,
+            text: page.title,
+            colour: page == selected ? palette.listText : palette.listMuted,
+            isBold: page == selected,
+            isSelected: page == selected,
+            onTap: () => onSelected(page),
+          ),
+      ],
+    );
+  }
+}
