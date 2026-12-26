@@ -573,6 +573,8 @@ start from now. The server then sends:
   but may still hear it: the media server has not disconnected it, or the call's keys have
   not changed yet. This normally lasts a second or two. It lasts longer when the media
   server cannot be reached. Show "not yet removed" to moderators.
+  If the Null9 server restarts while the media server is away, only people who still have
+  the call's keys are marked, until the media server answers.
 - A person with `being_removed` can have left the server already.
 - This comes from the media server and is for the channel list only. During a call, the
   app shows who can listen from the call's own member list, as in

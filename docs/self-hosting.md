@@ -192,6 +192,9 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
+Run `setup.sh` at every update, as above. It keeps the keys you have and adds any that a
+newer version needs, such as the one that apps need to agree on call keys.
+
 ### Shared files
 
 Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with
