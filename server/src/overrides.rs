@@ -20,6 +20,7 @@ use crate::{
     events::{self, Event},
     extract::{Json, Path, Query},
     layers::Layer,
+    log::Entry,
     permissions::Permissions,
     previews::{self, Trial},
     roles,
@@ -37,7 +38,7 @@ pub enum Place {
 }
 
 impl Place {
-    fn ids(self) -> (Option<Uuid>, Option<Uuid>) {
+    pub fn ids(self) -> (Option<Uuid>, Option<Uuid>) {
         match self {
             Place::Channel(id) => (Some(id), None),
             Place::Group(id) => (None, Some(id)),
@@ -275,7 +276,8 @@ pub async fn write(
             }
         }
     }
-    require_change(db, access, held, subject, old.unwrap_or_default(), new).await?;
+    let old = old.unwrap_or_default();
+    require_change(db, access, held, subject, old, new).await?;
 
     sqlx::query(
         "DELETE FROM overrides
@@ -300,10 +302,17 @@ pub async fn write(
         .bind(change.user_id)
         .bind(new.allow)
         .bind(new.deny)
-        .execute(db)
+        .execute(&mut *db)
         .await?;
     }
-    Ok(())
+    Entry::new("override_changed")
+        .place(place)
+        .role(change.role_id)
+        .person(change.user_id)
+        .change("allow", old.allow, new.allow)
+        .change("deny", old.deny, new.deny)
+        .add_if_changed(db, access)
+        .await
 }
 
 /// Checks that the caller may change what is stored about one role or person. A refusal
@@ -422,7 +431,7 @@ pub async fn in_force(db: &mut PgConnection, channel_id: Uuid) -> Result<Vec<Ove
 }
 
 /// `place` is the id of a channel or group.
-async fn stored(db: &mut PgConnection, place: Uuid) -> Result<Vec<Override>> {
+pub async fn stored(db: &mut PgConnection, place: Uuid) -> Result<Vec<Override>> {
     let overrides = sqlx::query_as(
         "SELECT role_id, user_id, allow, deny FROM overrides
          WHERE channel_id = $1 OR group_id = $1 ORDER BY role_id, user_id",

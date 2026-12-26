@@ -6,7 +6,8 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Data | Protection | Can the server read it? |
 | --- | --- | --- |
 | Voice, video, screen sharing | End-to-end encrypted | No |
-| Text messages and files | Encrypted in transit, stored on your server | Yes, so that search works |
+| Text messages and files in channels | Encrypted in transit, stored on your server | Yes, so that search works |
+| Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted | No |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
@@ -29,7 +30,7 @@ version they have or anything about them or their server.
 ## What we do not promise
 
 - Protection on a device that is already compromised.
-- Hiding text messages from the person who runs the server.
+- Hiding messages in channels from the person who runs the server.
 - Hiding who talked to whom from the person who runs the server.
 
 ## Hidden listeners
