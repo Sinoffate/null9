@@ -28,7 +28,7 @@ class MainActivity : FlutterActivity() {
     private val reading = mutableMapOf<Int, InputStream>()
     private var lastReading = 0
 
-    /** Those of them that hold nothing the person could lose. */
+    /** Those of the picked places that hold nothing the person could lose. */
     private val empty = mutableSetOf<String>()
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
