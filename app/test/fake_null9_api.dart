@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:null9/api/models.dart';
@@ -295,6 +296,17 @@ class FakeNull9Api implements Null9Api {
   @override
   Future<void> markThreadRead(String rootId, int seq) async =>
       _check('read thread $rootId $seq');
+
+  @override
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    void Function(int received)? onProgress,
+  }) async {
+    final content = await readFile(fileId, limit: 1 << 40);
+    onProgress?.call(content.length);
+    target.writeAsBytesSync(content);
+  }
 
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};

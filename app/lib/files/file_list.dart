@@ -1,8 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../theme/palette.dart';
+import 'file_saver.dart';
+import 'file_settings.dart';
 import 'image_check.dart';
 import 'shared_picture.dart';
 
@@ -37,14 +42,13 @@ class FileList extends StatelessWidget {
     super.key,
     required this.api,
     required this.files,
-    this.loadsPictures = true,
+    this.saver = const SystemFileSaver(),
   });
 
   final Null9Api api;
   final List<SharedFile> files;
 
-  /// Whether pictures load by themselves.
-  final bool loadsPictures;
+  final FileSaver saver;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -53,22 +57,18 @@ class FileList extends StatelessWidget {
     children: [
       for (final file in files)
         if (mayBePicture(file))
-          _Picture(
-            key: ValueKey(file.id),
-            api: api,
-            file: file,
-            loads: loadsPictures,
-          )
+          _Picture(key: ValueKey(file.id), api: api, file: file, saver: saver)
         else
-          _FileRow(file),
+          _FileRow(file, save: _SaveButton(api, file, saver)),
     ],
   );
 }
 
 class _FileRow extends StatelessWidget {
-  const _FileRow(this.file, {this.note, this.action});
+  const _FileRow(this.file, {required this.save, this.note, this.action});
 
   final SharedFile file;
+  final Widget save;
   final String? note;
   final Widget? action;
 
@@ -101,10 +101,79 @@ class _FileRow extends StatelessWidget {
             ),
           ),
           ?action,
+          save,
         ],
       ),
     );
   }
+}
+
+/// Saves a file, and shows how far it is.
+class _SaveButton extends StatefulWidget {
+  const _SaveButton(this.api, this.file, this.saver);
+
+  final Null9Api api;
+  final SharedFile file;
+  final FileSaver saver;
+
+  @override
+  State<_SaveButton> createState() => _SaveButtonState();
+}
+
+class _SaveButtonState extends State<_SaveButton> {
+  bool _isBusy = false;
+  double _progress = 0;
+
+  Future<void> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final file = widget.file;
+    setState(() {
+      _isBusy = true;
+      _progress = 0;
+    });
+    String? result;
+    try {
+      final isSaved = await widget.saver.save(
+        file.name,
+        (target) => widget.api.downloadFile(
+          file.id,
+          target,
+          onProgress: (received) {
+            if (mounted) setState(() => _progress = received / file.size);
+          },
+        ),
+      );
+      if (isSaved) result = '${file.name} is saved.';
+    } on ApiException catch (error) {
+      result = '${file.name} was not saved. ${error.message}';
+    } on IOException {
+      result = '${file.name} could not be saved there.';
+    }
+    if (mounted) setState(() => _isBusy = false);
+    if (result != null) {
+      messenger.showSnackBar(SnackBar(content: Text(result)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _isBusy
+      ? SizedBox.square(
+          dimension: 48,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 24,
+              child: CircularProgressIndicator(
+                value: _progress > 0 ? _progress.clamp(0, 1) : null,
+                semanticsLabel: 'Saving ${widget.file.name}',
+              ),
+            ),
+          ),
+        )
+      : IconButton(
+          tooltip: 'Save ${widget.file.name}',
+          icon: const Icon(Icons.download_outlined),
+          onPressed: () => unawaited(_save()),
+        );
 }
 
 class _Picture extends StatefulWidget {
@@ -112,12 +181,12 @@ class _Picture extends StatefulWidget {
     super.key,
     required this.api,
     required this.file,
-    required this.loads,
+    required this.saver,
   });
 
   final Null9Api api;
   final SharedFile file;
-  final bool loads;
+  final FileSaver saver;
 
   @override
   State<_Picture> createState() => _PictureState();
@@ -134,9 +203,11 @@ class _PictureState extends State<_Picture> {
   @override
   Widget build(BuildContext context) {
     final file = widget.file;
-    if (!widget.loads && _asked == 0) {
+    final save = _SaveButton(widget.api, file, widget.saver);
+    if (!FileSettings.loadsPictures(context) && _asked == 0) {
       return _FileRow(
         file,
+        save: save,
         action: TextButton(onPressed: _ask, child: const Text('Show')),
       );
     }
@@ -155,13 +226,14 @@ class _PictureState extends State<_Picture> {
       errorBuilder: (context, error, _) => error is ApiException
           ? _FileRow(
               file,
+              save: save,
               note: error.message,
               action: TextButton(
                 onPressed: _ask,
                 child: const Text('Try again'),
               ),
             )
-          : _FileRow(file, note: 'This picture can’t be shown.'),
+          : _FileRow(file, save: save, note: 'This picture can’t be shown.'),
       frameBuilder: (context, image, frame, _) {
         if (frame == null) {
           return Semantics(
@@ -186,7 +258,8 @@ class _PictureState extends State<_Picture> {
             child: InkWell(
               onTap: () => showDialog<void>(
                 context: context,
-                builder: (_) => _LargePicture(api: widget.api, file: file),
+                builder: (_) =>
+                    _LargePicture(api: widget.api, file: file, save: save),
               ),
               child: Padding(
                 // Leaves room to see that it has the focus.
@@ -212,10 +285,15 @@ class _PictureState extends State<_Picture> {
 
 /// A picture across the whole window. Two fingers or the mouse wheel zoom in.
 class _LargePicture extends StatelessWidget {
-  const _LargePicture({required this.api, required this.file});
+  const _LargePicture({
+    required this.api,
+    required this.file,
+    required this.save,
+  });
 
   final Null9Api api;
   final SharedFile file;
+  final Widget save;
 
   @override
   Widget build(BuildContext context) => Dialog.fullscreen(
@@ -227,6 +305,7 @@ class _LargePicture extends StatelessWidget {
           child: Row(
             children: [
               Expanded(child: Text(file.name, overflow: TextOverflow.ellipsis)),
+              save,
               IconButton(
                 autofocus: true,
                 tooltip: 'Close',
@@ -244,7 +323,7 @@ class _LargePicture extends StatelessWidget {
                 image: SharedPicture(api, file.id, maxSide: 4096),
                 semanticLabel: 'Picture ${file.name}',
                 errorBuilder: (_, _, _) =>
-                    _FileRow(file, note: 'This picture can’t be shown.'),
+                    const Text('This picture can’t be shown.'),
               ),
             ),
           ),

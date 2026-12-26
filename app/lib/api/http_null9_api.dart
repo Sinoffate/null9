@@ -85,6 +85,8 @@ class HttpNull9Api implements Null9Api {
         ApiProblem.notNull9,
         'The connection to that server is not secure, so it was stopped.',
       );
+    } on FileSystemException {
+      rethrow;
     } on IOException {
       throw ApiException.offline;
     } on FormatException {
@@ -313,27 +315,53 @@ class HttpNull9Api implements Null9Api {
       _ask('PUT', '/messages/$rootId/read', body: {'seq': seq});
 
   @override
-  Future<Uint8List> readFile(String fileId, {required int limit}) => _guard((
-    request,
-  ) async {
+  Future<Uint8List> readFile(String fileId, {required int limit}) async {
+    final bytes = BytesBuilder(copy: false);
+    await _receive(fileId, (parts) async {
+      await for (final part in parts) {
+        bytes.add(part);
+        if (bytes.length > limit) {
+          throw const ApiException(
+            ApiProblem.refused,
+            'That file is too large to show.',
+          );
+        }
+      }
+    });
+    return bytes.takeBytes();
+  }
+
+  @override
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    void Function(int received)? onProgress,
+  }) => _receive(fileId, (parts) async {
+    var received = 0;
+    final file = await target.open(mode: FileMode.write);
+    try {
+      await for (final part in parts) {
+        await file.writeFrom(part);
+        onProgress?.call(received += part.length);
+      }
+    } finally {
+      await file.close();
+    }
+  });
+
+  /// Has [take] receive a shared file. It may take long, as long as something keeps
+  /// coming.
+  Future<void> _receive(
+    String fileId,
+    Future<void> Function(Stream<List<int>> parts) take,
+  ) => _guard((request) async {
     final response = await request('GET', '/files/$fileId').timeout(timeout);
     if (response.statusCode != HttpStatus.ok) {
       final text = await _read(response).timeout(timeout);
       _answer(response.statusCode, text);
       throw _notNull9;
     }
-    final bytes = BytesBuilder(copy: false);
-    // A large file may take long, as long as something keeps coming.
-    await for (final part in response.timeout(timeout)) {
-      bytes.add(part);
-      if (bytes.length > limit) {
-        throw const ApiException(
-          ApiProblem.refused,
-          'That file is too large to show.',
-        );
-      }
-    }
-    return bytes.takeBytes();
+    await take(response.timeout(timeout));
   });
 
   @override

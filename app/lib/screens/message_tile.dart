@@ -123,16 +123,38 @@ class _MessageTileState extends State<MessageTile> {
               'This message was deleted.',
               style: TextStyle(fontSize: 16, color: palette.muted),
             )
-          else if (message.body.isNotEmpty)
-            MessageBody(text: message.body, mentionName: session.nameOf),
-          if (message.files.isNotEmpty)
-            FileList(api: session.api, files: message.files),
+          else
+            MessageContent(session: session, message: message),
           if (message.replyCount > 0 && !widget.isInThread)
             _Replies(session: session, message: message),
         ],
       ),
     );
   }
+}
+
+/// The text and the files of a message.
+class MessageContent extends StatelessWidget {
+  const MessageContent({
+    super.key,
+    required this.session,
+    required this.message,
+  });
+
+  final Session session;
+  final Message message;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 6,
+    children: [
+      if (message.body.isNotEmpty)
+        MessageBody(text: message.body, mentionName: session.nameOf),
+      if (message.files.isNotEmpty)
+        FileList(api: session.api, files: message.files),
+    ],
+  );
 }
 
 /// A picture, a name and a time, with something under them.

@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'models.dart';
@@ -59,6 +60,14 @@ abstract interface class Null9Api {
   /// The content of a shared file. Fails when it is larger than [limit] bytes,
   /// because all of it is held in memory.
   Future<Uint8List> readFile(String fileId, {required int limit});
+
+  /// Writes a shared file to [target], however large it is. [onProgress] hears how many
+  /// bytes have arrived.
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    void Function(int received)? onProgress,
+  });
 
   Future<CallGrant> joinCall(String channelId);
 

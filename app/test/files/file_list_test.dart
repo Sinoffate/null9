@@ -6,11 +6,31 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/files/file_list.dart';
+import 'package:null9/files/file_saver.dart';
+import 'package:null9/files/file_settings.dart';
 import 'package:null9/files/shared_picture.dart';
+import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 
 import '../fake_null9_api.dart';
+import '../fake_settings_store.dart';
+
+/// Saves into a folder of its own, as if the person had picked it.
+class _FakeSaver implements FileSaver {
+  final folder = Directory.systemTemp.createTempSync('null9-test');
+  bool isPicked = true;
+  Exception? failure;
+
+  File get saved => File('${folder.path}/saved');
+
+  @override
+  Future<bool> save(String name, Future<void> Function(File) download) async {
+    if (failure case final failure?) throw failure;
+    if (isPicked) await download(saved);
+    return isPicked;
+  }
+}
 
 Uint8List _picture(String name) =>
     File('test/files/pictures/$name').readAsBytesSync();
@@ -71,8 +91,10 @@ void main() {
 
   group('in a message', () {
     late FakeNull9Api api;
+    late _FakeSaver saver;
     setUp(() {
       api = FakeNull9Api();
+      saver = _FakeSaver();
       imageCache
         ..clear()
         ..clearLiveImages();
@@ -86,14 +108,23 @@ void main() {
       List<SharedFile> files, {
       bool loadsPictures = true,
     }) async {
+      final settings = Settings(FakeSettingsStore());
+      if (!loadsPictures) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: Palette.of(Look.standard).theme,
+            home: Scaffold(body: FilesPage(settings: settings)),
+          ),
+        );
+        await tester.tap(find.text('Load pictures by themselves'));
+      }
       await tester.pumpWidget(
         MaterialApp(
           theme: Palette.of(Look.standard).theme,
           home: Scaffold(
-            body: FileList(
-              api: api,
-              files: files,
-              loadsPictures: loadsPictures,
+            body: FileSettings(
+              settings: settings,
+              child: FileList(api: api, files: files, saver: saver),
             ),
           ),
         ),
@@ -138,6 +169,39 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Close'), findsNothing);
+    });
+
+    testWidgets('saves a file where the person wants it', (tester) async {
+      api.contents['notes.pdf'] = [1, 2, 3];
+      await show(tester, [file('notes.pdf')]);
+      await tester.tap(find.byTooltip('Save notes.pdf'));
+      await tester.pumpAndSettle();
+      expect(find.text('notes.pdf is saved.'), findsOneWidget);
+      expect(saver.saved.readAsBytesSync(), [1, 2, 3]);
+    });
+
+    testWidgets('says nothing when the person picks no place', (tester) async {
+      saver.isPicked = false;
+      await show(tester, [file('notes.pdf')]);
+      await tester.tap(find.byTooltip('Save notes.pdf'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      expect(find.byTooltip('Save notes.pdf'), findsOneWidget);
+      expect(api.log, isEmpty);
+    });
+
+    testWidgets('says why a file was not saved', (tester) async {
+      await show(tester, [file('notes.pdf')]);
+      await tester.tap(find.byTooltip('Save notes.pdf'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('was not saved. Not found.'), findsOneWidget);
+
+      saver.failure = const FileSystemException('full');
+      await tester.tap(find.byTooltip('Save notes.pdf'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('could not be saved there'), findsOneWidget);
     });
 
     testWidgets('says when something only calls itself a picture', (

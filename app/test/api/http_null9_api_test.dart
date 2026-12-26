@@ -104,6 +104,23 @@ void main() {
       );
     });
 
+    test('writes it to a file, and says how far it is', () async {
+      final folder = await Directory.systemTemp.createTemp('null9-test');
+      addTearDown(() => folder.delete(recursive: true));
+      final target = File('${folder.path}/f');
+      final progress = <int>[];
+      answer = (request, _) => send(request, List.filled(200000, 1));
+      await api.downloadFile('f1', target, onProgress: progress.add);
+      expect(await target.length(), 200000);
+      expect(progress.last, 200000);
+
+      // A disk that can't take it is not a server that does not answer.
+      await expectLater(
+        api.downloadFile('f1', File('${folder.path}/none/f')),
+        throwsA(isA<FileSystemException>()),
+      );
+    });
+
     test('may take long, but not stand still', () async {
       answer = (request, _) async {
         request.response.bufferOutput = false;
