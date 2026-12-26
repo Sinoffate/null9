@@ -137,8 +137,8 @@ without a network. Add a line there, in plain words, with every change that peop
 notice. The top entry is the installed version, and a test fails if it differs from
 `pubspec.yaml`.
 
-"Check for updates" reads this repository's published GitHub releases, and only when
-someone presses it. For the app to see a release:
+"Check for updates" reads this repository's published GitHub releases. The same check
+runs when the app starts, at most once a day, for people who said yes to it. For the app to see a release:
 
 - The tag is the version alone, such as `0.3.0`, without a `v`.
 - It is not marked as a draft or a prerelease.
