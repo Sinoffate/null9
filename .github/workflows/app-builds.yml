@@ -28,6 +28,54 @@ defaults:
     shell: bash
 
 jobs:
+  # A generated file that was edited by hand, or not made again, could give the app other
+  # calls than the ones that were reviewed. Not for releases: the generator has no place there.
+  bridge:
+    name: Call key bridge
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GENERATOR_VERSION: 2.13.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          actual=$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)
+          if [ "$actual" != "$FLUTTER_COMMIT" ]; then
+            echo "::error::Flutter $FLUTTER_VERSION is commit $actual, not the pinned $FLUTTER_COMMIT"
+            exit 1
+          fi
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+          if [ "$RUNNER_OS" = Windows ]; then
+            cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          else
+            echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Get packages
+        working-directory: app
+        run: flutter pub get --enforce-lockfile
+      - name: Install the generator
+        working-directory: call-keys/bridge
+        run: cargo install flutter_rust_bridge_codegen --version "$GENERATOR_VERSION" --locked
+      - name: Make the generated files again
+        run: |
+          (cd app && flutter_rust_bridge_codegen generate && dart format .)
+          (cd call-keys && cargo fmt --all)
+      - name: Compare them with the ones here
+        run: |
+          changed=$(git status --porcelain)
+          if [ -n "$changed" ]; then
+            echo "::error::Make the bridge again, as call-keys/bridge/README.md says."
+            echo "$changed"
+            git diff
+            exit 1
+          fi
+
   build:
     name: ${{ matrix.name }}
     strategy:

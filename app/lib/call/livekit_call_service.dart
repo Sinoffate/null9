@@ -59,6 +59,9 @@ class LiveKitCallService implements CallService {
   int _attempt = 0;
   final _volumes = <String, double>{};
   int _shareFrameRate = 30;
+  int? _shareHeight;
+  int? _shareSourceHeight;
+  num _shareSettledAt = 0;
   ShareEncoding? _shareEncoding;
   ShareLimits _shareLimits = const ShareLimits();
 
@@ -213,7 +216,10 @@ class LiveKitCallService implements CallService {
     on<TrackUnsubscribedEvent>((_) => _onTracksChanged(room));
     on<LocalTrackPublishedEvent>((event) {
       // A share that is sent again starts at full size.
-      if (event.publication.track == _share) _shareEncoding = null;
+      if (event.publication.track == _share) {
+        _shareEncoding = null;
+        _shareSettledAt = 0;
+      }
       _onTracksChanged(room);
     });
     on<LocalTrackUnpublishedEvent>((event) {
@@ -405,10 +411,17 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> startShare(ShareSource source, {required int frameRate}) async {
+  Future<void> startShare(
+    ShareSource source, {
+    required int frameRate,
+    int? height,
+  }) async {
     final room = _room;
     if (room == null || _share != null) return;
     _shareFrameRate = frameRate;
+    _shareHeight = height;
+    _shareSourceHeight = null;
+    _shareSettledAt = 0;
     final encoding = _shareEncoding = _shareLimits.apply(
       frameRate: frameRate,
       sourceHeight: null,
@@ -465,12 +478,18 @@ class LiveKitCallService implements CallService {
     final share = _share;
     final sender = share?.sender;
     if (share == null || sender == null) return;
-    final sentHeight =
-        (await _report(share, 'outbound-rtp'))?['frameHeight'] as num?;
-    final shrunkBy = _shareEncoding?.shrinkBy ?? 1;
+    final sent = await _report(share, 'outbound-rtp');
+    final sentHeight = sent?['frameHeight'] as num?;
+    final frames = sent?['framesEncoded'] as num? ?? 0;
+    // Just after a change, the report is still about frames from before it.
+    if (sentHeight != null && frames >= _shareSettledAt) {
+      _shareSourceHeight = (sentHeight * (_shareEncoding?.shrinkBy ?? 1))
+          .round();
+    }
     final wanted = _shareLimits.apply(
       frameRate: _shareFrameRate,
-      sourceHeight: sentHeight == null ? null : (sentHeight * shrunkBy).round(),
+      sourceHeight: _shareSourceHeight,
+      height: _shareHeight,
     );
     if (wanted == _shareEncoding) return;
     // Name only what changes. The library refuses a change to anything else.
@@ -490,7 +509,9 @@ class LiveKitCallService implements CallService {
     } catch (_) {
       // The connection is being rebuilt. The next check tries again.
     }
-    if (isDone) _shareEncoding = wanted;
+    if (!isDone) return;
+    _shareEncoding = wanted;
+    _shareSettledAt = frames + 10;
   }
 
   String? get _shareSid => _room?.localParticipant?.trackPublications.values
