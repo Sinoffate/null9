@@ -12,10 +12,10 @@ use crate::{
     auth::Caller,
     channels::Kind,
     error::{Error, Result, invalid, is_duplicate},
-    events::{self, Event},
+    events::{self, Event, Personal},
     extract::{Json, Path, Query},
     permissions::Permissions,
-    text,
+    text, threads,
 };
 
 type State = axum::extract::State<App>;
@@ -109,7 +109,7 @@ pub struct Search {
     limit: Option<i64>,
 }
 
-fn page_size(limit: Option<i64>) -> i64 {
+pub fn page_size(limit: Option<i64>) -> i64 {
     limit.unwrap_or(50).clamp(1, 100)
 }
 
@@ -194,7 +194,7 @@ pub async fn by_ids(db: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<Message>>
 }
 
 /// Finds a message in a channel that the person can see.
-async fn find_visible(
+pub async fn find_visible(
     db: &mut PgConnection,
     message_id: Uuid,
     user_id: Uuid,
@@ -290,6 +290,9 @@ pub async fn create(
         other => other?,
     };
     set_mentions(&mut tx, access.server_id, id, &body.body).await?;
+    if let Some(root_id) = body.thread_root_id {
+        threads::follow_after_reply(&mut tx, root_id, channel_id, &access, seq).await?;
+    }
     let message = by_ids(&mut tx, &[id]).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(message)))
@@ -365,20 +368,26 @@ pub async fn mark_read(
     Path(channel_id): Path<Uuid>,
     Json(body): Json<Read>,
 ) -> Result<StatusCode> {
-    let mut db = app.db.acquire().await?;
-    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    sqlx::query(
+    let mut tx = app.db.begin().await?;
+    let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
+    let read: Option<i64> = sqlx::query_scalar(
         "INSERT INTO read_markers (user_id, channel_id, seq)
          SELECT $1, $2, least($3, last_event) FROM servers WHERE id = $4
-         ON CONFLICT (user_id, channel_id)
-         DO UPDATE SET seq = greatest(read_markers.seq, excluded.seq)",
+         ON CONFLICT (user_id, channel_id) DO UPDATE SET seq = excluded.seq
+             WHERE read_markers.seq < excluded.seq
+         RETURNING seq",
     )
     .bind(caller.user_id)
     .bind(channel_id)
     .bind(body.seq)
     .bind(access.server_id)
-    .execute(&mut *db)
+    .fetch_optional(&mut *tx)
     .await?;
+    if let Some(seq) = read {
+        let change = Personal::ChannelRead { channel_id, seq };
+        events::tell_person(&mut tx, caller.user_id, change).await?;
+        tx.commit().await?;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -393,14 +402,8 @@ pub async fn search(
     let query = text::name("The search", &body.query, 200)?;
     let mut db = app.db.acquire().await?;
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
-    let channels: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM channels WHERE server_id = $1")
-        .bind(server_id)
-        .fetch_all(&mut *db)
-        .await?;
-    let channels: Vec<Uuid> = channels
-        .into_iter()
-        .filter(|id| access.can_view(*id) && body.channel_id.is_none_or(|only| only == *id))
-        .collect();
+    let mut channels = access.visible_channels(&mut db).await?;
+    channels.retain(|id| body.channel_id.is_none_or(|only| only == *id));
     let limit = page_size(body.limit);
     let mut messages: Vec<Message> = sqlx::query_as(select_messages!(
         "WHERE m.search @@ websearch_to_tsquery('simple', $1) AND m.channel_id = ANY($2)

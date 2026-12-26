@@ -12,7 +12,7 @@ use crate::{
     extract::{Json, Path},
     permissions::Permissions,
     roles::{self, Role},
-    text,
+    text, threads,
 };
 
 type State = axum::extract::State<App>;
@@ -70,6 +70,7 @@ pub struct Details {
     groups: Vec<Group>,
     /// Only the channels the caller can see.
     channels: Vec<Channel>,
+    threads: threads::Summary,
 }
 
 #[derive(Deserialize)]
@@ -158,9 +159,11 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     .await?;
     let access = Access::load(&mut db, id, user_id).await?;
     let channels = channels::visible(&mut db, &access).await?;
+    let visible: Vec<Uuid> = channels.iter().map(|c| c.id).collect();
+    let threads = threads::summary(&mut db, user_id, &visible).await?;
     let groups = channels::groups(&mut db, &access, &channels).await?;
     let roles = roles::all(&mut db, id).await?;
-    Ok(Details { server, permissions: access.server, roles, groups, channels })
+    Ok(Details { server, permissions: access.server, roles, groups, channels, threads })
 }
 
 pub async fn update(

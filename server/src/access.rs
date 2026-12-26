@@ -105,6 +105,14 @@ impl Access {
         if result.contains(Permissions::VIEW_CHANNEL) { result } else { Permissions::NONE }
     }
 
+    pub async fn visible_channels(&self, db: &mut PgConnection) -> Result<Vec<Uuid>> {
+        let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM channels WHERE server_id = $1")
+            .bind(self.server_id)
+            .fetch_all(db)
+            .await?;
+        Ok(ids.into_iter().filter(|id| self.can_view(*id)).collect())
+    }
+
     pub fn can_view(&self, channel_id: Uuid) -> bool {
         self.channel(channel_id).contains(Permissions::VIEW_CHANNEL)
     }
