@@ -17,6 +17,7 @@ class SoundSettings extends StatefulWidget {
     required this.speakers,
     required this.test,
     this.callLevel,
+    this.canHoldKey = true,
   });
 
   final VoiceSettings settings;
@@ -28,6 +29,9 @@ class SoundSettings extends StatefulWidget {
   /// How loud the microphone is in the current call, or null outside a call. The
   /// test is off during a call, because it would play over the other people.
   final Stream<double>? callLevel;
+
+  /// Whether this device has a key to hold. A phone has none.
+  final bool canHoldKey;
 
   @override
   State<SoundSettings> createState() => _SoundSettingsState();
@@ -42,6 +46,10 @@ class _SoundSettingsState extends State<SoundSettings> {
   String? _problem;
 
   bool get _isTesting => _testLevel != null;
+
+  /// Someone who chose a key where there is none needs the way back.
+  bool get _offersKey =>
+      widget.canHoldKey || widget.settings.mode == VoiceMode.pushToTalk;
 
   @override
   void initState() {
@@ -198,21 +206,22 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
           ),
         Text('Open my microphone', style: text.titleSmall),
-        SegmentedButton<VoiceMode>(
-          segments: const [
-            ButtonSegment(
-              value: VoiceMode.voiceActivation,
-              label: Text('When I speak'),
-            ),
-            ButtonSegment(
-              value: VoiceMode.pushToTalk,
-              label: Text('While I hold a key'),
-            ),
-          ],
-          selected: {settings.mode},
-          onSelectionChanged: (modes) =>
-              _change(settings.withMode(modes.first)),
-        ),
+        if (_offersKey)
+          SegmentedButton<VoiceMode>(
+            segments: const [
+              ButtonSegment(
+                value: VoiceMode.voiceActivation,
+                label: Text('When I speak'),
+              ),
+              ButtonSegment(
+                value: VoiceMode.pushToTalk,
+                label: Text('While I hold a key'),
+              ),
+            ],
+            selected: {settings.mode},
+            onSelectionChanged: (modes) =>
+                _change(settings.withMode(modes.first)),
+          ),
         ValueListenableBuilder(
           valueListenable: _level,
           // Inset like the slider below, so that the two can be compared.
