@@ -233,8 +233,8 @@ The speaker's own devices are never listeners.
 | `whisper_invite` | `channel_id`, `speaker`: a device, `server_key` | See "Being invited" |
 | `whisper_offer` | `device`, `key_package` | See "Letting someone in" |
 | `whisper_offer_ended` | `device` | Stop asking the speaker about this device |
-| `whisper_proposals` | `epoch`, `proposals`, `commit_now` | See "Changing the group" |
-| `whisper_commit` | `epoch`, `commit`, `proposals`? | As in a call. The speaker gets its own back once it is accepted |
+| `whisper_proposals` | `epoch`, `proposals`, `commit_now` | Only for the speaker. See "Changing the group" |
+| `whisper_commit` | `epoch`, `commit`, `proposals` | Take in the proposals, then the commit, as in a call. The speaker gets its own back once it is accepted |
 | `whisper_welcome` | `epoch`, `confirmation_tag`, `welcome` | As in a call |
 | `whisper_resumed` | `epoch` | See "After a lost connection" |
 | `whisper_ended` | `reason` | Stop sending or playing this whisper, and forget its keys |
