@@ -24,6 +24,7 @@ async fn outsiders_cannot_tell_that_a_server_exists(db: PgPool) {
         format!("/servers/{id}/invites"),
         format!("/channels/{channel}/messages"),
         format!("/channels/{channel}/overrides"),
+        format!("/messages/{message}"),
         format!("/messages/{message}/replies"),
     ] {
         eve.get(&path).await.ok(404);
@@ -204,6 +205,7 @@ async fn a_private_channel_is_hidden_until_a_role_opens_it(db: PgPool) {
     assert_eq!(details["channels"].as_array().unwrap().len(), 2);
     assert_eq!(details["groups"], json!([]));
     bob.get(&format!("/channels/{channel}/messages")).await.ok(404);
+    bob.get(&format!("/messages/{message}")).await.ok(404);
     bob.get(&format!("/messages/{message}/replies")).await.ok(404);
     bob.post_message(&channel, json!({ "body": "hi" })).await.ok(404);
     bob.post(&format!("/channels/{channel}/call"), Value::Null).await.ok(404);

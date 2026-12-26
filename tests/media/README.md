@@ -30,7 +30,8 @@ To use a Chromium that you already have, put its path in `CHROMIUM` and skip the
 It takes about two minutes on 4 cores. Close other heavy programs first, and stop any
 LiveKit server on the same machine. The command ends with status 1 if a target in the
 [step 2 plan](../../docs/plans/step-2-voice-proof.md) is missed. `--help` lists the
-options for packet loss, jitter, bitrate, stereo, constant bitrate and music.
+options for packet loss, jitter, bitrate, stereo, constant bitrate, silence detection,
+speech with pauses, and music.
 
 To change a Python package, edit `requirements.in`, then run
 `uv pip compile --generate-hashes --universal --python-version 3.12 requirements.in -o requirements.txt`.

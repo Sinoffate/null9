@@ -65,7 +65,10 @@ It asks for a LiveKit address, a call token and a test key.
   LiveKit.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
+- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+  there that uses the system's notifications. Nothing starts it yet.
 - `lib/updates/` has the Updates page.
+- `icon/` has the app icon.
 
 ## Theme files
 
@@ -118,8 +121,8 @@ flutter analyze
 flutter test
 ```
 
-`integration_test/` makes real calls. It needs a desktop, a microphone and speakers, and
-a local media server:
+`integration_test/` makes real calls. It needs a desktop, speakers, a local media
+server, and a microphone that hears someone talk without long pauses:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1

@@ -17,6 +17,7 @@ The first version of the app, for testing calls between a few people.
 - Choose your microphone and speaker, and mute yourself.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out.
+- Null9 has its own icon on Windows and Android.
 
 ### Known problems
 

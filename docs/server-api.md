@@ -75,7 +75,9 @@ wording:
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions`, `roles`, channel `groups`, and the
 `channels` they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `permissions`, `read_seq`, `unread` and `mentions`. The
+`kind`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. A group has
+the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
+manage it. The
 counts leave out threads and stop at 100. `threads` says how many followed threads have
 unread replies (`unread`) and unread mentions (`mentioned`).
 
@@ -93,7 +95,7 @@ Members come 200 at a time, ordered by id. For the next ones, pass the last id a
 
 All of these need `manage_roles`. Permissions are lists of names:
 
-| For the whole server | Also settable for one channel |
+| For the whole server | Also settable for a channel or group |
 | --- | --- |
 | `administrator`, `manage_server`, `kick_members`, `ban_members`, `create_invites` | `view_channel`, `send_messages`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
 
@@ -101,35 +103,123 @@ All of these need `manage_roles`. Permissions are lists of names:
 - People can only change, give or take roles below their own highest role, and only
   kick or ban members ranked below them. The owner outranks everyone.
 - Nobody can give away or take away a permission that they lack. For giving, taking or
-  deleting a role, that includes what the role allows or denies in single channels.
+  deleting a role, that includes what the role allows or denies in channels and groups.
 - `administrator` and the owner can do everything, in every channel.
 
 ## Channels
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `position`?, `overrides`? | `manage_channels` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`? | `manage_channels` |
+| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `position`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`?, `follows_group`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
 | `DELETE /channels/{channel}` | | `manage_channels` |
-| `GET /channels/{channel}/overrides` | | `manage_roles` |
-| `PUT /channels/{channel}/overrides/{role}` | `allow`?, `deny`? | `manage_roles` |
 | `POST /servers/{server}/groups` | `name`, `position`? | `manage_channels` |
 | `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `position`? | `manage_channels` |
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
-- An override changes what one role may do in one channel. The one for everyone
-  applies first, then those for the person's other roles, where an allow beats a
-  deny. Without `view_channel`, nothing else in the channel is allowed.
-- To make a private channel, send `overrides` while creating it:
-  `[{ "role_id": "<everyone>", "deny": ["view_channel"] }]`.
+- Managing a group takes seeing it, with one exception: someone whose roles leave out
+  `view_channel` can still rename and delete groups and add channels, unless the group's
+  own overrides keep them out. They cannot see or change its overrides.
 - `position` orders channels and groups. Equal positions fall back to age.
+
+### Permissions in a channel or group
+
+| Request | Body |
+| --- | --- |
+| `GET /channels/{channel}/overrides` | |
+| `PUT /channels/{channel}/overrides/{role}` | `allow`?, `deny`? |
+| `PUT /channels/{channel}/overrides/members/{user}` | `allow`?, `deny`? |
+| `GET /servers/{server}/groups/{group}/overrides` | |
+| `PUT /servers/{server}/groups/{group}/overrides/{role}` | `allow`?, `deny`? |
+| `PUT /servers/{server}/groups/{group}/overrides/members/{user}` | `allow`?, `deny`? |
+
+These need `manage_roles` in that channel or group. An override changes what a role
+allows there, or what one person may do. Each has a `role_id` or a `user_id`, and the
+lists `allow` and `deny`. A permission in neither is left as it was. Two empty lists
+remove the override.
+
+The server works through these in order, and a later step beats an earlier one:
+
+1. everything the person's roles allow
+2. the override for everyone
+3. the overrides for the person's other roles, where an allow beats a deny
+4. the override for the person
+
+Without `view_channel` at the end, nothing in the channel is allowed.
+
+- **Following.** A channel with `follows_group` uses its group's overrides and has none
+  of its own. A new channel in a group follows it, unless it is created with
+  `overrides` or with `follows_group` set to false.
+- **Changing one channel.** Setting an override in a channel that follows its group
+  first copies the group's overrides to it, and it stops following. Send
+  `follows_group: true` to drop the channel's own overrides and follow again.
+- **Moving.** A channel that moves, or whose group is deleted, keeps the permissions it
+  had and stops following. To follow the new group, send `group_id` and
+  `follows_group: true` together.
+- **Rank.** People cannot change an override for themselves, or for a role or person that
+  is not below their own highest role. When following a group would change such an
+  override, all of it is refused.
+- **Leaving.** Someone who leaves loses what they were allowed. What they were denied
+  still counts if they come back. Until then they rank like a member without roles.
+- **Private channels.** Send `overrides` while creating the channel, so that it is never
+  open for a moment: `[{ "role_id": "<everyone>", "deny": ["view_channel"] }]`.
+- Up to 100 people can have an override in one channel or group.
+
+When rank or a missing permission stops one of these changes, the error also has the
+`role_id` or `user_id` of the override that was in the way.
+
+### Trying a change first
+
+Add `?dry_run=true` to a `PUT` of an override or to `PATCH /channels/{channel}`. Nothing
+is saved, and the answer says what the change would do. A misspelled name in the address
+is refused with `400`:
+
+| Field | Meaning |
+| --- | --- |
+| `channels` | Channels that would change |
+| `unchanged_channels` | Channels in the same group that have overrides of their own |
+| `people` | Each `user_id` affected, with the permissions `gained` and `lost` in those channels |
+| `more_people` | True when more than 200 people are affected. Only the first 200 are listed |
+| `check` | Stands for this result |
+
+To save exactly what was shown, send the same request with `?expect=<check>` instead. If
+it would now do something else, for example because someone joined, the answer is `409`
+and nothing is saved.
+
+### Seeing what permissions lead to
+
+| Request | Needs |
+| --- | --- |
+| `GET /channels/{channel}/access/{user}` | `manage_roles` in the channel |
+| `GET /servers/{server}/preview?role_id=` or `?user_id=` | `manage_roles`, and a role or person ranked below |
+
+`access` explains what one person may do in a channel. `group_id` is set when the
+overrides are the group's. Each entry in `permissions` has `permission`, `allowed`,
+`role_ids` and `decided_by`:
+
+| `decided_by` | Meaning |
+| --- | --- |
+| `owner` | They own the server |
+| `administrator` | The roles in `role_ids` make them an administrator |
+| `cannot_view` | They cannot see the channel, so nothing else is allowed |
+| `override_for_person` | The override for them |
+| `override_for_roles` | The overrides for the roles in `role_ids` |
+| `override_for_everyone` | The override for everyone |
+| `roles` | The roles in `role_ids` allow it. An empty list means that none does |
+
+`preview` gives the `permissions` that a role or person has in the server, and in each of
+the `channels` they can see.
+
+All of these leave out channels that the person asking cannot see. Apps say so every
+time, because saying it only sometimes would give a hidden channel away.
 
 ## Messages
 
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
+| `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
 | `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages` |
 | `PATCH /messages/{message}` | `body` | Being the author |
@@ -152,7 +242,8 @@ All of these need `manage_roles`. Permissions are lists of names:
 - **Mentions** are written `<@user id>`.
 - **Threads.** A reply names the message that started the thread. Replies are not
   in the channel's own list, which shows `reply_count`, `last_reply_at` and
-  `last_reply_by` instead.
+  `last_reply_by` instead. To open the thread of a reply that search found, ask for the
+  message in its `thread_root_id`.
 - **Followed threads.** People follow a thread when someone first replies to their
   message, when they reply, and when a reply mentions them. They can stop with
   `follow`, until they reply or are mentioned again. Nobody is told about a thread in a
@@ -160,7 +251,8 @@ All of these need `manage_roles`. Permissions are lists of names:
   newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
 - **Deleting** erases the text at once. A deleted message that still has replies
-  stays in the list with `deleted` set and an empty `body`.
+  stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
+  by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
@@ -209,8 +301,8 @@ apply them before a share starts, and again when `server_updated` arrives. They 
 the owner's connection, but a changed app could ignore them: the media server cannot
 see inside encrypted video. Setting `screen_limits` replaces all three.
 
-**Known gap:** kicking or banning someone, or ending their session, does not yet end a
-call they are in, and a token they already hold still works for up to 5 minutes. See
+**Known gap:** kicking or banning someone, ending their session, or taking away `connect`
+or `view_channel`, also through a group, does not yet end a call they are in, and a token they already hold still works for up to 5 minutes. See
 [issue 32](https://github.com/Sinoffate/null9/issues/32).
 
 ## Live updates
@@ -232,6 +324,7 @@ start from now. The server then sends:
 | `resync` | Too much was missed | Load the server again, and any open channel |
 | `joined` | The person joined `server_id` | Load it |
 | `removed` | They left, or it was deleted | Forget it |
+| `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
@@ -250,6 +343,26 @@ start from now. The server then sends:
 - An event can arrive twice, so apply it by message id.
 - Answer pings, which WebSocket libraries do by themselves. The server drops an app
   that is silent for 75 seconds.
+
+`presence` always holds everything about its server, at most once a second:
+
+```json
+{
+  "type": "presence",
+  "server_id": "<server id>",
+  "online": ["<user id>"],
+  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true } } }
+}
+```
+
+- After `ready`, take everyone to be away until the first one arrives.
+- Channels without a call, or that the person cannot see, are left out.
+- Someone is online while an app of theirs is connected. After a lost connection that
+  can take 75 seconds to end.
+- `sharing_screen` is true if any of the person's devices is sharing.
+- This comes from the media server and is for the channel list only. During a call, the
+  app shows who can listen from the call's own member list, as in
+  [call-keys.md](call-keys.md).
 
 | Close code | Meaning |
 | --- | --- |
@@ -290,6 +403,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
+| `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The same as LiveKit's. The secret needs 32 characters or more |
 
 - Add `_FILE` to any name to read the value from a file, such as
