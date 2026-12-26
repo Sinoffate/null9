@@ -21,7 +21,7 @@ export NULL9_HTTP_PORT=18080 NULL9_HTTPS_PORT=18443
 site=localhost:$NULL9_HTTPS_PORT
 
 if command -v ss >/dev/null; then
-    busy=$(ss -Hlntup "( sport = :$NULL9_HTTP_PORT or sport = :$NULL9_HTTPS_PORT or sport = :7879 or sport = :7880 or sport = :7881 or sport = :7882 )")
+    busy=$(ss -Hlntup "( sport = :$NULL9_HTTP_PORT or sport = :$NULL9_HTTPS_PORT or sport = :3478 or sport = :7879 or sport = :7880 or sport = :7881 or sport = :7882 )")
     if [ -n "$busy" ]; then
         printf 'Error: another program is using a port this test needs:\n%s\n' "$busy" >&2
         exit 1
@@ -124,6 +124,20 @@ server=$(api POST /servers id '{"name":"Test"}')
 channel=$(api POST "/servers/$server/channels" id '{"name":"lobby","kind":"voice"}')
 call=$(api POST "/channels/$channel/call" token '{}')
 expect "a member's call token is accepted" 200 "https://$site/rtc/validate?access_token=$call"
+
+# The answer to a join lists the servers an app asks for its own address. LiveKit
+# adds outside companies' unless ours is set.
+curl -s --http1.1 --max-time 3 --cacert "$work/ca.crt" -o "$work/join" \
+    -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+    -H "Sec-WebSocket-Key: $(head -c 16 /dev/urandom | base64)" \
+    "https://$site/rtc?access_token=$call&protocol=15" || true
+servers=$(grep -aoE '(stun|turn)s?:[][A-Za-z0-9.:-]+' "$work/join" | sort -u)
+if [ "$servers" != "turn:127.0.0.1:3478" ]; then
+    echo "FAIL: apps should ask only this server for their address, but were given:" >&2
+    echo "${servers:-nothing}" >&2
+    exit 1
+fi
+echo "ok: apps are sent to no outside server"
 
 # The same commands as in docs/self-hosting.md.
 docker compose exec -T database pg_dump -U null9 -Fc null9 > "$work/backup"

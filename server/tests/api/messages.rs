@@ -146,12 +146,16 @@ async fn unread_and_mentions_follow_the_person(db: PgPool) {
     let reply = json!({ "body": reply, "thread_root_id": root["id"] });
     let reply = ann.post_message(&channel, reply).await.ok(201);
     bob.say(&channel, "my own words are not unread").await;
-    assert_eq!(counts().await, (1, 2));
+    // The mention inside the thread counts there, not here.
+    assert_eq!(counts().await, (1, 1));
 
     ann.patch(&format!("/messages/{}", text(&reply["id"])), json!({ "body": "never mind" }))
         .await
         .ok(200);
     assert_eq!(counts().await, (1, 1));
+    let root = format!("/messages/{}", text(&root["id"]));
+    ann.patch(&root, json!({ "body": "never mind" })).await.ok(200);
+    assert_eq!(counts().await, (1, 0));
     let read = format!("/channels/{channel}/read");
     bob.put(&read, json!({ "seq": i64::MAX })).await.ok(204);
     assert_eq!(counts().await, (0, 0));
@@ -217,4 +221,61 @@ async fn nothing_is_saved_once_the_author_is_removed(db: PgPool) {
     assert_eq!((send.await.unwrap(), edit.await.unwrap()), (404, 404));
     let page = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
     assert_eq!(bodies(&page), ["before"]);
+}
+
+#[sqlx::test]
+async fn people_follow_the_threads_they_take_part_in(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let root = text(&ann.say(&channel, "question").await["id"]);
+    let reply = async |who: &crate::common::Client, body: &str| {
+        let message = json!({ "body": body, "thread_root_id": root });
+        who.post_message(&channel, message).await.ok(201)["seq"].as_i64().unwrap()
+    };
+    // For each followed thread: unread replies and mentions. The badge must agree.
+    let threads = async |who: &crate::common::Client| {
+        let list = who.get(&format!("/servers/{id}/threads")).await.ok(200)["threads"].clone();
+        let list: Vec<(i64, i64)> = (list.as_array().unwrap().iter())
+            .map(|t| (t["unread"].as_i64().unwrap(), t["mentions"].as_i64().unwrap()))
+            .collect();
+        let badge = who.get(&format!("/servers/{id}")).await.ok(200)["threads"].clone();
+        assert_eq!(badge["unread"], list.iter().filter(|t| t.0 > 0).count());
+        assert_eq!(badge["mentioned"], list.iter().filter(|t| t.1 > 0).count());
+        list
+    };
+
+    assert_eq!(threads(&ann).await, []);
+    reply(&bob, "answer").await;
+    assert_eq!((threads(&ann).await, threads(&bob).await), (vec![(1, 0)], vec![(0, 0)]));
+    assert_eq!(threads(&cat).await, []);
+    let last = reply(&bob, &format!("<@{}> knows", cat.id)).await;
+    assert_eq!((threads(&ann).await, threads(&cat).await), (vec![(2, 0)], vec![(1, 1)]));
+
+    cat.put(&format!("/messages/{root}/read"), json!({ "seq": last })).await.ok(204);
+    cat.put(&format!("/messages/{root}/read"), json!({ "seq": 0 })).await.ok(204);
+    assert_eq!(threads(&cat).await, [(0, 0)]);
+
+    // Someone who stops following stays out until they reply or are mentioned.
+    let follow = format!("/messages/{root}/follow");
+    for who in [&ann, &cat] {
+        who.put(&follow, json!({ "following": false })).await.ok(204);
+    }
+    reply(&bob, "anyone?").await;
+    assert_eq!((threads(&ann).await, threads(&cat).await), (vec![], vec![]));
+    reply(&bob, &format!("<@{}>?", cat.id)).await;
+    assert_eq!((threads(&ann).await, threads(&cat).await), (vec![], vec![(1, 1)]));
+    ann.put(&follow, json!({ "following": true })).await.ok(204);
+    assert_eq!(threads(&ann).await, [(0, 0)]);
+
+    // Losing sight of the channel hides its threads.
+    let details = ann.get(&format!("/servers/{id}")).await.ok(200);
+    let everyone = text(&details["roles"][0]["id"]);
+    let hide = json!({ "deny": ["view_channel"] });
+    ann.put(&format!("/channels/{channel}/overrides/{everyone}"), hide).await.ok(204);
+    assert_eq!(threads(&cat).await, []);
+    cat.put(&follow, json!({ "following": true })).await.ok(404);
+    cat.put(&format!("/messages/{root}/read"), json!({ "seq": 1 })).await.ok(404);
 }
