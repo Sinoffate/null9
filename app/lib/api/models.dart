@@ -256,11 +256,16 @@ class Channel {
 /// What the server says about someone in a call.
 @immutable
 class Caller {
-  const Caller({this.isMuted = false, this.isBeingRemoved = false});
+  const Caller({
+    this.isMuted = false,
+    this.isBeingRemoved = false,
+    this.isSharing = false,
+  });
 
   Caller.fromJson(Json json)
     : isMuted = json['muted'] as bool? ?? false,
-      isBeingRemoved = json['being_removed'] as bool? ?? false;
+      isBeingRemoved = json['being_removed'] as bool? ?? false,
+      isSharing = json['sharing_screen'] as bool? ?? false;
 
   /// By a moderator. The server does not know who muted themselves.
   final bool isMuted;
@@ -268,17 +273,21 @@ class Caller {
   /// Whether someone who was taken out could still listen.
   final bool isBeingRemoved;
 
+  /// Whether any of their devices is sharing a screen.
+  final bool isSharing;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
       other.isMuted == isMuted &&
-      other.isBeingRemoved == isBeingRemoved;
+      other.isBeingRemoved == isBeingRemoved &&
+      other.isSharing == isSharing;
 
   @override
-  int get hashCode => Object.hash(isMuted, isBeingRemoved);
+  int get hashCode => Object.hash(isMuted, isBeingRemoved, isSharing);
 
   @override
-  String toString() => 'Caller($isMuted, $isBeingRemoved)';
+  String toString() => 'Caller($isMuted, $isBeingRemoved, $isSharing)';
 }
 
 @immutable

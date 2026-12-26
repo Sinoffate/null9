@@ -101,15 +101,19 @@ sealed class LiveUpdate {
       json['root_id'] as String,
       isFollowing: json['following'] as bool,
     ),
-    'presence' => LivePresence(json['server_id'] as String, {
-      for (final MapEntry(key: channelId, value: people)
-          in (json['calls'] as Json).entries)
-        channelId: {
-          for (final MapEntry(key: userId, value: person)
-              in (people as Json).entries)
-            userId: Caller.fromJson(person as Json),
-        },
-    }),
+    'presence' => LivePresence(
+      json['server_id'] as String,
+      online: {for (final id in json['online'] as List) id as String},
+      calls: {
+        for (final MapEntry(key: channelId, value: people)
+            in (json['calls'] as Json).entries)
+          channelId: {
+            for (final MapEntry(key: userId, value: person)
+                in (people as Json).entries)
+              userId: Caller.fromJson(person as Json),
+          },
+      },
+    ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
     'call_removed' => _moderated(json, CallModeration.takenOut),
@@ -130,10 +134,16 @@ sealed class LiveUpdate {
       );
 }
 
-/// Who is in each call of a server, by channel.
+/// Who is online in a server, and who is in each of its calls, by channel.
 class LivePresence extends LiveUpdate {
-  const LivePresence(this.serverId, this.calls);
+  const LivePresence(
+    this.serverId, {
+    required this.online,
+    required this.calls,
+  });
+
   final String serverId;
+  final Set<String> online;
   final Map<String, Map<String, Caller>> calls;
 }
 

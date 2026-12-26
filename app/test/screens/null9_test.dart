@@ -1101,6 +1101,132 @@ void main() {
     });
   });
 
+  group('who is here', () {
+    void presence({
+      List<String> online = const ['ann', benId, 'gone'],
+      bool isBeingRemoved = false,
+      bool isEmpty = false,
+    }) => live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': online,
+      'calls': {
+        if (!isEmpty)
+          'workshop': {
+            benId: {
+              'sharing_screen': true,
+              'muted': false,
+              'being_removed': isBeingRemoved,
+            },
+            'ann': {
+              'sharing_screen': false,
+              'muted': true,
+              'being_removed': false,
+            },
+          },
+      },
+    });
+
+    _testDesktop('shows under each voice channel', (tester) async {
+      await open(tester);
+      expect(find.textContaining('online'), findsNothing);
+      presence();
+      await tester.pumpAndSettle();
+      // Someone who just left the server does not count.
+      expect(find.text('2 online'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Ben, in Workshop, sharing a screen'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Ann, in Workshop, muted by a moderator'),
+        findsOneWidget,
+      );
+      presence(isEmpty: true);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('in Workshop')), findsNothing);
+    });
+
+    for (final isModerator in [true, false]) {
+      _testDesktop('${isModerator ? 'tells' : 'does not tell'} '
+          '${isModerator ? 'moderators' : 'others'} who is not yet removed', (
+        tester,
+      ) async {
+        api.serverList = [
+          ServerDetails(
+            id: 's1',
+            name: 'nullHybrid',
+            seq: 100,
+            channels: [
+              Channel(
+                id: 'workshop',
+                name: 'Workshop',
+                kind: ChannelKind.voice,
+                permissions: {'view_channel', if (isModerator) 'move_members'},
+              ),
+            ],
+          ),
+        ];
+        await open(tester);
+        presence(isBeingRemoved: true);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Ben, not yet removed'),
+          isModerator ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
+    _testDesktop('say nobody is away before the server said who is online', (
+      tester,
+    ) async {
+      await open(tester);
+      await tapOn(tester, find.text('People'));
+      expect(find.text('@ben'), findsOneWidget);
+      expect(find.textContaining('Away'), findsNothing);
+      expect(find.textContaining('Online'), findsNothing);
+      presence();
+      await tester.pumpAndSettle();
+      expect(find.text('Online, 2'), findsOneWidget);
+      // The connection came back, and the server has not said it again.
+      live.ready({'s1': 100});
+      await tester.pumpAndSettle();
+      expect(find.text('@ben'), findsOneWidget);
+      expect(find.textContaining('Online'), findsNothing);
+    });
+
+    _testDesktop('is listed, and kept up to date', (tester) async {
+      await open(tester);
+      presence();
+      await tapOn(tester, find.text('People'));
+      expect(find.text('Online, 2'), findsOneWidget);
+      expect(find.textContaining('Away'), findsNothing);
+      presence(online: ['ann']);
+      await tester.pumpAndSettle();
+      expect(find.text('Online, 1'), findsOneWidget);
+      expect(find.text('Away, 1'), findsOneWidget);
+      await tapOn(tester, button('Done'));
+      // After a lost connection, nobody counts until the server says so.
+      live.drop();
+      await tester.pump(const Duration(seconds: 2));
+      live.ready();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('online'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('in Workshop')), findsNothing);
+    });
+
+    testWidgets('fits on a phone with very large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, size: _phone);
+      presence(isBeingRemoved: true);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('People'));
+      expect(find.text('Online, 2'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('on a phone', () {
     testWidgets('goes from the list to a channel and back', (tester) async {
       final root = api.post('netcode', 'root');

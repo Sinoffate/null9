@@ -42,6 +42,7 @@ The first version of the app, for testing calls between a few people.
   Linux, also when a game is in front. Others change the channel and open the search.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows
   and Linux. You can turn this down or off in the settings.
+- See who is online, who is in each voice channel, and who shares a screen there.
 - See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose.
