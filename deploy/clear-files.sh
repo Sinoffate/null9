@@ -4,15 +4,20 @@
 set -eu
 cd "$(dirname "$0")"
 
+# restore.sh puts files on the disk before the database knows them.
+exec 9< files
+flock -n 9 || { echo "Error: restore.sh or this script is already running." >&2; exit 1; }
+
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM
 
 # The files on disk are listed first, because the database knows about every file before
 # it is uploaded. So one that is shared at this moment is never mistaken for a leftover.
-# Uploads in progress are in files/partial, which this leaves alone.
-find files -mindepth 2 -maxdepth 2 -type f -path 'files/??/*' > "$work/found"
-sed -nE 's|^files/../([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$|\1|p' "$work/found" |
+# A file counts only in its own folder, named after its last two characters. Anything
+# else, such as uploads in progress in files/partial, is left alone.
+find files -mindepth 2 -maxdepth 2 -type f > "$work/found"
+sed -nE 's|^files/(..)/([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{10}\1)$|\2|p' "$work/found" |
     LC_ALL=C sort > "$work/on-disk"
 docker compose exec -T database psql -qAtU null9 -d null9 -v ON_ERROR_STOP=1 \
     -c "SELECT id FROM files" < /dev/null > "$work/ids"
@@ -31,7 +36,6 @@ if [ "$answer" != yes ]; then
     exit 1
 fi
 while read -r id; do
-    # The folder is named after the last two characters of the file's name.
     rm -f "files/${id#"${id%??}"}/$id"
 done < "$work/leftover"
 echo "Deleted."

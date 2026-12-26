@@ -200,11 +200,18 @@ restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "
 echo "ok: shared files are restored too"
 
 leftover=files/ff/00000000-0000-4000-8000-0000000000ff
-mkdir -p files/ff files/partial
+stray=files/zz/$file
+mkdir -p files/ff files/zz files/partial
+echo stray > "$stray"
 echo left > "$leftover"
 echo arriving > files/partial/00000000-0000-4000-8000-0000000000ff
 if echo no | ./clear-files.sh >/dev/null || [ ! -e "$leftover" ]; then
     echo "FAIL: clear-files.sh went on without a yes" >&2
+    exit 1
+fi
+if echo yes | flock files ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ] ||
+    flock files ./restore.sh "$work/backup" >/dev/null 2>&1; then
+    echo "FAIL: clear-files.sh and restore.sh can run at the same time" >&2
     exit 1
 fi
 docker compose stop database 2>/dev/null
@@ -214,7 +221,7 @@ if echo yes | ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ]; then
 fi
 docker compose up -d --wait 2>/dev/null
 echo yes | ./clear-files.sh >/dev/null
-if [ -e "$leftover" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
+if [ -e "$leftover" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
     echo "FAIL: clear-files.sh did not delete exactly the leftover file" >&2
     exit 1
 fi
