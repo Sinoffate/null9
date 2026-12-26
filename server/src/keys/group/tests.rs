@@ -1,6 +1,12 @@
 //! The server's side of a call against real MLS clients.
 
-use openmls::prelude::{Capabilities, Ciphersuite, CredentialType, Extension, Extensions};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use openmls::prelude::{
+    AeadType, ApplicationIdExtension, Capabilities, Ciphersuite, CredentialType, CryptoError,
+    ExporterSecret, Extension, Extensions, HashType, HpkeCiphertext, HpkeConfig, HpkeKeyPair,
+    KemOutput, MlsGroup, MlsGroupCreateConfig, SecretVLBytes,
+};
 use rand::random;
 
 use super::{clients::*, *};
@@ -314,4 +320,112 @@ fn a_saved_group_carries_on() {
     assert!(Group::load(Uuid::new_v4(), &saved).is_none());
     assert!(Group::load(id, &saved[..saved.len() - 1]).is_none());
     assert!(Group::load(id, b"").is_none());
+}
+
+/// Works like any other, but the public half of one of the keys it makes is broken.
+struct BreaksKey {
+    inner: OpenMlsRustCrypto,
+    /// Which one, counted down.
+    which: AtomicUsize,
+}
+
+type Done<T> = std::result::Result<T, CryptoError>;
+
+#[rustfmt::skip]
+impl OpenMlsCrypto for BreaksKey {
+    fn derive_hpke_keypair(&self, config: HpkeConfig, ikm: &[u8]) -> Done<HpkeKeyPair> {
+        let mut pair = self.inner.crypto().derive_hpke_keypair(config, ikm)?;
+        if self.which.fetch_sub(1, Ordering::Relaxed) == 0 {
+            pair.public = vec![0; 32];
+        }
+        Ok(pair)
+    }
+    fn supports(&self, suite: Ciphersuite) -> Done<()> {
+        self.inner.crypto().supports(suite)
+    }
+    fn supported_ciphersuites(&self) -> Vec<Ciphersuite> {
+        self.inner.crypto().supported_ciphersuites()
+    }
+    fn hkdf_extract(&self, hash: HashType, salt: &[u8], ikm: &[u8]) -> Done<SecretVLBytes> {
+        self.inner.crypto().hkdf_extract(hash, salt, ikm)
+    }
+    fn hmac(&self, hash: HashType, key: &[u8], message: &[u8]) -> Done<SecretVLBytes> {
+        self.inner.crypto().hmac(hash, key, message)
+    }
+    fn hkdf_expand(&self, hash: HashType, prk: &[u8], info: &[u8], len: usize) -> Done<SecretVLBytes> {
+        self.inner.crypto().hkdf_expand(hash, prk, info, len)
+    }
+    fn hash(&self, hash: HashType, data: &[u8]) -> Done<Vec<u8>> {
+        self.inner.crypto().hash(hash, data)
+    }
+    fn aead_encrypt(&self, alg: AeadType, key: &[u8], data: &[u8], nonce: &[u8], aad: &[u8]) -> Done<Vec<u8>> {
+        self.inner.crypto().aead_encrypt(alg, key, data, nonce, aad)
+    }
+    fn aead_decrypt(&self, alg: AeadType, key: &[u8], data: &[u8], nonce: &[u8], aad: &[u8]) -> Done<Vec<u8>> {
+        self.inner.crypto().aead_decrypt(alg, key, data, nonce, aad)
+    }
+    fn signature_key_gen(&self, alg: SignatureScheme) -> Done<(Vec<u8>, Vec<u8>)> {
+        self.inner.crypto().signature_key_gen(alg)
+    }
+    fn verify_signature(&self, alg: SignatureScheme, data: &[u8], key: &[u8], signature: &[u8]) -> Done<()> {
+        self.inner.crypto().verify_signature(alg, data, key, signature)
+    }
+    fn sign(&self, alg: SignatureScheme, data: &[u8], key: &[u8]) -> Done<Vec<u8>> {
+        self.inner.crypto().sign(alg, data, key)
+    }
+    fn hpke_seal(&self, config: HpkeConfig, key: &[u8], info: &[u8], aad: &[u8], text: &[u8]) -> Done<HpkeCiphertext> {
+        self.inner.crypto().hpke_seal(config, key, info, aad, text)
+    }
+    fn hpke_open(&self, config: HpkeConfig, input: &HpkeCiphertext, key: &[u8], info: &[u8], aad: &[u8]) -> Done<Vec<u8>> {
+        self.inner.crypto().hpke_open(config, input, key, info, aad)
+    }
+    fn hpke_setup_sender_and_export(&self, config: HpkeConfig, key: &[u8], info: &[u8], context: &[u8], len: usize) -> Done<(KemOutput, ExporterSecret)> {
+        self.inner.crypto().hpke_setup_sender_and_export(config, key, info, context, len)
+    }
+    fn hpke_setup_receiver_and_export(&self, config: HpkeConfig, enc: &[u8], key: &[u8], info: &[u8], context: &[u8], len: usize) -> Done<ExporterSecret> {
+        self.inner.crypto().hpke_setup_receiver_and_export(config, enc, key, info, context, len)
+    }
+}
+
+#[test]
+fn a_commit_cannot_bring_keys_that_nothing_can_be_encrypted_to() {
+    let broken = || Refusal::Invalid("a broken encryption key");
+    let with = |which: usize| {
+        let (_, _, mut group, mut apps) = call(&["ann", "bob", "cy"]);
+        let crypto = BreaksKey { inner: OpenMlsRustCrypto::default(), which: which.into() };
+        let commit = apps[0].commit_with(&crypto, None).0;
+        let checked = group.check(1, &commit, None, true).map_err(|refusal| (0, refusal))?;
+        group.accept(checked).map_err(|refusal| (1, refusal))
+    };
+    // Two keys for places that are shared with the others, and then the sender's own.
+    assert_eq!(with(0), Err((1, broken())));
+    assert_eq!(with(1), Err((1, broken())));
+    assert_eq!(with(2), Err((0, broken())));
+    assert_eq!(with(1000), Ok(()));
+}
+
+#[test]
+fn whoever_makes_the_group_passes_the_same_check_as_everyone_else() {
+    let (server, id, ann) = (ServerKey::new(random()), Uuid::new_v4(), app("ann"));
+    let start = |extensions: Extensions<LeafNode>| {
+        let config = MlsGroupCreateConfig::builder()
+            .ciphersuite(CIPHERSUITE)
+            .with_leaf_node_extensions(extensions)
+            .with_group_context_extensions(server.call(id).settings().unwrap())
+            .build();
+        let group = MlsGroup::new_with_group_id(
+            &OpenMlsRustCrypto::default(),
+            &ann.signer,
+            &config,
+            GroupId::from_slice(id.as_bytes()),
+            ann.credential(&ann.name),
+        )
+        .unwrap();
+        let info = group.export_group_info(ann.provider.crypto(), &ann.signer, true).unwrap();
+        Group::start(&server, id, who("ann"), &bytes(&info)).map(|_| ())
+    };
+    assert_eq!(start(Extensions::empty()), Ok(()));
+    let marked = Extension::ApplicationId(ApplicationIdExtension::new(b"x"));
+    let marked = Extensions::single(marked).unwrap();
+    assert_eq!(refused(start(marked)), Refusal::Shared(Error::WrongSettings));
 }

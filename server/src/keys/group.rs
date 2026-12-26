@@ -9,7 +9,7 @@ use std::{
 
 use null9_call_keys::{
     Call, Error, Identity, MAX_KEY_PACKAGE, MAX_MESSAGE,
-    rules::{CIPHERSUITE, check_commit, check_key_package, check_proposal, read},
+    rules::{self, CIPHERSUITE, check_commit, check_key_package, check_proposal, read},
 };
 use openmls::{
     prelude::{
@@ -278,16 +278,29 @@ impl Group {
         if self.proposals.is_empty() && !may_be_empty {
             return rule("a commit with nothing to do");
         }
+        if let Some(after) = staged.update_path_leaf_node() {
+            self.check_encryption_key(&encryption_key(after)?)?;
+        }
         self.check_welcome(&staged, welcome)?;
         Ok(Checked { sender: Identity::from_credential(before.credential())?, staged })
     }
 
-    /// Moves on to the epoch after a commit.
+    /// Moves on to the epoch after a commit. This group is of no use any more if that
+    /// fails.
     pub fn accept(&mut self, commit: Checked) -> Result<()> {
         self.public
             .merge_commit(self.provider.storage(), *commit.staged)
             .map_err(|_| Refusal::Invalid("could not use the commit"))?;
         self.proposals.clear();
+        // A commit also brings new keys for the places that members share. OpenMLS shows
+        // them only now.
+        for shared in self.public.export_ratchet_tree().parents() {
+            let encoded = shared.tls_serialize_detached().unwrap_or_default();
+            // The key is the first thing in it.
+            let key = VLBytes::tls_deserialize(&mut encoded.as_slice())
+                .map_err(|_| Refusal::Invalid("a broken encryption key"))?;
+            self.check_encryption_key(key.as_slice())?;
+        }
         Ok(())
     }
 
@@ -323,7 +336,7 @@ impl Group {
 
         // With any of these in the group's proposals, no member could make a commit, so
         // one bad device could hold up a removal.
-        let encryption = &encryption_key(&package)?;
+        let encryption = &encryption_key(leaf)?;
         let init = package.hpke_init_key().as_slice();
         self.check_encryption_key(encryption)?;
         self.check_encryption_key(init)?;
@@ -336,7 +349,7 @@ impl Group {
             if let Some(other) = &other.package {
                 let leaf = other.leaf_node();
                 taken.insert(leaf.signature_key().as_slice().into());
-                taken.insert(encryption_key(other)?);
+                taken.insert(encryption_key(leaf)?);
                 taken.insert(other.hpke_init_key().as_slice().into());
             }
         }
@@ -400,9 +413,7 @@ impl Group {
 
 /// Everyone who joins later has to fetch this and find it valid.
 fn check_leaf(leaf: &LeafNode) -> Result<()> {
-    if leaf.extensions().iter().next().is_some() {
-        return rule("extensions that the design does not use");
-    }
+    rules::check_leaf(leaf)?;
     if leaf.tls_serialized_len() > MAX_KEY_PACKAGE {
         return Err(Refusal::TooLarge);
     }
@@ -414,13 +425,13 @@ fn check_leaf(leaf: &LeafNode) -> Result<()> {
     Ok(())
 }
 
-fn encryption_key(package: &KeyPackage) -> Result<Vec<u8>> {
+fn encryption_key(leaf: &LeafNode) -> Result<Vec<u8>> {
     // OpenMLS gives this one out only in its encoded form.
-    let encoded = package.leaf_node().encryption_key().tls_serialize_detached();
+    let encoded = leaf.encryption_key().tls_serialize_detached();
     encoded
         .and_then(VLBytes::tls_deserialize_exact)
         .map(Into::into)
-        .map_err(|_| Refusal::Invalid("a broken key package"))
+        .map_err(|_| Refusal::Invalid("a broken encryption key"))
 }
 
 #[cfg(test)]

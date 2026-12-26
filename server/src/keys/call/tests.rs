@@ -9,6 +9,8 @@ enum Mood {
     Honest,
     /// Gets everything, and never makes a group or a commit.
     Idle,
+    /// Makes groups, and never a commit.
+    NeverCommits,
     /// Says that no commit works.
     Rejects,
     /// Makes commits with a broken membership tag.
@@ -73,13 +75,22 @@ impl Room {
     }
 
     fn enter_as(&mut self, device: Device) -> usize {
+        self.enter_with(device, Mood::Honest)
+    }
+
+    /// Someone new, who is like this from the start.
+    fn enter_in(&mut self, mood: Mood) -> usize {
+        self.enter_with(Device { user: Uuid::now_v7(), session: Uuid::now_v7() }, mood)
+    }
+
+    fn enter_with(&mut self, device: Device, mood: Mood) -> usize {
         self.lines += 1;
         self.phones.push(Phone {
             app: App::new(&device.to_string()),
             device,
             line: self.lines,
             online: true,
-            mood: Mood::Honest,
+            mood,
             group: None,
             stopped: true,
             list: Vec::new(),
@@ -96,11 +107,15 @@ impl Room {
     }
 
     fn join(&mut self, who: usize) {
+        self.ask_in(who);
+        self.settle();
+    }
+
+    fn ask_in(&mut self, who: usize) {
         let phone = &self.phones[who];
         let package = phone.app.package().into();
         let result = self.call.join(phone.line, phone.device, package, self.now);
         self.note(result);
-        self.settle();
     }
 
     fn note(&mut self, result: Result<(), Code>) {
@@ -208,7 +223,8 @@ impl Room {
                 (phone.group, phone.stopped, phone.turn) = (group_id, true, None);
                 phone.pending = None;
                 phone.rejoined.push(reason);
-                self.join(who);
+                // The answer comes after what is already on its way.
+                self.ask_in(who);
                 Ok(())
             }
             Say::CallEnded { reason, .. } => {
@@ -227,7 +243,7 @@ impl Room {
             for who in 0..self.phones.len() {
                 let phone = &self.phones[who];
                 if phone.online
-                    && phone.mood != Mood::Idle
+                    && !matches!(phone.mood, Mood::Idle | Mood::NeverCommits)
                     && phone.turn.is_some_and(|turn| self.now >= turn)
                 {
                     self.commit(who);
@@ -673,4 +689,118 @@ fn a_call_can_be_full() {
     let again = again.unwrap().iter().map(|say| serde_json::to_string(say).unwrap().len()).max();
     let largest = room.largest.max(again.unwrap());
     assert!(largest < 256 * 1024, "{largest}");
+}
+
+#[test]
+fn someone_who_never_commits_cannot_keep_a_call_from_starting() {
+    for others in [1, 4] {
+        let mut room = Room::new(0);
+        room.enter_in(Mood::NeverCommits);
+        for _ in 0..others {
+            room.enter();
+        }
+        room.wait(15);
+        let everyone: Vec<usize> = (0..=others).collect();
+        room.assert_together(&everyone);
+        let Phase::Open(open) = &room.call.phase else { panic!() };
+        assert_ne!(open.members()[0], room.phones[0].device);
+    }
+}
+
+#[test]
+fn people_who_do_nothing_cannot_take_turns_for_ever() {
+    for mood in [Mood::Idle, Mood::NeverCommits] {
+        let mut room = Room::new(0);
+        for mood in [mood, mood, Mood::Honest, Mood::Honest, Mood::Honest] {
+            room.enter_in(mood);
+        }
+        room.wait(30);
+        room.assert_together(&[0, 1, 2, 3, 4]);
+    }
+
+    // What the server saw twice needs no second witness, and reports leave room for it.
+    let mut room = Room::new(5);
+    let (group, first) = (room.group_id(), room.call.turns()[0]);
+    let liar = room.call.turns()[1];
+    for epoch in 100..120 {
+        room.call.strike(first.user, (group, epoch), Some(liar.user), false);
+    }
+    assert!(room.call.turns().contains(&first));
+    for epoch in 200..202 {
+        room.call.strike(first.user, (group, epoch), None, false);
+    }
+    assert!(!room.call.turns().contains(&first));
+}
+
+#[test]
+fn someone_alone_who_lost_the_job_does_not_keep_others_out() {
+    let mut room = Room::new(1);
+    let (group, alone) = (room.group_id(), room.phones[0].device);
+    for epoch in 100..102 {
+        room.call.strike(alone.user, (group, epoch), None, false);
+    }
+    room.wait(2);
+    // With nobody else there, the group stays.
+    assert_eq!(room.group_id(), group);
+    let new = room.enter();
+    room.wait(3);
+    room.assert_together(&[0, new]);
+    let Phase::Open(open) = &room.call.phase else { panic!() };
+    assert_eq!(open.members()[0], room.phones[new].device);
+}
+
+#[test]
+fn a_rejection_by_someone_who_is_then_removed_does_not_count() {
+    let mut room = Room::new(6);
+    let last = *room.call.turns().last().unwrap();
+    let liar = room.phones.iter().position(|phone| phone.device == last).unwrap();
+    room.phones[liar].mood = Mood::Rejects;
+    room.enter();
+    room.wait(2);
+    let Phase::Open(open) = &room.call.phase else { panic!() };
+    assert!(open.past.iter().any(|past| past.rejected.contains(&last)));
+    room.kick(&[liar]);
+    room.wait(10);
+    assert!(room.call.strikes.is_empty());
+}
+
+#[test]
+fn a_late_rejection_only_affects_whoever_sent_it() {
+    let mut room = Room::new(3);
+    let group = room.group_id();
+    let Phase::Open(open) = &room.call.phase else { panic!() };
+    let past = open.past.back().unwrap();
+    let (epoch, added) = (past.epoch, past.added.clone());
+    // The one who got in with that commit has no say about it, however soon.
+    let new = *added.iter().next().unwrap();
+    let late = room.enter();
+    room.wait(1);
+    for device in [new, room.phones[late].device] {
+        let line = room.phones.iter().find(|phone| phone.device == device).unwrap().line;
+        room.call.rejected(line, device, (group, epoch), What::Commit, room.now).unwrap();
+        room.settle();
+        room.wait(5);
+        assert!(room.call.strikes.is_empty());
+        assert_eq!(room.group_id(), group);
+    }
+    room.assert_together(&[0, 1, 2, late]);
+
+    let mut room = Room::new(2);
+    let third = room.enter();
+    room.wait(1);
+    let Phase::Open(open) = &room.call.phase else { panic!() };
+    let past = open.past.back().unwrap();
+    let (group, epoch) = (room.group_id(), past.epoch);
+    let who = (0..third).find(|who| room.phones[*who].device != past.sender).unwrap();
+    let maker = past.sender;
+    room.wait(40);
+    let (line, device) = (room.phones[who].line, room.phones[who].device);
+    room.phones[who].stopped = true;
+    room.call.rejected(line, device, (group, epoch), What::Commit, room.now).unwrap();
+    room.settle();
+    room.wait(5);
+    room.assert_together(&[0, 1, third]);
+    assert_eq!(room.group_id(), group);
+    assert!(room.call.turns().contains(&maker));
+    assert_eq!(room.phones[who].rejoined, [Reason::Rejected]);
 }

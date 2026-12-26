@@ -5,7 +5,7 @@ use std::time::Duration;
 use openmls::prelude::{
     BasicCredential, Ciphersuite, CredentialWithKey, Extensions, GroupContext, GroupId, KeyPackage,
     KeyPackageBuilder, Lifetime, MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig,
-    MlsMessageBodyIn, MlsMessageIn, MlsMessageOut, OpenMlsProvider,
+    MlsMessageBodyIn, MlsMessageIn, MlsMessageOut, OpenMlsCrypto, OpenMlsProvider,
     PURE_PLAINTEXT_WIRE_FORMAT_POLICY, ProcessedMessageContent, ProtocolMessage, ProtocolVersion,
     SignatureScheme, StagedWelcome,
     tls_codec::{Deserialize as _, Serialize as _},
@@ -104,6 +104,11 @@ impl App {
 
     /// A commit of what this app was asked to do, plus `guest`.
     pub fn commit(&mut self, guest: Option<&[u8]>) -> Commit {
+        let crypto = OpenMlsRustCrypto::default();
+        self.commit_with(crypto.crypto(), guest)
+    }
+
+    pub fn commit_with(&mut self, crypto: &impl OpenMlsCrypto, guest: Option<&[u8]>) -> Commit {
         let guest = guest.map(|guest| match read(guest) {
             MlsMessageBodyIn::KeyPackage(package) => {
                 package.validate(self.provider.crypto(), ProtocolVersion::Mls10).unwrap()
@@ -118,7 +123,7 @@ impl App {
             .propose_adds(guest)
             .load_psks(self.provider.storage())
             .unwrap()
-            .build(self.provider.rand(), self.provider.crypto(), &self.signer, |_| true)
+            .build(self.provider.rand(), crypto, &self.signer, |_| true)
             .unwrap()
             .stage_commit(&self.provider)
             .unwrap();

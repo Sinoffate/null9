@@ -342,10 +342,11 @@ impl Call {
 
         let before: HashSet<Device> = open.members().into_iter().collect();
         let (tag, proposals) = (open.tag(), open.proposals());
-        if open.group.accept(checked).is_err() {
-            tracing::error!("could not follow a call's group");
-            self.start_group(None, Reason::ServerProblem, now);
-            return Ok(());
+        if let Err(refusal) = open.group.accept(checked) {
+            // Nobody was sent this commit, but this server has no way back.
+            self.strike(device.user, (group_id, epoch), None, true);
+            self.start_group(Some(device.user), Reason::NewGroup, now);
+            return Err(code(refusal));
         }
         let after: HashSet<Device> = open.members().into_iter().collect();
         let added: HashSet<Device> = after.difference(&before).copied().collect();
@@ -426,21 +427,29 @@ impl Call {
         let open = self.open(group_id).ok_or(Code::Stale)?;
         // A welcome names the epoch it leads into, and a commit the one it ends.
         let ended = if what == What::Welcome { epoch.checked_sub(1) } else { Some(epoch) };
-        let past = open.past.iter_mut().find(|past| Some(past.epoch) == ended);
+        // A device has no say about commits up to the one that let it in.
+        let joined = open.past.iter().rposition(|past| past.added.contains(&device));
+        let past = open.past.iter_mut().enumerate().find(|(_, past)| Some(past.epoch) == ended);
         match past {
-            Some(past) if what == What::Welcome && past.added.contains(&device) => {
+            Some((_, past)) if what == What::Welcome && past.added.contains(&device) => {
                 let (sender, epoch) = (past.sender.user, past.epoch);
                 open.goes_last = Some(sender);
                 self.strand(device, Reason::Rejected);
                 self.strike(sender, (group_id, epoch), Some(device.user), false);
             }
-            Some(past)
+            Some((place, past))
                 if what == What::Commit
                     && past.sender != device
-                    && !past.added.contains(&device) =>
+                    && joined.is_none_or(|joined| place > joined) =>
             {
-                past.rejected.insert(device);
-                past.decided = false;
+                if past.decided || now >= past.at + REPORTS {
+                    // Too late to change what happens to everyone else.
+                    let (sender, epoch) = (past.sender.user, past.epoch);
+                    self.strike(sender, (group_id, epoch), Some(device.user), false);
+                    self.strand(device, Reason::Rejected);
+                } else {
+                    past.rejected.insert(device);
+                }
             }
             _ => self.strand(device, Reason::OutOfStep),
         }
@@ -548,6 +557,11 @@ impl Call {
                 let group_id = self.group_id();
                 self.say(device, Say::CallEnded { group_id, reason: Reason::Removed });
                 self.seats.remove(&device);
+                if let Phase::Open(open) = &mut self.phase {
+                    for past in &mut open.past {
+                        past.rejected.remove(&device);
+                    }
+                }
                 self.forgive_reports_by(device.user);
             }
         }
@@ -673,7 +687,11 @@ impl Call {
             }
             return;
         }
+        if self.is_stuck_with_one_person() {
+            return self.start_group(None, Reason::NewGroup, now);
+        }
 
+        let Phase::Open(open) = &mut self.phase else { return };
         let before = open.proposals();
         let mut failed = false;
         for member in members.iter().filter(|member| !stays(member)) {
@@ -711,20 +729,44 @@ impl Call {
         let news = list != before || (due && open.waiting.is_none());
         open.waiting = if due { open.waiting.or(Some(now)) } else { None };
         let stuck = open.waiting.is_some_and(|since| now >= since + PATIENCE);
+        let about = (open.id, open.group.epoch());
 
         for device in unusable {
             // It clashes with a device that came in between.
             self.strand(device, Reason::Rejected);
         }
         if failed || stuck {
+            // Whoever was asked first did nothing, or could not.
+            let idle = self.turns().first().filter(|_| !failed).map(|device| device.user);
+            if let Some(idle) = idle {
+                self.strike(idle, about, None, false);
+            }
             if self.seats.values().any(|seat| seat.connection.is_some()) {
-                self.start_group(None, Reason::NewGroup, now);
+                self.start_group(idle, Reason::NewGroup, now);
             }
         } else if news {
             for member in members {
                 self.say_proposals(member);
             }
         }
+    }
+
+    /// True if the only person in the group has lost the job of letting others in, and
+    /// someone who has not is waiting outside.
+    fn is_stuck_with_one_person(&self) -> bool {
+        let Phase::Open(open) = &self.phase else { return false };
+        let members = open.members();
+        let stays = |device: &&Device| self.seats.get(device).is_some_and(|seat| !seat.stranded);
+        let people: BTreeSet<Uuid> = members.iter().filter(stays).map(|d| d.user).collect();
+        let waits = |(device, seat): (&Device, &Seat)| {
+            seat.package.is_some()
+                && seat.connection.is_some()
+                && !people.contains(&device.user)
+                && !self.has_lost_the_job(device.user)
+        };
+        people.len() == 1
+            && people.iter().all(|user| self.has_lost_the_job(*user))
+            && self.seats.iter().any(waits)
     }
 
     /// Leaves the old group behind, and has someone create a new one.
@@ -739,7 +781,11 @@ impl Call {
         };
         let by = self.seats.keys().copied().min_by_key(|device| {
             let place = order.iter().position(|member| member == device);
-            let avoid = (Some(device.user) == not_by, self.has_lost_the_job(device.user));
+            let avoid = (
+                Some(device.user) == not_by,
+                self.has_lost_the_job(device.user),
+                self.seen_failing(device.user),
+            );
             (avoid, place.unwrap_or(usize::MAX))
         });
         let Some(by) = by else {
@@ -792,6 +838,10 @@ impl Call {
         if strikes.iter().any(|strike| strike.broke_the_group) {
             return true;
         }
+        // What this server saw itself needs nobody to confirm it.
+        if self.seen_failing(user) >= 2 {
+            return true;
+        }
         let people: BTreeSet<Uuid> = self.seats.keys().map(|device| device.user).collect();
         let reporters: BTreeSet<Option<&Uuid>> = strikes
             .iter()
@@ -802,6 +852,11 @@ impl Call {
             .collect();
         // In a larger call, one person alone cannot take the job away from another.
         strikes.len() >= 2 && (people.len() < 4 || reporters.len() >= 2)
+    }
+
+    /// How many strikes someone has that this server saw itself.
+    fn seen_failing(&self, user: Uuid) -> usize {
+        self.strikes.iter().filter(|strike| strike.user == user && !strike.reported).count()
     }
 
     fn strike(
@@ -816,10 +871,13 @@ impl Call {
         }
         self.unsaved = true;
         let same = |s: &&mut Strike| (s.user, s.group, s.epoch) == (user, group, epoch);
+        // Reports must not use up the room for what this server sees itself.
+        let alike = |s: &&Strike| s.user == user && s.reported == reporter.is_some();
         if let Some(strike) = self.strikes.iter_mut().find(same) {
             strike.reporters.extend(reporter);
+            strike.reported &= reporter.is_some();
             strike.broke_the_group |= broke_the_group;
-        } else if self.strikes.iter().filter(|s| s.user == user).count() < 10 {
+        } else if self.strikes.iter().filter(alike).count() < 10 {
             self.strikes.push(Strike {
                 user,
                 group,

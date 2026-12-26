@@ -123,7 +123,13 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
     let Some(server) = &app.keys.server else { return Err(Code::Unavailable) };
 
     // Leaving is always allowed. For anything else, look at the permissions of this moment.
-    if !matches!(ask, Ask::CallLeave) {
+    if let Ask::CallLeave = ask {
+        // Not for a call that this connection never used. Otherwise made-up ids would give
+        // the server ever more calls to look after.
+        if !line.calls.contains(&channel_id) {
+            return Err(Code::NotInCall);
+        }
+    } else {
         let allowed = permitted(app, channel_id, &[device]).await.map_err(unavailable)?;
         if !allowed.is_some_and(|allowed| allowed.contains(&device)) {
             if let Ask::CallResume { .. } = ask {
@@ -139,7 +145,10 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
     let mut call = call.lock().await;
     let now = Instant::now();
     let current = open(&app.db, &mut call, channel_id, server, now).await.map_err(unavailable)?;
-    line.calls.insert(channel_id);
+    match ask {
+        Ask::CallLeave => line.calls.remove(&channel_id),
+        _ => line.calls.insert(channel_id),
+    };
     let done = match ask {
         Ask::CallJoin { key_package } => current.join(from, device, key_package, now),
         Ask::CallLeave => current.leave(from, device, now),
@@ -248,7 +257,8 @@ async fn save(db: &PgPool, channel_id: Uuid, state: Option<Saved>) -> Result<()>
 pub async fn disconnect(app: &App, line: Line) {
     lock(&app.keys.lines).remove(&line.id);
     for channel_id in line.calls {
-        let call = app.keys.call(channel_id);
+        // One that is gone from the list is over.
+        let Some(call) = lock(&app.keys.calls).get(&channel_id).cloned() else { continue };
         let mut call = call.lock().await;
         if let Some(current) = call.as_mut() {
             current.disconnected(line.id, Instant::now());
@@ -340,4 +350,39 @@ async fn permitted(
         }
     }
     Ok(Some(allowed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{CallConfig, Config};
+
+    /// Otherwise one person could keep the server busy with calls that do not exist, while
+    /// others wait to be taken out of real ones.
+    #[sqlx::test]
+    async fn leaving_made_up_calls_leaves_nothing_behind(db: PgPool) {
+        let calls = CallConfig {
+            public_url: String::new(),
+            url: "http://127.0.0.1:9".into(),
+            api_key: String::new(),
+            api_secret: String::new(),
+            signing_key: Some(rand::random()),
+        };
+        let listen = ([127, 0, 0, 1], 0).into();
+        let config =
+            Config { listen, trusted_proxies: Vec::new(), calls: Some(calls), files: None };
+        let app = App::new(db, config);
+        let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());
+        for _ in 0..20 {
+            let text = format!(r#"{{"type":"call_leave","channel_id":"{}"}}"#, Uuid::new_v4());
+            receive(&app, &mut line, &text).await;
+            let answer = answers.recv().await.unwrap();
+            assert!(answer.contains("not_in_call"), "{answer}");
+        }
+        assert!(line.calls.is_empty() && lock(&app.keys.calls).is_empty());
+        // Nor does one that has been forgotten since come back.
+        line.calls.insert(Uuid::new_v4());
+        disconnect(&app, line).await;
+        assert!(lock(&app.keys.calls).is_empty());
+    }
 }
