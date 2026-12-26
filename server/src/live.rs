@@ -25,6 +25,7 @@ use crate::{
     auth::Caller,
     error::{Error, Result},
     events::Wake,
+    keys,
     messages::{self, Message},
     presence::Present,
 };
@@ -33,6 +34,8 @@ type State = axum::extract::State<App>;
 
 const CONNECTIONS_PER_USER: usize = 20;
 const BATCH: i64 = 200;
+/// A call's commit and welcome have to fit, in base64.
+const MESSAGE_BYTES: usize = 192 * 1024;
 /// How long an app has to say hello, or to take a message we send it.
 const PATIENCE: Duration = Duration::from_secs(10);
 const PING_EVERY: Duration = Duration::from_secs(30);
@@ -133,7 +136,7 @@ pub async fn connect(
     let upgrade = upgrade.map_err(|e| Error::Invalid(e.body_text()))?;
     let slot = app.connections.open(caller.user_id)?;
     let app = app.0;
-    Ok(upgrade.max_message_size(64 * 1024).max_frame_size(64 * 1024).on_upgrade(
+    Ok(upgrade.max_message_size(MESSAGE_BYTES).max_frame_size(MESSAGE_BYTES).on_upgrade(
         move |socket| async move {
             let _slot = slot;
             run(app, caller, socket).await;
@@ -178,6 +181,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         return;
     };
 
+    let (mut line, mut calls) = feed.app.keys.connect(feed.caller.user_id, feed.caller.session_id);
+    let app = feed.app.clone();
     let work = async {
         feed.start(cursors).await?;
         let mut ping = time::interval(PING_EVERY);
@@ -212,7 +217,17 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
-                    Some(Ok(_)) => heard = time::Instant::now(),
+                    Some(Ok(frame)) => {
+                        heard = time::Instant::now();
+                        if let Frame::Text(text) = frame {
+                            keys::receive(&app, &mut line, &text).await;
+                        }
+                    }
+                },
+                message = calls.recv() => match message {
+                    Some(text) => feed.send_frame(Frame::Text(text.into())).await?,
+                    // Too slow for the call.
+                    None => return Err(End::Close(TRY_AGAIN)),
                 },
                 _ = ping.tick() => {
                     if heard.elapsed() > SILENCE_LIMIT {
@@ -225,6 +240,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         }
     };
     let ended: Result<(), End> = work.await;
+    keys::disconnect(&app, line).await;
     if let Err(End::Close(reason)) = ended {
         feed.close(reason).await;
     }

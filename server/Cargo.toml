@@ -45,3 +45,8 @@ unsafe_code = "forbid"
 opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
+# Tests with a hundred MLS clients take minutes without this.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3

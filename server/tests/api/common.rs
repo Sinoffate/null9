@@ -53,6 +53,7 @@ impl TestServer {
                 url: url.into(),
                 api_key: "test-key".into(),
                 api_secret: CALL_SECRET.into(),
+                signing_key: Some([7; 32]),
             }),
             files: Some(FileConfig {
                 dir: files.clone(),

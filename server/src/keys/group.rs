@@ -167,6 +167,12 @@ impl Group {
         self.public.members().map(|member| name_of(&member.credential)).collect()
     }
 
+    /// The devices that the members are asked to let in.
+    pub fn joining(&self) -> Vec<String> {
+        let adds = self.proposals.iter().filter(|(_, proposed)| proposed.package.is_some());
+        adds.map(|(name, _)| name.clone()).collect()
+    }
+
     /// The proposals of this epoch. Whoever commits must use all of them.
     pub fn proposals(&self) -> impl Iterator<Item = &[u8]> {
         self.proposals.values().map(|proposed| proposed.message.as_slice())
@@ -305,7 +311,8 @@ impl Group {
         Ok(())
     }
 
-    fn check_package(&self, name: &str, package: &[u8]) -> Result<KeyPackage> {
+    /// Whether this device could be let in, once an older entry of its own is gone.
+    pub fn check_package(&self, name: &str, package: &[u8]) -> Result<KeyPackage> {
         let MlsMessageBodyIn::KeyPackage(package) = read(package, KEY_PACKAGE_BYTES)? else {
             return rule("not a key package");
         };
@@ -331,7 +338,8 @@ impl Group {
         self.check_encryption_key(encryption)?;
         self.check_encryption_key(init)?;
         let mut taken: HashSet<Vec<u8>> = HashSet::new();
-        for member in self.public.members() {
+        let members = self.public.members();
+        for member in members.filter(|member| name_of(&member.credential) != name) {
             taken.extend([member.signature_key, member.encryption_key]);
         }
         for (_, other) in self.proposals.iter().filter(|(other, _)| *other != name) {
@@ -402,7 +410,7 @@ impl Group {
     }
 }
 
-fn settings(server: &ServerKey) -> Result<Extensions<GroupContext>> {
+pub fn settings(server: &ServerKey) -> Result<Extensions<GroupContext>> {
     Extensions::single(Extension::ExternalSenders(vec![server.sender()]))
         .map_err(|_| Refusal::Invalid("the server's own settings"))
 }
@@ -450,5 +458,7 @@ fn name_of(credential: &Credential) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(test)]
+pub mod clients;
 #[cfg(test)]
 mod tests;
