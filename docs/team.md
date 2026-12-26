@@ -57,6 +57,11 @@ commit:
 - No "must fix" finding is open.
 - If it comes from outside the team, the owner has agreed to it, as described below.
 
+When the `security-engineer` or `qc-reviewer` lead wrote the change, the other of the
+two starts an independent reviewer in the author's role. That reviewer had no part in
+the change, and signs "Independent review for" and the role. Its approval replaces the
+author's own, which never counts.
+
 Merge the exact commit both reviewers named, by passing its hash to GitHub, so that
 a late push is refused. A new commit needs a fresh look from both reviewers.
 
@@ -114,7 +119,8 @@ A lead whose work piles up can start sub-agents in its own role:
 - A sub-agent that wrote a change, or its lead, never reviews that change.
 - A sub-agent may check its own team's work before review. It signs that comment
   "Pre-review for" and the lead's role, never "Review by". Only the reviews by the
-  `qc-reviewer` and `security-engineer` leads themselves count towards a merge.
+  `qc-reviewer` and `security-engineer` leads themselves count towards a merge,
+  apart from the independent review described under "Merging".
 - Stop them when the extra work is done, because each one adds cost.
 
 Before changing files another lead owns, say so on that lead's issue or pull request.
