@@ -147,7 +147,8 @@ class CallPerson {
 
   String get userId => id.split(':').first;
 
-  /// The media server works this out from loudness, without hearing anything.
+  /// The media server works this out from loudness, without hearing anything. It is only
+  /// shown for the person whose keys the sound uses.
   final bool isTalking;
 
   /// How loud they are on this device. 1 is normal.

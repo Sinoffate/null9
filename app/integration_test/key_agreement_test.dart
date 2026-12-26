@@ -23,7 +23,7 @@ class _Person {
     keys = KeyAgreement(
       channelId: server.channelId,
       device: device,
-      keys: MediaKeys(
+      keys: media = MediaKeys(
         me: me,
         write: (sender, slot, key) async =>
             slots[(sender, slot)] = Uint8List.fromList(key),
@@ -58,6 +58,7 @@ class _Person {
   final String me;
   final CallDevice device;
   late final KeyAgreement keys;
+  late final MediaKeys media;
   final slots = <(String, int), Uint8List>{};
   late final heardFrom = {me};
   final said = <String>[];

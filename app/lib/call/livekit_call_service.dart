@@ -14,6 +14,7 @@ import 'call_service.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'key_agreement.dart';
+import 'people_in_call.dart';
 import 'retry.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
@@ -589,8 +590,9 @@ class LiveKitCallService implements CallService {
   Future<void> setVolume(CallPerson person, double volume) async {
     _volumes[person.id] = volume;
     for (final other
-        in _room?.remoteParticipants.values ?? const <RemoteParticipant>[]) {
-      if (other.identity == person.id) await _applyVolume(other);
+        in _room?.remoteParticipants.values.toList() ??
+            const <RemoteParticipant>[]) {
+      await _applyVolume(other);
     }
     _refresh();
   }
@@ -598,11 +600,10 @@ class LiveKitCallService implements CallService {
   /// This never opens a closed track. The library keeps those silent whatever
   /// their volume.
   Future<void> _applyVolume(RemoteParticipant person) async {
-    final volume = _volumes[person.identity];
-    if (volume == null) return;
-    for (final publication in person.audioTrackPublications) {
+    for (final publication in person.audioTrackPublications.toList()) {
+      final volume = _volumes[_ownerOf(person, publication)];
       final track = publication.track;
-      if (track != null) {
+      if (volume != null && track != null) {
         await rtc.Helper.setVolume(volume, track.mediaStreamTrack);
       }
     }
@@ -701,27 +702,21 @@ class LiveKitCallService implements CallService {
         _ when keys.phase == KeyPhase.ready => null,
         _ => NotPrivate.agreeing,
       },
-      people: [
-        for (final person in people) _describe(person),
-        // Whoever has the keys can listen, whatever the media server says.
-        for (final id in keys?.people ?? const <String>[])
-          if (!people.any((person) => person.identity == id))
-            CallPerson(
-              id: id,
-              name: keys!.channel.nameOf(id.split(':').first),
-              isMe: false,
-              isMuted: true,
-              isEncrypted: false,
-              isConnected: false,
-            ),
-      ],
+      people: peopleInCall(
+        me: _me,
+        senders: people.map(_describe),
+        withKeys: keys?.people ?? const [],
+        nameOf: keys?.channel.nameOf,
+        volumes: _volumes,
+        isMuted: _isMuted,
+      ),
       shares: [
         for (final person in people)
           for (final publication in person.videoTrackPublications)
             if (publication.source == TrackSource.screenShareVideo)
               CallShare(
                 id: publication.sid,
-                name: _nameOf(person),
+                name: _nameOf(_ownerOf(person, publication), person),
                 isMine: person is LocalParticipant,
                 isEncrypted: _isOpen(publication),
               ),
@@ -729,19 +724,32 @@ class LiveKitCallService implements CallService {
     );
   }
 
-  CallPerson _describe(Participant person) {
-    final tracks = person.trackPublications.values;
-    return CallPerson(
-      id: person.identity,
-      name: _nameOf(person),
-      isMe: person is LocalParticipant,
-      isMuted: person is LocalParticipant ? _isMuted : person.isMuted,
-      isEncrypted: tracks.isNotEmpty && tracks.every(_isOpen),
-      isTalking: person.isSpeaking,
-      volume: _volumes[person.identity] ?? 1,
-    );
-  }
+  Sender _describe(Participant person) => Sender(
+    identity: person.identity,
+    name: person.name,
+    isMe: person is LocalParticipant,
+    isMuted: person.isMuted,
+    isSpeaking: person.isSpeaking,
+    tracks: [
+      for (final publication in person.trackPublications.values)
+        (
+          owner: _ownerOf(person, publication),
+          isAudio: publication.kind == TrackType.AUDIO,
+          isOpen: _isOpen(publication),
+        ),
+    ],
+  );
 
-  String _nameOf(Participant person) =>
-      person.name.isEmpty ? person.identity : person.name;
+  /// Our own name in the call. With real keys, the media server has no say in it.
+  String get _me => _keys?.me ?? _room?.localParticipant?.identity ?? '';
+
+  /// Whose keys a track uses. Before it has any, nothing of it is played.
+  String _ownerOf(Participant person, TrackPublication publication) =>
+      person is LocalParticipant
+      ? _me
+      : _encryption?.ownerOf(publication) ?? person.identity;
+
+  String _nameOf(String id, Participant person) =>
+      _keys?.channel.nameOf(id.split(':').first) ??
+      (person.name.isEmpty ? id : person.name);
 }

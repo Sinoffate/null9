@@ -85,6 +85,7 @@ class CallEncryption extends E2EEManager {
   final _incoming = <String, _Cryptor>{};
   final _retired = <_Cryptor>[];
   final _received = <TrackPublication, Track>{};
+  final _owners = <Track, String>{};
   EventsListener<RoomEvent>? _events;
   bool _isStopped = false;
 
@@ -94,6 +95,10 @@ class CallEncryption extends E2EEManager {
       hasKeys && _gate.isOpen(track) && _readable.isReadable(track),
     null => false,
   };
+
+  /// The person whose keys a received track is decrypted with. The media server can
+  /// change its mind about who sends it, but that does not change this.
+  String? ownerOf(TrackPublication publication) => _owners[publication.track];
 
   /// Checks that what arrives on every open track can be decrypted.
   Future<void> checkReadable(Iterable<TrackPublication> publications) async {
@@ -163,6 +168,7 @@ class CallEncryption extends E2EEManager {
     // The server may never say that what this receiver carried before has ended.
     if (cryptor.track case final old? when old != track) _close(old);
     _received[event.publication] = track;
+    final owner = _owners[track] = event.participant.identity;
     _gate.add(track);
     cryptor.release();
     cryptor.track = track;
@@ -176,7 +182,7 @@ class CallEncryption extends E2EEManager {
     if (keys case final keys?) {
       final hadKeys = cryptor.hasHadKeys;
       cryptor.hasHadKeys = true;
-      await keys.place(receiver!, event.participant.identity);
+      await keys.place(receiver!, owner);
       // Its last report was about someone else's keys, and the library does not repeat
       // it. So wait until something is decoded with these ones.
       if (hadKeys && !await _isDecoding(track, isCurrent)) return;
@@ -192,6 +198,7 @@ class CallEncryption extends E2EEManager {
     _gate.remove(track);
     _readable.remove(track);
     _received.removeWhere((_, received) => received == track);
+    _owners.remove(track);
   }
 
   /// Waits until [track] has decoded something that arrived after this was called.
