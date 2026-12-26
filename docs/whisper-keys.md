@@ -1,0 +1,220 @@
+# Whisper keys
+
+How someone in a call can hold a key and talk only to chosen people or channels, so that
+nobody else can hear it. This is the security design for
+[#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. Nothing here
+is built yet. It builds on [call keys](call-keys.md), so read that first.
+
+## The idea
+
+Everyone in a call can work out every sender's key. A whisper therefore needs a key that
+the rest of the call never gets. Not playing it on their devices would not be enough.
+
+A device that whispers makes a second MLS group, the **whisper group**. It holds that
+device, the **speaker**, and the devices of the people it whispers to, the **listeners**.
+It uses the same library, cipher suite and checks as a call. Only the speaker's sound is
+ever encrypted with its keys.
+
+All listeners in a group are in the same channel. A whisper to people in several channels
+uses a group for each channel. Every member can read a group's member list, so one group
+for all of them could show someone who is in a channel hidden from them.
+
+We looked at two other ways:
+
+- **A new random key for each whisper, sent to each listener.** MLS has no way to send
+  something to only some of a group, so we would have to design that ourselves.
+- **A group for each pair of people.** The speaker would encrypt and upload the sound once
+  for each listener.
+
+## The whisper group
+
+It follows [call keys](call-keys.md), with these differences:
+
+| | Call | Whisper |
+| --- | --- | --- |
+| Who creates it | Whoever the server picks | The speaker |
+| Who makes commits | Members take turns | Only the speaker |
+| Who sends sound | Everyone | Only the speaker |
+| A commit fails for some | Strikes, or a new group | The server removes those devices and adds them again. If it fails for half or more, the speaker starts a new group. A device that rejects twice is left out until the speaker chooses it again |
+| The Null9 server restarts | The group is loaded again | The group ends, and the speaker makes a new one |
+
+- **Adding takes both sides.** The speaker chooses the targets. The server proposes the
+  matching devices, signed with its key. The speaker's app commits only devices that pass
+  the checks below.
+- **The speaker is the group's first member.** A listener's app accepts a group only if
+  that entry also signed the welcome, and it refuses a commit or sound from anyone else.
+  It takes the speaker's name from that entry, never from the server's word. It also
+  refuses everything that an app refuses in a call.
+- **Key packages** are asked for when needed, because everyone involved is online. Each is
+  used once.
+- **Limits:** 10 whisper groups for each speaker, 100 devices in each, and 50 groups that
+  one device listens to.
+
+### Which devices may be added
+
+A hostile server could propose a device of its own under the name of someone the speaker
+chose. So the name is not enough:
+
+| The device | What the speaker's app does |
+| --- | --- |
+| Belongs to someone chosen from the speaker's call | Adds it only if the call's group has the same identity with the same device key. A compared call code then covers the whisper too |
+| Has a key that the speaker verified before | Adds it |
+| Any other | Shows the person's name and "not verified", and adds it only after the speaker confirms. It asks once for each device key |
+
+- **A key that does not match** is never added, and there is no way to confirm it. The app
+  says that the device is not the one in the call.
+- **A new device while the key is held** follows the same table. One that needs confirming
+  stays outside the group and hears nothing until then. The whisper goes on for the others.
+- **A code to compare.** Each whisper group has a code like the call code, with the label
+  `null9 whisper code v1`. People who are not in the same call can compare it.
+- **Listeners check the speaker the same way.** If both are in the same call, the device
+  key must match or the listener's app refuses the group. Otherwise it shows the speaker
+  as "not verified", unless their key was verified before.
+
+Remembering verified keys comes with step 3 in [call keys](call-keys.md), which is before
+whispers.
+
+### When the listeners change
+
+The server proposes a removal as soon as a listener leaves the channel or the call, loses
+permission, or no longer wants whispers. The speaker's app commits it at once.
+
+While a removal is waiting, the speaker's app **sends no whisper**. Only the speaker sends,
+so it can use the new key as soon as the server has accepted the commit, without waiting
+for the others. Someone who was removed therefore hears nothing said after the speaker's
+app learned of the removal. A listener who gets the commit late misses a moment of sound.
+
+## Media keys
+
+- For each epoch, the key is 32 bytes from the MLS exporter: label `null9 whisper v1`,
+  context the channel id (16 bytes) followed by the speaker's identity. Each channel has
+  its own group, so two connections never share a key.
+- It goes to the kit's key provider under a name of its own, `whisper:<group id>`, and
+  never under the speaker's identity. Otherwise it would overwrite the key of the
+  speaker's normal voice.
+- **The app attaches that name to the whisper track itself.** The kit, and our code for
+  calls, attach encryption by the sender's identity. A whisper would then get the normal
+  voice key, which the whole call has, and still report that encryption works. So the app
+  checks which name is attached before it sends or plays any sound.
+- Slots, overwriting old keys, the hourly change and "Failing safely" work as in a call.
+
+## How the sound travels
+
+The whisper is a second audio track. It never shares a track with normal voice.
+
+- **To people in the same call:** the speaker publishes it in the same room, and tells the
+  media server to send it only to the listeners.
+- **To another channel:** the speaker's app opens another connection to that channel's
+  room. Its token allows sending audio and nothing else. The LiveKit server we use cannot
+  pass a track from one room to another: that request answers "not implemented" in 1.14.1.
+
+Limiting who the media server sends it to saves bandwidth. It is not what keeps the
+whisper private. The key is. LiveKit's limit covers all of a sender's tracks at once, so
+the app must keep the normal ones allowed for everyone, also for people who join later.
+
+LiveKit drops the older of two connections with the same identity in a room. The app
+therefore closes its whisper connection to a channel before the person moves into it.
+
+### Pressing and letting go
+
+1. **On press:** the app closes the normal microphone track. Once that is closed, it opens
+   the whisper track.
+2. **On release:** it closes the whisper track first. It opens the normal microphone again
+   only if it was open before, and sends only sound recorded after the release.
+3. **If the whisper stops while the key may still be down:** both tracks stay closed, and
+   the app says that nobody hears the person. This covers losing the window's focus, the
+   device, a connection or the group. The person may still be whispering, so the normal
+   microphone opens only when the app sees the key released, or the person turns it on.
+
+The two are never open together, or the whole call would hear the whisper.
+
+**Without the Null9 server** there are no whispers, because the speaker's app would not
+learn of removals. Normal voice carries on, as described in call keys.
+
+**Speed.** The group, connections, tracks and encryption are ready before the key is
+pressed: from joining a call, for targets saved earlier, or from the moment they are
+chosen. Pressing the key then waits for no server. Our goal is that the first sound
+arrives at most 50 ms later than normal voice would. That is a proposal, not yet measured.
+
+If the group is not ready, the app says so and sends nothing. It never falls back to
+normal voice.
+
+## Permissions and moderation
+
+- A new permission, `whisper`, is needed in the channel where the listener is, together
+  with `view_channel`, `connect` and `speak` there. A whisper can't reach a channel that
+  the speaker could not talk in.
+- A person can be chosen only while the speaker can see the channel they are in. Otherwise
+  the app shows the same "not available" as for someone offline, so that whispering does
+  not reveal a hidden channel.
+- **Muted by a moderator:** no whispers either, in any channel of that server. The media
+  server must refuse the speaker's audio on every connection, whatever the app calls it.
+- **Timed out, kicked, banned, or without permission:** the server ends the person's
+  whisper groups, proposes removing them from everyone else's, disconnects their extra
+  connections, and gives them no new token. The rules in call keys for removals apply.
+- **Listeners decide too.** Each person can turn whispers off, or block one person's. The
+  server then does not propose them, and their app does not give a key package.
+
+## What people see
+
+- **The speaker** sees who will hear it, taken from the groups' member lists and not from
+  the server, before and while the key is held. Devices that are not verified are marked.
+- **The listener** sees "whispering to you", the speaker's name, and who else in this
+  channel hears it. The app does not show whether other channels hear it too. The
+  app shows this because the sound was decrypted with a whisper key. It never relies on a
+  track name or label from the server. Normal voice can therefore not pass for a whisper,
+  or a whisper for normal voice.
+
+## What this does not hide
+
+- **Whoever runs the server** can see who is in each whisper group, and when someone
+  whispers.
+- **Others in a room the whisper is sent to** can see with a changed app that the track
+  exists, when it is used and how loud it is, because LiveKit tells everyone in a room who
+  is making sound. Our app leaves whisper tracks out of its sign for who is talking. They
+  get neither the sound nor the list of listeners from it.
+- **Listeners do not learn** that the same whisper also goes to another channel.
+- **People in the call** may notice that the speaker's normal voice stops.
+- **Listeners** can record a whisper or pass it on. A listener who also controls the media
+  server could fake the speaker's whisper to the other listeners, as in a call.
+- **Replays.** A hostile media server can repeat a whisper to its listeners while the key
+  is still held, as in a call.
+- **Withheld removals.** As in a call, removing a listener relies on an honest Null9
+  server. Until then they stay on the list that the speaker sees.
+
+## How it is tested
+
+Each of these is an automated test with real media, and
+[#13](https://github.com/Sinoffate/null9/issues/13)'s changed servers are used for the
+first four:
+
+1. Someone in the call who is not a listener gets every packet of a whisper from a changed
+   media server. They can't decrypt any of it with any key they hold.
+2. The same for someone in the target channel who joined after the whisper ended, and for
+   a listener who was removed before it started.
+3. A changed server proposes a device of its own: under the name of someone the speaker
+   did not choose, as a second device of someone chosen from the call, with another key for
+   a device in the call, and for someone in another channel, also while the key is held.
+   The speaker's app refuses the first three, and the last hears nothing until confirmed.
+4. A changed server swaps the labels of the normal and whisper tracks. Neither is played as
+   the other. It also creates a group itself and tells a listener that someone else is the
+   speaker. The listener's app refuses it, or shows the speaker as not verified if the two
+   are not in the same call.
+5. The key is pressed and let go quickly, many times, also while reconnecting and during a
+   change of listeners. The window's focus, the device and each connection are also lost
+   while the key is held and the person keeps talking. The rest of the call never gets a
+   whispered sound, and the normal microphone opens only after the release.
+6. A muted or timed out person can't whisper in any channel, also with a changed app and a
+   token from before.
+7. A whisper to a person in a channel that the speaker can't see gives the same answer as
+   for someone offline.
+8. A whisper goes to a visible and a hidden channel at once. Nothing sent to a listener in
+   one names anyone in the other.
+9. The extra delay of the first sound is measured against the goal.
+
+## Still to settle when it is built
+
+- The exact messages, to be added to the page on call key messages.
+- Whether the media server handles a second connection for each target channel well, and how
+  many are reasonable. `network-engineer` measures this before the limits above are final.
+- Whispering back to whoever just whispered. It would use a group of the listener's own.
