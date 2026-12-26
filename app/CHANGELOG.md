@@ -1,6 +1,6 @@
 # Patch notes
 
-## 0.2.0 - Test version
+## 0.3.0 - Not released yet
 
 The first version of the app, for testing calls between a few people.
 
