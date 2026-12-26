@@ -20,14 +20,22 @@ abstract interface class LiveSocket {
 }
 
 /// Opens a [LiveSocket] over the network.
-Future<LiveSocket> connectLive(ServerAddress address, String token) async {
+Future<LiveSocket> connectLive(ServerAddress address, String token) =>
+    // Notices a connection that died without a word.
+    _connect(address.live, token, pingEvery: const Duration(seconds: 25));
+
+/// The same for the connection that only carries notifications. It sends nothing by
+/// itself, because that would keep a phone awake.
+Future<LiveSocket> connectQuiet(ServerAddress address, String token) =>
+    _connect(address.liveNotifications, token);
+
+Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
   try {
     final socket = await WebSocket.connect(
-      '${address.live}',
+      '$at',
       headers: {HttpHeaders.authorizationHeader: 'Bearer $token'},
     ).timeout(const Duration(seconds: 15));
-    // Notices a connection that died without a word.
-    socket.pingInterval = const Duration(seconds: 25);
+    socket.pingInterval = pingEvery;
     return _NetworkSocket(socket);
   } on WebSocketException catch (error) {
     if (error.httpStatusCode == HttpStatus.unauthorized) {
@@ -186,7 +194,7 @@ class LiveUpdates {
 
   final ValueNotifier<LiveStatus> status = ValueNotifier(const LiveStatus());
 
-  static const _sessionEnded = 4001;
+  static const sessionEnded = 4001;
   static const _longestWait = 30;
 
   final _random = Random();
@@ -240,7 +248,7 @@ class LiveUpdates {
         onUpdate(update);
       }
       if (attempt != _attempt) return;
-      if (socket.closeCode == _sessionEnded) return _end();
+      if (socket.closeCode == sessionEnded) return _end();
     } on ApiException catch (error) {
       if (attempt != _attempt) return;
       if (error.problem == ApiProblem.signedOut) return _end();

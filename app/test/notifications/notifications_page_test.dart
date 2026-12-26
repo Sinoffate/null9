@@ -3,6 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/notifications/level_picker.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/notifications/notifications_page.dart';
+import 'package:null9/notifications/phone.dart';
+import 'package:null9/notifications/phone_notifications.dart';
+import 'package:null9/state/settings.dart';
+
+import '../fake_settings_store.dart';
+import 'fake_phone.dart';
 
 class FakeStore implements NotificationSettingsStore {
   @override
@@ -111,6 +117,37 @@ void main() {
     expect(find.textContaining('does not show'), findsOneWidget);
     expect(find.text('Do not disturb'), findsOneWidget);
     expect(find.text('Hide message text'), findsNothing);
+  });
+
+  testWidgets('a phone has more choices, and says what holds it back', (
+    tester,
+  ) async {
+    final phone = FakePhone()
+      ..allows = const PhoneState(mayNotify: false, mayUseBattery: false);
+    final choices = PhoneNotifications(
+      phone: phone,
+      device: Settings(FakeSettingsStore()),
+      connect: (_, _) => throw UnimplementedError(),
+      onNotices: (_, _) {},
+    );
+    addTearDown(choices.dispose);
+    await open(
+      tester,
+      NotificationsPage(
+        store: store,
+        working: working,
+        servers: const {},
+        phone: choices,
+      ),
+    );
+    expect(find.textContaining('lock screen'), findsNothing);
+    await tester.tap(find.text('Notifications on this phone'));
+    await tester.pumpAndSettle();
+    expect(choices.isOn, isTrue);
+    expect(find.textContaining('does not let'), findsOneWidget);
+    expect(find.textContaining('Battery saving'), findsOneWidget);
+    await tester.tap(find.textContaining('lock screen'));
+    expect(phone.hidesWhenLocked, isFalse);
   });
 
   testWidgets('says when the system shows no notifications', (tester) async {

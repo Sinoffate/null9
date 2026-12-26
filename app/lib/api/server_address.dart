@@ -45,7 +45,11 @@ class ServerAddress {
     queryParameters: query == null || query.isEmpty ? null : query,
   );
 
-  Uri get live => api('/live').replace(scheme: _isPlain ? 'ws' : 'wss');
+  Uri get live => _socket('/live');
+  Uri get liveNotifications => _socket('/me/notifications/live');
+
+  Uri _socket(String path) =>
+      api(path).replace(scheme: _isPlain ? 'ws' : 'wss');
 
   bool get _isPlain => _base.scheme == 'http';
 

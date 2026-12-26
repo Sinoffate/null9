@@ -1,0 +1,156 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import '../api/live_updates.dart';
+import '../api/models.dart';
+import '../api/null9_api.dart';
+import '../screens/mentions.dart';
+import '../state/session.dart';
+import 'phone.dart';
+
+/// Everything to show as notifications, in place of what was there before.
+typedef Notices = List<ArrivedMessage>;
+
+/// The connection that a phone keeps while the app is in the background. The server
+/// only sends what to show.
+class QuietConnection {
+  QuietConnection({
+    required this._connect,
+    required this._phone,
+    required this._onNotices,
+    required this._onSignedOut,
+  });
+
+  /// The server lets itself be heard every 4 minutes. After this long without a word,
+  /// the connection is dead.
+  static const _silence = Duration(minutes: 10);
+
+  /// How long the phone stays awake for new attempts after losing the connection. After
+  /// that, the next one is whenever it wakes up, at the latest after [_silence].
+  static const _patience = Duration(minutes: 1);
+  static const _longestWait = 300;
+
+  final Future<LiveSocket> Function() _connect;
+  final Phone _phone;
+  final void Function(Notices notices) _onNotices;
+  final void Function() _onSignedOut;
+
+  final _random = Random();
+  LiveSocket? _socket;
+  Timer? _retry;
+  int _failures = 0;
+
+  /// Changes with every attempt, so that an old one can tell it was replaced.
+  int _attempt = 0;
+
+  /// Connects, also when it is connected already: the phone may have moved to another
+  /// network. Completes once that worked or failed.
+  Future<void> connect() {
+    _drop();
+    final isDone = Completer<void>();
+    unawaited(_run(_attempt, isDone));
+    return isDone.future;
+  }
+
+  void stop() {
+    _drop();
+    unawaited(_phone.wakeIn(null));
+  }
+
+  void _drop() {
+    _attempt++;
+    _retry?.cancel();
+    _socket?.close();
+    _socket = null;
+  }
+
+  Future<void> _run(int attempt, Completer<void> isDone) async {
+    unawaited(_phone.wakeIn(_silence));
+    var hasHeard = false;
+    try {
+      final socket = await _connect();
+      if (attempt != _attempt) {
+        isDone.complete();
+        return socket.close();
+      }
+      _socket = socket;
+      await for (final text in socket.messages) {
+        if (attempt != _attempt) break;
+        unawaited(_phone.wakeIn(_silence));
+        hasHeard = true;
+        _failures = 0;
+        try {
+          final notices = readNotices(jsonDecode(text) as Json);
+          if (notices != null) _onNotices(notices);
+        } on Object {
+          // From a server that this app does not understand. The text goes nowhere.
+        }
+        if (!isDone.isCompleted) isDone.complete();
+      }
+      if (attempt == _attempt && socket.closeCode == LiveUpdates.sessionEnded) {
+        _end();
+      }
+    } on ApiException catch (error) {
+      if (attempt == _attempt && error.problem == ApiProblem.signedOut) _end();
+    } on IOException {
+      // Tried again below.
+    }
+    if (!isDone.isCompleted) isDone.complete();
+    if (attempt != _attempt) return;
+    _socket = null;
+    // Only the first time: a server that is down for hours must not keep it awake.
+    if (hasHeard) unawaited(_phone.stayAwake(_patience));
+    _waitThenRetry();
+  }
+
+  void _end() {
+    stop();
+    _onSignedOut();
+  }
+
+  void _waitThenRetry() {
+    final seconds = min(_longestWait, 1 << min(_failures++, 9));
+    // Spread out, so that a restarted server is not asked by everyone at once.
+    _retry = Timer(
+      Duration(milliseconds: seconds * 1000 - _random.nextInt(seconds * 250)),
+      () => unawaited(connect()),
+    );
+  }
+}
+
+/// Null for a message that only says that the server is still there.
+Notices? readNotices(Json json) => switch (json['notices']) {
+  final List<Object?> notices => [
+    for (final notice in notices.cast<Json>()) _notice(notice),
+  ],
+  _ => null,
+};
+
+ArrivedMessage _notice(Json json) {
+  final rootId = json['thread_root_id'] as String?;
+  final names = json['names'] as Json;
+  return ArrivedMessage(
+    serverId: json['server_id'] as String,
+    serverName: json['server_name'] as String,
+    channel: Channel(
+      id: json['channel_id'] as String,
+      name: json['channel_name'] as String,
+      kind: ChannelKind.text,
+    ),
+    message: Message(
+      id: json['message_id'] as String,
+      channelId: json['channel_id'] as String,
+      threadRootId: rootId,
+      seq: json['seq'] as int,
+      authorId: '',
+      authorName: json['author_name'] as String,
+      body: readMentions(json['body'] as String, (id) => names[id] as String?),
+      nonce: '',
+      createdAt: DateTime.now(),
+    ),
+    isMention: rootId == null,
+    isFollowedThread: rootId != null,
+  );
+}

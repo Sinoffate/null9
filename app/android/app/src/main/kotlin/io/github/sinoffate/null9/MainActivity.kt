@@ -2,8 +2,10 @@ package io.github.sinoffate.null9
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
@@ -19,11 +21,54 @@ class MainActivity : FlutterActivity() {
     /** Waits for the person to pick a place for a file. */
     private var picking: MethodChannel.Result? = null
 
-    /** The places that the person picked. Nothing else may be written or removed. */
-    private val picked = mutableSetOf<String>()
+    /** Waits for the person to answer a question about a permission. */
+    private var asking: (() -> Unit)? = null
 
-    /** Those of them that hold nothing the person could lose. */
-    private val empty = mutableSetOf<String>()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AppEngine.screen = this
+        // After a rotation or a return from the recent apps, it was opened already.
+        val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !isOld) AppEngine.notices?.onIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        AppEngine.notices?.onIntent(intent)
+    }
+
+    override fun provideFlutterEngine(context: Context): FlutterEngine = AppEngine.get(context)
+
+    /** The background service still needs it after the last screen is gone. */
+    override fun shouldDestroyEngineWithHost(): Boolean = !BackgroundService.isHeld
+
+    override fun onDestroy() {
+        if (AppEngine.screen === this) AppEngine.screen = null
+        // The Dart code can live on, and must not wait for a screen that is gone.
+        asking?.invoke()
+        asking = null
+        picking?.success(null)
+        picking = null
+        super.onDestroy()
+    }
+
+    /** Asks the person for [permission]. Android answers by itself if they refused before. */
+    fun ask(permission: String, onAnswer: () -> Unit) {
+        asking?.invoke()
+        asking = onAnswer
+        requestPermissions(arrayOf(permission), ASK)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != ASK) return
+        asking?.invoke()
+        asking = null
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -153,5 +198,12 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val PICK_PLACE = 9001
+        const val ASK = 9009
+
+        /** The places that the person picked. Nothing else may be written or removed. */
+        val picked = mutableSetOf<String>()
+
+        /** Those of them that hold nothing the person could lose. */
+        val empty = mutableSetOf<String>()
     }
 }

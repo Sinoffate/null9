@@ -59,6 +59,10 @@ struct Notices<'a> {
     notices: &'a [Notice],
 }
 
+/// Goes out with every ping.
+#[derive(Serialize)]
+struct StillHere {}
+
 /// The newest message to notify about in one channel or thread.
 #[derive(PartialEq, Serialize, sqlx::FromRow)]
 struct Notice {
@@ -108,7 +112,7 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
         phone.shown = phone.notices().await?;
         phone.wire.send(&Notices { notices: &phone.shown }).await?;
 
-        let mut ping = time::interval(ping_every);
+        let mut ping = time::interval_at(time::Instant::now() + ping_every, ping_every);
         let mut heard = time::Instant::now();
         let mut due: Option<time::Instant> = None;
         loop {
@@ -146,6 +150,9 @@ async fn run(app: App, caller: Caller, ping_every: Duration, socket: WebSocket) 
                         return Err(End::Gone);
                     }
                     phone.wire.require_session().await?;
+                    // Not every app gets to see a ping, so it could not tell a quiet
+                    // connection from a dead one.
+                    phone.wire.send(&StillHere {}).await?;
                     phone.wire.send_frame(Frame::Ping(Default::default())).await?;
                     false
                 }

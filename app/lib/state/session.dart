@@ -74,6 +74,7 @@ class Session extends ChangeNotifier {
   ApiException? problem;
   Timer? _startAgain;
   bool _isStarting = false;
+  bool _isPaused = false;
 
   /// Whether [servers] came from the server yet.
   bool isLoaded = false;
@@ -194,7 +195,7 @@ class Session extends ChangeNotifier {
       }
       _serverId ??= found.firstOrNull?.id;
       problem = null;
-      _live.start();
+      if (!_isPaused) _live.start();
       await Future.wait([for (final server in found) _load(server.id)]);
     } on ApiException catch (error) {
       if (_isDisposed) return;
@@ -204,6 +205,20 @@ class Session extends ChangeNotifier {
       _isStarting = false;
     }
     notifyListeners();
+  }
+
+  /// Ends the live updates, for when nobody looks at the app. Answers the last event
+  /// seen in each server, unless there were no live updates yet.
+  Map<String, int> pause() {
+    _isPaused = true;
+    _live.stop();
+    return _wasReady ? Map.of(_cursors) : const {};
+  }
+
+  /// Gets everything that was missed since [pause].
+  void resume() {
+    _isPaused = false;
+    if (isLoaded) _live.start();
   }
 
   /// Connects again now instead of waiting.

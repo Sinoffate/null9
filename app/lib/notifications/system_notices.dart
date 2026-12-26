@@ -1,11 +1,20 @@
 /// A notification as the system shows it.
 class Notice {
-  const Notice({required this.id, required this.title, required this.body});
+  const Notice({
+    required this.id,
+    required this.title,
+    required this.body,
+    this.alerts = true,
+  });
 
   /// Showing another notice with the same id replaces the first.
   final int id;
   final String title;
   final String body;
+
+  /// Whether to make a sound. Only phones listen to this, because computers only get
+  /// notices that should.
+  final bool alerts;
 }
 
 /// The system's own notifications. The only thing the app knows about them.

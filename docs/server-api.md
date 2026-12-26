@@ -442,6 +442,8 @@ kind of message, at the start and whenever it changes:
 - The server pings every 240 seconds. Add `?ping_seconds=` to choose from 30 to 900. It
   drops an app that is silent for two and a half times as long, and the app should do the
   same.
+- With each ping comes an empty object, `{}`, for apps that can't see pings. It changes
+  nothing about the notifications.
 - The close codes are those of `/live`. This connection does not make someone online.
 
 ## Calls
