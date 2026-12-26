@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
 
 /// A call with no sound, pictures or network.
@@ -32,6 +33,7 @@ class FakeCallService implements CallService {
   ShareSource? shared;
   int? sharedFrameRate;
   bool isMicrophoneOpen = true;
+  NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
   final volumes = <String, double>{};
   List<AudioDevice> microphoneList = const [
@@ -80,6 +82,10 @@ class FakeCallService implements CallService {
 
   @override
   Future<void> setMicrophoneOpen(bool open) async => isMicrophoneOpen = open;
+
+  @override
+  Future<void> setNoiseSuppression(NoiseSuppression choice) async =>
+      noiseSuppression = choice;
 
   @override
   Stream<double> get microphoneLevel => const Stream.empty();

@@ -76,20 +76,44 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   GatedMicrophone(
     rtc.MediaStream stream,
     rtc.MediaStreamTrack track,
-    this.isAllowed,
-  ) : super(
-        TrackSource.microphone,
-        stream,
-        track,
-        const AudioCaptureOptions(),
-      ) {
+    this.isAllowed, {
+    bool hasBuiltInNoiseRemoval = true,
+  }) : _hasBuiltInNoiseRemoval = hasBuiltInNoiseRemoval,
+       super(
+         TrackSource.microphone,
+         stream,
+         track,
+         _options(hasBuiltInNoiseRemoval),
+       ) {
     track.enabled = false;
   }
 
   /// Opens the microphone. It carries silence until [isAllowed] is true.
-  static Future<GatedMicrophone> open(bool Function() isAllowed) async {
-    final stream = await LocalTrack.createStream(const AudioCaptureOptions());
-    return GatedMicrophone(stream, stream.getAudioTracks().first, isAllowed);
+  static Future<GatedMicrophone> open(
+    bool Function() isAllowed, {
+    bool builtInNoiseRemoval = true,
+  }) async {
+    final stream = await LocalTrack.createStream(_options(builtInNoiseRemoval));
+    return GatedMicrophone(
+      stream,
+      stream.getAudioTracks().first,
+      isAllowed,
+      hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+    );
+  }
+
+  static AudioCaptureOptions _options(bool builtInNoiseRemoval) =>
+      AudioCaptureOptions(noiseSuppression: builtInNoiseRemoval);
+
+  /// Whether WebRTC's own noise suppression runs on it.
+  bool get hasBuiltInNoiseRemoval => _hasBuiltInNoiseRemoval;
+  bool _hasBuiltInNoiseRemoval;
+
+  /// Opens the microphone again, because WebRTC decides this while opening it. It is
+  /// closed after this, like a new one. Throws while the connection is being rebuilt.
+  Future<void> setBuiltInNoiseRemoval(bool isOn) async {
+    await restartTrack(_options(isOn));
+    _hasBuiltInNoiseRemoval = isOn;
   }
 
   /// Reports how loud the microphone is about every 20 ms, also while closed or

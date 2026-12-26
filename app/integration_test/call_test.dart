@@ -10,7 +10,9 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:voice_cleaner/voice_cleaner.dart';
 
 final _server = Platform.environment['NULL9_TEST_SERVER'] ?? '';
 final _tokens = [
@@ -30,6 +32,10 @@ Future<void> _until(String what, bool Function() isTrue) async {
 }
 
 extension on LiveKitCallService {
+  GatedMicrophone? get microphone =>
+      room?.localParticipant?.audioTrackPublications.firstOrNull?.track
+          as GatedMicrophone?;
+  bool get builtInNoiseRemoval => microphone!.hasBuiltInNoiseRemoval;
   CallPerson? get other =>
       state.value.people.where((person) => !person.isMe).firstOrNull;
   CallPerson? get me =>
@@ -42,11 +48,28 @@ class _SlowMicrophone {
   final mayOpen = Completer<void>();
   GatedMicrophone? microphone;
 
-  Future<GatedMicrophone> open(bool Function() isAllowed) async {
+  Future<GatedMicrophone> open(
+    bool Function() isAllowed, {
+    bool builtInNoiseRemoval = true,
+  }) async {
     isAsked.complete();
     await mayOpen.future;
     return microphone = await GatedMicrophone.open(isAllowed);
   }
+}
+
+/// Says whatever the test wants about how the cleaning goes.
+class _FakeCleaner implements VoiceCleaner {
+  @override
+  bool get isSupported => true;
+  @override
+  CleanerStatus status = CleanerStatus.off;
+  @override
+  void start() => status = CleanerStatus.cleaning;
+  @override
+  void stop() => status = CleanerStatus.off;
+  @override
+  Duration get slowest => Duration.zero;
 }
 
 /// How much of our own voice was sent, a few times a second for [time]: the packets, and
@@ -255,6 +278,82 @@ void main() {
     expect(b.other!.isMuted, isFalse);
     await a.setMicrophoneOpen(true);
     await _until('b sees a talking', () => wasHeard);
+  });
+
+  testWidgets('every way to take noise out lets the voice through', (
+    tester,
+  ) async {
+    await bothJoin();
+    expect(a.builtInNoiseRemoval, isFalse);
+    await _until(
+      'the strong one runs',
+      () => a.noiseRemoval.cleaner.status == CleanerStatus.cleaning,
+    );
+    var levels = 0;
+    final listening = a.microphoneLevel.listen((_) => levels++);
+    for (final (choice, isBuiltIn) in [
+      (NoiseSuppression.builtIn, true),
+      (NoiseSuppression.off, false),
+      (NoiseSuppression.strong, false),
+    ]) {
+      await a.setNoiseSuppression(choice);
+      expect(a.builtInNoiseRemoval, isBuiltIn);
+      levels = 0;
+      final sent = await _voiceSent(a, const Duration(seconds: 3));
+      // Silence takes a few packets too. See the test about muting.
+      final packets = sent.fold(0, (sum, now) => sum + now.packets);
+      expect(packets, greaterThan(50), reason: '$choice');
+      expect(levels, greaterThan(100), reason: '$choice');
+      expect(b.other!.isEncrypted, isTrue, reason: '$choice');
+    }
+    expect(a.noiseRemoval.cleaner.slowest, greaterThan(Duration.zero));
+    await listening.cancel();
+  });
+
+  testWidgets('changing the noise suppression never opens the microphone', (
+    tester,
+  ) async {
+    await b.join(_access(1));
+    var wasHeard = false;
+    b.state.addListener(() => wasHeard |= b.other?.isTalking ?? false);
+    await a.join(_access(0), microphoneOpen: false);
+    await _until('b hears a encrypted', () => b.other?.isEncrypted ?? false);
+    for (final choice in NoiseSuppression.values) {
+      await a.setNoiseSuppression(choice);
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    await a.setMuted(true);
+    await a.setMicrophoneOpen(true);
+    await a.setNoiseSuppression(NoiseSuppression.builtIn);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(wasHeard, isFalse);
+    await a.setMuted(false);
+    await _until('b sees a talking', () => wasHeard);
+  });
+
+  testWidgets('a device that is too slow goes over to the built-in one', (
+    tester,
+  ) async {
+    final cleaner = _FakeCleaner();
+    a = LiveKitCallService(cleaner: cleaner);
+    await bothJoin();
+    expect(a.builtInNoiseRemoval, isFalse);
+    cleaner.status = CleanerStatus.tooSlow;
+    await _until('the built-in one runs', () => a.builtInNoiseRemoval);
+    await _until('b sees a talking', () => b.other!.isTalking);
+  });
+
+  testWidgets('leaving while the microphone opens again closes it', (
+    tester,
+  ) async {
+    await bothJoin();
+    final microphone = a.microphone!;
+    final changing = a.setNoiseSuppression(NoiseSuppression.builtIn);
+    await a.leave();
+    await changing;
+    expect(microphone.mediaStreamTrack.enabled, isFalse);
+    expect(microphone.isActive, isFalse);
+    expect(a.state.value.phase, CallPhase.idle);
   });
 
   testWidgets('gives the microphone level about every 20 ms', (tester) async {

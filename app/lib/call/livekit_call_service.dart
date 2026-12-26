@@ -11,6 +11,7 @@ import 'call_encryption.dart';
 import 'call_service.dart';
 import 'constant_bitrate.dart';
 import 'gated_tracks.dart';
+import 'noise_removal.dart';
 import 'retry.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
@@ -20,7 +21,10 @@ import 'tolerant_connectivity.dart';
 /// Nothing is sent or played until [CallEncryption] says that encryption works on
 /// it. Real call keys come with the design in `docs/call-keys.md`.
 class LiveKitCallService implements CallService {
-  LiveKitCallService({this.openMicrophone = GatedMicrophone.open}) {
+  LiveKitCallService({
+    this.openMicrophone = GatedMicrophone.open,
+    VoiceCleaner? cleaner,
+  }) : noiseRemoval = NoiseRemoval(cleaner ?? VoiceCleaner()) {
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
     if (Platform.isLinux &&
@@ -58,8 +62,14 @@ class LiveKitCallService implements CallService {
   ShareLimits _shareLimits = const ShareLimits();
 
   @visibleForTesting
-  final Future<GatedMicrophone> Function(bool Function() isAllowed)
+  final Future<GatedMicrophone> Function(
+    bool Function() isAllowed, {
+    bool builtInNoiseRemoval,
+  })
   openMicrophone;
+
+  @visibleForTesting
+  final NoiseRemoval noiseRemoval;
 
   /// The connection itself, so that tests can break it.
   @visibleForTesting
@@ -113,8 +123,10 @@ class LiveKitCallService implements CallService {
       _receiveAll(room);
 
       problem = 'Could not use the microphone.';
+      noiseRemoval.start();
       microphone = await openMicrophone(
         () => _mayTalk && _isSending(_microphone),
+        builtInNoiseRemoval: noiseRemoval.isBuiltIn,
       );
       if (isCancelled()) {
         await microphone.stop();
@@ -142,6 +154,7 @@ class LiveKitCallService implements CallService {
     _checks = Timer.periodic(const Duration(seconds: 2), (_) {
       _measureDelay();
       _applyShareLimits();
+      _applyNoiseRemoval();
     });
     _refresh(CallPhase.inCall);
   }
@@ -176,6 +189,7 @@ class LiveKitCallService implements CallService {
     for (final device in devices) {
       await device?.stop();
     }
+    noiseRemoval.stop();
     await events?.dispose();
     await room?.disconnect();
     await encryption?.dispose();
@@ -305,6 +319,41 @@ class LiveKitCallService implements CallService {
     _refresh();
   }
 
+  @override
+  Future<void> setNoiseSuppression(NoiseSuppression choice) async {
+    noiseRemoval.choice = choice;
+    if (_microphone == null) return;
+    noiseRemoval.start();
+    await _applyNoiseRemoval();
+  }
+
+  /// Runs every few seconds too, because this device can turn out to be too slow for
+  /// the strong one.
+  Future<void> _applyNoiseRemoval() async {
+    final microphone = _microphone;
+    if (microphone == null || _isReopening) return;
+    if (microphone.hasBuiltInNoiseRemoval == noiseRemoval.isBuiltIn) return;
+    _isReopening = true;
+    try {
+      await _stopLevel?.call();
+      _stopLevel = null;
+      await microphone.setBuiltInNoiseRemoval(noiseRemoval.isBuiltIn);
+    } catch (_) {
+      // The connection is being rebuilt. The next check tries again.
+    } finally {
+      _isReopening = false;
+    }
+    if (_microphone != microphone) {
+      // The call ended meanwhile, so nothing else closes what was just opened.
+      await microphone.stop();
+      return;
+    }
+    _listenToLevel();
+    _refresh();
+  }
+
+  bool _isReopening = false;
+
   bool get _mayTalk => !_isMuted && _isMicrophoneOpen;
 
   @override
@@ -321,7 +370,8 @@ class LiveKitCallService implements CallService {
 
   /// Works out the level only while something uses it.
   void _listenToLevel() {
-    if (_level.hasListener) _stopLevel = _microphone?.listenToLevel(_level.add);
+    if (!_level.hasListener || _stopLevel != null) return;
+    _stopLevel = _microphone?.listenToLevel(_level.add);
   }
 
   @override

@@ -1,0 +1,68 @@
+// The cleaning itself is tested in rust/. This tests that Dart can use it.
+import 'dart:ffi';
+import 'dart:math';
+
+import 'package:ffi/ffi.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:voice_cleaner/src/library.dart' as rust;
+import 'package:voice_cleaner/voice_cleaner.dart';
+
+void main() {
+  test('opens only the glue that came with the app', () {
+    expect(
+      gluePath('linux', '/opt/null9/null9'),
+      '/opt/null9/lib/libvoice_cleaner_plugin.so',
+    );
+    expect(
+      gluePath('windows', r'C:\Apps\Null9\null9.exe'),
+      r'C:\Apps\Null9\voice_cleaner_plugin.dll',
+    );
+  });
+
+  test('works on desktops only', () {
+    expect(VoiceCleaner(system: 'linux').isSupported, isTrue);
+    expect(VoiceCleaner(system: 'windows').isSupported, isTrue);
+    expect(VoiceCleaner(system: 'android').isSupported, isFalse);
+  });
+
+  test('has failed when it cannot reach the microphone', () {
+    final cleaner = VoiceCleaner(system: 'linux', connect: (_) => false);
+    expect(cleaner.status, CleanerStatus.off);
+    cleaner.start();
+    expect(cleaner.status, CleanerStatus.failed);
+    cleaner.stop();
+    expect(cleaner.status, CleanerStatus.off);
+  });
+
+  test('takes the noise out of what WebRTC hands over', () async {
+    late Pointer<NativeFunction<rust.ProcessFunction>> process;
+    final cleaner = VoiceCleaner(
+      system: 'linux',
+      connect: (function) {
+        process = function;
+        return true;
+      },
+    )..start();
+    while (cleaner.status == CleanerStatus.starting) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(cleaner.status, CleanerStatus.cleaning);
+
+    final sound = calloc<Float>(480);
+    addTearDown(() => calloc.free(sound));
+    final random = Random(1);
+    var loudest = 0.0;
+    for (var piece = 0; piece < 200; piece++) {
+      final samples = sound.asTypedList(480);
+      for (var i = 0; i < 480; i++) {
+        samples[i] = random.nextDouble() * 2000 - 1000;
+      }
+      process.asFunction<void Function(Pointer<Float>, int)>()(sound, 480);
+      if (piece >= 150) loudest = max(loudest, samples.reduce(max));
+    }
+    expect(loudest, lessThan(200));
+    expect(cleaner.slowest, greaterThan(Duration.zero));
+    cleaner.stop();
+    expect(cleaner.status, CleanerStatus.off);
+  });
+}
