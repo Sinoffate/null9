@@ -41,6 +41,8 @@ async fn someone_timed_out_can_read_and_nothing_else(db: PgPool) {
 
     bob.post_message(&channel, json!({ "body": "hi" })).await.ok(403);
     bob.patch(&format!("/messages/{note}"), json!({ "body": "x" })).await.ok(403);
+    let reaction = json!({ "emoji": "🎉", "reacted": true });
+    bob.put(&format!("/messages/{note}/reactions"), reaction).await.ok(403);
     let file = json!({ "name": "a", "size": 1 });
     bob.post(&format!("/channels/{channel}/files"), file).await.ok(403);
     bob.post(&format!("/channels/{voice}/call"), Value::Null).await.ok(403);

@@ -7,7 +7,7 @@ x-existing: &existing {create_host_path: false}
 
 services:
   server:
-    build: ../server
+    build: {context: .., dockerfile: server/Dockerfile}
     network_mode: host
     user: ${NULL9_USER:?run setup.sh first}
     # The owner's own limits, if any.

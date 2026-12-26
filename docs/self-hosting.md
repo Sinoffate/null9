@@ -130,7 +130,7 @@ open Unraid's terminal:
 mkdir -p /mnt/user/appdata/null9
 cd /mnt/user/appdata/null9
 curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
-docker build -t null9-server server
+docker build -t null9-server -f server/Dockerfile .
 cd deploy
 ./setup.sh --proxy-port 8480 voice.example.org
 docker compose up -d
@@ -209,13 +209,15 @@ If another web proxy is in front, it may have an upload limit of its own.
 Back up before every update. This works while the server is running:
 
 ```sh
-(umask 077; docker compose exec -T database pg_dump -U null9 -Fc null9 > null9.backup)
+(umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
+    --exclude-table-data=call_groups null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 
-Do them in that order, so that every file a message mentions is there. Copy both to
-another machine, and keep them private: they hold every message and shared file, and a
-hash of every password. To put them back:
+The first command leaves out calls that are going on, because an old copy could bring back
+someone who was removed since. Do them in that order, so that every file a message
+mentions is there. Copy both to another machine, and keep them private: they hold every
+message and shared file, and a hash of every password. To put them back:
 
 ```sh
 ./restore.sh null9.backup null9-files.tar

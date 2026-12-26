@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../message_body/message_body.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import 'channel_list.dart';
-import 'message_text.dart';
 import 'message_tile.dart';
 
 /// A made-up conversation, drawn with the same parts as a real one.
@@ -66,7 +66,7 @@ class LookPreview extends StatelessWidget {
                   authorId: '${name.length}$name',
                   name: name,
                   time: day.add(Duration(minutes: minute)),
-                  children: [MessageText(text, nameOf: (id) => id)],
+                  children: [MessageBody(text: text, mentionName: (id) => id)],
                 ),
               ),
           ],
