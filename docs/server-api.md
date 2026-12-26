@@ -130,6 +130,7 @@ All of these need `manage_roles`. Permissions are lists of names:
 | Request | Body | Needs |
 | --- | --- | --- |
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
+| `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
 | `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages` |
 | `PATCH /messages/{message}` | `body` | Being the author |
@@ -152,7 +153,8 @@ All of these need `manage_roles`. Permissions are lists of names:
 - **Mentions** are written `<@user id>`.
 - **Threads.** A reply names the message that started the thread. Replies are not
   in the channel's own list, which shows `reply_count`, `last_reply_at` and
-  `last_reply_by` instead.
+  `last_reply_by` instead. To open the thread of a reply that search found, ask for the
+  message in its `thread_root_id`.
 - **Followed threads.** People follow a thread when someone first replies to their
   message, when they reply, and when a reply mentions them. They can stop with
   `follow`, until they reply or are mentioned again. Nobody is told about a thread in a
@@ -160,7 +162,8 @@ All of these need `manage_roles`. Permissions are lists of names:
   newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
 - **Deleting** erases the text at once. A deleted message that still has replies
-  stays in the list with `deleted` set and an empty `body`.
+  stays in the list with `deleted` set and an empty `body`. Asking for a deleted message
+  by itself gives the same.
 - **Reading** never moves backwards, and is shared by all of a person's devices.
 - **Search** matches whole words, `"exact phrases"` and `-excluded` words, without
   regard to case. It is a `POST` so that searches do not end up in web server logs.
@@ -232,6 +235,7 @@ start from now. The server then sends:
 | `resync` | Too much was missed | Load the server again, and any open channel |
 | `joined` | The person joined `server_id` | Load it |
 | `removed` | They left, or it was deleted | Forget it |
+| `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
@@ -250,6 +254,26 @@ start from now. The server then sends:
 - An event can arrive twice, so apply it by message id.
 - Answer pings, which WebSocket libraries do by themselves. The server drops an app
   that is silent for 75 seconds.
+
+`presence` always holds everything about its server, at most once a second:
+
+```json
+{
+  "type": "presence",
+  "server_id": "<server id>",
+  "online": ["<user id>"],
+  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true } } }
+}
+```
+
+- After `ready`, take everyone to be away until the first one arrives.
+- Channels without a call, or that the person cannot see, are left out.
+- Someone is online while an app of theirs is connected. After a lost connection that
+  can take 75 seconds to end.
+- `sharing_screen` is true if any of the person's devices is sharing.
+- This comes from the media server and is for the channel list only. During a call, the
+  app shows who can listen from the call's own member list, as in
+  [call-keys.md](call-keys.md).
 
 | Close code | Meaning |
 | --- | --- |
@@ -290,6 +314,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
+| `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | The same as LiveKit's. The secret needs 32 characters or more |
 
 - Add `_FILE` to any name to read the value from a file, such as

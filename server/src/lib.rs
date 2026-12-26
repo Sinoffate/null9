@@ -14,7 +14,7 @@ use axum::{
 use sqlx::{PgPool, migrate::Migrator};
 use tokio::{
     net::TcpListener,
-    sync::{Semaphore, broadcast},
+    sync::{Semaphore, broadcast, watch},
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
@@ -31,9 +31,11 @@ mod files;
 mod invites;
 mod limits;
 mod live;
+mod media;
 mod members;
 mod messages;
 mod permissions;
+mod presence;
 mod roles;
 mod servers;
 pub mod text;
@@ -53,6 +55,8 @@ pub struct Shared {
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
     wakes: broadcast::Sender<events::Wake>,
+    media: Option<media::Media>,
+    presence: watch::Sender<Arc<presence::Everywhere>>,
 }
 
 impl Deref for App {
@@ -67,6 +71,8 @@ impl App {
         Self(Arc::new(Shared {
             db,
             files: config.files.clone().map(files::Store::new).map(Arc::new),
+            media: config.calls.clone().map(media::Media::new),
+            presence: watch::Sender::default(),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -92,6 +98,7 @@ pub async fn serve(
     let mut background = vec![
         tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
         tokio::spawn(events::clean_up(app.db.clone())),
+        tokio::spawn(presence::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -152,7 +159,10 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/call", post(calls::join))
-        .route("/messages/{message}", patch(messages::update).delete(messages::delete))
+        .route(
+            "/messages/{message}",
+            get(messages::show).patch(messages::update).delete(messages::delete),
+        )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
