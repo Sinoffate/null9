@@ -1,16 +1,41 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/state/code_checks.dart';
+import 'package:null9/state/known_devices.dart';
+
+import '../fake_secret_store.dart';
 
 void main() {
   late ValueNotifier<CallState> state;
   late CodeChecks checks;
+  late FakeSecretStore store;
+  late KnownDevices known;
+  late Map<String, String?> personCodes;
+  final server = ServerAddress.parse('voice.example.org');
+  const ann = Account(id: 'ann', username: 'ann', displayName: 'Ann');
 
-  setUp(() {
+  Future<KnownDevices> openKnown() async {
+    final known = KnownDevices(store, shapesOf: (name) => {name});
+    await known.open(server, ann);
+    return known;
+  }
+
+  setUp(() async {
     state = ValueNotifier(const CallState());
-    checks = CodeChecks(state, usernameOf: (userId) => '$userId.name');
+    store = FakeSecretStore();
+    known = await openKnown();
+    personCodes = {};
+    checks = CodeChecks(
+      state,
+      usernameOf: (userId) => '$userId.name',
+      known: known,
+      personCodeOf: (person) => personCodes[person.id],
+    );
   });
   tearDown(() => checks.dispose());
 
@@ -250,5 +275,134 @@ void main() {
     checks.addListener(() => changes++);
     show('1', [ben]);
     expect(changes, 0);
+  });
+
+  group('verifying someone', () {
+    CallPerson named(CallPerson person, String name) => CallPerson(
+      id: person.id,
+      name: name,
+      isMe: false,
+      isMuted: false,
+      isEncrypted: true,
+      deviceKey: person.deviceKey,
+    );
+
+    setUp(() => personCodes = {'ben:1': 'code of ben', 'tess:1': 'of tess'});
+
+    test('needs their code, and lasts beyond the call', () async {
+      show('1', [ben, tess]);
+      final check = checks.checkOf(ben)!;
+      expect(check.code, 'code of ben');
+      expect(check.name, 'ben');
+      expect(check.username, 'ben.name');
+      expect(checks.trustOf(ben), DeviceTrust.notVerified);
+      expect(await checks.confirm(check), isTrue);
+      expect(checks.trustOf(ben), DeviceTrust.verified);
+      expect(checks.isAllVerified, isFalse);
+      await checks.confirm(checks.checkOf(tess)!);
+      expect(checks.isAllVerified, isTrue);
+
+      state.value = const CallState();
+      known = await openKnown();
+      expect(known.trustOf('ben', 'b'), DeviceTrust.verified);
+    });
+
+    test('is not done for nobody', () {
+      show('1');
+      expect(checks.isAllVerified, isFalse);
+    });
+
+    test('is not done by comparing the call code', () {
+      show('1', [ben]);
+      mark(ben, '1');
+      expect(checks.trustOf(ben), DeviceTrust.notVerified);
+      expect(known.verified, isEmpty);
+    });
+
+    test('starts again when anything on screen has changed', () async {
+      show('1', [ben]);
+      final check = checks.checkOf(ben)!;
+      final changes = <String, void Function()>{
+        'the code': () => personCodes['ben:1'] = 'another',
+        'the name': () => show('1', [named(ben, 'Eve')]),
+        'the key': () => show('1', [person('ben:1', 'x')]),
+        'the person': () => show('1', [tess]),
+        'the keys of the call': () => show(null, [ben]),
+      };
+      for (final MapEntry(key: what, value: change) in changes.entries) {
+        change();
+        expect(await checks.confirm(check), isFalse, reason: what);
+        expect(known.verified, isEmpty, reason: what);
+        personCodes['ben:1'] = 'code of ben';
+        show('1', [ben]);
+      }
+      expect(await checks.confirm(check), isTrue);
+    });
+
+    test('is not possible with a key that is verified for another', () async {
+      show('1', [ben]);
+      await checks.confirm(checks.checkOf(ben)!);
+      final eve = person('eve:1', 'b');
+      personCodes['eve:1'] = 'code of eve';
+      show('2', [eve]);
+      expect(checks.trustOf(eve), DeviceTrust.wrongPerson);
+      expect(checks.checkOf(eve), isNull);
+    });
+
+    test('ends the warning about a new device', () async {
+      show('1', [ben]);
+      final phone = person('ben:2', 'b2');
+      personCodes['ben:2'] = 'code of the phone';
+      show('2', [ben, phone]);
+      expect(checks.warnings, [phone]);
+      await checks.confirm(checks.checkOf(phone)!);
+      expect(checks.warnings, isEmpty);
+    });
+
+    test('shows the name from then beside a new one', () async {
+      show('1', [ben]);
+      await checks.confirm(checks.checkOf(ben)!);
+      expect(checks.oldNameOf(ben), isNull);
+      expect(checks.oldNameOf(named(ben, 'Robert')), 'ben');
+    });
+
+    test('tells the screens, also when it is taken back elsewhere', () async {
+      show('1', [ben]);
+      await checks.confirm(checks.checkOf(ben)!);
+      var changes = 0;
+      checks.addListener(() => changes++);
+      await known.remove(known.verified.single);
+      expect(changes, 1);
+      expect(checks.trustOf(ben), DeviceTrust.removed);
+    });
+  });
+
+  group('who was in a call', () {
+    test('is kept once, when it ends', () async {
+      show('1', [ben]);
+      show('2', [ben, tess]);
+      show('3', [tess]);
+      // A device stays new for the whole call that it first comes in.
+      expect(store.log, isNot(contains('save')));
+      state.value = const CallState();
+      await pumpEventQueue();
+      expect(store.log.where((one) => one == 'save'), hasLength(1));
+      expect(known.trustOf('ben', 'x'), DeviceTrust.newDevice);
+      expect(known.trustOf('tess', 'x'), DeviceTrust.newDevice);
+      expect(known.trustOf('ann', 'x'), DeviceTrust.notVerified);
+    });
+
+    test('is kept when the app closes during the call', () async {
+      show('1', [ben]);
+      checks.dispose();
+      await pumpEventQueue();
+      expect(known.trustOf('ben', 'x'), DeviceTrust.newDevice);
+      checks = CodeChecks(
+        state,
+        usernameOf: (_) => null,
+        known: known,
+        personCodeOf: (_) => null,
+      );
+    });
   });
 }

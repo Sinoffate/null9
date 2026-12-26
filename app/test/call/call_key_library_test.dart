@@ -8,46 +8,13 @@ import 'package:null9/call/call_key_library.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/frb_generated.dart';
+import 'package:null9/call/keys/names.dart';
+
+import '../fake_secret_store.dart';
 
 const _me =
     '2f1d3b5a-0000-4000-8000-000000000001:2f1d3b5a-0000-4000-8000-000000000002';
 const _groupId = '2f1d3b5a-0000-4000-8000-000000000003';
-
-class _Store implements DeviceKeyStore {
-  String? saved;
-  bool isBroken = false;
-  Completer<void>? hold;
-  final log = <String>[];
-
-  @override
-  bool wasSaved = false;
-
-  void _note(String what) {
-    if (isBroken) throw const DeviceKeyStoreException();
-    log.add(what);
-  }
-
-  @override
-  Future<String?> load() async {
-    _note('load');
-    return saved;
-  }
-
-  @override
-  Future<void> save(String key) async {
-    _note('save');
-    await hold?.future;
-    saved = key;
-    wasSaved = true;
-  }
-
-  @override
-  Future<void> clear() async {
-    _note('clear');
-    saved = null;
-    wasSaved = false;
-  }
-}
 
 void main() {
   test('opens only the library that came with the app', () {
@@ -109,10 +76,10 @@ void main() {
     });
 
     group('a device key that is kept', () {
-      late _Store store;
+      late FakeSecretStore store;
       late List<DeviceKeyProblem> problems;
       setUp(() {
-        store = _Store();
+        store = FakeSecretStore();
         problems = [];
       });
       CallDevices open() => CallDevices(store: store, onProblem: problems.add);
@@ -218,6 +185,13 @@ void main() {
           throwsA(CallKeyError.unusable),
         );
       }
+    });
+
+    test('finds names that look alike', () {
+      final shapes = nameShapes(name: 'Ben');
+      expect(nameShapes(name: '\u{412}\u{435}n '), anyElement(isIn(shapes)));
+      expect(nameShapes(name: 'Tess'), isNot(anyElement(isIn(shapes))));
+      expect(nameShapes(name: '\u{200b}'), isEmpty);
     });
 
     test('starts a call and changes its keys', () {

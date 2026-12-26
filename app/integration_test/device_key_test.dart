@@ -3,7 +3,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:null9/call/call_key_library.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/api.dart';
-import 'package:null9/state/saved_device_key.dart';
+import 'package:null9/state/system_secret.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 
@@ -21,7 +21,11 @@ void main() {
     await loadCallKeyLibrary();
     const entry = SystemKeyEntry('test_device_key');
     addTearDown(entry.delete);
-    final store = SavedDeviceKey(Settings(FakeSettingsStore()), entry: entry);
+    final store = SystemSecret(
+      Settings(FakeSettingsStore()),
+      entry,
+      note: 'test_device_key.saved',
+    );
     final problems = <DeviceKeyProblem>[];
 
     // Each time as after a restart of the app.

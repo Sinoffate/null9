@@ -48,6 +48,10 @@ abstract interface class CallService {
   /// device.
   Stream<double> get microphoneLevel;
 
+  /// The code that only this device and [person]'s can compare, or null while there is none.
+  /// It changes when the call code does.
+  String? personCode(CallPerson person);
+
   /// Changes how loud one person is, for this device only. 1 is normal.
   Future<void> setVolume(CallPerson person, double volume);
 

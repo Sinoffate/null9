@@ -129,6 +129,9 @@ class FakeCallService implements CallService {
   final level = StreamController<double>.broadcast(sync: true);
 
   @override
+  String? personCode(CallPerson person) => null;
+
+  @override
   Future<void> setVolume(CallPerson person, double volume) async {
     volumes[person.id] = volume;
     _change(

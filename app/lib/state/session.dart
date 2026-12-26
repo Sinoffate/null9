@@ -14,6 +14,7 @@ import '../call/share_support.dart';
 import '../permissions/models.dart';
 import '../voice_input/voice_input.dart';
 import 'code_checks.dart';
+import 'known_devices.dart';
 import 'timeline.dart';
 
 /// A message that someone else sent while this app was connected.
@@ -69,8 +70,31 @@ class Session extends ChangeNotifier {
     required Future<LiveSocket> Function() connectLive,
     required this.voice,
     required this._onEnded,
-    DeviceKeyStore? deviceKey,
+    required this.knownDevices,
+    SecretStore? deviceKey,
   }) {
+    knownDevices.listen(
+      namesOf: (userId) => [
+        for (final members in _members.values)
+          if (members[userId] case final member?) ...[
+            member.displayName,
+            member.username,
+          ],
+      ],
+      onProblem: (problem) => _sayOfCall(switch (problem) {
+        KnownDevicesProblem.lost =>
+          'The list of people you verified is gone from the system\'s key store. '
+              'Compare codes with them again.',
+        KnownDevicesProblem.unreadable =>
+          "The list of people you verified can't be read from the system's key "
+              'store, so everyone shows as not verified until you start Null9 '
+              'again.',
+        KnownDevicesProblem.notKept =>
+          "The system's key store can't be used, so this change is gone once you "
+              'close Null9.',
+      }),
+    );
+    unawaited(knownDevices.open(address, account));
     _callDevices = CallDevices(
       store: deviceKey,
       onProblem: (problem) => _sayOfCall(switch (problem) {
@@ -93,6 +117,8 @@ class Session extends ChangeNotifier {
     codeChecks = CodeChecks(
       calls.state,
       usernameOf: (userId) => _members[_callServerId]?[userId]?.username,
+      known: knownDevices,
+      personCodeOf: calls.personCode,
     );
     calls.state.addListener(_onCallState);
   }
@@ -104,6 +130,9 @@ class Session extends ChangeNotifier {
   CallService get calls => voice.calls;
   late final LiveUpdates _live;
   late final CodeChecks codeChecks;
+
+  /// Whom the person verified, in all calls.
+  final KnownDevices knownDevices;
   bool _isDisposed = false;
 
   Account account;
@@ -239,7 +268,10 @@ class Session extends ChangeNotifier {
     if (_isStarting) return;
     _isStarting = true;
     try {
+      final before = account.id;
       account = await api.me();
+      // Another account must not see what this one knew.
+      if (account.id != before) await knownDevices.open(address, account);
       final found = await api.servers();
       if (_isDisposed) return;
       servers = found;
@@ -1272,4 +1304,8 @@ class _CallKeyChannel implements KeyChannel {
 
   @override
   String nameOf(String userId) => _session.nameOf(userId, serverId: _serverId);
+
+  @override
+  DeviceTrust trustOf(String userId, String deviceKey) =>
+      _session.knownDevices.trustOf(userId, deviceKey);
 }

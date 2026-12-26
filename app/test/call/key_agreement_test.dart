@@ -42,6 +42,9 @@ class _Group extends Fake implements CallGroup {
   @override
   Uint32List callCode() => Uint32List(6);
   @override
+  Uint32List personCode({required String other}) =>
+      other == _me ? throw CallKeyError.unusable : Uint32List(12);
+  @override
   Uint8List mediaKey({required String sender}) => Uint8List(32);
   @override
   void stop() => isStopped = true;
@@ -135,6 +138,16 @@ void main() {
     sent.clear();
     events.clear();
   }
+
+  testKeys('gives a code for one person only while there are keys', (_) async {
+    const other = 'someone else';
+    expect(keys.personCode(other), isNull);
+    enter();
+    expect(keys.personCode(other), hasLength(12));
+    expect(keys.personCode(_me), isNull);
+    keys.leave();
+    expect(keys.personCode(other), isNull);
+  });
 
   void commit(int epoch, [Map<String, Object?> more = const {}]) =>
       receive('call_commit', {'epoch': epoch, 'commit': _bytes, ...more});

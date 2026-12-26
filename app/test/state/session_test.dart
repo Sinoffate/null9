@@ -6,28 +6,17 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
+import '../fake_secret_store.dart';
 import '../fake_voice.dart';
 import '../voice_input/fake_microphone.dart';
 
 /// A key store that is locked, or that has lost the key.
-class _DeviceKey extends Fake implements DeviceKeyStore {
-  _DeviceKey({required this.isLocked});
-
-  final bool isLocked;
-
-  @override
-  bool get wasSaved => true;
-
-  @override
-  Future<String?> load() async =>
-      isLocked ? throw const DeviceKeyStoreException() : null;
-}
-
 void main() {
   late FakeNull9Api api;
   late FakeLive live;
@@ -36,7 +25,11 @@ void main() {
   late Session session;
   final ended = <SessionEnd>[];
 
-  Session make({DeviceKeyStore? deviceKey}) => Session(
+  Session make({SecretStore? deviceKey, SecretStore? list}) => Session(
+    knownDevices: KnownDevices(
+      list ?? FakeSecretStore(),
+      shapesOf: (name) => {name},
+    ),
     deviceKey: deviceKey,
     address: ServerAddress.parse('voice.example.org'),
     api: api,
@@ -629,7 +622,11 @@ void main() {
         (false, 'gone'),
       ]) {
         session.dispose();
-        session = make(deviceKey: _DeviceKey(isLocked: isLocked));
+        session = make(
+          deviceKey: FakeSecretStore()
+            ..wasSaved = true
+            ..isBroken = isLocked,
+        );
         await start();
         await session.joinCall(channel('workshop'));
         expect(session.callNotice, isNull);
@@ -640,6 +637,43 @@ void main() {
         expect(session.callNotice, contains(text));
         await session.leaveCall();
       }
+    });
+
+    test('say when the list of verified people can not be used', () async {
+      for (final (isLocked, text) in [
+        (true, "can't be read"),
+        (false, 'gone'),
+      ]) {
+        session.dispose();
+        session = make(
+          list: FakeSecretStore()
+            ..wasSaved = true
+            ..isBroken = isLocked,
+        );
+        await start();
+        expect(session.callNotice, contains(text));
+      }
+    });
+
+    test('tell the key channel which devices are verified', () async {
+      api.memberList = [
+        ...api.memberList,
+        const Member(id: 'eve', username: 'eve', displayName: 'Ben'),
+      ];
+      await start();
+      await session.joinCall(channel('workshop'));
+      final keys = calls.joined!.keys!;
+      expect(keys.trustOf(benId, 'b'), DeviceTrust.notVerified);
+      expect(keys.trustOf('eve', 'e'), DeviceTrust.notVerified);
+      await session.knownDevices.verify(
+        userId: benId,
+        deviceKey: 'b',
+        name: 'Someone I met',
+        username: 'ben.old',
+      );
+      expect(keys.trustOf(benId, 'b'), DeviceTrust.verified);
+      // The server gives both of them the same name now.
+      expect(keys.trustOf('eve', 'e'), DeviceTrust.sameName);
     });
 
     test('agree on keys over the live connection', () async {

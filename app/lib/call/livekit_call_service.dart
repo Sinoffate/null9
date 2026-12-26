@@ -779,6 +779,9 @@ class LiveKitCallService implements CallService {
   }
 
   @override
+  String? personCode(CallPerson person) => _keys?.personCode(person.id);
+
+  @override
   Future<void> setVolume(CallPerson person, double volume) async {
     _volumes[person.id] = volume;
     for (final other

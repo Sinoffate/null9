@@ -11,6 +11,7 @@ import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
 import '../voice_input/voice_input.dart';
 import 'call_volumes.dart';
+import 'known_devices.dart';
 import 'session.dart';
 import 'session_store.dart';
 import 'settings.dart';
@@ -29,12 +30,16 @@ class AppModel extends ChangeNotifier {
     required this.settings,
     this.hotkeys,
     this.deviceKey,
-  });
+    KnownDevices? knownDevices,
+  }) : knownDevices = knownDevices ?? KnownDevices(null);
 
   final SessionStore store;
 
   /// Null keeps this device's key in memory only.
-  final DeviceKeyStore? deviceKey;
+  final SecretStore? deviceKey;
+
+  /// Whom each account verified on this device.
+  final KnownDevices knownDevices;
 
   /// Every call goes through this, so that the microphone starts closed.
   final VoiceInput voice;
@@ -146,6 +151,7 @@ class AppModel extends ChangeNotifier {
       voice: voice,
       onEnded: _onEnded,
       deviceKey: deviceKey,
+      knownDevices: knownDevices,
     );
     opened.start();
   }
@@ -155,11 +161,14 @@ class AppModel extends ChangeNotifier {
       CallVolumes.forget(settings);
     }
     unawaited(
-      _close(switch (end) {
+      _close(deletesKnown: end == SessionEnd.deleted, switch (end) {
         SessionEnd.signedOut => 'You were signed out. Sign in to go on.',
         SessionEnd.deleted =>
           'Your account was deleted. Removing your messages and files can take '
               'a while if there are many.',
+        SessionEnd.deletedElsewhere when knownDevices.verified.isNotEmpty =>
+          'The server says that this account was deleted. Null9 cannot check '
+              'that, so it keeps the list of people you verified on this device.',
         SessionEnd.deletedElsewhere => 'This account was deleted.',
         SessionEnd.perhapsDeleted => perhapsDeleted,
       }),
@@ -176,7 +185,7 @@ class AppModel extends ChangeNotifier {
     } on ApiException catch (error) {
       hasEnded = error.problem == ApiProblem.signedOut;
     }
-    final isErased = await _close(null);
+    final isErased = await _close(null, deletesKnown: true);
     if (!hasEnded && !isErased) {
       notice =
           'The server could not be reached, and the session could not be erased '
@@ -186,20 +195,25 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  /// Answers whether no session is left on this device.
-  Future<bool> _close(String? reason) async {
+  /// Answers whether no session is left on this device. Only what the person does here
+  /// [deletesKnown], because a server could otherwise make the app forget whom they
+  /// verified.
+  Future<bool> _close(String? reason, {required bool deletesKnown}) async {
     final closing = session;
     if (closing == null) return true;
     session = null;
     notice = reason;
     notifyListeners();
     closing.dispose();
-    final isKeyErased = await _eraseDeviceKey();
-    if (!isKeyErased) {
-      notice = [
-        ?reason,
+    final left = [
+      if (!await _eraseDeviceKey())
         "This device's key could not be erased from the system's key store.",
-      ].join(' ');
+      if (deletesKnown && !await knownDevices.delete())
+        "The list of people you verified could not be erased from the system's key "
+            'store.',
+    ];
+    if (left.isNotEmpty) {
+      notice = [?reason, ...left].join(' ');
       notifyListeners();
     }
     try {
@@ -216,7 +230,7 @@ class AppModel extends ChangeNotifier {
     try {
       await deviceKey?.clear();
       return true;
-    } on DeviceKeyStoreException {
+    } on SecretStoreException {
       return !(deviceKey?.wasSaved ?? false);
     }
   }
