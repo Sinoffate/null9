@@ -30,3 +30,5 @@ as a real one, and its Updates page says that it is a test build. Never give one
    - `download/0.3.1/`: the signed app, `null9-update.json` and `null9-update.json.minisig`
 
 5. Install the older version as people would, and update it from its Updates page.
+6. Uninstall the test build and delete the throwaway keys. A test build goes on trusting them,
+   and never hears of a real release.
