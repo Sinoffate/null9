@@ -107,6 +107,8 @@ Then, in your proxy, send `voice.example.org` to `http://192.168.1.10:8480`, wit
 machine's own address on the local network:
 
 - Turn on WebSockets if the proxy has a setting for it. Calls and live updates need it.
+- Let the proxy keep a quiet connection open for 20 minutes. Phones will use one for
+  notifications. In nginx, this is `proxy_read_timeout 20m;`.
 - Let the proxy get the certificate.
 - Only web traffic goes through the proxy. Ports 3478, 7881 and 7882 still have to
   reach this machine directly.
@@ -149,7 +151,7 @@ In Nginx Proxy Manager, add a proxy host:
 | Websockets Support | On |
 | Block Common Exploits and Cache Assets | Off |
 | SSL | Request a new certificate, and turn on Force SSL |
-| Custom Nginx configuration | `access_log off;` |
+| Custom Nginx configuration | `access_log off; proxy_read_timeout 20m;` |
 
 If it answers "502 Bad Gateway", the proxy may have an address of its own on your
 network. Then turn on "Host access to custom networks" in Unraid's Docker settings.
