@@ -1048,6 +1048,48 @@ void main() {
     await expectLater(us.createOffer(), throwsStateError);
   });
 
+  testWidgets('an offer waits for the encryption of what is being added', (
+    tester,
+  ) async {
+    final attached = Completer<void>();
+    final us = await CallConnections(
+      decrypt: (_) async {},
+      encrypt: (_) => attached.future,
+    ).connect({});
+    addTearDown(us.close);
+    final microphone = await GatedMicrophone.open(() => false);
+    addTearDown(microphone.stop);
+    final adding = us.addTransceiver(track: microphone.mediaStreamTrack);
+    var isOffered = false;
+    final offering = us.createOffer().whenComplete(() => isOffered = true);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(isOffered, isFalse);
+    attached.complete();
+    await adding;
+    expect((await offering).sdp, contains('m=audio'));
+  });
+
+  testWidgets('nothing is added while an offer is being made', (tester) async {
+    final us = await CallConnections(
+      decrypt: (_) async {},
+      encrypt: (_) async {},
+    ).connect({});
+    addTearDown(us.close);
+    final microphone = await GatedMicrophone.open(() => false);
+    addTearDown(microphone.stop);
+    final done = <String>[];
+    final offering = us.createOffer().then((offer) {
+      done.add('offer');
+      return offer;
+    });
+    final adding = us
+        .addTransceiver(track: microphone.mediaStreamTrack)
+        .then((_) => done.add('microphone'));
+    expect((await offering).sdp, isNot(contains('m=audio')));
+    await adding;
+    expect(done, ['offer', 'microphone']);
+  });
+
   testWidgets('decrypts a new receiver that takes the place of an old one', (
     tester,
   ) async {
