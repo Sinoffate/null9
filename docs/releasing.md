@@ -9,7 +9,8 @@ account.
 
 - A removable drive for the main keys, and another place for the backup key, such as a
   second drive that you keep somewhere else.
-- A password manager. Each key gets its own strong password.
+- A password manager. Each key gets its own strong password. Never keep a password with
+  the drives.
 - These programs:
 
 | | Ubuntu | Arch | Windows |
@@ -56,7 +57,12 @@ the removable drive and `BACKUP` is one on the other drive.
 
 5. Copy `null9-android.p12` to the other drive too. If this key is lost, everyone has to
    uninstall the Android app and install it again.
-6. Hand over `main.pub`, `backup.pub` and the fingerprint. These three are public. They go
+6. Copy `backup.pub` to `KEYS`, so that both public keys are there. The signing script
+   compares them with the ones in the app.
+7. Read `release/sign.py`, and copy it to `KEYS`. You always run this copy. Someone who
+   took over your GitHub account could change the one in the repository so that it takes
+   your keys.
+8. Hand over `main.pub`, `backup.pub` and the fingerprint. These three are public. They go
    in `app/release-keys/` through a pull request, as `main.pub`, `backup.pub` and
    `android.sha256`. The last one holds only the fingerprint, in small letters and without
    colons.
@@ -83,15 +89,16 @@ tags such as `0.3.0`. A tag starts a release.
 
 3. Wait until the Release workflow has made a draft release. It stops if the tag, the
    version or the patch notes do not fit together.
-4. Connect the removable drive, and run this in the same folder:
+4. Connect the removable drive, and run your copy of the script:
 
    ```sh
-   python3 release/sign.py 0.3.0 --keys KEYS
+   python3 -I KEYS/sign.py 0.3.0 --keys KEYS
    ```
 
-   It checks that GitHub built the files from a reviewed commit on `main`, and shows you
-   the pull request. Read it before you type the version. It then asks for the two
-   passwords, signs, and puts the results in the draft.
+   It checks that GitHub built the files from `main`, and lists every pull request since
+   the last version that you signed. Stop if you don't know one of them, or if it warns
+   about new update keys that you didn't make. It then asks for the two passwords, signs,
+   and puts the results in the draft. It notes in `KEYS/last-signed.json` what you signed.
 5. Disconnect the drive.
 6. Open the draft on GitHub, read it, and publish it. Leave "Set as a pre-release" off, or
    the app does not see it.
@@ -100,21 +107,33 @@ If the script stops, nothing in the draft has changed unless it was already uplo
 To start again, delete the draft and run the workflow again from its page. Do not move a
 tag that people may already have seen. Release the next version instead.
 
+## Update the signing script
+
+Only when the script says it has to, or a release needs a newer one. With the drive
+connected, look at what changed, and copy the new script only if you understand every line
+or someone you trust has explained it to you outside GitHub:
+
+```sh
+git diff --no-index KEYS/sign.py release/sign.py
+```
+
 ## Replace a key
 
 Do this if a key is lost or may be stolen. Decision 0006 says what each case means for
 people.
 
-1. Make a new main and backup key as above, in new folders. Put the new public keys in
-   `app/release-keys/`.
-2. Release a new version, signed with the old key that is still good. If that is the
-   backup key, put it in the folder with the Android key, and add `--backup`:
+1. Make a new main and backup key as above, in new folders. Put both new public keys in
+   one of them, `NEW_KEYS`, and in `app/release-keys/`.
+2. Release a new version, signed with the old key that is still good:
 
    ```sh
-   python3 release/sign.py 0.3.1 --keys KEYS --backup
+   python3 -I KEYS/sign.py 0.3.1 --keys KEYS --new-keys NEW_KEYS
    ```
 
-3. Use the new keys from the next release on. Never delete the release that replaced
+   If that is the backup key, copy it to `KEYS` first, and add `--backup`. The script
+   checks that the app holds your new keys, and asks once more.
+3. Move the Android key, `sign.py` and `last-signed.json` to `NEW_KEYS`, and use that
+   folder from the next release on. Never delete the release that replaced
    them, because apps that missed it need it to go on.
 
 The script refuses a key that the last published version does not know.

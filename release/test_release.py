@@ -18,6 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import sign  # noqa: E402
 import version  # noqa: E402
 
 BUILT = None
@@ -25,6 +26,7 @@ TAG = "0.3.0"
 COMMIT = "c" * 40
 MAIN = "d" * 40
 OLD = "e" * 40
+MIDDLE = "b" * 40
 PASSWORD = "only for this test"
 FILES = ("null9-windows-x64.exe", "null9-linux-x64.tar.gz", "null9-android.apk")
 
@@ -141,10 +143,6 @@ class SignTest(unittest.TestCase):
                 f"git/tags/{'a' * 40}": {"object": {"type": "commit", "sha": COMMIT}},
                 "git/ref/heads/main": {"object": {"type": "commit", "sha": MAIN}},
                 f"compare/{COMMIT}...{MAIN}": {"status": "ahead"},
-                f"commits/{COMMIT}/pulls": [{
-                    "merged_at": "2026-12-26T00:00:00Z", "base": {"ref": "main"},
-                    "title": "A reviewed change", "html_url": "https://example.com/1",
-                }],
                 "releases?per_page=100": [],
             },
             "proof": {
@@ -160,14 +158,43 @@ class SignTest(unittest.TestCase):
                 ],
             },
         }
+        self.add_commits([(COMMIT, 2, "Newest change"), (MIDDLE, 1, "Older change")], sign.START)
         self.publish_keys(COMMIT, self.keys)
+        self.addCleanup((self.keys / "last-signed.json").unlink, missing_ok=True)
+
+    def add_commits(self, commits, base):
+        parents = [commit for commit, _, _ in commits[1:]] + [base]
+        self.state["api"][f"commits?sha={commits[0][0]}&per_page=100"] = [
+            {"sha": commit, "parents": [{"sha": parent}]}
+            for (commit, _, _), parent in zip(commits, parents)
+        ]
+        for commit, number, title in commits:
+            self.state["api"][f"commits/{commit}/pulls"] = [{
+                "number": number, "title": title, "merged_at": "2026-12-26T00:00:00Z",
+                "base": {"ref": "main"}, "merge_commit_sha": commit,
+            }]
+
+    def signed_before(self, folder):
+        """The owner signed 0.2.0 at OLD, which held the public keys in this folder."""
+        (self.keys / "last-signed.json").write_text(
+            json.dumps({"version": "0.2.0", "commit": OLD}))
+        self.add_commits([(COMMIT, 2, "Newest change"), (MIDDLE, 1, "Older change")], OLD)
+        self.publish_keys(OLD, folder)
+
+    def other_keys(self):
+        other = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, other)
+        for name in ("main", "backup"):
+            make_update_key(other, name)
+        shutil.copy(self.keys / "android.sha256", other)
+        return other
 
     def publish_keys(self, commit, folder):
         for name in ("main.pub", "backup.pub", "android.sha256"):
             path = f"contents/app/release-keys/{name}?ref={commit}"
             self.state["api"][path] = (folder / name).read_text()
 
-    def sign(self, *extra, confirm=TAG):
+    def sign(self, *extra, confirm=TAG, replace="replace keys"):
         (self.home / "state.json").write_text(json.dumps(self.state))
         env = {
             **os.environ, "FAKE_GH": str(self.home), "TMPDIR": str(self.home / "tmp"),
@@ -176,6 +203,7 @@ class SignTest(unittest.TestCase):
         return on_terminal(
             [sys.executable, "-I", str(HERE / "sign.py"), TAG, "--keys", str(self.keys), *extra],
             [
+                ("to go on: ", replace),
                 ("to sign it: ", confirm),
                 ("Keystore password for signer #1: ", PASSWORD),
                 ("Password: ", PASSWORD),
@@ -190,8 +218,8 @@ class SignTest(unittest.TestCase):
         self.assertIn(words, output)
         self.assertEqual({file.name for file in self.draft.iterdir()}, set(FILES))
 
-    def check_signed(self, key):
-        code, output = self.sign(*(["--backup"] if key == "backup" else []))
+    def check_signed(self, key, *extra):
+        code, output = self.sign(*(["--backup"] if key == "backup" else []), *extra)
         self.assertEqual(code, 0, output)
         self.assertNotIn(PASSWORD, output)
         subprocess.run(
@@ -210,6 +238,11 @@ class SignTest(unittest.TestCase):
             check=True, capture_output=True, text=True,
         ).stdout
         self.assertIn((self.keys / "android.sha256").read_text().strip(), shown)
+        self.assertEqual(
+            json.loads((self.keys / "last-signed.json").read_text()),
+            {"version": TAG, "commit": COMMIT},
+        )
+        return output
 
     def test_signs_with_the_main_key(self):
         self.check_signed("main")
@@ -229,13 +262,57 @@ class SignTest(unittest.TestCase):
         self.check_signed("main")
 
     def test_refuses_a_key_that_the_last_release_does_not_know(self):
-        with tempfile.TemporaryDirectory() as other:
-            other = Path(other)
-            for name in ("main", "backup"):
-                make_update_key(other, name)
-            shutil.copy(self.keys / "android.sha256", other)
-            self.release_before(other)
+        self.release_before(self.other_keys())
         self.assert_refused("would not accept this key")
+
+    def test_lists_every_change_in_the_first_version(self):
+        output = self.check_signed("main")
+        self.assertIn("It is the first version:", output)
+        self.assertIn("#2 Newest change", output)
+        self.assertIn("#1 Older change", output)
+
+    def test_lists_every_change_since_the_last_signed_version(self):
+        self.signed_before(self.keys)
+        output = self.check_signed("main")
+        self.assertIn("Since 0.2.0, which you signed last:", output)
+        self.assertIn("#1 Older change", output)
+        self.assertIn(f"compare/{OLD}...{COMMIT}", output)
+        self.assertNotIn("WARNING", output)
+
+    def test_refuses_an_older_commit_without_a_pull_request(self):
+        self.state["api"][f"commits/{MIDDLE}/pulls"] = []
+        self.assert_refused(f"{MIDDLE} did not come from a merged pull request")
+
+    def test_refuses_a_commit_that_a_pull_request_only_names(self):
+        self.state["api"][f"commits/{MIDDLE}/pulls"][0]["merge_commit_sha"] = COMMIT
+        self.assert_refused(f"{MIDDLE} did not come from a merged pull request")
+
+    def test_refuses_a_merge_of_two_lines(self):
+        listed = self.state["api"][f"commits?sha={COMMIT}&per_page=100"]
+        listed[0]["parents"].append({"sha": OLD})
+        self.assert_refused("in a straight line")
+
+    def test_refuses_foreign_update_keys_in_the_first_version(self):
+        self.publish_keys(COMMIT, self.other_keys())
+        self.assert_refused("The update keys in 0.3.0 are not the ones in")
+
+    def test_warns_about_new_update_keys(self):
+        self.signed_before(self.keys)
+        self.publish_keys(COMMIT, self.other_keys())
+        self.assert_refused("WARNING: 0.3.0 replaces the update keys of 0.2.0")
+
+    def test_refuses_new_update_keys_that_are_not_the_owners(self):
+        self.signed_before(self.keys)
+        self.publish_keys(COMMIT, self.other_keys())
+        self.assert_refused("are not the ones in", "--new-keys", str(self.other_keys()))
+
+    def test_asks_before_replacing_the_update_keys(self):
+        new = self.other_keys()
+        self.release_before(self.keys)
+        self.signed_before(self.keys)
+        self.publish_keys(COMMIT, new)
+        self.assert_refused("Nothing was signed", "--new-keys", str(new), replace="no")
+        self.check_signed("backup", "--new-keys", str(new))
 
     def test_refuses_another_android_key(self):
         path = f"contents/app/release-keys/android.sha256?ref={COMMIT}"

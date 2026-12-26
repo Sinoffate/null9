@@ -1,4 +1,8 @@
-"""Check and sign a draft release on the owner's own computer. See docs/releasing.md."""
+"""Check and sign a draft release on the owner's own computer. See docs/releasing.md.
+
+Someone who controls the GitHub account can change this file. Run a copy that is kept with
+the keys, and read what changed before you replace it.
+"""
 
 import argparse
 import base64
@@ -23,6 +27,11 @@ FILES = {
 LIST = "null9-update.json"
 SIGNATURE = f"{LIST}.minisig"
 PUBLIC_KEYS = "app/release-keys"
+UPDATE_KEYS = ("main.pub", "backup.pub")
+# What the owner signed last, kept with the keys because GitHub could be made to lie.
+RECORD = "last-signed.json"
+# The two commits up to this one are older than the rule that needs a pull request.
+START = "a361c4402c04b067131d606c6d5fcd1393a8ef43"
 
 
 class Refused(Exception):
@@ -64,18 +73,33 @@ def commit_of(ref):
 
 
 def check_commit(tag):
-    """The tagged commit and the merged pull requests it came from."""
     commit = commit_of(f"tags/{tag}")
     main = commit_of("heads/main")
     if api(f"compare/{commit}...{main}")["status"] not in ("ahead", "identical"):
         raise Refused(f"{commit} is not on main.")
-    pulls = [
-        pull for pull in api(f"commits/{commit}/pulls")
-        if pull["merged_at"] and pull["base"]["ref"] == "main"
-    ]
-    if not pulls:
-        raise Refused(f"{commit} did not come from a merged pull request.")
-    return commit, pulls
+    return commit
+
+
+def pulls_since(base, commit):
+    """The merged pull request of every commit after base, newest first."""
+    pulls, listed = [], []
+    while commit != base:
+        if not listed:
+            listed = api(f"commits?sha={commit}&per_page=100")
+        entry = listed.pop(0)
+        if entry["sha"] != commit or len(entry["parents"]) != 1:
+            raise Refused(f"{commit} does not follow {base} in a straight line.")
+        # A commit can be named in a pull request that did not put it on main.
+        merged = [
+            pull for pull in api(f"commits/{commit}/pulls")
+            if pull["merged_at"] and pull["base"]["ref"] == "main"
+            and pull["merge_commit_sha"] == commit
+        ]
+        if not merged:
+            raise Refused(f"{commit} did not come from a merged pull request.")
+        pulls += merged
+        commit = entry["parents"][0]["sha"]
+    return pulls
 
 
 def check_draft(tag):
@@ -147,6 +171,45 @@ def last_release():
     return max(tags, key=lambda tag: [int(n) for n in tag.split(".")], default=None)
 
 
+def last_signed(keys):
+    """The version and commit that the owner signed last, or None before the first one."""
+    try:
+        record = json.loads((keys / RECORD).read_text(encoding="utf-8"))
+        return record["version"], record["commit"]
+    except FileNotFoundError:
+        return None
+
+
+def update_keys(commit):
+    return {name: repo_file(f"{PUBLIC_KEYS}/{name}", commit).split() for name in UPDATE_KEYS}
+
+
+def check_update_keys(tag, commit, signed, keys, new_keys):
+    """Apps will trust whoever holds the keys in this version, so they must be the owner's."""
+    def own(folder):
+        try:
+            return {name: (folder / name).read_text(encoding="utf-8").split()
+                    for name in UPDATE_KEYS}
+        except FileNotFoundError as error:
+            raise Refused(f"{error.filename} is missing.") from None
+
+    released = update_keys(commit)
+    if signed is None:
+        if released != own(keys):
+            raise Refused(f"The update keys in {tag} are not the ones in {keys}.")
+        return
+    if released == update_keys(signed[1]):
+        return
+    print(f"WARNING: {tag} replaces the update keys of {signed[0]}. Apps that install it will")
+    print("trust only the new ones. If you did not make new keys, stop and tell the team.")
+    if not new_keys:
+        raise Refused("If you made new keys, run this again with --new-keys and their folder.")
+    if released != own(new_keys):
+        raise Refused(f"The update keys in {tag} are not the ones in {new_keys}.")
+    if not ask("Did you make new keys? Type replace keys to go on:", "replace keys"):
+        raise Refused("Nothing was signed.")
+
+
 def sign_list(folder, tag, key, public_keys):
     run(
         "minisign", "-S", "-H", "-s", key, "-m", folder / LIST, "-x", folder / SIGNATURE,
@@ -173,7 +236,7 @@ def ask(question, answer):
     return input(f"{question} ").strip() == answer
 
 
-def sign(tag, keys, backup):
+def sign(tag, keys, backup, new_keys):
     if not TAG.fullmatch(tag):
         raise Refused(f"A release is three numbers, such as 0.3.0, not {tag}.")
     update_key = keys / ("null9-backup.key" if backup else "null9-main.key")
@@ -185,7 +248,11 @@ def sign(tag, keys, backup):
         if not shutil.which(program):
             raise Refused(f"{program} is not installed. docs/releasing.md lists what you need.")
 
-    commit, pulls = check_commit(tag)
+    commit = check_commit(tag)
+    signed = last_signed(keys)
+    base = signed[1] if signed else START
+    print("Checking every change since the last version that you signed.")
+    pulls = pulls_since(base, commit)
     check_draft(tag)
     folder = Path(tempfile.mkdtemp(prefix=f"null9-{tag}-"))
     for name in FILES.values():
@@ -193,9 +260,12 @@ def sign(tag, keys, backup):
         check_proof(folder / name, tag, commit)
 
     print(f"GitHub built Null9 {tag} from commit {commit}, which is on main.")
+    print(f"Since {signed[0]}, which you signed last:" if signed else "It is the first version:")
     for pull in pulls:
-        print(f"  {pull['title']}\n  {pull['html_url']}")
-    if not ask(f"Is this the change that was reviewed? Type {tag} to sign it:", tag):
+        print(f"  #{pull['number']} {pull['title']}")
+    print(f"All changes: https://github.com/{REPO}/compare/{base}...{commit}")
+    check_update_keys(tag, commit, signed, keys, new_keys)
+    if not ask(f"Do you know all of these changes? Type {tag} to sign it:", tag):
         raise Refused("Nothing was signed.")
 
     certificate = repo_file(f"{PUBLIC_KEYS}/android.sha256", commit).strip()
@@ -204,8 +274,11 @@ def sign(tag, keys, backup):
     # People update from the last release, so that one has to accept the signature.
     previous = last_release()
     trusted = commit_of(f"tags/{previous}") if previous else commit
-    public_keys = [repo_file(f"{PUBLIC_KEYS}/{name}.pub", trusted) for name in ("main", "backup")]
+    public_keys = [repo_file(f"{PUBLIC_KEYS}/{name}", trusted) for name in UPDATE_KEYS]
     sign_list(folder, tag, update_key, public_keys)
+
+    record = json.dumps({"version": tag, "commit": commit})
+    (keys / RECORD).write_text(record + "\n", encoding="utf-8")
 
     print(f"Signed. The files are in {folder}")
     print("You can disconnect the drive with the keys now.")
@@ -225,8 +298,11 @@ def main():
     parser.add_argument(
         "--backup", action="store_true", help="sign with the backup key, to replace the main one",
     )
+    parser.add_argument(
+        "--new-keys", type=Path, help="the folder with the new keys, if this version replaces them",
+    )
     options = parser.parse_args()
-    sign(options.version, options.keys, options.backup)
+    sign(options.version, options.keys, options.backup, options.new_keys)
 
 
 if __name__ == "__main__":
