@@ -1,0 +1,122 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/ui/app.dart';
+import 'package:null9/updates/release.dart';
+import 'package:null9/updates/release_source.dart';
+import 'package:null9/updates/updates_view.dart';
+
+import '../fake_call_service.dart';
+
+class _FakeSource implements ReleaseSource {
+  List<Release> releases = const [];
+  UpdateCheckException? error;
+  int checks = 0;
+
+  @override
+  Future<List<Release>> fetch() async {
+    checks++;
+    if (error case final error?) throw error;
+    return releases;
+  }
+}
+
+Release _release(String version, String change) => Release(
+  version: AppVersion.tryParse(version)!,
+  notes: [(kind: NoteKind.item, text: change)],
+);
+
+void main() {
+  late _FakeSource source;
+  setUp(() => source = _FakeSource());
+
+  Future<void> open(WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: UpdatesView(source: source)),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> check(WidgetTester tester) async {
+    await tester.tap(find.text('Check for updates'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('opens from the join screen and shows the notes', (tester) async {
+    await tester.pumpWidget(Null9App(calls: FakeCallService()));
+    await tester.tap(find.text('Updates'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('You have Null9 '), findsOneWidget);
+    expect(find.text('Patch notes'), findsOneWidget);
+  });
+
+  testWidgets('does not check until asked', (tester) async {
+    await open(tester);
+    expect(source.checks, 0);
+  });
+
+  testWidgets('shows only versions newer than the installed one', (
+    tester,
+  ) async {
+    source.releases = [
+      _release('9999.1.0', 'Newest change'),
+      _release('9999.0.0', 'Newer change'),
+      _release('0.0.1', 'Ancient change'),
+    ];
+    await open(tester);
+    await check(tester);
+    expect(find.text('Null9 9999.1.0 is out'), findsOneWidget);
+    expect(find.text('Newest change'), findsOneWidget);
+    expect(find.text('Newer change'), findsOneWidget);
+    expect(find.text('Ancient change'), findsNothing);
+  });
+
+  testWidgets('says when no newer version is out', (tester) async {
+    await open(tester);
+    await check(tester);
+    expect(find.text('No newer version is out.'), findsOneWidget);
+  });
+
+  testWidgets('says why a check failed and can check again', (tester) async {
+    source.error = const UpdateCheckException('No connection.');
+    await open(tester);
+    await check(tester);
+    expect(find.text('No connection.'), findsOneWidget);
+    source.error = null;
+    await check(tester);
+    expect(find.text('No connection.'), findsNothing);
+    expect(find.text('No newer version is out.'), findsOneWidget);
+  });
+
+  testWidgets('copies the address of the releases page', (tester) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    source.releases = [_release('9999.0.0', 'A change')];
+    await open(tester);
+    await check(tester);
+    await tester.tap(find.text('Copy address'));
+    expect(copied, releasesPage);
+  });
+
+  testWidgets('fits a narrow phone with large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    source.releases = [_release('9999.0.0', 'A change')];
+    await open(tester);
+    await check(tester);
+    expect(tester.takeException(), isNull);
+  });
+}

@@ -1,0 +1,100 @@
+// These tracks check encryption before they carry anything. That needs parts of
+// the kit that it keeps for itself.
+// ignore_for_file: invalid_use_of_internal_member
+
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+import 'package:livekit_client/livekit_client.dart';
+
+/// Keeps a track closed until [isAllowed] says that it may carry something.
+mixin _Gated on LocalTrack {
+  bool Function() get isAllowed;
+  bool _isPersonUnmuting = false;
+
+  @override
+  Future<void> enable() async {
+    if (isAllowed()) {
+      await super.enable();
+    } else {
+      mediaStreamTrack.enabled = false;
+    }
+  }
+
+  /// Mutes, but keeps the device open so that unmuting is instant.
+  @override
+  Future<bool> mute({bool stopOnMute = false}) => super.mute(stopOnMute: false);
+
+  /// Works only as part of [unmuteByPerson].
+  @override
+  Future<bool> unmute({bool stopOnMute = false}) async =>
+      _isPersonUnmuting && await super.unmute(stopOnMute: false);
+
+  Future<void> unmuteByPerson() async {
+    _isPersonUnmuting = true;
+    try {
+      await unmute();
+    } finally {
+      _isPersonUnmuting = false;
+    }
+  }
+
+  @override
+  void updateMediaStreamAndTrack(
+    rtc.MediaStream stream,
+    rtc.MediaStreamTrack track,
+  ) {
+    track.enabled = false;
+    super.updateMediaStreamAndTrack(stream, track);
+  }
+}
+
+class GatedMicrophone extends LocalAudioTrack with _Gated {
+  GatedMicrophone(
+    rtc.MediaStream stream,
+    rtc.MediaStreamTrack track,
+    this.isAllowed,
+  ) : super(
+        TrackSource.microphone,
+        stream,
+        track,
+        const AudioCaptureOptions(),
+      ) {
+    track.enabled = false;
+  }
+
+  /// Opens the microphone. It carries silence until [isAllowed] is true.
+  static Future<GatedMicrophone> open(bool Function() isAllowed) async {
+    final stream = await LocalTrack.createStream(const AudioCaptureOptions());
+    return GatedMicrophone(stream, stream.getAudioTracks().first, isAllowed);
+  }
+
+  @override
+  final bool Function() isAllowed;
+}
+
+class GatedScreen extends LocalVideoTrack with _Gated {
+  GatedScreen(
+    rtc.MediaStream stream,
+    rtc.MediaStreamTrack track,
+    ScreenShareCaptureOptions options,
+    this.isAllowed,
+  ) : super(TrackSource.screenShareVideo, stream, track, options) {
+    track.enabled = false;
+  }
+
+  /// Starts capturing. It carries a blank picture until [isAllowed] is true.
+  static Future<GatedScreen> open(
+    ScreenShareCaptureOptions options,
+    bool Function() isAllowed,
+  ) async {
+    final stream = await LocalTrack.createStream(options);
+    return GatedScreen(
+      stream,
+      stream.getVideoTracks().first,
+      options,
+      isAllowed,
+    );
+  }
+
+  @override
+  final bool Function() isAllowed;
+}
