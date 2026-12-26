@@ -16,7 +16,8 @@ The first version of the app, for testing calls between a few people.
   others as a file.
 - Join a call that is encrypted between the people in it. Everyone types the same test
   key for now.
-- Choose your microphone and speaker, and mute yourself.
+- Choose your microphone and speaker, mute yourself, or deafen the whole call.
+- See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.

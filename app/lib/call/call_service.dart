@@ -106,10 +106,13 @@ class CallPerson {
     this.volume = 1,
   });
 
+  /// `<user id>:<session id>`, because someone can join from two devices.
   final String id;
   final String name;
   final bool isMe;
   final bool isMuted;
+
+  String get userId => id.split(':').first;
 
   /// The media server works this out from loudness, without hearing anything.
   final bool isTalking;

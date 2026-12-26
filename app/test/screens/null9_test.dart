@@ -483,13 +483,73 @@ void main() {
       api.grant = const CallGrant(
         url: 'wss://calls.example',
         token: 't',
-        maxFps: 15,
+        screenLimits: ScreenLimits(maxFps: 15),
       );
       await open(tester);
       await join(tester);
       await tapOn(tester, button('Share'));
+      expect(find.textContaining('at most 15 frames per second'), findsOne);
       await tapOn(tester, find.text('Screen 1'));
-      expect(calls.sharedFrameRate, 15);
+      expect(calls.shareLimits.maxFrameRate, 15);
+      expect(calls.shared, isNotNull);
+    });
+
+    _testDesktop('deafen, and unmuting ends that', (tester) async {
+      await open(tester);
+      await join(tester);
+      await tapOn(tester, button('Deafen'));
+      expect(calls.state.value.isDeafened, isTrue);
+      expect(find.text('Deafened'), findsOneWidget);
+      await tapOn(tester, button('Unmute'));
+      expect(calls.state.value.isDeafened, isFalse);
+      expect(calls.state.value.isMuted, isFalse);
+    });
+
+    void showBen({bool isTalking = false, bool isMuted = false}) =>
+        calls.state.value = CallState(
+          phase: CallPhase.inCall,
+          delay: const Duration(milliseconds: 23),
+          people: [
+            FakeCallService.me,
+            CallPerson(
+              id: 'ben:2',
+              name: 'Ben',
+              isMe: false,
+              isMuted: isMuted,
+              isEncrypted: true,
+              isTalking: isTalking,
+            ),
+          ],
+        );
+
+    _testDesktop('show who is talking and the delay', (tester) async {
+      await open(tester);
+      await join(tester);
+      showBen(isTalking: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Talking'), findsOneWidget);
+      expect(find.textContaining('23 ms'), findsOneWidget);
+      // The media server says so a moment longer than it is true.
+      showBen(isTalking: true, isMuted: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Talking'), findsNothing);
+    });
+
+    _testDesktop('change how loud one person is', (tester) async {
+      await open(tester);
+      await join(tester);
+      showBen();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Volume of Ana, for you'), findsNothing);
+      await tapOn(tester, find.byTooltip('Volume of Ben, for you'));
+      await tester.drag(find.byType(Slider), const Offset(-1000, 0));
+      await tester.pumpAndSettle();
+      expect(calls.volumes, {'ben:2': 0});
+      expect(settings.choice<num>('volume.ben'), 0);
+      await tapOn(tester, button('Back to normal'));
+      expect(calls.volumes, {'ben:2': 1});
+      await tapOn(tester, button('Done'));
+      expect(find.byType(Slider), findsNothing);
     });
 
     _testDesktop('say why one could not be joined', (tester) async {
@@ -552,6 +612,23 @@ void main() {
       expect(api.log, isNot(contains('read netcode ${posted.seq}')));
       await tapOn(tester, find.text('netcode'));
       expect(api.log, contains('read netcode ${posted.seq}'));
+    });
+
+    testWidgets('holds every call control, with very large text', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, size: _phone);
+      await app.session!.joinCall(
+        app.session!.server!.channels.firstWhere((c) => c.id == 'workshop'),
+        testKey: 'correct horse battery',
+      );
+      await tester.pumpAndSettle();
+      for (final text in ['Mute', 'Deafen', 'Leave']) {
+        expect(button(text).hitTestable(), findsOneWidget, reason: text);
+      }
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('fits with very large text', (tester) async {
