@@ -11,11 +11,17 @@ class ChannelList extends StatelessWidget {
     super.key,
     required this.session,
     required this.onSelected,
+    required this.onThreads,
+    this.isInThreads = false,
     this.showSelection = true,
   });
 
   final Session session;
   final void Function(Channel channel) onSelected;
+
+  /// Opens the list of followed threads.
+  final VoidCallback onThreads;
+  final bool isInThreads;
   final bool showSelection;
 
   @override
@@ -45,7 +51,8 @@ class ChannelList extends StatelessWidget {
     );
     Widget row(Channel channel) => _ChannelRow(
       channel: channel,
-      isSelected: showSelection && channel.id == session.channel?.id,
+      isSelected:
+          showSelection && !isInThreads && channel.id == session.channel?.id,
       isInCall: channel.id == session.callChannel?.id,
       onTap: () => onSelected(channel),
     );
@@ -53,6 +60,26 @@ class ChannelList extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
+        const SizedBox(height: 12),
+        ListButton(
+          icon: Icons.forum_outlined,
+          text: 'Threads',
+          label: [
+            'Followed threads',
+            if (server.mentionedThreads > 0)
+              '${server.mentionedThreads} with mentions',
+            if (server.unreadThreads > 0) '${server.unreadThreads} unread',
+          ].join(', '),
+          isBold: isInThreads || server.unreadThreads > 0,
+          isSelected: isInThreads,
+          colour: isInThreads || server.unreadThreads > 0
+              ? palette.listText
+              : palette.listMuted,
+          trailing: server.mentionedThreads > 0
+              ? _Badge(server.mentionedThreads)
+              : null,
+          onTap: onThreads,
+        ),
         for (final (kind, title) in const [
           (ChannelKind.voice, 'Voice'),
           (ChannelKind.text, 'Text'),
@@ -72,15 +99,21 @@ class ChannelList extends StatelessWidget {
                     row(channel),
               ],
           ],
-        if (server.permissions.contains('create_invites')) ...[
-          const SizedBox(height: 18),
+        const SizedBox(height: 18),
+        if (server.permissions.contains('manage_channels'))
+          ListButton(
+            icon: Icons.add,
+            text: 'Make a channel',
+            colour: palette.listMuted,
+            onTap: () => showChannelDialog(context, session),
+          ),
+        if (server.permissions.contains('create_invites'))
           ListButton(
             icon: Icons.person_add_alt,
             text: 'Invite people',
             colour: palette.listMuted,
             onTap: () => showInviteDialog(context, session),
           ),
-        ],
       ],
     );
   }

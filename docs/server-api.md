@@ -403,6 +403,47 @@ The app decides from them which live updates to show as notifications.
 - Load the settings again after a lost connection, since a change may have been missed.
 - Leaving a server forgets its settings.
 
+### The quiet connection for phones
+
+`/live` sends everything, which would keep waking a phone. An app in the background opens
+a WebSocket at `/me/notifications/live` instead, and sends nothing. The server sends one
+kind of message, at the start and whenever it changes:
+
+```json
+{
+  "notices": [
+    {
+      "message_id": "<message id>",
+      "server_id": "<server id>",
+      "server_name": "Home",
+      "channel_id": "<channel id>",
+      "channel_name": "general",
+      "thread_root_id": null,
+      "seq": 1042,
+      "author_name": "Ann",
+      "body": "Dinner at eight, <@user id>?",
+      "names": { "<user id>": "Ben" }
+    }
+  ]
+}
+```
+
+- `notices` is everything to show now. Clear any notification that is not in it.
+- It has one entry for each channel or thread: the newest unread message there that the
+  person wants to hear about. It holds at most 20, from the last day.
+- The server applies the settings above, and checks what the person may see each time it
+  sends something.
+- Changes are sent after 3 seconds, together. A message that is read at once on another
+  device never reaches the phone.
+- `body` holds the first 500 characters. `names` has the people it mentions. A message
+  with only files has an empty `body`.
+- After losing the connection, connect again. The first message has everything, so
+  remember what was shown before, and don't alert for it again.
+- The server pings every 240 seconds. Add `?ping_seconds=` to choose from 30 to 900. It
+  drops an app that is silent for two and a half times as long, and the app should do the
+  same.
+- The close codes are those of `/live`. This connection does not make someone online.
+
 ## Calls
 
 `POST /channels/{channel}/call` works in voice channels and needs `connect`. It returns
