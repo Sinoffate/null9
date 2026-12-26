@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+# "libcrux-secrets" is the name of a public Rust package. In a Cargo.lock list, the
+# default rule takes the name after it for a key.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+condition = "AND"
+paths = ['''(^|/)Cargo\.lock$''']
+regexTarget = "match"
+regexes = ['''^libcrux-secrets",\s+"[a-z][a-z0-9_-]{0,30}"$''']
