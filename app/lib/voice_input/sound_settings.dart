@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../call/microphone_test.dart';
+import '../call/noise_removal.dart';
 import 'voice_settings.dart';
 
 /// The microphone, the speaker, a test of both, and what opens the microphone.
@@ -105,6 +106,7 @@ class _SoundSettingsState extends State<SoundSettings> {
       await widget.test.start(
         microphone: _find(_microphones, widget.settings.microphoneId),
         speaker: _find(_speakers, widget.settings.speakerId),
+        noise: widget.settings.noise,
       );
     } on CallException catch (error) {
       if (!mounted || !identical(timer, _testLevel)) return;
@@ -124,7 +126,8 @@ class _SoundSettingsState extends State<SoundSettings> {
     widget.onChanged(settings);
   }
 
-  void _changeDevice(VoiceSettings settings) {
+  /// For what the test only looks at when it starts.
+  void _changeAndStopTest(VoiceSettings settings) {
     // Start the test again by hand, so nobody is surprised by the new speaker.
     if (_isTesting) _stopTest();
     _change(settings);
@@ -142,13 +145,36 @@ class _SoundSettingsState extends State<SoundSettings> {
           label: 'Microphone',
           devices: _microphones,
           chosen: settings.microphoneId,
-          onChosen: (id) => _changeDevice(settings.withMicrophone(id)),
+          onChosen: (id) => _changeAndStopTest(settings.withMicrophone(id)),
         ),
         _DeviceMenu(
           label: 'Speaker',
           devices: _speakers,
           chosen: settings.speakerId,
-          onChosen: (id) => _changeDevice(settings.withSpeaker(id)),
+          onChosen: (id) => _changeAndStopTest(settings.withSpeaker(id)),
+        ),
+        Text('Background noise', style: text.titleSmall),
+        SegmentedButton<NoiseSuppression>(
+          segments: const [
+            ButtonSegment(
+              value: NoiseSuppression.strong,
+              label: Text('Remove most'),
+            ),
+            ButtonSegment(
+              value: NoiseSuppression.builtIn,
+              label: Text('Remove some'),
+            ),
+            ButtonSegment(value: NoiseSuppression.off, label: Text('Keep')),
+          ],
+          selected: {settings.noise},
+          onSelectionChanged: (choices) =>
+              _changeAndStopTest(settings.withNoise(choices.first)),
+        ),
+        Text(
+          'This happens on your device, before anything is sent. Removing most '
+          'uses more of your processor. Where that does not work, such as on '
+          'phones, Null9 removes some.',
+          style: text.bodySmall,
         ),
         if (widget.callLevel == null) ...[
           FilledButton.tonal(

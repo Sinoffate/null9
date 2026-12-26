@@ -53,10 +53,15 @@ For changes in `call-keys/`, run the same four there, each for the whole
 workspace (`cargo fmt --all --check`, and `--workspace` for the others but `cargo deny`).
 They need no database.
 
+For changes in `app/packages/voice_cleaner/rust/`, run the same four there, with
+`--release` for clippy and the tests. They need no database, and download the noise model.
+
 For changes in `app/`, run these there:
 
 ```sh
 dart format --output=none --set-exit-if-changed .
 flutter analyze
 flutter test
+# After a change in packages/voice_cleaner/.
+(cd packages/voice_cleaner && flutter test)
 ```

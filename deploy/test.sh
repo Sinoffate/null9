@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
-if [ -e .env ] || [ -e secrets ] || [ -e files ]; then
+if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e settings.env ]; then
     echo "Error: a server is already set up here. This test would replace it." >&2
     exit 1
 fi
@@ -34,7 +34,7 @@ passed=false
 clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
-    rm -rf .env secrets files "$work"
+    rm -rf .env secrets files settings.env "$work"
 }
 trap clean_up EXIT
 trap 'exit 1' INT TERM
@@ -122,7 +122,20 @@ if [ -n "$(./setup.sh machine.example.ts.net 100.99.0.5 2>&1 >/dev/null)" ]; the
 fi
 echo "ok: setup warns about addresses that only work nearby"
 
-./setup.sh localhost >/dev/null
+if ! ./setup.sh localhost < /dev/null | grep -q NULL9_HOST_CONTACT || [ -e settings.env ]; then
+    echo "FAIL: setup.sh did not say that a contact is missing" >&2
+    exit 1
+fi
+# "script" gives it a terminal, so that it asks. Nothing in an answer may run or get lost.
+name="The \$HOME team"
+contact="a'b\"\$(id)#\\ <x@example.org>"
+printf '# mine\nNULL9_YOUNGEST_AGE=18' > settings.env
+printf '%s\n' "$name" "$contact" | script -qec "./setup.sh localhost" /dev/null >/dev/null
+answers=$(cat settings.env)
+if ./setup.sh localhost < /dev/null | grep -q NULL9_HOST_CONTACT || [ "$answers" != "$(cat settings.env)" ]; then
+    echo "FAIL: setup.sh did not keep the answers" >&2
+    exit 1
+fi
 docker compose up -d --build --quiet-pull --wait --wait-timeout 120
 
 # "localhost" gets a certificate from Caddy's own test authority.
@@ -135,6 +148,15 @@ until docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/
     sleep 1
 done
 echo "ok: starts with HTTPS"
+
+curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
+import json, os, sys
+about = json.load(sys.stdin)
+wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None}
+if about != wanted:
+    sys.exit(f"FAIL: expected {wanted}, got {about}")
+'
+echo "ok: people can see who runs the server, exactly as typed"
 
 expect "the admin API is not public" 404 "https://$site/twirp/livekit.RoomService/ListRooms"
 expect "joining needs a token" 401 "https://$site/rtc/validate?access_token=not-a-token"
@@ -215,7 +237,8 @@ if ./restore.sh "$work/backup" "$work/backup" >/dev/null 2>&1; then
     exit 1
 fi
 expect_name "a bad backup file changes nothing" "Changed after the backup"
-./restore.sh "$work/backup" "$work/files.tar" 2>/dev/null
+./restore.sh "$work/backup" "$work/files.tar" 2>/dev/null > "$work/restored"
+grep -q 'delete-account' "$work/restored" || { echo "FAIL: restore.sh does not say to delete accounts again" >&2; exit 1; }
 signed_out=$session
 expect "restoring signs everyone out" 401 "https://$site/api/v1/me" "$signed_out"
 sign_in
@@ -262,6 +285,15 @@ if ! as_server null9 || as_server postgres; then
     exit 1
 fi
 echo "ok: the Null9 server is not the database's administrator"
+
+echo "$password" | docker compose exec -T server /null9-server create-admin leaver >/dev/null
+if echo tester | docker compose exec -T server /null9-server delete-account leaver >/dev/null 2>&1 ||
+    ! echo leaver | docker compose exec -T server /null9-server delete-account leaver >/dev/null ||
+    echo leaver | docker compose exec -T server /null9-server delete-account leaver >/dev/null 2>&1; then
+    echo "FAIL: delete-account did not delete exactly the account that was confirmed" >&2
+    exit 1
+fi
+echo "ok: an account can be deleted on the server"
 
 # A refused row must not reach the database's log.
 if echo "$password" | docker compose exec -T server /null9-server create-admin tester 2>/dev/null; then

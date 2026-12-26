@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../notifications/notification_settings.dart';
+import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
@@ -41,6 +42,9 @@ class HttpNull9Api implements Null9Api {
 
   /// Far more than the server ever sends at once.
   static const _largestAnswer = 16 * 1024 * 1024;
+
+  /// The app asks this of servers that the person has not joined.
+  static const _largestAbout = 16 * 1024;
 
   Future<Object?> _ask(
     String method,
@@ -164,11 +168,14 @@ class HttpNull9Api implements Null9Api {
     _ => null,
   };
 
-  static Future<String> _read(HttpClientResponse response) async {
+  static Future<String> _read(
+    HttpClientResponse response, {
+    int limit = _largestAnswer,
+  }) async {
     final bytes = BytesBuilder(copy: false);
     await for (final part in response) {
       bytes.add(part);
-      if (bytes.length > _largestAnswer) throw ApiException.notNull9;
+      if (bytes.length > limit) throw ApiException.notNull9;
     }
     return utf8.decode(bytes.takeBytes());
   }
@@ -179,6 +186,33 @@ class HttpNull9Api implements Null9Api {
     'android' => 'Android',
     final other => other,
   };
+
+  @override
+  Future<HostInfo> about() async {
+    final (status, text) = await _guard(
+      (request) => () async {
+        final response = await request('GET', '/about');
+        final status = response.statusCode;
+        try {
+          return (status, await _read(response, limit: _largestAbout));
+        } on ApiException {
+          return (status, '');
+        } on FormatException {
+          return (status, '');
+        }
+      }().timeout(timeout),
+    );
+    // Those may work a little later.
+    if (status == HttpStatus.tooManyRequests || status >= 500) {
+      _answer(status, text);
+    }
+    if (status != HttpStatus.ok) return HostInfo.nothing;
+    try {
+      return HostInfo.read(jsonDecode(text));
+    } on FormatException {
+      return HostInfo.nothing;
+    }
+  }
 
   @override
   Future<SignedIn> signIn({
@@ -225,6 +259,10 @@ class HttpNull9Api implements Null9Api {
   Future<Account> me() => readAnswer(_ask('GET', '/me'), Account.fromJson);
 
   @override
+  Future<void> deleteAccount(String password) =>
+      _ask('POST', '/me/delete', body: {'password': password});
+
+  @override
   Future<List<ServerSummary>> servers() =>
       readAnswers(_ask('GET', '/servers'), ServerSummary.fromJson);
 
@@ -257,15 +295,28 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<void> handOver(String serverId, String userId) =>
+      _ask('PUT', '/servers/$serverId/owner', body: {'user_id': userId});
+
+  @override
+  Future<void> deleteServer(String serverId) =>
+      _ask('DELETE', '/servers/$serverId');
+
+  @override
   Future<String> createInvite(
     String serverId, {
     required int maxUses,
     required int expiresInHours,
+    String? roleId,
   }) => readAnswer(
     _ask(
       'POST',
       '/servers/$serverId/invites',
-      body: {'max_uses': maxUses, 'expires_in_hours': expiresInHours},
+      body: {
+        'max_uses': maxUses,
+        'expires_in_hours': expiresInHours,
+        'role_id': ?roleId,
+      },
     ),
     (json) => json['code'] as String,
   );

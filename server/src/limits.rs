@@ -50,6 +50,7 @@ pub struct Limits {
     sign_in_address: Bucket<IpAddr>,
     sign_in_account: Bucket<(IpAddr, String)>,
     register: Bucket<IpAddr>,
+    strangers: Bucket<IpAddr>,
     password: Bucket<Uuid>,
     names: Bucket<Uuid>,
     requests: Bucket<Uuid>,
@@ -67,6 +68,7 @@ impl Default for Limits {
             sign_in_address: Bucket::new(50.0, 0.2),
             sign_in_account: Bucket::new(10.0, 1.0 / 60.0),
             register: Bucket::new(20.0, 1.0 / 60.0),
+            strangers: Bucket::new(60.0, 1.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
             names: Bucket::new(10.0, 1.0 / 60.0),
             requests: Bucket::new(200.0, 20.0),
@@ -98,6 +100,11 @@ impl Limits {
 
     pub fn register(&self, address: IpAddr) -> Result<()> {
         self.register.take(network(address))
+    }
+
+    /// For reading what is open to everyone.
+    pub fn stranger(&self, address: IpAddr) -> Result<()> {
+        self.strangers.take(network(address))
     }
 
     pub fn password_change(&self, user: Uuid) -> Result<()> {

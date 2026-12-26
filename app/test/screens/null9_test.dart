@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
@@ -16,6 +18,10 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/updates/update_checks.dart';
+import 'package:null9/voice_input/talk_key_settings.dart';
+import 'package:null9/voice_input/voice_gate.dart';
+import 'package:null9/voice_input/voice_input.dart';
+import 'package:null9/voice_input/voice_settings.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
@@ -23,6 +29,8 @@ import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
 import '../fake_releases.dart';
 import '../fake_settings_store.dart';
+import '../fake_voice.dart';
+import '../voice_input/fake_watcher.dart';
 import '../notifications/fake_notices.dart';
 
 const _desktop = Size(1440, 900);
@@ -51,6 +59,8 @@ void main() {
   late FakeNull9Api api;
   late FakeLive live;
   late FakeCallService calls;
+  late FakeWatcher watcher;
+  late VoiceInput voice;
   late FakeSessionStore store;
   late AppModel app;
   late Settings settings;
@@ -64,6 +74,8 @@ void main() {
     calls = FakeCallService();
     store = FakeSessionStore();
     settings = Settings(FakeSettingsStore());
+    watcher = FakeWatcher();
+    voice = voiceFor(calls, watcher: watcher);
     releases = FakeReleases();
     // Most tests are not about the question at the first start.
     updates = UpdateChecks(settings, source: releases)..isOn = false;
@@ -87,9 +99,10 @@ void main() {
     }
     app = AppModel(
       store: store,
-      calls: calls,
+      voice: voice,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
+      settings: settings,
     );
     notices = FakeNotices();
     final notifications = AppNotifications(
@@ -175,10 +188,19 @@ void main() {
       );
     });
 
+    Future<void> useInvite(WidgetTester tester) async {
+      await tapOn(tester, button('I have an invite'));
+      await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      await tapOn(tester, button('Continue'));
+    }
+
     testWidgets('makes an account from an invite', (tester) async {
       await open(tester, isSignedIn: false, size: _phone);
       await tapOn(tester, button('I have an invite'));
       await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      expect(api.log, isEmpty, reason: 'nobody pressed Continue yet');
+      await tapOn(tester, button('Continue'));
+      expect(api.log.first, 'about');
       await tester.enterText(field('Name that others see'), 'Ann B');
       await tester.enterText(field('Username'), 'ann');
       await tester.enterText(
@@ -187,7 +209,107 @@ void main() {
       );
       await tester.ensureVisible(button('Make account'));
       await tapOn(tester, button('Make account'));
-      expect(api.log.first, 'register ann as Ann B with c0de');
+      expect(api.log, contains('register ann as Ann B with c0de'));
+    });
+
+    testWidgets('says who runs a server before anyone types', (tester) async {
+      api.host = HostInfo(
+        name: '**Ann** <b>',
+        contact: 'ann@example.org',
+        youngestAge: 13,
+        privacy: Uri.parse('https://example.org/privacy'),
+      );
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      await open(tester, isSignedIn: false);
+      await useInvite(tester);
+      expect(find.text('You are joining voice.example.org'), findsOneWidget);
+      expect(find.text('Run by: **Ann** <b>'), findsOneWidget);
+      expect(
+        find.text('Privacy notice: https://example.org/privacy'),
+        findsOneWidget,
+      );
+      expect(
+        message(
+          'You must be at least 13 to use this server. If you are younger, '
+          "please don't make an account.",
+        ),
+        findsOneWidget,
+      );
+      // It is said, never asked.
+      expect(find.byType(Checkbox), findsNothing);
+      final typing = tester.widget<EditableText>(field('Username'));
+      expect(typing.focusNode.hasFocus, isFalse);
+      await tapOn(tester, button('Copy'));
+      expect(copied, 'ann@example.org');
+    });
+
+    testWidgets('says what the host left out', (tester) async {
+      api.host = const HostInfo(name: 'Ann');
+      await open(tester, isSignedIn: false);
+      await useInvite(tester);
+      expect(find.text('Contact: not given'), findsOneWidget);
+      expect(find.textContaining('Privacy notice'), findsNothing);
+      expect(find.textContaining('not give a youngest age'), findsOneWidget);
+      expect(find.textContaining('Use the contact above'), findsNothing);
+      expect(find.textContaining('16'), findsNothing);
+    });
+
+    testWidgets('can join a server that says nothing', (tester) async {
+      api.host = HostInfo.nothing;
+      await open(tester, isSignedIn: false);
+      await useInvite(tester);
+      expect(find.textContaining('does not say who runs it'), findsOneWidget);
+      expect(button('Make account'), findsOneWidget);
+    });
+
+    testWidgets('keeps what was typed when going back', (tester) async {
+      await open(tester, isSignedIn: false);
+      api.failure = ApiException.offline;
+      await useInvite(tester);
+      expect(find.text(ApiException.offline.message), findsOneWidget);
+      expect(find.text('voice.example.org#c0de'), findsOneWidget);
+      api.failure = null;
+      await tapOn(tester, button('Continue'));
+      await tester.enterText(field('Username'), 'ann');
+      await tester.ensureVisible(button('Back'));
+      await tapOn(tester, button('Back'));
+      expect(find.text('voice.example.org#c0de'), findsOneWidget);
+      await tapOn(tester, button('Continue'));
+      expect(find.text('ann'), findsOneWidget);
+    });
+
+    testWidgets('fits a phone with very large text and long words', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final handle = tester.ensureSemantics();
+      api.host = HostInfo(
+        name: 'W' * 60,
+        contact: 'w' * 200,
+        youngestAge: 16,
+        privacy: Uri.parse('https://example.org/${'w' * 400}'),
+      );
+      await open(tester, isSignedIn: false, size: _phone);
+      await tester.ensureVisible(button('I have an invite'));
+      await tapOn(tester, button('I have an invite'));
+      await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      await tester.ensureVisible(button('Continue'));
+      await tapOn(tester, button('Continue'));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Make an account'), findsOneWidget);
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      handle.dispose();
     });
   });
 
@@ -780,6 +902,53 @@ void main() {
       isEncrypted: false,
     );
 
+    _testDesktop('say when others hear you', (tester) async {
+      await open(tester);
+      await join(tester);
+      expect(find.text('Opens when you speak'), findsOneWidget);
+      calls.level.add(0.5);
+      await tester.pump();
+      expect(find.text('Others hear you'), findsOneWidget);
+      expect(find.byIcon(Icons.mic), findsNWidgets(2));
+      await tapOn(tester, button('Mute'));
+      expect(find.text('You are muted'), findsOneWidget);
+    });
+
+    _testDesktop('say how to talk with a key', (tester) async {
+      await voice.change(const VoiceSettings(mode: VoiceMode.pushToTalk));
+      await open(tester);
+      await join(tester);
+      expect(find.text('Choose a key to talk in the settings'), findsOneWidget);
+      await voice.change(voice.settings.withTalkKey(HoldKey.f9));
+      await tester.pumpAndSettle();
+      expect(find.text('Hold F9 to talk'), findsOneWidget);
+      watcher.hold(true);
+      await tester.pump();
+      expect(find.text('Others hear you'), findsOneWidget);
+      watcher.hold(false);
+      await tester.pump(VoiceGate.keyTail);
+      await tester.pumpAndSettle();
+      expect(find.text('Hold F9 to talk'), findsOneWidget);
+      watcher.result = const CannotWatch(CannotWatchReason.systemError);
+      watcher.lose();
+      // The app was made outside the test's own time.
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('talk key does not work'), findsOneWidget);
+    });
+
+    _testDesktop('tell about an unplugged microphone', (tester) async {
+      await voice.change(voice.settings.withMicrophone('m2'));
+      await open(tester);
+      await join(tester);
+      calls.microphoneList = [calls.microphoneList.first];
+      await tester.pump(VoiceInput.deviceCheck);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Desk microphone'), findsOneWidget);
+      await tapOn(tester, button('OK'));
+      expect(find.textContaining('Desk microphone'), findsNothing);
+    });
+
     _testDesktop('stay encrypted while someone is muted', (tester) async {
       await open(tester);
       await join(tester);
@@ -1171,6 +1340,160 @@ void main() {
     });
   });
 
+  group('the account', () {
+    Future<void> openAccount(
+      WidgetTester tester, {
+      Size size = _desktop,
+    }) async {
+      await open(tester, size: size);
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+      if (size == _phone) await tapOn(tester, find.text('Account'));
+    }
+
+    Future<void> openDeletion(
+      WidgetTester tester, {
+      Size size = _desktop,
+    }) async {
+      await openAccount(tester, size: size);
+      await tapOn(tester, button('Delete account'));
+    }
+
+    ServerDetails owned(String id, String name) => ServerDetails(
+      id: id,
+      name: name,
+      seq: 100,
+      ownerId: 'ann',
+      channels: api.serverList.first.channels,
+    );
+
+    _testDesktop('shows who runs the server', (tester) async {
+      await openAccount(tester);
+      expect(find.text('ann on voice.example.org'), findsOneWidget);
+      expect(find.text('Run by: Ann'), findsOneWidget);
+      expect(
+        message('You must be at least 16 to use this server.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('You are joining'), findsNothing);
+    });
+
+    _testDesktop('says when it cannot, and tries again', (tester) async {
+      await open(tester);
+      api.failure = ApiException.offline;
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+      expect(find.text('Could not reach the server'), findsOneWidget);
+      api.failure = null;
+      await tapOn(tester, button('Try again'));
+      expect(find.text('Run by: Ann'), findsOneWidget);
+    });
+
+    _testDesktop('is deleted with the password', (tester) async {
+      await openDeletion(tester);
+      expect(
+        message(
+          'This deletes your account on voice.example.org and in every server '
+          'there. It cannot be undone.',
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(api.log, isNot(contains(startsWith('delete account'))));
+      await tapOn(tester, button('Delete my account'));
+      expect(api.log, contains('delete account with long enough'));
+      expect(find.textContaining('Your account was deleted.'), findsOneWidget);
+      expect(button('Join server'), findsOneWidget);
+    });
+
+    _testDesktop('stays after a wrong password or no answer', (tester) async {
+      await openDeletion(tester);
+      const wrong = 'That is not your password. Nothing was deleted.';
+      api.failure = const ApiException(ApiProblem.forbidden, wrong);
+      await tapOn(tester, button('Delete my account'));
+      expect(find.text(wrong), findsOneWidget);
+      api.failure = ApiException.offline;
+      await tapOn(tester, button('Delete my account'));
+      expect(find.text(perhapsDeleted), findsOneWidget);
+      await tapOn(tester, button('Cancel'));
+      expect(find.text('About this server'), findsOneWidget);
+    });
+
+    _testDesktop('waits until their servers are gone', (tester) async {
+      api.serverList = [owned('s1', 'nullHybrid'), owned('s2', 'Friday raids')];
+      await openDeletion(tester);
+      expect(find.textContaining('You own 2 servers.'), findsOneWidget);
+      expect(field('Password'), findsNothing);
+
+      await tapOn(tester, button('Hand over').first);
+      await tapOn(tester, find.text('Ben'));
+      await tapOn(tester, button('Hand over').last);
+      expect(api.log, contains('hand s1 to $benId'));
+      expect(find.textContaining('You own 1 server.'), findsOneWidget);
+
+      await tapOn(tester, button('Delete server'));
+      expect(find.text('Delete Friday raids?'), findsOneWidget);
+      expect(api.log, isNot(contains('delete server s2')));
+      await tapOn(tester, button('Delete server').last);
+      expect(api.log, contains('delete server s2'));
+      expect(field('Password'), findsOneWidget);
+    });
+
+    _testDesktop('says that the call ends, and keeps its controls', (
+      tester,
+    ) async {
+      await open(tester);
+      await tapOn(tester, find.text('Workshop'));
+      await tapOn(tester, button('Join call'));
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, button('Delete account'));
+      expect(find.text('You will leave the call you are in.'), findsOneWidget);
+      await tapOn(tester, button('Mute'));
+      expect(calls.state.value.isMuted, isTrue);
+    });
+
+    _testDesktop('of someone else leaves an empty place', (tester) async {
+      final root = api.post('netcode', 'their words');
+      api.post('netcode', 'an answer', by: 'ann', root: root.id);
+      api.eraseAuthor(benId);
+      await open(tester);
+      expect(find.text('Deleted account'), findsOneWidget);
+      expect(find.text('This message was deleted.'), findsOneWidget);
+      expect(find.text('D'), findsNothing);
+    });
+
+    for (final size in [_desktop, _phone]) {
+      testWidgets('can be read and used at $size', (tester) async {
+        final handle = tester.ensureSemantics();
+        if (size == _phone) {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          api.serverList = [owned('s1', 'A server with a rather long name')];
+        }
+        await openAccount(tester, size: size);
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await tester.scrollUntilVisible(
+          button('Delete account'),
+          200,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tapOn(tester, button('Delete account'));
+        for (var n = 0; n < 4; n++) {
+          expect(tester.takeException(), isNull);
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          await tester.drag(find.byType(ListView).last, const Offset(0, -400));
+          await tester.pumpAndSettle();
+        }
+        handle.dispose();
+      });
+    }
+  });
+
   group('settings', () {
     Future<void> openSettings(WidgetTester tester) async {
       await tapOn(tester, find.byTooltip('You'));
@@ -1182,7 +1505,7 @@ void main() {
       await tapOn(tester, find.text('Workshop'));
       await tapOn(tester, button('Join call'));
       await openSettings(tester);
-      expect(find.text('Colors'), findsOneWidget);
+      expect(find.text('About this server'), findsOneWidget);
       await tapOn(tester, button('Mute'));
       expect(calls.state.value.isMuted, isTrue);
       await tapOn(tester, find.text('Updates'));
@@ -1192,6 +1515,34 @@ void main() {
       await openSettings(tester);
       await tapOn(tester, find.text('In Workshop'));
       expect(find.text('Colors'), findsNothing);
+    });
+
+    _testDesktop('hold the microphone choices, also in a call', (tester) async {
+      await open(tester);
+      await openSettings(tester);
+      await tapOn(tester, find.text('Voice and sound'));
+      expect(button('Test my microphone'), findsOneWidget);
+      await tapOn(tester, find.text('While I hold a key'));
+      expect(voice.settings.mode, VoiceMode.pushToTalk);
+      await tapOn(tester, find.text('Shortcuts'));
+      expect(find.byType(TalkKeySettings), findsOneWidget);
+      await tapOn(tester, find.text('Voice and sound'));
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      await tester.pumpAndSettle();
+      expect(button('Test my microphone'), findsNothing);
+      calls.level.add(0.5);
+      await tester.pump();
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.5,
+      );
+      calls.state.value = const CallState();
+      await tester.pumpAndSettle();
+      expect(button('Test my microphone'), findsOneWidget);
     });
 
     _testDesktop('close when a server is chosen', (tester) async {
@@ -1204,6 +1555,7 @@ void main() {
     _testDesktop('change the look of the whole app', (tester) async {
       await open(tester);
       await openSettings(tester);
+      await tapOn(tester, find.text('Look'));
       await tapOn(tester, find.text('Ember'));
       expect(settings.look.name, 'Ember');
       final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -1247,7 +1599,7 @@ void main() {
         settings.saveTheme(Look.readyMade.last.copyWith(name: 'Mine'));
         await open(tester, size: size);
         await openSettings(tester);
-        if (size == _phone) await tapOn(tester, find.text('Look'));
+        await tapOn(tester, find.text('Look'));
         for (var n = 0; n < 4; n++) {
           await expectLater(tester, meetsGuideline(textContrastGuideline));
           await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));

@@ -18,17 +18,27 @@ The first version of the app, for testing calls between a few people.
   person, and see who a change affects before you save it.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Make private channels, and put channels in groups that share their permissions.
+- Moderate a server: time people out, remove or ban them, and read a log of who changed
+  what.
+- Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
   disturb. Your choices follow you to your other devices.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
-- Join a call that is encrypted between the people in it. Everyone types the same test
-  key for now.
+- Join a call that is encrypted between the people in it. Their apps agree on the keys by
+  themselves, and make new ones whenever someone joins or leaves.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call.
+- Test your microphone, and choose if it opens when you speak or while you hold a key,
+  also when a game is in front. The call bar always says whether others hear you.
+- Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows
+  and Linux. You can turn this down or off in the settings.
 - See who is talking, and change how loud each person is for you.
-- Share a screen or a window from Linux, at the frame rate you choose.
+- Share a screen or a window from Windows or Linux, at the frame rate and picture height
+  you choose.
+- See who runs a server, how to reach them and its youngest age before you make an account.
+- Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
@@ -38,4 +48,7 @@ The first version of the app, for testing calls between a few people.
 ### Known problems
 
 - On Linux with Wayland, only whole screens can be shared, and the desktop asks twice.
-- Calls have not been tried on Windows or Android yet.
+- Calls and screen sharing have not been tried on Windows or Android yet.
+- You cannot check yet that nobody else was let into a call in secret. That takes a code to
+  compare, which the app does not show yet.
+- On Android, there are no notifications, and you cannot share your screen.

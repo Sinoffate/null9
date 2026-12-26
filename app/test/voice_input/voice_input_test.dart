@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -68,6 +69,16 @@ void main() {
       microphoneTest.start();
       join(async);
       expect(microphoneTest.isRunning, isFalse);
+    });
+  });
+
+  test('the choice for background noise reaches the calls', () {
+    run(const VoiceSettings(noise: NoiseSuppression.off), (async) {
+      expect(calls.noiseSuppression, NoiseSuppression.off);
+      input.change(input.settings.withNoise(NoiseSuppression.builtIn));
+      async.flushMicrotasks();
+      expect(calls.noiseSuppression, NoiseSuppression.builtIn);
+      expect(saved.single.noise, NoiseSuppression.builtIn);
     });
   });
 

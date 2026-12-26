@@ -9,6 +9,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../files/attach_files.dart';
 import '../files/outgoing_file.dart';
+import '../permissions/timeouts.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
@@ -433,6 +434,8 @@ class _TimelineViewState extends State<TimelineView>
                       : null,
                   onSend: _send,
                 )
+              : _session.server?.timedOutUntil != null
+              ? TimeoutNote(until: _session.server!.timedOutUntil!)
               : Text(
                   'You can read this channel but not write in it. Ask someone '
                   'who manages the server.',

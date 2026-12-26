@@ -28,6 +28,7 @@ class VoiceInput extends ChangeNotifier {
     );
     _lost = watcher?.lost.listen((_) => unawaited(_applyGate()));
     calls.state.addListener(_onCall);
+    unawaited(calls.setNoiseSuppression(_settings.noise));
   }
 
   final CallService calls;
@@ -71,8 +72,12 @@ class VoiceInput extends ChangeNotifier {
   late final _speaker = _Device('speaker', calls.speakers, calls.useSpeaker);
 
   /// Joins with the microphone closed, whatever the mode.
-  Future<void> join(CallAccess access) async {
+  ///
+  /// Leaving before the call service knows of the call can't cancel it there, so
+  /// [isCancelled] is asked again before that.
+  Future<void> join(CallAccess access, {bool Function()? isCancelled}) async {
     await test.stop();
+    if (isCancelled?.call() ?? false) return;
     await calls.join(access, microphoneOpen: false);
   }
 
@@ -90,6 +95,9 @@ class VoiceInput extends ChangeNotifier {
       } else if (settings.talkKey != old.talkKey) {
         await _tryKey();
       }
+    }
+    if (settings.noise != old.noise) {
+      await calls.setNoiseSuppression(settings.noise);
     }
     if (_isInCall) await _checkDevices();
   }

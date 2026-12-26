@@ -12,6 +12,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/updates/update_checks.dart';
 
+import '../fake_voice.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
@@ -62,10 +63,12 @@ ServerDetails serverWith({
   String ownerId = 'ann',
   Set<String> held = all,
   int seq = 100,
+  DateTime? timedOutUntil,
 }) => ServerDetails(
   id: 's1',
   name: 'nullHybrid',
   seq: seq,
+  timedOutUntil: timedOutUntil,
   ownerId: ownerId,
   permissions: held,
   roles: roles,
@@ -131,6 +134,7 @@ class OpenApp {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final settings = Settings(FakeSettingsStore());
     app = AppModel(
       store: FakeSessionStore()
         ..saved = SavedSession(
@@ -138,11 +142,11 @@ class OpenApp {
           'token',
           api.account,
         ),
-      calls: calls,
+      voice: voiceFor(calls),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
+      settings: settings,
     );
-    final settings = Settings(FakeSettingsStore());
     final notifications = AppNotifications(
       app: app,
       device: settings,

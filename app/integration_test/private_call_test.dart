@@ -12,7 +12,9 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/state/session.dart';
+import 'package:null9/voice_input/voice_settings.dart';
 
+import '../test/fake_voice.dart';
 import 'test_server.dart';
 
 Future<void> _until(String what, bool Function() isTrue) async {
@@ -76,8 +78,9 @@ void main() {
       api: api,
       account: await api.me(),
       connectLive: () => connectLive(address, person.token),
-      calls: service,
-      onSignedOut: () => fail('Signed out'),
+      // Open whatever is heard, so that the sound never stops.
+      voice: voiceFor(service, settings: const VoiceSettings(threshold: 0)),
+      onEnded: (end) => fail('$end'),
     );
     addTearDown(session.dispose);
     session.start();

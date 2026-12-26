@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/voice_input/sound_settings.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -58,6 +59,20 @@ void main() {
     await tester.pump();
     expect(test.isRunning, isFalse);
     expect(level(tester), 0);
+  });
+
+  testWidgets('the test uses the choice for background noise', (tester) async {
+    await show(tester);
+    await tester.tap(find.text('Test my microphone'));
+    await tester.pump();
+    expect(test.noise, NoiseSuppression.strong);
+    await tester.tap(find.text('Keep'));
+    await tester.pump();
+    expect(settings.noise, NoiseSuppression.off);
+    expect(test.isRunning, isFalse);
+    await tester.tap(find.text('Test my microphone'));
+    await tester.pump();
+    expect(test.noise, NoiseSuppression.off);
   });
 
   testWidgets('leaving the page stops the test', (tester) async {
