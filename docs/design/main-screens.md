@@ -98,19 +98,27 @@ other screens, and the full call screen has a large hold-to-talk button.
 | Talking, muted, deafened | Live state for everyone in the call |
 | Delay to the server | Measured by the app |
 | Volume for each person | Kept on the device |
-| Whether the call is private | A real check from the call key design, never a fixed label |
-| Call code, opened from the private sign | Six groups of five digits that people can compare |
-| Notice when someone joins, and warnings such as "Tess is on a new device" | Changes to the encryption group |
+| "Encrypted" | Every check in [call keys](../call-keys.md) passing, never a fixed label |
+| "Code compared", "Compared with 1 of 3" or "Code not compared" | Who this person has ticked, kept on the device until the call ends |
+| Call code, opened from either sign | All six groups of five digits |
+| "Tess joined", "Tess is back" or a warning that "Tess is on a new device" | Changes to the encryption group, and the device keys seen in this call |
 | Join, move and leave | A call access token, and a clear reason when refused |
 
-![Desktop call with the call code open, a new-device warning and a join notice](desktop-call-privacy.png)
+![Desktop call with the call code open and a new-device warning](desktop-call-privacy.png)
 
 - The call code vouches only for people who have compared it. The text beside it says
   so, and says that comparing outside Null9 is safer than reading it aloud.
 - In step 2 the new-device warning covers changes during one call. From roadmap step 3
   the app remembers devices between calls too.
-- "Encrypted" and "code compared" are shown separately. [Call keys](../call-keys.md)
-  says when each one is true.
+- "Encrypted" and "code compared" are two signs, each with its own icon and words. No
+  single sign stands for both, because an impostor's call is encrypted too.
+- People tick each person whose code matched. "Code compared" appears only when everyone
+  else in the call is ticked. The app never ticks anyone by itself.
+- When any other device joins, even one seen earlier in the call, or a new group starts,
+  every tick clears and the sign says "Code not compared". Someone leaving and the hourly
+  key change alter the code but keep the ticks.
+- The same device key returning is announced as "back". A different key is announced as a
+  new device.
 
 ## Watching a shared screen
 
@@ -181,32 +189,50 @@ People start from a ready-made theme and change it with a live preview. The
   outside it is refused.
 - Fonts come only from a built-in list. A theme's name has a length limit and is
   shown as plain text.
-- Mute, deafen, leave, the private sign and security warnings always show, with a
+- Mute, deafen, leave, both call signs and security warnings always show, with a
   minimum contrast that no theme can lower.
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
 
 ## When something is missing or wrong
 
-![A new server that has no channels yet](desktop-empty-server.png)
+![A new server with Lounge and general, asking for an invite](desktop-new-server.png)
+
+![Making a voice or text channel](desktop-make-channel.png)
 
 ![Desktop chat offline while the call goes on](desktop-chat-offline.png)
 
 ![Android call reconnecting](android-reconnecting.png)
 
-![Android call that is not private, with sound, microphone and sharing stopped](android-not-private.png)
+![Android call stopped because the encryption check failed](android-encryption-failed.png)
 
-- **Empty server:** offers to make the first voice or text channel, or to invite people. Someone who may
-  not make channels is told who can.
+![Android call with the microphone blocked](android-microphone-blocked.png)
+
+![Desktop message after the system refused to share the screen](desktop-share-refused.png)
+
+![Desktop message about a channel this person may not join](desktop-no-permission.png)
+
+- **New server:** opens on the text channel "general" beside the voice channel "Lounge",
+  and offers to make an invite. It starts with one use and seven days.
+- **Making a channel:** the window says that voice or text cannot be changed later.
+- **No channels left:** if all of them were deleted, the screen offers to make the first
+  one. Someone who may not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay
   in place, marked as waiting, and are sent once.
-- **Reconnecting:** says so in words. Mute still works and keeps its setting.
-- **Not private:** when the privacy check fails, the app stops the microphone, every
-  screen share and all sound from the call, because that sound may not come from the
-  person shown. Share is disabled. The only ways on are to join again or leave. There is no way to continue without privacy.
+- **Reconnecting:** covers a lost connection and a new call group. Sound and sharing stop,
+  and start again by themselves only once every encryption check passes. Mute still works
+  and keeps its setting. After a new group, the code counts as not compared.
+- **Encryption check failed:** the app stops the microphone, every screen share and all
+  sound from the call, because that sound may not come from the person shown. Share is
+  disabled. The only ways on are to join again or leave. There is no way to continue
+  without encryption.
+- **Microphone blocked:** the person can still listen. The button opens the system's
+  settings, and the microphone works as soon as it is allowed, without joining again.
+- **Screen capture refused:** the call goes on. "Try again" opens the choice once more.
+  Closing the system's window counts as cancelling and is not treated as a fault.
+- **No permission:** names the channel or action, and says to ask someone who manages the
+  server. A channel that someone may not see is never named.
 - **Loading:** keep the last known list on screen and mark it as updating.
-- **Not drawn yet:** no permission, microphone blocked, and screen capture refused. Each
-  says what happened and how to fix it.
 
 ## Open question
 
