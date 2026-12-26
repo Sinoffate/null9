@@ -7,6 +7,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
 import '../voice_input/voice_input.dart';
 import 'call_volumes.dart';
@@ -27,9 +28,13 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.deviceKey,
   });
 
   final SessionStore store;
+
+  /// Null keeps this device's key in memory only.
+  final DeviceKeyStore? deviceKey;
 
   /// Every call goes through this, so that the microphone starts closed.
   final VoiceInput voice;
@@ -117,6 +122,8 @@ class AppModel extends ChangeNotifier {
     }();
     api.token = token;
     notice = null;
+    // One could be left from a sign-in that ended badly. This one gets its own.
+    await _eraseDeviceKey();
     try {
       await store.save(SavedSession(address, token, account));
       _isSaved = true;
@@ -138,6 +145,7 @@ class AppModel extends ChangeNotifier {
       connectLive: () => connectLive(address, token),
       voice: voice,
       onEnded: _onEnded,
+      deviceKey: deviceKey,
     );
     opened.start();
   }
@@ -186,6 +194,14 @@ class AppModel extends ChangeNotifier {
     notice = reason;
     notifyListeners();
     closing.dispose();
+    final isKeyErased = await _eraseDeviceKey();
+    if (!isKeyErased) {
+      notice = [
+        ?reason,
+        "This device's key could not be erased from the system's key store.",
+      ].join(' ');
+      notifyListeners();
+    }
     try {
       await store.clear();
       _isSaved = false;
@@ -193,6 +209,16 @@ class AppModel extends ChangeNotifier {
       // Nothing to erase if it was never saved.
     }
     return !_isSaved;
+  }
+
+  /// Answers whether no device key is left on this device.
+  Future<bool> _eraseDeviceKey() async {
+    try {
+      await deviceKey?.clear();
+      return true;
+    } on DeviceKeyStoreException {
+      return !(deviceKey?.wasSaved ?? false);
+    }
   }
 
   void dismissNotice() {

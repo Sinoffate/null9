@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'call_encryption.dart';
 import 'call_key_library.dart';
@@ -26,19 +27,118 @@ abstract interface class KeyChannel {
   String nameOf(String userId);
 }
 
-/// Our device key on one server, from signing in to signing out or closing the app. So
-/// others can tell that the same device came back.
+/// Keeps the device key of one sign-in, in the system's key store and nowhere else.
+abstract interface class DeviceKeyStore {
+  /// Whether a key was saved and never deleted on purpose. This is known even if the key
+  /// store has lost it.
+  bool get wasSaved;
+
+  /// What was saved, or null. Throws a [DeviceKeyStoreException] if it can't be read now.
+  Future<String?> load();
+  Future<void> save(String key);
+  Future<void> clear();
+}
+
+/// The system's key store could not be used.
+class DeviceKeyStoreException implements Exception {
+  const DeviceKeyStoreException();
+}
+
+/// Why others will see this device as a new one.
+enum DeviceKeyProblem {
+  /// The key store has lost the key, or it is damaged. There will be a new one.
+  lost,
+
+  /// The key store can't be used, so this key is gone once the app closes.
+  notKept,
+}
+
+/// Our device key on one server, from signing in to signing out. So others can tell that
+/// the same device came back.
 class CallDevices {
-  final _kept = <String, CallDevice>{};
+  /// Without a [store], the key is gone once the app closes. [onProblem] runs before a
+  /// new key is made.
+  CallDevices({this._store, this._onProblem});
+
+  final DeviceKeyStore? _store;
+  final void Function(DeviceKeyProblem problem)? _onProblem;
+  final _kept = <String, Future<CallDevice>>{};
+  bool _isDisposed = false;
 
   /// Our device for one call. Dispose it afterwards, with its unused key packages.
-  CallDevice forCall(String identity) =>
-      (_kept[identity] ??= CallDevice(identity: identity)).forCall();
+  Future<CallDevice> forCall(String identity) async {
+    // Only the first belongs to this sign-in. No honest server names us differently later.
+    final store = _kept.isEmpty && !_isDisposed ? _store : null;
+    try {
+      final device = await (_kept[identity] ??= _open(identity, store));
+      return device.forCall();
+    } on CallKeyError {
+      unawaited(_kept.remove(identity));
+      rethrow;
+    }
+  }
+
+  Future<CallDevice> _open(String identity, DeviceKeyStore? store) async {
+    if (store == null) return CallDevice(identity: identity);
+    final String? saved;
+    try {
+      saved = await store.load();
+    } on DeviceKeyStoreException {
+      // It may only be locked, so the key in there is left alone.
+      _onProblem?.call(DeviceKeyProblem.notKept);
+      return CallDevice(identity: identity);
+    }
+    if (saved != null) {
+      if (_decode(identity, saved) case final device?) return device;
+    }
+    if (saved != null || store.wasSaved) {
+      _onProblem?.call(DeviceKeyProblem.lost);
+    }
+    final device = CallDevice(identity: identity);
+    if (_isDisposed) return device;
+    try {
+      await store.save(_encode(identity, device));
+      // Signing out has already cleared the store, and must stay the last word.
+      if (_isDisposed) await store.clear();
+    } on DeviceKeyStoreException {
+      if (!_isDisposed) _onProblem?.call(DeviceKeyProblem.notKept);
+    }
+    return device;
+  }
+
+  static String _encode(String identity, CallDevice device) {
+    final key = device.save();
+    try {
+      return jsonEncode({'device': identity, 'key': base64Encode(key)});
+    } finally {
+      key.fillRange(0, key.length, 0);
+    }
+  }
+
+  /// Null if it is damaged, or belongs to another sign-in.
+  static CallDevice? _decode(String identity, String saved) {
+    Uint8List? key;
+    try {
+      final json = jsonDecode(saved) as Map<String, Object?>;
+      if (json['device'] != identity) return null;
+      key = base64Decode(json['key'] as String);
+      return CallDevice.load(identity: identity, saved: key);
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    } on CallKeyError {
+      return null;
+    } finally {
+      key?.fillRange(0, key.length, 0);
+    }
+  }
 
   /// Forgets the key. A call that is still ending has its own hold on it.
   void dispose() {
+    _isDisposed = true;
     for (final device in _kept.values) {
-      device.dispose();
+      device.then((device) => device.dispose()).ignore();
     }
     _kept.clear();
   }
@@ -78,7 +178,7 @@ class CallKeyLink {
     return CallKeyLink._(
       channel,
       me,
-      channel.devices.forCall(me),
+      await channel.devices.forCall(me),
       encryption,
       onChanged,
     );

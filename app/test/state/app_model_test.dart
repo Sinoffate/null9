@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
@@ -15,12 +16,32 @@ import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
 
+class _DeviceKey implements DeviceKeyStore {
+  bool isBroken = false;
+
+  @override
+  bool wasSaved = false;
+
+  @override
+  Future<String?> load() async => null;
+
+  @override
+  Future<void> save(String key) async => wasSaved = true;
+
+  @override
+  Future<void> clear() async {
+    if (isBroken) throw const DeviceKeyStoreException();
+    wasSaved = false;
+  }
+}
+
 void main() {
   late FakeNull9Api api;
   late FakeSessionStore store;
   late AppModel app;
   late FakeLive live;
   late Settings settings;
+  late _DeviceKey deviceKey;
   final address = ServerAddress.parse('voice.example.org');
 
   setUp(() {
@@ -28,8 +49,10 @@ void main() {
     store = FakeSessionStore();
     live = FakeLive();
     settings = Settings(FakeSettingsStore());
+    deviceKey = _DeviceKey();
     app = AppModel(
       store: store,
+      deviceKey: deviceKey,
       voice: voiceFor(FakeCallService()),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
@@ -109,6 +132,50 @@ void main() {
     store.isBroken = true;
     await app.signOut();
     expect(app.notice, isNull);
+  });
+
+  group("this device's key", () {
+    Future<void> signIn() =>
+        app.signIn(address, username: 'ann', password: 'long enough');
+
+    test('goes with the sign-in, whoever ends it', () async {
+      await app.start();
+      await signIn();
+      await deviceKey.save('');
+      await app.signOut();
+      expect(deviceKey.wasSaved, isFalse);
+
+      await signIn();
+      await deviceKey.save('');
+      await pumpEventQueue();
+      live.drop(4001);
+      await pumpEventQueue();
+      expect(app.session, isNull);
+      expect(deviceKey.wasSaved, isFalse);
+    });
+
+    test('stays when the app starts again', () async {
+      await deviceKey.save('');
+      store.saved = SavedSession(address, 'old-token', FakeNull9Api.ann);
+      await app.start();
+      expect(deviceKey.wasSaved, isTrue);
+    });
+
+    test('of an earlier sign-in is not used for a new one', () async {
+      await deviceKey.save('');
+      await app.start();
+      await signIn();
+      expect(deviceKey.wasSaved, isFalse);
+    });
+
+    test('is not left behind without a word', () async {
+      await app.start();
+      await signIn();
+      await deviceKey.save('');
+      deviceKey.isBroken = true;
+      await app.signOut();
+      expect(app.notice, contains('key could not be erased'));
+    });
   });
 
   test('says why when the session has ended', () async {

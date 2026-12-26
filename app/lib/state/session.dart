@@ -69,7 +69,19 @@ class Session extends ChangeNotifier {
     required Future<LiveSocket> Function() connectLive,
     required this.voice,
     required this._onEnded,
+    DeviceKeyStore? deviceKey,
   }) {
+    _callDevices = CallDevices(
+      store: deviceKey,
+      onProblem: (problem) => _sayOfCall(switch (problem) {
+        DeviceKeyProblem.lost =>
+          "This device's key is gone from the system's key store. It gets a new "
+              'one, so others will see it as a new device.',
+        DeviceKeyProblem.notKept =>
+          "The system's key store can't be used, so others will see this as a new "
+              'device each time you start Null9.',
+      }),
+    );
     api.onSignedOut = _onSignedOut;
     _live = LiveUpdates(
       connect: connectLive,
@@ -156,7 +168,7 @@ class Session extends ChangeNotifier {
 
   // These run at once, because sending and playing must stop before the server
   // hears that something changed.
-  final _callDevices = CallDevices();
+  late final CallDevices _callDevices;
   final _callMessages = StreamController<Json>.broadcast(sync: true);
   final _callConnections = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
