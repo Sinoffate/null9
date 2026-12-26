@@ -9,6 +9,9 @@ import 'image_check.dart';
 /// code has never heard of goes too. So does anything after the end of the picture,
 /// where phones put video clips and extra photos.
 ///
+/// Two things stay: the colour profile, which can name the screen or camera, and any
+/// unknown part inside a frame of an animated WebP.
+///
 /// Returns null when the file is damaged or is not a picture that
 /// [readImageFacts] knows. It may then still hold such details.
 Uint8List? removePhotoDetails(Uint8List bytes) {
@@ -44,6 +47,7 @@ Uint8List? _cleanJpeg(Uint8List bytes) {
       result.add([0xFF, 0xD9]);
       return result.takeBytes();
     }
+    if (isBareJpegMarker(marker)) return null;
     final end = pos + 2 + data.getUint16(pos + 2);
     if (end < pos + 4) return null;
     final part = Uint8List.sublistView(bytes, pos, end);
@@ -52,9 +56,11 @@ Uint8List? _cleanJpeg(Uint8List bytes) {
       if (orientation == 1) {
         orientation = _orientation(Uint8List.sublistView(part, 10));
       }
+    } else if (marker == 0xE0 && startsWithBytes(part, 4, 'JFIF\u0000')) {
+      result.add(_withoutPreview(part));
     } else if (_keepInJpeg(marker, part)) {
       // Phones store a sideways picture and a note to turn it.
-      if (!wroteOrientation && orientation != 1 && marker != 0xE0) {
+      if (!wroteOrientation && orientation != 1) {
         result.add(_orientationPart(orientation));
         wroteOrientation = true;
       }
@@ -76,13 +82,17 @@ Uint8List? _cleanJpeg(Uint8List bytes) {
 }
 
 bool _keepInJpeg(int marker, Uint8List part) => switch (marker) {
-  0xE0 => startsWithBytes(part, 4, 'JFIF\u0000'),
   0xE2 => startsWithBytes(part, 4, 'ICC_PROFILE\u0000'),
   0xEE => startsWithBytes(part, 4, 'Adobe'),
   // Tables, sizes and picture data.
   >= 0xC0 && <= 0xDF => true,
   _ => false,
 };
+
+/// The JFIF part, which says how dense the pixels are, without its small preview. The
+/// preview can show what someone cropped out.
+Uint8List _withoutPreview(Uint8List part) =>
+    Uint8List.fromList([0xFF, 0xE0, 0, 16, ...part.sublist(4, 16), 0, 0]);
 
 /// Reads which way up the picture is, from 1 to 8. 1 is upright.
 int _orientation(Uint8List tiff) {
@@ -161,7 +171,6 @@ Uint8List? _cleanWebp(Uint8List bytes) {
 
 Uint8List? _cleanGif(Uint8List bytes) {
   final result = BytesBuilder(copy: false);
-  int colours(int flags) => flags & 0x80 == 0 ? 0 : 3 << ((flags & 7) + 1);
 
   /// The end of a run of data blocks, each led by its length and closed by a 0.
   int afterBlocks(int from) {
@@ -172,7 +181,7 @@ Uint8List? _cleanGif(Uint8List bytes) {
     return pos + 1;
   }
 
-  var pos = 13 + colours(bytes[10]);
+  var pos = 13 + gifColourBytes(bytes[10]);
   result.add(Uint8List.sublistView(bytes, 0, pos));
   while (true) {
     switch (bytes[pos]) {
@@ -181,7 +190,7 @@ Uint8List? _cleanGif(Uint8List bytes) {
         return result.takeBytes();
       case 0x2C:
         // An outline, its colours, one byte of settings, then the picture data.
-        final end = afterBlocks(pos + 10 + colours(bytes[pos + 9]) + 1);
+        final end = afterBlocks(pos + 10 + gifColourBytes(bytes[pos + 9]) + 1);
         result.add(Uint8List.sublistView(bytes, pos, end));
         pos = end;
       case 0x21:

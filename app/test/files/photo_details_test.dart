@@ -45,6 +45,32 @@ void main() {
     });
   }
 
+  test('removes the small preview at the start of a JPEG', () async {
+    final jpeg = _read('plain.jpg');
+    expect(latin1.decode(jpeg.sublist(6, 10)), 'JFIF');
+    final secret = 'SECRET123'.codeUnits; // Three pixels.
+    final before = Uint8List.fromList([
+      0xFF, 0xD8, 0xFF, 0xE0, 0, 16 + secret.length, //
+      ...jpeg.sublist(6, 18), 3, 1, ...secret,
+      ...jpeg.skip(20),
+    ]);
+    final after = removePhotoDetails(before)!;
+    expect(latin1.decode(after), isNot(contains('SECRET')));
+    expect(after.sublist(0, 20), jpeg.sublist(0, 20));
+    expect(await _draw(after), await _draw(before));
+  });
+
+  test('refuses a JPEG with a bare marker between its parts', () {
+    final jpeg = _read('plain.jpg');
+    final size = latin1.decode(jpeg).indexOf('\u00FF\u00C0');
+    final end = size + 2 + ByteData.sublistView(jpeg).getUint16(size + 2);
+    final bytes = Uint8List.fromList([
+      ...jpeg.take(end), 0xFF, 0xD0, //
+      ...jpeg.skip(end),
+    ]);
+    expect(removePhotoDetails(bytes), isNull);
+  });
+
   test('keeps a sideways photo upright', () async {
     final [width, height, ...] = (await _draw(
       removePhotoDetails(_read('sideways.jpg'))!,

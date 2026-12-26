@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 enum ImageFormat { jpeg, png, gif, webp }
@@ -58,13 +59,41 @@ ImageFacts? _gif(Uint8List bytes) {
           startsWithBytes(bytes, 0, 'GIF89a'))) {
     return null;
   }
+  final frame = _firstGifFrame(bytes);
+  if (frame == null) return null;
   final data = ByteData.sublistView(bytes);
+  int number(int offset) => data.getUint16(offset, Endian.little);
+  // The decoder makes the picture larger when its first frame does not fit.
   return (
     format: ImageFormat.gif,
-    width: data.getUint16(6, Endian.little),
-    height: data.getUint16(8, Endian.little),
+    width: max(number(6), number(frame + 1) + number(frame + 5)),
+    height: max(number(8), number(frame + 3) + number(frame + 7)),
   );
 }
+
+/// Where the outline of the first frame starts.
+int? _firstGifFrame(Uint8List bytes) {
+  var pos = 13 + gifColourBytes(bytes[10]);
+  while (pos + 10 <= bytes.length) {
+    if (bytes[pos] == 0x2C) return pos;
+    if (bytes[pos] != 0x21) return null;
+    pos += 2;
+    while (pos < bytes.length && bytes[pos] != 0) {
+      pos += 1 + bytes[pos];
+    }
+    pos++;
+  }
+  return null;
+}
+
+/// The size of the colour table that these settings announce.
+int gifColourBytes(int settings) =>
+    settings & 0x80 == 0 ? 0 : 3 << ((settings & 7) + 1);
+
+/// Whether a JPEG marker stands alone, with no length after it. None belongs between
+/// the parts of a picture, and decoders disagree on what follows one.
+bool isBareJpegMarker(int marker) =>
+    marker <= 0x01 || (marker >= 0xD0 && marker <= 0xD7);
 
 ImageFacts? _webp(Uint8List bytes) {
   if (bytes.length < 30 ||
@@ -118,8 +147,10 @@ ImageFacts? _jpeg(Uint8List bytes) {
         height: data.getUint16(pos + 5),
       );
     }
-    // The picture itself starts here, so a size should have come first.
-    if (marker == 0xDA || marker == 0xD9) return null;
+    // The picture itself starts at DA, so a size should have come first.
+    if (marker == 0xDA || marker == 0xD9 || isBareJpegMarker(marker)) {
+      return null;
+    }
     final length = data.getUint16(pos + 2);
     if (length < 2) return null;
     pos += 2 + length;

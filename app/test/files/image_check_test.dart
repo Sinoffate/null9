@@ -1,8 +1,15 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/files/image_check.dart';
+
+int _find(Uint8List bytes, List<int> wanted) {
+  for (var i = 0; i + wanted.length <= bytes.length; i++) {
+    if (listEquals(bytes.sublist(i, i + wanted.length), wanted)) return i;
+  }
+  throw StateError('Not found');
+}
 
 void main() {
   test('reads the format and size from the content', () {
@@ -34,6 +41,29 @@ void main() {
     ]) {
       final bytes = Uint8List.fromList(text.codeUnits);
       expect(readImageFacts(bytes), isNull, reason: text);
+    }
+  });
+
+  test('counts a first GIF frame that is larger than its picture', () {
+    final gif = File('test/files/pictures/moving.gif').readAsBytesSync();
+    final frame = _find(gif, [0x2C, 0, 0, 0, 0, 48, 0, 32, 0]);
+    ByteData.sublistView(gif)
+      ..setUint16(frame + 1, 100, Endian.little)
+      ..setUint16(frame + 5, 60000, Endian.little)
+      ..setUint16(frame + 7, 50000, Endian.little);
+    final facts = readImageFacts(gif)!;
+    expect(facts, (format: ImageFormat.gif, width: 60100, height: 50000));
+    expect(isSafeToDecode(facts), isFalse);
+  });
+
+  test('refuses a JPEG that hides its size behind a bare marker', () {
+    final jpeg = File('test/files/pictures/plain.jpg').readAsBytesSync();
+    for (final marker in [0x01, 0xD0, 0xD7]) {
+      final bytes = Uint8List.fromList([
+        0xFF, 0xD8, 0xFF, marker, //
+        ...jpeg.skip(2),
+      ]);
+      expect(readImageFacts(bytes), isNull);
     }
   });
 
