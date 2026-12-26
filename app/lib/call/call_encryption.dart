@@ -102,6 +102,19 @@ class CallEncryption extends E2EEManager {
       ..on<TrackUnsubscribedEvent>((event) => _detach(event.publication));
   }
 
+  /// Checks that every open track still uses an allowed codec.
+  Future<void> checkCodecsAgain(Iterable<TrackPublication> publications) =>
+      Future.wait(
+        publications.where(isWorkingOn).map((publication) async {
+          if (!await _usesAllowedCodec(publication)) _fail(publication);
+        }),
+      );
+
+  Future<bool> _usesAllowedCodec(TrackPublication publication) async {
+    final codec = await _codecInUse(publication.track);
+    return codec != null && isAllowedCodec(codec);
+  }
+
   /// Closes every track until its encryption is seen working again.
   void checkEverythingAgain() => _gate.clear();
 
@@ -155,9 +168,9 @@ class CallEncryption extends E2EEManager {
       case rtc.FrameCryptorState.FrameCryptorStateKeyRatcheted:
         break;
       case rtc.FrameCryptorState.FrameCryptorStateOk:
-        final codec = await _codecInUse(publication.track);
+        final isAllowed = await _usesAllowedCodec(publication);
         if (_lastReports[publication.sid] != state) return;
-        if (codec == null || !isAllowedCodec(codec)) {
+        if (!isAllowed) {
           _fail(publication);
         } else {
           _gate.confirm(publication.sid);
