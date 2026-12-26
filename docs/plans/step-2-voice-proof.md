@@ -27,7 +27,7 @@ All targets use the same setup, so that results can be compared.
 | Voice delay, desktop to desktop | Median 120 ms or less, 95% under 150 ms | Click played into one microphone, recorded at the other speaker |
 | Voice delay with Android | Median 180 ms or less | Same, with the phone's own speaker and microphone |
 | Voice quality, good network | Within 0.2 of Opus alone on the ViSQOL scale | Same speech clips through Opus only, then through a call |
-| Voice quality, 5% packet loss | Within 0.5 of Opus alone, no gap over 100 ms | Same clips with loss added on the network |
+| Voice quality, 5% random packet loss | Within 0.5 of Opus alone, no gap over 100 ms | Same clips with loss added on the network |
 | Listening test | Most listeners rate Null9 equal to or better than TeamSpeak | Blind comparison, at least 5 people |
 | Screen sharing | 1080p at 28 frames a second or more, 250 ms delay or less | On-screen timer filmed next to the viewer's screen |
 | Server CPU in the load test | 50% or less of the machine | Average over 10 minutes |
@@ -96,7 +96,8 @@ share window, and recommends settings that stay smooth. This is [#29](https://gi
    therefore depends on Opus's built-in repair. In the [first tests](https://github.com/Sinoffate/null9/pull/66),
    random loss met the target, with a longest gap of 80 ms. Bursts of about 60 ms
    did not: the longest gap was 230 ms, or 160 ms with 10 ms packets. The project
-   owner is deciding whether the target covers bursts.
+   owner decided on 2026-12-26 that step 2 passes on random loss. [#4](https://github.com/Sinoffate/null9/issues/4) records
+   bursts with no pass mark, and [#72](https://github.com/Sinoffate/null9/issues/72) improves them in step 3.
 4. **What the server can still see.** Whoever runs the server can see who speaks
    and when, but not what they say. Turning off silence detection would not hide
    this, so it stays on.

@@ -34,6 +34,8 @@ starts alongside step 2.
   moderation and a log ([#44](https://github.com/Sinoffate/null9/issues/44)).
 - **Screen sharing:** recommended settings when someone starts a share
   ([#29](https://github.com/Sinoffate/null9/issues/29)).
+- **Voice:** shorter gaps when a network loses packets in bursts
+  ([#72](https://github.com/Sinoffate/null9/issues/72)).
 - **Hosting:** an optional way to reach the server over Tailscale, with no router ports
   open ([#69](https://github.com/Sinoffate/null9/issues/69)).
 
