@@ -1,15 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Gradle refuses to build if the WebRTC library, which encrypts the calls, is not
-     exactly this one. Update the hashes together with flutter_webrtc. -->
+<!-- Gradle refuses to build if either library is not exactly this one: WebRTC, which
+     encrypts the calls, and audioswitch, which chooses the microphone and speaker.
+     Update the hashes together with flutter_webrtc. -->
 <verification-metadata xmlns="https://schema.gradle.org/dependency-verification">
    <configuration>
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
       <trusted-artifacts>
-         <trust group="^(?!io[.]github[.]webrtc-sdk$).*$" regex="true"/>
+         <trust group="^(?!(io[.]github[.]webrtc-sdk|com[.]github[.]davidliu)$).*$" regex="true"/>
       </trusted-artifacts>
    </configuration>
    <components>
+      <component group="com.github.davidliu" name="audioswitch" version="039a35aefab7747c557242fa216c9ea11743b604">
+         <artifact name="audioswitch-039a35aefab7747c557242fa216c9ea11743b604.aar">
+            <sha256 value="c8240221daa9a96d4ea01a4dc6f6f6b10b4903d2a71f9b57f838bdfeb6c3fcbc"/>
+         </artifact>
+         <artifact name="audioswitch-039a35aefab7747c557242fa216c9ea11743b604.pom">
+            <sha256 value="b01278803fe0a007591a44143e1919a406c0c529794b13aa30e86a87532095fd"/>
+         </artifact>
+      </component>
       <component group="io.github.webrtc-sdk" name="android" version="150.7871.10">
          <artifact name="android-150.7871.10.aar">
             <sha256 value="a7fce0bd117e52e7dcf5f89a8a706ff4b7c03fb54f496fb404a03f87b215e343"/>
