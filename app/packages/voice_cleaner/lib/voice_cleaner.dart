@@ -42,9 +42,10 @@ class VoiceCleaner {
     if (_isConnected) rust.start();
   }
 
+  /// Does nothing unless this one was started, because another one may be in use.
   void stop() {
+    if (_isStarted && _isConnected) rust.stop();
     _isStarted = false;
-    if (_isConnected) rust.stop();
   }
 
   CleanerStatus get status {

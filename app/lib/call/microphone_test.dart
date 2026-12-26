@@ -3,6 +3,7 @@ import 'package:livekit_client/livekit_client.dart'
     show AudioCaptureOptions, LocalAudioTrack;
 
 import 'call_service.dart';
+import 'noise_removal.dart';
 
 /// Plays a person's own voice back to them, so that they can check their
 /// microphone and speaker without a call.
@@ -11,7 +12,11 @@ import 'call_service.dart';
 abstract interface class MicrophoneTest {
   /// Starts playing the microphone back. Null devices are the ones in use now.
   /// Throws a [CallException] if it can't. Stopping in the meantime cancels it.
-  Future<void> start({AudioDevice? microphone, AudioDevice? speaker});
+  Future<void> start({
+    AudioDevice? microphone,
+    AudioDevice? speaker,
+    NoiseSuppression noise = NoiseSuppression.strong,
+  });
 
   /// Stops at once and lets go of the microphone.
   Future<void> stop();
@@ -23,21 +28,31 @@ abstract interface class MicrophoneTest {
 /// Sends the microphone through a connection from this app to itself, so the
 /// person hears what a call would do to their voice.
 class LoopbackMicrophoneTest implements MicrophoneTest {
+  final _noise = NoiseRemoval(VoiceCleaner());
   _Loop? _loop;
 
   @override
-  Future<void> start({AudioDevice? microphone, AudioDevice? speaker}) async {
+  Future<void> start({
+    AudioDevice? microphone,
+    AudioDevice? speaker,
+    NoiseSuppression noise = NoiseSuppression.strong,
+  }) async {
     // Take the old one's place before any wait, so that stop() always finds this one.
     final old = _loop;
     final loop = _loop = _Loop();
     try {
       await old?.close();
-      await loop.open(microphone, speaker);
+      if (!identical(_loop, loop)) return;
+      _noise
+        ..choice = noise
+        ..start();
+      await loop.open(microphone, speaker, _noise.isBuiltIn);
     } on Object {
       await loop.close();
       // Stopping tears down the connection on purpose, which is not a failure.
       if (!identical(_loop, loop)) return;
       _loop = null;
+      _noise.stop();
       throw const CallException('Could not test the microphone.');
     }
   }
@@ -47,6 +62,7 @@ class LoopbackMicrophoneTest implements MicrophoneTest {
     final loop = _loop;
     _loop = null;
     await loop?.close();
+    if (_loop == null) _noise.stop();
   }
 
   @override
@@ -59,13 +75,17 @@ class _Loop {
   rtc.RTCPeerConnection? _to;
   var _isClosed = false;
 
-  Future<void> open(AudioDevice? microphone, AudioDevice? speaker) async {
+  Future<void> open(
+    AudioDevice? microphone,
+    AudioDevice? speaker,
+    bool builtInNoiseRemoval,
+  ) async {
     _check();
     if (microphone != null) await rtc.Helper.selectAudioInput(microphone.id);
     if (speaker != null) await rtc.Helper.selectAudioOutput(speaker.id);
     // The same clean-up of the sound as in a call.
     final track = _microphone = await LocalAudioTrack.create(
-      const AudioCaptureOptions(),
+      AudioCaptureOptions(noiseSuppression: builtInNoiseRemoval),
     );
     _check();
 

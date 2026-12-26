@@ -62,6 +62,9 @@ void main() {
     }
     expect(loudest, lessThan(200));
     expect(cleaner.slowest, greaterThan(Duration.zero));
+
+    VoiceCleaner(system: 'linux', connect: (_) => true).stop();
+    expect(cleaner.status, CleanerStatus.cleaning);
     cleaner.stop();
     expect(cleaner.status, CleanerStatus.off);
   });
