@@ -8,6 +8,7 @@ import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
+import '../fake_voice.dart';
 
 void main() {
   late FakeNull9Api api;
@@ -20,7 +21,7 @@ void main() {
     store = FakeSessionStore();
     app = AppModel(
       store: store,
-      calls: FakeCallService(),
+      voice: voiceFor(FakeCallService()),
       makeApi: (_) => api,
       connectLive: (_, _) => FakeLive().connect(),
     );
