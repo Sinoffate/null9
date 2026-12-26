@@ -98,8 +98,16 @@ from the moment the network returned until both heard each other without another
 
 | Cut | Before | Now | Runs now |
 | --- | --- | --- | --- |
-| 10 seconds | 4.1 to 6.2 s | 0.5 to 1.2 s | 7 |
-| 30 seconds | Out of the call after 5 s | 1.8 to 1.9 s | 2 |
+| 10 seconds | 4.1 to 6.2 s | 0.4 to 1.2 s | 15 |
+| 30 seconds | Out of the call after 5 s | 1.4 to 1.9 s | 4 |
+
+Five of these runs used the settings in `deploy/livekit.yaml` and an address that is
+forwarded to the server, as a home router does.
+
+The app must be able to reach the address that the media server announces (`--node-ip`).
+If it can't, a call can still start, because the server reaches the app from its side, but
+a cut of 10 seconds then takes 11 to 13 seconds to recover. A test server started with
+`--node-ip 127.0.0.1` is such a case: it announces that address but doesn't listen on it.
 
 Three things decide this:
 

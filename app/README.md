@@ -225,7 +225,8 @@ flutter test integration_test/private_call_test.dart -d linux
 
 Two of its tests cut the network for a while. They run only when `NULL9_TEST_CUT` names a
 way to do that, which needs root and `iptables`. Give the media server the setting that
-ours has:
+ours has, but not `--node-ip 127.0.0.1`: it doesn't listen there, so
+[calls take longer to return](../docs/voice-settings.md#after-a-network-cut).
 
 ```sh
 livekit-server --dev --bind 127.0.0.1 --config-body 'rtc: {allow_tcp_fallback: false}'
