@@ -2,7 +2,9 @@
 
 Third-party parts we have checked, on 2026-12-26. Check again when a version changes
 and before each release. "None found" means no entry for that version in the RustSec or
-Go vulnerability databases. We had no such database for the Dart packages.
+Go vulnerability databases. We had no such database for the Dart packages. RustSec has no
+entries at all for OpenMLS, although it has had problems, so neither it nor `cargo audit`
+would warn us.
 
 | Part | Version | Licence | Known problems | Notes |
 | --- | --- | --- | --- | --- |
@@ -11,7 +13,7 @@ Go vulnerability databases. We had no such database for the Dart packages.
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | The fallback client |
-| OpenMLS | 0.10.0 | MIT | None found | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
+| OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
 | flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the device key in the system's key store |
@@ -34,7 +36,9 @@ maintained.
   package, which needs its hash pinned too. Our builds must download
   it themselves, check a pinned hash, and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
 - **Continuous checks.** Run `cargo audit` or `cargo deny` on every pull request, once
-  there is Rust code.
+  there is Rust code. Also follow
+  [OpenMLS's own advisories](https://github.com/openmls/openmls/security/advisories),
+  which those tools miss.
 
 ## Licences
 

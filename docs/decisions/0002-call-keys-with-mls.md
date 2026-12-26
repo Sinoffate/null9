@@ -44,13 +44,16 @@ cryptography. One low-severity finding was still open when it ended, and the ris
 very large messages was accepted, so the Null9 server limits message sizes.
 
 The high-severity flaw (GHSA-8x3w-qj7j-gqhf) let shortened or empty authenticity
-tags pass. It is fixed in every version from 0.7.2. Never go below that.
+tags pass. It is fixed from 0.7.2. Three later problems were fixed in 0.9.1
+(GHSA-gc79-23g3-8g52) and 0.9.2 (GHSA-p276-g3f3-wwgh and GHSA-94v4-rg25-x625). Never go
+below 0.10.0, the version we checked.
 
 ## What follows
 
 - The Null9 server relays and orders key messages, but never holds a call key.
 - Joining a call needs the Null9 server and one person already in the call. A call
-  in progress carries on without the server.
+  in progress carries on without the server, and the server picks the group up again
+  from the apps after a restart.
 - Four parts of OpenMLS's dependencies (`hpke-rs`) use the MPL 2.0 licence. It allows
   use in a project under any licence, but changes to those files must be published.
 - Upgrades to OpenMLS need a security review, because it is still before version 1.0.

@@ -34,7 +34,7 @@ All targets use the same setup, so that results can be compared.
 | Server memory in the load test | 1 GB or less, growing under 10% in an hour | Media server process only |
 | Reconnecting | Voice back within 5 s after a 10 s network cut, with no clicks | Network cut on each platform |
 | One-hour call | No crash, and no one dropped by the app or server | Real call |
-| Privacy | With full control of both servers, no audio or video can be recovered, none can be faked as coming from someone in the call once people have compared the call code, and nobody can listen without appearing in everyone's list | Security engineer attacks a test call, including by changing what the server tells the apps |
+| Privacy | With full control of both servers, no audio or video can be recovered, none can be faked as coming from someone in the call once people have compared the call code and until the app shows it as not compared, and nobody can listen without appearing in everyone's list | Security engineer attacks a test call, including by changing what the server tells the apps |
 
 Most rows are measured in [#4](https://github.com/Sinoffate/null9/issues/4). The rest come from:
 
