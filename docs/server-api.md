@@ -186,7 +186,8 @@ To share a file:
 - A message lists its `files`, each with `id`, `name` and `size`.
 - Only the person who uploaded a file can see it before it is sent. Up to 20 can wait
   like that for each person, with 5 uploads at once. Unsent files are removed after a day.
-- Deleting a message, channel or server removes its files from the disk.
+- Deleting a message, channel or server removes its files from the disk, and stops
+  downloads that are still running.
 - A download can ask for part of a file with `Range`, for example to resume.
 - The server always sends files as unknown data to be saved, whatever they contain. The
   app may preview a file, but must treat the name and contents as untrusted.
@@ -267,6 +268,7 @@ start from now. The server then sends:
 | Requests by one person | 200, then 20 a second |
 | Messages and edits by one person | 20, then 2 a second |
 | Searches by one person | 10, then 1 a second |
+| Files announced by one person | 50, then 1 a second |
 | Live connections by one person | 20 |
 
 The first limit counts each address alone, so that a stranger cannot lock someone out

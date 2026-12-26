@@ -4,6 +4,7 @@ use futures_util::{StreamExt, stream};
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tokio::io::AsyncWriteExt;
 
 use crate::common::{TestServer, text};
 
@@ -289,5 +290,90 @@ async fn cancelled_uploads_keep_their_space_until_they_stop(db: PgPool) {
     for entry in std::fs::read_dir(&server.files).unwrap().map(Result::unwrap) {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(entry.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    }
+}
+
+#[sqlx::test]
+async fn a_cancelled_upload_leaves_nothing_behind_when_the_app_disconnects(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    for round in 0..40 {
+        let file = ann.announce(&channel, "a", 100_000).await;
+        let mut upload = tokio::net::TcpStream::connect(server.address).await.unwrap();
+        let token = ann.token.as_ref().unwrap();
+        let head = format!(
+            "PUT /api/v1/files/{file}/content HTTP/1.1\r\nHost: x\r\nContent-Length: 100000\r\n\
+             Authorization: Bearer {token}\r\n\r\n"
+        );
+        upload.write_all(head.as_bytes()).await.unwrap();
+        upload.write_all(&[1; 99_999]).await.unwrap();
+        while !on_disk(&server.files).contains(&file) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        ann.delete(&format!("/files/{file}")).await.ok(204);
+        // Give the clean-up time to go first, and then disconnect at different moments.
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        upload.write_all(&[1]).await.unwrap();
+        tokio::time::sleep(Duration::from_micros(round * 120)).await;
+    }
+    wait_until_empty(&server.files).await;
+}
+
+#[sqlx::test]
+async fn deleting_a_file_stops_its_downloads(db: PgPool) {
+    const SIZE: usize = 30_000_000;
+    let server = TestServer::start_with_space(db, SIZE as i64).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    let file = ann.announce(&channel, "a", SIZE).await;
+    assert_eq!(ann.upload(&file, vec![1; SIZE]).await, 204);
+    let reply = ann.raw(Method::GET, &format!("/files/{file}")).send().await.unwrap();
+    let mut body = reply.bytes_stream();
+    body.next().await.unwrap().unwrap();
+
+    ann.delete(&format!("/files/{file}")).await.ok(204);
+    wait_until_empty(&server.files).await;
+    // What was already on its way still arrives. The file itself holds no more space.
+    let mut rest = 0;
+    while let Some(Ok(part)) = body.next().await {
+        rest += part.len();
+    }
+    assert!(rest < SIZE / 2, "{rest} bytes arrived after the file was deleted");
+}
+
+#[sqlx::test]
+async fn a_confirmed_upload_cannot_be_replaced(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    for _ in 0..10 {
+        let file = ann.announce(&channel, "a", 100_000).await;
+        // Several at almost the same time, each with other contents.
+        let uploads = (0..5u8).map(|n| {
+            let (ann, file) = (ann.clone(), file.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(n.into())).await;
+                ann.upload(&file, vec![n; 100_000]).await
+            })
+        });
+        let uploads: Vec<_> = uploads.collect();
+        let read = async || {
+            let reply = ann.raw(Method::GET, &format!("/files/{file}")).send().await.unwrap();
+            (reply.status().as_u16(), reply.bytes().await.unwrap())
+        };
+        let mut first = read().await;
+        while first.0 == 404 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+            first = read().await;
+        }
+        assert_eq!(first.0, 200);
+        for upload in uploads {
+            upload.await.unwrap();
+        }
+        let last = read().await;
+        assert_eq!(last.0, 200);
+        assert!(first.1 == last.1, "the contents changed");
+        ann.delete(&format!("/files/{file}")).await.ok(204);
     }
 }
