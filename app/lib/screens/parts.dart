@@ -1,0 +1,226 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/palette.dart';
+
+/// The Null9 sign: a crossed zero and a nine.
+class Mark extends StatelessWidget {
+  const Mark({super.key, this.width = 230});
+
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Null9',
+    image: true,
+    child: CustomPaint(
+      size: Size(width, width * 26 / 46),
+      painter: _MarkPainter(context.palette.listAccent),
+    ),
+  );
+}
+
+class _MarkPainter extends CustomPainter {
+  const _MarkPainter(this.colour);
+
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = colour
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 3.5;
+    canvas
+      ..scale(size.width / 46)
+      ..drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(3, 3, 16, 20),
+          const Radius.circular(8),
+        ),
+        paint,
+      )
+      ..drawLine(const Offset(6.5, 19), const Offset(15.5, 7), paint)
+      ..drawCircle(const Offset(34, 10), 7, paint)
+      ..drawPath(
+        Path()
+          ..moveTo(41, 10)
+          ..relativeCubicTo(0, 7, -3, 11, -8, 13),
+        paint,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter old) => old.colour != colour;
+}
+
+/// A coloured square with someone's first letter.
+class Avatar extends StatelessWidget {
+  const Avatar({
+    super.key,
+    required this.id,
+    required this.name,
+    this.size = 38,
+  });
+
+  final String id;
+  final String name;
+  final double size;
+
+  static const _colours = [
+    Color(0xFFFF9F80),
+    Color(0xFF9FC9FF),
+    Color(0xFFC9E07A),
+    Color(0xFFE2B2F5),
+    Color(0xFF86DFD0),
+    Color(0xFFF3C4A0),
+    Color(0xFFFFB0C8),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    // The same person gets the same colour on every device.
+    final sum = id.codeUnits.fold(0, (sum, unit) => sum * 31 + unit & 0xFFFFFF);
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: _colours[sum % _colours.length],
+          borderRadius: BorderRadius.circular(size * 0.28),
+        ),
+        child: Text(
+          name.characters.firstOrNull?.toUpperCase() ?? '?',
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            color: const Color(0xFF0C2528),
+            fontWeight: FontWeight.bold,
+            fontSize: size * 0.42,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A text field with its name above it.
+class LabelledField extends StatelessWidget {
+  const LabelledField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.hint,
+    this.isSecret = false,
+    this.isEnabled = true,
+    this.autofocus = false,
+    this.keyboardType,
+    this.autofillHints,
+    this.onSubmitted,
+    this.onChanged,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final String? hint;
+  final bool isSecret;
+  final bool isEnabled;
+  final bool autofocus;
+  final TextInputType? keyboardType;
+  final Iterable<String>? autofillHints;
+  final VoidCallback? onSubmitted;
+  final ValueChanged<String>? onChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ExcludeSemantics(
+        child: Text(label, style: const TextStyle(fontSize: 15)),
+      ),
+      const SizedBox(height: 6),
+      Semantics(
+        label: label,
+        child: TextField(
+          controller: controller,
+          enabled: isEnabled,
+          autofocus: autofocus,
+          obscureText: isSecret,
+          autocorrect: false,
+          enableSuggestions: !isSecret,
+          keyboardType: keyboardType,
+          autofillHints: autofillHints,
+          textInputAction: onSubmitted == null
+              ? TextInputAction.next
+              : TextInputAction.done,
+          onChanged: onChanged,
+          onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
+          decoration: InputDecoration(hintText: hint),
+        ),
+      ),
+    ],
+  );
+}
+
+/// A framed message with an icon, for something the person should know.
+class Note extends StatelessWidget {
+  const Note({
+    super.key,
+    required this.text,
+    this.icon = Icons.warning_amber_rounded,
+    this.action,
+  });
+
+  final String text;
+  final IconData icon;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: palette.main,
+          border: Border.all(color: palette.warning),
+          borderRadius: palette.corners,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: palette.warning),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(fontSize: 16, color: palette.text),
+              ),
+            ),
+            if (action case final action?) ...[
+              const SizedBox(width: 12),
+              action,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Says in red what went wrong with a form.
+class Problem extends StatelessWidget {
+  const Problem(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Text(
+      text,
+      style: TextStyle(fontSize: 16, color: context.palette.danger),
+    ),
+  );
+}

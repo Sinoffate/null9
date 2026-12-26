@@ -8,7 +8,7 @@ use crate::{
     App,
     auth::{self, Caller, ClientAddress},
     error::{Error, Result, is_duplicate},
-    events,
+    events::{self, Event},
     extract::{Json, Path},
     invites, text,
 };
@@ -183,14 +183,37 @@ pub async fn update_me(
     Json(body): Json<UpdateAccount>,
 ) -> Result<Json<Account>> {
     let display_name = text::name("The display name", &body.display_name, 40)?;
-    let account = sqlx::query_as(
-        "UPDATE users SET display_name = $2 WHERE id = $1
-         RETURNING id, username, display_name, is_admin",
-    )
-    .bind(caller.user_id)
-    .bind(display_name)
-    .fetch_one(&app.db)
-    .await?;
+    app.limits.name_change(caller.user_id)?;
+    let mut tx = app.db.begin().await?;
+    let changed =
+        sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1 AND display_name <> $2")
+            .bind(caller.user_id)
+            .bind(display_name)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            > 0;
+    if changed {
+        // Always in the same order, so that two of these cannot wait for each other.
+        let servers: Vec<Uuid> =
+            sqlx::query_scalar("SELECT server_id FROM members WHERE user_id = $1 ORDER BY 1")
+                .bind(caller.user_id)
+                .fetch_all(&mut *tx)
+                .await?;
+        for server_id in servers {
+            match events::emit(&mut tx, server_id, Event::MemberUpdated(caller.user_id)).await {
+                // It was deleted just now.
+                Err(Error::NotFound) => {}
+                other => drop(other?),
+            }
+        }
+    }
+    let account =
+        sqlx::query_as("SELECT id, username, display_name, is_admin FROM users WHERE id = $1")
+            .bind(caller.user_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    tx.commit().await?;
     Ok(Json(account))
 }
 

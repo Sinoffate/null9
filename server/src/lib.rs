@@ -21,6 +21,7 @@ use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 mod access;
 pub mod accounts;
 pub mod auth;
+mod batches;
 mod calls;
 mod channels;
 pub mod config;
@@ -29,17 +30,23 @@ pub mod events;
 mod extract;
 mod files;
 mod invites;
+mod layers;
 mod limits;
 mod live;
+mod log;
 mod media;
 mod members;
 mod messages;
+mod notifications;
+mod overrides;
 mod permissions;
 mod presence;
+mod previews;
 mod roles;
 mod servers;
 pub mod text;
 mod threads;
+mod timeouts;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -54,6 +61,7 @@ pub struct Shared {
     limits: limits::Limits,
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
+    batches: batches::Batches,
     wakes: broadcast::Sender<events::Wake>,
     media: Option<media::Media>,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -77,6 +85,7 @@ impl App {
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
+            batches: batches::Batches::default(),
             wakes: broadcast::Sender::new(1024),
         }))
     }
@@ -127,6 +136,8 @@ fn router(app: App) -> Router {
         .route("/me/password", put(accounts::change_password))
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
+        .route("/me/notifications", get(notifications::get))
+        .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/invites/accept", post(invites::accept))
         .route("/servers", get(servers::list).post(servers::create))
         .route(
@@ -134,6 +145,7 @@ fn router(app: App) -> Router {
             get(servers::get).patch(servers::update).delete(servers::delete),
         )
         .route("/servers/{server}/owner", put(servers::change_owner))
+        .route("/servers/{server}/notifications", put(notifications::set_server))
         .route("/servers/{server}/search", post(messages::search))
         .route("/servers/{server}/members", get(members::list))
         .route("/servers/{server}/members/{user}", delete(members::remove))
@@ -143,6 +155,10 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
+        .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/timeouts", get(timeouts::list))
+        .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
+        .route("/ready-made-roles", get(roles::ready_made))
         .route("/servers/{server}/roles", post(roles::create))
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
         .route("/servers/{server}/invites", get(invites::list).post(invites::create))
@@ -154,12 +170,25 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
-        .route("/channels/{channel}/overrides", get(channels::overrides))
-        .route("/channels/{channel}/overrides/{role}", put(channels::set_override))
+        .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
+        .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))
+        .route("/channels/{channel}/overrides/members/{user}", put(overrides::set_channel_member))
+        .route("/servers/{server}/groups/{group}/overrides", get(overrides::list_for_group))
+        .route("/servers/{server}/groups/{group}/overrides/{role}", put(overrides::set_group_role))
+        .route(
+            "/servers/{server}/groups/{group}/overrides/members/{user}",
+            put(overrides::set_group_member),
+        )
+        .route("/channels/{channel}/access/{user}", get(previews::explain))
+        .route("/servers/{server}/preview", get(previews::see_as))
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
         .route("/channels/{channel}/read", put(messages::mark_read))
+        .route("/channels/{channel}/notifications", put(notifications::set_channel))
         .route("/channels/{channel}/call", post(calls::join))
-        .route("/messages/{message}", patch(messages::update).delete(messages::delete))
+        .route(
+            "/messages/{message}",
+            get(messages::show).patch(messages::update).delete(messages::delete),
+        )
         .route("/messages/{message}/replies", get(messages::replies))
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
@@ -183,7 +212,7 @@ fn router(app: App) -> Router {
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
-        .layer(middleware::from_fn(log))
+        .layer(middleware::from_fn(log_request))
         .with_state(app)
 }
 
@@ -193,7 +222,7 @@ async fn health(State(app): State<App>) -> error::Result<&'static str> {
 }
 
 /// Logs the route's pattern, never the address itself, a header or a body.
-async fn log(request: Request, next: Next) -> Response {
+async fn log_request(request: Request, next: Next) -> Response {
     let method = request.method().clone();
     let route = request.extensions().get::<MatchedPath>().cloned();
     let started = Instant::now();
