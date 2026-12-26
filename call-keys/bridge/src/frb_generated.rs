@@ -30,7 +30,7 @@
 use crate::api::*;
 use crate::whispers::*;
 use flutter_rust_bridge::for_generated::byteorder::{NativeEndian, ReadBytesExt, WriteBytesExt};
-use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
 use flutter_rust_bridge::{Handler, IntoIntoDart};
 
 // Section: boilerplate
@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1910326645;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -56138216;
 
 // Section: executor
 
@@ -1571,6 +1571,53 @@ fn wire__crate__whispers__SpeakerGroup_epoch_impl(
         },
     )
 }
+fn wire__crate__whispers__SpeakerGroup_is_removing_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SpeakerGroup_is_removing",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SpeakerGroup>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let mut api_that_guard = None;
+                let decode_indices_ =
+                    flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                        flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                            &api_that, 0, false,
+                        ),
+                    ]);
+                for i in decode_indices_ {
+                    match i {
+                        0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                        _ => unreachable!(),
+                    }
+                }
+                let api_that_guard = api_that_guard.unwrap();
+                let output_ok =
+                    Ok::<_, ()>(crate::whispers::SpeakerGroup::is_removing(&*api_that_guard))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__whispers__SpeakerGroup_let_in_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2340,7 +2387,7 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        42 => wire__crate__updates__is_release_signed_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__updates__is_release_signed_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2389,15 +2436,16 @@ fn pde_ffi_dispatcher_sync_impl(
         }
         31 => wire__crate__whispers__SpeakerGroup_create_impl(ptr, rust_vec_len, data_len),
         32 => wire__crate__whispers__SpeakerGroup_epoch_impl(ptr, rust_vec_len, data_len),
-        33 => wire__crate__whispers__SpeakerGroup_let_in_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__whispers__SpeakerGroup_media_key_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__whispers__SpeakerGroup_members_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__whispers__SpeakerGroup_offer_impl(ptr, rust_vec_len, data_len),
-        37 => wire__crate__whispers__SpeakerGroup_receive_commit_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__whispers__SpeakerGroup_set_proposals_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__whispers__SpeakerGroup_stop_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__whispers__SpeakerGroup_take_group_info_impl(ptr, rust_vec_len, data_len),
-        41 => wire__crate__whispers__SpeakerGroup_withdraw_impl(ptr, rust_vec_len, data_len),
+        33 => wire__crate__whispers__SpeakerGroup_is_removing_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__whispers__SpeakerGroup_let_in_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__whispers__SpeakerGroup_media_key_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__whispers__SpeakerGroup_members_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__whispers__SpeakerGroup_offer_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__whispers__SpeakerGroup_receive_commit_impl(ptr, rust_vec_len, data_len),
+        39 => wire__crate__whispers__SpeakerGroup_set_proposals_impl(ptr, rust_vec_len, data_len),
+        40 => wire__crate__whispers__SpeakerGroup_stop_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__whispers__SpeakerGroup_take_group_info_impl(ptr, rust_vec_len, data_len),
+        42 => wire__crate__whispers__SpeakerGroup_withdraw_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2799,7 +2847,7 @@ mod io {
     use flutter_rust_bridge::for_generated::byteorder::{
         NativeEndian, ReadBytesExt, WriteBytesExt,
     };
-    use flutter_rust_bridge::for_generated::{transform_result_dco, Lifetimeable, Lockable};
+    use flutter_rust_bridge::for_generated::{Lifetimeable, Lockable, transform_result_dco};
     use flutter_rust_bridge::{Handler, IntoIntoDart};
 
     // Section: boilerplate

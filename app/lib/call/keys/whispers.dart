@@ -83,6 +83,10 @@ abstract class SpeakerGroup implements RustOpaqueInterface {
 
   PlatformInt64 epoch();
 
+  /// Whether the last list removes someone. Send nothing until that commit is accepted, and
+  /// neither after [`SpeakerGroup::set_proposals`] failed.
+  bool isRemoving();
+
   /// Lets in one offered key package. It can be used once.
   void letIn({required List<int> reference});
 

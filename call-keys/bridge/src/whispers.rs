@@ -98,6 +98,13 @@ impl SpeakerGroup {
         Ok(self.group.set_proposals(number(epoch)?, &proposals)?)
     }
 
+    /// Whether the last list removes someone. Send nothing until that commit is accepted, and
+    /// neither after [`SpeakerGroup::set_proposals`] failed.
+    #[frb(sync)]
+    pub fn is_removing(&self) -> bool {
+        self.group.is_removing()
+    }
+
     #[frb(sync)]
     pub fn commit(&mut self) -> Result<NewCommit, CallKeyError> {
         Ok(self.group.commit()?.into())

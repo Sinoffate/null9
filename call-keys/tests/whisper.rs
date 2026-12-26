@@ -92,7 +92,16 @@ fn someone_removed_gets_no_new_key() {
     let mut listeners = room.listeners(2);
     let old = room.whisper.media_key().unwrap();
     let removal = [room.server.remove(1, 2)];
+    room.whisper.set_proposals(1, &removal).unwrap();
+    assert!(room.whisper.is_removing());
+    room.whisper.set_proposals(1, &[]).unwrap();
+    assert!(!room.whisper.is_removing());
+    // The same list again, as after a lost connection.
+    room.whisper.set_proposals(1, &removal).unwrap();
+    room.whisper.set_proposals(1, &removal).unwrap();
+    assert!(room.whisper.is_removing());
     let sent = room.commit(&removal);
+    assert!(!room.whisper.is_removing());
 
     let (_, mut gone) = listeners.pop().unwrap();
     gone.set_proposals(1, &removal).unwrap();

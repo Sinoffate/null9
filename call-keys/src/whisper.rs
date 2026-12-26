@@ -41,6 +41,8 @@ pub struct Whispering {
     packages: HashMap<Vec<u8>, Package>,
     /// Those that the server's list for this epoch adds.
     adding: Vec<Vec<u8>>,
+    /// Whether that list removes someone.
+    removing: bool,
 }
 
 /// How far a key package has come. Each is used at most once.
@@ -71,7 +73,7 @@ impl Whispering {
         let speaker = device.identity();
         let (group, info) = Group::create(device, call)?;
         let whisper = Whisper { group, channel, speaker };
-        Ok((Self { whisper, packages: HashMap::new(), adding: vec![] }, info))
+        Ok((Self { whisper, packages: HashMap::new(), adding: vec![], removing: false }, info))
     }
 
     /// Checks a key package that the server passed on from `owner`. It lets nobody in yet.
@@ -111,7 +113,7 @@ impl Whispering {
 
     /// The same as [`Group::set_proposals`], and refuses to add anyone who was not let in.
     pub fn set_proposals(&mut self, epoch: u64, proposals: &[Vec<u8>]) -> Result<(), Error> {
-        let mut adding = None;
+        let (mut adding, mut removing) = (None, false);
         let crypto = RustCrypto::default();
         let packages = &self.packages;
         let taken = self.whisper.group.set_proposals_if(epoch, proposals, |proposal| {
@@ -120,14 +122,18 @@ impl Whispering {
                 let reference = add.key_package().hash_ref(&crypto).map_err(|_| Error::Internal)?;
                 check(packages, reference.as_slice())?;
                 adding.push(reference.as_slice().to_vec());
+            } else {
+                removing = true;
             }
             Ok(())
         });
         // Not if it is the same list as before.
         if let Some(adding) = adding {
             self.adding = if taken.is_ok() { adding } else { vec![] };
+            self.removing = removing && taken.is_ok();
         } else if proposals.is_empty() {
             self.adding.clear();
+            self.removing = false;
         }
         taken?;
         self.check_adding()
@@ -144,6 +150,7 @@ impl Whispering {
         let before = self.members()?;
         let outcome = self.whisper.group.receive_commit(epoch, commit)?;
         if outcome == Outcome::NewEpoch {
+            self.removing = false;
             for reference in self.adding.drain(..) {
                 self.packages.insert(reference, Package::Used);
             }
@@ -153,6 +160,13 @@ impl Whispering {
             }
         }
         Ok(outcome)
+    }
+
+    /// Whether the server's list for this epoch removes someone. The app must not whisper
+    /// until that commit is accepted. After an error from [`Whispering::set_proposals`] this
+    /// is not known.
+    pub fn is_removing(&self) -> bool {
+        self.removing
     }
 
     fn check_adding(&self) -> Result<(), Error> {
