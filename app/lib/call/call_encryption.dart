@@ -10,6 +10,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 
 import 'media_gate.dart';
+import 'media_keys.dart';
+import 'readable.dart';
 
 /// Encrypts everything sent, decrypts everything received, and checks both.
 ///
@@ -20,27 +22,41 @@ class CallEncryption extends E2EEManager {
 
   /// Prepares encryption with one key that everyone in a test call types.
   static Future<CallEncryption> withTestKey(String testKey) async {
-    final options = rtc.KeyProviderOptions(
-      sharedKey: true,
-      ratchetSalt: Uint8List.fromList(defaultRatchetSalt.codeUnits),
-      ratchetWindowSize: 0,
-      failureTolerance: -1,
-      uncryptedMagicBytes: _randomBytes(32),
-      discardFrameWhenCryptorNotReady: true,
-    );
-    final keys = _Keys(
-      await rtc.frameCryptorFactory.createDefaultKeyProvider(options),
-      options,
-    );
+    final keys = await _Keys.create(shared: true);
     await keys.setSharedKey(testKey);
     return CallEncryption._(keys);
   }
 
-  static Uint8List _randomBytes(int length) {
-    final random = Random.secure();
-    return Uint8List.fromList([
-      for (var i = 0; i < length; i++) random.nextInt(256),
-    ]);
+  /// Prepares encryption with a key for each person, which come through [keys]. Send
+  /// nothing before it has the first ones. [me] is our identity in the call.
+  static Future<CallEncryption> withKeyForEach(String me) async {
+    final provider = await _Keys.create(shared: false);
+    final encryption = CallEncryption._(provider);
+    encryption.keys = MediaKeys(
+      me: me,
+      write: (sender, slot, key) async {
+        final isSet = await provider.keyProvider.setKey(
+          participantId: sender,
+          index: slot,
+          key: key,
+        );
+        if (!isSet) throw StateError('The media library refused a key.');
+      },
+      use: encryption._sendWith,
+      onFailed: () => encryption.onSendingFailed?.call(),
+    );
+    return encryption;
+  }
+
+  /// The key of each person, or null with a test key.
+  MediaKeys? keys;
+
+  Future<void> _sendWith(int slot) async {
+    for (final sender in _senders.values.toList()) {
+      if (!await sender.setKeyIndex(slot)) {
+        throw StateError('The media library refused to change keys.');
+      }
+    }
   }
 
   /// Runs when a track may start or must stop.
@@ -54,13 +70,36 @@ class CallEncryption extends E2EEManager {
   Future<String?> Function(Track? track) readCodec = _codecInUse;
 
   final _gate = MediaGate();
+  final _readable = Readable();
   final _cryptors = <String, rtc.FrameCryptor>{};
+
+  /// Those of [_cryptors] that encrypt what we send.
+  final _senders = <String, rtc.FrameCryptor>{};
   final _lastReports = <String, rtc.FrameCryptorState>{};
   EventsListener<RoomEvent>? _events;
 
   /// Whether a track may be sent or played.
   bool isWorkingOn(TrackPublication publication) =>
-      _gate.isOpen(publication.sid);
+      _gate.isOpen(publication.sid) && _readable.isReadable(publication.sid);
+
+  /// Checks that what arrives on every open track can be decrypted.
+  Future<void> checkReadable(Iterable<TrackPublication> publications) async {
+    for (final publication in publications.toList()) {
+      final track = publication.track;
+      if (track is! RemoteTrack || !_gate.isOpen(publication.sid)) continue;
+      final List<rtc.StatsReport> reports;
+      try {
+        reports = await track.receiver?.getStats() ?? const [];
+      } catch (_) {
+        continue; // The connection is being rebuilt.
+      }
+      // The track may have gone while we waited.
+      if (!_gate.isWatching(publication.sid)) continue;
+      final before = isWorkingOn(publication);
+      _readable.update(publication.sid, reports, isMuted: publication.muted);
+      if (isWorkingOn(publication) != before) onChanged?.call();
+    }
+  }
 
   /// Takes over encryption for a room. Call this before connecting.
   Future<void> takeOver(Room room) async {
@@ -129,11 +168,13 @@ class CallEncryption extends E2EEManager {
   /// Call this only once the connection is closed.
   Future<void> dispose() async {
     _gate.clear();
+    keys?.clear();
     await _events?.dispose();
     for (final cryptor in _cryptors.values.toList()) {
       await cryptor.dispose();
     }
     _cryptors.clear();
+    _senders.clear();
     await keyProvider.keyProvider.dispose();
   }
 
@@ -142,6 +183,7 @@ class CallEncryption extends E2EEManager {
     Future<rtc.FrameCryptor> Function() create,
   ) async {
     _gate.add(publication.sid);
+    _readable.remove(publication.sid);
     try {
       final cryptor = await create();
       final previous = _cryptors[publication.sid];
@@ -153,7 +195,12 @@ class CallEncryption extends E2EEManager {
         }
       };
       await previous?.dispose();
-      await cryptor.setKeyIndex(0);
+      if (publication is LocalTrackPublication) {
+        _senders[publication.sid] = cryptor;
+        final slot = keys == null ? 0 : keys!.slot;
+        if (slot == null) throw StateError('There is no key yet.');
+        await cryptor.setKeyIndex(slot);
+      }
       await cryptor.setEnabled(true);
     } catch (_) {
       _fail(publication);
@@ -162,7 +209,9 @@ class CallEncryption extends E2EEManager {
 
   Future<void> _detach(TrackPublication publication) async {
     _gate.remove(publication.sid);
+    _readable.remove(publication.sid);
     _lastReports.remove(publication.sid);
+    _senders.remove(publication.sid);
     await _cryptors.remove(publication.sid)?.dispose();
   }
 
@@ -187,6 +236,11 @@ class CallEncryption extends E2EEManager {
       case rtc.FrameCryptorState.FrameCryptorStateDecryptionFailed:
         // The library dropped something it could not decrypt, such as the
         // silence that the server sends for a muted person.
+        _gate.pause(publication.sid);
+        onChanged?.call();
+      case rtc.FrameCryptorState.FrameCryptorStateMissingKey
+          when publication is RemoteTrackPublication:
+        // They may have a new key a moment before we do.
         _gate.pause(publication.sid);
         onChanged?.call();
       case rtc.FrameCryptorState.FrameCryptorStateMissingKey:
@@ -224,6 +278,28 @@ class CallEncryption extends E2EEManager {
 /// Keys that no server message can change.
 class _Keys extends BaseKeyProvider {
   _Keys(super.keyProvider, super.options);
+
+  static Future<_Keys> create({required bool shared}) async {
+    final random = Random.secure();
+    final options = rtc.KeyProviderOptions(
+      sharedKey: shared,
+      ratchetSalt: Uint8List.fromList(defaultRatchetSalt.codeUnits),
+      ratchetWindowSize: 0,
+      failureTolerance: -1,
+      uncryptedMagicBytes: Uint8List.fromList([
+        for (var i = 0; i < 32; i++) random.nextInt(256),
+      ]),
+      discardFrameWhenCryptorNotReady: true,
+      // Typed keys need the slow kind. Call keys are random already.
+      keyDerivationAlgorithm: shared
+          ? rtc.KeyDerivationAlgorithm.kPBKDF2
+          : rtc.KeyDerivationAlgorithm.kHKDF,
+    );
+    return _Keys(
+      await rtc.frameCryptorFactory.createDefaultKeyProvider(options),
+      options,
+    );
+  }
 
   @override
   Future<void> setSifTrailer(Uint8List trailer) async {}

@@ -1,12 +1,14 @@
 // Runs real calls through a real media server. See ../README.md.
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart'
     show RoomDebugMethods, Track;
 import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
@@ -95,6 +97,71 @@ void main() {
     await a.leave();
     expect(a.state.value.phase, CallPhase.idle);
     await _until('b sees a gone', () => b.other == null);
+  });
+
+  group('with a key for each person,', () {
+    /// The same for everyone, but different for each person and epoch.
+    Map<String, Uint8List> keys(int epoch, [List<String>? people]) => {
+      for (final person in people ?? ['ana', 'ben'])
+        person: Uint8List(32)..setAll(0, '$person-$epoch-secret'.codeUnits),
+    };
+
+    LiveKitCallService service(String me) => LiveKitCallService(
+      prepareEncryption: (_) async {
+        final encryption = await CallEncryption.withKeyForEach(me);
+        encryption.keys!.load(0, keys(0));
+        return encryption;
+      },
+    );
+    setUp(() {
+      a = service('ana');
+      b = service('ben');
+    });
+
+    testWidgets('both hear each other through 20 key changes', (tester) async {
+      await bothJoin();
+      final heard = <bool>[];
+      for (var epoch = 1; epoch <= 20; epoch++) {
+        a.encryption!.keys!.load(epoch, keys(epoch));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        b.encryption!.keys!.load(epoch, keys(epoch));
+        a.encryption!.keys!.everyoneHas(epoch);
+        b.encryption!.keys!.everyoneHas(epoch);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        heard.add(a.other!.isEncrypted && b.other!.isEncrypted);
+      }
+      expect(heard, everyElement(isTrue));
+    });
+
+    testWidgets('someone left out of the new keys hears nothing', (
+      tester,
+    ) async {
+      await bothJoin();
+      a.encryption!.keys!
+        ..load(1, keys(1, ['ana']))
+        ..everyoneHas(1);
+      await _until('b no longer hears a', () => !b.other!.isEncrypted);
+    });
+
+    testWidgets('a wrong new key plays nothing, and the right one repairs it', (
+      tester,
+    ) async {
+      await bothJoin();
+      a.encryption!.keys!
+        ..load(1, keys(1))
+        ..everyoneHas(1);
+      b.encryption!.keys!.load(1, {
+        ...keys(1),
+        'ana': Uint8List(32)..setAll(0, 'wrong'.codeUnits),
+      });
+      await _until('b no longer hears a', () => !b.other!.isEncrypted);
+
+      a.encryption!.keys!
+        ..load(2, keys(2))
+        ..everyoneHas(2);
+      b.encryption!.keys!.load(2, keys(2));
+      await _until('b hears a again', () => b.other!.isEncrypted);
+    });
   });
 
   testWidgets('someone with another test key is never played', (tester) async {

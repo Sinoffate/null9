@@ -122,6 +122,7 @@ void main() {
   ) async {
     load(7);
     load(8);
+    await tester.pump();
     keys.clear();
     await tester.pump(const Duration(seconds: 20));
     expect(library.keys.values, everyElement(isNull));

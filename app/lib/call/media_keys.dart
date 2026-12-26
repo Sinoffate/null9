@@ -34,8 +34,9 @@ class MediaKeys {
   int? _sending;
   Future<void> _work = Future.value();
 
-  /// The slot that what we send must use, or null without a key.
-  int? get slot => _sending == null ? null : _sending! % _slots;
+  /// The slot that what we send must use, or null while the library has no key.
+  int? get slot => _slot;
+  int? _slot;
 
   /// Takes the keys of the next epoch, one for each person in the call. They are
   /// overwritten once they are no longer needed.
@@ -63,6 +64,7 @@ class MediaKeys {
     }
     _timers.clear();
     _sending = null;
+    _slot = null;
     _epochs.keys.toList().forEach(_forget);
   }
 
@@ -71,7 +73,11 @@ class MediaKeys {
     if (old != null && epoch <= old) return;
     _sending = epoch;
     _rewriteCurrent();
-    _run(() => _use(epoch % _slots));
+    _run(() async {
+      if (_sending != epoch) return;
+      _slot = epoch % _slots;
+      await _use(epoch % _slots);
+    });
     final done = _epochs.keys.where((other) => other < epoch).toList();
     _after(_forgetAfter, () {
       done.forEach(_forget);

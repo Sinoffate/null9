@@ -18,7 +18,10 @@ import 'tolerant_connectivity.dart';
 /// Nothing is sent or played until [CallEncryption] says that encryption works on
 /// it. Real call keys come with the design in `docs/call-keys.md`.
 class LiveKitCallService implements CallService {
-  LiveKitCallService({this.openMicrophone = GatedMicrophone.open}) {
+  LiveKitCallService({
+    this.openMicrophone = GatedMicrophone.open,
+    this.prepareEncryption = _withTestKey,
+  }) {
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
     if (Platform.isLinux &&
@@ -59,6 +62,14 @@ class LiveKitCallService implements CallService {
   final Future<GatedMicrophone> Function(bool Function() isAllowed)
   openMicrophone;
 
+  /// Everyone still types a test key. Calls through the Null9 server will use
+  /// [CallEncryption.withKeyForEach].
+  @visibleForTesting
+  final Future<CallEncryption> Function(CallAccess access) prepareEncryption;
+
+  static Future<CallEncryption> _withTestKey(CallAccess access) =>
+      CallEncryption.withTestKey(access.testKey);
+
   /// The connection itself, so that tests can break it.
   @visibleForTesting
   Room? get room => _room;
@@ -84,7 +95,7 @@ class LiveKitCallService implements CallService {
     GatedMicrophone? microphone;
     var problem = 'Could not set up encryption.';
     try {
-      final encryption = await CallEncryption.withTestKey(access.testKey);
+      final encryption = await prepareEncryption(access);
       if (isCancelled()) return await encryption.dispose();
       _encryption = encryption;
       // The options mark what we send as encrypted. The manager does the work.
@@ -139,6 +150,8 @@ class LiveKitCallService implements CallService {
     _checks = Timer.periodic(const Duration(seconds: 2), (_) {
       _measureDelay();
       _applyShareLimits();
+      final room = _room;
+      if (room != null) _encryption?.checkReadable(_publications(room));
     });
     _refresh(CallPhase.inCall);
   }
