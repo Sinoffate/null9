@@ -19,7 +19,10 @@ pub enum Wake {
     User(Uuid),
     /// Something that only one person's own devices need to hear.
     Personal(Uuid, Personal),
+    /// This server now listens for changes. Look for any from just before.
     Everyone,
+    /// The database connection was lost, and with it any changes sent meanwhile.
+    Missed,
     Stopping,
 }
 
@@ -52,6 +55,8 @@ pub enum Event {
     ChannelsChanged,
     MemberJoined(Uuid),
     MemberLeft(Uuid),
+    /// A new display name.
+    MemberUpdated(Uuid),
     MessageCreated {
         channel: Uuid,
         message: Uuid,
@@ -70,6 +75,7 @@ impl Event {
             Event::ChannelsChanged => ("channels_changed", None, None),
             Event::MemberJoined(user) => ("member_joined", None, Some(user)),
             Event::MemberLeft(user) => ("member_left", None, Some(user)),
+            Event::MemberUpdated(user) => ("member_updated", None, Some(user)),
             Event::MessageCreated { channel, message } => {
                 ("message_created", Some(channel), Some(message))
             }
@@ -144,21 +150,28 @@ fn parse(payload: &str) -> Option<Wake> {
 
 /// Passes PostgreSQL's notifications on to live connections, for ever.
 pub async fn listen(db: PgPool, wakes: broadcast::Sender<Wake>) {
+    let mut first = Wake::Everyone;
     loop {
-        if let Err(error) = listen_once(&db, &wakes).await {
+        if let Err(error) = listen_once(&db, &wakes, first).await {
             tracing::warn!(%error, "lost the notification connection, retrying");
         }
+        first = Wake::Missed;
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
 }
 
-async fn listen_once(db: &PgPool, wakes: &broadcast::Sender<Wake>) -> sqlx::Result<()> {
+async fn listen_once(
+    db: &PgPool,
+    wakes: &broadcast::Sender<Wake>,
+    mut first: Wake,
+) -> sqlx::Result<()> {
     let mut listener = PgListener::connect_with(db).await?;
     listener.listen(CHANNEL).await?;
     loop {
         // Notifications sent while we were not listening are lost, so have every
         // connection check for itself.
-        let _ = wakes.send(Wake::Everyone);
+        let _ = wakes.send(first);
+        first = Wake::Missed;
         while let Some(notification) = listener.try_recv().await? {
             if let Some(wake) = parse(notification.payload()) {
                 let _ = wakes.send(wake);

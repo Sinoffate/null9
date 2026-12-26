@@ -148,13 +148,19 @@ impl Media {
 
     /// Disconnects a device. It does no harm if the device has just left.
     pub async fn remove(&self, device: &Device) -> Result<()> {
-        let body = json!({
+        let mut body = json!({
             "room": device.channel_id,
             "identity": device.identity,
             // Tokens from before this moment stop working for this device. LiveKit adds a
             // minute by default, which would keep out someone who is let back in.
             "revoke_token_ts": get_current_timestamp(),
         });
+        if self.change("RemoveParticipant", device, body.clone()).await.is_ok() {
+            return Ok(());
+        }
+        // LiveKit refuses this when its clock is more than a minute off. Getting the person
+        // out matters more.
+        body.as_object_mut().expect("made above").remove("revoke_token_ts");
         self.change("RemoveParticipant", device, body).await
     }
 
@@ -235,25 +241,49 @@ fn devices_in(channel_id: Uuid, found: Participants) -> Vec<Device> {
 
 #[cfg(test)]
 mod tests {
-    use axum::{Router, routing::post};
+    use axum::{
+        Json, Router,
+        routing::{MethodRouter, post},
+    };
     use tokio::net::TcpListener;
 
     use super::*;
 
-    #[tokio::test]
-    async fn an_endless_answer_is_cut_off() {
+    /// A stand-in for LiveKit that answers one kind of request.
+    async fn livekit(method: &str, answer: MethodRouter) -> Media {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let answer = async || format!("{{\"rooms\":[]{}}}", " ".repeat(ANSWER_BYTES));
-        let app = Router::new().route("/twirp/livekit.RoomService/ListRooms", post(answer));
+        let app = Router::new().route(&format!("/twirp/livekit.RoomService/{method}"), answer);
         tokio::spawn(async move { axum::serve(listener, app).await });
-        let media = Media::new(CallConfig {
+        Media::new(CallConfig {
             public_url: String::new(),
             url,
             api_key: "key".into(),
             api_secret: "test-only-secret-that-is-32-chars-or-more".into(),
-        });
+        })
+    }
+
+    #[tokio::test]
+    async fn an_endless_answer_is_cut_off() {
+        let answer = async || format!("{{\"rooms\":[]{}}}", " ".repeat(ANSWER_BYTES));
+        let media = livekit("ListRooms", post(answer)).await;
         let error = media.devices().await.err().unwrap();
         assert!(format!("{error:?}").contains("too long"), "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn people_are_removed_even_when_the_clocks_differ() {
+        let answer = async |Json(body): Json<Value>| match body.get("revoke_token_ts") {
+            Some(_) => Err(StatusCode::BAD_REQUEST),
+            None => Ok(Json(json!({}))),
+        };
+        let media = livekit("RemoveParticipant", post(answer)).await;
+        let device = Device {
+            channel_id: Uuid::new_v4(),
+            identity: "someone".into(),
+            sharing_screen: false,
+            may_send: BTreeSet::new(),
+        };
+        media.remove(&device).await.unwrap();
     }
 }
