@@ -57,7 +57,7 @@ printf %s "${keys#*: }" > secrets/livekit-api-secret
 # Started with sudo, the servers would otherwise run as root.
 [ "$(id -u)" -ne 0 ] || chown 65532:65532 secrets/livekit-*
 # The containers run as other users, and some systems make new files private.
-chmod a+r Caddyfile livekit.yaml
+chmod a+r Caddyfile livekit.yaml database-setup.sh
 
 owner=$(stat -c '%u:%g' secrets/livekit-keys.yaml)
 cat > .env <<EOF

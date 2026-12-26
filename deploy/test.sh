@@ -39,8 +39,8 @@ trap clean_up EXIT
 trap 'exit 1' INT TERM
 
 expect() {
-    what=$1 want=$2 url=$3
-    got=$(curl -s --cacert "$work/ca.crt" -o /dev/null -w '%{http_code}' "$url" || true)
+    what=$1 want=$2 url=$3 bearer=${4:-}
+    got=$(curl -s --cacert "$work/ca.crt" -o /dev/null -w '%{http_code}' ${bearer:+-H "Authorization: Bearer $bearer"} "$url" || true)
     if [ "$got" != "$want" ]; then
         echo "FAIL: $what: expected status $want, got $got" >&2
         exit 1
@@ -58,6 +58,19 @@ api() {
         exit 1
     }
     printf %s "$answer" | grep -o "\"$field\":\"[^\"]*\"" | head -n 1 | cut -d '"' -f 4
+}
+
+sign_in() {
+    session=$(api POST /sign-in token "{\"username\":\"tester\",\"password\":\"$password\"}")
+}
+
+expect_name() {
+    name=$(api GET /servers name '')
+    if [ "$name" != "$2" ]; then
+        echo "FAIL: $1: expected the name '$2', got '$name'" >&2
+        exit 1
+    fi
+    echo "ok: $1"
 }
 
 ./setup.sh localhost >/dev/null
@@ -84,25 +97,49 @@ echo "ok: running setup again keeps the keys"
 
 password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
 echo "$password" | docker compose exec -T server /null9-server create-admin tester
-session=$(api POST /sign-in token "{\"username\":\"tester\",\"password\":\"$password\"}")
+sign_in
 server=$(api POST /servers id '{"name":"Test"}')
-channel=$(api POST "/servers/$server/channels" id '{"name":"lobby"}')
+channel=$(api POST "/servers/$server/channels" id '{"name":"lobby","kind":"voice"}')
 call=$(api POST "/channels/$channel/call" token '{}')
 expect "a member's call token is accepted" 200 "https://$site/rtc/validate?access_token=$call"
 
 # The same commands as in docs/self-hosting.md.
 docker compose exec -T database pg_dump -U null9 -Fc null9 > "$work/backup"
 api PATCH "/servers/$server" name '{"name":"Changed after the backup"}' >/dev/null
-docker compose stop server 2>/dev/null
-docker compose exec -T database pg_restore -U null9 -d null9 --clean --if-exists --single-transaction < "$work/backup"
-docker compose up -d --wait server 2>/dev/null
-if [ "$(api GET /servers name '')" != Test ]; then
-    echo "FAIL: restoring the backup did not bring the old name back" >&2
+if echo "not a backup" | ./restore.sh /dev/stdin >/dev/null 2>&1; then
+    echo "FAIL: restore.sh accepted a file that is not a backup" >&2
     exit 1
 fi
-echo "ok: a backup can be restored"
+expect_name "a bad backup file changes nothing" "Changed after the backup"
+./restore.sh "$work/backup" 2>/dev/null
+signed_out=$session
+expect "restoring signs everyone out" 401 "https://$site/api/v1/me" "$signed_out"
+sign_in
+expect_name "a backup can be restored" Test
 
-if docker compose logs 2>&1 | grep -qF -e "$session" -e "$call" -e "$password"; then
+postgres_image=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q database)")
+as_server() {
+    docker run --rm --network none --user 65532 -v null9-test_database-socket:/var/run/postgresql \
+        "$postgres_image" psql -d null9 -c 'SELECT 1' -U "$1" >/dev/null 2>&1
+}
+if ! as_server null9 || as_server postgres; then
+    echo "FAIL: the Null9 server has the wrong access to the database" >&2
+    exit 1
+fi
+echo "ok: the Null9 server is not the database's administrator"
+
+# A refused row must not reach the database's log.
+if echo "$password" | docker compose exec -T server /null9-server create-admin tester 2>/dev/null; then
+    echo "FAIL: the same username was created twice" >&2
+    exit 1
+fi
+if ! docker compose logs database | grep -q 'duplicate key' || docker compose logs database | grep -q tester; then
+    echo "FAIL: expected the refused username's error in the database log, without the name" >&2
+    exit 1
+fi
+echo "ok: the database log leaves out what people wrote"
+
+if docker compose logs 2>&1 | grep -qF -e "$session" -e "$signed_out" -e "$call" -e "$password"; then
     echo "FAIL: a token or password is in the logs" >&2
     exit 1
 fi

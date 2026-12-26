@@ -54,7 +54,8 @@ minute. Opening `https://voice.example.org` should then show "This is a Null9
 server." with no certificate warning.
 
 Now create the first account, which can create servers and invite people. Type a
-password of at least 10 characters, press Enter, then Ctrl+D:
+password of at least 10 characters, which shows on the screen, press Enter, then
+Ctrl+D:
 
 ```sh
 docker compose exec -T server /null9-server create-admin yourname
@@ -78,15 +79,16 @@ Back up before every update. This works while the server is running:
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc null9 > null9.backup)
 ```
 
-Copy `null9.backup` to another machine, and keep it private: it holds every message.
-Restoring replaces everything on the server with what is in the file:
+Copy `null9.backup` to another machine, and keep it private: it holds every message
+and a hash of every password. To put it back:
 
 ```sh
-docker compose stop server
-docker compose exec -T database pg_restore -U null9 -d null9 \
-  --clean --if-exists --single-transaction < null9.backup
-docker compose up -d
+./restore.sh null9.backup
 ```
+
+This replaces everything on the server with what is in the file, and everyone has to
+sign in again. Password changes, bans and removals made after the backup are undone,
+so repeat the ones that matter. If the file can't be read, nothing changes.
 
 The keys in `deploy/secrets/` are not in the backup. Losing them is harmless,
 because `setup.sh` makes new ones. Anyone who has them can join any call as anyone,
