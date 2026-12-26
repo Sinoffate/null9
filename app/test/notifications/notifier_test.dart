@@ -195,6 +195,12 @@ void main() {
       expect(system.visible.values.single.title, contains('#other'));
     });
 
+    test('the next person is not held to what the last one read', () async {
+      await notifier.read('general', 10);
+      await notifier.clearAll();
+      expect(await shows(_message(seq: 5, mention: true)), isTrue);
+    });
+
     test('ending the session clears everything', () async {
       await notifier.arrived(_message(seq: 1, mention: true));
       await notifier.arrived(_message(seq: 2, channel: 'other', mention: true));

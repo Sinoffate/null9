@@ -129,7 +129,10 @@ class Notifier {
 
   /// For when the session ends, here or from another device.
   Future<void> clearAll() {
+    // Ids and read marks too: someone else may sign in next.
     _shown.clear();
+    _ids.clear();
+    _read.clear();
     return _inOrder(_system.clearAll);
   }
 
