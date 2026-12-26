@@ -1,5 +1,6 @@
 // The kit has no public way to give a room these parts.
 // ignore_for_file: implementation_imports, invalid_use_of_internal_member
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 import 'package:livekit_client/src/core/engine.dart';
 
@@ -34,3 +35,13 @@ const callConnection = ConnectOptions(
   // With two, the server offers what it sends, and it starts once we answer.
   singlePeerConnection: false,
 );
+
+/// What the media library says about everything a call sends and receives. Asking for a
+/// whole connection at once costs far less than asking for each track.
+Future<List<rtc.StatsReport>> reportsOf(Room room) async {
+  final reports = await Future.wait([
+    for (final way in [room.engine.publisher, room.engine.subscriber])
+      if (way != null) way.pc.getStats(),
+  ]);
+  return reports.expand((some) => some).toList();
+}

@@ -18,6 +18,7 @@ import 'noise_removal.dart';
 import 'people_in_call.dart';
 import 'retry.dart';
 import 'share_support.dart';
+import 'talking.dart';
 import 'tolerant_connectivity.dart';
 
 /// Calls through a LiveKit media server.
@@ -59,6 +60,9 @@ class LiveKitCallService implements CallService {
   GatedMicrophone? _microphone;
   GatedScreen? _share;
   Timer? _checks;
+  Timer? _looks;
+  Talking _talking = Talking();
+  bool _isLooking = false;
   bool _isMuted = false;
   bool _isDeafened = false;
   bool _wasMutedBeforeDeafened = false;
@@ -117,6 +121,8 @@ class LiveKitCallService implements CallService {
     _isMicrophoneOpen = microphoneOpen;
     _microphoneInUse = null;
     _delay = null;
+    _talking = Talking();
+    _isLooking = false;
     _connection = CallPhase.joining;
     // Leaving can happen during any wait below. Then stop, and close whatever
     // was opened since.
@@ -217,6 +223,10 @@ class LiveKitCallService implements CallService {
       final room = _room;
       if (room != null) _encryption?.checkReadable(_publications(room));
     });
+    _looks = Timer.periodic(
+      const Duration(milliseconds: 150),
+      (_) => _lookWhoIsTalking(),
+    );
     _refresh(CallPhase.inCall);
   }
 
@@ -271,6 +281,7 @@ class LiveKitCallService implements CallService {
     }
     encryption?.stopAttaching();
     _checks?.cancel();
+    _looks?.cancel();
     _room = null;
     _events = null;
     _encryption = null;
@@ -343,7 +354,6 @@ class LiveKitCallService implements CallService {
       if (event.publication.track == _microphone) _isMuted = true;
       _refresh();
     });
-    on<ActiveSpeakersChangedEvent>((_) => _refresh());
     on<TrackUnmutedEvent>((_) => _refresh());
     on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting));
     on<RoomReconnectingEvent>((_) {
@@ -798,6 +808,32 @@ class LiveKitCallService implements CallService {
     _refresh();
   }
 
+  Future<void> _lookWhoIsTalking() async {
+    final room = _room;
+    if (room == null || _isLooking) return;
+    _isLooking = true;
+    try {
+      final reports = await reportsOf(room);
+      if (_room != room) return;
+      final volumes = {
+        for (final person in room.remoteParticipants.values)
+          for (final publication in person.audioTrackPublications)
+            publication.track?.mediaStreamTrack.id: _isDeafened
+                ? 0.0
+                : _volumes[_ownerOf(person, publication)] ?? 1.0,
+      };
+      final isChanged = _talking.hear(
+        reports,
+        volumeOf: (track) => volumes[track] ?? 1,
+      );
+      if (isChanged) _refresh();
+    } catch (_) {
+      // The connection is being rebuilt. The next look tries again.
+    } finally {
+      _isLooking = false;
+    }
+  }
+
   /// One of the media library's reports about a track that we send.
   /// Null while the connection is being rebuilt, because the library throws then.
   Future<Map<dynamic, dynamic>?> _report(LocalTrack? track, String type) async {
@@ -913,13 +949,16 @@ class LiveKitCallService implements CallService {
     name: person.name,
     isMe: person is LocalParticipant,
     isMuted: person.isMuted,
-    isSpeaking: person.isSpeaking,
     tracks: [
       for (final publication in person.trackPublications.values)
         (
           owner: _ownerOf(person, publication),
           isAudio: publication.kind == TrackType.AUDIO,
           isOpen: _isOpen(publication),
+          // The library measures our own microphone before it is muted.
+          isTalking:
+              (publication.track != _microphone || _mayTalk) &&
+              _talking.isTalking(publication.track?.mediaStreamTrack.id),
         ),
     ],
   );

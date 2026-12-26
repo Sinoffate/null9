@@ -456,6 +456,40 @@ void main() {
     expect(b.other!.isEncrypted, isFalse);
   });
 
+  testWidgets('the media server has no say in who is talking', (tester) async {
+    await a.join(_access(0));
+    await b.join(_access(1, key: 'another test key'));
+    var wasTalking = false;
+    b.state.addListener(() => wasTalking |= b.other?.isTalking ?? false);
+    // It does say so, but b can't decrypt anything of it.
+    await _until(
+      'the media server calls a talking',
+      () => b.room!.remoteParticipants.values.firstOrNull?.isSpeaking ?? false,
+    );
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(wasTalking, isFalse);
+  });
+
+  testWidgets('sees who is talking at any volume, and while deafened', (
+    tester,
+  ) async {
+    await bothJoin();
+    await _until('a sees themselves talking', () => a.me!.isTalking);
+    for (final volume in [0.1, 0.0]) {
+      await b.setVolume(b.other!, volume);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await _until('b sees a talking at $volume', () => b.other!.isTalking);
+    }
+    await b.setVolume(b.other!, 1);
+    await b.setDeafened(true);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    await _until('b sees a talking', () => b.other!.isTalking);
+    await a.setMuted(true);
+    await _until('both see a silent', () {
+      return !b.other!.isTalking && !a.me!.isTalking;
+    });
+  });
+
   testWidgets('a rebuilt connection is checked again', (tester) async {
     await bothJoin();
     await a.room!.sendSimulateScenario(fullReconnect: true);
