@@ -97,6 +97,9 @@ A lead whose work piles up can start sub-agents in its own role:
   overwrite each other.
 - The lead stays responsible for their work, and checks it before asking for review.
 - A sub-agent that wrote a change, or its lead, never reviews that change.
+- A sub-agent may check its own team's work before review. It signs that comment
+  "Pre-review for" and the lead's role, never "Review by". Only the reviews by the
+  `qc-reviewer` and `security-engineer` leads themselves count towards a merge.
 - Stop them when the extra work is done, because each one adds cost.
 
 Before changing files another lead owns, say so on that lead's issue or pull request.
