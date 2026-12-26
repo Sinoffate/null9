@@ -17,6 +17,9 @@ The first version of the app, for testing calls between a few people.
   person, and see who a change affects before you save it.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Make private channels, and put channels in groups that share their permissions.
+- Get a notification on Windows and Linux when someone mentions you or answers in a thread
+  you follow. Choose how much you want from each server and channel, or turn on do not
+  disturb. Your choices follow you to your other devices.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.

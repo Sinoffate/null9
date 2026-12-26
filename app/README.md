@@ -101,7 +101,9 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
   LiveKit.
 - `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
-  `call_key_library.dart`. Calls do not use it yet.
+  `call_key_library.dart`. `key_agreement.dart` agrees on keys through the Null9 server,
+  `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
+  sound that cannot be decrypted. Calls still use the typed test key.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
@@ -109,7 +111,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
-  there that uses the system's notifications. Nothing starts it yet.
+  there that uses the system's notifications. Android has none yet.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 
@@ -177,9 +179,10 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9` there.
 
-`integration_test/` makes real calls. It needs a desktop on X11 with `xdotool`,
-PulseAudio's `pactl`, speakers, a local media server, and a microphone that hears someone
-talk without long pauses:
+`call_test.dart`, `voice_input_test.dart` and `microphone_test_test.dart` in
+`integration_test/` use real sound. They need a desktop on X11 with `xdotool`, PulseAudio's
+`pactl`, speakers, a local media server, and a microphone that hears someone talk without
+long pauses:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1
@@ -195,6 +198,16 @@ token() {
 export NULL9_TEST_SERVER=ws://127.0.0.1:7880
 export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
+```
+
+`key_agreement_test.dart` agrees on call keys through a real
+[Null9 server](../docs/server-api.md) that has `NULL9_CALL_SIGNING_KEY` set, and needs no
+media server or microphone. Use a server made for this, because the test leaves accounts
+behind. Create the account `ann` with `null9-server create-admin ann`, then:
+
+```sh
+NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD=... \
+  flutter test integration_test/key_agreement_test.dart -d linux
 ```
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real

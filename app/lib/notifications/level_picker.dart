@@ -24,6 +24,8 @@ class ServerLevelPicker extends StatelessWidget {
     valueListenable: store.settings,
     builder: (context, settings, _) => _Menu(
       current: _label(settings.serverLevel(serverId)),
+      button: (label, onPressed) =>
+          OutlinedButton(onPressed: onPressed, child: Text(label)),
       choices: {
         for (final level in NotifyLevel.values)
           _label(level): () => store.setServer(serverId, level),
@@ -32,7 +34,8 @@ class ServerLevelPicker extends StatelessWidget {
   );
 }
 
-/// How much of one channel to be notified about.
+/// How much of one channel to be notified about. A small button for its header, which
+/// is not there until the settings are known.
 class ChannelLevelPicker extends StatelessWidget {
   const ChannelLevelPicker({
     super.key,
@@ -46,14 +49,26 @@ class ChannelLevelPicker extends StatelessWidget {
   final String channelId;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: store.settings,
-    builder: (context, settings, _) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([store.settings, store.isLoaded]),
+    builder: (context, _) {
+      if (!store.isLoaded.value) return const SizedBox.shrink();
+      final settings = store.settings.value;
       final own = settings.channels[channelId];
       final server = _label(settings.serverLevel(serverId));
       final follow = 'Same as the server ($server)';
       return _Menu(
         current: own == null ? follow : _label(own),
+        button: (label, onPressed) => IconButton(
+          tooltip: 'Notifications: $label',
+          onPressed: onPressed,
+          icon: Icon(
+            settings.levelFor(serverId: serverId, channelId: channelId) ==
+                    NotifyLevel.nothing
+                ? Icons.notifications_off_outlined
+                : Icons.notifications_outlined,
+          ),
+        ),
         choices: {
           follow: () => store.setChannel(channelId, null),
           for (final level in NotifyLevel.values)
@@ -65,9 +80,14 @@ class ChannelLevelPicker extends StatelessWidget {
 }
 
 class _Menu extends StatelessWidget {
-  const _Menu({required this.current, required this.choices});
+  const _Menu({
+    required this.current,
+    required this.button,
+    required this.choices,
+  });
 
   final String current;
+  final Widget Function(String current, VoidCallback onPressed) button;
   final Map<String, Future<void> Function()> choices;
 
   @override
@@ -80,10 +100,8 @@ class _Menu extends StatelessWidget {
           child: Text(label),
         ),
     ],
-    builder: (context, menu, _) => OutlinedButton(
-      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-      child: Text(current),
-    ),
+    builder: (context, menu, _) =>
+        button(current, () => menu.isOpen ? menu.close() : menu.open()),
   );
 }
 

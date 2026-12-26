@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../notifications/notification_settings.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
@@ -447,6 +448,32 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<CallGrant> joinCall(String channelId) =>
       readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
+
+  @override
+  Future<NotificationSettings> notificationSettings() => readAnswer(
+    _ask('GET', '/me/notifications'),
+    NotificationSettings.fromJson,
+  );
+
+  @override
+  Future<void> setDoNotDisturb(bool on) =>
+      _ask('PUT', '/me/do-not-disturb', body: {'on': on});
+
+  @override
+  Future<void> setServerNotifications(String serverId, NotifyLevel level) =>
+      _ask(
+        'PUT',
+        '/servers/$serverId/notifications',
+        body: {'level': level.name},
+      );
+
+  @override
+  Future<void> setChannelNotifications(String channelId, NotifyLevel? level) =>
+      _ask(
+        'PUT',
+        '/channels/$channelId/notifications',
+        body: {'level': level?.name},
+      );
 
   @override
   void close() => _client.close(force: true);
