@@ -243,19 +243,25 @@ async fn manage(db: &mut PgConnection, server_id: Uuid, caller: Caller) -> Resul
 }
 
 /// Checks that the caller may give, take or delete this role. Doing so changes what
-/// people can do in every channel where the role has its own settings, so the caller
+/// people can do in every channel and group where the role has overrides, so the caller
 /// must hold those permissions there as well. Otherwise a role that opens a private
 /// channel, or one that restricts the caller, would be a way around the rules.
 async fn require_control(db: &mut PgConnection, access: &Access, role: &Role) -> Result<()> {
     access.require_above(role.position)?;
     require_grantable(access.server, role.permissions)?;
-    let overrides: Vec<(Uuid, Permissions, Permissions)> =
-        sqlx::query_as("SELECT channel_id, allow, deny FROM channel_overrides WHERE role_id = $1")
-            .bind(role.id)
-            .fetch_all(db)
-            .await?;
-    for (channel_id, allow, deny) in overrides {
-        require_grantable(access.channel(channel_id), allow | deny)?;
+    let overrides: Vec<(Option<Uuid>, Option<Uuid>, Permissions, Permissions)> = sqlx::query_as(
+        "SELECT channel_id, group_id, allow, deny FROM overrides WHERE role_id = $1",
+    )
+    .bind(role.id)
+    .fetch_all(db)
+    .await?;
+    for (channel_id, group_id, allow, deny) in overrides {
+        let held = match (channel_id, group_id) {
+            (Some(id), _) => access.channel(id),
+            (None, Some(id)) => access.group(id),
+            (None, None) => Permissions::NONE,
+        };
+        require_grantable(held, allow | deny)?;
     }
     Ok(())
 }

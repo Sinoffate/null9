@@ -19,16 +19,21 @@ pub struct Access {
     pub highest_role: i32,
     /// What they may do in the server as a whole.
     pub server: Permissions,
-    overrides: HashMap<Uuid, Overrides>,
+    /// The overrides that apply to this person, by the id of the channel or group.
+    overrides: HashMap<Uuid, [Layer; 3]>,
 }
 
+/// Overrides of one kind, taken together. They apply in the order of the constants
+/// below, and a later layer beats an earlier one. Within a layer an allow beats a deny.
 #[derive(Clone, Copy, Default)]
-struct Overrides {
-    everyone_allow: Permissions,
-    everyone_deny: Permissions,
-    roles_allow: Permissions,
-    roles_deny: Permissions,
+struct Layer {
+    allow: Permissions,
+    deny: Permissions,
 }
+
+const EVERYONE: usize = 0;
+const ROLES: usize = 1;
+const PERSON: usize = 2;
 
 impl Access {
     /// Fails with `NotFound` for someone who is not a member.
@@ -68,40 +73,57 @@ impl Access {
         let highest_role =
             if is_owner { i32::MAX } else { roles.iter().map(|r| r.1).max().unwrap_or(0) };
 
-        let mut overrides = HashMap::<Uuid, Overrides>::new();
+        let mut overrides = HashMap::<Uuid, [Layer; 3]>::new();
         if server != Permissions::ALL {
             let role_ids: Vec<Uuid> = roles.iter().map(|r| r.0).collect();
-            let rows: Vec<(Uuid, Uuid, Permissions, Permissions)> = sqlx::query_as(
-                "SELECT channel_id, role_id, allow, deny FROM channel_overrides
-                 WHERE server_id = $1 AND role_id = ANY($2)",
+            // Those of each group and channel, and again those of the group for every
+            // channel that follows it.
+            let rows: Vec<(Uuid, Option<Uuid>, Permissions, Permissions)> = sqlx::query_as(
+                "WITH mine AS (
+                     SELECT channel_id, group_id, role_id, allow, deny FROM overrides
+                     WHERE server_id = $1 AND (role_id = ANY($2) OR user_id = $3))
+                 SELECT coalesce(channel_id, group_id), role_id, allow, deny FROM mine
+                 UNION ALL
+                 SELECT c.id, o.role_id, o.allow, o.deny
+                 FROM mine o JOIN channels c ON c.group_id = o.group_id AND c.follows_group",
             )
             .bind(server_id)
             .bind(&role_ids)
+            .bind(user_id)
             .fetch_all(&mut *db)
             .await?;
-            for (channel_id, role_id, allow, deny) in rows {
-                let entry = overrides.entry(channel_id).or_default();
-                if roles.iter().any(|r| r.0 == role_id && r.1 == 0) {
-                    entry.everyone_allow = allow;
-                    entry.everyone_deny = deny;
-                } else {
-                    entry.roles_allow = entry.roles_allow | allow;
-                    entry.roles_deny = entry.roles_deny | deny;
-                }
+            for (place, role_id, allow, deny) in rows {
+                let layer = match role_id {
+                    None => PERSON,
+                    Some(id) if roles.iter().any(|r| r.0 == id && r.1 == 0) => EVERYONE,
+                    Some(_) => ROLES,
+                };
+                let layer = &mut overrides.entry(place).or_default()[layer];
+                layer.allow = layer.allow | allow;
+                layer.deny = layer.deny | deny;
             }
         }
         Ok(Some(Self { server_id, user_id, is_owner, highest_role, server, overrides }))
     }
 
-    /// What they may do in one channel of this server. The settings for everyone
-    /// apply first, then those for the person's roles, where an allow beats a deny.
+    /// What they may do in one channel of this server.
     pub fn channel(&self, channel_id: Uuid) -> Permissions {
+        self.at(channel_id)
+    }
+
+    /// What they may do in a channel group, and so in every channel that follows it.
+    pub fn group(&self, group_id: Uuid) -> Permissions {
+        self.at(group_id)
+    }
+
+    /// Only for the id of a channel or group that is known to be in this server.
+    fn at(&self, place: Uuid) -> Permissions {
         if self.server == Permissions::ALL {
             return Permissions::ALL;
         }
-        let o = self.overrides.get(&channel_id).copied().unwrap_or_default();
-        let result = (self.server & !o.everyone_deny) | o.everyone_allow;
-        let result = (result & !o.roles_deny) | o.roles_allow;
+        let layers = self.overrides.get(&place).copied().unwrap_or_default();
+        let result =
+            layers.iter().fold(self.server, |held, layer| (held & !layer.deny) | layer.allow);
         if result.contains(Permissions::VIEW_CHANNEL) { result } else { Permissions::NONE }
     }
 
@@ -121,12 +143,14 @@ impl Access {
         require(self.server, permission)
     }
 
-    /// Fails with `NotFound` when they cannot see the channel at all.
-    pub fn require_in(&self, channel_id: Uuid, permission: Permissions) -> Result<()> {
-        if !self.can_view(channel_id) {
+    /// Checks a permission in a channel or group of this server. Fails with `NotFound`
+    /// when they cannot see it at all.
+    pub fn require_in(&self, place: Uuid, permission: Permissions) -> Result<()> {
+        let held = self.at(place);
+        if !held.contains(Permissions::VIEW_CHANNEL) {
             return Err(Error::NotFound);
         }
-        require(self.channel(channel_id), permission)
+        require(held, permission)
     }
 
     /// People can only change roles and members below their own highest role.
@@ -138,11 +162,11 @@ impl Access {
         }
     }
 
-    /// Checks that `actor` may kick or ban `target`.
+    /// Checks that `target` ranks below this person. Someone who is not a member does.
     pub async fn require_above_member(&self, db: &mut PgConnection, target: Uuid) -> Result<()> {
         if let Some(other) = Self::find(db, self.server_id, target).await? {
             if other.is_owner {
-                return Err(Error::Forbidden("The owner cannot be removed."));
+                return Err(Error::Forbidden("Nobody ranks above the owner."));
             }
             self.require_above(other.highest_role)?;
         }

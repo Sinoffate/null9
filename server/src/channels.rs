@@ -5,13 +5,14 @@ use uuid::Uuid;
 
 use crate::{
     App,
-    access::{self, Access, require_grantable},
+    access::{self, Access},
     auth::Caller,
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
+    overrides::{self, Override, Place},
     permissions::Permissions,
-    roles, text,
+    text,
 };
 
 type State = axum::extract::State<App>;
@@ -24,6 +25,9 @@ pub struct Group {
     id: Uuid,
     name: String,
     position: i32,
+    /// What this person may do here, and in every channel that follows the group.
+    #[sqlx(skip)]
+    permissions: Permissions,
 }
 
 /// Text channels hold messages. Voice channels hold calls and screen shares.
@@ -43,6 +47,8 @@ pub struct Channel {
     topic: String,
     position: i32,
     kind: Kind,
+    /// Whether it uses its group's overrides instead of having its own.
+    follows_group: bool,
     /// The newest message this person has read.
     read_seq: i64,
     /// Unread messages outside threads, counted up to 100.
@@ -66,6 +72,8 @@ pub struct Create {
     /// Set these here to create a private channel that is never briefly public.
     #[serde(default)]
     overrides: Vec<Override>,
+    /// Left out: follows the group, unless there are overrides or there is no group.
+    follows_group: Option<bool>,
 }
 
 /// A channel keeps its kind, because what it holds depends on it.
@@ -77,28 +85,13 @@ pub struct Update {
     #[serde(default, deserialize_with = "present")]
     group_id: Option<Option<Uuid>>,
     position: Option<i32>,
+    /// True drops the channel's own overrides for those of its group. False copies the
+    /// group's, and stops following.
+    follows_group: Option<bool>,
 }
 
 fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<Uuid>>, D::Error> {
     Option::deserialize(d).map(Some)
-}
-
-/// Changes what one role may do in one channel.
-#[derive(Serialize, Deserialize, sqlx::FromRow)]
-pub struct Override {
-    role_id: Uuid,
-    #[serde(default)]
-    allow: Permissions,
-    #[serde(default)]
-    deny: Permissions,
-}
-
-#[derive(Deserialize)]
-pub struct SetOverride {
-    #[serde(default)]
-    allow: Permissions,
-    #[serde(default)]
-    deny: Permissions,
 }
 
 #[derive(Deserialize)]
@@ -118,7 +111,7 @@ pub struct UpdateGroup {
 pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>> {
     let ids = access.visible_channels(&mut *db).await?;
     let mut channels: Vec<Channel> = sqlx::query_as(
-        "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind,
+        "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind, c.follows_group,
              read.seq AS read_seq, unread.count AS unread, mentioned.count AS mentions
          FROM channels c
          JOIN members m ON m.server_id = c.server_id AND m.user_id = $2
@@ -148,24 +141,28 @@ pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Chann
     Ok(channels)
 }
 
-/// Leaves out groups that hold nothing the person can see, because the name alone
-/// could give a private group away.
+/// Leaves out groups that hold nothing the person can see or manage, because the name
+/// alone could give a private group away.
 pub async fn groups(
     db: &mut PgConnection,
     access: &Access,
     channels: &[Channel],
 ) -> Result<Vec<Group>> {
-    let groups: Vec<Group> = sqlx::query_as(
+    let mut groups: Vec<Group> = sqlx::query_as(
         "SELECT id, name, position FROM channel_groups WHERE server_id = $1 ORDER BY position, id",
     )
     .bind(access.server_id)
     .fetch_all(db)
     .await?;
-    let manages = access.server.contains(Permissions::MANAGE_CHANNELS);
-    Ok(groups
-        .into_iter()
-        .filter(|g| manages || channels.iter().any(|c| c.group_id == Some(g.id)))
-        .collect())
+    for group in &mut groups {
+        group.permissions = access.group(group.id);
+    }
+    groups.retain(|g| {
+        g.permissions.contains(Permissions::MANAGE_CHANNELS)
+            || g.permissions.contains(Permissions::MANAGE_ROLES)
+            || channels.iter().any(|c| c.group_id == Some(g.id))
+    });
+    Ok(groups)
 }
 
 /// Gives a new server somewhere to start.
@@ -191,7 +188,28 @@ pub async fn create(
     let name = text::name("The channel name", &body.name, 60)?;
     let topic = text::line("The topic", &body.topic, 250)?;
     let mut tx = app.db.begin().await?;
-    let access = manage(&mut tx, server_id, caller).await?;
+    let access = overrides::lock(&mut tx, server_id, caller).await?;
+    // Someone who manages one group can add channels to that group only.
+    let held = match body.group_id {
+        Some(group_id) => {
+            enter_group(&mut tx, &access, group_id).await?;
+            access.group(group_id)
+        }
+        None => {
+            access.require(Permissions::MANAGE_CHANNELS)?;
+            access.server
+        }
+    };
+    let follows_group =
+        body.follows_group.unwrap_or(body.group_id.is_some() && body.overrides.is_empty());
+    if follows_group && (body.group_id.is_none() || !body.overrides.is_empty()) {
+        return invalid("A channel follows a group or has its own overrides, not both.");
+    }
+    // Overrides, or a choice not to use the group's.
+    let own = !body.overrides.is_empty() || (body.group_id.is_some() && !follows_group);
+    if own && !held.contains(Permissions::MANAGE_ROLES) {
+        return Err(Error::Forbidden("You do not have permission to do that."));
+    }
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channels WHERE server_id = $1")
         .bind(server_id)
         .fetch_one(&mut *tx)
@@ -199,12 +217,11 @@ pub async fn create(
     if count >= CHANNELS_PER_SERVER {
         return Err(Error::Conflict("This server has too many channels."));
     }
-    require_group(&mut tx, server_id, body.group_id).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO channels
-             (id, server_id, group_id, name, topic, position, kind)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+             (id, server_id, group_id, name, topic, position, kind, follows_group)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
     )
     .bind(id)
     .bind(server_id)
@@ -213,13 +230,11 @@ pub async fn create(
     .bind(&topic)
     .bind(body.position)
     .bind(body.kind)
+    .bind(follows_group)
     .execute(&mut *tx)
     .await?;
-    if !body.overrides.is_empty() {
-        access.require(Permissions::MANAGE_ROLES)?;
-    }
     for change in &body.overrides {
-        write_override(&mut tx, &access, id, change).await?;
+        overrides::write(&mut tx, &access, Place::Channel(id), held, change).await?;
     }
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
@@ -230,6 +245,7 @@ pub async fn create(
         topic,
         position: body.position,
         kind: body.kind,
+        follows_group,
         read_seq: 0,
         unread: 0,
         mentions: 0,
@@ -250,26 +266,51 @@ pub async fn update(
     let topic = body.topic.map(|t| text::line("The topic", &t, 250)).transpose()?;
     let mut tx = app.db.begin().await?;
     let access = manage_one(&mut tx, channel_id, caller, Permissions::MANAGE_CHANNELS).await?;
-    if let Some(group_id) = body.group_id {
-        require_group(&mut tx, access.server_id, group_id).await?;
+    let (old_group, followed): (Option<Uuid>, bool) =
+        sqlx::query_as("SELECT group_id, follows_group FROM channels WHERE id = $1")
+            .bind(channel_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let group = body.group_id.unwrap_or(old_group);
+    let moved = group != old_group;
+    if let Some(group_id) = group.filter(|_| moved) {
+        enter_group(&mut tx, &access, group_id).await?;
+    }
+    // A move alone never changes who can get in: the channel keeps what it had.
+    let follow = body.follows_group.unwrap_or(followed && !moved);
+    let new_overrides = follow && (moved || !followed);
+    if new_overrides || (followed && body.follows_group == Some(false)) {
+        access.require_in(channel_id, Permissions::MANAGE_ROLES)?;
+    }
+    if new_overrides {
+        let Some(group_id) = group else {
+            return invalid("The channel is not in a group.");
+        };
+        overrides::follow(&mut tx, &access, channel_id, group_id).await?;
+    } else if followed && !follow {
+        overrides::stop_following(&mut tx, &[channel_id]).await?;
     }
     sqlx::query(
         "UPDATE channels SET
              name = coalesce($2, name),
              topic = coalesce($3, topic),
-             group_id = CASE WHEN $4 THEN $5 ELSE group_id END,
+             group_id = $4,
+             follows_group = $5,
              position = coalesce($6, position)
          WHERE id = $1",
     )
     .bind(channel_id)
     .bind(name)
     .bind(topic)
-    .bind(body.group_id.is_some())
-    .bind(body.group_id.flatten())
+    .bind(group)
+    .bind(follow)
     .bind(body.position)
     .execute(&mut *tx)
     .await?;
     events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;
+    if new_overrides {
+        events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -289,81 +330,6 @@ pub async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn overrides(
-    app: State,
-    caller: Caller,
-    Path(channel_id): Path<Uuid>,
-) -> Result<Json<Vec<Override>>> {
-    let mut db = app.db.acquire().await?;
-    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    access.require_in(channel_id, Permissions::MANAGE_ROLES)?;
-    let overrides =
-        sqlx::query_as("SELECT role_id, allow, deny FROM channel_overrides WHERE channel_id = $1")
-            .bind(channel_id)
-            .fetch_all(&mut *db)
-            .await?;
-    Ok(Json(overrides))
-}
-
-/// Replaces what a role may do here. Send both lists empty to go back to normal.
-pub async fn set_override(
-    app: State,
-    caller: Caller,
-    Path((channel_id, role_id)): Path<(Uuid, Uuid)>,
-    Json(body): Json<SetOverride>,
-) -> Result<StatusCode> {
-    let mut tx = app.db.begin().await?;
-    let access = manage_one(&mut tx, channel_id, caller, Permissions::MANAGE_ROLES).await?;
-    let change = Override { role_id, allow: body.allow, deny: body.deny };
-    write_override(&mut tx, &access, channel_id, &change).await?;
-    events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-async fn write_override(
-    db: &mut PgConnection,
-    access: &Access,
-    channel_id: Uuid,
-    change: &Override,
-) -> Result<()> {
-    let Override { role_id, allow, deny } = *change;
-    if !(allow & deny).is_empty() {
-        return invalid("A permission cannot be both allowed and denied.");
-    }
-    if !Permissions::CHANNEL.contains(allow | deny) {
-        return invalid("One of those permissions cannot be set for a single channel.");
-    }
-    let role = roles::find(db, access.server_id, role_id).await?;
-    access.require_above(role.position)?;
-    let (old_allow, old_deny): (Permissions, Permissions) = sqlx::query_as(
-        "SELECT allow, deny FROM channel_overrides WHERE channel_id = $1 AND role_id = $2",
-    )
-    .bind(channel_id)
-    .bind(role_id)
-    .fetch_optional(&mut *db)
-    .await?
-    .unwrap_or_default();
-    require_grantable(access.channel(channel_id), (old_allow ^ allow) | (old_deny ^ deny))?;
-    sqlx::query(
-        "INSERT INTO channel_overrides (server_id, channel_id, role_id, allow, deny)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (channel_id, role_id) DO UPDATE SET allow = $4, deny = $5",
-    )
-    .bind(access.server_id)
-    .bind(channel_id)
-    .bind(role_id)
-    .bind(allow)
-    .bind(deny)
-    .execute(&mut *db)
-    .await?;
-    sqlx::query("DELETE FROM channel_overrides WHERE channel_id = $1 AND allow = 0 AND deny = 0")
-        .bind(channel_id)
-        .execute(db)
-        .await?;
-    Ok(())
-}
-
 pub async fn create_group(
     app: State,
     caller: Caller,
@@ -372,7 +338,8 @@ pub async fn create_group(
 ) -> Result<(StatusCode, Json<Group>)> {
     let name = text::name("The group name", &body.name, 60)?;
     let mut tx = app.db.begin().await?;
-    manage(&mut tx, server_id, caller).await?;
+    let access = overrides::lock(&mut tx, server_id, caller).await?;
+    access.require(Permissions::MANAGE_CHANNELS)?;
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM channel_groups WHERE server_id = $1")
         .bind(server_id)
         .fetch_one(&mut *tx)
@@ -380,7 +347,7 @@ pub async fn create_group(
     if count >= GROUPS_PER_SERVER {
         return Err(Error::Conflict("This server has too many channel groups."));
     }
-    let group = sqlx::query_as(
+    let mut group: Group = sqlx::query_as(
         "INSERT INTO channel_groups (id, server_id, name, position) VALUES ($1, $2, $3, $4)
          RETURNING id, name, position",
     )
@@ -390,6 +357,7 @@ pub async fn create_group(
     .bind(body.position)
     .fetch_one(&mut *tx)
     .await?;
+    group.permissions = access.server;
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(group)))
@@ -403,8 +371,8 @@ pub async fn update_group(
 ) -> Result<Json<Group>> {
     let name = body.name.map(|n| text::name("The group name", &n, 60)).transpose()?;
     let mut tx = app.db.begin().await?;
-    manage(&mut tx, server_id, caller).await?;
-    let group = sqlx::query_as(
+    let access = manage_group(&mut tx, server_id, group_id, caller).await?;
+    let mut group: Group = sqlx::query_as(
         "UPDATE channel_groups SET name = coalesce($3, name), position = coalesce($4, position)
          WHERE id = $1 AND server_id = $2 RETURNING id, name, position",
     )
@@ -414,36 +382,46 @@ pub async fn update_group(
     .bind(body.position)
     .fetch_one(&mut *tx)
     .await?;
+    group.permissions = access.group(group_id);
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
     Ok(Json(group))
 }
 
-/// Deletes only the group. Its channels stay, without a group.
+/// Deletes only the group. Its channels stay, without a group. Those that followed it
+/// keep a copy of its overrides, so that nothing private opens.
 pub async fn delete_group(
     app: State,
     caller: Caller,
     Path((server_id, group_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
-    manage(&mut tx, server_id, caller).await?;
-    let deleted = sqlx::query("DELETE FROM channel_groups WHERE id = $1 AND server_id = $2")
+    manage_group(&mut tx, server_id, group_id, caller).await?;
+    let followers: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM channels WHERE group_id = $1 AND follows_group")
+            .bind(group_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    overrides::stop_following(&mut tx, &followers).await?;
+    sqlx::query("DELETE FROM channel_groups WHERE id = $1")
         .bind(group_id)
-        .bind(server_id)
         .execute(&mut *tx)
         .await?;
-    if deleted.rows_affected() == 0 {
-        return Err(Error::NotFound);
-    }
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn manage(db: &mut PgConnection, server_id: Uuid, caller: Caller) -> Result<Access> {
-    events::lock_server(db, server_id).await?;
-    let access = Access::load(db, server_id, caller.user_id).await?;
-    access.require(Permissions::MANAGE_CHANNELS)?;
+/// Locks the server, then checks that the caller may manage this group.
+async fn manage_group(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    group_id: Uuid,
+    caller: Caller,
+) -> Result<Access> {
+    let access = overrides::lock(db, server_id, caller).await?;
+    overrides::require_group(db, server_id, group_id).await?;
+    access.require_in(group_id, Permissions::MANAGE_CHANNELS)?;
     Ok(access)
 }
 
@@ -459,18 +437,12 @@ async fn manage_one(
     Ok(access)
 }
 
-async fn require_group(
-    db: &mut PgConnection,
-    server_id: Uuid,
-    group_id: Option<Uuid>,
-) -> Result<()> {
-    let Some(group_id) = group_id else { return Ok(()) };
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM channel_groups WHERE id = $1 AND server_id = $2)",
-    )
-    .bind(group_id)
-    .bind(server_id)
-    .fetch_one(db)
-    .await?;
-    if exists { Ok(()) } else { invalid("That channel group does not exist.") }
+/// Checks that a channel may be put in this group. A group that the person cannot see
+/// gives the same answer as one that does not exist.
+async fn enter_group(db: &mut PgConnection, access: &Access, group_id: Uuid) -> Result<()> {
+    let found = overrides::require_group(db, access.server_id, group_id).await;
+    match found.and_then(|()| access.require_in(group_id, Permissions::MANAGE_CHANNELS)) {
+        Err(Error::NotFound) => invalid("There is no such channel group."),
+        other => other,
+    }
 }

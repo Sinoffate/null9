@@ -33,6 +33,7 @@ mod limits;
 mod live;
 mod members;
 mod messages;
+mod overrides;
 mod permissions;
 mod roles;
 mod servers;
@@ -147,8 +148,15 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
-        .route("/channels/{channel}/overrides", get(channels::overrides))
-        .route("/channels/{channel}/overrides/{role}", put(channels::set_override))
+        .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
+        .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))
+        .route("/channels/{channel}/overrides/members/{user}", put(overrides::set_channel_member))
+        .route("/servers/{server}/groups/{group}/overrides", get(overrides::list_for_group))
+        .route("/servers/{server}/groups/{group}/overrides/{role}", put(overrides::set_group_role))
+        .route(
+            "/servers/{server}/groups/{group}/overrides/members/{user}",
+            put(overrides::set_group_member),
+        )
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/call", post(calls::join))

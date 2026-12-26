@@ -75,7 +75,9 @@ wording:
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions`, `roles`, channel `groups`, and the
 `channels` they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `permissions`, `read_seq`, `unread` and `mentions`. The
+`kind`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. A group has
+the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
+manage it. The
 counts leave out threads and stop at 100. `threads` says how many followed threads have
 unread replies (`unread`) and unread mentions (`mentioned`).
 
@@ -93,7 +95,7 @@ Members come 200 at a time, ordered by id. For the next ones, pass the last id a
 
 All of these need `manage_roles`. Permissions are lists of names:
 
-| For the whole server | Also settable for one channel |
+| For the whole server | Also settable for a channel or group |
 | --- | --- |
 | `administrator`, `manage_server`, `kick_members`, `ban_members`, `create_invites` | `view_channel`, `send_messages`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
 
@@ -101,29 +103,65 @@ All of these need `manage_roles`. Permissions are lists of names:
 - People can only change, give or take roles below their own highest role, and only
   kick or ban members ranked below them. The owner outranks everyone.
 - Nobody can give away or take away a permission that they lack. For giving, taking or
-  deleting a role, that includes what the role allows or denies in single channels.
+  deleting a role, that includes what the role allows or denies in channels and groups.
 - `administrator` and the owner can do everything, in every channel.
 
 ## Channels
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `position`?, `overrides`? | `manage_channels` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`? | `manage_channels` |
+| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `position`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`?, `follows_group`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too |
 | `DELETE /channels/{channel}` | | `manage_channels` |
-| `GET /channels/{channel}/overrides` | | `manage_roles` |
-| `PUT /channels/{channel}/overrides/{role}` | `allow`?, `deny`? | `manage_roles` |
 | `POST /servers/{server}/groups` | `name`, `position`? | `manage_channels` |
 | `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `position`? | `manage_channels` |
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
-- An override changes what one role may do in one channel. The one for everyone
-  applies first, then those for the person's other roles, where an allow beats a
-  deny. Without `view_channel`, nothing else in the channel is allowed.
-- To make a private channel, send `overrides` while creating it:
-  `[{ "role_id": "<everyone>", "deny": ["view_channel"] }]`.
 - `position` orders channels and groups. Equal positions fall back to age.
+
+### Permissions in a channel or group
+
+| Request | Body |
+| --- | --- |
+| `GET /channels/{channel}/overrides` | |
+| `PUT /channels/{channel}/overrides/{role}` | `allow`?, `deny`? |
+| `PUT /channels/{channel}/overrides/members/{user}` | `allow`?, `deny`? |
+| `GET /servers/{server}/groups/{group}/overrides` | |
+| `PUT /servers/{server}/groups/{group}/overrides/{role}` | `allow`?, `deny`? |
+| `PUT /servers/{server}/groups/{group}/overrides/members/{user}` | `allow`?, `deny`? |
+
+These need `manage_roles` in that channel or group. An override changes what a role
+allows there, or what one person may do. Each has a `role_id` or a `user_id`, and the
+lists `allow` and `deny`. A permission in neither is left as it was. Two empty lists
+remove the override.
+
+The server works through these in order, and a later step beats an earlier one:
+
+1. everything the person's roles allow
+2. the override for everyone
+3. the overrides for the person's other roles, where an allow beats a deny
+4. the override for the person
+
+Without `view_channel` at the end, nothing in the channel is allowed.
+
+- **Following.** A channel with `follows_group` uses its group's overrides and has none
+  of its own. A new channel in a group follows it, unless it is created with
+  `overrides` or with `follows_group` set to false.
+- **Changing one channel.** Setting an override in a channel that follows its group
+  first copies the group's overrides to it, and it stops following. Send
+  `follows_group: true` to drop the channel's own overrides and follow again.
+- **Moving.** A channel that moves, or whose group is deleted, keeps the permissions it
+  had and stops following. To follow the new group, send `group_id` and
+  `follows_group: true` together.
+- **Rank.** People cannot change an override for themselves, or for a role or person that
+  is not below their own highest role. When following a group would change such an
+  override, all of it is refused.
+- **Leaving.** Someone who leaves loses what they were allowed. What they were denied
+  still counts if they come back.
+- **Private channels.** Send `overrides` while creating the channel, so that it is never
+  open for a moment: `[{ "role_id": "<everyone>", "deny": ["view_channel"] }]`.
+- Up to 100 people can have an override in one channel or group.
 
 ## Messages
 
