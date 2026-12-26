@@ -1178,6 +1178,24 @@ void main() {
       });
     }
 
+    _testDesktop('say nobody is away before the server said who is online', (
+      tester,
+    ) async {
+      await open(tester);
+      await tapOn(tester, find.text('People'));
+      expect(find.text('@ben'), findsOneWidget);
+      expect(find.textContaining('Away'), findsNothing);
+      expect(find.textContaining('Online'), findsNothing);
+      presence();
+      await tester.pumpAndSettle();
+      expect(find.text('Online, 2'), findsOneWidget);
+      // The connection came back, and the server has not said it again.
+      live.ready({'s1': 100});
+      await tester.pumpAndSettle();
+      expect(find.text('@ben'), findsOneWidget);
+      expect(find.textContaining('Online'), findsNothing);
+    });
+
     _testDesktop('is listed, and kept up to date', (tester) async {
       await open(tester);
       presence();

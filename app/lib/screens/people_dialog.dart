@@ -26,6 +26,7 @@ class _PeopleDialog extends StatelessWidget {
       child: ListenableBuilder(
         listenable: session,
         builder: (context, _) {
+          final isKnown = session.onlineCount != null;
           final online = <Member>[];
           final away = <Member>[];
           for (final member in session.members) {
@@ -35,10 +36,14 @@ class _PeopleDialog extends StatelessWidget {
             slivers: [
               for (final (title, people) in [
                 ('Online', online),
-                ('Away', away),
+                // Nobody is away before the server said who is online.
+                (isKnown ? 'Away' : null, away),
               ])
                 if (people.isNotEmpty) ...[
-                  SliverToBoxAdapter(child: _Title('$title, ${people.length}')),
+                  if (title != null)
+                    SliverToBoxAdapter(
+                      child: _Title('$title, ${people.length}'),
+                    ),
                   SliverList.builder(
                     itemCount: people.length,
                     itemBuilder: (_, index) => _Person(people[index]),
