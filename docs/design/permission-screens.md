@@ -120,9 +120,9 @@ move with buttons, so ordering works by keyboard.
 ![Android chat while timed out](android-timed-out.png)
 
 - **Muted, moved or taken out of a call:** the app says what happened and who did it.
-- **Muted by a moderator** is a separate state from muting yourself. Mute still works
-  during it. When a moderator ends it, the person goes back to their own setting, so
-  nobody's microphone turns on after they muted themselves.
+- **Muted by a moderator** is a separate state from muting yourself. When a moderator ends
+  it, the app says "Mako ended your mute. Unmute when you are ready", and the person stays
+  muted until then. No microphone ever turns on by itself.
 - While muted by a moderator, someone can still share a screen, but without its sound.
   Screen sound always needs the permission to speak as well as to share a screen, and the
   share window says so when it is missing.
@@ -142,7 +142,7 @@ move with buttons, so ordering works by keyboard.
 | --- | --- |
 | Who did what, to whom and when | Entries in pages, newest first |
 | Filters for the kind of change and who made it | The same filters on the server |
-| Only entries the viewer may see | Entries about other channels left out by the server |
+| Only entries the viewer may see | Other entries left out by the server before it splits the log into pages, so that a short page gives nothing away |
 
 The log always says that entries about channels the viewer can't see are not listed. It
 never holds message text. Entries are deleted after 90 days.
