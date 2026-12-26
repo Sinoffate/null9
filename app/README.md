@@ -53,7 +53,8 @@ It asks for a LiveKit address, a call token and a test key.
 
 `packages/global_keys/` tells the app whether the talk key is held, also while a game is in
 front. `lib/voice_input/` uses that, or how loud someone is, to open their microphone in a
-call. People choose in the settings, under "Voice and sound" and "Shortcuts".
+call. People choose in the settings, under "Voice and sound" and "Shortcuts". A phone has no
+key to hold, so there it is only how loud someone is.
 
 | | Windows | Linux, X11 | Linux, Wayland |
 | --- | --- | --- | --- |
@@ -210,13 +211,15 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Two tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+Three tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
 - `key_agreement_test.dart` only agrees on call keys, and needs no media server.
 - `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,
   with a media server that shares its key and secret with the Null9 server.
+- `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
+  It needs the same.
 
 ```sh
 export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
