@@ -394,7 +394,7 @@ impl Feed {
                 let mut message = row.subject_id.and_then(|id| batch.messages.get(&id)).cloned();
                 if let Some(shared) = message.as_mut().filter(|m| !m.reactions.is_empty()) {
                     let own = Arc::make_mut(shared);
-                    reactions::seen_by(&mut own.reactions, self.caller.user_id);
+                    reactions::seen_by(&mut own.reactions, self.line.caller.user_id);
                 }
                 if is_message && message.is_none() {
                     // Its channel has been deleted since.
