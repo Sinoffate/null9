@@ -284,15 +284,30 @@ class LiveKitCallService implements CallService {
     keys?.close();
     // Stop these first. The room only knows the ones it already sends.
     for (final device in devices) {
-      await device?.stop();
+      await _briefly(device?.stop());
     }
     // A new call may be using it by now.
     if (attempt == _attempt) noiseRemoval.stop();
-    await events?.dispose();
+    await _briefly(events?.dispose());
+    await _briefly(_takeApart(room, encryption));
+    if (attempt == _attempt) state.value = after;
+  }
+
+  /// Never takes the encryption away from a connection that is still open.
+  static Future<void> _takeApart(Room? room, CallEncryption? encryption) async {
     await room?.disconnect();
     await encryption?.dispose();
     await room?.dispose();
-    if (attempt == _attempt) state.value = after;
+  }
+
+  /// Waits for a step of leaving, but not for long: a step that gets stuck or fails must
+  /// not keep the person in the call. It may still finish later.
+  static Future<void> _briefly(Future<void>? step) async {
+    try {
+      await step?.timeout(const Duration(seconds: 3));
+    } catch (_) {
+      // The devices are off already, so nothing is sent any more.
+    }
   }
 
   void _listen(Room room) {

@@ -758,6 +758,33 @@ void main() {
     });
   }
 
+  for (final (what, end) in [
+    ('never stops', () => Completer<void>().future),
+    ('fails to stop', () => Future<void>.error(StateError('stuck'))..ignore()),
+  ]) {
+    testWidgets('a microphone that $what carries nothing, and the call ends', (
+      tester,
+    ) async {
+      late final GatedMicrophone stuck;
+      a = LiveKitCallService(
+        openMicrophone: (isAllowed, {builtInNoiseRemoval = true}) async =>
+            stuck = _SlowToStop(
+              await GatedMicrophone.open(isAllowed),
+              isAllowed,
+              end(),
+            ),
+      );
+      await bothJoin();
+      expect(stuck.mediaStreamTrack.enabled, isTrue);
+      final leaving = a.leave();
+      expect(stuck.mediaStreamTrack.enabled, isFalse);
+      await leaving.timeout(const Duration(seconds: 15));
+      expect(a.state.value.phase, CallPhase.idle);
+      expect(stuck.mediaStreamTrack.enabled, isFalse);
+      await _until('b is alone', () => b.other == null);
+    });
+  }
+
   testWidgets('lists and picks microphones and speakers', (tester) async {
     await bothJoin();
     final microphones = await a.microphones();
