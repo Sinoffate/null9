@@ -17,18 +17,20 @@ before opening a server to the public.
 
 | What | Kept until |
 | --- | --- |
-| Username, display name and a hash of the password | The account is deleted ([#168](https://github.com/Sinoffate/null9/issues/168), not built yet) |
+| Username, display name and a hash of the password | The account is [deleted](self-hosting.md#delete-an-account) |
 | Signed-in devices, with the name each one gave | Signing out, or 30 days without use |
 | Messages, files and reactions | Someone deletes them. A time limit is planned ([#172](https://github.com/Sinoffate/null9/issues/172)) |
+| Who wrote a deleted message, and when | The author's account is deleted. An empty record with the time stays |
+| Which messages mention them | The message or their account is deleted. Leaving a server does not remove it |
 | Memberships, roles and notification settings | Leaving that server |
 | How far they have read in each channel, and which threads they follow | They stop following the thread, or the account, channel or thread is deleted. Leaving a server does not remove it |
 | Channel permissions denied to them | Someone with permission removes them, or the channel or account is deleted. Leaving does not lift them |
 | Bans, timeouts and voice limits, with any reason given | A moderator lifts them, or a timeout ends |
 | The log of moderation and settings | 90 days |
-| Internet addresses, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit |
+| Internet addresses, and who was in which call, on which device and when, in the logs of the server's parts | Newer entries replace them, once a log reaches its size limit. There is no fixed time: on a quiet server it can take months |
 
 The server does not record calls. Backups hold copies of everything in the database, for as long as
-the host keeps them.
+the host keeps them. People's own devices keep what they saved, and a host cannot delete that.
 
 ## Rules for every feature
 
@@ -52,14 +54,21 @@ For a private server among people you know:
 - Invite only people you know, and keep each invite to one use.
 - Decide the youngest age you allow, and tell people before they join.
 - If you learn that someone is younger than you allow, or a parent asks you to remove
-  their child, act at once. Until accounts can be deleted, delete their messages and files,
-  then ban the account so that it cannot come back.
+  their child, [delete the account](self-hosting.md#delete-an-account) at once. That signs
+  out every device and erases what they wrote on every server on the machine, but not in your
+  backups, so delete old ones too. Then delete any invite they could use to come back.
+- If the reason is sexual abuse of a child, delete nothing yet. Follow the last point of
+  this page's next list first, because the law may say what to keep.
+- Never write an age, or that someone is a child, as the reason for a ban or a timeout. It
+  is stored, and the log keeps it for 90 days.
 
 Before you open a server to strangers, also:
 
-- Wait for [#168](https://github.com/Sinoffate/null9/issues/168) to
-  [#172](https://github.com/Sinoffate/null9/issues/172), which let you delete and hand over
-  a person's data, show who you are, take reports and limit how long messages stay.
+- [Say who you are](self-hosting.md#say-who-runs-it), how to reach you and the youngest age you allow, in
+  the server's settings.
+- Wait for [#170](https://github.com/Sinoffate/null9/issues/170) to
+  [#172](https://github.com/Sinoffate/null9/issues/172), which let you hand over a person's
+  data, take reports and limit how long messages stay.
 - Write a privacy notice: who you are, how to reach you, what the server holds, why, and
   for how long. The table above is a starting point.
 - Ask a lawyer which laws apply where you and your members live. In the United Kingdom,
