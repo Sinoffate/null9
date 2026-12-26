@@ -23,6 +23,10 @@ pub struct Access {
     pub server: Permissions,
     /// During a timeout, when it ends. The owner cannot have one.
     pub timed_out_until: Option<OffsetDateTime>,
+    /// The voice channels where a moderator muted them, and those whose call a moderator
+    /// took them out of. Neither can happen to the owner.
+    muted_in: Vec<Uuid>,
+    removed_from: Vec<Uuid>,
     /// What their roles allow, without regard to a timeout.
     from_roles: Permissions,
     /// The overrides that apply to this person, by the id of the channel or group.
@@ -44,8 +48,13 @@ impl Access {
         server_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<Self>> {
-        let found: Option<(bool, Option<OffsetDateTime>)> = sqlx::query_as(
-            "SELECT s.owner_id = m.user_id, t.until
+        type Found = (bool, Option<OffsetDateTime>, Vec<Uuid>, Vec<Uuid>);
+        let found: Option<Found> = sqlx::query_as(
+            "SELECT s.owner_id = m.user_id, t.until,
+                 ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
+                       AND l.user_id = m.user_id AND l.kind = 'muted'),
+                 ARRAY(SELECT channel_id FROM call_limits l WHERE l.server_id = s.id
+                       AND l.user_id = m.user_id AND l.kind = 'removed')
              FROM servers s JOIN members m ON m.server_id = s.id
              LEFT JOIN timeouts t ON t.server_id = s.id AND t.user_id = m.user_id
                  AND t.until > clock_timestamp()
@@ -55,7 +64,7 @@ impl Access {
         .bind(user_id)
         .fetch_optional(&mut *db)
         .await?;
-        let Some((is_owner, until)) = found else { return Ok(None) };
+        let Some((is_owner, until, muted_in, removed_from)) = found else { return Ok(None) };
 
         let roles: Vec<Held> = sqlx::query_as(
             "SELECT r.id, r.position, r.permissions FROM roles r
@@ -70,6 +79,10 @@ impl Access {
         if !is_owner && until.is_some() {
             access.timed_out_until = until;
             access.server = access.server & Permissions::TIMED_OUT;
+        }
+        if !is_owner {
+            access.muted_in = muted_in;
+            access.removed_from = removed_from;
         }
         Ok(Some(access))
     }
@@ -133,6 +146,8 @@ impl Access {
             highest_role,
             server,
             timed_out_until: None,
+            muted_in: Vec::new(),
+            removed_from: Vec::new(),
             from_roles: server,
             overrides,
             roles,
@@ -173,7 +188,25 @@ impl Access {
         } else {
             self.overrides.get(&place).copied().unwrap_or_default().apply(self.from_roles)
         };
-        if self.timed_out_until.is_some() { held & Permissions::TIMED_OUT } else { held }
+        if self.timed_out_until.is_some() {
+            return held & Permissions::TIMED_OUT;
+        }
+        let mut lost = Permissions::NONE;
+        if self.is_muted_in(place) {
+            lost = lost | Permissions::SPEAK;
+        }
+        if self.is_removed_from(place) {
+            lost = lost | Permissions::CONNECT;
+        }
+        held & !lost
+    }
+
+    pub fn is_muted_in(&self, channel_id: Uuid) -> bool {
+        self.muted_in.contains(&channel_id)
+    }
+
+    pub fn is_removed_from(&self, channel_id: Uuid) -> bool {
+        self.removed_from.contains(&channel_id)
     }
 
     /// What settles one permission in a channel, using the same data as `channel`.
@@ -189,6 +222,14 @@ impl Access {
             && self.can_view(channel_id)
         {
             return Reason::Timeout;
+        }
+        if self.can_view(channel_id) {
+            if permission == Permissions::SPEAK && self.is_muted_in(channel_id) {
+                return Reason::Muted;
+            }
+            if permission == Permissions::CONNECT && self.is_removed_from(channel_id) {
+                return Reason::Removed;
+            }
         }
         if self.from_roles == Permissions::ALL {
             return Reason::Administrator(holders(Permissions::ADMINISTRATOR));
@@ -257,6 +298,9 @@ pub enum Reason {
     /// These roles make them an administrator.
     Administrator(Vec<Uuid>),
     CannotView,
+    /// A moderator muted them, or took them out of the call.
+    Muted,
+    Removed,
     /// They are timed out, whatever else would apply.
     Timeout,
     Override(Layer),

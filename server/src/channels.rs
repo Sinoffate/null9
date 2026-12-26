@@ -60,6 +60,13 @@ pub struct Channel {
     /// What this person may do here.
     #[sqlx(skip)]
     permissions: Permissions,
+    /// A moderator muted this person here, until a moderator ends it.
+    #[sqlx(skip)]
+    muted: bool,
+    /// A moderator took this person out of the call here. They can come back once it has
+    /// ended, or when a moderator lets them.
+    #[sqlx(skip)]
+    removed: bool,
 }
 
 #[derive(Deserialize)]
@@ -139,6 +146,8 @@ pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Chann
     .await?;
     for channel in &mut channels {
         channel.permissions = access.channel(channel.id);
+        channel.muted = access.is_muted_in(channel.id);
+        channel.removed = access.is_removed_from(channel.id);
     }
     Ok(channels)
 }
@@ -256,6 +265,8 @@ pub async fn create(
         permissions: Access::load(&mut *app.db.acquire().await?, server_id, caller.user_id)
             .await?
             .channel(id),
+        muted: false,
+        removed: false,
     };
     Ok((StatusCode::CREATED, Json(channel)))
 }
