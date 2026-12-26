@@ -13,6 +13,8 @@ would warn us.
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
 | connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
+| dbus (Dart) | 0.8.1 | MPL 2.0 | Not in a database we could reach | Talks to the Linux desktop for push to talk under Wayland. The Flutter kit already uses it |
+| ffi (Dart) | 2.2.0 | BSD 3-Clause | Not in a database we could reach | Calls Windows and X11 for push to talk. The Flutter kit already uses it |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |

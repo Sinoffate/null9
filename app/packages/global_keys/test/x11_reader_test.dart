@@ -1,0 +1,53 @@
+@TestOn('linux')
+library;
+
+import 'dart:io';
+
+import 'package:global_keys/global_keys.dart';
+import 'package:global_keys/src/polling_watcher.dart';
+import 'package:global_keys/src/x11_reader.dart';
+import 'package:test/test.dart';
+
+/// Needs an X11 server that nobody is using, and xdotool. CI starts one with xvfb-run.
+void main() {
+  final ready = Platform.environment['NULL9_TEST_X11'] == '1';
+
+  test(
+    'follows the chosen key and mouse button on a real X11 server',
+    () async {
+      Future<void> xdotool(List<String> arguments) async {
+        final result = await Process.run('xdotool', arguments);
+        expect(result.exitCode, 0, reason: '${result.stderr}');
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      }
+
+      final watcher = PollingWatcher(X11Reader.open);
+      final changes = <bool>[];
+      watcher.changes.listen(changes.add);
+
+      expect(await watcher.start(HoldKey.f9), isA<Watching>());
+      await xdotool(['key', 'w']);
+      expect(changes, isEmpty);
+      await xdotool(['keydown', 'F9']);
+      await xdotool(['key', 'w']);
+      await xdotool(['keydown', 'shift']);
+      expect(changes, [true]);
+      await xdotool(['keyup', 'F9']);
+      expect(changes, [true, false]);
+      await xdotool(['keyup', 'shift']);
+
+      changes.clear();
+      expect(await watcher.start(HoldButton.back), isA<Watching>());
+      await xdotool(['click', '2']);
+      expect(changes, isEmpty);
+      await xdotool(['mousedown', '8']);
+      expect(changes, [true]);
+      await xdotool(['mouseup', '8']);
+      expect(changes, [true, false]);
+      await watcher.stop();
+    },
+    skip: ready
+        ? false
+        : 'set NULL9_TEST_X11=1 on an X11 server that nobody is using',
+  );
+}
