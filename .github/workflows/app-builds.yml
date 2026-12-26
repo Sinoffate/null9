@@ -99,8 +99,11 @@ jobs:
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 -o webrtc.zip "https://github.com/webrtc-sdk/webrtc-build/releases/download/$WEBRTC_VERSION/libwebrtc-${{ matrix.webrtc }}-release.zip"
           echo "${{ matrix.webrtc_sha256 }}  webrtc.zip" | sha256sum --check
-          unzip -q webrtc.zip -d webrtc
-          folder=$(echo "$PWD"/webrtc/*)
+          mkdir webrtc
+          cd webrtc
+          # The Windows machine has no unzip.
+          cmake -E tar xf ../webrtc.zip
+          folder=$(echo "$PWD"/*)
           [ "$RUNNER_OS" != Windows ] || folder=$(cygpath -m "$folder")
           echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$folder" >> "$GITHUB_ENV"
       - name: Build
