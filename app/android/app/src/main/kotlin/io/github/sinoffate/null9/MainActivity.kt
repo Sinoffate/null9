@@ -15,6 +15,8 @@ import java.io.InputStream
 import kotlin.concurrent.thread
 
 class MainActivity : FlutterActivity() {
+    private var updates: UpdateInstaller? = null
+
     /** Waits for the person to pick a place for a file, or files to send. */
     private var picking: MethodChannel.Result? = null
 
@@ -33,6 +35,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        updates = UpdateInstaller(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "null9/files")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -49,6 +52,22 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        updates?.close()
+        updates = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updates?.onResume()
+    }
+
+    override fun onPause() {
+        updates?.onPause()
+        super.onPause()
     }
 
     private fun create(name: String, result: MethodChannel.Result) {

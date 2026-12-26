@@ -67,6 +67,9 @@ class ServerDetails extends ServerSummary {
     this.permissions = const {},
     this.groups = const [],
     this.channels = const [],
+    this.unreadThreads = 0,
+    this.mentionedThreads = 0,
+    this.screenLimits = const ScreenLimits(),
   });
 
   ServerDetails.fromJson(super.json)
@@ -74,6 +77,9 @@ class ServerDetails extends ServerSummary {
       permissions = _permissions(json),
       groups = listOf(json['groups'], Group.fromJson),
       channels = listOf(json['channels'], Channel.fromJson),
+      unreadThreads = (json['threads'] as Json)['unread'] as int,
+      mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
+      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       super.fromJson();
 
   /// The largest file that can be shared, or null if this server shares no files.
@@ -81,6 +87,11 @@ class ServerDetails extends ServerSummary {
   final Set<String> permissions;
   final List<Group> groups;
   final List<Channel> channels;
+
+  /// How many followed threads have unread replies, and unread mentions.
+  final int unreadThreads;
+  final int mentionedThreads;
+  final ScreenLimits screenLimits;
 
   ServerDetails withChannels(List<Channel> channels) => ServerDetails(
     id: id,
@@ -90,7 +101,26 @@ class ServerDetails extends ServerSummary {
     permissions: permissions,
     groups: groups,
     channels: channels,
+    unreadThreads: unreadThreads,
+    mentionedThreads: mentionedThreads,
+    screenLimits: screenLimits,
   );
+}
+
+/// The most a server lets people send when they share a screen. Null means no
+/// limit.
+@immutable
+class ScreenLimits {
+  const ScreenLimits({this.maxHeight, this.maxFps, this.maxKbps});
+
+  ScreenLimits.fromJson(Json json)
+    : maxHeight = json['max_height'] as int?,
+      maxFps = json['max_fps'] as int?,
+      maxKbps = json['max_kbps'] as int?;
+
+  final int? maxHeight;
+  final int? maxFps;
+  final int? maxKbps;
 }
 
 Set<String> _permissions(Json json) => {
@@ -179,6 +209,36 @@ class Member {
   final String displayName;
 }
 
+/// One kind of reaction to a message.
+@immutable
+class Reaction {
+  const Reaction({
+    required this.emoji,
+    required this.count,
+    this.mine = false,
+    this.people = const [],
+  });
+
+  Reaction.fromJson(Json json)
+    : emoji = json['emoji'] as String,
+      count = json['count'] as int,
+      mine = json['mine'] as bool,
+      people = listOf(
+        json['people'],
+        (person) =>
+            (id: person['user_id'] as String, name: person['name'] as String),
+      );
+
+  final String emoji;
+  final int count;
+
+  /// Whether this person is one of them.
+  final bool mine;
+
+  /// Those who reacted first, or everyone when asked for that.
+  final List<({String id, String name})> people;
+}
+
 /// A file that came with a message.
 @immutable
 class SharedFile {
@@ -212,6 +272,7 @@ class Message {
     this.threadRootId,
     this.isEdited = false,
     this.isDeleted = false,
+    this.reactions = const [],
     this.replyCount = 0,
     this.lastReplyAt,
     this.lastReplyBy,
@@ -230,6 +291,7 @@ class Message {
       threadRootId = json['thread_root_id'] as String?,
       isEdited = json['edited_at'] != null,
       isDeleted = json['deleted'] as bool,
+      reactions = listOf(json['reactions'] ?? const [], Reaction.fromJson),
       replyCount = json['reply_count'] as int,
       lastReplyAt = switch (json['last_reply_at']) {
         final String time => DateTime.parse(time).toLocal(),
@@ -255,6 +317,9 @@ class Message {
   final String? threadRootId;
   final bool isEdited;
   final bool isDeleted;
+
+  /// In the order in which they were first used.
+  final List<Reaction> reactions;
   final int replyCount;
   final DateTime? lastReplyAt;
   final String? lastReplyBy;
@@ -278,6 +343,7 @@ class Message {
       threadRootId: threadRootId,
       isEdited: isEdited,
       isDeleted: isDeleted,
+      reactions: reactions,
       replyCount: replyCount + 1,
       lastReplyAt: reply.createdAt,
       lastReplyBy: reply.authorId,
@@ -298,18 +364,57 @@ class MessagePage {
   final bool hasMore;
 }
 
+/// A thread that the person follows.
+@immutable
+class FollowedThread {
+  const FollowedThread({
+    required this.root,
+    required this.lastSeq,
+    this.unread = 0,
+    this.mentions = 0,
+  });
+
+  FollowedThread.fromJson(Json json)
+    : root = Message.fromJson(json['root'] as Json),
+      lastSeq = json['last_seq'] as int,
+      unread = json['unread'] as int,
+      mentions = json['mentions'] as int;
+
+  /// The message that started it.
+  final Message root;
+
+  /// The newest reply.
+  final int lastSeq;
+  final int unread;
+  final int mentions;
+}
+
+class ThreadPage {
+  const ThreadPage(this.threads, {this.hasMore = false});
+
+  ThreadPage.fromJson(Json json)
+    : threads = listOf(json['threads'], FollowedThread.fromJson),
+      hasMore = json['has_more'] as bool;
+
+  /// The one with the newest reply first.
+  final List<FollowedThread> threads;
+  final bool hasMore;
+}
+
 /// What it takes to connect to the call in one voice channel.
 class CallGrant {
-  const CallGrant({required this.url, required this.token, this.maxFps});
+  const CallGrant({
+    required this.url,
+    required this.token,
+    this.screenLimits = const ScreenLimits(),
+  });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
-      maxFps = (json['screen_limits'] as Json)['max_fps'] as int?;
+      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json);
 
   final String url;
   final String token;
-
-  /// The most frames a second to share a screen at, if there is a limit.
-  final int? maxFps;
+  final ScreenLimits screenLimits;
 }

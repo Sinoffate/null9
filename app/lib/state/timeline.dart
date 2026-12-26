@@ -90,6 +90,15 @@ class Timeline extends ChangeNotifier {
   /// Why older messages could not be loaded. Nothing tries again until asked.
   ApiException? olderProblem;
 
+  /// The message that someone asked to see, among those around it.
+  Message? target;
+
+  /// Whether there are newer messages than these. Only after [loadAround].
+  bool hasNewer = false;
+
+  /// Why newer messages could not be loaded. Nothing tries again until asked.
+  ApiException? newerProblem;
+
   /// What arrived live during a request. It is newer than the answer.
   final Map<String, Message> _sinceRequest = {};
   int _requests = 0;
@@ -97,6 +106,7 @@ class Timeline extends ChangeNotifier {
   /// Counts the loads. Answers from before the latest one no longer fit.
   int _load = 0;
   bool _isLoadingOlder = false;
+  bool _isLoadingNewer = false;
   bool _isDisposed = false;
   Future<void> _sending = Future.value();
   Timer? _retryTimer;
@@ -130,21 +140,88 @@ class Timeline extends ChangeNotifier {
     return loadOlder();
   }
 
+  /// Shows [target], with the messages before and after it. Throws an
+  /// [ApiException] if they can't be loaded.
+  Future<void> loadAround(Message target) async {
+    if (isLoaded &&
+        !needsLoad &&
+        _messages.any((message) => message.id == target.id)) {
+      this.target = target;
+      return notifyListeners();
+    }
+    _loadTimer?.cancel();
+    final load = ++_load;
+    needsLoad = true;
+    _requests++;
+    try {
+      final older = await _page(before: target.seq + 1);
+      final newer = await _page(after: target.seq);
+      if (load != _load) return;
+      _messages = [...older.messages, ...newer.messages];
+      hasOlder = older.hasMore;
+      hasNewer = newer.hasMore;
+      this.target = target;
+      isLoaded = true;
+      needsLoad = false;
+      problem = olderProblem = newerProblem = null;
+      _sinceRequest.values.forEach(_put);
+    } on ApiException {
+      if (load == _load && !_isDisposed) unawaited(this.load());
+      rethrow;
+    } finally {
+      _endRequest();
+    }
+  }
+
+  Future<void> loadNewer() async {
+    if (_isLoadingNewer || !hasNewer || newerProblem != null) return;
+    _isLoadingNewer = true;
+    final load = _load;
+    _requests++;
+    try {
+      final page = await _page(after: _messages.last.seq);
+      if (load != _load) return;
+      hasNewer = page.hasMore;
+      _messages = [..._messages, ...page.messages];
+      _sinceRequest.values.forEach(_put);
+    } on ApiException catch (error) {
+      if (load == _load) newerProblem = error;
+    } finally {
+      _isLoadingNewer = false;
+      _endRequest();
+    }
+  }
+
+  Future<void> retryNewer() {
+    newerProblem = null;
+    notifyListeners();
+    return loadNewer();
+  }
+
+  Future<MessagePage> _page({int? before, int? after}) => switch (root) {
+    final root? => _api.replies(root.id, before: before, after: after),
+    null => _api.messages(channelId, before: before, after: after),
+  };
+
+  void _endRequest() {
+    if (--_requests == 0) _sinceRequest.clear();
+    notifyListeners();
+  }
+
   Future<void> _request(int? before) async {
     final load = _load;
     _requests++;
     try {
-      final page = switch (root) {
-        final root? => await _api.replies(root.id, before: before),
-        null => await _api.messages(channelId, before: before),
-      };
+      final page = await _page(before: before);
       if (load != _load) return;
       hasOlder = page.hasMore;
       _messages = [...page.messages, if (before != null) ..._messages];
       if (before == null) {
         isLoaded = true;
         needsLoad = false;
-        problem = olderProblem = null;
+        hasNewer = false;
+        target = null;
+        problem = olderProblem = newerProblem = null;
       }
       _sinceRequest.values.forEach(_put);
     } on ApiException catch (error) {
@@ -158,8 +235,7 @@ class Timeline extends ChangeNotifier {
         }
       }
     } finally {
-      if (--_requests == 0) _sinceRequest.clear();
-      notifyListeners();
+      _endRequest();
     }
   }
 
@@ -180,7 +256,7 @@ class Timeline extends ChangeNotifier {
       if (isKnown) _messages = [..._messages]..removeAt(at);
     } else if (isKnown) {
       _messages = [..._messages]..[at] = message;
-    } else if (at != 0 || !hasOlder) {
+    } else if (at < 0 ? !hasNewer : at > 0 || !hasOlder) {
       _messages = [..._messages]
         ..insert(at < 0 ? _messages.length : at, message);
     }

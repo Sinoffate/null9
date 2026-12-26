@@ -5,6 +5,7 @@ import 'release.dart';
 import 'release_source.dart';
 import 'update_checks.dart';
 import 'update_question.dart';
+import 'updater.dart';
 
 /// The installed version, a check for newer ones, and the patch notes.
 class UpdatesView extends StatefulWidget {
@@ -118,7 +119,7 @@ class _UpdatesViewState extends State<UpdatesView> {
                 child: const Text('No newer version is out.'),
               )
             else
-              _NewerVersions(newer),
+              _NewerVersions(newer, checks?.updater),
           ],
           const SizedBox(height: 32),
           Semantics(
@@ -133,9 +134,10 @@ class _UpdatesViewState extends State<UpdatesView> {
 }
 
 class _NewerVersions extends StatelessWidget {
-  const _NewerVersions(this.releases);
+  const _NewerVersions(this.releases, this.updater);
 
   final List<Release> releases;
+  final Updater? updater;
 
   @override
   Widget build(BuildContext context) {
@@ -155,20 +157,96 @@ class _NewerVersions extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            const Text('Get it from:'),
-            const Text(releasesPage),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: () =>
-                  Clipboard.setData(const ClipboardData(text: releasesPage)),
-              child: const Text('Copy address'),
-            ),
+            if (updater case final updater?)
+              _UpdateSteps(updater, newest: releases.first.version)
+            else ...[
+              const Text('Get it from:'),
+              const Text(releasesPage),
+              const SizedBox(height: 8),
+              OutlinedButton(
+                onPressed: () =>
+                    Clipboard.setData(const ClipboardData(text: releasesPage)),
+                child: const Text('Copy address'),
+              ),
+            ],
             for (final release in releases) _ReleaseNotes(release),
           ],
         ),
       ),
     );
   }
+}
+
+/// The button for the next step of an update, and how it is going.
+class _UpdateSteps extends StatelessWidget {
+  const _UpdateSteps(this.updater, {required this.newest});
+
+  final Updater updater;
+  final AppVersion newest;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: updater,
+    builder: (context, _) => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        if (updater.problem case final problem?)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              problem,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ...switch (updater.phase) {
+          UpdatePhase.idle => [
+            FilledButton(
+              onPressed: updater.download,
+              child: const Text('Update'),
+            ),
+            Text(
+              updater.isAndroid
+                  ? 'Android asks you before anything changes.'
+                  : 'Nothing changes until you restart Null9.',
+            ),
+          ],
+          UpdatePhase.downloading => [
+            LinearProgressIndicator(
+              value: updater.progress == 0 ? null : updater.progress,
+              semanticsLabel: 'Downloading the update',
+            ),
+            Text('Downloading… ${(updater.progress * 100).floor()}%'),
+          ],
+          UpdatePhase.ready => [
+            FilledButton(
+              onPressed: updater.isInCall ? null : updater.restart,
+              child: Text(
+                updater.isAndroid ? 'Install update' : 'Restart to update',
+              ),
+            ),
+            if (updater.isInCall)
+              Text(
+                updater.isAndroid
+                    ? 'You can install it when your call has ended.'
+                    : 'You can restart when your call has ended.',
+              ),
+            if (updater.isAndroid)
+              const Text(
+                'Null9 closes while Android installs the update. Open it again '
+                'afterwards.',
+              ),
+            if (updater.version case final version? when version != newest)
+              Text(
+                'This installs $version first, because this version cannot '
+                'check the signature of $newest. Update again afterwards.',
+              ),
+          ],
+          UpdatePhase.installing => [const Text('Installing…')],
+        },
+      ],
+    ),
+  );
 }
 
 class _ReleaseNotes extends StatelessWidget {

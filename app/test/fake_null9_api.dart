@@ -25,6 +25,7 @@ class FakeNull9Api implements Null9Api {
     'view_channel',
     'send_messages',
     'attach_files',
+    'add_reactions',
     'manage_messages',
     'connect',
     'speak',
@@ -233,9 +234,86 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
-  Future<MessagePage> replies(String rootId, {int? before}) async {
+  Future<MessagePage> replies(String rootId, {int? before, int? after}) async {
     _check('replies $rootId');
-    return _page(posted.where((m) => m.threadRootId == rootId), before, null);
+    return _page(posted.where((m) => m.threadRootId == rootId), before, after);
+  }
+
+  /// The threads that the person follows, by the message that started them.
+  final Set<String> followed = {};
+  final Map<String, int> threadReads = {};
+
+  FollowedThread _thread(String rootId) {
+    final replies = posted.where((m) => m.threadRootId == rootId);
+    final fresh = replies.where(
+      (m) => m.seq > (threadReads[rootId] ?? 0) && m.authorId != account.id,
+    );
+    return FollowedThread(
+      root: posted.firstWhere((m) => m.id == rootId),
+      lastSeq: replies.last.seq,
+      unread: fresh.length,
+      mentions: fresh.where((m) => m.mentions(account.id)).length,
+    );
+  }
+
+  @override
+  Future<ThreadPage> threads(String serverId, {int? before}) async {
+    _check('threads $serverId');
+    final all = [for (final id in followed) _thread(id)]
+        .where((thread) => thread.lastSeq < (before ?? 1 << 40))
+        .toList();
+    all.sort((a, b) => b.lastSeq - a.lastSeq);
+    return ThreadPage(
+      all.take(pageSize).toList(),
+      hasMore: all.length > pageSize,
+    );
+  }
+
+  @override
+  Future<void> follow(String rootId, {required bool isFollowing}) async {
+    _check('follow $rootId $isFollowing');
+    isFollowing ? followed.add(rootId) : followed.remove(rootId);
+  }
+
+  @override
+  Future<Message> message(String messageId) async {
+    _check('message $messageId');
+    return posted.firstWhere((m) => m.id == messageId);
+  }
+
+  @override
+  Future<MessagePage> search(
+    String serverId,
+    String query, {
+    int? before,
+  }) async {
+    _check('search $query');
+    final page = await _page(
+      posted.where((m) => m.body.contains(query)),
+      before,
+      null,
+    );
+    return MessagePage(page.messages.reversed.toList(), hasMore: page.hasMore);
+  }
+
+  @override
+  Future<String> createChannel(
+    String serverId, {
+    required String name,
+    required ChannelKind kind,
+  }) async {
+    _check('create $name ${kind.name}');
+    serverList = [
+      for (final server in serverList)
+        if (server.id == serverId)
+          server.withChannels([
+            ...server.channels,
+            Channel(id: name, name: name, kind: kind, permissions: everything),
+          ])
+        else
+          server,
+    ];
+    return name;
   }
 
   @override
@@ -260,7 +338,62 @@ class FakeNull9Api implements Null9Api {
     );
   }
 
-  Message _change(String messageId, String body, {bool isDeleted = false}) {
+  /// Who reacted with what to each message.
+  final Map<String, Map<String, List<Member>>> _reacted = {};
+
+  List<Reaction> _reactions(String messageId) => [
+    for (final MapEntry(key: emoji, value: people)
+        in (_reacted[messageId] ?? const {}).entries)
+      Reaction(
+        emoji: emoji,
+        count: people.length,
+        mine: people.any((person) => person.id == account.id),
+        people: [
+          for (final person in people)
+            (id: person.id, name: person.displayName),
+        ],
+      ),
+  ];
+
+  /// Changes a reaction as if [userId] had done it.
+  Message setReaction(
+    String messageId,
+    String emoji,
+    String userId, {
+    required bool reacted,
+  }) {
+    final kinds = _reacted.putIfAbsent(messageId, () => {});
+    final people = kinds.putIfAbsent(emoji, () => [])
+      ..removeWhere((person) => person.id == userId);
+    if (reacted) people.add(memberList.firstWhere((m) => m.id == userId));
+    kinds.removeWhere((_, people) => people.isEmpty);
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<Message> react(
+    String messageId,
+    String emoji, {
+    required bool reacted,
+    String? userId,
+  }) async {
+    _check('${reacted ? 'react' : 'take back'} $emoji ${userId ?? 'own'}');
+    return setReaction(
+      messageId,
+      emoji,
+      userId ?? account.id,
+      reacted: reacted,
+    );
+  }
+
+  @override
+  Future<List<Reaction>> reactions(String messageId) async {
+    _check('reactions $messageId');
+    return _reactions(messageId);
+  }
+
+  /// Without a [body], only the reactions are different.
+  Message _change(String messageId, String? body, {bool isDeleted = false}) {
     final at = posted.indexWhere((m) => m.id == messageId);
     final old = posted[at];
     return posted[at] = Message(
@@ -269,13 +402,14 @@ class FakeNull9Api implements Null9Api {
       seq: old.seq,
       authorId: old.authorId,
       authorName: old.authorName,
-      body: body,
+      body: body ?? old.body,
       nonce: old.nonce,
       createdAt: old.createdAt,
       threadRootId: old.threadRootId,
-      isEdited: !isDeleted,
+      isEdited: body == null ? old.isEdited : !isDeleted,
       isDeleted: isDeleted,
       files: isDeleted ? const [] : old.files,
+      reactions: isDeleted ? const [] : _reactions(messageId),
       replyCount: old.replyCount,
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,

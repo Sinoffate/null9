@@ -12,7 +12,13 @@ use serde::Serialize;
 use tokio::time::{self, MissedTickBehavior};
 use uuid::Uuid;
 
-use crate::{App, access::Access, calls, error::Result, media::Media};
+use crate::{
+    App,
+    access::Access,
+    calls,
+    error::Result,
+    media::{Device, Media},
+};
 
 const EVERY: Duration = Duration::from_secs(1);
 /// For how many seconds in a row the media server may fail before its calls are taken
@@ -29,6 +35,8 @@ pub struct InCall {
     sharing_screen: bool,
     /// By a moderator. The server does not know who muted themselves.
     muted: bool,
+    /// They may not be in the call any more, but may still hear it.
+    being_removed: bool,
 }
 
 /// Who is present in one server.
@@ -51,7 +59,9 @@ impl Present {
 pub async fn watch(app: App) {
     let mut ticks = time::interval(EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut calls = Calls::new();
+    // As the media server last told.
+    let mut devices = Vec::new();
+    let mut removing = HashSet::new();
     let mut seen = calls::Seen::default();
     let mut failures = 0;
     let mut database_failed = false;
@@ -59,24 +69,43 @@ pub async fn watch(app: App) {
     loop {
         ticks.tick().await;
         if let Some(media) = &app.media {
-            match look(&app, media, &mut seen, &mut enforcing_failed).await {
+            let answer = media.devices().await;
+            let answered = answer.is_ok();
+            match answer {
                 Ok(now) => {
                     if failures >= FAILURES_ALLOWED {
                         tracing::info!("the media server answers again");
                     }
                     failures = 0;
-                    calls = now;
+                    devices = now;
                 }
                 Err(error) => {
                     seen.lost();
                     failures = failures.saturating_add(1);
                     if failures == FAILURES_ALLOWED {
                         tracing::warn!(?error, "the media server does not answer");
-                        calls.clear();
                     }
                 }
             }
+            // Also without an answer, because moderators have to know who may still be
+            // in a call.
+            let media = answered.then_some(media);
+            let done = correct(&app, media, &devices, &mut seen, &mut removing).await;
+            match done {
+                Ok(()) if enforcing_failed && answered => {
+                    tracing::info!("calls are in line with permissions again");
+                    enforcing_failed = false;
+                }
+                Ok(()) => {}
+                Err(error) => {
+                    if !enforcing_failed {
+                        tracing::warn!(?error, "could not bring calls in line with permissions");
+                    }
+                    enforcing_failed = true;
+                }
+            }
         }
+        let calls = list(&devices, &removing, app.keys.being_removed(), failures);
         let online = app.connections.people();
         if online.is_empty() {
             // Nobody to tell, so leave the database alone.
@@ -98,36 +127,48 @@ pub async fn watch(app: App) {
     }
 }
 
-/// Finds everyone in a call, and corrects what they may do there.
-async fn look(
+/// Corrects what people may do in calls, unless the media server is away, and finds who
+/// has to go.
+async fn correct(
     app: &App,
-    media: &Media,
+    media: Option<&Media>,
+    devices: &[Device],
     seen: &mut calls::Seen,
-    failed: &mut bool,
-) -> Result<Calls> {
-    let devices = media.devices().await?;
-    let enforced = calls::enforce(app, media, &devices).await;
-    match enforced.and(calls::end_removals(app, seen, &devices).await) {
-        Ok(()) if *failed => {
-            tracing::info!("calls are in line with permissions again");
-            *failed = false;
-        }
-        Ok(()) => {}
-        Err(error) => {
-            if !*failed {
-                tracing::warn!(?error, "could not bring calls in line with permissions");
-            }
-            *failed = true;
-        }
+    removing: &mut HashSet<(Uuid, Uuid)>,
+) -> Result<()> {
+    let fixes = calls::find_fixes(app, devices).await;
+    if let Ok(fixes) = &fixes {
+        *removing = calls::being_removed(fixes);
     }
+    let Some(media) = media else { return fixes.map(|_| ()) };
+    let enforced = match fixes {
+        Ok(fixes) => calls::enforce(media, fixes).await,
+        Err(error) => Err(error),
+    };
+    enforced.and(calls::end_removals(app, seen, devices).await)
+}
+
+/// Everyone in a call. `removing` and `keyed` have to go: the first are still on the
+/// media server, and the second still have a call's keys.
+fn list(
+    devices: &[Device],
+    removing: &HashSet<(Uuid, Uuid)>,
+    keyed: HashSet<(Uuid, Uuid)>,
+    failures: u32,
+) -> Calls {
     let mut calls = Calls::new();
     for device in devices {
-        if let Some((user, _)) = device.owner() {
+        let Some((user, _)) = device.owner() else { continue };
+        // After a while without news, only those who have to go still matter.
+        if failures < FAILURES_ALLOWED || removing.contains(&(device.channel_id, user)) {
             let people = calls.entry(device.channel_id).or_default();
             people.entry(user).or_default().sharing_screen |= device.sharing_screen;
         }
     }
-    Ok(calls)
+    for (channel, user) in removing.iter().copied().chain(keyed) {
+        calls.entry(channel).or_default().entry(user).or_default().being_removed = true;
+    }
+    calls
 }
 
 async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid, Present>> {
