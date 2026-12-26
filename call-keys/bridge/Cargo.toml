@@ -9,6 +9,7 @@ crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
 flutter_rust_bridge = "=2.13.0"
+minisign-verify = "0.3.2"
 null9-call-keys = { path = ".." }
 uuid = "1.30.0"
 

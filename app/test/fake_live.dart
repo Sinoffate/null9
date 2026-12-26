@@ -49,6 +49,10 @@ class FakeLive {
             'reply_count': message.replyCount,
             'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
             'last_reply_by': message.lastReplyBy,
+            'files': [
+              for (final file in message.files)
+                {'id': file.id, 'name': file.name, 'size': file.size},
+            ],
           },
       });
 

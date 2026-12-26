@@ -637,6 +637,32 @@ void main() {
       }
     }
 
+    test('take over new limits for sharing at once', () async {
+      api.grant = const CallGrant(
+        url: 'wss://calls.example',
+        token: 't',
+        screenLimits: ScreenLimits(maxHeight: 1080, maxKbps: 6000),
+      );
+      await start();
+      await session.joinCall(channel('workshop'), testKey: key);
+      expect(calls.shareLimits.maxHeight, 1080);
+      expect(calls.shareLimits.maxKbps, 6000);
+      final old = api.serverList.first;
+      api.serverList = [
+        ServerDetails(
+          id: old.id,
+          name: old.name,
+          seq: old.seq,
+          channels: old.channels,
+          screenLimits: const ScreenLimits(maxFps: 20),
+        ),
+      ];
+      live.event('server_updated', 101);
+      await pumpEventQueue();
+      expect(calls.shareLimits.maxFrameRate, 20);
+      expect(calls.shareLimits.maxHeight, isNull);
+    });
+
     /// Joins while an older call, still closing, sets the state to idle.
     Future<void> joinBesideOldCall() async {
       await start();

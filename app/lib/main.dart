@@ -11,6 +11,7 @@ import 'screens/null9.dart';
 import 'state/app_model.dart';
 import 'state/session_store.dart';
 import 'state/settings.dart';
+import 'updates/make_updater.dart';
 import 'updates/update_checks.dart';
 
 Future<void> main() async {
@@ -23,9 +24,10 @@ Future<void> main() async {
       );
     }
   });
+  final calls = LiveKitCallService();
   final app = AppModel(
     store: SystemSessionStore(),
-    calls: LiveKitCallService(),
+    calls: calls,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
   );
@@ -35,5 +37,6 @@ Future<void> main() async {
   final updates = UpdateChecks(settings);
   runApp(Null9(app: app, settings: settings, updates: updates));
   unawaited(updates.start());
+  unawaited(makeUpdater(calls).then((updater) => updates.updater = updater));
   await app.start();
 }

@@ -117,6 +117,20 @@ class _SlowMicrophone {
   }
 }
 
+/// A real microphone that takes as long to stop as the test says.
+class _SlowToStop extends GatedMicrophone {
+  _SlowToStop(GatedMicrophone microphone, bool Function() isAllowed, this.wait)
+    : super(microphone.mediaStream, microphone.mediaStreamTrack, isAllowed);
+
+  final Future<void> wait;
+
+  @override
+  Future<bool> stop() async {
+    await wait;
+    return super.stop();
+  }
+}
+
 /// How much of our own voice was sent, a few times a second for [time]: the packets, and
 /// the bytes in them, since the last look.
 Future<List<({int packets, int bytes})>> _voiceSent(
@@ -535,6 +549,43 @@ void main() {
     expect(c.state.value.phase, CallPhase.idle);
     expect(slow.microphone!.isStopped, isTrue);
   });
+
+  for (final (what, end) in [
+    ('leaving', (LiveKitCallService call) => call.leave()),
+    (
+      'encryption that fails',
+      (LiveKitCallService call) async => call.encryption!.onSendingFailed!(),
+    ),
+  ]) {
+    testWidgets('a new call outlasts the slow end of the last: $what', (
+      tester,
+    ) async {
+      final mayStop = Completer<void>();
+      addTearDown(() => mayStop.isCompleted ? null : mayStop.complete());
+      var opened = 0;
+      final call = LiveKitCallService(
+        openMicrophone: (isAllowed) async {
+          final microphone = await GatedMicrophone.open(isAllowed);
+          if (opened++ > 0) return microphone;
+          return _SlowToStop(microphone, isAllowed, mayStop.future);
+        },
+      );
+      addTearDown(call.leave);
+      await call.join(_access(0));
+      final ending = end(call);
+      await _until('it is ending', () => call.room == null);
+      await call.leave();
+      await call.join(_access(0));
+      expect(call.state.value.phase, CallPhase.inCall);
+      final phases = <CallPhase>{};
+      call.state.addListener(() => phases.add(call.state.value.phase));
+      mayStop.complete();
+      await ending;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(call.state.value.phase, CallPhase.inCall);
+      expect(phases, isNot(contains(CallPhase.idle)));
+    });
+  }
 
   testWidgets('lists and picks microphones and speakers', (tester) async {
     await bothJoin();
