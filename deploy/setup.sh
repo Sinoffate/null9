@@ -55,7 +55,11 @@ case $domain:$ip in
         ;;
 esac
 
-docker compose version >/dev/null 2>&1 || fail "Docker with the Compose plugin is not installed"
+compose=$(docker compose version --short 2>/dev/null) ||
+    fail "Docker with the Compose plugin is not installed"
+# Older versions can't read compose.yaml, because settings.env in it is optional.
+echo "${compose#v}" | awk -F. '{ exit !($1 > 2 || ($1 == 2 && $2 >= 24)) }' ||
+    fail "Docker Compose $compose is too old. Null9 needs 2.24 or newer"
 
 cd "$(dirname "$0")"
 umask 077
