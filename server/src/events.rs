@@ -186,6 +186,8 @@ pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
              SELECT ctid FROM events WHERE created_at < now() - interval '7 days' LIMIT 5000))",
         "DELETE FROM sessions WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM sessions WHERE expires_at < now() LIMIT 5000))",
+        "DELETE FROM log WHERE ctid = ANY(ARRAY(
+             SELECT ctid FROM log WHERE created_at < now() - interval '90 days' LIMIT 5000))",
         "DELETE FROM timeouts WHERE ctid = ANY(ARRAY(
              SELECT ctid FROM timeouts WHERE until < now() LIMIT 5000))",
         "DELETE FROM invites WHERE ctid = ANY(ARRAY(

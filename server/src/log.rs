@@ -1,0 +1,196 @@
+//! A record of moderation and of changes to roles, permissions, channels and invites.
+//!
+//! Entries are added in the same transaction as the change, and nothing can edit them.
+//! They never hold message text or invite codes. An entry about a channel or group that
+//! someone cannot see is left out for them completely.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::Access,
+    auth::Caller,
+    error::Result,
+    extract::{Json, Path, Query},
+    overrides::{self, Place},
+    permissions::Permissions,
+    roles,
+};
+
+type State = axum::extract::State<App>;
+
+const PAGE: i64 = 50;
+
+/// Something to put in the log.
+pub struct Entry {
+    action: &'static str,
+    person: Option<Uuid>,
+    role: Option<Uuid>,
+    place: Option<Place>,
+    details: Map<String, Value>,
+}
+
+impl Entry {
+    pub fn new(action: &'static str) -> Self {
+        Self { action, person: None, role: None, place: None, details: Map::new() }
+    }
+
+    pub fn person(mut self, id: impl Into<Option<Uuid>>) -> Self {
+        self.person = id.into();
+        self
+    }
+
+    pub fn role(mut self, id: impl Into<Option<Uuid>>) -> Self {
+        self.role = id.into();
+        self
+    }
+
+    /// Hides the entry from people who cannot see this channel or group.
+    pub fn place(mut self, place: Place) -> Self {
+        self.place = Some(place);
+        self
+    }
+
+    pub fn detail(mut self, name: &str, value: impl Serialize) -> Self {
+        self.details.insert(name.into(), json!(value));
+        self
+    }
+
+    /// Notes what a setting was and what it is now, if that differs.
+    pub fn change(self, name: &str, from: impl Serialize, to: impl Serialize) -> Self {
+        let (from, to) = (json!(from), json!(to));
+        if from == to { self } else { self.detail(name, json!({ "from": from, "to": to })) }
+    }
+
+    pub async fn add(self, db: &mut PgConnection, access: &Access) -> Result<()> {
+        let (channel_id, group_id) = self.place.map_or((None, None), Place::ids);
+        sqlx::query(
+            "INSERT INTO log
+                 (id, server_id, actor_id, action, user_id, role_id, channel_id, group_id, details)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(access.server_id)
+        .bind(access.user_id)
+        .bind(self.action)
+        .bind(self.person)
+        .bind(self.role)
+        .bind(channel_id)
+        .bind(group_id)
+        .bind(Value::Object(self.details))
+        .execute(db)
+        .await?;
+        Ok(())
+    }
+
+    /// For edits: adds nothing when nothing changed.
+    pub async fn add_if_changed(self, db: &mut PgConnection, access: &Access) -> Result<()> {
+        if self.details.is_empty() { Ok(()) } else { self.add(db, access).await }
+    }
+}
+
+/// Call before deleting a channel or group. Its entries stay visible only if nobody was
+/// kept out of it. Otherwise only the owner and administrators still see them.
+pub async fn before_deleting(db: &mut PgConnection, server_id: Uuid, place: Place) -> Result<()> {
+    let everyone = roles::everyone(db, server_id).await?;
+    let member = Access::of_role(db, server_id, everyone).await?;
+    let (held, rules) = match place {
+        Place::Channel(id) => (member.channel(id), overrides::in_force(db, id).await?),
+        Place::Group(id) => (member.group(id), overrides::stored(db, id).await?),
+    };
+    let view = Permissions::VIEW_CHANNEL;
+    if held.contains(view) && !rules.iter().any(|rule| rule.deny.contains(view)) {
+        let (channel_id, group_id) = place.ids();
+        sqlx::query(
+            "UPDATE log SET was_open = true
+             WHERE server_id = $1 AND (channel_id = $2 OR group_id = $3)",
+        )
+        .bind(server_id)
+        .bind(channel_id)
+        .bind(group_id)
+        .execute(db)
+        .await?;
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+pub struct Wanted {
+    before: Option<Uuid>,
+    actor_id: Option<Uuid>,
+    user_id: Option<Uuid>,
+    action: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Page {
+    entries: Vec<Shown>,
+    has_more: bool,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Shown {
+    id: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    created_at: OffsetDateTime,
+    actor_id: Option<Uuid>,
+    action: String,
+    user_id: Option<Uuid>,
+    role_id: Option<Uuid>,
+    channel_id: Option<Uuid>,
+    group_id: Option<Uuid>,
+    details: Value,
+}
+
+/// Newest first. What the caller may not see is left out before the pages are cut, so
+/// that a short page gives nothing away.
+pub async fn list(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Query(wanted): Query<Wanted>,
+) -> Result<Json<Page>> {
+    let mut db = app.db.acquire().await?;
+    let access = Access::load(&mut db, server_id, caller.user_id).await?;
+    access.require(Permissions::VIEW_LOG)?;
+    let channels = access.visible_channels(&mut db).await?;
+    let groups: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM channel_groups WHERE server_id = $1")
+            .bind(server_id)
+            .fetch_all(&mut *db)
+            .await?;
+    let groups: Vec<Uuid> = groups
+        .into_iter()
+        .filter(|id| access.group(*id).contains(Permissions::VIEW_CHANNEL))
+        .collect();
+    let mut entries: Vec<Shown> = sqlx::query_as(
+        "SELECT id, created_at, actor_id, action, user_id, role_id, channel_id, group_id, details
+         FROM log
+         WHERE server_id = $1 AND created_at > now() - interval '90 days'
+             AND ($2 OR was_open OR num_nonnulls(channel_id, group_id) = 0
+                  OR channel_id = ANY($3) OR group_id = ANY($4))
+             AND ($5::uuid IS NULL OR id < $5)
+             AND ($6::uuid IS NULL OR actor_id = $6)
+             AND ($7::uuid IS NULL OR user_id = $7)
+             AND ($8::text IS NULL OR action = $8)
+         ORDER BY id DESC LIMIT $9",
+    )
+    .bind(server_id)
+    .bind(access.server.contains(Permissions::ADMINISTRATOR))
+    .bind(channels)
+    .bind(groups)
+    .bind(wanted.before)
+    .bind(wanted.actor_id)
+    .bind(wanted.user_id)
+    .bind(wanted.action)
+    .bind(PAGE + 1)
+    .fetch_all(&mut *db)
+    .await?;
+    let has_more = entries.len() as i64 > PAGE;
+    entries.truncate(PAGE as usize);
+    Ok(Json(Page { entries, has_more }))
+}
