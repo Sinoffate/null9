@@ -25,6 +25,7 @@ wording:
 | 403 | `forbidden` | Signed in, but not allowed |
 | 404 | `not_found` | Does not exist, or the person may not see it |
 | 409 | `conflict` | Clashes with how things are now, such as a taken username |
+| 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
@@ -290,7 +291,9 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 
 - Add `_FILE` to any name to read the value from a file, such as
   `DATABASE_URL_FILE`.
-- Back up the files folder together with the database. Each needs the other.
+- Back up the files folder together with the database, the database first. Everything
+  else keeps working if a file is missing. A file that the database does not know is
+  never served. It only takes up space, and does not count towards the limit.
 - Without the three `LIVEKIT_` settings, everything but calls works.
 - Set `NULL9_TRUSTED_PROXIES` when there is a proxy. Otherwise everyone seems to
   come from one address and shares one sign-in limit.

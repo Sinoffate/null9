@@ -263,11 +263,17 @@ pub async fn download(
     drop(db);
 
     // Handles requests for part of a file, so that a download can resume.
-    let mut response =
-        ServeFile::new(store.path(id)).try_call(request).await.map_err(disk_error)?.into_response();
-    if response.status() == StatusCode::NOT_FOUND {
-        return Err(Error::Internal(format!("file {id} is missing from the disk")));
-    }
+    let served = ServeFile::new(store.path(id)).try_call(request).await;
+    let mut response = served
+        .map_err(|error| {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return disk_error(error);
+            }
+            // For example, after restoring a backup whose files and database do not match.
+            tracing::warn!(%id, "a shared file is missing from the disk");
+            Error::Gone("The server no longer has this file.")
+        })?
+        .into_response();
     // A stranger chose the contents, so a browser must save them and never open them as
     // a page from this server.
     let headers = response.headers_mut();

@@ -197,3 +197,31 @@ async fn deleting_the_message_channel_or_server_removes_the_file(db: PgPool) {
         .unwrap();
     assert!(left == 0 || left == 1);
 }
+
+#[sqlx::test]
+async fn files_and_database_from_different_moments_still_work(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (_, channel) = ann.create_server().await;
+    let file = ann.announce(&channel, "a", 5).await;
+    assert_eq!(ann.upload(&file, b"fives".to_vec()).await, 204);
+    let message = ann.post_message(&channel, json!({ "file_ids": [file] })).await.ok(201);
+
+    // As after restoring a backup: one file is lost, and one is unknown to the database.
+    for entry in std::fs::read_dir(&server.files).unwrap().map(Result::unwrap) {
+        if entry.file_name() != "partial" {
+            std::fs::remove_dir_all(entry.path()).unwrap();
+        }
+    }
+    std::fs::create_dir(server.files.join("00")).unwrap();
+    std::fs::write(server.files.join("00/unknown"), "x").unwrap();
+
+    let missing = ann.get(&format!("/files/{file}")).await.ok(410);
+    assert_eq!(missing["error"]["code"], "gone");
+    let listed = ann.get(&format!("/channels/{channel}/messages")).await.ok(200);
+    assert!(listed.to_string().contains(&file), "the message still shows the file");
+    ann.delete(&format!("/messages/{}", text(&message["id"]))).await.ok(204);
+    let next = ann.announce(&channel, "b", 5).await;
+    assert_eq!(ann.upload(&next, b"fives".to_vec()).await, 204);
+    ann.get(&format!("/files/{next}")).await.ok(200);
+}
