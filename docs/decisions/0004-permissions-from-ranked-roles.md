@@ -40,6 +40,10 @@ everyone, the overrides for the person's roles, then the override for the person
   can open a private channel.
 - Whoever makes a change must outrank every role and person whose override it alters, and
   hold every permission that differs. This includes changes made by following a group.
+- Following a group needs `manage_channels` in that group and `manage_roles` in the channel,
+  but not `manage_roles` in the group. A refusal or trial run can therefore show one of
+  the group's overrides to someone who manages channels there. The security review
+  accepted this, because they gain no permission by it.
 - Someone without a ranked role ranks equal to everyone else without one. If they are given
   `manage_roles` in one channel, they still cannot make exceptions there. The settings
   screen has to say so.
