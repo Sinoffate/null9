@@ -1,0 +1,30 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
+
+import 'notifier.dart';
+
+const _longest = 200;
+
+// Control characters, and the ones that change the direction of text around them.
+// Someone could use those to make a notification look like a different one.
+final _unsafe = RegExp(
+  '[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u2028-\\u202e\\u2066-\\u2069]+',
+);
+final _spaces = RegExp(r'\s+');
+
+/// Text from other people, made safe and short enough for a notification.
+String noticeText(String text) {
+  final line = text.replaceAll(_unsafe, ' ').replaceAll(_spaces, ' ').trim();
+  final characters = line.characters;
+  if (characters.length <= _longest) return line;
+  return '${characters.take(_longest - 1)}…';
+}
+
+String noticeTitle(Arrival arrival) {
+  final author = noticeText(arrival.authorName);
+  final channel = noticeText(arrival.channelName);
+  final server = noticeText(arrival.serverName);
+  final place = arrival.threadRootId == null
+      ? '#$channel'
+      : 'thread in #$channel';
+  return '$author · $place · $server';
+}

@@ -42,6 +42,8 @@ The app then asks for:
 - `lib/call/livekit_call_service.dart` and `call_encryption.dart` are the only files that
   use LiveKit.
 - `lib/ui/` has the screens.
+- `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
+  there that uses the system's notifications. Nothing starts it yet.
 
 ## Check a change
 

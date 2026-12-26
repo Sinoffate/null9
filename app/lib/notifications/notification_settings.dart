@@ -1,0 +1,81 @@
+import 'package:flutter/foundation.dart';
+
+/// How much of a server or channel someone wants to be notified about.
+enum NotifyLevel {
+  all,
+
+  /// Mentions, and replies in followed threads.
+  mentions,
+  nothing,
+}
+
+/// What one person has chosen. Everything but [hideText] follows them between devices.
+class NotificationSettings {
+  const NotificationSettings({
+    this.doNotDisturb = false,
+    this.hideText = false,
+    this.servers = const {},
+    this.channels = const {},
+  });
+
+  final bool doNotDisturb;
+
+  /// Leaves the message text out of notifications on this device.
+  final bool hideText;
+
+  /// Levels by server id. A server that is not listed is on [NotifyLevel.mentions].
+  final Map<String, NotifyLevel> servers;
+
+  /// Levels by channel id. A channel that is not listed follows its server.
+  final Map<String, NotifyLevel> channels;
+
+  NotifyLevel serverLevel(String serverId) =>
+      servers[serverId] ?? NotifyLevel.mentions;
+
+  NotifyLevel levelFor({required String serverId, required String channelId}) =>
+      channels[channelId] ?? serverLevel(serverId);
+
+  NotificationSettings copyWith({bool? doNotDisturb, bool? hideText}) =>
+      NotificationSettings(
+        doNotDisturb: doNotDisturb ?? this.doNotDisturb,
+        hideText: hideText ?? this.hideText,
+        servers: servers,
+        channels: channels,
+      );
+
+  NotificationSettings withServer(String serverId, NotifyLevel level) =>
+      NotificationSettings(
+        doNotDisturb: doNotDisturb,
+        hideText: hideText,
+        servers: {...servers, serverId: level},
+        channels: channels,
+      );
+
+  /// A [level] of null makes the channel follow its server again.
+  NotificationSettings withChannel(String channelId, NotifyLevel? level) =>
+      NotificationSettings(
+        doNotDisturb: doNotDisturb,
+        hideText: hideText,
+        servers: servers,
+        channels: {
+          for (final entry in channels.entries)
+            if (entry.key != channelId) entry.key: entry.value,
+          channelId: ?level,
+        },
+      );
+}
+
+/// Keeps the settings, and saves each change where it belongs. A save that fails
+/// throws, and leaves [settings] as it was.
+abstract interface class NotificationSettingsStore {
+  ValueListenable<NotificationSettings> get settings;
+
+  Future<void> setDoNotDisturb(bool on);
+
+  Future<void> setHideText(bool on);
+
+  Future<void> setServer(String serverId, NotifyLevel level);
+
+  /// A [level] of null makes the channel follow its server.
+  Future<void> setChannel(String channelId, NotifyLevel? level);
+}
