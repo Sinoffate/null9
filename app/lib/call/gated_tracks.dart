@@ -102,8 +102,17 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     );
   }
 
-  static AudioCaptureOptions _options(bool builtInNoiseRemoval) =>
-      AudioCaptureOptions(noiseSuppression: builtInNoiseRemoval);
+  static AudioCaptureOptions _options(
+    bool builtInNoiseRemoval, [
+    String? deviceId,
+  ]) => AudioCaptureOptions(
+    noiseSuppression: builtInNoiseRemoval,
+    deviceId: deviceId,
+  );
+
+  /// The device that the person changed to, or null while it is still the one that this
+  /// opened with. Opening it again without an id would go back to the system's first one.
+  String? deviceId;
 
   /// Whether WebRTC's own noise suppression runs on it.
   bool get hasBuiltInNoiseRemoval => _hasBuiltInNoiseRemoval;
@@ -112,7 +121,12 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   /// Opens the microphone again, because WebRTC decides this while opening it. It is
   /// closed after this, like a new one. Throws while the connection is being rebuilt.
   Future<void> setBuiltInNoiseRemoval(bool isOn) async {
-    await restartTrack(_options(isOn));
+    String? opened;
+    do {
+      opened = deviceId;
+      await restartTrack(_options(isOn, opened));
+      // The person can change to another device meanwhile.
+    } while (opened != deviceId);
     _hasBuiltInNoiseRemoval = isOn;
   }
 

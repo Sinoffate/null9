@@ -1,6 +1,7 @@
 // Runs real calls through a real media server. See ../README.md.
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
@@ -17,6 +18,8 @@ import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
+
+import 'two_microphones.dart';
 
 final _server = Platform.environment['NULL9_TEST_SERVER'] ?? '';
 final _tokens = [
@@ -246,7 +249,18 @@ void main() {
       final sent = await _voiceSent(a, const Duration(seconds: 5));
       final packets = sent.fold(0, (sum, now) => sum + now.packets);
       expect(packets, greaterThan(200), reason: 'The microphone hears nothing');
-      expect({for (final now in sent) now.bytes / now.packets}, hasLength(1));
+      // Pauses take a few packets too, which all have one size of their own. So there are
+      // two sizes, and every look must add up to whole packets of those.
+      const inPause = 31;
+      final talking = sent.map((now) => now.bytes / now.packets).reduce(max);
+      expect(talking, greaterThan(200));
+      for (final now in sent) {
+        expect(
+          (now.bytes - inPause * now.packets) % (talking - inPause),
+          0,
+          reason: '$now, where a packet of talking has $talking bytes',
+        );
+      }
     }
 
     await bothJoin();
@@ -423,6 +437,55 @@ void main() {
     cleaner.status = CleanerStatus.tooSlow;
     await _until('the built-in one runs', () => a.builtInNoiseRemoval);
     await _until('b sees a talking', () => b.other!.isTalking);
+  });
+
+  testWidgets('changing the noise suppression keeps the chosen microphone', (
+    tester,
+  ) async {
+    final [first, second] = await addTwoMicrophones();
+    final cleaner = _FakeCleaner();
+    a = LiveKitCallService(cleaner: cleaner);
+    await a.join(_access(0));
+    Future<void> expectInUse(AudioDevice device, String when) async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      // The remapped ones record from the machine's own, which is not in this list.
+      expect(await microphonesInUse(), {device.name}, reason: when);
+    }
+
+    await a.useMicrophone(first);
+    await expectInUse(first, 'after choosing the first');
+    await a.useMicrophone(second);
+    await expectInUse(second, 'after choosing the second');
+    for (final choice in [
+      NoiseSuppression.builtIn,
+      NoiseSuppression.off,
+      NoiseSuppression.strong,
+    ]) {
+      await a.setNoiseSuppression(choice);
+      await expectInUse(second, 'after $choice');
+    }
+    cleaner.status = CleanerStatus.tooSlow;
+    await _until('the built-in one runs', () => a.builtInNoiseRemoval);
+    await expectInUse(second, 'on a device that is too slow');
+
+    final changing = a.setNoiseSuppression(NoiseSuppression.off);
+    await a.useMicrophone(first);
+    await changing;
+    await expectInUse(first, 'after choosing it during a change');
+  });
+
+  testWidgets('a choice made while joining counts', (tester) async {
+    final slow = _SlowMicrophone();
+    a = LiveKitCallService(openMicrophone: slow.open, cleaner: _FakeCleaner());
+    final joining = a.join(_access(0));
+    await slow.isAsked.future;
+    expect(a.noiseRemoval.cleaner.status, CleanerStatus.cleaning);
+    await a.setNoiseSuppression(NoiseSuppression.builtIn);
+    expect(a.noiseRemoval.cleaner.status, CleanerStatus.off);
+    slow.mayOpen.complete();
+    await joining;
+    expect(a.state.value.phase, CallPhase.inCall);
+    await _until('the built-in one runs', () => a.builtInNoiseRemoval);
   });
 
   testWidgets('leaving while the microphone opens again closes it', (

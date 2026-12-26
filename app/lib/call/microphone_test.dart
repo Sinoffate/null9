@@ -85,7 +85,11 @@ class _Loop {
     if (speaker != null) await rtc.Helper.selectAudioOutput(speaker.id);
     // The same clean-up of the sound as in a call.
     final track = _microphone = await LocalAudioTrack.create(
-      AudioCaptureOptions(noiseSuppression: builtInNoiseRemoval),
+      AudioCaptureOptions(
+        noiseSuppression: builtInNoiseRemoval,
+        // Without it, this opens the system's first one, whatever was selected.
+        deviceId: microphone?.id,
+      ),
     );
     _check();
 

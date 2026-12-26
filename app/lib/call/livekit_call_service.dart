@@ -334,7 +334,8 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> setNoiseSuppression(NoiseSuppression choice) async {
     noiseRemoval.choice = choice;
-    if (_microphone == null) return;
+    // Someone who is still joining may have started it already.
+    if (_room == null) return;
     noiseRemoval.start();
     await _applyNoiseRemoval();
   }
@@ -533,8 +534,11 @@ class LiveKitCallService implements CallService {
   ];
 
   @override
-  Future<void> useMicrophone(AudioDevice device) =>
-      _useDevice(() => rtc.Helper.selectAudioInput(device.id));
+  Future<void> useMicrophone(AudioDevice device) async {
+    final microphone = _microphone;
+    await _useDevice(() => rtc.Helper.selectAudioInput(device.id));
+    microphone?.deviceId = device.id;
+  }
 
   @override
   Future<void> useSpeaker(AudioDevice device) =>

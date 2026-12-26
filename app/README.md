@@ -183,7 +183,8 @@ To try a key by hand, also on Wayland, run `dart run example/watch.dart f9` ther
 
 `integration_test/` makes real calls. It needs a desktop on X11 with `xdotool`,
 PulseAudio's `pactl`, speakers, a local media server, and a microphone that hears someone
-talk without long pauses:
+talk without long pauses. Play that sound without a break: `paplay` in a loop stops for up
+to 2 seconds now and then.
 
 ```sh
 livekit-server --dev --bind 127.0.0.1
