@@ -17,19 +17,15 @@ class RolesPage extends StatelessWidget {
   final Session session;
   final String? roleId;
 
-  Future<void> _move(BuildContext context, Role role, int position) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await session.api.permissions.updateRole(
-        session.serverId!,
-        role.id,
-        position: position,
-      );
-      await session.reload();
-    } on ApiException catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(error.message)));
-    }
-  }
+  Future<void> _move(BuildContext context, Role role, int position) => attempt(
+    context,
+    session,
+    () => session.api.permissions.updateRole(
+      session.serverId!,
+      role.id,
+      position: position,
+    ),
+  );
 
   Widget _list(BuildContext context, Role? open) {
     final roles = session.server!.roles;

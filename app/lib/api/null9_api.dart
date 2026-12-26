@@ -30,11 +30,12 @@ abstract interface class Null9Api {
   Future<List<Member>> members(String serverId);
   Future<ServerSummary> createServer(String name);
 
-  /// Answers with the invite's code.
+  /// Answers with the invite's code. Whoever joins with it gets the role.
   Future<String> createInvite(
     String serverId, {
     required int maxUses,
     required int expiresInHours,
+    String? roleId,
   });
 
   /// Answers with the id of the server it leads to.

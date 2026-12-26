@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../message_body/message_body.dart';
+import '../permissions/person_menu.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
@@ -59,7 +60,7 @@ class _MessageTileState extends State<MessageTile> {
   Widget _menu() {
     final session = widget.session;
     final message = widget.message;
-    final items = [
+    final items = <Widget>[
       if (!widget.isInThread && !message.isDeleted)
         MenuItemButton(
           onPressed: () => session.openThread(message),
@@ -77,6 +78,15 @@ class _MessageTileState extends State<MessageTile> {
       if (widget.onDelete case final delete? when !message.isDeleted)
         MenuItemButton(onPressed: delete, child: const Text('Delete')),
     ];
+    final about = personActions(context, session, message.authorId);
+    if (about.isNotEmpty) {
+      items.add(
+        SubmenuButton(
+          menuChildren: about,
+          child: Text(session.nameOf(message.authorId)),
+        ),
+      );
+    }
     if (items.isEmpty) return const SizedBox(width: 40);
     // Nothing hovers over a touch screen.
     final isShown =

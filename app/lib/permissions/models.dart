@@ -261,3 +261,133 @@ class ChannelChange {
     'follows_group': ?followsGroup,
   };
 }
+
+/// Someone who can only read until a set time.
+class Timeout {
+  const Timeout({
+    required this.userId,
+    required this.until,
+    this.givenBy,
+    this.reason = '',
+  });
+
+  Timeout.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      until = _time(json['until']),
+      givenBy = json['given_by'] as String?,
+      reason = json['reason'] as String;
+
+  final String userId;
+  final DateTime until;
+  final String? givenBy;
+  final String reason;
+}
+
+DateTime _time(Object? json) => DateTime.parse(json as String).toLocal();
+
+class Ban {
+  const Ban({
+    required this.userId,
+    required this.username,
+    required this.createdAt,
+    this.reason = '',
+    this.bannedBy,
+  });
+
+  Ban.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      username = json['username'] as String,
+      createdAt = _time(json['created_at']),
+      reason = json['reason'] as String,
+      bannedBy = json['banned_by'] as String?;
+
+  final String userId;
+  final String username;
+  final DateTime createdAt;
+  final String reason;
+  final String? bannedBy;
+}
+
+class Invite {
+  const Invite({
+    required this.id,
+    required this.code,
+    required this.expiresAt,
+    required this.maxUses,
+    this.uses = 0,
+    this.roleId,
+    this.createdBy,
+  });
+
+  Invite.fromJson(Json json)
+    : id = json['id'] as String,
+      code = json['code'] as String?,
+      expiresAt = _time(json['expires_at']),
+      maxUses = json['max_uses'] as int,
+      uses = json['uses'] as int,
+      roleId = json['role_id'] as String?,
+      createdBy = json['created_by'] as String?;
+
+  final String id;
+
+  /// Null when it gives a role that the person could not give.
+  final String? code;
+  final DateTime expiresAt;
+  final int maxUses;
+  final int uses;
+  final String? roleId;
+  final String? createdBy;
+
+  /// Whether someone can still join with it.
+  bool get isUsable => uses < maxUses && expiresAt.isAfter(DateTime.now());
+}
+
+/// Something that someone did, from the server's log.
+class LogEntry {
+  const LogEntry({
+    required this.id,
+    required this.createdAt,
+    required this.action,
+    this.actorId,
+    this.userId,
+    this.roleId,
+    this.channelId,
+    this.groupId,
+    this.details = const {},
+  });
+
+  LogEntry.fromJson(Json json)
+    : id = json['id'] as String,
+      createdAt = _time(json['created_at']),
+      action = json['action'] as String,
+      actorId = json['actor_id'] as String?,
+      userId = json['user_id'] as String?,
+      roleId = json['role_id'] as String?,
+      channelId = json['channel_id'] as String?,
+      groupId = json['group_id'] as String?,
+      details = json['details'] as Json;
+
+  final String id;
+  final DateTime createdAt;
+  final String action;
+  final String? actorId;
+  final String? userId;
+  final String? roleId;
+  final String? channelId;
+  final String? groupId;
+
+  /// Differs for each action, and may hold more than this app knows.
+  final Json details;
+}
+
+class LogPage {
+  const LogPage(this.entries, {this.hasMore = false});
+
+  LogPage.fromJson(Json json)
+    : entries = listOf(json['entries'], LogEntry.fromJson),
+      hasMore = json['has_more'] as bool;
+
+  /// The newest first.
+  final List<LogEntry> entries;
+  final bool hasMore;
+}

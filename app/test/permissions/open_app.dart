@@ -60,10 +60,12 @@ ServerDetails serverWith({
   String ownerId = 'ann',
   Set<String> held = all,
   int seq = 100,
+  DateTime? timedOutUntil,
 }) => ServerDetails(
   id: 's1',
   name: 'nullHybrid',
   seq: seq,
+  timedOutUntil: timedOutUntil,
   ownerId: ownerId,
   permissions: held,
   roles: roles,

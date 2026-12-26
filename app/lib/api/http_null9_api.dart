@@ -203,11 +203,16 @@ class HttpNull9Api implements Null9Api {
     String serverId, {
     required int maxUses,
     required int expiresInHours,
+    String? roleId,
   }) => readAnswer(
     _ask(
       'POST',
       '/servers/$serverId/invites',
-      body: {'max_uses': maxUses, 'expires_in_hours': expiresInHours},
+      body: {
+        'max_uses': maxUses,
+        'expires_in_hours': expiresInHours,
+        'role_id': ?roleId,
+      },
     ),
     (json) => json['code'] as String,
   );

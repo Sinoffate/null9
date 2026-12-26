@@ -66,6 +66,7 @@ class ServerDetails extends ServerSummary {
     required super.name,
     super.seq,
     this.ownerId,
+    this.timedOutUntil,
     this.permissions = const {},
     this.roles = const [],
     this.groups = const [],
@@ -76,6 +77,10 @@ class ServerDetails extends ServerSummary {
 
   ServerDetails.fromJson(super.json)
     : ownerId = json['owner_id'] as String,
+      timedOutUntil = switch (json['timed_out_until']) {
+        final String time => DateTime.parse(time).toLocal(),
+        _ => null,
+      },
       permissions = permissionsIn(json['permissions']),
       roles = listOf(json['roles'], Role.fromJson),
       groups = listOf(json['groups'], Group.fromJson),
@@ -85,6 +90,9 @@ class ServerDetails extends ServerSummary {
       super.fromJson();
 
   final String? ownerId;
+
+  /// When the person's own timeout ends, if they have one.
+  final DateTime? timedOutUntil;
 
   /// What the person may do in the server as a whole.
   final Set<String> permissions;
@@ -103,6 +111,7 @@ class ServerDetails extends ServerSummary {
     name: name,
     seq: seq,
     ownerId: ownerId,
+    timedOutUntil: timedOutUntil,
     permissions: permissions,
     roles: roles,
     groups: groups,
