@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/permissions/log_text.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/theme/palette.dart';
 
 import 'open_app.dart';
 
@@ -10,6 +11,7 @@ LogEntry entry(
   String action, {
   String id = 'e',
   String? by = 'mako',
+  bool? byServer = false,
   String? user,
   String? role,
   String? channel,
@@ -20,6 +22,7 @@ LogEntry entry(
   createdAt: DateTime(2026, 1, 2, 9, 30),
   action: action,
   actorId: by,
+  isByServer: byServer,
   userId: user,
   roleId: role,
   channelId: channel,
@@ -124,28 +127,49 @@ void main() {
     }
   });
 
-  testDesktop('says someone for an account that was deleted', (tester) async {
-    it.permissions.entries = [
-      entry('member_banned', id: '2', by: null, user: 'tess'),
-      entry('invite_deleted', id: '1', by: null),
-    ];
-    await it.openSettings(tester, 'Log');
-    expect(find.textContaining('Someone banned Tess'), findsOneWidget);
-    expect(find.textContaining('Someone deleted an invite'), findsOneWidget);
-    expect(find.textContaining('their own'), findsNothing);
-
-    it.permissions.entries = [
-      entry('role_withheld', by: null, details: {'name': 'Lead'}),
-      entry('timeout_ended'),
-    ];
-    await tapOn(tester, find.byType(DropdownButtonFormField<String?>));
-    await tapOn(tester, find.text('Bans').last);
-    expect(find.textContaining('Someone joined without'), findsOneWidget);
-    expect(find.textContaining('Someone Someone'), findsNothing);
+  testDesktop('tells the server from an account that was deleted', (
+    tester,
+  ) async {
+    await it.open(tester);
+    String line(LogEntry entry) =>
+        [?logActor(it.session, entry), logText(it.session, entry)].join(' ');
+    final expected = {
+      entry('member_banned', by: null, user: 'tess'):
+          'Deleted account banned Tess',
+      entry('member_banned', by: null, byServer: null, user: 'tess'):
+          'Someone banned Tess',
+      entry('timeout_ended', by: 'ann'):
+          'You ended the timeout of a deleted account',
+      entry('timeout_ended', byServer: null):
+          'Mako ended the timeout of someone',
+      // Whoever runs the server handed it over, before deleting an account.
+      entry('owner_changed', by: null, byServer: true, user: 'tess'):
+          'The server made Tess the owner',
+      // Neither is known, so it may not have been their own.
+      entry('invite_deleted', by: null): 'Deleted account deleted an invite',
+    };
+    for (final MapEntry(key: entry, value: text) in expected.entries) {
+      expect(line(entry), text);
+    }
     expect(
-      find.textContaining('Mako ended the timeout of someone'),
-      findsOneWidget,
+      line(
+        entry(
+          'role_withheld',
+          by: null,
+          byServer: true,
+          details: {'name': 'Lead'},
+        ),
+      ),
+      startsWith('A deleted account joined without the role Lead'),
     );
+  });
+
+  testDesktop('shows a deleted account in a muted colour', (tester) async {
+    it.permissions.entries = [entry('member_banned', by: null, user: 'tess')];
+    await it.openSettings(tester, 'Log');
+    final line = find.textContaining('Deleted account banned Tess');
+    final name = (tester.widget<Text>(line).textSpan! as TextSpan).children![0];
+    expect(name.style!.color, tester.element(line).palette.muted);
   });
 
   testDesktop('shows older entries, and says what is left out', (tester) async {

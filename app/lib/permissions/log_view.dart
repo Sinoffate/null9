@@ -9,7 +9,6 @@ import '../theme/palette.dart';
 import 'log_text.dart';
 import 'models.dart';
 import 'parts.dart';
-import 'ranks.dart';
 import 'timeouts.dart';
 
 /// Who changed what, the newest first.
@@ -112,13 +111,8 @@ class _LogViewState extends State<LogView> {
 
   Widget _entry(LogEntry entry) {
     final actorId = entry.actorId;
-    // Nobody is named when an invite could not give its role, or when whoever
-    // did it has deleted their account.
-    final name = actorId == null
-        ? (entry.action == 'role_withheld' ? null : 'Someone')
-        : actorId == _session.account.id
-        ? 'You'
-        : _session.nameOfSubject(Subject.person(actorId));
+    final name = logActor(_session, entry);
+    final isDeleted = actorId == null && entry.isByServer == false;
     final text = logText(_session, entry);
     final reason = logReason(entry);
     return Container(
@@ -132,7 +126,7 @@ class _LogViewState extends State<LogView> {
         children: [
           if (actorId == null)
             Icon(
-              name == null ? Icons.dns_outlined : Icons.person_off_outlined,
+              isDeleted ? Icons.person_off_outlined : Icons.dns_outlined,
               size: 28,
             )
           else
@@ -148,7 +142,10 @@ class _LogViewState extends State<LogView> {
                       if (name != null)
                         TextSpan(
                           text: '$name ',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: isDeleted ? context.palette.muted : null,
+                          ),
                         ),
                       TextSpan(text: text),
                     ],

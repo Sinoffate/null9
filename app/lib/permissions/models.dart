@@ -349,6 +349,7 @@ class LogEntry {
     required this.createdAt,
     required this.action,
     this.actorId,
+    this.isByServer,
     this.userId,
     this.roleId,
     this.channelId,
@@ -361,6 +362,7 @@ class LogEntry {
       createdAt = _time(json['created_at']),
       action = json['action'] as String,
       actorId = json['actor_id'] as String?,
+      isByServer = json['by_server'] as bool?,
       userId = json['user_id'] as String?,
       roleId = json['role_id'] as String?,
       channelId = json['channel_id'] as String?,
@@ -371,6 +373,11 @@ class LogEntry {
   final DateTime createdAt;
   final String action;
   final String? actorId;
+
+  /// Tells apart, without an [actorId], what the server did by itself from what
+  /// was done by someone who has deleted their account. Older servers leave it
+  /// out.
+  final bool? isByServer;
   final String? userId;
   final String? roleId;
   final String? channelId;
