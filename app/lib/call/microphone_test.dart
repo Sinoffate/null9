@@ -1,0 +1,132 @@
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+import 'package:livekit_client/livekit_client.dart'
+    show AudioCaptureOptions, LocalAudioTrack;
+
+import 'call_service.dart';
+
+/// Plays a person's own voice back to them, so that they can check their
+/// microphone and speaker without a call.
+///
+/// Nothing is recorded, and nothing leaves this device.
+abstract interface class MicrophoneTest {
+  /// Starts playing the microphone back. Null devices are the ones in use now.
+  /// Throws a [CallException] if it can't. Stopping in the meantime cancels it.
+  Future<void> start({AudioDevice? microphone, AudioDevice? speaker});
+
+  /// Stops at once and lets go of the microphone.
+  Future<void> stop();
+
+  /// How loud the microphone is, from 0 to 1, or 0 when the test is not running.
+  Future<double> level();
+}
+
+/// Sends the microphone through a connection from this app to itself, so the
+/// person hears what a call would do to their voice.
+class LoopbackMicrophoneTest implements MicrophoneTest {
+  _Loop? _loop;
+
+  @override
+  Future<void> start({AudioDevice? microphone, AudioDevice? speaker}) async {
+    await stop();
+    final loop = _loop = _Loop();
+    try {
+      await loop.open(microphone, speaker);
+    } on Object {
+      await loop.close();
+      // Stopping tears down the connection on purpose, which is not a failure.
+      if (!identical(_loop, loop)) return;
+      _loop = null;
+      throw const CallException('Could not test the microphone.');
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    final loop = _loop;
+    _loop = null;
+    await loop?.close();
+  }
+
+  @override
+  Future<double> level() async => await _loop?.level() ?? 0;
+}
+
+class _Loop {
+  LocalAudioTrack? _microphone;
+  rtc.RTCPeerConnection? _from;
+  rtc.RTCPeerConnection? _to;
+  var _isClosed = false;
+
+  Future<void> open(AudioDevice? microphone, AudioDevice? speaker) async {
+    if (microphone != null) await rtc.Helper.selectAudioInput(microphone.id);
+    if (speaker != null) await rtc.Helper.selectAudioOutput(speaker.id);
+    // The same clean-up of the sound as in a call.
+    final track = _microphone = await LocalAudioTrack.create(
+      const AudioCaptureOptions(),
+    );
+    _check();
+
+    // Without servers to ask, both ends only know this device's own addresses.
+    const nobodyElse = {'iceServers': <Object>[]};
+    final from = _from = await rtc.createPeerConnection(nobodyElse);
+    _check();
+    final to = _to = await rtc.createPeerConnection(nobodyElse);
+    _check();
+    // An end can only take addresses once it knows the other one.
+    final forFrom = <rtc.RTCIceCandidate>[];
+    final forTo = <rtc.RTCIceCandidate>[];
+    var isConnected = false;
+    void pass(
+      rtc.RTCPeerConnection end,
+      List<rtc.RTCIceCandidate> waiting,
+      rtc.RTCIceCandidate candidate,
+    ) {
+      if (_isClosed) return;
+      isConnected ? end.addCandidate(candidate) : waiting.add(candidate);
+    }
+
+    from.onIceCandidate = (candidate) => pass(to, forTo, candidate);
+    to.onIceCandidate = (candidate) => pass(from, forFrom, candidate);
+
+    await from.addTrack(track.mediaStreamTrack, track.mediaStream);
+    final offer = await from.createOffer();
+    await from.setLocalDescription(offer);
+    await to.setRemoteDescription(offer);
+    final answer = await to.createAnswer();
+    await to.setLocalDescription(answer);
+    await from.setRemoteDescription(answer);
+    _check();
+    isConnected = true;
+    for (final candidate in forTo) {
+      await to.addCandidate(candidate);
+    }
+    for (final candidate in forFrom) {
+      await from.addCandidate(candidate);
+    }
+    _check();
+  }
+
+  void _check() {
+    if (_isClosed) throw StateError('stopped');
+  }
+
+  Future<double> level() async {
+    for (final report in await _from?.getStats() ?? const <rtc.StatsReport>[]) {
+      if (report.type != 'media-source') continue;
+      return (report.values['audioLevel'] as num?)?.toDouble() ?? 0;
+    }
+    return 0;
+  }
+
+  Future<void> close() async {
+    _isClosed = true;
+    final (microphone, from, to) = (_microphone, _from, _to);
+    _microphone = null;
+    _from = null;
+    _to = null;
+    await microphone?.stop();
+    await microphone?.dispose();
+    await from?.dispose();
+    await to?.dispose();
+  }
+}
