@@ -436,6 +436,8 @@ void main() {
       );
       addTearDown(call.leave);
       await call.join(_access(0));
+      final oldRoom = call.room!;
+      final oldEncryption = call.encryption!;
       final ending = end(call);
       await _until('it is ending', () => call.room == null);
       await call.leave();
@@ -443,11 +445,17 @@ void main() {
       expect(call.state.value.phase, CallPhase.inCall);
       final phases = <CallPhase>{};
       call.state.addListener(() => phases.add(call.state.value.phase));
+      // The last call can still report things while it ends.
+      oldEncryption.onSendingFailed?.call();
+      oldRoom.events
+        ..emit(const RoomReconnectingEvent())
+        ..emit(RoomDisconnectedEvent(reason: DisconnectReason.roomDeleted));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
       mayStop.complete();
       await ending;
       await Future<void>.delayed(const Duration(seconds: 1));
       expect(call.state.value.phase, CallPhase.inCall);
-      expect(phases, isNot(contains(CallPhase.idle)));
+      expect(phases.difference({CallPhase.inCall}), isEmpty);
     });
   }
 
