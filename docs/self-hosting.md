@@ -8,6 +8,8 @@ not ready yet, so for now this is for testing.
 
 - A Linux machine you control, at home or rented, with a public IPv4 address.
   It must be x86-64 or 64-bit ARM.
+  Some internet providers share one address between customers. If `setup.sh` warns
+  about an address between 100.64 and 100.127, ask yours for a public one.
 - [Docker Engine](https://docs.docker.com/engine/install/) with the Compose
   plugin.
 - A domain name, or a free dynamic DNS name, that points to that address. Apps
