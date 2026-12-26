@@ -166,6 +166,9 @@ class MainActivity : FlutterActivity() {
             (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
         } else {
             listOfNotNull(data?.data)
+        }.map {
+            // Reading parses the text again, so the check must see what that gives.
+            Uri.parse(it.toString())
         }
         inBackground(result, "The files could not be read") {
             if (!places.all(::isFromAnotherApp)) throw IOException("Not another app's file")
