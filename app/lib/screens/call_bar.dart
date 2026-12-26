@@ -9,6 +9,7 @@ import '../ui/share_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
 import 'call_code.dart';
+import 'parts.dart';
 
 bool canShare(CallService calls) =>
     calls.shareSupport.screens || calls.shareSupport.windows;
@@ -114,6 +115,7 @@ class CallBar extends StatelessWidget {
     required this.session,
     required this.onOpen,
     this.isPhone = false,
+    this.isCallOpen = true,
   });
 
   final Session session;
@@ -121,6 +123,9 @@ class CallBar extends StatelessWidget {
   /// Opens the voice channel.
   final VoidCallback onOpen;
   final bool isPhone;
+
+  /// Whether the call itself is on screen, with the button to talk.
+  final bool isCallOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -217,7 +222,11 @@ class CallBar extends StatelessWidget {
               if (isIn) ...[
                 EncryptionSign(state: state, colour: palette.listText),
                 if (maySpeak)
-                  MicrophoneSign(voice: session.voice, state: state)
+                  MicrophoneSign(
+                    voice: session.voice,
+                    state: state,
+                    isCallOpen: isCallOpen,
+                  )
                 else
                   Text(
                     session.muteReason(channel),
@@ -243,7 +252,8 @@ class CallBar extends StatelessWidget {
             color: palette.bar,
             child: Padding(
               padding: const EdgeInsets.all(14),
-              child: isPhone
+              // Beside the buttons, large text would get one word to a line.
+              child: isPhone && !hasLargeText(context)
                   ? Row(
                       spacing: 8,
                       children: [
@@ -257,7 +267,7 @@ class CallBar extends StatelessWidget {
                       spacing: 12,
                       children: [
                         about,
-                        if (watch != null)
+                        if (watch != null && !isPhone)
                           FilledButton.icon(
                             onPressed: onOpen,
                             icon: const Icon(Icons.monitor),
@@ -322,10 +332,16 @@ class EncryptionSign extends StatelessWidget {
 
 /// Says whether others hear this device now, and if not, what it takes.
 class MicrophoneSign extends StatelessWidget {
-  const MicrophoneSign({super.key, required this.voice, required this.state});
+  const MicrophoneSign({
+    super.key,
+    required this.voice,
+    required this.state,
+    this.isCallOpen = true,
+  });
 
   final VoiceInput voice;
   final CallState state;
+  final bool isCallOpen;
 
   String get _text {
     if (state.isMuted) return 'You are muted';
@@ -334,7 +350,9 @@ class MicrophoneSign extends StatelessWidget {
     if (settings.mode == VoiceMode.voiceActivation) {
       return 'Opens when you speak';
     }
-    if (voice.watcher == null) return 'Push to talk needs a computer';
+    if (voice.usesButton) {
+      return isCallOpen ? 'Hold to talk' : 'Open the call to talk';
+    }
     final key = settings.talkKey;
     if (key == null) return 'Choose a key to talk in the settings';
     return switch (voice.keyResult) {
@@ -346,35 +364,50 @@ class MicrophoneSign extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: voice,
+    builder: (context, _) {
+      final now = _line(
+        context,
+        _text,
+        isOpen: state.isMicrophoneOpen && !state.isMuted,
+      );
+      if (!voice.usesButton) return now;
+      // Keeps the room of the longest, or the button to talk would move under the finger
+      // when this changes.
+      return IndexedStack(
+        children: [
+          now,
+          _line(context, 'Others hear you', isOpen: true),
+          _line(context, 'You are muted', isOpen: false),
+        ],
+      );
+    },
+  );
+
+  Widget _line(BuildContext context, String text, {required bool isOpen}) {
     final palette = context.palette;
-    return ListenableBuilder(
-      listenable: voice,
-      builder: (context, _) {
-        final isOpen = state.isMicrophoneOpen && !state.isMuted;
-        final colour = isOpen ? palette.listAccent : palette.listText;
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 6,
-          children: [
-            Icon(
-              isOpen ? Icons.mic : Icons.mic_off_outlined,
-              size: 16,
+    final colour = isOpen ? palette.listAccent : palette.listText;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        Icon(
+          isOpen ? Icons.mic : Icons.mic_off_outlined,
+          size: 16,
+          color: colour,
+        ),
+        Flexible(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 14,
               color: colour,
+              fontWeight: isOpen ? FontWeight.bold : null,
             ),
-            Flexible(
-              child: Text(
-                _text,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: colour,
-                  fontWeight: isOpen ? FontWeight.bold : null,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
   }
 }

@@ -829,27 +829,40 @@ void main() {
     ('never stops', () => Completer<void>().future),
     ('fails to stop', () => Future<void>.error(StateError('stuck'))..ignore()),
   ]) {
-    testWidgets('a microphone that $what carries nothing, and the call ends', (
-      tester,
-    ) async {
-      late final GatedMicrophone stuck;
-      a = LiveKitCallService(
-        openMicrophone: (isAllowed, {builtInNoiseRemoval = true}) async =>
-            stuck = _SlowToStop(
-              await GatedMicrophone.open(isAllowed),
-              isAllowed,
-              end(),
-            ),
-      );
-      await bothJoin();
-      expect(stuck.mediaStreamTrack.enabled, isTrue);
-      final leaving = a.leave();
-      expect(stuck.mediaStreamTrack.enabled, isFalse);
-      await leaving.timeout(const Duration(seconds: 15));
-      expect(a.state.value.phase, CallPhase.idle);
-      expect(stuck.mediaStreamTrack.enabled, isFalse);
-      await _until('b is alone', () => b.other == null);
-    });
+    testWidgets(
+      'a microphone that $what: nothing is sent or heard, and the call ends',
+      (tester) async {
+        late final GatedMicrophone stuck;
+        a = LiveKitCallService(
+          openMicrophone: (isAllowed, {builtInNoiseRemoval = true}) async =>
+              stuck = _SlowToStop(
+                await GatedMicrophone.open(isAllowed),
+                isAllowed,
+                end(),
+              ),
+        );
+        await bothJoin();
+        final heard = a
+            .room!
+            .remoteParticipants
+            .values
+            .single
+            .audioTrackPublications
+            .single
+            .track!;
+        expect(stuck.mediaStreamTrack.enabled, isTrue);
+        expect(heard.mediaStreamTrack.enabled, isTrue);
+        final leaving = a.leave();
+        expect(stuck.mediaStreamTrack.enabled, isFalse);
+        // The connection is still open.
+        expect(heard.mediaStreamTrack.enabled, isFalse);
+        await leaving.timeout(const Duration(seconds: 15));
+        expect(a.state.value.phase, CallPhase.idle);
+        expect(stuck.mediaStreamTrack.enabled, isFalse);
+        expect(heard.mediaStreamTrack.enabled, isFalse);
+        await _until('b is alone', () => b.other == null);
+      },
+    );
   }
 
   testWidgets('lists and picks microphones and speakers', (tester) async {

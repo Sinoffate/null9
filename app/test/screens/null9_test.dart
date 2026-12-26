@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +14,7 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
@@ -848,6 +852,84 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('fit a button to talk on a phone, with very large text', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      voice = voiceFor(
+        calls,
+        settings: const VoiceSettings(mode: VoiceMode.pushToTalk),
+      );
+      await open(tester, size: _phone);
+      await join(tester);
+      withCode(code, [device('ben:1', 'Ben')]);
+      await tester.pumpAndSettle();
+      final talk = find.descendant(
+        of: find.byType(TalkButton),
+        matching: find.text('Hold to talk'),
+      );
+      expect(talk.hitTestable(), findsOneWidget);
+      expect(button('Leave').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('say where the button to talk is, on other screens', (
+      tester,
+    ) async {
+      voice = voiceFor(
+        calls,
+        settings: const VoiceSettings(mode: VoiceMode.pushToTalk),
+      );
+      await open(tester, size: _phone);
+      await join(tester);
+      expect(find.text('Open the call to talk'), findsNothing);
+      await tapOn(tester, find.byTooltip('Back'));
+      expect(find.text('Open the call to talk'), findsOneWidget);
+      await tapOn(tester, find.text('In Workshop'));
+      expect(find.text('Hold to talk'), findsNWidgets(2));
+    });
+
+    for (final (width, scale) in [
+      (390.0, 1.0),
+      (360.0, 1.0),
+      (360.0, 1.3),
+      (360.0, 2.0),
+    ]) {
+      testWidgets('keep the button to talk under the finger, on $width wide '
+          'at $scale', (tester) async {
+        // The usual font of tests is much wider than any real one.
+        await tester.runAsync(() async {
+          final font = File('fonts/AtkinsonHyperlegibleNext.ttf');
+          final bytes = font.readAsBytesSync();
+          await (FontLoader(
+            'Atkinson Hyperlegible Next',
+          )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+        });
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        voice = voiceFor(
+          calls,
+          settings: const VoiceSettings(mode: VoiceMode.pushToTalk),
+        );
+        await open(tester, size: Size(width, 844));
+        await join(tester);
+        withCode(code, [device('ben:1', 'Ben')]);
+        await tester.pumpAndSettle();
+        final place = tester.getRect(find.byType(TalkButton));
+        final finger = await tester.startGesture(place.center);
+        await tester.pumpAndSettle();
+        expect(calls.state.value.isMicrophoneOpen, isTrue);
+        expect(tester.getRect(find.byType(TalkButton)), place);
+        await finger.up();
+        await tester.pumpAndSettle(VoiceGate.keyTail);
+        await calls.setMuted(true);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byType(TalkButton)), place);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     _testDesktop('never call themselves encrypted before the check', (
       tester,
     ) async {
@@ -1101,6 +1183,132 @@ void main() {
     });
   });
 
+  group('who is here', () {
+    void presence({
+      List<String> online = const ['ann', benId, 'gone'],
+      bool isBeingRemoved = false,
+      bool isEmpty = false,
+    }) => live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': online,
+      'calls': {
+        if (!isEmpty)
+          'workshop': {
+            benId: {
+              'sharing_screen': true,
+              'muted': false,
+              'being_removed': isBeingRemoved,
+            },
+            'ann': {
+              'sharing_screen': false,
+              'muted': true,
+              'being_removed': false,
+            },
+          },
+      },
+    });
+
+    _testDesktop('shows under each voice channel', (tester) async {
+      await open(tester);
+      expect(find.textContaining('online'), findsNothing);
+      presence();
+      await tester.pumpAndSettle();
+      // Someone who just left the server does not count.
+      expect(find.text('2 online'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Ben, in Workshop, sharing a screen'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Ann, in Workshop, muted by a moderator'),
+        findsOneWidget,
+      );
+      presence(isEmpty: true);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('in Workshop')), findsNothing);
+    });
+
+    for (final isModerator in [true, false]) {
+      _testDesktop('${isModerator ? 'tells' : 'does not tell'} '
+          '${isModerator ? 'moderators' : 'others'} who is not yet removed', (
+        tester,
+      ) async {
+        api.serverList = [
+          ServerDetails(
+            id: 's1',
+            name: 'nullHybrid',
+            seq: 100,
+            channels: [
+              Channel(
+                id: 'workshop',
+                name: 'Workshop',
+                kind: ChannelKind.voice,
+                permissions: {'view_channel', if (isModerator) 'move_members'},
+              ),
+            ],
+          ),
+        ];
+        await open(tester);
+        presence(isBeingRemoved: true);
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Ben, not yet removed'),
+          isModerator ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
+    _testDesktop('say nobody is away before the server said who is online', (
+      tester,
+    ) async {
+      await open(tester);
+      await tapOn(tester, find.text('People'));
+      expect(find.text('@ben'), findsOneWidget);
+      expect(find.textContaining('Away'), findsNothing);
+      expect(find.textContaining('Online'), findsNothing);
+      presence();
+      await tester.pumpAndSettle();
+      expect(find.text('Online, 2'), findsOneWidget);
+      // The connection came back, and the server has not said it again.
+      live.ready({'s1': 100});
+      await tester.pumpAndSettle();
+      expect(find.text('@ben'), findsOneWidget);
+      expect(find.textContaining('Online'), findsNothing);
+    });
+
+    _testDesktop('is listed, and kept up to date', (tester) async {
+      await open(tester);
+      presence();
+      await tapOn(tester, find.text('People'));
+      expect(find.text('Online, 2'), findsOneWidget);
+      expect(find.textContaining('Away'), findsNothing);
+      presence(online: ['ann']);
+      await tester.pumpAndSettle();
+      expect(find.text('Online, 1'), findsOneWidget);
+      expect(find.text('Away, 1'), findsOneWidget);
+      await tapOn(tester, button('Done'));
+      // After a lost connection, nobody counts until the server says so.
+      live.drop();
+      await tester.pump(const Duration(seconds: 2));
+      live.ready();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('online'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('in Workshop')), findsNothing);
+    });
+
+    testWidgets('fits on a phone with very large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, size: _phone);
+      presence(isBeingRemoved: true);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('People'));
+      expect(find.text('Online, 2'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('on a phone', () {
     testWidgets('goes from the list to a channel and back', (tester) async {
       final root = api.post('netcode', 'root');
@@ -1253,6 +1461,75 @@ void main() {
       await tapOn(tester, find.text('Threads'));
       expect(find.text('notes.pdf'), findsOneWidget);
       expect(find.byTooltip('Stop following'), findsOneWidget);
+    });
+
+    _testDesktop(
+      'lets a screen reader reach every button in a followed thread',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        final root = api.post('netcode', 'root');
+        api
+          ..post('netcode', 'reply', root: root.id)
+          ..followed.add(root.id);
+        await open(tester);
+        await tapOn(tester, find.text('Threads'));
+        expect(
+          find.semantics.byPredicate(
+            (node) =>
+                !node.isMergedIntoParent &&
+                node.tooltip == 'Stop following' &&
+                !node.label.contains('root') &&
+                node.getSemanticsData().hasAction(SemanticsAction.tap),
+          ),
+          findsOne,
+        );
+        tester.semantics.tap(find.semantics.byLabel(RegExp('root')));
+        await tester.pumpAndSettle();
+        expect(find.text('in netcode'), findsOneWidget);
+        semantics.dispose();
+      },
+    );
+
+    _testDesktop('copies several messages with line breaks', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      api
+        ..post('netcode', 'first')
+        ..post('netcode', '- **one**\n- two')
+        ..post('netcode', 'last');
+      await open(tester);
+      final mouse = await tester.startGesture(
+        tester.getTopLeft(message('first')) + const Offset(1, 5),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await mouse.moveTo(tester.getCenter(message('last')));
+      await tester.pump();
+      await mouse.moveTo(
+        tester.getBottomRight(message('last')) - const Offset(1, 5),
+      );
+      await tester.pump();
+      await mouse.up();
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.pumpAndSettle();
+      expect(copied, 'first\nBen 2:01 PM\n- **one**\n- two\nBen 2:01 PM\nlast');
     });
 
     _testDesktop('lists followed threads and opens one', (tester) async {

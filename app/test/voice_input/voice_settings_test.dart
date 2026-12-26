@@ -13,12 +13,14 @@ void main() {
       mode: VoiceMode.pushToTalk,
       threshold: 0.3,
       talkKey: HoldButton.back,
+      pressesOnce: true,
       noise: NoiseSuppression.off,
     );
     final json = jsonDecode(jsonEncode(settings.toJson()));
     final read = VoiceSettings.fromJson(json as Map<String, Object?>);
     expect(read.toJson(), settings.toJson());
     expect(read.talkKey, HoldButton.back);
+    expect(read.pressesOnce, isTrue);
   });
 
   test('anything unreadable gets its default', () {
@@ -27,6 +29,7 @@ void main() {
       'mode': 'shouting',
       'threshold': 7,
       'talkKey': 'no-such-key',
+      'pressesOnce': 'often',
       'noise': 'loud',
     });
     expect(read.toJson(), const VoiceSettings().toJson());

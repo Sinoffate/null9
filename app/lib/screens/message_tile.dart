@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../files/file_list.dart';
 import '../message_body/message_body.dart';
+import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
@@ -156,34 +157,36 @@ class _MessageTileState extends State<MessageTile> {
     return MouseRegion(
       onEnter: (_) => setState(() => _isPointedAt = true),
       onExit: (_) => setState(() => _isPointedAt = false),
-      child: MessageFrame(
-        authorId: message.authorId,
-        name: message.authorId == session.account.id
-            ? 'You'
-            : message.authorName,
-        time: message.createdAt,
-        detail: message.isEdited && !message.isDeleted ? 'edited' : null,
-        trailing: _menu(),
-        children: [
-          if (message.isDeleted)
-            Text(
-              'This message was deleted.',
-              style: TextStyle(fontSize: 16, color: palette.muted),
-            )
-          else
-            MessageContent(session: session, message: message),
-          if (message.reactions.isNotEmpty)
-            ReactionRow(
-              reactions: message.reactions,
-              ownId: session.account.id,
-              mayReact: widget.mayReact,
-              onReact: widget.onReact,
-              onAdd: () => unawaited(_addReaction()),
-              onShowPeople: _showReactions,
-            ),
-          if (message.replyCount > 0 && !widget.isInThread)
-            _Replies(session: session, message: message),
-        ],
+      child: CopiedLines(
+        child: MessageFrame(
+          authorId: message.authorId,
+          name: message.authorId == session.account.id
+              ? 'You'
+              : message.authorName,
+          time: message.createdAt,
+          detail: message.isEdited && !message.isDeleted ? 'edited' : null,
+          trailing: _menu(),
+          children: [
+            if (message.isDeleted)
+              Text(
+                'This message was deleted.',
+                style: TextStyle(fontSize: 16, color: palette.muted),
+              )
+            else
+              MessageContent(session: session, message: message),
+            if (message.reactions.isNotEmpty)
+              ReactionRow(
+                reactions: message.reactions,
+                ownId: session.account.id,
+                mayReact: widget.mayReact,
+                onReact: widget.onReact,
+                onAdd: () => unawaited(_addReaction()),
+                onShowPeople: _showReactions,
+              ),
+            if (message.replyCount > 0 && !widget.isInThread)
+              _Replies(session: session, message: message),
+          ],
+        ),
       ),
     );
   }
@@ -238,7 +241,10 @@ class MessageFrame extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Avatar(id: authorId, name: name),
+        // Its letter is no part of what someone copies.
+        SelectionContainer.disabled(
+          child: Avatar(id: authorId, name: name),
+        ),
         const SizedBox(width: 14),
         Expanded(
           child: Column(
@@ -333,39 +339,44 @@ class PendingTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return MessageFrame(
-      authorId: session.account.id,
-      name: 'You',
-      time: message.createdAt,
-      children: [
-        if (message.body.isNotEmpty)
-          MessageBody(text: message.body, mentionName: session.nameOf),
-        for (final file in message.files)
-          Text('${file.name}, ${sizeText(file.size)}'),
-        if (message.problem case final problem?) ...[
-          Problem('Not sent. $problem'),
-          Wrap(
-            spacing: 8,
-            children: [
-              TextButton(onPressed: onRetry, child: const Text('Try again')),
-              TextButton(onPressed: onTakeBack, child: const Text('Change it')),
-            ],
-          ),
-        ] else ...[
-          Text(
-            message.isWaiting
-                ? 'Waiting to send'
-                : switch (message.progress) {
-                    final progress? when message.isUploading =>
-                      'Sending… ${(progress * 100).floor()}%',
-                    _ => 'Sending…',
-                  },
-            style: TextStyle(fontSize: 14, color: palette.muted),
-          ),
-          if (message.isUploading)
-            TextButton(onPressed: onTakeBack, child: const Text('Cancel')),
+    return CopiedLines(
+      child: MessageFrame(
+        authorId: session.account.id,
+        name: 'You',
+        time: message.createdAt,
+        children: [
+          if (message.body.isNotEmpty)
+            MessageBody(text: message.body, mentionName: session.nameOf),
+          for (final file in message.files)
+            Text('${file.name}, ${sizeText(file.size)}'),
+          if (message.problem case final problem?) ...[
+            Problem('Not sent. $problem'),
+            Wrap(
+              spacing: 8,
+              children: [
+                TextButton(onPressed: onRetry, child: const Text('Try again')),
+                TextButton(
+                  onPressed: onTakeBack,
+                  child: const Text('Change it'),
+                ),
+              ],
+            ),
+          ] else ...[
+            Text(
+              message.isWaiting
+                  ? 'Waiting to send'
+                  : switch (message.progress) {
+                      final progress? when message.isUploading =>
+                        'Sending… ${(progress * 100).floor()}%',
+                      _ => 'Sending…',
+                    },
+              style: TextStyle(fontSize: 14, color: palette.muted),
+            ),
+            if (message.isUploading)
+              TextButton(onPressed: onTakeBack, child: const Text('Cancel')),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -378,7 +389,9 @@ class OpenableMessage extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => MergeSemantics(
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    // Not merged, or a screen reader could not reach the buttons and links inside.
     child: Material(
       type: MaterialType.transparency,
       child: InkWell(

@@ -270,7 +270,11 @@ class CallEncryption extends E2EEManager {
   /// Call this before leaving starts to take the connection apart. A track that
   /// is only now being sent would lose its sender while encryption is attached,
   /// and the media library crashes on that. Without encryption it stays closed.
-  void stopAttaching() => _isStopped = true;
+  /// What the others send is closed too, because the connection may take long to end.
+  void stopAttaching() {
+    _isStopped = true;
+    _received.values.toList().forEach(_close);
+  }
 
   /// Call this only once the connection is closed.
   Future<void> dispose() async {
