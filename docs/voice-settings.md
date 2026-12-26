@@ -88,3 +88,40 @@ them in step 3 (#72). Opus's repair data for one packet travels in the next one,
 cannot cover two losses in a row, and asking the server to send again takes at least one
 more trip. LiveKit's duplicate packets would help, but it switches them off in encrypted
 calls.
+
+## After a network cut
+
+Nobody has to click anything. The app keeps the call, and sound returns by itself. The
+[step 2 plan](plans/step-2-voice-proof.md) asks for voice within 5 seconds after a cut of
+10 seconds. Measured on Linux on 2026-12-26, with both people cut off from both servers,
+from the moment the network returned until both heard each other without another break:
+
+| Cut | Before | Now | Runs now |
+| --- | --- | --- | --- |
+| 10 seconds | 4.1 to 6.2 s | 0.4 to 1.2 s | 15 |
+| 30 seconds | Out of the call after 5 s | 1.4 to 1.9 s | 4 |
+
+Five of these runs used the settings in `deploy/livekit.yaml` and an address that is
+forwarded to the server, as a home router does.
+
+The app must be able to reach the address that the media server announces (`--node-ip`).
+If it can't, a call can still start, because the server reaches the app from its side, but
+a cut of 10 seconds then takes 11 to 13 seconds to recover. A test server started with
+`--node-ip 127.0.0.1` is such a case: it announces that address but doesn't listen on it.
+
+Three things decide this:
+
+- `allow_tcp_fallback: false` in `deploy/livekit.yaml`. If a connection breaks within 90
+  seconds of its start, LiveKit's server assumes that UDP does not work and moves the call
+  to TCP, which took 3.5 to 6 seconds and stopped sound that had already returned. When UDP
+  really is blocked, apps still find TCP by themselves: after about 18 seconds if it is
+  blocked in the middle of a call.
+- `call_socket.dart` in the app ends an attempt to connect once it has taken too long. The
+  kit only stops waiting for it. The attempt then went through after the network was back,
+  and the server took it for a second copy of the same person and removed the first.
+- `call_room.dart` in the app corrects a fault in the kit's version 2.16.0 that sometimes
+  left people without incoming sound for 10 seconds.
+
+A call also goes on while the Null9 server is away, because the media server carries the
+sound. Not measured yet: Windows, Android, and a move from Wi-Fi to mobile data. Where UDP is
+blocked from the start, sound took 13 seconds to return after a 10-second cut.

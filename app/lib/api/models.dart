@@ -145,6 +145,22 @@ class ScreenLimits {
   final int? maxHeight;
   final int? maxFps;
   final int? maxKbps;
+
+  Json toJson() => {
+    'max_height': maxHeight,
+    'max_fps': maxFps,
+    'max_kbps': maxKbps,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScreenLimits &&
+      other.maxHeight == maxHeight &&
+      other.maxFps == maxFps &&
+      other.maxKbps == maxKbps;
+
+  @override
+  int get hashCode => Object.hash(maxHeight, maxFps, maxKbps);
 }
 
 @immutable
@@ -178,6 +194,8 @@ class Channel {
     this.topic = '',
     this.groupId,
     this.followsGroup = false,
+    this.isMutedHere = false,
+    this.isTakenOut = false,
     this.readSeq = 0,
     this.unread = 0,
     this.mentions = 0,
@@ -191,6 +209,8 @@ class Channel {
       topic = json['topic'] as String,
       groupId = json['group_id'] as String?,
       followsGroup = json['follows_group'] as bool,
+      isMutedHere = json['muted'] as bool? ?? false,
+      isTakenOut = json['removed'] as bool? ?? false,
       readSeq = json['read_seq'] as int,
       unread = json['unread'] as int,
       mentions = json['mentions'] as int,
@@ -204,6 +224,12 @@ class Channel {
 
   /// Whether it uses its group's permissions instead of its own.
   final bool followsGroup;
+
+  /// Whether a moderator muted this person in calls here.
+  final bool isMutedHere;
+
+  /// Whether a moderator took this person out of the call here.
+  final bool isTakenOut;
   final int readSeq;
   final int unread;
   final int mentions;
@@ -218,11 +244,41 @@ class Channel {
     topic: topic,
     groupId: groupId,
     followsGroup: followsGroup,
+    isMutedHere: isMutedHere,
+    isTakenOut: isTakenOut,
     readSeq: readSeq ?? this.readSeq,
     unread: unread,
     mentions: mentions,
     permissions: permissions,
   );
+}
+
+/// What the server says about someone in a call.
+@immutable
+class Caller {
+  const Caller({this.isMuted = false, this.isBeingRemoved = false});
+
+  Caller.fromJson(Json json)
+    : isMuted = json['muted'] as bool? ?? false,
+      isBeingRemoved = json['being_removed'] as bool? ?? false;
+
+  /// By a moderator. The server does not know who muted themselves.
+  final bool isMuted;
+
+  /// Whether someone who was taken out could still listen.
+  final bool isBeingRemoved;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Caller &&
+      other.isMuted == isMuted &&
+      other.isBeingRemoved == isBeingRemoved;
+
+  @override
+  int get hashCode => Object.hash(isMuted, isBeingRemoved);
+
+  @override
+  String toString() => 'Caller($isMuted, $isBeingRemoved)';
 }
 
 @immutable

@@ -98,6 +98,31 @@ class TestCall {
     return person;
   }
 
+  /// What a moderator does to someone in the call in [from], or in [channel].
+  Future<void> moderate(
+    String method,
+    String userId,
+    String what, {
+    String? from,
+    Object? body,
+  }) => ask(
+    method,
+    '/channels/${from ?? channel}/call/members/$userId/$what',
+    token: _ann,
+    body: body,
+  );
+
+  /// Makes another voice channel and gives its id.
+  Future<String> anotherChannel() async {
+    final made = await ask(
+      'POST',
+      '/servers/$_server/channels',
+      token: _ann,
+      body: {'name': 'attic', 'kind': 'voice'},
+    );
+    return (made as Map)['id'] as String;
+  }
+
   Future<void> remove(TestPerson person) =>
       ask('DELETE', '/servers/$_server/members/${person.id}', token: _ann);
 }

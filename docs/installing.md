@@ -28,6 +28,17 @@ rm ~/.local/bin/null9 ~/.local/share/applications/io.github.sinoffate.null9.desk
 rm ~/.local/share/icons/hicolor/scalable/apps/io.github.sinoffate.null9.svg
 ```
 
+## Notifications on Android
+
+Notifications are off until you turn them on under **Settings > Notifications**. Null9 then
+keeps running while it is closed, and Android shows a lasting notification about that. You
+can hide it by pressing it for a while.
+
+Android's battery saving can hold notifications back while the phone sleeps. The same page
+says so, and opens the phone's list of apps. Find Null9 there, and choose not to optimize
+it. Some phones have more settings like this. [Don't kill my app](https://dontkillmyapp.com)
+lists them for each brand.
+
 ## Check your first download
 
 The app checks its own updates, but nothing checks the first download for you. To do it by

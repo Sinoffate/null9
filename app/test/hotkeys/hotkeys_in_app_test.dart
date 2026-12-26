@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/hotkeys/hotkey_choices.dart';
 import 'package:null9/hotkeys/hotkey_settings.dart';
@@ -19,8 +20,9 @@ void main() {
   late FakeHotkeyWatcher watcher;
   late int raised;
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(WidgetTester tester, {ServerDetails? server}) async {
     app = OpenApp();
+    if (server != null) app.api.serverList = [server];
     watcher = FakeHotkeyWatcher();
     raised = 0;
     const window = MethodChannel('null9/window');
@@ -97,6 +99,39 @@ void main() {
     await press(tester, HotkeyAction.deafen);
     expect(state().isDeafened, isFalse);
     expect(raised, 0);
+  });
+
+  testDesktop('nobody unmutes past a moderator', (tester) async {
+    await open(tester);
+    app.calls.state.value = const CallState(
+      phase: CallPhase.inCall,
+      isMuted: true,
+      maySpeak: false,
+    );
+    await press(tester, HotkeyAction.mute);
+    expect(state().isMuted, isTrue);
+  });
+
+  testDesktop('nor when the server says they are muted in the channel', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      server: serverWith().withChannels(const [
+        Channel(
+          id: 'room',
+          name: 'Staff room',
+          kind: ChannelKind.voice,
+          permissions: all,
+          isMutedHere: true,
+        ),
+      ]),
+    );
+    await app.session.joinCall(app.session.server!.channels.single);
+    await tester.pumpAndSettle();
+    expect(state().isMuted, isTrue);
+    await press(tester, HotkeyAction.mute);
+    expect(state().isMuted, isTrue);
   });
 
   testDesktop('mute works over a dialog, and by a key in the window', (

@@ -20,14 +20,22 @@ abstract interface class LiveSocket {
 }
 
 /// Opens a [LiveSocket] over the network.
-Future<LiveSocket> connectLive(ServerAddress address, String token) async {
+Future<LiveSocket> connectLive(ServerAddress address, String token) =>
+    // Notices a connection that died without a word.
+    _connect(address.live, token, pingEvery: const Duration(seconds: 25));
+
+/// The same for the connection that only carries notifications. It sends nothing by
+/// itself, because that would keep a phone awake.
+Future<LiveSocket> connectQuiet(ServerAddress address, String token) =>
+    _connect(address.liveNotifications, token);
+
+Future<LiveSocket> _connect(Uri at, String token, {Duration? pingEvery}) async {
   try {
     final socket = await WebSocket.connect(
-      '${address.live}',
+      '$at',
       headers: {HttpHeaders.authorizationHeader: 'Bearer $token'},
     ).timeout(const Duration(seconds: 15));
-    // Notices a connection that died without a word.
-    socket.pingInterval = const Duration(seconds: 25);
+    socket.pingInterval = pingEvery;
     return _NetworkSocket(socket);
   } on WebSocketException catch (error) {
     if (error.httpStatusCode == HttpStatus.unauthorized) {
@@ -68,7 +76,6 @@ sealed class LiveUpdate {
 
   /// Null for a kind that this version of the app does not know.
   static LiveUpdate? read(Json json) => switch (json['type']) {
-    final String type when type.startsWith('call_') => LiveCall(json),
     'ready' => LiveReady((json['cursors'] as Json).cast<String, int>()),
     'event' => LiveEvent(
       serverId: json['server_id'] as String,
@@ -94,9 +101,59 @@ sealed class LiveUpdate {
       json['root_id'] as String,
       isFollowing: json['following'] as bool,
     ),
+    'presence' => LivePresence(json['server_id'] as String, {
+      for (final MapEntry(key: channelId, value: people)
+          in (json['calls'] as Json).entries)
+        channelId: {
+          for (final MapEntry(key: userId, value: person)
+              in (people as Json).entries)
+            userId: Caller.fromJson(person as Json),
+        },
+    }),
+    'call_muted' => _moderated(json, CallModeration.muted),
+    'call_unmuted' => _moderated(json, CallModeration.unmuted),
+    'call_removed' => _moderated(json, CallModeration.takenOut),
+    'call_let_in' => _moderated(json, CallModeration.letIn),
+    'call_moved' => _moderated(json, CallModeration.moved),
     'notifications_changed' => const LiveNotificationsChanged(),
+    // The rest of these are about its keys.
+    final String type when type.startsWith('call_') => LiveCall(json),
     _ => null,
   };
+
+  static LiveCallModeration _moderated(Json json, CallModeration what) =>
+      LiveCallModeration(
+        what,
+        channelId: json['channel_id'] as String,
+        by: json['by'] as String,
+        toChannelId: json['to_channel_id'] as String?,
+      );
+}
+
+/// Who is in each call of a server, by channel.
+class LivePresence extends LiveUpdate {
+  const LivePresence(this.serverId, this.calls);
+  final String serverId;
+  final Map<String, Map<String, Caller>> calls;
+}
+
+enum CallModeration { muted, unmuted, takenOut, letIn, moved }
+
+/// A moderator did something to this person in a call.
+class LiveCallModeration extends LiveUpdate {
+  const LiveCallModeration(
+    this.what, {
+    required this.channelId,
+    required this.by,
+    this.toChannelId,
+  });
+
+  final CallModeration what;
+  final String channelId;
+  final String by;
+
+  /// Only for [CallModeration.moved].
+  final String? toChannelId;
 }
 
 /// Something about the keys of a call, as `docs/call-key-messages.md` describes.
@@ -197,8 +254,8 @@ class LiveUpdates {
 
   final ValueNotifier<LiveStatus> status = ValueNotifier(const LiveStatus());
 
-  static const _sessionEnded = 4001;
-  static const _accountDeleted = 4002;
+  static const sessionEnded = 4001;
+  static const accountDeleted = 4002;
   static const _longestWait = 30;
 
   /// The most that the server may send at once. See `docs/call-key-messages.md`.
@@ -262,8 +319,8 @@ class LiveUpdates {
         onUpdate(update);
       }
       if (attempt != _attempt) return;
-      if (socket.closeCode == _sessionEnded) return _end();
-      if (socket.closeCode == _accountDeleted) {
+      if (socket.closeCode == sessionEnded) return _end();
+      if (socket.closeCode == accountDeleted) {
         stop();
         return onAccountDeleted();
       }

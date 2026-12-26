@@ -3,8 +3,10 @@ package io.github.sinoffate.null9
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import io.flutter.embedding.android.FlutterActivity
@@ -21,18 +23,54 @@ class MainActivity : FlutterActivity() {
     /** Waits for the person to pick a place for a file, or files to send. */
     private var picking: MethodChannel.Result? = null
 
-    /** The places that the person picked. Nothing else may be written or removed. */
-    private val picked = mutableSetOf<String>()
+    /** Waits for the person to answer a question about a permission. */
+    private var asking: (() -> Unit)? = null
 
-    /** The files that the person picked to send. Nothing else may be read. */
-    private val toSend = mutableSetOf<String>()
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AppEngine.screen = this
+        // After a rotation or a return from the recent apps, it was opened already.
+        val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !isOld) AppEngine.notices?.onIntent(intent)
+    }
 
-    /** The files that are being read, by number. */
-    private val reading = mutableMapOf<Int, InputStream>()
-    private var lastReading = 0
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        AppEngine.notices?.onIntent(intent)
+    }
 
-    /** Those of the picked places that hold nothing the person could lose. */
-    private val empty = mutableSetOf<String>()
+    override fun provideFlutterEngine(context: Context): FlutterEngine = AppEngine.get(context)
+
+    /** The background service still needs it after the last screen is gone. */
+    override fun shouldDestroyEngineWithHost(): Boolean = !BackgroundService.isHeld
+
+    override fun onDestroy() {
+        if (AppEngine.screen === this) AppEngine.screen = null
+        // The Dart code can live on, and must not wait for a screen that is gone.
+        asking?.invoke()
+        asking = null
+        picking?.success(null)
+        picking = null
+        super.onDestroy()
+    }
+
+    /** Asks the person for [permission]. Android answers by itself if they refused before. */
+    fun askFor(permission: String, onAnswer: () -> Unit) {
+        asking?.invoke()
+        asking = onAnswer
+        requestPermissions(arrayOf(permission), ASK)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != ASK) return
+        asking?.invoke()
+        asking = null
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -302,5 +340,21 @@ class MainActivity : FlutterActivity() {
         const val PICK_PLACE = 9001
         const val PICK_FILES = 9002
         const val PART_BYTES = 256 * 1024
+        const val ASK = 9009
+
+        // The app can outlive a screen, and so can a file that it sends or saves.
+
+        /** The places that the person picked. Nothing else may be written or removed. */
+        val picked = mutableSetOf<String>()
+
+        /** The files that the person picked to send. Nothing else may be read. */
+        val toSend = mutableSetOf<String>()
+
+        /** The files that are being read, by number. */
+        val reading = mutableMapOf<Int, InputStream>()
+        var lastReading = 0
+
+        /** Those of the picked places that hold nothing the person could lose. */
+        val empty = mutableSetOf<String>()
     }
 }

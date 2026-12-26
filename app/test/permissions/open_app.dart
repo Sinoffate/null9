@@ -44,6 +44,8 @@ const all = {
   'connect',
   'speak',
   'share_screen',
+  'mute_members',
+  'move_members',
 };
 const _member = {'view_channel', 'send_messages', 'connect', 'speak'};
 
@@ -65,10 +67,13 @@ ServerDetails serverWith({
   String ownerId = 'ann',
   Set<String> held = all,
   int seq = 100,
+  String name = 'nullHybrid',
+  ScreenLimits screenLimits = const ScreenLimits(),
   DateTime? timedOutUntil,
 }) => ServerDetails(
   id: 's1',
-  name: 'nullHybrid',
+  name: name,
+  screenLimits: screenLimits,
   seq: seq,
   timedOutUntil: timedOutUntil,
   ownerId: ownerId,

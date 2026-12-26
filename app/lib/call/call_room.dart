@@ -10,15 +10,23 @@ import 'incoming_tracks.dart';
 /// received stays silent until [IncomingTrack.isOpen] says otherwise.
 ///
 /// Connect it with [callConnection].
-Room callRoom(RoomOptions options, CallConnections connections) => Room(
-  roomOptions: options,
-  engine: Engine(
+Room callRoom(RoomOptions options, CallConnections connections) {
+  final engine = Engine(
     connectOptions: callConnection,
     roomOptions: options,
     signalClient: ConstantBitrateSignals(),
     peerConnectionCreate: connections.connect,
-  ),
-);
+  );
+  // After a network cut the kit holds back the server's new addresses, sometimes until
+  // long after it should. Then nothing is heard for 10 seconds. They always come after the
+  // offer they belong to, so nothing needs holding back. LiveKit has fixed this, but
+  // not yet in a release. Remove this once kit 2.16.0 is replaced by one with the fix.
+  connections.beforeAddress = () => engine.subscriber?.restartingIce = false;
+  return Room(roomOptions: options, engine: engine);
+}
+
+/// Whether the connection of [room] was ended for good, by us or by the server.
+bool hasEnded(Room room) => room.engine.isClosed;
 
 const callConnection = ConnectOptions(
   autoSubscribe: false,

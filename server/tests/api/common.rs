@@ -261,7 +261,8 @@ impl Client {
 
     /// The quiet connection for phones.
     pub async fn quiet(&self) -> Live {
-        self.open("/me/notifications/live").await
+        // As often as the server allows.
+        self.open("/me/notifications/live?ping_seconds=30").await
     }
 
     async fn open(&self, path: &str) -> Live {

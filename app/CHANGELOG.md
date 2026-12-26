@@ -20,16 +20,22 @@ The first version of the app, for testing calls between a few people.
 - Make private channels, and put channels in groups that share their permissions.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
+- Moderate a call: mute someone for everyone, move them to another voice channel, or take
+  them out. They see who did it, and nobody's microphone ever turns on by itself.
+- Rename a server, and limit how much people send when they share a screen.
 - Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
   disturb. Your choices follow you to your other devices.
+- Get them on Android too, even with the app closed. This needs no Google services and is
+  off until you turn it on. A locked phone shows no names or text unless you want it to.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Join a call that is encrypted between the people in it. Compare the call code with
   someone to be sure that nobody else is in between, and see when a new device joins.
-- Choose your microphone and speaker, mute yourself, or deafen the whole call.
+- Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
+  Linux, a short sound tells you what happened.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. The call bar always says whether others hear you.
 - Set your own hotkeys to mute, deafen, leave a call and share your screen on Windows and

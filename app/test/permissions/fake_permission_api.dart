@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/permission_api.dart';
@@ -38,6 +39,15 @@ class FakePermissionApi implements PermissionApi {
       '${place.isGroup ? 'group' : 'channel'} ${place.id}';
 
   static String _sorted(Set<String> names) => ([...names]..sort()).join(' ');
+
+  @override
+  Future<void> updateServer(
+    String serverId, {
+    String? name,
+    ScreenLimits? screenLimits,
+  }) async => _save(
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits})}',
+  );
 
   @override
   Future<void> createRole(
@@ -227,4 +237,45 @@ class FakePermissionApi implements PermissionApi {
     final rest = entries.skip(start);
     return LogPage([...rest.take(2)], hasMore: rest.length > 2);
   }
+
+  List<CallLimit> limits = [];
+
+  @override
+  Future<List<CallLimit>> callLimits(String channelId) async => limits;
+
+  @override
+  Future<void> setMutedInCall(
+    String channelId,
+    String userId, {
+    required bool isMuted,
+  }) async => _limit(channelId, userId, isSet: isMuted, isTakenOut: false);
+
+  @override
+  Future<void> setTakenOut(
+    String channelId,
+    String userId, {
+    required bool isTakenOut,
+  }) async => _limit(channelId, userId, isSet: isTakenOut, isTakenOut: true);
+
+  void _limit(
+    String channelId,
+    String userId, {
+    required bool isSet,
+    required bool isTakenOut,
+  }) {
+    final what = isTakenOut ? 'removal' : 'mute';
+    _save('${isSet ? 'set' : 'end'} $what $channelId $userId');
+    limits = [
+      for (final limit in limits)
+        if (limit.userId != userId || limit.isTakenOut != isTakenOut) limit,
+      if (isSet) CallLimit(userId, isTakenOut: isTakenOut),
+    ];
+  }
+
+  @override
+  Future<void> moveToCall(
+    String channelId,
+    String userId, {
+    required String toChannelId,
+  }) async => _save('move $userId from $channelId to $toChannelId');
 }

@@ -1,0 +1,80 @@
+@TestOn('linux')
+library;
+
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/sounds/sound_player.dart';
+import 'package:null9/sounds/tones.dart';
+
+/// Needs PulseAudio with `pactl` and `parec`. It adds two silent outputs and removes them.
+void main() {
+  final ready = Platform.environment['NULL9_TEST_PULSE'] == '1';
+
+  test('plays on the chosen output, and elsewhere when that is gone', () async {
+    Future<String> pactl(List<String> arguments) async {
+      final result = await Process.run('pactl', arguments);
+      expect(result.exitCode, 0, reason: '${result.stderr}');
+      return (result.stdout as String).trim();
+    }
+
+    Future<void> addOutput(String name, String description) async {
+      final module = await pactl([
+        'load-module',
+        'module-null-sink',
+        'sink_name=$name',
+        'sink_properties=device.description=$description',
+      ]);
+      addTearDown(() => pactl(['unload-module', module]));
+    }
+
+    await addOutput('null9_a', 'Test_speaker_A');
+    await addOutput('null9_b', 'Test_speaker_B');
+    final before = await pactl(['get-default-sink']);
+    await pactl(['set-default-sink', 'null9_a']);
+    addTearDown(() => pactl(['set-default-sink', before]));
+
+    /// The loudest sample that [output] plays meanwhile.
+    Future<int> loudest(String output, Future<void> Function() play) async {
+      final record = await Process.start('parec', [
+        '--device=$output.monitor',
+        '--format=s16le',
+        '--rate=48000',
+        '--channels=1',
+        '--latency-msec=20',
+      ]);
+      final heard = BytesBuilder();
+      record.stdout.listen(heard.add);
+      record.stderr.transform(utf8.decoder).listen(printOnFailure);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      await play();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      record.kill();
+      await record.exitCode;
+      final bytes = heard.takeBytes();
+      return Int16List.sublistView(
+        bytes,
+        0,
+        bytes.length & ~1,
+      ).fold<int>(0, (loudest, x) => x.abs() > loudest ? x.abs() : loudest);
+    }
+
+    final player = SoundPlayer.forThisSystem()!;
+    Future<void> onB() => player.play(Tone.mute, speakerId: 'Test_speaker_B');
+    expect(await loudest('null9_b', onB), greaterThan(3000));
+    expect(await loudest('null9_a', onB), 0);
+    Future<void> onGone() =>
+        player.play(Tone.unmute, speakerId: 'Unplugged headphones');
+    expect(await loudest('null9_a', onGone), greaterThan(3000));
+    expect(
+      await loudest('null9_a', () => player.play(Tone.deafen)),
+      greaterThan(3000),
+    );
+  }, skip: ready ? false : 'set NULL9_TEST_PULSE=1 where PulseAudio runs');
+
+  test('a missing sound system breaks nothing', () async {
+    await SoundPlayer.forThisSystem()!.play(Tone.mute);
+  });
+}

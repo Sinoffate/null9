@@ -91,7 +91,6 @@ and the settings page. `home_screen.dart` does what a hotkey asks for, through t
   have no key in a new app. Changing the channel and search work only in Null9.
 - Starting to share brings Null9 to the front, where the person picks what to share. A system
   can refuse that, and then only marks Null9 in its list of windows.
-
 - A press counts once, when the key goes down while exactly the chosen Ctrl, Shift and left
   Alt are held. A key that was already down when the call began or the screen was unlocked
   has to be let go first.
@@ -140,6 +139,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   time and camera out of photos before they are sent, or has the person decide.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens.
+- `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
+  `tones.dart` works them out, so there are no sound files. Phones have none.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
@@ -147,7 +148,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `packages/global_keys/` watches the talk key and the hotkeys, and knows nothing about
   calls.
 - `lib/notifications/` decides what to notify about. `desktop_notices.dart` is the only file
-  there that uses the system's notifications. Android has none yet.
+  there that uses the system's notifications on a computer. `phone.dart` does it for
+  Android, with the Kotlin code in `android/app/src/main/kotlin/`.
 - `lib/updates/` has the Updates page.
 - `icon/` has the app icon.
 
@@ -216,17 +218,34 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
 there.
 
+The sounds for muting have a test that plays them, where PulseAudio runs:
+
+```sh
+NULL9_TEST_PULSE=1 flutter test test/sounds
+```
+
 `call_test.dart`, `voice_input_test.dart` and `microphone_test_test.dart` in
 `integration_test/` use real sound. They need a desktop on X11 with `xdotool`, PulseAudio's
 `pactl`, speakers, a local media server, and a microphone that hears someone talk without
-long pauses. Play that sound without a break: `paplay` in a loop stops for up to 2 seconds
-now and then.
+long pauses. A virtual microphone works. Play one long stream into it, not a file in a loop.
+PulseAudio goes silent for up to 2 seconds when someone opens a virtual microphone again
+while `paplay` plays into it, and then tests fail for no reason:
+
+```sh
+pactl load-module module-null-sink sink_name=voice
+pactl set-default-source voice.monitor
+# speech.raw is a recording in 16 bits, mono, 48 kHz, without a header.
+while :; do cat speech.raw; done |
+  pacat -d voice --raw --rate=48000 --channels=1 --format=s16le --latency-msec=30
+```
+
+Start the media server in another terminal:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1
 ```
 
-Then, in another terminal:
+Then, in a third one:
 
 ```sh
 token() {
@@ -251,6 +270,16 @@ with `null9-server create-admin ann` first.
 ```sh
 export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
+```
+
+Two of its tests cut the network for a while. They run only when `NULL9_TEST_CUT` names a
+way to do that, which needs root and `iptables`. Give the media server the setting that
+ours has, but not `--node-ip 127.0.0.1`: it doesn't listen there, so
+[calls take longer to return](../docs/voice-settings.md#after-a-network-cut).
+
+```sh
+livekit-server --dev --bind 127.0.0.1 --config-body 'rtc: {allow_tcp_fallback: false}'
+export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 ```
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real

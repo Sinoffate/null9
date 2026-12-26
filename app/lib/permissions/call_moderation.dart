@@ -1,0 +1,160 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../state/session.dart';
+import 'models.dart';
+import 'parts.dart';
+import 'ranks.dart';
+
+/// What can be done about someone in the call in [channel], as menu entries.
+/// Only for people ranked below the viewer.
+List<Widget> callActions(
+  BuildContext context,
+  Session session,
+  String userId,
+  Channel channel,
+) {
+  final api = session.api.permissions;
+  final isMuted = session.callers(channel.id)[userId]?.isMuted ?? false;
+  final others = [
+    for (final other in session.server?.channels ?? const <Channel>[])
+      if (other.kind == ChannelKind.voice &&
+          other.id != channel.id &&
+          other.may('move_members'))
+        other,
+  ];
+  return [
+    if (channel.may('mute_members'))
+      MenuItemButton(
+        leadingIcon: Icon(isMuted ? Icons.mic_none : Icons.mic_off_outlined),
+        onPressed: () => attempt(
+          context,
+          session,
+          () => api.setMutedInCall(channel.id, userId, isMuted: !isMuted),
+        ),
+        child: Text(isMuted ? 'End mute for everyone' : 'Mute for everyone'),
+      ),
+    if (channel.may('move_members')) ...[
+      if (others.isNotEmpty)
+        SubmenuButton(
+          leadingIcon: const Icon(Icons.drive_file_move_outline),
+          menuChildren: [
+            for (final other in others)
+              MenuItemButton(
+                onPressed: () => attempt(
+                  context,
+                  session,
+                  () =>
+                      api.moveToCall(channel.id, userId, toChannelId: other.id),
+                ),
+                child: Text(other.name),
+              ),
+          ],
+          child: const Text('Move to a voice channel'),
+        ),
+      MenuItemButton(
+        leadingIcon: const Icon(Icons.call_end_outlined),
+        onPressed: () {
+          final name = session.nameOf(userId);
+          askFirst(
+            context,
+            session,
+            title: 'Take $name out of the call?',
+            text:
+                '$name cannot join ${channel.name} again until someone lets '
+                'them back in, or the call has been empty for half a minute.',
+            action: 'Take out',
+            onAction: () async {
+              await api.setTakenOut(channel.id, userId, isTakenOut: true);
+              await session.reload();
+            },
+          );
+        },
+        child: const Text('Take out of the call'),
+      ),
+    ],
+  ];
+}
+
+/// Who is kept out of the call in [channel], and who is muted there without
+/// being in it, with a way to end each. Shows nothing to people who may not.
+class CallLimits extends StatelessWidget {
+  const CallLimits({super.key, required this.session, required this.channel});
+
+  final Session session;
+  final Channel channel;
+
+  /// Whether the viewer moderates calls in [channel].
+  static bool isFor(Channel channel) =>
+      channel.may('mute_members') || channel.may('move_members');
+
+  @override
+  Widget build(BuildContext context) {
+    final mayMute = channel.may('mute_members');
+    final mayMove = channel.may('move_members');
+    if (!isFor(channel)) return const SizedBox.shrink();
+    final callers = session.callers(channel.id);
+    final api = session.api.permissions;
+    return Loaded(
+      key: ValueKey(channel.id),
+      initial: const <CallLimit>[],
+      load: () => api.callLimits(channel.id),
+      // No live update says that a limit changed, but the call often shows it.
+      version: '$callers ${session.server?.seq}',
+      builder: (context, limits, reload) {
+        final shown = [
+          for (final limit in limits)
+            if (limit.isTakenOut || !callers.containsKey(limit.userId)) limit,
+        ];
+        if (shown.isEmpty) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 16),
+            const SectionTitle('Kept out or muted'),
+            for (final limit in shown)
+              PermissionRow(
+                title: session.nameOf(limit.userId),
+                detail: [
+                  limit.isTakenOut
+                      ? 'Taken out of the call'
+                      : 'Muted when they join',
+                  if (callers[limit.userId]?.isBeingRemoved ?? false)
+                    'Not yet removed',
+                  if (limit.setBy case final by?) 'By ${session.nameOf(by)}',
+                ].join('. '),
+                control:
+                    !session.outranks(Subject.person(limit.userId)) ||
+                        !(limit.isTakenOut ? mayMove : mayMute)
+                    ? const SizedBox.shrink()
+                    : OutlinedButton(
+                        onPressed: () async {
+                          await attempt(
+                            context,
+                            session,
+                            () => limit.isTakenOut
+                                ? api.setTakenOut(
+                                    channel.id,
+                                    limit.userId,
+                                    isTakenOut: false,
+                                  )
+                                : api.setMutedInCall(
+                                    channel.id,
+                                    limit.userId,
+                                    isMuted: false,
+                                  ),
+                          );
+                          // It may have ended by itself already.
+                          await reload();
+                        },
+                        child: Text(
+                          limit.isTakenOut ? 'Let back in' : 'End mute',
+                        ),
+                      ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}

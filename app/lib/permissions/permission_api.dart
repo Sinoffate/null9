@@ -1,9 +1,17 @@
+import '../api/models.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server about roles and permissions.
 ///
 /// Each call throws an `ApiException` when it does not work out.
 abstract interface class PermissionApi {
+  /// Changes only what is given. [screenLimits] replaces all three limits.
+  Future<void> updateServer(
+    String serverId, {
+    String? name,
+    ScreenLimits? screenLimits,
+  });
+
   Future<void> createRole(
     String serverId, {
     required String name,
@@ -86,5 +94,27 @@ abstract interface class PermissionApi {
     String? action,
     String? actorId,
     String? userId,
+  });
+
+  /// Everyone who is muted in a voice channel or was taken out of its call.
+  Future<List<CallLimit>> callLimits(String channelId);
+
+  /// Mutes someone for everyone in the call, or allows them to unmute.
+  Future<void> setMutedInCall(
+    String channelId,
+    String userId, {
+    required bool isMuted,
+  });
+
+  /// Takes someone out of the call and keeps them out, or lets them back in.
+  Future<void> setTakenOut(
+    String channelId,
+    String userId, {
+    required bool isTakenOut,
+  });
+  Future<void> moveToCall(
+    String channelId,
+    String userId, {
+    required String toChannelId,
   });
 }

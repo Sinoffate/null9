@@ -21,6 +21,7 @@ import 'package:null9/state/saved_hotkeys.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/state/voice_choices.dart';
+import 'package:null9/ui/share_dialog.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
@@ -134,12 +135,13 @@ void main() {
     await tap(find.text('While I hold a key'));
     expect(shows('Stop the test'), isTrue);
     await tap(find.text('Hotkeys'));
-    // The rows are in the order of [HotkeyAction]: push to talk, mute, deafen, leave.
+    // The rows are in the order of [HotkeyAction]: push to talk, mute, deafen, leave, share.
     for (final (keys, label) in [
       ('F9', 'F9'),
       ('ctrl+shift+m', 'Ctrl + Shift + M'),
       ('ctrl+shift+d', 'Ctrl + Shift + D'),
       ('ctrl+alt+l', 'Ctrl + Alt + L'),
+      ('ctrl+shift+s', 'Ctrl + Shift + S'),
     ]) {
       await tap(find.text('Set'));
       await _xdotool(['key', keys]);
@@ -205,12 +207,21 @@ void main() {
     });
     expect(state().isMicrophoneOpen, isFalse, reason: 'no key is held');
 
+    // Sharing only asks what to share.
+    await press('ctrl+shift+s', 'the hotkey opens the picker', () {
+      return find.byType(ShareDialog).evaluate().length == 1;
+    });
+    expect(state().shares, isEmpty);
+    await tap(find.text('Cancel'));
+
     // Voice activation.
     await voice.change(voice.settings.withMode(VoiceMode.voiceActivation));
     await until('speech opens it', () => shows('Others hear you'));
     await until('the other hears speech', () => heard()!.isTalking);
     await _xdotool(['key', '--delay', '80', 'ctrl+alt+l']);
-    await until('the call ended', () => heard() == null);
+    await until('the other sees them leave', () => heard() == null);
+    // The microphone closes first, and the app says so once everything has ended.
+    await until('the call ended', () => state().phase == CallPhase.idle);
     expect(voice.calls.state.value.isMicrophoneOpen, isFalse);
   });
 }

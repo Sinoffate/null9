@@ -16,6 +16,7 @@ class VoiceSettings {
     this.threshold = 0.05,
     this.talkKey,
     this.noise = NoiseSuppression.strong,
+    this.sounds = true,
   });
 
   /// Reads saved settings. Anything missing or unreadable gets its default, so a
@@ -34,6 +35,7 @@ class VoiceSettings {
       talkKey: talkKey is String ? HoldTrigger.fromId(talkKey) : null,
       noise:
           NoiseSuppression.values.asNameMap()[json['noise']] ?? defaults.noise,
+      sounds: json['sounds'] != false,
     );
   }
 
@@ -53,12 +55,16 @@ class VoiceSettings {
   /// How to take background noise out of the microphone.
   final NoiseSuppression noise;
 
+  /// Whether muting and deafening make a sound that only this person hears.
+  final bool sounds;
+
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
   VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
   VoiceSettings withThreshold(double threshold) => _copy(threshold: threshold);
   VoiceSettings withTalkKey(HoldTrigger? key) => _copy(talkKey: () => key);
   VoiceSettings withNoise(NoiseSuppression noise) => _copy(noise: noise);
+  VoiceSettings withSounds(bool sounds) => _copy(sounds: sounds);
 
   // Some are functions, because null means something for them.
   VoiceSettings _copy({
@@ -68,6 +74,7 @@ class VoiceSettings {
     double? threshold,
     HoldTrigger? Function()? talkKey,
     NoiseSuppression? noise,
+    bool? sounds,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
@@ -75,6 +82,7 @@ class VoiceSettings {
     threshold: threshold ?? this.threshold,
     talkKey: talkKey == null ? this.talkKey : talkKey(),
     noise: noise ?? this.noise,
+    sounds: sounds ?? this.sounds,
   );
 
   Map<String, Object?> toJson() => {
@@ -84,5 +92,6 @@ class VoiceSettings {
     'threshold': threshold,
     'talkKey': talkKey?.id,
     'noise': noise.name,
+    'sounds': sounds,
   };
 }

@@ -46,6 +46,9 @@ class Notifier {
   final _ids = <String, int>{};
   final _shown = <String, _Shown>{};
   final _read = <String, int>{};
+
+  /// The newest message in each conversation that was shown.
+  final _alerted = <String, int>{};
   Future<void> _last = Future.value();
 
   final _working = ValueNotifier(true);
@@ -57,8 +60,39 @@ class Notifier {
   Future<void> start() => _inOrder(() => _system.start(onOpened: _opened));
 
   Future<void> arrived(ArrivedMessage arrival) {
-    if (!_wanted(arrival)) return Future.value();
+    // The server repeats messages that came in on the other connection of a phone.
+    if (!_wanted(arrival) || !_isNews(arrival)) return Future.value();
+    return _show(arrival);
+  }
+
+  bool _isNews(ArrivedMessage arrival) =>
+      arrival.message.seq > (_alerted[arrival.conversationId] ?? 0);
+
+  /// Shows [wanted] and nothing else. The server chose them, so the settings and the
+  /// read marks are not looked at. [known] has the newest event that the app saw in each
+  /// server: it decided about messages up to there by itself.
+  Future<void> replace(List<ArrivedMessage> wanted, Map<String, int> known) {
+    final conversations = {
+      for (final arrival in wanted) arrival.conversationId,
+    };
+    return Future.wait([
+      _clearWhere((old) => !conversations.contains(old.conversationId)),
+      // The newest is first, and should also be the last to appear.
+      for (final arrival in wanted.reversed)
+        if (_isChange(arrival, known[arrival.serverId] ?? 0)) _show(arrival),
+    ]);
+  }
+
+  bool _isChange(ArrivedMessage arrival, int known) {
+    final shown = _shown[arrival.conversationId]?.arrival.message;
+    if (shown == null) return _isNews(arrival) && arrival.message.seq > known;
+    return shown.id != arrival.message.id;
+  }
+
+  Future<void> _show(ArrivedMessage arrival) {
     final conversation = arrival.conversationId;
+    final isNews = _isNews(arrival);
+    if (isNews) _alerted[conversation] = arrival.message.seq;
     final id = _ids.putIfAbsent(conversation, () => _ids.length + 1);
     _shown[conversation] = _Shown(id, arrival);
     final notice = Notice(
@@ -69,6 +103,7 @@ class Notifier {
         '' => 'Sent a file',
         _ => noticeText(_textOf(arrival)),
       },
+      alerts: isNews,
     );
     return _inOrder(() => _system.show(notice));
   }
@@ -108,6 +143,7 @@ class Notifier {
     _shown.clear();
     _ids.clear();
     _read.clear();
+    _alerted.clear();
     return _inOrder(_system.clearAll);
   }
 

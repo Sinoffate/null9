@@ -10,10 +10,13 @@ import 'api/live_updates.dart';
 import 'call/livekit_call_service.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
+import 'notifications/phone.dart';
 import 'call/microphone_test.dart';
 import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'screens/null9.dart';
+import 'sounds/call_sounds.dart';
+import 'sounds/sound_player.dart';
 import 'state/app_model.dart';
 import 'state/saved_hotkeys.dart';
 import 'state/session_store.dart';
@@ -47,6 +50,9 @@ Future<void> main() async {
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
+  if (SoundPlayer.forThisSystem() case final player?) {
+    CallSounds(voice: voice, player: player);
+  }
   final app = AppModel(
     store: SystemSessionStore(),
     voice: voice,
@@ -63,10 +69,14 @@ Future<void> main() async {
           ),
   );
   final updates = UpdateChecks(settings);
+  final phone = defaultTargetPlatform == TargetPlatform.android
+      ? AndroidPhone()
+      : null;
   final notifications = AppNotifications(
     app: app,
     device: settings,
-    system: desktopNotices(),
+    system: phone ?? desktopNotices(),
+    phone: phone,
   );
   runApp(
     Null9(

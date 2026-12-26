@@ -285,6 +285,22 @@ class Timeout {
 
 DateTime _time(Object? json) => DateTime.parse(json as String).toLocal();
 
+/// Someone who is muted in, or was taken out of, the calls in one channel.
+class CallLimit {
+  const CallLimit(this.userId, {required this.isTakenOut, this.setBy});
+
+  CallLimit.fromJson(Json json)
+    : userId = json['user_id'] as String,
+      isTakenOut = json['kind'] == 'removed',
+      setBy = json['set_by'] as String?;
+
+  final String userId;
+
+  /// Otherwise they are muted.
+  final bool isTakenOut;
+  final String? setBy;
+}
+
 class Ban {
   const Ban({
     required this.userId,

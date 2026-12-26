@@ -74,8 +74,12 @@ class CallActions {
     CallPhase.idle || CallPhase.joining => false,
   };
 
+  /// Whether the server lets them talk. A moderator can take that away.
+  bool get maySpeak =>
+      _state.maySpeak && !(_session.callChannel?.isMutedHere ?? false);
+
   Future<void> Function()? get mute =>
-      _hasSound ? () => attemptCall(_context, _toggleMute) : null;
+      _hasSound && maySpeak ? () => attemptCall(_context, _toggleMute) : null;
 
   Future<void> _toggleMute() async {
     final state = _state;
@@ -129,6 +133,7 @@ class CallBar extends StatelessWidget {
       builder: (context, state, _) {
         final isIn = state.phase == CallPhase.inCall;
         final actions = CallActions(context, session);
+        final maySpeak = actions.maySpeak;
         final watch = state.shares
             .where((share) => !share.isMine && share.isEncrypted)
             .firstOrNull;
@@ -144,7 +149,12 @@ class CallBar extends StatelessWidget {
                 : state.isMicrophoneOpen
                 ? Icons.mic
                 : Icons.mic_none,
-            text: state.isMuted ? 'Unmute' : 'Mute',
+            text: !maySpeak
+                ? 'Muted'
+                : state.isMuted
+                ? 'Unmute'
+                : 'Mute',
+            label: maySpeak ? null : session.muteReason(channel),
             back: state.isMuted ? palette.accent : palette.selection,
             front: state.isMuted ? palette.onAccent : palette.listText,
             onTap: actions.mute,
@@ -206,7 +216,13 @@ class CallBar extends StatelessWidget {
               ),
               if (isIn) ...[
                 EncryptionSign(state: state, colour: palette.listText),
-                MicrophoneSign(voice: session.voice, state: state),
+                if (maySpeak)
+                  MicrophoneSign(voice: session.voice, state: state)
+                else
+                  Text(
+                    session.muteReason(channel),
+                    style: TextStyle(fontSize: 14, color: palette.listText),
+                  ),
               ],
             ],
           ),

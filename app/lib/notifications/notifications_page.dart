@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'level_picker.dart';
 import 'notification_settings.dart';
+import 'phone_notifications.dart';
 
 /// The page about notifications, for the settings screen.
 class NotificationsPage extends StatelessWidget {
@@ -11,6 +14,7 @@ class NotificationsPage extends StatelessWidget {
     required this.store,
     required this.working,
     required this.servers,
+    this.phone,
   });
 
   final NotificationSettingsStore store;
@@ -19,12 +23,20 @@ class NotificationsPage extends StatelessWidget {
   /// the app has none yet.
   final ValueListenable<bool>? working;
 
+  /// Null on a computer.
+  final PhoneNotifications? phone;
+
   /// Names by server id, in the order to list them.
   final Map<String, String> servers;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([store.settings, store.isLoaded, working]),
+    listenable: Listenable.merge([
+      store.settings,
+      store.isLoaded,
+      working,
+      phone,
+    ]),
     builder: (context, _) {
       if (!store.isLoaded.value) {
         return const Center(child: Text('Loading…'));
@@ -41,6 +53,8 @@ class NotificationsPage extends StatelessWidget {
               title: Text('This device does not show notifications yet'),
               subtitle: Text('These choices count on your computers.'),
             )
+          else if (phone case final phone?)
+            ..._phoneChoices(phone)
           else if (!working.value)
             const ListTile(
               leading: Icon(Icons.warning_amber),
@@ -75,4 +89,57 @@ class NotificationsPage extends StatelessWidget {
       );
     },
   );
+
+  List<Widget> _phoneChoices(PhoneNotifications phone) => [
+    SwitchListTile(
+      title: const Text('Notifications on this phone'),
+      subtitle: const Text(
+        'Null9 stays connected while it is closed. Android shows that it is running, '
+        'because no other company passes your notifications on.',
+      ),
+      value: phone.isOn,
+      onChanged: (on) => unawaited(phone.setOn(on)),
+    ),
+    if (phone.isOn) ...[
+      if (phone.state?.mayNotify == false)
+        ListTile(
+          leading: const Icon(Icons.warning_amber),
+          title: const Text('Android does not let Null9 show notifications'),
+          subtitle: const Text('Allow them in the phone\'s settings.'),
+          trailing: TextButton(
+            onPressed: phone.openNotificationSettings,
+            child: const Text('Open'),
+          ),
+        )
+      else if (phone.hasStopped)
+        const ListTile(
+          leading: Icon(Icons.warning_amber),
+          title: Text('Android stopped Null9 in the background'),
+          subtitle: Text(
+            'Notifications only come while the app is open. Turn them off and on '
+            'to try again.',
+          ),
+        ),
+      if (phone.state?.mayUseBattery == false)
+        ListTile(
+          leading: const Icon(Icons.battery_alert_outlined),
+          title: const Text('Battery saving can hold notifications back'),
+          subtitle: const Text(
+            'Find Null9 in the list of all apps, and choose not to optimize it.',
+          ),
+          trailing: TextButton(
+            onPressed: phone.openBatterySettings,
+            child: const Text('Open'),
+          ),
+        ),
+      SwitchListTile(
+        title: const Text('Show names and text on the lock screen'),
+        subtitle: const Text(
+          'Otherwise a locked phone only shows that there is a new message',
+        ),
+        value: phone.showsWhenLocked,
+        onChanged: phone.setShowsWhenLocked,
+      ),
+    ],
+  ];
 }
