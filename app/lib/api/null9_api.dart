@@ -51,11 +51,26 @@ abstract interface class Null9Api {
     required String body,
     required String nonce,
     String? threadRootId,
+    List<String> fileIds,
   });
   Future<Message> edit(String messageId, String body);
   Future<void> delete(String messageId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
+
+  /// Makes room for a file in a channel, and answers with its id.
+  Future<String> announceFile(
+    String channelId, {
+    required String name,
+    required int size,
+  });
+
+  /// Gives the server the [content] of an announced file, which has to be exactly
+  /// [size] bytes. Errors in [content] come out as they are.
+  Future<void> uploadFile(String fileId, int size, Stream<List<int>> content);
+
+  /// Takes back a file that no message has yet.
+  Future<void> cancelFile(String fileId);
 
   /// The content of a shared file. Fails when it is larger than [limit] bytes,
   /// because all of it is held in memory.

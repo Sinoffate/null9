@@ -242,6 +242,7 @@ class FakeNull9Api implements Null9Api {
     required String body,
     required String nonce,
     String? threadRootId,
+    List<String> fileIds = const [],
   }) async {
     _check('send $body');
     for (final message in posted) {
@@ -253,6 +254,7 @@ class FakeNull9Api implements Null9Api {
       by: account.id,
       nonce: nonce,
       root: threadRootId,
+      files: [for (final id in fileIds) announced.remove(id)!],
     );
   }
 
@@ -296,6 +298,46 @@ class FakeNull9Api implements Null9Api {
   @override
   Future<void> markThreadRead(String rootId, int seq) async =>
       _check('read thread $rootId $seq');
+
+  /// Files that no message has yet.
+  final Map<String, SharedFile> announced = {};
+
+  /// Runs before each part of an upload is taken.
+  Future<void> Function()? onUpload;
+
+  @override
+  Future<String> announceFile(
+    String channelId, {
+    required String name,
+    required int size,
+  }) async {
+    _check('announce $name');
+    final id = 'f${++seq}';
+    announced[id] = SharedFile(id: id, name: name, size: size);
+    return id;
+  }
+
+  @override
+  Future<void> uploadFile(
+    String fileId,
+    int size,
+    Stream<List<int>> content,
+  ) async {
+    _check('upload $fileId');
+    final bytes = <int>[];
+    await for (final part in content) {
+      await onUpload?.call();
+      bytes.addAll(part);
+    }
+    if (bytes.length != size) throw StateError('Wrong size');
+    contents[fileId] = bytes;
+  }
+
+  @override
+  Future<void> cancelFile(String fileId) async {
+    _check('cancel $fileId');
+    announced.remove(fileId);
+  }
 
   @override
   Future<void> downloadFile(
