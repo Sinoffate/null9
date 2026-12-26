@@ -1,0 +1,166 @@
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
+import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/voice_input/voice_input.dart';
+import 'package:null9/voice_input/voice_settings.dart';
+
+import '../fake_call_service.dart';
+import 'fake_watcher.dart';
+
+void main() {
+  late FakeCallService calls;
+  late FakeWatcher watcher;
+  late VoiceInput input;
+  late List<VoiceSettings> saved;
+
+  const talkKey = VoiceSettings(
+    mode: VoiceMode.pushToTalk,
+    talkKey: HoldKey.f9,
+  );
+  final access = CallAccess.parse(
+    server: 'ws://127.0.0.1:7880',
+    token: 'a.b.c',
+    testKey: 'a key for this test',
+  );
+
+  void run(VoiceSettings settings, void Function(FakeAsync) body) {
+    fakeAsync((async) {
+      calls = FakeCallService();
+      watcher = FakeWatcher();
+      saved = [];
+      input = VoiceInput(
+        calls: calls,
+        watcher: watcher,
+        save: (settings) async => saved.add(settings),
+        settings: settings,
+      );
+      body(async);
+      input.dispose();
+      async.flushMicrotasks();
+    });
+  }
+
+  void join(FakeAsync async) {
+    input.join(access);
+    async.flushMicrotasks();
+  }
+
+  test('nobody is heard before they hold their key', () {
+    run(talkKey, (async) {
+      join(async);
+      expect(calls.isMicrophoneOpen, isFalse);
+      watcher.hold(true);
+      expect(calls.isMicrophoneOpen, isTrue);
+      watcher.hold(false);
+      async.elapse(const Duration(seconds: 1));
+      expect(calls.isMicrophoneOpen, isFalse);
+    });
+  });
+
+  test('voice activation opens on the level of the call', () {
+    run(const VoiceSettings(threshold: 0.2), (async) {
+      join(async);
+      expect(calls.isMicrophoneOpen, isFalse);
+      calls.level.add(0.5);
+      expect(calls.isMicrophoneOpen, isTrue);
+    });
+  });
+
+  test('watches the key only during a call', () {
+    run(talkKey, (async) {
+      async.flushMicrotasks();
+      expect(watcher.watching, isNull);
+      join(async);
+      expect(watcher.watching, HoldKey.f9);
+      calls.leave();
+      async.flushMicrotasks();
+      expect(watcher.watching, isNull);
+    });
+  });
+
+  test('a new key is tried in the settings, then let go', () {
+    run(const VoiceSettings(), (async) {
+      watcher.result = const Refused();
+      input.change(talkKey);
+      async.flushMicrotasks();
+      expect(watcher.starts, 1);
+      expect(watcher.watching, isNull);
+      expect(input.keyResult, isA<Refused>());
+      expect(saved.single.talkKey, HoldKey.f9);
+    });
+  });
+
+  test('watches again after the system stopped it', () {
+    run(talkKey, (async) {
+      join(async);
+      watcher.lose();
+      async.flushMicrotasks();
+      expect(watcher.watching, HoldKey.f9);
+    });
+  });
+
+  group('devices', () {
+    const headset = VoiceSettings(microphoneId: 'm2');
+
+    test('a call uses the chosen microphone without a notice', () {
+      run(headset, (async) {
+        join(async);
+        expect(calls.microphone?.id, 'm2');
+        expect(input.notice, isNull);
+      });
+    });
+
+    test("the system's choice is left alone", () {
+      run(const VoiceSettings(), (async) {
+        join(async);
+        async.elapse(VoiceInput.deviceCheck * 3);
+        expect(calls.microphone, isNull);
+        expect(input.notice, isNull);
+      });
+    });
+
+    test('unplugging switches, says so, and leaves a mute alone', () {
+      run(headset, (async) {
+        join(async);
+        calls.setMuted(true);
+        final all = calls.microphoneList;
+        calls.microphoneList = [all.first];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.microphone?.id, 'm1');
+        expect(
+          input.notice,
+          'Headset microphone was unplugged. Using Desk microphone.',
+        );
+        expect(calls.state.value.isMuted, isTrue);
+        expect(calls.isMicrophoneOpen, isFalse);
+        expect(input.settings.microphoneId, 'm2', reason: 'the choice stays');
+
+        calls.microphoneList = all;
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.microphone?.id, 'm2');
+      });
+    });
+
+    test('says so when no microphone is left', () {
+      run(headset, (async) {
+        join(async);
+        calls.microphoneList = const [];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(input.notice, 'No microphone is connected.');
+      });
+    });
+  });
+
+  test('leaving closes the microphone', () {
+    run(talkKey, (async) {
+      join(async);
+      watcher.hold(true);
+      calls.leave();
+      async.flushMicrotasks();
+      expect(calls.isMicrophoneOpen, isFalse);
+      expect(calls.state.value.phase, CallPhase.idle);
+    });
+  });
+}

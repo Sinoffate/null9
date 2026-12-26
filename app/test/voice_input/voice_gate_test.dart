@@ -6,36 +6,7 @@ import 'package:global_keys/global_keys.dart';
 import 'package:null9/voice_input/voice_gate.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
-class FakeWatcher implements HoldWatcher {
-  final _changes = StreamController<bool>.broadcast(sync: true);
-  HoldTrigger? watching;
-
-  @override
-  var isHeld = false;
-
-  void hold(bool held) {
-    isHeld = held;
-    _changes.add(held);
-  }
-
-  @override
-  Stream<bool> get changes => _changes.stream;
-
-  @override
-  Stream<void> get lost => const Stream.empty();
-
-  @override
-  Future<StartResult> start(HoldTrigger trigger) async {
-    watching = trigger;
-    return const Watching();
-  }
-
-  @override
-  Future<void> stop() async {
-    watching = null;
-    if (isHeld) hold(false);
-  }
-}
+import 'fake_watcher.dart';
 
 void main() {
   late StreamController<double> level;

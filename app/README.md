@@ -39,7 +39,8 @@ The app then asks for:
 ## Push to talk
 
 `packages/global_keys/` tells the app whether the talk key is held, also while a game is in
-front. Calls do not use it yet.
+front. `lib/voice_input/` uses that, or how loud someone is, to open their microphone in a
+call. The app's screens do not offer it yet.
 
 | | Windows | Linux, X11 | Linux, Wayland |
 | --- | --- | --- | --- |
@@ -69,10 +70,13 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 
 ## Where things are
 
-- `lib/call/call_service.dart` is the only thing the screens know about calls.
+- `lib/call/call_service.dart` is the only thing the screens know about calls. It also
+  has deafen, push to talk, volume per person, microphone level and limits on shares,
+  which the test client does not show.
 - `lib/call/livekit_call_service.dart` and `call_encryption.dart` are the only files that
   use LiveKit.
 - `lib/ui/` has the screens.
+- `lib/voice_input/` has the microphone choices and decides when the microphone opens.
 - `packages/global_keys/` watches the talk key and knows nothing about calls.
 - `lib/updates/` has the Updates page.
 
@@ -111,8 +115,8 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9` there.
 
-`integration_test/` makes real calls. It needs a desktop, a microphone and speakers, and
-a local media server:
+`integration_test/` makes real calls. It needs a desktop, a microphone that hears some sound,
+speakers, X11 with `xdotool`, and a local media server:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1

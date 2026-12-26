@@ -189,9 +189,13 @@ class _SoundSettingsState extends State<SoundSettings> {
         ),
         ValueListenableBuilder(
           valueListenable: _level,
-          builder: (context, level, _) => LinearProgressIndicator(
-            value: level.clamp(0, 1),
-            semanticsLabel: 'Microphone level',
+          // Inset like the slider below, so that the two can be compared.
+          builder: (context, level, _) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: LinearProgressIndicator(
+              value: level.clamp(0, 1),
+              semanticsLabel: 'Microphone level',
+            ),
           ),
         ),
         if (settings.mode == VoiceMode.voiceActivation) ...[

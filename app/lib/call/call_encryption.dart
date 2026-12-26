@@ -4,8 +4,8 @@
 
 import 'dart:async';
 import 'dart:math';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 
@@ -48,6 +48,10 @@ class CallEncryption extends E2EEManager {
 
   /// Runs when something this app sends is not encrypted.
   void Function()? onSendingFailed;
+
+  /// Finds the codec of a track, or null when it stays unknown.
+  @visibleForTesting
+  Future<String?> Function(Track? track) readCodec = _codecInUse;
 
   final _gate = MediaGate();
   final _cryptors = <String, rtc.FrameCryptor>{};
@@ -111,8 +115,12 @@ class CallEncryption extends E2EEManager {
       );
 
   Future<bool> _usesAllowedCodec(TrackPublication publication) async {
-    final codec = await _codecInUse(publication.track);
-    return codec != null && isAllowedCodec(codec);
+    try {
+      final codec = await readCodec(publication.track);
+      return codec != null && isAllowedCodec(codec);
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Closes every track until its encryption is seen working again.
@@ -197,7 +205,7 @@ class CallEncryption extends E2EEManager {
   }
 
   /// Reads the codec from the media library here, not from the server's word.
-  Future<String?> _codecInUse(Track? track) async {
+  static Future<String?> _codecInUse(Track? track) async {
     final deadline = DateTime.now().add(const Duration(seconds: 5));
     while (track != null && DateTime.now().isBefore(deadline)) {
       final reports = switch (track) {

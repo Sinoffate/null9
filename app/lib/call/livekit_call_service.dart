@@ -18,7 +18,7 @@ import 'tolerant_connectivity.dart';
 /// Nothing is sent or played until [CallEncryption] says that encryption works on
 /// it. Real call keys come with the design in `docs/call-keys.md`.
 class LiveKitCallService implements CallService {
-  LiveKitCallService() {
+  LiveKitCallService({this.openMicrophone = GatedMicrophone.open}) {
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
     if (Platform.isLinux &&
@@ -43,26 +43,52 @@ class LiveKitCallService implements CallService {
   EventsListener<RoomEvent>? _events;
   GatedMicrophone? _microphone;
   GatedScreen? _share;
+  Timer? _checks;
   bool _isMuted = false;
+  bool _isDeafened = false;
+  bool _wasMutedBeforeDeafened = false;
+  bool _isMicrophoneOpen = true;
+  Duration? _delay;
+  int _attempt = 0;
+  final _volumes = <String, double>{};
+  int _shareFrameRate = 30;
+  ShareEncoding? _shareEncoding;
+  ShareLimits _shareLimits = const ShareLimits();
+
+  @visibleForTesting
+  final Future<GatedMicrophone> Function(bool Function() isAllowed)
+  openMicrophone;
 
   /// The connection itself, so that tests can break it.
   @visibleForTesting
   Room? get room => _room;
 
+  @visibleForTesting
+  CallEncryption? get encryption => _encryption;
+
   @override
-  Future<void> join(CallAccess access) async {
+  Future<void> join(CallAccess access, {bool microphoneOpen = true}) async {
     if (state.value.phase != CallPhase.idle) {
       throw const CallException('You are already in a call.');
     }
     state.value = const CallState(phase: CallPhase.joining);
     _isMuted = false;
+    _isDeafened = false;
+    _isMicrophoneOpen = microphoneOpen;
+    _delay = null;
+    // Leaving can happen during any wait below. Then stop, and close whatever
+    // was opened since.
+    final attempt = ++_attempt;
+    bool isCancelled() => attempt != _attempt;
+    Room? room;
+    GatedMicrophone? microphone;
     var problem = 'Could not set up encryption.';
     try {
-      final encryption = _encryption = await CallEncryption.withTestKey(
-        access.testKey,
-      );
+      final encryption = await CallEncryption.withTestKey(access.testKey);
+      if (isCancelled()) return await encryption.dispose();
+      _encryption = encryption;
       // The options mark what we send as encrypted. The manager does the work.
-      final room = _room = Room(
+      room = _room = Room(
         roomOptions: RoomOptions(
           encryption: E2EEOptions(keyProvider: encryption.keyProvider),
         ),
@@ -72,21 +98,49 @@ class LiveKitCallService implements CallService {
         ..onSendingFailed = () =>
             _end('Encryption stopped working, so you left the call.');
       await encryption.takeOver(room);
+      if (isCancelled()) return;
       _listen(room);
+
       problem = 'Could not join. Check the address and the token.';
       await room.connect(
         access.server,
         access.token,
         connectOptions: const ConnectOptions(autoSubscribe: false),
       );
+      if (isCancelled()) return await room.disconnect();
       _receiveAll(room);
+
       problem = 'Could not use the microphone.';
-      await _sendMicrophone(room);
+      microphone = await openMicrophone(
+        () => _mayTalk && _isSending(_microphone),
+      );
+      if (isCancelled()) {
+        await microphone.stop();
+        return;
+      }
+      _microphone = microphone;
+      _listenToLevel();
+      await _send(room, microphone);
+      if (isCancelled()) {
+        await microphone.stop();
+        return;
+      }
     } catch (_) {
+      if (isCancelled()) {
+        await microphone?.stop();
+        await room?.disconnect();
+        final notice = state.value.notice;
+        if (notice != null) throw CallException(notice);
+        return;
+      }
       await _close();
       state.value = const CallState();
       throw CallException(problem);
     }
+    _checks = Timer.periodic(const Duration(seconds: 2), (_) {
+      _measureDelay();
+      _applyShareLimits();
+    });
     _refresh(CallPhase.inCall);
   }
 
@@ -103,14 +157,22 @@ class LiveKitCallService implements CallService {
   }
 
   Future<void> _close() async {
+    _attempt++;
+    final devices = [_microphone, _share];
     final room = _room;
     final events = _events;
     final encryption = _encryption;
+    _checks?.cancel();
     _room = null;
     _events = null;
     _encryption = null;
     _microphone = null;
+    _stopLevel = null;
     _share = null;
+    // Stop these first. The room only knows the ones it already sends.
+    for (final device in devices) {
+      await device?.stop();
+    }
     await events?.dispose();
     await room?.disconnect();
     await encryption?.dispose();
@@ -120,12 +182,16 @@ class LiveKitCallService implements CallService {
   void _listen(Room room) {
     _events = room.createListener()
       ..on<TrackPublishedEvent>((event) => _receive(event.publication))
-      ..on<TrackSubscribedEvent>(_onReceiving)
-      ..on<TrackUnsubscribedEvent>((_) => _refresh())
-      ..on<LocalTrackPublishedEvent>((_) => _refresh())
+      ..on<TrackSubscribedEvent>((event) => _onReceiving(room, event))
+      ..on<TrackUnsubscribedEvent>((_) => _onTracksChanged(room))
+      ..on<LocalTrackPublishedEvent>((event) {
+        // A share that is sent again starts at full size.
+        if (event.publication.track == _share) _shareEncoding = null;
+        _onTracksChanged(room);
+      })
       ..on<LocalTrackUnpublishedEvent>((event) {
         if (event.publication.track == _share) _share = null;
-        _refresh();
+        _onTracksChanged(room);
       })
       ..on<ParticipantConnectedEvent>((_) => _refresh())
       ..on<ParticipantDisconnectedEvent>((_) => _refresh())
@@ -135,6 +201,7 @@ class LiveKitCallService implements CallService {
         if (event.publication.track == _microphone) _isMuted = true;
         _refresh();
       })
+      ..on<ActiveSpeakersChangedEvent>((_) => _refresh())
       ..on<TrackUnmutedEvent>((_) => _refresh())
       ..on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting))
       ..on<RoomReconnectingEvent>((_) {
@@ -145,7 +212,7 @@ class LiveKitCallService implements CallService {
       ..on<RoomReconnectedEvent>((_) {
         _refresh(CallPhase.inCall);
         _receiveAll(room);
-        unawaited(_encryption?.checkCodecsAgain(_publications(room)));
+        _onTracksChanged(room);
       })
       ..on<RoomDisconnectedEvent>(
         (event) => _end(switch (event.reason) {
@@ -157,6 +224,12 @@ class LiveKitCallService implements CallService {
           _ => 'The connection was lost.',
         }),
       );
+  }
+
+  /// Any change can make both sides agree on codecs again, so check them.
+  void _onTracksChanged(Room room) {
+    unawaited(_encryption?.checkCodecsAgain(_publications(room)));
+    _refresh();
   }
 
   // Receiving
@@ -176,27 +249,24 @@ class LiveKitCallService implements CallService {
     _refresh();
   }
 
-  Future<void> _onReceiving(TrackSubscribedEvent event) async {
-    _refresh();
+  Future<void> _onReceiving(Room room, TrackSubscribedEvent event) async {
+    _onTracksChanged(room);
     // The kit switches a track on when it starts, so close it again after that.
     await event.track.start();
+    await _applyVolume(event.participant);
     await Future<void>.delayed(Duration.zero);
     _refresh();
   }
 
   // Sending
 
-  Future<void> _sendMicrophone(Room room) async {
-    final track = _microphone = await GatedMicrophone.open(
-      () => !_isMuted && _isSending(_microphone),
-    );
-    await room.localParticipant!.publishAudioTrack(
-      track,
-      publishOptions: const AudioPublishOptions(
-        encoding: AudioEncoding(maxBitrate: 96000),
-      ),
-    );
-  }
+  Future<void> _send(Room room, GatedMicrophone microphone) =>
+      room.localParticipant!.publishAudioTrack(
+        microphone,
+        publishOptions: const AudioPublishOptions(
+          encoding: AudioEncoding(maxBitrate: 96000),
+        ),
+      );
 
   @override
   Future<void> setMuted(bool muted) async {
@@ -206,12 +276,49 @@ class LiveKitCallService implements CallService {
     // Close the microphone first, without waiting for the server.
     _refresh();
     if (muted) {
-      await track.mute();
+      await track.muteByPerson();
     } else {
       await track.unmuteByPerson();
     }
     _isMuted = track.muted;
     _refresh();
+  }
+
+  @override
+  Future<void> setDeafened(bool deafened) async {
+    if (_room == null || deafened == _isDeafened) return;
+    if (deafened) _wasMutedBeforeDeafened = _isMuted;
+    _isDeafened = deafened;
+    await setMuted(
+      deafened ||
+          _wasMutedBeforeDeafened ||
+          (_microphone?.isMutedByOthers ?? false),
+    );
+  }
+
+  @override
+  Future<void> setMicrophoneOpen(bool open) async {
+    _isMicrophoneOpen = open;
+    _refresh();
+  }
+
+  bool get _mayTalk => !_isMuted && _isMicrophoneOpen;
+
+  @override
+  Stream<double> get microphoneLevel => _level.stream;
+
+  late final _level = StreamController<double>.broadcast(
+    onListen: _listenToLevel,
+    onCancel: () {
+      unawaited(_stopLevel?.call());
+      _stopLevel = null;
+    },
+  );
+  Future<void> Function()? _stopLevel;
+
+  /// Works out the level only while something uses it.
+  void _listenToLevel() {
+    if (_level.hasListener) _stopLevel = _microphone?.listenToLevel(_level.add);
   }
 
   @override
@@ -242,15 +349,25 @@ class LiveKitCallService implements CallService {
   Future<void> startShare(ShareSource source, {required int frameRate}) async {
     final room = _room;
     if (room == null || _share != null) return;
+    _shareFrameRate = frameRate;
+    final encoding = _shareEncoding = _shareLimits.apply(
+      frameRate: frameRate,
+      sourceHeight: null,
+    );
     GatedScreen? track;
     try {
-      track = _share = await GatedScreen.open(
+      track = await GatedScreen.open(
         ScreenShareCaptureOptions(
           sourceId: source.id,
-          maxFrameRate: frameRate.toDouble(),
+          maxFrameRate: encoding.frameRate.toDouble(),
         ),
         () => _isSending(_share),
       );
+      if (_room != room || _share != null) {
+        await track.stop();
+        return;
+      }
+      _share = track;
       await room.localParticipant!.publishVideoTrack(
         track,
         publishOptions: VideoPublishOptions(
@@ -258,16 +375,17 @@ class LiveKitCallService implements CallService {
           simulcast: false,
           backupVideoCodec: const BackupVideoCodec(enabled: false),
           screenShareEncoding: VideoEncoding(
-            maxFramerate: frameRate,
-            maxBitrate: shareBitrate(frameRate),
+            maxFramerate: encoding.frameRate,
+            maxBitrate: encoding.bitrate,
           ),
         ),
       );
     } catch (_) {
-      _share = null;
+      if (_share == track) _share = null;
       await track?.stop();
       throw const CallException('Could not share that.');
     }
+    await _applyShareLimits();
     _refresh();
   }
 
@@ -275,6 +393,40 @@ class LiveKitCallService implements CallService {
   Future<void> stopShare() async {
     final sid = _shareSid;
     if (sid != null) await _room?.localParticipant?.removePublishedTrack(sid);
+  }
+
+  @override
+  Future<void> limitShare(ShareLimits limits) async {
+    _shareLimits = limits;
+    await _applyShareLimits();
+  }
+
+  /// Runs every few seconds too, because a shared window can change size.
+  Future<void> _applyShareLimits() async {
+    final share = _share;
+    final sender = share?.sender;
+    if (share == null || sender == null) return;
+    final sentHeight =
+        (await _report(share, 'outbound-rtp'))?['frameHeight'] as num?;
+    final shrunkBy = _shareEncoding?.shrinkBy ?? 1;
+    final wanted = _shareLimits.apply(
+      frameRate: _shareFrameRate,
+      sourceHeight: sentHeight == null ? null : (sentHeight * shrunkBy).round(),
+    );
+    if (wanted == _shareEncoding) return;
+    // Name only what changes. The library refuses a change to anything else.
+    final isDone = await sender.setParameters(
+      rtc.RTCRtpParameters(
+        encodings: [
+          rtc.RTCRtpEncoding(
+            maxFramerate: wanted.frameRate,
+            maxBitrate: wanted.bitrate,
+            scaleResolutionDownBy: wanted.shrinkBy,
+          ),
+        ],
+      ),
+    );
+    if (isDone) _shareEncoding = wanted;
   }
 
   String? get _shareSid => _room?.localParticipant?.trackPublications.values
@@ -309,6 +461,45 @@ class LiveKitCallService implements CallService {
     } catch (_) {
       throw const CallException('Could not switch to that device.');
     }
+  }
+
+  @override
+  Future<void> setVolume(CallPerson person, double volume) async {
+    _volumes[person.id] = volume;
+    for (final other
+        in _room?.remoteParticipants.values ?? const <RemoteParticipant>[]) {
+      if (other.identity == person.id) await _applyVolume(other);
+    }
+    _refresh();
+  }
+
+  /// This never opens a closed track. The library keeps those silent whatever
+  /// their volume.
+  Future<void> _applyVolume(RemoteParticipant person) async {
+    final volume = _volumes[person.identity];
+    if (volume == null) return;
+    for (final publication in person.audioTrackPublications) {
+      final track = publication.track;
+      if (track != null) {
+        await rtc.Helper.setVolume(volume, track.mediaStreamTrack);
+      }
+    }
+  }
+
+  // Measuring
+
+  Future<void> _measureDelay() async {
+    final pair = await _report(_microphone, 'candidate-pair');
+    final seconds = pair?['currentRoundTripTime'] as num?;
+    if (seconds == null) return;
+    _delay = Duration(microseconds: (seconds * 1000000).round());
+    _refresh();
+  }
+
+  /// One of the media library's reports about a track that we send.
+  Future<Map<dynamic, dynamic>?> _report(LocalTrack? track, String type) async {
+    final reports = await track?.sender?.getStats() ?? const [];
+    return reports.where((report) => report.type == type).firstOrNull?.values;
   }
 
   // What the app shows
@@ -354,13 +545,19 @@ class LiveKitCallService implements CallService {
       ...room.remoteParticipants.values,
     ];
     for (final publication in _publications(room)) {
-      final isMyMutedMicrophone = publication.track == _microphone && _isMuted;
-      publication.track?.mediaStreamTrack.enabled =
-          _isOpen(publication) && !isMyMutedMicrophone;
+      final track = publication.track;
+      final isWanted = switch (track) {
+        LocalTrack() => track != _microphone || _mayTalk,
+        RemoteAudioTrack() => !_isDeafened,
+        _ => true,
+      };
+      track?.mediaStreamTrack.enabled = _isOpen(publication) && isWanted;
     }
     state.value = CallState(
       phase: phase ?? state.value.phase,
       isMuted: _isMuted,
+      isDeafened: _isDeafened,
+      delay: _delay,
       people: [for (final person in people) _describe(person)],
       shares: [
         for (final person in people)
@@ -384,15 +581,11 @@ class LiveKitCallService implements CallService {
       isMe: person is LocalParticipant,
       isMuted: person is LocalParticipant ? _isMuted : person.isMuted,
       isEncrypted: tracks.isNotEmpty && tracks.every(_isOpen),
+      isTalking: person.isSpeaking,
+      volume: _volumes[person.identity] ?? 1,
     );
   }
 
   String _nameOf(Participant person) =>
       person.name.isEmpty ? person.identity : person.name;
 }
-
-/// Bits per second for a share: 8 million at 30 frames per second, and more or
-/// less for other rates. The settings check in issue 29 will replace this.
-@visibleForTesting
-int shareBitrate(int frameRate) =>
-    (8000000 * frameRate / 30).clamp(4000000, 40000000).round();

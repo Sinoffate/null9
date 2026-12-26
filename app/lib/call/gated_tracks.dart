@@ -2,13 +2,27 @@
 // the kit that it keeps for itself.
 // ignore_for_file: invalid_use_of_internal_member
 
+import 'dart:math';
+
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
+
+import 'loudness.dart';
 
 /// Keeps a track closed until [isAllowed] says that it may carry something.
 mixin _Gated on LocalTrack {
   bool Function() get isAllowed;
   bool _isPersonUnmuting = false;
+
+  /// Whether the device was closed for good.
+  bool get isStopped => _isStopped;
+  bool _isStopped = false;
+
+  @override
+  Future<bool> stop() async {
+    _isStopped = true;
+    return super.stop();
+  }
 
   @override
   Future<void> enable() async {
@@ -19,9 +33,19 @@ mixin _Gated on LocalTrack {
     }
   }
 
-  /// Mutes, but keeps the device open so that unmuting is instant.
+  /// Whether someone else muted this since the person last unmuted it.
+  bool get isMutedByOthers => _isMutedByOthers;
+  bool _isMutedByOthers = false;
+
+  /// The kit calls this when the server says that someone else muted the track.
+  /// It keeps the device open so that unmuting is instant.
   @override
-  Future<bool> mute({bool stopOnMute = false}) => super.mute(stopOnMute: false);
+  Future<bool> mute({bool stopOnMute = false}) {
+    _isMutedByOthers = true;
+    return super.mute(stopOnMute: false);
+  }
+
+  Future<void> muteByPerson() => super.mute(stopOnMute: false);
 
   /// Works only as part of [unmuteByPerson].
   @override
@@ -29,6 +53,7 @@ mixin _Gated on LocalTrack {
       _isPersonUnmuting && await super.unmute(stopOnMute: false);
 
   Future<void> unmuteByPerson() async {
+    _isMutedByOthers = false;
     _isPersonUnmuting = true;
     try {
       await unmute();
@@ -65,6 +90,25 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   static Future<GatedMicrophone> open(bool Function() isAllowed) async {
     final stream = await LocalTrack.createStream(const AudioCaptureOptions());
     return GatedMicrophone(stream, stream.getAudioTracks().first, isAllowed);
+  }
+
+  /// Reports how loud the microphone is about every 20 ms, also while closed or
+  /// muted. Ends with the track, or when the returned function is called.
+  Future<void> Function() listenToLevel(void Function(double level) onLevel) {
+    // Sound arrives in pieces of 10 ms.
+    double? previous;
+    return addAudioRenderer(
+      options: const AudioRendererOptions(sampleRate: 48000),
+      onFrame: (piece) {
+        final level = loudness(piece.data);
+        if (previous case final other?) {
+          onLevel(max(level, other));
+          previous = null;
+        } else {
+          previous = level;
+        }
+      },
+    );
   }
 
   @override

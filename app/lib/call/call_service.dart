@@ -11,10 +11,33 @@ import 'share_support.dart';
 abstract interface class CallService {
   ValueListenable<CallState> get state;
 
-  /// Joins with the microphone on. Throws a [CallException] if it can't.
-  Future<void> join(CallAccess access);
+  /// Joins unmuted. Throws a [CallException] if it can't. Leaving in the
+  /// meantime cancels it.
+  ///
+  /// Push to talk and voice activation start with [microphoneOpen] false, so
+  /// that nobody is heard before they mean to. See [setMicrophoneOpen].
+  Future<void> join(CallAccess access, {bool microphoneOpen = true});
   Future<void> leave();
+
+  /// Muting shows to everyone in the call.
   Future<void> setMuted(bool muted);
+
+  /// Stops all sound from the call and mutes too. Undoing it brings back the
+  /// mute setting from before.
+  Future<void> setDeafened(bool deafened);
+
+  /// Opens or closes the microphone for push to talk and voice activation.
+  ///
+  /// Nobody sees this as muting. It never opens a muted microphone.
+  Future<void> setMicrophoneOpen(bool open);
+
+  /// How loud the microphone is, from 0 to 1, about every 20 ms during a call.
+  /// It keeps going while the microphone is closed or muted, and stays on this
+  /// device.
+  Stream<double> get microphoneLevel;
+
+  /// Changes how loud one person is, for this device only. 1 is normal.
+  Future<void> setVolume(CallPerson person, double volume);
 
   /// The microphones to choose from. Empty where the system chooses.
   Future<List<AudioDevice>> microphones();
@@ -29,6 +52,9 @@ abstract interface class CallService {
   Future<List<ShareSource>> shareSources();
   Future<void> startShare(ShareSource source, {required int frameRate});
   Future<void> stopShare();
+
+  /// Sets the server's limits, for this share and later ones.
+  Future<void> limitShare(ShareLimits limits);
 
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
@@ -51,6 +77,8 @@ class CallState {
   const CallState({
     this.phase = CallPhase.idle,
     this.isMuted = false,
+    this.isDeafened = false,
+    this.delay,
     this.people = const [],
     this.shares = const [],
     this.notice,
@@ -58,6 +86,10 @@ class CallState {
 
   final CallPhase phase;
   final bool isMuted;
+  final bool isDeafened;
+
+  /// How long a packet takes to reach the server and come back, once known.
+  final Duration? delay;
   final List<CallPerson> people;
   final List<CallShare> shares;
 
@@ -73,12 +105,20 @@ class CallPerson {
     required this.isMe,
     required this.isMuted,
     required this.isEncrypted,
+    this.isTalking = false,
+    this.volume = 1,
   });
 
   final String id;
   final String name;
   final bool isMe;
   final bool isMuted;
+
+  /// The media server works this out from loudness, without hearing anything.
+  final bool isTalking;
+
+  /// How loud they are on this device. 1 is normal.
+  final double volume;
 
   /// Whether this app has seen encryption work on everything they send.
   final bool isEncrypted;
