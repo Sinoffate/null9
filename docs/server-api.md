@@ -291,6 +291,8 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 
 - Add `_FILE` to any name to read the value from a file, such as
   `DATABASE_URL_FILE`.
+- The server needs to be able to write to the files folder. In Docker, mount a volume
+  at `/files` and set `NULL9_FILES_DIR=/files`.
 - Back up the files folder together with the database, the database first. Everything
   else keeps working if a file is missing. A file that the database does not know is
   never served. It only takes up space, and does not count towards the limit.

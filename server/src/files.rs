@@ -74,10 +74,17 @@ impl Store {
     /// Creates the folders, and clears uploads that a crash cut short.
     pub async fn prepare(&self) -> std::io::Result<()> {
         let partial = self.partial();
-        if fs::try_exists(&partial).await? {
-            fs::remove_dir_all(&partial).await?;
-        }
-        fs::create_dir_all(&partial).await
+        let prepared = async {
+            if fs::try_exists(&partial).await? {
+                fs::remove_dir_all(&partial).await?;
+            }
+            fs::create_dir_all(&partial).await
+        };
+        prepared.await.map_err(|error| {
+            let folder = self.config.dir.display();
+            let reason = format!("cannot write to NULL9_FILES_DIR ({folder}): {error}");
+            std::io::Error::new(error.kind(), reason)
+        })
     }
 
     fn partial(&self) -> PathBuf {

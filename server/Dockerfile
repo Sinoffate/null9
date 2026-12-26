@@ -4,12 +4,15 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY migrations migrations
 COPY src src
-RUN cargo build --release --locked && cp target/release/null9-server /null9-server
+RUN cargo build --release --locked && cp target/release/null9-server /null9-server \
+    && mkdir /files
 
 # No shell or package manager. Can run read-only and as any user. It writes only to
 # the folder in NULL9_FILES_DIR, when that is set.
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=build /null9-server /null9-server
+# A new volume mounted here takes over this owner, so that the server can write to it.
+COPY --from=build --chown=nonroot:nonroot /files /files
 ENV NULL9_LISTEN=0.0.0.0:8080
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=6s --start-period=30s CMD ["/null9-server", "healthcheck"]
