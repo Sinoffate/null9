@@ -55,13 +55,43 @@ It asks for a LiveKit address, a call token and a test key.
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
   holds the messages of one channel or thread and sends each message once.
-- `lib/screens/` has the screens.
+- `lib/screens/` has the screens. To add a page to the settings, add it to
+  `settingsPages` in `settings_view.dart`.
+- `lib/state/settings.dart` keeps what a person chose on this device, in one file that is
+  not encrypted. Another part can keep a small choice there with `setChoice`, but nothing
+  secret.
 - `lib/call/call_service.dart` is the only thing the screens know about calls.
   `livekit_call_service.dart` and `call_encryption.dart` are the only files that use
   LiveKit.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/updates/` has the Updates page.
+
+## Theme files
+
+A theme is a JSON file of at most 64 KB, and "Share as a file" writes one:
+
+```json
+{
+  "null9_theme": 1,
+  "name": "Night train",
+  "colors": {
+    "list": "#241a33",
+    "background": "#17131f",
+    "text": "#f1ebf7",
+    "accent": "#ff9ecb"
+  },
+  "layout": {
+    "side": "left",
+    "spacing": "roomy",
+    "corners": "round",
+    "text_size": "medium"
+  }
+}
+```
+
+Themes come from strangers, so `lib/theme/theme_file.dart` refuses a file with anything
+missing, unknown or out of place. A new field needs a new version number.
 
 ## Patch notes
 

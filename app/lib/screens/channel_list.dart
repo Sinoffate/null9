@@ -74,7 +74,7 @@ class ChannelList extends StatelessWidget {
           ],
         if (server.permissions.contains('create_invites')) ...[
           const SizedBox(height: 18),
-          _ListButton(
+          ListButton(
             icon: Icons.person_add_alt,
             text: 'Invite people',
             colour: palette.listMuted,
@@ -104,7 +104,7 @@ class _ChannelRow extends StatelessWidget {
     final palette = context.palette;
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
-    return _ListButton(
+    return ListButton(
       icon: channel.kind == ChannelKind.voice
           ? Icons.volume_up_outlined
           : Icons.tag,
@@ -159,8 +159,10 @@ class _Badge extends StatelessWidget {
   }
 }
 
-class _ListButton extends StatelessWidget {
-  const _ListButton({
+/// A row in the list beside the messages.
+class ListButton extends StatelessWidget {
+  const ListButton({
+    super.key,
     required this.icon,
     required this.text,
     required this.colour,
