@@ -1,8 +1,8 @@
 # Call key messages
 
 The exact messages behind [call-keys.md](call-keys.md), which explains why each one
-exists and what must be checked. If the two disagree, `call-keys.md` wins. Nothing here
-is built yet.
+exists and what must be checked. If the two disagree, `call-keys.md` wins. The library in
+`call-keys/` makes and checks the contents. Nothing sends these messages yet.
 
 ## How messages travel
 

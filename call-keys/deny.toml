@@ -1,0 +1,30 @@
+# Checked by cargo-deny: known vulnerabilities, licences and where crates come from.
+[graph]
+all-features = false
+
+[licenses]
+# Permissive licences only. Adding one needs a security engineer's review.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+private = { ignore = true }
+# Part of OpenMLS. Fine to use unchanged, and changes to these files would have to be
+# published. See docs/decisions/0002-call-keys-with-mls.md.
+exceptions = [
+    { crate = "hpke-rs", allow = ["MPL-2.0"] },
+    { crate = "hpke-rs-crypto", allow = ["MPL-2.0"] },
+    { crate = "hpke-rs-rust-crypto", allow = ["MPL-2.0"] },
+]
+
+[bans]
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

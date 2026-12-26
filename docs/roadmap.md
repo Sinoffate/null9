@@ -70,8 +70,10 @@ starts alongside step 2.
 
 ## 5. Match Discord between friends
 
-- Direct messages and small groups, with calls. The project owner decides before this
-  step whether the person running the server can read them.
+- Direct messages and small groups, with calls. Decided by the project owner,
+  2026-12-26: only the people in them can read them. That covers files and voice messages
+  sent there too, so search runs on each device. `security-engineer` designs this before
+  it is built.
 - Cameras in calls, and sharing a screen from Android
 - Profile pictures, and a status people write themselves
 - Pinned messages, voice messages, custom emoji and polls
@@ -97,7 +99,7 @@ Simple server installer, server updates, backups, load tests and an outside secu
 review. Check the Null9 name for trademarks, domains and app stores.
 
 - A second sign-in step for accounts
-- Slow mode, spam limits, word filters, and reporting a message to moderators
+- Slow mode, spam limits, word filters for channels, and reporting a message to moderators
 - Staying signed in to several Null9 addresses at once
   ([#93](https://github.com/Sinoffate/null9/issues/93))
 - Events with reminders

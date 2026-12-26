@@ -32,9 +32,11 @@ mod invites;
 mod layers;
 mod limits;
 mod live;
+mod log;
 mod media;
 mod members;
 mod messages;
+mod notifications;
 mod overrides;
 mod permissions;
 mod presence;
@@ -43,6 +45,7 @@ mod roles;
 mod servers;
 pub mod text;
 mod threads;
+mod timeouts;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -130,6 +133,8 @@ fn router(app: App) -> Router {
         .route("/me/password", put(accounts::change_password))
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
+        .route("/me/notifications", get(notifications::get))
+        .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/invites/accept", post(invites::accept))
         .route("/servers", get(servers::list).post(servers::create))
         .route(
@@ -137,6 +142,7 @@ fn router(app: App) -> Router {
             get(servers::get).patch(servers::update).delete(servers::delete),
         )
         .route("/servers/{server}/owner", put(servers::change_owner))
+        .route("/servers/{server}/notifications", put(notifications::set_server))
         .route("/servers/{server}/search", post(messages::search))
         .route("/servers/{server}/members", get(members::list))
         .route("/servers/{server}/members/{user}", delete(members::remove))
@@ -146,6 +152,9 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
+        .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/timeouts", get(timeouts::list))
+        .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/servers/{server}/roles", post(roles::create))
         .route("/servers/{server}/roles/{role}", patch(roles::update).delete(roles::delete))
         .route("/servers/{server}/invites", get(invites::list).post(invites::create))
@@ -170,6 +179,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/preview", get(previews::see_as))
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
         .route("/channels/{channel}/read", put(messages::mark_read))
+        .route("/channels/{channel}/notifications", put(notifications::set_channel))
         .route("/channels/{channel}/call", post(calls::join))
         .route(
             "/messages/{message}",
@@ -198,7 +208,7 @@ fn router(app: App) -> Router {
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
-        .layer(middleware::from_fn(log))
+        .layer(middleware::from_fn(log_request))
         .with_state(app)
 }
 
@@ -208,7 +218,7 @@ async fn health(State(app): State<App>) -> error::Result<&'static str> {
 }
 
 /// Logs the route's pattern, never the address itself, a header or a body.
-async fn log(request: Request, next: Next) -> Response {
+async fn log_request(request: Request, next: Next) -> Response {
     let method = request.method().clone();
     let route = request.extensions().get::<MatchedPath>().cloned();
     let started = Instant::now();
