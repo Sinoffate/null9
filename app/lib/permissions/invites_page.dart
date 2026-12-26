@@ -1,0 +1,180 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/server_address.dart';
+import '../screens/server_dialogs.dart';
+import '../state/session.dart';
+import '../theme/palette.dart';
+import 'models.dart';
+import 'names.dart';
+import 'parts.dart';
+import 'ranks.dart';
+import 'timeouts.dart';
+
+/// Chooses the role that an invite gives. Shows nothing to someone who cannot
+/// give any.
+class InviteRolePicker extends StatefulWidget {
+  const InviteRolePicker({
+    super.key,
+    required this.session,
+    required this.onChanged,
+  });
+
+  final Session session;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  State<InviteRolePicker> createState() => _InviteRolePickerState();
+}
+
+class _InviteRolePickerState extends State<InviteRolePicker> {
+  String? _roleId;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final server = session.server;
+    final roles = [
+      for (final role in server?.roles ?? const <Role>[])
+        if (!role.isEveryone && session.outranks(Subject.role(role.id))) role,
+    ];
+    final mayGive = server?.permissions.contains('manage_roles') ?? false;
+    if (!mayGive || roles.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      width: 240,
+      child: DropdownButtonFormField<String?>(
+        initialValue: _roleId,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: 'They get the role'),
+        items: [
+          const DropdownMenuItem(value: null, child: Text('None')),
+          for (final role in roles)
+            DropdownMenuItem(
+              value: role.id,
+              child: Text(role.name, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (id) {
+          setState(() => _roleId = id);
+          widget.onChanged(id);
+        },
+      ),
+    );
+  }
+}
+
+/// The invites that can still be used.
+class InvitesPage extends StatefulWidget {
+  const InvitesPage({super.key, required this.session});
+
+  final Session session;
+
+  @override
+  State<InvitesPage> createState() => _InvitesPageState();
+}
+
+class _InvitesPageState extends State<InvitesPage> {
+  /// Goes up with each invite made here, because no live update says so.
+  int _made = 0;
+
+  Session get _session => widget.session;
+
+  Future<void> _copy(String code) async {
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(
+      ClipboardData(text: '${Invitation(_session.address, code)}'),
+    );
+    messenger.showSnackBar(const SnackBar(content: Text('Invite copied.')));
+  }
+
+  Widget _invite(Invite invite, Future<void> Function() reload) {
+    final left = invite.maxUses - invite.uses;
+    final by = invite.createdBy;
+    return PermissionRow(
+      title: [
+        invite.uses == 0
+            ? 'For ${peopleText(left)}'
+            : 'For $left more ${left == 1 ? 'person' : 'people'}',
+        if (invite.roleId case final roleId?)
+          'gives the role ${_session.roleName(roleId)}',
+      ].join(', '),
+      detail: [
+        if (by != null)
+          by == _session.account.id
+              ? 'Made by you'
+              : 'Made by ${_session.nameOf(by)}',
+        'Ends ${momentText(context, invite.expiresAt)}',
+        if (invite.code == null)
+          'You cannot copy it, because you could not give its role',
+      ].join('. '),
+      control: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [
+          if (invite.code case final code?)
+            OutlinedButton(
+              onPressed: () => _copy(code),
+              child: const Text('Copy'),
+            ),
+          OutlinedButton(
+            onPressed: () async {
+              final isDone = await attempt(
+                context,
+                _session,
+                () => _session.api.permissions.deleteInvite(
+                  _session.serverId!,
+                  invite.id,
+                ),
+              );
+              if (isDone) await reload();
+            },
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final server = _session.server!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 20,
+      children: [
+        InviteMaker(
+          key: ValueKey(server.id),
+          session: _session,
+          onMade: () => setState(() => _made++),
+        ),
+        Divider(color: context.palette.line),
+        Loaded(
+          load: () => _session.api.permissions.invites(server.id),
+          version: (server.seq, _made),
+          builder: (context, invites, reload) {
+            final usable = [
+              for (final invite in invites)
+                if (invite.isUsable) invite,
+            ];
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (usable.isEmpty)
+                  const Text(
+                    'There is no invite that still works.',
+                    style: TextStyle(fontSize: 16),
+                  ),
+                for (final invite in usable) _invite(invite, reload),
+                if (!server.permissions.contains('manage_server'))
+                  const Padding(
+                    padding: EdgeInsets.only(top: 12),
+                    child: Muted('You only see invites that you made.'),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}

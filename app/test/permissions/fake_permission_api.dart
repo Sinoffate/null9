@@ -156,4 +156,75 @@ class FakePermissionApi implements PermissionApi {
     _note('preview ${subject.id}');
     return seen;
   }
+
+  List<Timeout> timedOut = [];
+  List<Ban> banned = [];
+  List<Invite> open = [];
+
+  /// Every entry, the newest first. Pages hold two.
+  List<LogEntry> entries = [];
+
+  @override
+  Future<List<Timeout>> timeouts(String serverId) async => timedOut;
+
+  @override
+  Future<void> timeOut(
+    String serverId,
+    String userId, {
+    required int minutes,
+    String reason = '',
+  }) async => _save('time out $userId for $minutes: $reason');
+
+  @override
+  Future<void> endTimeout(String serverId, String userId) async =>
+      _save('end timeout $userId');
+
+  @override
+  Future<void> removeMember(String serverId, String userId) async =>
+      _save('remove $userId');
+
+  @override
+  Future<List<Ban>> bans(String serverId) async => banned;
+
+  @override
+  Future<void> ban(
+    String serverId,
+    String userId, {
+    String reason = '',
+  }) async => _save('ban $userId: $reason');
+
+  @override
+  Future<void> undoBan(String serverId, String userId) async {
+    _save('undo ban $userId');
+    banned = [
+      for (final ban in banned)
+        if (ban.userId != userId) ban,
+    ];
+  }
+
+  @override
+  Future<List<Invite>> invites(String serverId) async => open;
+
+  @override
+  Future<void> deleteInvite(String serverId, String inviteId) async {
+    _save('delete invite $inviteId');
+    open = [
+      for (final invite in open)
+        if (invite.id != inviteId) invite,
+    ];
+  }
+
+  @override
+  Future<LogPage> log(
+    String serverId, {
+    String? before,
+    String? action,
+    String? actorId,
+    String? userId,
+  }) async {
+    _note('log $before $action $actorId $userId');
+    final start = entries.indexWhere((entry) => entry.id == before) + 1;
+    final rest = entries.skip(start);
+    return LogPage([...rest.take(2)], hasMore: rest.length > 2);
+  }
 }

@@ -1,0 +1,235 @@
+import '../api/models.dart';
+import '../state/session.dart';
+import 'models.dart';
+import 'names.dart';
+import 'ranks.dart';
+import 'timeouts.dart';
+
+/// What can be looked for in the log, and the words for it.
+const logActions = {
+  'timeout_given': 'Timeouts given',
+  'timeout_ended': 'Timeouts ended',
+  'member_kicked': 'People removed',
+  'member_banned': 'Bans',
+  'member_unbanned': 'Bans undone',
+  'member_muted': 'People muted in calls',
+  'member_unmuted': 'Mutes ended',
+  'member_taken_out': 'People taken out of calls',
+  'member_let_in': 'People let back into calls',
+  'member_moved_out': 'People moved between calls',
+  'message_deleted': 'Messages deleted',
+  'reaction_removed': 'Reactions removed',
+  'role_given': 'Roles given',
+  'role_taken': 'Roles taken',
+  'role_withheld': 'Roles an invite could not give',
+  'role_created': 'Roles made',
+  'role_updated': 'Roles changed',
+  'role_deleted': 'Roles deleted',
+  'override_changed': 'Permissions in channels',
+  'channel_created': 'Channels made',
+  'channel_updated': 'Channels changed',
+  'channel_deleted': 'Channels deleted',
+  'group_created': 'Groups made',
+  'group_updated': 'Groups renamed',
+  'group_deleted': 'Groups deleted',
+  'invite_created': 'Invites made',
+  'invite_deleted': 'Invites deleted',
+  'owner_changed': 'New owners',
+  'server_updated': 'Server settings',
+};
+
+/// What [entry] says happened, to go after the name of who did it. Names are
+/// those of now, so something that is gone has none.
+String logText(Session session, LogEntry entry) {
+  final details = entry.details;
+  String? text(String name) => switch (details[name]) {
+    final String value => value,
+    _ => null,
+  };
+  final whom = entry.userId == null
+      // A server that says who did it also deletes accounts.
+      ? (entry.isByServer == null ? 'someone' : 'a deleted account')
+      : entry.userId == session.account.id
+      ? 'you'
+      : session.nameOfSubject(Subject.person(entry.userId!));
+  final role =
+      text('name') ??
+      (entry.roleId == null ? 'a role' : session.roleName(entry.roleId!));
+  final channel = session.channelOf(entry.channelId)?.name;
+  final place =
+      channel ??
+      session.groupOf(entry.groupId)?.name ??
+      (entry.groupId != null ? 'a deleted group' : 'a deleted channel');
+  return switch (entry.action) {
+    'timeout_given' => switch (details['minutes']) {
+      final int minutes => 'timed out $whom for ${minutesText(minutes)}',
+      _ => 'timed out $whom',
+    },
+    'timeout_ended' => 'ended the timeout of $whom',
+    'member_kicked' => 'removed $whom from the server',
+    'member_banned' => 'banned $whom',
+    'member_unbanned' => 'undid the ban of $whom',
+    'member_muted' => 'muted $whom in $place',
+    'member_unmuted' => 'ended the mute of $whom in $place',
+    'member_taken_out' => 'took $whom out of the call in $place',
+    'member_let_in' => 'let $whom back into the call in $place',
+    'member_moved_out' => 'moved $whom out of the call in $place',
+    'member_moved_in' => 'moved $whom into the call in $place',
+    'message_deleted' => 'deleted a message by $whom in $place',
+    'reaction_removed' => 'removed a reaction by $whom in $place',
+    'role_given' when details['invite_id'] != null =>
+      'gave $whom the role $role, through an invite',
+    'role_given' => 'gave $whom the role $role',
+    'role_taken' => 'took the role $role from $whom',
+    // Nobody did this one, so it starts the sentence itself.
+    'role_withheld' =>
+      '${entry.userId == null ? _capital(whom) : whom} joined without the role $role, because whoever made the invite '
+          'may no longer give it',
+    'role_created' => 'made the role $role',
+    'role_deleted' => 'deleted the role $role',
+    'role_updated' => _roleChange(session, entry),
+    'override_changed' => _overrideChange(session, entry, whom, place),
+    'channel_created' => 'made the channel ${text('name') ?? place}',
+    'channel_deleted' => 'deleted the channel ${text('name') ?? place}',
+    'channel_updated' => _channelChange(details, place),
+    'group_created' => 'made the group ${text('name') ?? place}',
+    'group_deleted' => 'deleted the group ${text('name') ?? place}',
+    'group_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the group $from to $to',
+      null => 'changed the group $place',
+    },
+    'invite_created' =>
+      switch (details['max_uses']) {
+            final int uses => 'made an invite for ${peopleText(uses)}',
+            _ => 'made an invite',
+          } +
+          (entry.roleId == null
+              ? ''
+              : ' that gives the role ${session.roleName(entry.roleId!)}'),
+    // An account that was deleted leaves nobody, which says nothing about who
+    // made the invite.
+    'invite_deleted' when entry.userId == null => 'deleted an invite',
+    'invite_deleted' when entry.userId == entry.actorId =>
+      'deleted their own invite',
+    'invite_deleted' => 'deleted an invite that $whom made',
+    'owner_changed' => 'made $whom the owner',
+    'server_updated' => switch (_change(details, 'name')) {
+      (final from, final to) => 'renamed the server from $from to $to',
+      null when details['screen_limits'] != null =>
+        'changed the limits for shared screens',
+      null => 'changed the server settings',
+    },
+    _ => 'did something that this version of the app does not know',
+  };
+}
+
+/// Who did [entry], to go before [logText]. Null if that names someone itself.
+String? logActor(Session session, LogEntry entry) => switch (entry.actorId) {
+  null when entry.action == 'role_withheld' => null,
+  null => switch (entry.isByServer) {
+    true => 'The server',
+    false => 'Deleted account',
+    null => 'Someone',
+  },
+  final id when id == session.account.id => 'You',
+  final id => session.nameOfSubject(Subject.person(id)),
+};
+
+/// The reason that was given, if any.
+String? logReason(LogEntry entry) => switch (entry.details['reason']) {
+  final String reason when reason.isNotEmpty => reason,
+  _ => null,
+};
+
+(Object?, Object?)? _change(Json details, String name) =>
+    switch (details[name]) {
+      {'from': final from, 'to': final to} => (from, to),
+      _ => null,
+    };
+
+Set<String> _names(Object? json) => {
+  if (json is List)
+    for (final name in json)
+      if (name is String) name,
+};
+
+String _words(Iterable<String> names, {required bool isHere}) => listed([
+  for (final name in names)
+    switch (allPermissions.where((p) => p.name == name).firstOrNull) {
+      null => name,
+      final known => (isHere ? known.here : known.onServer).toLowerCase(),
+    },
+]);
+
+String _roleChange(Session session, LogEntry entry) {
+  final details = entry.details;
+  final name = entry.roleId == null
+      ? 'a role'
+      : session.roleName(entry.roleId!);
+  final parts = <String>[
+    if (_change(details, 'name') case (final from, final to))
+      'renamed it from $from to $to',
+    if (_change(details, 'position') != null) 'moved it',
+  ];
+  if (_change(details, 'permissions') case (final from, final to)) {
+    final old = _names(from), now = _names(to);
+    final added = now.difference(old), dropped = old.difference(now);
+    if (added.isNotEmpty) {
+      parts.add('now allows: ${_words(added, isHere: false)}');
+    }
+    if (dropped.isNotEmpty) {
+      parts.add('no longer allows: ${_words(dropped, isHere: false)}');
+    }
+  }
+  return 'changed the role $name${parts.isEmpty ? '' : ': '}'
+      '${parts.join('; ')}';
+}
+
+String _overrideChange(
+  Session session,
+  LogEntry entry,
+  String person,
+  String place,
+) {
+  final whom = entry.roleId == null
+      ? person
+      : 'the role ${session.roleName(entry.roleId!)}';
+  (Set<String>, Set<String>) sets(String name) {
+    final (from, to) = _change(entry.details, name) ?? (null, null);
+    return (_names(from), _names(to));
+  }
+
+  final (oldAllow, allow) = sets('allow');
+  final (oldDeny, deny) = sets('deny');
+  final allowed = allow.difference(oldAllow);
+  final denied = deny.difference(oldDeny);
+  final cleared = oldAllow
+      .union(oldDeny)
+      .difference(allow)
+      .difference(deny)
+      .difference(allowed)
+      .difference(denied);
+  final parts = [
+    if (allowed.isNotEmpty) 'allowed: ${_words(allowed, isHere: true)}',
+    if (denied.isNotEmpty) 'denied: ${_words(denied, isHere: true)}',
+    if (cleared.isNotEmpty) 'no longer set: ${_words(cleared, isHere: true)}',
+  ];
+  return 'changed what $whom can do in $place'
+      '${parts.isEmpty ? '' : '. ${_capital(parts.join('; '))}'}';
+}
+
+String _capital(String text) => text[0].toUpperCase() + text.substring(1);
+
+String _channelChange(Json details, String place) {
+  final parts = [
+    if (_change(details, 'name') case (final from, final to))
+      'renamed the channel $from to $to',
+    if (_change(details, 'topic') != null) 'changed what $place is for',
+    if (_change(details, 'moved') != null) 'moved $place to another group',
+    if (_change(details, 'follows_group') case (_, final follows))
+      follows == true
+          ? 'made $place follow its group'
+          : 'gave $place its own settings',
+  ];
+  return parts.isEmpty ? 'changed the channel $place' : listed(parts);
+}

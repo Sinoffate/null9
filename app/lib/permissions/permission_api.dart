@@ -59,4 +59,32 @@ abstract interface class PermissionApi {
   /// Why one person can or cannot do each thing in a channel.
   Future<Reasons> reasons(String channelId, String userId);
   Future<Preview> preview(String serverId, Subject subject);
+
+  Future<List<Timeout>> timeouts(String serverId);
+  Future<void> timeOut(
+    String serverId,
+    String userId, {
+    required int minutes,
+    String reason,
+  });
+  Future<void> endTimeout(String serverId, String userId);
+
+  /// Takes someone off the server. They can come back with an invite.
+  Future<void> removeMember(String serverId, String userId);
+  Future<List<Ban>> bans(String serverId);
+  Future<void> ban(String serverId, String userId, {String reason});
+  Future<void> undoBan(String serverId, String userId);
+
+  /// The person's own, or everyone's if they may manage the server.
+  Future<List<Invite>> invites(String serverId);
+  Future<void> deleteInvite(String serverId, String inviteId);
+
+  /// Newest first. [before] is the id of the last entry that is there already.
+  Future<LogPage> log(
+    String serverId, {
+    String? before,
+    String? action,
+    String? actorId,
+    String? userId,
+  });
 }
