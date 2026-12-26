@@ -9,6 +9,7 @@ Go vulnerability databases. We had no such database for the Dart packages.
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
+| WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | The fallback client |
 | OpenMLS | 0.10.0 | MIT | None found | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
@@ -24,8 +25,13 @@ maintained.
 
 ## Must be fixed before a release
 
+- **WebRTC's known problems.** Match the prebuilt version against Chrome's security
+  fixes, and decide how quickly we can follow them.
+- **Frames the media server adds.** The WebRTC source lets a few fixed blank frames skip
+  decryption and drops any others. Confirm that the prebuilt library does the same.
 - **Unchecked download.** On Windows and Linux, `flutter_webrtc` downloads a ready-made
-  WebRTC library while building, and does not check its hash. Our builds must download
+  WebRTC library while building, and does not check its hash. Android uses a prebuilt
+  package, which needs its hash pinned too. Our builds must download
   it themselves, check a pinned hash, and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
 - **Continuous checks.** Run `cargo audit` or `cargo deny` on every pull request, once
   there is Rust code.

@@ -23,6 +23,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | What is protected, and from whom | [Security model](docs/security-model.md) |
 | How calls stay private | [Call keys](docs/call-keys.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
+| What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |

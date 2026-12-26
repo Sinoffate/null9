@@ -1,7 +1,8 @@
 # Roadmap
 
 Voice comes before features because it is the riskiest part and everything else
-depends on it. A step starts only when the one before it is done.
+depends on it. Work from a later step may start early when it does not depend on
+the voice results. A step is finished only when its "done when" line is met.
 
 ## 1. Set up the project (current)
 
@@ -18,6 +19,7 @@ and Android, with screen sharing from desktop.
 - Test Linux screen sharing first, because it could change the app framework.
 - Agree on targets for delay, audio quality and server load before building.
 - Test Opus 1.6 features only after plain Opus works.
+- Follow the [step 2 plan](plans/step-2-voice-proof.md) for targets and tasks.
 
 **Done when:** the group holds a one-hour call and the measurements meet the
 agreed targets.
@@ -25,7 +27,8 @@ agreed targets.
 ## 3. Build the version nullHybrid uses daily
 
 Accounts, servers, channels, roles, text chat with threads and search, file
-sharing, and the real interface.
+sharing, and the real interface. The service behind accounts, channels and chat
+starts alongside step 2.
 
 **Done when:** the group uses it as its main voice app for two weeks.
 
