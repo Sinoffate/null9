@@ -958,17 +958,16 @@ class Session extends ChangeNotifier {
   /// The most that the server of the call lets people share a screen with.
   ScreenLimits get screenLimits => _screenLimits;
 
+  /// The same, as the call wants it.
+  ShareLimits get shareLimits => ShareLimits(
+    maxHeight: _screenLimits.maxHeight,
+    maxFrameRate: _screenLimits.maxFps,
+    maxKbps: _screenLimits.maxKbps,
+  );
+
   void _limitShare(ScreenLimits limits) {
     _screenLimits = limits;
-    unawaited(
-      calls.limitShare(
-        ShareLimits(
-          maxHeight: limits.maxHeight,
-          maxFrameRate: limits.maxFps,
-          maxKbps: limits.maxKbps,
-        ),
-      ),
-    );
+    unawaited(calls.limitShare(shareLimits));
   }
 
   /// Why the last call ended or could not be joined, for the person to read.

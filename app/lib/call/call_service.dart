@@ -63,11 +63,13 @@ abstract interface class CallService {
   /// system ask the person for permission.
   Future<List<ShareSource>> shareSources();
 
-  /// Shares at most [height] lines, or the full size if that is null.
+  /// Shares at most [height] lines, or the full size if that is null. Sends at most
+  /// [maxKbps] kilobits per second, if that is given.
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
     int? height,
+    int? maxKbps,
   });
   Future<void> stopShare();
 

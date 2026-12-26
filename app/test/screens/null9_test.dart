@@ -968,9 +968,12 @@ void main() {
       await join(tester);
       await tapOn(tester, button('Share'));
       expect(find.textContaining('at most 15 frames per second'), findsOne);
+      expect(find.textContaining('at 15 frames per second'), findsOne);
       await tapOn(tester, find.text('Screen 1'));
+      await tapOn(tester, find.text('Share Screen 1'));
       expect(calls.shareLimits.maxFrameRate, 15);
       expect(calls.shared, isNotNull);
+      expect(calls.sharedKbps, isNotNull);
     });
 
     _testDesktop('deafen, and unmuting ends that', (tester) async {
