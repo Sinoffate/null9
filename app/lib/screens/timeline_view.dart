@@ -218,6 +218,15 @@ class _TimelineViewState extends State<TimelineView>
       session: _session,
       message: message,
       isInThread: isInThread,
+      mayReact: widget.channel.may('add_reactions'),
+      mayModerate: widget.channel.may('manage_messages'),
+      onReact: (emoji, {required reacted}) => unawaited(
+        _attempt(
+          () async => _timeline.apply(
+            await _session.api.react(message.id, emoji, reacted: reacted),
+          ),
+        ),
+      ),
       onEdit: isMine ? () => _edit(message) : null,
       onDelete: isMine || widget.channel.may('manage_messages')
           ? () => _delete(message)

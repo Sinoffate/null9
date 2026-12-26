@@ -559,7 +559,7 @@ start from now. The server then sends:
   "type": "presence",
   "server_id": "<server id>",
   "online": ["<user id>"],
-  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false } } }
+  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false } } }
 }
 ```
 
@@ -569,6 +569,13 @@ start from now. The server then sends:
   can take 75 seconds to end.
 - `sharing_screen` is true if any of the person's devices is sharing.
 - `muted` means muted by a moderator. The server does not know who muted themselves.
+- `being_removed` means that the person has a device that may not be in the call any more,
+  but may still hear it: the media server has not disconnected it, or the call's keys have
+  not changed yet. This normally lasts a second or two. It lasts longer when the media
+  server cannot be reached. Show "not yet removed" to moderators.
+  If the Null9 server restarts while the media server is away, only people who still have
+  the call's keys are marked, until the media server answers.
+- A person with `being_removed` can have left the server already.
 - This comes from the media server and is for the channel list only. During a call, the
   app shows who can listen from the call's own member list, as in
   [call-keys.md](call-keys.md).

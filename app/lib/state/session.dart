@@ -9,6 +9,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_access.dart';
 import '../call/call_service.dart';
+import '../call/share_support.dart';
 import '../permissions/models.dart';
 import 'timeline.dart';
 
@@ -126,6 +127,7 @@ class Session extends ChangeNotifier {
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
+  final _notificationChanges = StreamController<void>.broadcast();
   final _ended = Completer<void>();
 
   /// New messages from others, as they arrive.
@@ -137,6 +139,10 @@ class Session extends ChangeNotifier {
 
   /// The ids of channels that are gone, or that the person may no longer see.
   Stream<String> get lostChannels => _lostChannels.stream;
+
+  /// When the notification settings on the server may differ from those known
+  /// here: after every new connection, and after a change on another device.
+  Stream<void> get notificationChanges => _notificationChanges.stream;
 
   /// Completes once the person is signed out.
   Future<void> get ended => _ended.future;
@@ -267,6 +273,7 @@ class Session extends ChangeNotifier {
         final old = _details[serverId];
         _details[serverId] = details;
         _watchTimeout(details);
+        if (serverId == _callServerId) _limitShare(details.screenLimits);
         _threads[serverId] = threads.threads;
         servers = [
           for (final server in servers)
@@ -448,7 +455,10 @@ class Session extends ChangeNotifier {
   void _onUpdate(LiveUpdate update) {
     switch (update) {
       case LiveReady(:final cursors):
+        _notificationChanges.add(null);
         _onReady(cursors);
+      case LiveNotificationsChanged():
+        _notificationChanges.add(null);
       case LiveEvent():
         _onEvent(update);
       case LiveResync(:final serverId, :final seq):
@@ -750,7 +760,7 @@ class Session extends ChangeNotifier {
 
   String? _callServerId;
   String? _callChannelId;
-  int? _maxFps;
+  ScreenLimits _screenLimits = const ScreenLimits();
 
   /// Set while the call on screen is being joined.
   Object? _runningJoin;
@@ -765,8 +775,21 @@ class Session extends ChangeNotifier {
   /// The voice channel that this device is in.
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
 
-  /// The most frames a second that the server's owner wants for a share.
-  int? get maxFps => _maxFps;
+  /// The most that the server of the call lets people share a screen with.
+  ScreenLimits get screenLimits => _screenLimits;
+
+  void _limitShare(ScreenLimits limits) {
+    _screenLimits = limits;
+    unawaited(
+      calls.limitShare(
+        ShareLimits(
+          maxHeight: limits.maxHeight,
+          maxFrameRate: limits.maxFps,
+          maxKbps: limits.maxKbps,
+        ),
+      ),
+    );
+  }
 
   /// Why the last call ended or could not be joined, for the person to read.
   String? callNotice;
@@ -817,7 +840,7 @@ class Session extends ChangeNotifier {
     }
     _callServerId = serverId;
     _callChannelId = channel.id;
-    _maxFps = grant.maxFps;
+    _limitShare(grant.screenLimits);
     final join = _runningJoin = Object();
     notifyListeners();
     try {
@@ -894,7 +917,13 @@ class Session extends ChangeNotifier {
     for (final timeline in _open) {
       timeline.dispose();
     }
-    for (final stream in [_arrivals, _reads, _deletions, _lostChannels]) {
+    for (final stream in [
+      _arrivals,
+      _reads,
+      _deletions,
+      _lostChannels,
+      _notificationChanges,
+    ]) {
       unawaited(stream.close());
     }
     _ended.complete();

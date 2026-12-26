@@ -1,6 +1,6 @@
 # Patch notes
 
-## 0.2.0 - Test version, not released yet
+## 0.2.0 - Test version
 
 The first version of the app, for testing calls between a few people.
 
@@ -10,6 +10,8 @@ The first version of the app, for testing calls between a few people.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
+- React to messages with an emoji, and see who reacted.
+- See the pictures and files that people share, and save them.
 - Search for old messages, see the threads you follow in one list, and make channels.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
@@ -18,15 +20,21 @@ The first version of the app, for testing calls between a few people.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
 - Make invites that give a role, and see and delete the invites that still work.
+- Get a notification on Windows and Linux when someone mentions you or answers in a thread
+  you follow. Choose how much you want from each server and channel, or turn on do not
+  disturb. Your choices follow you to your other devices.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Join a call that is encrypted between the people in it. Everyone types the same test
   key for now.
-- Choose your microphone and speaker, and mute yourself.
+- Choose your microphone and speaker, mute yourself, or deafen the whole call.
+- See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
+- Install a new version from the Updates page. Nothing changes until you restart Null9, or
+  on Android, until you say yes when Android asks.
 - Null9 has its own icon on Windows and Android.
 
 ### Known problems

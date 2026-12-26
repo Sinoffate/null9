@@ -1,5 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../files/file_settings.dart';
+import '../notifications/app_notifications.dart';
+import '../notifications/notifications_page.dart';
+import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../updates/updates_view.dart';
@@ -12,13 +16,18 @@ class SettingsPage {
 
   final String title;
   final IconData icon;
-  final Widget Function(Settings settings) build;
+  final Widget Function(
+    Settings settings,
+    Session session,
+    AppNotifications notifications,
+  )
+  build;
 }
 
 final updatesPage = SettingsPage(
   'Updates',
   Icons.system_update_outlined,
-  (_) => const UpdatesView(),
+  (_, _, _) => const UpdatesView(),
 );
 
 /// Every page of the settings. Add one here to show it.
@@ -26,7 +35,21 @@ final settingsPages = [
   SettingsPage(
     'Look',
     Icons.palette_outlined,
-    (settings) => LookPage(settings: settings),
+    (settings, _, _) => LookPage(settings: settings),
+  ),
+  SettingsPage(
+    'Notifications',
+    Icons.notifications_outlined,
+    (_, session, notifications) => NotificationsPage(
+      store: notifications.store,
+      working: notifications.working,
+      servers: {for (final server in session.servers) server.id: server.name},
+    ),
+  ),
+  SettingsPage(
+    'Files',
+    Icons.image_outlined,
+    (settings, _, _) => FilesPage(settings: settings),
   ),
   updatesPage,
 ];

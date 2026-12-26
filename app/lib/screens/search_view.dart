@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
-import '../message_body/message_body.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'message_tile.dart';
@@ -88,9 +87,7 @@ class _SearchViewState extends State<SearchView> {
             : message.authorName,
         time: message.createdAt,
         detail: place,
-        children: [
-          MessageBody(text: message.body, mentionName: session.nameOf),
-        ],
+        children: [MessageContent(session: session, message: message)],
       ),
     );
   }

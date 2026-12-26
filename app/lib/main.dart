@@ -7,10 +7,13 @@ import 'package:flutter/widgets.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
 import 'call/livekit_call_service.dart';
+import 'notifications/app_notifications.dart';
+import 'notifications/desktop_notices.dart';
 import 'screens/null9.dart';
 import 'state/app_model.dart';
 import 'state/session_store.dart';
 import 'state/settings.dart';
+import 'updates/make_updater.dart';
 import 'updates/update_checks.dart';
 
 Future<void> main() async {
@@ -23,9 +26,10 @@ Future<void> main() async {
       );
     }
   });
+  final calls = LiveKitCallService();
   final app = AppModel(
     store: SystemSessionStore(),
-    calls: LiveKitCallService(),
+    calls: calls,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
   );
@@ -33,7 +37,20 @@ Future<void> main() async {
   // First, so that the app does not start in another look.
   await settings.load();
   final updates = UpdateChecks(settings);
-  runApp(Null9(app: app, settings: settings, updates: updates));
+  final notifications = AppNotifications(
+    app: app,
+    device: settings,
+    system: desktopNotices(),
+  );
+  runApp(
+    Null9(
+      app: app,
+      settings: settings,
+      updates: updates,
+      notifications: notifications,
+    ),
+  );
   unawaited(updates.start());
+  unawaited(makeUpdater(calls).then((updater) => updates.updater = updater));
   await app.start();
 }

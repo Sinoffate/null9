@@ -55,17 +55,27 @@ case $domain:$ip in
         ;;
 esac
 
-docker compose version >/dev/null 2>&1 || fail "Docker with the Compose plugin is not installed"
+compose=$(docker compose version --short 2>/dev/null) ||
+    fail "Docker with the Compose plugin is not installed"
+# Older versions can't read compose.yaml, because settings.env in it is optional.
+echo "${compose#v}" | awk -F. '{ exit !($1 > 2 || ($1 == 2 && $2 >= 24)) }' ||
+    fail "Docker Compose $compose is too old. Null9 needs 2.24 or newer"
 
 cd "$(dirname "$0")"
 umask 077
 mkdir -p secrets files
+random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
+# Keys are renamed once complete, so that a run cut short can't leave half of one behind.
 if [ ! -s secrets/livekit-keys.yaml ]; then
-    random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
-    # Renamed once complete, so that a run cut short can't leave half a key behind.
     echo "null9-$(random 6): $(random 32)" > secrets/new-keys
     mv secrets/new-keys secrets/livekit-keys.yaml
     echo "Created secrets/livekit-keys.yaml. Never share this file."
+fi
+# Signs what the server asks of the people in a call. A new one would end calls.
+if [ ! -s secrets/call-signing-key ]; then
+    random 32 > secrets/new-key
+    mv secrets/new-key secrets/call-signing-key
+    echo "Created secrets/call-signing-key. Never share this file."
 fi
 
 # The Null9 server reads the same key and secret, from a file each.
@@ -75,7 +85,7 @@ printf %s "${keys#*: }" > secrets/livekit-api-secret
 
 # Started with sudo, the servers would otherwise run as root.
 if [ "$(id -u)" -eq 0 ]; then
-    chown 65532:65532 secrets/livekit-*
+    chown 65532:65532 secrets/*
     chown -R 65532:65532 files
 fi
 # The containers run as other users, and some systems make new files private.

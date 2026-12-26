@@ -31,6 +31,7 @@ class FakeCallService implements CallService {
   AudioDevice? speaker;
   ShareSource? shared;
   int? sharedFrameRate;
+  int? sharedHeight;
   bool isMicrophoneOpen = true;
   ShareLimits shareLimits = const ShareLimits();
   final volumes = <String, double>{};
@@ -55,6 +56,7 @@ class FakeCallService implements CallService {
     final leftBefore = leaveCount;
     await holdJoin?.future;
     if (leaveCount != leftBefore) return;
+    isMicrophoneOpen = microphoneOpen;
     state.value = const CallState(phase: CallPhase.inCall, people: [me]);
   }
 
@@ -84,11 +86,36 @@ class FakeCallService implements CallService {
   Future<void> setMicrophoneOpen(bool open) async => isMicrophoneOpen = open;
 
   @override
-  Stream<double> get microphoneLevel => const Stream.empty();
+  Stream<double> get microphoneLevel => level.stream;
+
+  final level = StreamController<double>.broadcast(sync: true);
 
   @override
-  Future<void> setVolume(CallPerson person, double volume) async =>
-      volumes[person.id] = volume;
+  Future<void> setVolume(CallPerson person, double volume) async {
+    volumes[person.id] = volume;
+    state.value = CallState(
+      phase: state.value.phase,
+      isMuted: state.value.isMuted,
+      isDeafened: state.value.isDeafened,
+      delay: state.value.delay,
+      people: [
+        for (final other in state.value.people)
+          if (other.id == person.id)
+            CallPerson(
+              id: other.id,
+              name: other.name,
+              isMe: other.isMe,
+              isMuted: other.isMuted,
+              isEncrypted: other.isEncrypted,
+              isTalking: other.isTalking,
+              volume: volume,
+            )
+          else
+            other,
+      ],
+      shares: state.value.shares,
+    );
+  }
 
   @override
   Future<void> limitShare(ShareLimits limits) async => shareLimits = limits;
@@ -116,10 +143,15 @@ class FakeCallService implements CallService {
   ];
 
   @override
-  Future<void> startShare(ShareSource source, {required int frameRate}) async {
+  Future<void> startShare(
+    ShareSource source, {
+    required int frameRate,
+    int? height,
+  }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
+    sharedHeight = height;
     state.value = CallState(
       phase: CallPhase.inCall,
       people: state.value.people,

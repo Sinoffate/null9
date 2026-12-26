@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
 
 import 'permissions/fake_permission_api.dart';
@@ -28,6 +31,7 @@ class FakeNull9Api implements Null9Api {
   static const everything = {
     'view_channel',
     'send_messages',
+    'add_reactions',
     'manage_messages',
     'connect',
     'speak',
@@ -93,6 +97,7 @@ class FakeNull9Api implements Null9Api {
     String by = benId,
     String? nonce,
     String? root,
+    List<SharedFile> files = const [],
   }) {
     final message = Message(
       id: 'm${++seq}',
@@ -104,6 +109,7 @@ class FakeNull9Api implements Null9Api {
       nonce: nonce ?? 'n$seq',
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
+      files: files,
     );
     posted.add(message);
     if (root != null) {
@@ -344,7 +350,62 @@ class FakeNull9Api implements Null9Api {
     );
   }
 
-  Message _change(String messageId, String body, {bool isDeleted = false}) {
+  /// Who reacted with what to each message.
+  final Map<String, Map<String, List<Member>>> _reacted = {};
+
+  List<Reaction> _reactions(String messageId) => [
+    for (final MapEntry(key: emoji, value: people)
+        in (_reacted[messageId] ?? const {}).entries)
+      Reaction(
+        emoji: emoji,
+        count: people.length,
+        mine: people.any((person) => person.id == account.id),
+        people: [
+          for (final person in people)
+            (id: person.id, name: person.displayName),
+        ],
+      ),
+  ];
+
+  /// Changes a reaction as if [userId] had done it.
+  Message setReaction(
+    String messageId,
+    String emoji,
+    String userId, {
+    required bool reacted,
+  }) {
+    final kinds = _reacted.putIfAbsent(messageId, () => {});
+    final people = kinds.putIfAbsent(emoji, () => [])
+      ..removeWhere((person) => person.id == userId);
+    if (reacted) people.add(memberList.firstWhere((m) => m.id == userId));
+    kinds.removeWhere((_, people) => people.isEmpty);
+    return _change(messageId, null);
+  }
+
+  @override
+  Future<Message> react(
+    String messageId,
+    String emoji, {
+    required bool reacted,
+    String? userId,
+  }) async {
+    _check('${reacted ? 'react' : 'take back'} $emoji ${userId ?? 'own'}');
+    return setReaction(
+      messageId,
+      emoji,
+      userId ?? account.id,
+      reacted: reacted,
+    );
+  }
+
+  @override
+  Future<List<Reaction>> reactions(String messageId) async {
+    _check('reactions $messageId');
+    return _reactions(messageId);
+  }
+
+  /// Without a [body], only the reactions are different.
+  Message _change(String messageId, String? body, {bool isDeleted = false}) {
     final at = posted.indexWhere((m) => m.id == messageId);
     final old = posted[at];
     return posted[at] = Message(
@@ -353,12 +414,14 @@ class FakeNull9Api implements Null9Api {
       seq: old.seq,
       authorId: old.authorId,
       authorName: old.authorName,
-      body: body,
+      body: body ?? old.body,
       nonce: old.nonce,
       createdAt: old.createdAt,
       threadRootId: old.threadRootId,
-      isEdited: !isDeleted,
+      isEdited: body == null ? old.isEdited : !isDeleted,
       isDeleted: isDeleted,
+      files: isDeleted ? const [] : old.files,
+      reactions: isDeleted ? const [] : _reactions(messageId),
       replyCount: old.replyCount,
       lastReplyAt: old.lastReplyAt,
       lastReplyBy: old.lastReplyBy,
@@ -386,10 +449,72 @@ class FakeNull9Api implements Null9Api {
       _check('read thread $rootId $seq');
 
   @override
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  }) async {
+    final content = await readFile(fileId, limit: 1 << 40);
+    onProgress?.call(content.length);
+    target.writeAsBytesSync(content);
+  }
+
+  /// The content of each shared file, by its id.
+  final Map<String, List<int>> contents = {};
+
+  @override
+  Future<Uint8List> readFile(String fileId, {required int limit}) async {
+    _check('read $fileId');
+    final content = contents[fileId];
+    if (content == null) {
+      throw const ApiException(ApiProblem.notFound, 'Not found.');
+    }
+    return Uint8List.fromList(content);
+  }
+
+  @override
   Future<CallGrant> joinCall(String channelId) async {
     _check('call $channelId');
     await holdCall?.future;
     return grant;
+  }
+
+  NotificationSettings notifications = const NotificationSettings();
+
+  /// Holds back the notification settings until it completes.
+  Completer<void>? holdNotifications;
+
+  @override
+  Future<NotificationSettings> notificationSettings() async {
+    _check('notifications');
+    final answer = notifications;
+    await holdNotifications?.future;
+    return answer;
+  }
+
+  @override
+  Future<void> setDoNotDisturb(bool on) async {
+    _check('do not disturb $on');
+    notifications = notifications.copyWith(doNotDisturb: on);
+  }
+
+  @override
+  Future<void> setServerNotifications(
+    String serverId,
+    NotifyLevel level,
+  ) async {
+    _check('notify $serverId ${level.name}');
+    notifications = notifications.withServer(serverId, level);
+  }
+
+  @override
+  Future<void> setChannelNotifications(
+    String channelId,
+    NotifyLevel? level,
+  ) async {
+    _check('notify $channelId ${level?.name}');
+    notifications = notifications.withChannel(channelId, level);
   }
 
   @override

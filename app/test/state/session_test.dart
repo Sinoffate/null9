@@ -65,6 +65,16 @@ void main() {
     expect(session.server, isNotNull);
   });
 
+  test('says when the notification settings may have changed', () async {
+    var changes = 0;
+    session.notificationChanges.listen((_) => changes++);
+    await start();
+    expect(changes, 1);
+    live.push({'type': 'notifications_changed'});
+    await pumpEventQueue();
+    expect(changes, 2);
+  });
+
   group('unread', () {
     test('counts live messages in other channels, and mentions', () async {
       await start();
@@ -636,6 +646,32 @@ void main() {
         session = make();
       }
     }
+
+    test('take over new limits for sharing at once', () async {
+      api.grant = const CallGrant(
+        url: 'wss://calls.example',
+        token: 't',
+        screenLimits: ScreenLimits(maxHeight: 1080, maxKbps: 6000),
+      );
+      await start();
+      await session.joinCall(channel('workshop'), testKey: key);
+      expect(calls.shareLimits.maxHeight, 1080);
+      expect(calls.shareLimits.maxKbps, 6000);
+      final old = api.serverList.first;
+      api.serverList = [
+        ServerDetails(
+          id: old.id,
+          name: old.name,
+          seq: old.seq,
+          channels: old.channels,
+          screenLimits: const ScreenLimits(maxFps: 20),
+        ),
+      ];
+      live.event('server_updated', 101);
+      await pumpEventQueue();
+      expect(calls.shareLimits.maxFrameRate, 20);
+      expect(calls.shareLimits.maxHeight, isNull);
+    });
 
     /// Joins while an older call, still closing, sets the state to idle.
     Future<void> joinBesideOldCall() async {
