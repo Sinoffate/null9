@@ -33,6 +33,7 @@ mod limits;
 mod live;
 mod members;
 mod messages;
+mod notifications;
 mod permissions;
 mod roles;
 mod servers;
@@ -120,6 +121,8 @@ fn router(app: App) -> Router {
         .route("/me/password", put(accounts::change_password))
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
+        .route("/me/notifications", get(notifications::get))
+        .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/invites/accept", post(invites::accept))
         .route("/servers", get(servers::list).post(servers::create))
         .route(
@@ -127,6 +130,7 @@ fn router(app: App) -> Router {
             get(servers::get).patch(servers::update).delete(servers::delete),
         )
         .route("/servers/{server}/owner", put(servers::change_owner))
+        .route("/servers/{server}/notifications", put(notifications::set_server))
         .route("/servers/{server}/search", post(messages::search))
         .route("/servers/{server}/members", get(members::list))
         .route("/servers/{server}/members/{user}", delete(members::remove))
@@ -151,6 +155,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/overrides/{role}", put(channels::set_override))
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))
         .route("/channels/{channel}/read", put(messages::mark_read))
+        .route("/channels/{channel}/notifications", put(notifications::set_channel))
         .route("/channels/{channel}/call", post(calls::join))
         .route("/messages/{message}", patch(messages::update).delete(messages::delete))
         .route("/messages/{message}/replies", get(messages::replies))

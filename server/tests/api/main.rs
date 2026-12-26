@@ -5,4 +5,5 @@ mod common;
 mod files;
 mod live;
 mod messages;
+mod notifications;
 mod permissions;
