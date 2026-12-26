@@ -234,6 +234,8 @@ class _People extends StatelessWidget {
     String words(Set<String> names) => listed([
       for (final permission in allPermissions)
         if (names.contains(permission.name)) permission.here.toLowerCase(),
+      if (!allPermissions.map((known) => known.name).toSet().containsAll(names))
+        'something that this version of the app cannot name',
     ]);
     final gained = words(person.gained), lost = words(person.lost);
     return [

@@ -1,5 +1,7 @@
 use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf};
 
+use crate::about::About;
+
 type Result<T> = std::result::Result<T, String>;
 
 #[derive(Clone)]
@@ -8,6 +10,7 @@ pub struct Config {
     pub trusted_proxies: Vec<IpAddr>,
     pub calls: Option<CallConfig>,
     pub files: Option<FileConfig>,
+    pub about: About,
 }
 
 #[derive(Clone)]
@@ -77,7 +80,7 @@ impl Config {
             }),
             None => None,
         };
-        Ok(Self { listen, trusted_proxies, calls, files })
+        Ok(Self { listen, trusted_proxies, calls, files, about: About::read(setting)? })
     }
 }
 

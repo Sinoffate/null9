@@ -148,3 +148,6 @@ move with buttons, so ordering works by keyboard.
 
 The log always says that entries about channels the viewer can't see are not listed. It
 never holds message text. Entries are deleted after 90 days.
+
+Someone who has deleted their account is shown as "Deleted account" in the muted color, and
+what the server did by itself as "The server".

@@ -43,6 +43,7 @@ void main() {
       voice: voiceFor(FakeCallService()),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
+      settings: device,
     );
     notifications = AppNotifications(app: app, device: device, system: system);
     addTearDown(() {

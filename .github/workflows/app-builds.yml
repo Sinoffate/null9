@@ -149,6 +149,10 @@ jobs:
         env:
           NULL9_TEST_WINDOWS_KEYS: 1
         run: dart test
+      - name: Test the voice cleaner
+        if: matrix.name != 'Android'
+        working-directory: app/packages/voice_cleaner
+        run: flutter test
       # Windows locks and starts files in its own way.
       - name: Test updates on Windows
         if: matrix.name == 'Windows'

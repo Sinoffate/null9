@@ -1,0 +1,22 @@
+/// The functions of rust/src/lib.rs, which describes them.
+@DefaultAsset('package:voice_cleaner/src/library.dart')
+library;
+
+import 'dart:ffi';
+
+@Native<Void Function()>(symbol: 'voice_cleaner_start')
+external void start();
+
+@Native<Void Function()>(symbol: 'voice_cleaner_stop')
+external void stop();
+
+@Native<Int32 Function()>(symbol: 'voice_cleaner_status')
+external int status();
+
+@Native<Int32 Function()>(symbol: 'voice_cleaner_slowest')
+external int slowest();
+
+typedef ProcessFunction = Void Function(Pointer<Float> sound, Size length);
+
+@Native<ProcessFunction>(symbol: 'voice_cleaner_process')
+external void process(Pointer<Float> sound, int length);

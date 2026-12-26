@@ -20,6 +20,25 @@ String problemText(Session session, ApiException error) {
   return '${error.message} In the way: ${session.nameOfSubject(subject)}.';
 }
 
+/// Does something and loads the server again, or shows why it did not work out.
+Future<bool> attempt(
+  BuildContext context,
+  Session session,
+  Future<void> Function() action,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await action();
+    await session.reload();
+    return true;
+  } on ApiException catch (error) {
+    messenger.showSnackBar(
+      SnackBar(content: Text(problemText(session, error))),
+    );
+    return false;
+  }
+}
+
 /// Shows something from the server, and loads it again when [version] changes.
 class Loaded<T> extends StatefulWidget {
   const Loaded({

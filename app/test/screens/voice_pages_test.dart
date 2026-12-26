@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/voice_pages.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/voice_input/voice_settings.dart';
@@ -45,6 +46,24 @@ void main() {
     expect(saved!.talkKey, HoldKey.f9);
     expect(watcher.starts, 1);
     expect(watcher.watching, isNull);
+  });
+
+  testWidgets('how much noise to remove is saved, and reaches the calls', (
+    tester,
+  ) async {
+    final calls = FakeCallService();
+    VoiceSettings? saved;
+    final voice = voiceFor(calls, save: (settings) => saved = settings);
+    addTearDown(voice.dispose);
+    await show(tester, VoiceScope(voice: voice, child: const SoundPage()));
+    expect(calls.noiseSuppression, NoiseSuppression.strong);
+    await tester.tap(find.text('Remove some'));
+    await tester.pump();
+    expect(saved!.noise, NoiseSuppression.builtIn);
+    expect(calls.noiseSuppression, NoiseSuppression.builtIn);
+    calls.state.value = const CallState(phase: CallPhase.joining);
+    await tester.pump();
+    expect(find.text('Test my microphone'), findsNothing);
   });
 
   testWidgets('the call bar says when no key can be watched', (tester) async {

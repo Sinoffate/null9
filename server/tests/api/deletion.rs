@@ -491,10 +491,18 @@ async fn nothing_slips_in_at_the_same_moment(db: PgPool) {
             }
             assert_eq!(status, 204);
         };
+        // A name that comes too late must not replace "Deleted account".
+        let rename = async {
+            for n in 0..6 {
+                let body = json!({ "display_name": format!("Bobby {round} {n}") });
+                let status = bob.patch("/me", body).await.status;
+                assert!([200, 401, 409, 429].contains(&status), "{status}");
+            }
+        };
         // Checking the password takes a while, so the others start a little later.
         let rest = async {
             tokio::time::sleep(Duration::from_millis(15)).await;
-            tokio::join!(say(1), say(2), say(3), say(4), share, join, invite);
+            tokio::join!(say(1), say(2), say(3), say(4), share, join, invite, rename);
         };
         tokio::join!(go, rest);
         wait_until_gone(&db).await;
@@ -511,4 +519,36 @@ async fn nothing_slips_in_at_the_same_moment(db: PgPool) {
         assert_eq!(left, 2);
     }
     wait_until_empty(&server.files).await;
+}
+
+#[sqlx::test]
+async fn one_that_cannot_be_erased_does_not_hold_up_the_others(db: PgPool) {
+    let server = TestServer::start(db.clone()).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    for person in [&bob, &cat] {
+        person.say(&channel, "hello").await;
+    }
+    // Bob comes first in the table.
+    let refuse = format!(
+        "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'no'; END $$;
+         CREATE TRIGGER refuse BEFORE DELETE ON users FOR EACH ROW
+             WHEN (OLD.id = '{}') EXECUTE FUNCTION refuse()",
+        bob.id
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(refuse)).execute(&db).await.unwrap();
+    delete(&bob).await;
+    delete(&cat).await;
+    let gone = "SELECT NOT EXISTS (SELECT FROM users WHERE id = $1)";
+    let cat: Uuid = cat.id.parse().unwrap();
+    for _ in 0..100 {
+        if sqlx::query_scalar(gone).bind(cat).fetch_one(&db).await.unwrap() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the second account is still there");
 }

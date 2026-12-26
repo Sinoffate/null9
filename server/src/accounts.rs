@@ -10,7 +10,7 @@ use crate::{
     error::{Error, Result, is_duplicate},
     events::{self, Event},
     extract::{Json, Path},
-    invites, text,
+    invites, members, text,
 };
 
 type State = axum::extract::State<App>;
@@ -185,21 +185,22 @@ pub async fn update_me(
     let display_name = text::name("The display name", &body.display_name, 40)?;
     app.limits.name_change(caller.user_id)?;
     let mut tx = app.db.begin().await?;
-    let changed =
-        sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1 AND display_name <> $2")
-            .bind(caller.user_id)
-            .bind(display_name)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected()
-            > 0;
+    let locked = members::lock_servers_of(&mut tx, caller.user_id).await?;
+    let changed = sqlx::query(
+        "UPDATE users SET display_name = $2
+         WHERE id = $1 AND display_name <> $2 AND NOT being_deleted",
+    )
+    .bind(caller.user_id)
+    .bind(display_name)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
     if changed {
-        // Always in the same order, so that two of these cannot wait for each other.
-        let servers: Vec<Uuid> =
-            sqlx::query_scalar("SELECT server_id FROM members WHERE user_id = $1 ORDER BY 1")
-                .bind(caller.user_id)
-                .fetch_all(&mut *tx)
-                .await?;
+        let servers = members::servers_of(&mut tx, caller.user_id).await?;
+        if servers.iter().any(|id| !locked.contains(id)) {
+            return Err(Error::Conflict("Your account was just changed. Try again."));
+        }
         for server_id in servers {
             match events::emit(&mut tx, server_id, Event::MemberUpdated(caller.user_id)).await {
                 // It was deleted just now.
@@ -208,11 +209,14 @@ pub async fn update_me(
             }
         }
     }
-    let account =
-        sqlx::query_as("SELECT id, username, display_name, is_admin FROM users WHERE id = $1")
-            .bind(caller.user_id)
-            .fetch_one(&mut *tx)
-            .await?;
+    let account: Option<Account> = sqlx::query_as(
+        "SELECT id, username, display_name, is_admin FROM users
+         WHERE id = $1 AND NOT being_deleted",
+    )
+    .bind(caller.user_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let account = account.ok_or(Error::Unauthorized("This account was deleted."))?;
     tx.commit().await?;
     Ok(Json(account))
 }

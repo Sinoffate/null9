@@ -10,17 +10,19 @@ void main() {
   late List<LiveUpdate> updates;
   late Map<String, int> cursors;
   var signedOut = 0;
+  var deleted = 0;
 
   setUp(() {
     server = FakeLive();
     updates = [];
     cursors = {'s1': 5};
-    signedOut = 0;
+    signedOut = deleted = 0;
     live = LiveUpdates(
       connect: server.connect,
       cursors: () => cursors,
       onUpdate: updates.add,
       onSignedOut: () => signedOut++,
+      onAccountDeleted: () => deleted++,
     );
   });
 
@@ -134,6 +136,15 @@ void main() {
     server.drop(4001);
     await tester.pump(const Duration(minutes: 2));
     expect(signedOut, 1);
+    expect(server.attempts, 1);
+  });
+
+  testWidgets('stops when the account was deleted', (tester) async {
+    live.start();
+    await tester.pump();
+    server.drop(4002);
+    await tester.pump(const Duration(minutes: 2));
+    expect((deleted, signedOut), (1, 0));
     expect(server.attempts, 1);
   });
 

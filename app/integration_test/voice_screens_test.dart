@@ -79,6 +79,7 @@ void main() {
       voice: voice,
       makeApi: HttpNull9Api.new,
       connectLive: connectLive,
+      settings: settings,
     );
     final otherPerson = await call.person();
     final other = LiveKitCallService();
