@@ -17,7 +17,12 @@ import 'updater.dart';
 /// systems, when something else installed it, or without keys to check with.
 Future<Updater?> makeUpdater(CallService calls) async {
   final installed = (await loadPatchNotes()).first.version;
-  final installer = Platform.isLinux ? LinuxInstaller.find(installed) : null;
+  final installer = switch (Platform.operatingSystem) {
+    'linux' => LinuxInstaller.find(installed),
+    'windows' => WindowsInstaller.find(),
+    'android' => const AndroidInstaller(),
+    _ => null,
+  };
   if (installer == null) return null;
   final keys = await loadReleaseKeys(rootBundle);
   if (keys.isEmpty) return null;

@@ -76,6 +76,18 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'created_at': (createdAt ?? message.createdAt).toUtc().toIso8601String(),
   'edited_at': message.isEdited ? '2026-12-26T14:00:00Z' : null,
   'deleted': message.isDeleted,
+  'reactions': [
+    for (final reaction in message.reactions)
+      {
+        'emoji': reaction.emoji,
+        'count': reaction.count,
+        'mine': reaction.mine,
+        'people': [
+          for (final person in reaction.people)
+            {'user_id': person.id, 'name': person.name},
+        ],
+      },
+  ],
   'reply_count': message.replyCount,
   'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
   'last_reply_by': message.lastReplyBy,

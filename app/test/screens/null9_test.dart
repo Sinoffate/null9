@@ -407,6 +407,78 @@ void main() {
       expect(find.textContaining('Not sent.'), findsNothing);
     });
 
+    _testDesktop('reactions show at once, live and by keyboard', (
+      tester,
+    ) async {
+      final id = api.post('netcode', 'It works').id;
+      api.setReaction(id, '🎉', benId, reacted: true);
+      await open(tester);
+      await tester.tap(find.text('🎉 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('🎉 2'), findsOneWidget);
+      expect(
+        // The finder for tooltips only knows Flutter's own class.
+        find.byWidgetPredicate(
+          (widget) => widget is Tooltip && widget.message == 'You and Ben',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('🎉 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('🎉 1'), findsOneWidget);
+
+      await tester.tap(find.bySemanticsLabel('Add a reaction'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'rocket',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(find.text('🚀 1'), findsOneWidget);
+
+      final changed = api.setReaction(id, '👀', benId, reacted: true);
+      live.event('message_updated', 101, message: changed);
+      await tester.pumpAndSettle();
+      expect(find.text('👀 1'), findsOneWidget);
+      expect(find.text('edited'), findsNothing);
+    });
+
+    _testDesktop('a first reaction comes from the menu', (tester) async {
+      api.post('netcode', 'It works');
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Message options'));
+      await tapOn(tester, find.text('Add a reaction'));
+      await tapOn(tester, find.byTooltip('thumbs up'));
+      expect(find.text('👍 1'), findsOneWidget);
+    });
+
+    _testDesktop('lists who reacted, and a moderator can remove one', (
+      tester,
+    ) async {
+      final id = api.post('netcode', 'It works').id;
+      api.setReaction(id, '👎', benId, reacted: true);
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Message options'));
+      await tapOn(tester, find.text('See who reacted'));
+      await tapOn(tester, find.byTooltip('Remove 👎 from Ben'));
+      expect(api.log, contains('take back 👎 $benId'));
+      expect(find.text('No reactions.'), findsOneWidget);
+    });
+
+    _testDesktop('says why a reaction was refused', (tester) async {
+      final id = api.post('netcode', 'It works').id;
+      api.setReaction(id, '🎉', benId, reacted: true);
+      await open(tester);
+      api.failure = const ApiException(ApiProblem.tooFast, 'Slow down.');
+      await tapOn(tester, find.text('🎉 1'));
+      expect(find.text('Slow down.'), findsOneWidget);
+      expect(find.text('🎉 1'), findsOneWidget);
+    });
+
     _testDesktop('makes an invite that carries the address', (tester) async {
       await open(tester);
       await tapOn(tester, find.text('Invite people'));

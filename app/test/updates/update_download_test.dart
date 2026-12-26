@@ -231,5 +231,6 @@ void main() {
       ),
       unorderedEquals(['other', 'more']),
     );
-  });
+    // Windows would not let go of a file that this test still has open.
+  }, testOn: '!windows');
 }
