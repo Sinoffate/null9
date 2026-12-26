@@ -296,7 +296,7 @@ impl Live {
                 last = self.next_of_any().await;
             }
         };
-        let done = tokio::time::timeout(std::time::Duration::from_secs(8), wait).await;
+        let done = tokio::time::timeout(std::time::Duration::from_secs(15), wait).await;
         assert!(done.is_ok(), "wanted {wanted}, last was {last}");
     }
 

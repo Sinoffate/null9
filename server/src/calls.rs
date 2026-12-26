@@ -167,17 +167,21 @@ pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Res
 }
 
 /// What has to happen to a device so that it matches what its owner may do now.
-enum Fix {
+pub enum Fix {
     Remove,
     Limit(Vec<&'static str>),
 }
 
-/// Brings every call in line with what people may do at this moment. This is how being
-/// kicked, banned, signed out or limited reaches a call. It compares everything instead
-/// of following changes, so nothing is lost when either server restarts, and someone who
-/// comes back with an old token is taken out again.
-pub async fn enforce(app: &App, media: &Media, devices: &[Device]) -> Result<()> {
-    let fixes = find_fixes(app, devices).await?;
+pub type Fixes<'a> = Vec<(&'a Device, Fix)>;
+
+/// The channel and user of everyone with a device that has to go.
+pub fn being_removed(fixes: &Fixes) -> HashSet<(Uuid, Uuid)> {
+    let removed = fixes.iter().filter(|(_, fix)| matches!(fix, Fix::Remove));
+    removed.filter_map(|(device, _)| Some((device.channel_id, device.owner()?.0))).collect()
+}
+
+/// Brings every call in line with what people may do at this moment.
+pub async fn enforce(media: &Media, fixes: Fixes<'_>) -> Result<()> {
     // A list first: the compiler cannot follow the lifetimes through a mapped stream.
     let work: Vec<_> = fixes.into_iter().map(|(device, fix)| apply(media, device, fix)).collect();
     let results: Vec<Result<()>> = stream::iter(work).buffer_unordered(8).collect().await;
@@ -192,7 +196,11 @@ async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
     }
 }
 
-async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Vec<(&'a Device, Fix)>> {
+/// Finds what is not in line with what people may do at this moment. This is how being
+/// kicked, banned, signed out or limited reaches a call. It compares everything instead
+/// of following changes, so nothing is lost when either server restarts, and someone who
+/// comes back with an old token is taken out again.
+pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a>> {
     if devices.is_empty() {
         return Ok(Vec::new());
     }
