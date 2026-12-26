@@ -10,6 +10,16 @@ mixin _Gated on LocalTrack {
   bool Function() get isAllowed;
   bool _isPersonUnmuting = false;
 
+  /// Whether the device was closed for good.
+  bool get isStopped => _isStopped;
+  bool _isStopped = false;
+
+  @override
+  Future<bool> stop() async {
+    _isStopped = true;
+    return super.stop();
+  }
+
   @override
   Future<void> enable() async {
     if (isAllowed()) {
@@ -19,9 +29,19 @@ mixin _Gated on LocalTrack {
     }
   }
 
-  /// Mutes, but keeps the device open so that unmuting is instant.
+  /// Whether someone else muted this since the person last unmuted it.
+  bool get isMutedByOthers => _isMutedByOthers;
+  bool _isMutedByOthers = false;
+
+  /// The kit calls this when the server says that someone else muted the track.
+  /// It keeps the device open so that unmuting is instant.
   @override
-  Future<bool> mute({bool stopOnMute = false}) => super.mute(stopOnMute: false);
+  Future<bool> mute({bool stopOnMute = false}) {
+    _isMutedByOthers = true;
+    return super.mute(stopOnMute: false);
+  }
+
+  Future<void> muteByPerson() => super.mute(stopOnMute: false);
 
   /// Works only as part of [unmuteByPerson].
   @override
@@ -29,6 +49,7 @@ mixin _Gated on LocalTrack {
       _isPersonUnmuting && await super.unmute(stopOnMute: false);
 
   Future<void> unmuteByPerson() async {
+    _isMutedByOthers = false;
     _isPersonUnmuting = true;
     try {
       await unmute();

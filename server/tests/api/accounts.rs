@@ -79,6 +79,18 @@ async fn guessing_passwords_is_cut_off_for_that_address_only(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn new_names_are_slowed_down(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    for n in 0..10 {
+        ann.patch("/me", json!({ "display_name": format!("Ann {n}") })).await.ok(200);
+    }
+    ann.patch("/me", json!({ "display_name": "Ann" })).await.ok(429);
+    // Everything else still works.
+    assert_eq!(ann.get("/me").await.ok(200)["display_name"], "Ann 9");
+}
+
+#[sqlx::test]
 async fn sessions_end_when_revoked_expired_or_signed_out(db: PgPool) {
     let server = TestServer::start(db).await;
     let laptop = server.admin("ann").await;
@@ -146,6 +158,7 @@ async fn every_route_but_the_open_ones_needs_a_session(db: PgPool) {
         for (method, path) in [
             (Method::GET, "/me".to_owned()),
             (Method::GET, "/servers".to_owned()),
+            (Method::GET, "/ready-made-roles".to_owned()),
             (Method::GET, format!("/servers/{id}")),
             (Method::GET, format!("/servers/{id}/members")),
             (Method::GET, format!("/channels/{id}/messages")),

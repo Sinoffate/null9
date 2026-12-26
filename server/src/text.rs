@@ -2,6 +2,8 @@
 
 use std::fmt::Display;
 
+use unicode_properties::{UnicodeEmoji, emoji::is_regional_indicator};
+
 use crate::error::{Error, Result, invalid};
 
 pub const MESSAGE_CHARS: usize = 8_000;
@@ -19,7 +21,7 @@ pub fn name(field: &str, value: &str, max: usize) -> Result<String> {
 /// Like `name`, but may be empty.
 pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
     let value = value.trim();
-    if value.chars().any(|c| c.is_control() || is_invisible(c)) {
+    if hides_something(value) {
         return invalid(format!("{field} contains characters that are not allowed."));
     }
     at_most(field, value.chars().count(), max)?;
@@ -69,11 +71,101 @@ pub fn at_most<T: PartialOrd + Display>(field: &str, value: T, max: T) -> Result
     Ok(())
 }
 
-/// Text direction controls and zero-width characters, except the joiners that
-/// some scripts and emoji need.
+/// Finds characters that nobody can see, which could make a name look empty or like
+/// another one. Some scripts and emoji are built with such characters, so those pass
+/// in the places where they do their work.
+fn hides_something(value: &str) -> bool {
+    let chars: Vec<char> = value.chars().collect();
+    let mut at = 0;
+    while at < chars.len() {
+        let c = chars[at];
+        let before = at.checked_sub(1).map_or('\0', |i| chars[i]);
+        let after = chars.get(at + 1).copied().unwrap_or('\0');
+        let fine = match c {
+            '\u{200C}' | '\u{200D}' => can_join(before, c, after),
+            // Selects the colourful or the plain form of a symbol, or makes a keycap.
+            '\u{FE0E}' | '\u{FE0F}' => {
+                is_symbol(before) || is_keycap(before) && after == '\u{20E3}'
+            }
+            '\u{1F3F4}' => {
+                at += region_length(&chars[at + 1..]);
+                true
+            }
+            _ => !c.is_control() && !is_invisible(c),
+        };
+        if !fine {
+            return true;
+        }
+        at += 1;
+    }
+    false
+}
+
+/// Joiners are for joined emoji, for Persian and its relatives, and for Indian scripts,
+/// where they stand next to the sign that drops a vowel. Elsewhere they do nothing.
+fn can_join(before: char, joiner: char, after: char) -> bool {
+    if joiner == '\u{200D}' && is_symbol(after) {
+        return is_symbol(before) || is_skin_tone(before) || before == '\u{FE0F}';
+    }
+    let indian = |c| matches!(c, '\u{900}'..='\u{DFF}');
+    joiner == '\u{200C}' && is_arabic(before) && is_arabic(after)
+        || indian(before) && indian(after) && (drops_vowel(before) || drops_vowel(after))
+}
+
+fn is_arabic(c: char) -> bool {
+    let block = matches!(c, '\u{600}'..='\u{6FF}' | '\u{750}'..='\u{77F}' | '\u{870}'..='\u{8FF}');
+    block && c.is_alphabetic()
+}
+
+/// The virama of each Indian script.
+fn drops_vowel(c: char) -> bool {
+    matches!(
+        c,
+        '\u{94D}'
+            | '\u{9CD}'
+            | '\u{A4D}'
+            | '\u{ACD}'
+            | '\u{B4D}'
+            | '\u{BCD}'
+            | '\u{C4D}'
+            | '\u{CCD}'
+            | '\u{D4D}'
+            | '\u{DCA}'
+    )
+}
+
+/// An emoji that is a picture by itself.
+fn is_symbol(c: char) -> bool {
+    c.is_emoji_char() && !is_keycap(c) && !is_skin_tone(c) && !is_regional_indicator(c)
+}
+
+fn is_keycap(c: char) -> bool {
+    matches!(c, '0'..='9' | '#' | '*')
+}
+
+fn is_skin_tone(c: char) -> bool {
+    matches!(c, '\u{1F3FB}'..='\u{1F3FF}')
+}
+
+/// How many hidden letters after a black flag say that it is England's, Scotland's or
+/// Wales's. Those are the only ones with a picture.
+fn region_length(after: &[char]) -> usize {
+    let hidden = |c: char| char::from_u32(0xE0000 + u32::from(c));
+    let known = ["gbeng\u{7F}", "gbsct\u{7F}", "gbwls\u{7F}"];
+    let is = |region: &&str| region.chars().map(hidden).eq(after.iter().take(6).map(|c| Some(*c)));
+    if known.iter().any(is) { 6 } else { 0 }
+}
+
+/// Text direction controls, blank letters and characters without a picture. The ones
+/// that are sometimes needed are in `hides_something`.
 fn is_invisible(c: char) -> bool {
-    matches!(c, '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}'
-        | '\u{2028}' | '\u{2029}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+    matches!(c, '\u{AD}' | '\u{34F}' | '\u{61C}' | '\u{115F}' | '\u{1160}'
+        | '\u{17B4}' | '\u{17B5}' | '\u{180B}'..='\u{180F}' | '\u{200B}' | '\u{200E}'
+        | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{2800}'
+        | '\u{3164}' | '\u{FE00}'..='\u{FE0D}' | '\u{FEFF}' | '\u{FFA0}'
+        | '\u{FFF0}'..='\u{FFFC}' | '\u{13430}'..='\u{13442}' | '\u{16FE4}'
+        | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D159}' | '\u{1D173}'..='\u{1D17A}'
+        | '\u{E0000}'..='\u{E0FFF}')
 }
 
 #[cfg(test)]
@@ -85,6 +177,77 @@ mod tests {
         assert_eq!(name("Name", "  Café 🎧 ", 10).unwrap(), "Café 🎧");
         for bad in ["", "   ", "a\u{202E}b", "a\nb", "a\0b", "12345678901"] {
             assert!(name("Name", bad, 10).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn names_cannot_look_empty_or_like_another_name() {
+        for bad in [
+            "\u{3164}",
+            "\u{2800}",
+            "\u{200D}",
+            "a\u{AD}b",
+            "a\u{61C}b",
+            "a\u{180E}b",
+            "a\u{E0041}b",
+            "a\u{200D}b",
+            "a\u{FE0F}b",
+            "👍\u{200D}",
+            "👩\u{200D}\u{200D}💻",
+            "🏴\u{E0067}",
+            "🏴\u{E0067}\u{E007F}\u{E007F}\u{E0067}",
+            // Other hidden text in a flag, and a flag that has no picture.
+            "🏴\u{E0068}\u{E0069}\u{E007F}",
+            "🏴\u{E0075}\u{E0073}\u{E0063}\u{E0061}\u{E007F}",
+            "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}",
+            "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}\u{E007F}",
+            // Characters without a picture.
+            "\u{1D159}",
+            "\u{13430}",
+            "\u{13442}",
+            "\u{16FE4}",
+            "\u{FFFC}",
+            // Joiners and selectors where they do nothing.
+            "東\u{200D}京",
+            "한\u{200D}국",
+            "さ\u{200C}く",
+            "ש\u{200D}ל",
+            "ệ\u{200D}ể",
+            "क\u{200D}ख",
+            "س\u{200D}ل",
+            "س\u{200C}\u{200C}ل",
+            "1\u{200D}2",
+            "👍\u{FE0F}\u{FE0F}",
+            "👍\u{200D}\u{FE0F}\u{200D}\u{FE0F}",
+            "👍🏽\u{FE0F}",
+            "Jose\u{301}\u{FE0F}",
+            "—\u{FE0F}",
+            "1\u{FE0F}",
+            "a\u{FE0F}\u{20E3}",
+        ] {
+            assert!(name("Name", bad, 40).is_err(), "{bad:?}");
+        }
+        for good in [
+            "👩\u{200D}💻",
+            "👩🏽\u{200D}❤\u{FE0F}\u{200D}👨🏿",
+            "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} Ann",
+            "🏴",
+            "🏴\u{200D}☠\u{FE0F}",
+            "🇨🇦",
+            "1\u{FE0F}\u{20E3}",
+            "می\u{200C}خواهم",
+            "क्\u{200D}ष",
+            "র\u{200D}্যাব",
+            "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+            "🏴\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}",
+            "🏳\u{FE0F}\u{200D}🌈",
+            "👁\u{FE0F}\u{200D}🗨\u{FE0F}",
+            "👨\u{200D}👩\u{200D}👧",
+            "☀\u{FE0E}",
+            "Jose\u{301}",
+            "Zoë 東京 한국",
+        ] {
+            assert_eq!(name("Name", good, 40).unwrap(), good);
         }
     }
 
