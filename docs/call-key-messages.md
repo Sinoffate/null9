@@ -14,6 +14,8 @@ They use the same WebSocket as [live updates](server-api.md#live-updates), after
   and nothing after it. This covers key packages, group information, proposals, commits
   and welcomes. Proposals and commits are always a `PublicMessage`.
 - **`group_id`** is a UUID. The MLS group id is its 16 bytes, in the usual order.
+- **`confirmation_tag`** is the encoded `MAC` from RFC 9420, section 6.1: one byte for
+  the length, then the 32 bytes of the tag.
 - **`epoch`** is a JSON number, and always the epoch that the group is in when the
   message is made. A commit with `epoch` 7 ends epoch 7 and starts epoch 8.
 - **One connection** speaks for a device in a call: the one that last sent `call_join`
@@ -137,9 +139,17 @@ A refusal never says more than this, and the server never logs the contents.
 
 | What | Limit, before base64 |
 | --- | --- |
-| `key_package` | 8 KB |
+| `key_package` | 2 KB. One is about 350 bytes |
 | `commit`, `welcome`, `group_info`, each | 64 KB |
-| One frame from the app | 192 KB, up from 64 KB today |
+| One frame from the app | 192 KB with base64, up from 64 KB today |
+| One frame from the server | 512 KB with base64. The app closes the connection on anything larger |
+
+With 100 devices, a list that adds the other 99 at once is 44 KB, its commit 4 KB and its
+welcome 40 KB, measured with OpenMLS 0.10.0. If all 99 key packages were as large as
+allowed, the list would be about 300 KB with base64.
+
+A key package must also be valid for at least another 24 hours, because nobody can join
+once a member's has expired. The default in OpenMLS is about 12 weeks.
 
 ## An example
 
