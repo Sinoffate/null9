@@ -10,6 +10,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query},
+    log::{self, Entry},
     overrides::{self, Override, Place},
     permissions::Permissions,
     previews::{self, Trial},
@@ -234,6 +235,8 @@ pub async fn create(
     .bind(follows_group)
     .execute(&mut *tx)
     .await?;
+    let entry = Entry::new("channel_created").place(Place::Channel(id)).detail("name", &name);
+    entry.detail("kind", body.kind).add(&mut tx, &access).await?;
     for change in &body.overrides {
         overrides::write(&mut tx, &access, Place::Channel(id), held, change).await?;
     }
@@ -268,8 +271,8 @@ pub async fn update(
     let topic = body.topic.map(|t| text::line("The topic", &t, 250)).transpose()?;
     let mut tx = app.db.begin().await?;
     let access = manage_one(&mut tx, channel_id, caller, Permissions::MANAGE_CHANNELS).await?;
-    let (old_group, followed): (Option<Uuid>, bool) =
-        sqlx::query_as("SELECT group_id, follows_group FROM channels WHERE id = $1")
+    let (old_name, old_topic, old_group, followed): (String, String, Option<Uuid>, bool) =
+        sqlx::query_as("SELECT name, topic, group_id, follows_group FROM channels WHERE id = $1")
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
@@ -308,13 +311,22 @@ pub async fn update(
          WHERE id = $1",
     )
     .bind(channel_id)
-    .bind(name)
-    .bind(topic)
+    .bind(&name)
+    .bind(&topic)
     .bind(group)
     .bind(follow)
     .bind(body.position)
     .execute(&mut *tx)
     .await?;
+    // Not which groups: the other one may be hidden from whoever reads this.
+    Entry::new("channel_updated")
+        .place(Place::Channel(channel_id))
+        .change("name", &old_name, name.as_ref().unwrap_or(&old_name))
+        .change("topic", &old_topic, topic.as_ref().unwrap_or(&old_topic))
+        .change("moved", false, moved)
+        .change("follows_group", followed, follow)
+        .add_if_changed(&mut tx, &access)
+        .await?;
     events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;
     if new_overrides {
         events::emit(&mut tx, access.server_id, Event::AccessChanged).await?;
@@ -331,6 +343,13 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let access = manage_one(&mut tx, channel_id, caller, Permissions::MANAGE_CHANNELS).await?;
+    let place = Place::Channel(channel_id);
+    let name: String = sqlx::query_scalar("SELECT name FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    Entry::new("channel_deleted").place(place).detail("name", name).add(&mut tx, &access).await?;
+    log::before_deleting(&mut tx, access.server_id, place).await?;
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *tx).await?;
     events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
@@ -366,6 +385,8 @@ pub async fn create_group(
     .fetch_one(&mut *tx)
     .await?;
     group.permissions = access.server;
+    let entry = Entry::new("group_created").place(Place::Group(group.id));
+    entry.detail("name", &group.name).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(group)))
@@ -380,6 +401,7 @@ pub async fn update_group(
     let name = body.name.map(|n| text::name("The group name", &n, 60)).transpose()?;
     let mut tx = app.db.begin().await?;
     let access = manage_group(&mut tx, server_id, group_id, caller).await?;
+    let old_name = group_name(&mut tx, group_id).await?;
     let mut group: Group = sqlx::query_as(
         "UPDATE channel_groups SET name = coalesce($3, name), position = coalesce($4, position)
          WHERE id = $1 AND server_id = $2 RETURNING id, name, position",
@@ -391,6 +413,8 @@ pub async fn update_group(
     .fetch_one(&mut *tx)
     .await?;
     group.permissions = access.group(group_id);
+    let entry = Entry::new("group_updated").place(Place::Group(group_id));
+    entry.change("name", old_name, &group.name).add_if_changed(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
     Ok(Json(group))
@@ -404,13 +428,17 @@ pub async fn delete_group(
     Path((server_id, group_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
-    manage_group(&mut tx, server_id, group_id, caller).await?;
+    let access = manage_group(&mut tx, server_id, group_id, caller).await?;
     let followers: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM channels WHERE group_id = $1 AND follows_group")
             .bind(group_id)
             .fetch_all(&mut *tx)
             .await?;
     overrides::stop_following(&mut tx, &followers).await?;
+    let place = Place::Group(group_id);
+    let name = group_name(&mut tx, group_id).await?;
+    Entry::new("group_deleted").place(place).detail("name", name).add(&mut tx, &access).await?;
+    log::before_deleting(&mut tx, server_id, place).await?;
     sqlx::query("DELETE FROM channel_groups WHERE id = $1")
         .bind(group_id)
         .execute(&mut *tx)
@@ -418,6 +446,14 @@ pub async fn delete_group(
     events::emit(&mut tx, server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn group_name(db: &mut PgConnection, group_id: Uuid) -> Result<String> {
+    let name = sqlx::query_scalar("SELECT name FROM channel_groups WHERE id = $1")
+        .bind(group_id)
+        .fetch_one(db)
+        .await?;
+    Ok(name)
 }
 
 /// Locks the server, then checks that the caller may manage this group.

@@ -1,8 +1,9 @@
 # Call keys
 
 How the people in a call agree on keys that no server sees. The choice of MLS and
-OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). Nothing here is
-built yet.
+OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
+for groups and commits, and the app's side of a group, are in `call-keys/`. The app does
+not use them yet.
 
 ## The idea
 
@@ -324,6 +325,9 @@ From step 3 it also stores each device's public key, next to the session.
 - **Faking by a removed person.** With the media server's help, they could fake audio
   until the old keys are overwritten.
 - **Blocking.** A hostile server can always refuse, delay or end a call.
+- **Reading the app's memory.** OpenMLS's own store deletes old secrets without
+  overwriting them first, so someone who can already read the app's memory might find
+  them. Nothing is written to disk, and media keys are overwritten.
 - A device that is already compromised, or a person who records the call.
 
 ## What gets built when

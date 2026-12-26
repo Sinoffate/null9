@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use sqlx::PgConnection;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -20,6 +21,10 @@ pub struct Access {
     pub highest_role: i32,
     /// What they may do in the server as a whole.
     pub server: Permissions,
+    /// During a timeout, when it ends. The owner cannot have one.
+    pub timed_out_until: Option<OffsetDateTime>,
+    /// What their roles allow, without regard to a timeout.
+    from_roles: Permissions,
     /// The overrides that apply to this person, by the id of the channel or group.
     overrides: HashMap<Uuid, Layers>,
     roles: Vec<Held>,
@@ -39,15 +44,18 @@ impl Access {
         server_id: Uuid,
         user_id: Uuid,
     ) -> Result<Option<Self>> {
-        let owner: Option<Uuid> = sqlx::query_scalar(
-            "SELECT s.owner_id FROM servers s JOIN members m ON m.server_id = s.id
+        let found: Option<(bool, Option<OffsetDateTime>)> = sqlx::query_as(
+            "SELECT s.owner_id = m.user_id, t.until
+             FROM servers s JOIN members m ON m.server_id = s.id
+             LEFT JOIN timeouts t ON t.server_id = s.id AND t.user_id = m.user_id
+                 AND t.until > clock_timestamp()
              WHERE s.id = $1 AND m.user_id = $2",
         )
         .bind(server_id)
         .bind(user_id)
         .fetch_optional(&mut *db)
         .await?;
-        let Some(owner) = owner else { return Ok(None) };
+        let Some((is_owner, until)) = found else { return Ok(None) };
 
         let roles: Vec<Held> = sqlx::query_as(
             "SELECT r.id, r.position, r.permissions FROM roles r
@@ -58,7 +66,12 @@ impl Access {
         .bind(user_id)
         .fetch_all(&mut *db)
         .await?;
-        Self::build(db, server_id, user_id, owner == user_id, roles).await.map(Some)
+        let mut access = Self::build(db, server_id, user_id, is_owner, roles).await?;
+        if !is_owner && until.is_some() {
+            access.timed_out_until = until;
+            access.server = access.server & Permissions::TIMED_OUT;
+        }
+        Ok(Some(access))
     }
 
     /// What a member would have with only this role, and the one everybody has.
@@ -113,7 +126,17 @@ impl Access {
                 overrides.entry(place).or_default().add(layer, allow, deny);
             }
         }
-        Ok(Self { server_id, user_id, is_owner, highest_role, server, overrides, roles })
+        Ok(Self {
+            server_id,
+            user_id,
+            is_owner,
+            highest_role,
+            server,
+            timed_out_until: None,
+            from_roles: server,
+            overrides,
+            roles,
+        })
     }
 
     /// What they may do in one channel of this server.
@@ -128,7 +151,8 @@ impl Access {
     /// overrides. It does not let them see or change those overrides.
     pub fn group(&self, group_id: Uuid) -> Permissions {
         let layers = self.overrides.get(&group_id).copied().unwrap_or_default();
-        if self.can_view(group_id) || layers.decides(Permissions::VIEW_CHANNEL).is_some() {
+        let settled = layers.decides(Permissions::VIEW_CHANNEL).is_some();
+        if self.can_view(group_id) || settled || self.timed_out_until.is_some() {
             return self.at(group_id);
         }
         layers.apply_unseen(self.server) & Permissions::MANAGE_CHANNELS
@@ -144,10 +168,12 @@ impl Access {
 
     /// Only for the id of a channel or group that is known to be in this server.
     fn at(&self, place: Uuid) -> Permissions {
-        if self.server == Permissions::ALL {
-            return Permissions::ALL;
-        }
-        self.overrides.get(&place).copied().unwrap_or_default().apply(self.server)
+        let held = if self.from_roles == Permissions::ALL {
+            Permissions::ALL
+        } else {
+            self.overrides.get(&place).copied().unwrap_or_default().apply(self.from_roles)
+        };
+        if self.timed_out_until.is_some() { held & Permissions::TIMED_OUT } else { held }
     }
 
     /// What settles one permission in a channel, using the same data as `channel`.
@@ -158,7 +184,13 @@ impl Access {
         if self.is_owner {
             return Reason::Owner;
         }
-        if self.server == Permissions::ALL {
+        if self.timed_out_until.is_some()
+            && !Permissions::TIMED_OUT.contains(permission)
+            && self.can_view(channel_id)
+        {
+            return Reason::Timeout;
+        }
+        if self.from_roles == Permissions::ALL {
             return Reason::Administrator(holders(Permissions::ADMINISTRATOR));
         }
         if permission != Permissions::VIEW_CHANNEL && !self.can_view(channel_id) {
@@ -225,6 +257,8 @@ pub enum Reason {
     /// These roles make them an administrator.
     Administrator(Vec<Uuid>),
     CannotView,
+    /// They are timed out, whatever else would apply.
+    Timeout,
     Override(Layer),
     /// These roles allow it. None of them means that it was never given.
     Roles(Vec<Uuid>),
