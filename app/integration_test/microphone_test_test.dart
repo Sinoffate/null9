@@ -1,10 +1,21 @@
 // Plays the machine's real microphone back. See ../README.md.
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:null9/call/microphone_test.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  // Other programs may be recording on this machine too.
+  late Set<String> before;
+  setUp(() async => before = await _recorders());
+
+  Future<void> expectMicrophoneFree() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect((await _recorders()).difference(before), isEmpty);
+  }
 
   testWidgets('hears the microphone, and nothing after it stops', (_) async {
     final test = LoopbackMicrophoneTest();
@@ -18,15 +29,40 @@ void main() {
       if (level > loudest) loudest = level;
     }
     expect(loudest, greaterThan(0.01));
+    expect((await _recorders()).difference(before), isNotEmpty);
     await test.stop();
     expect(await test.level(), 0);
+    await expectMicrophoneFree();
   });
 
-  testWidgets('stopping while it starts leaves nothing running', (_) async {
+  testWidgets('stopping while it starts lets go of the microphone', (_) async {
     final test = LoopbackMicrophoneTest();
     final starting = test.start();
     await test.stop();
     await starting;
-    expect(await test.level(), 0);
+    await expectMicrophoneFree();
   });
+
+  testWidgets('starting twice and stopping lets go of it too', (_) async {
+    final test = LoopbackMicrophoneTest();
+    final starting = [test.start(), test.start()];
+    await test.stop();
+    await Future.wait(starting);
+    await expectMicrophoneFree();
+  });
+}
+
+/// Who is recording, from the sound server. The test's own level is no proof,
+/// because it reads 0 once it lost track of a microphone it left open.
+Future<Set<String>> _recorders() async {
+  final result = await Process.run('pactl', [
+    'list',
+    'short',
+    'source-outputs',
+  ]);
+  expect(result.exitCode, 0, reason: '${result.stderr}');
+  return (result.stdout as String)
+      .split('\n')
+      .where((line) => line.isNotEmpty)
+      .toSet();
 }

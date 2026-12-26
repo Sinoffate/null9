@@ -7,6 +7,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/microphone_test.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -38,6 +39,7 @@ void main() {
     final input = VoiceInput(
       calls: a,
       watcher: KeySystem.current.createWatcher(appId: 'test'),
+      test: LoopbackMicrophoneTest(),
       save: (_) async {},
       settings: const VoiceSettings(
         mode: VoiceMode.pushToTalk,

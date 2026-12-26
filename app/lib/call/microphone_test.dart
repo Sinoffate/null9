@@ -27,9 +27,11 @@ class LoopbackMicrophoneTest implements MicrophoneTest {
 
   @override
   Future<void> start({AudioDevice? microphone, AudioDevice? speaker}) async {
-    await stop();
+    // Take the old one's place before any wait, so that stop() always finds this one.
+    final old = _loop;
     final loop = _loop = _Loop();
     try {
+      await old?.close();
       await loop.open(microphone, speaker);
     } on Object {
       await loop.close();
@@ -58,6 +60,7 @@ class _Loop {
   var _isClosed = false;
 
   Future<void> open(AudioDevice? microphone, AudioDevice? speaker) async {
+    _check();
     if (microphone != null) await rtc.Helper.selectAudioInput(microphone.id);
     if (speaker != null) await rtc.Helper.selectAudioOutput(speaker.id);
     // The same clean-up of the sound as in a call.
@@ -82,7 +85,12 @@ class _Loop {
       rtc.RTCIceCandidate candidate,
     ) {
       if (_isClosed) return;
-      isConnected ? end.addCandidate(candidate) : waiting.add(candidate);
+      if (isConnected) {
+        // It fails when the test stops at that moment, and then it doesn't matter.
+        end.addCandidate(candidate).ignore();
+      } else {
+        waiting.add(candidate);
+      }
     }
 
     from.onIceCandidate = (candidate) => pass(to, forTo, candidate);

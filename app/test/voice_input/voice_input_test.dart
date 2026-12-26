@@ -7,11 +7,13 @@ import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
 import '../fake_call_service.dart';
+import 'fake_microphone.dart';
 import 'fake_watcher.dart';
 
 void main() {
   late FakeCallService calls;
   late FakeWatcher watcher;
+  late FakeTest microphoneTest;
   late VoiceInput input;
   late List<VoiceSettings> saved;
 
@@ -29,10 +31,12 @@ void main() {
     fakeAsync((async) {
       calls = FakeCallService();
       watcher = FakeWatcher();
+      microphoneTest = FakeTest();
       saved = [];
       input = VoiceInput(
         calls: calls,
         watcher: watcher,
+        test: microphoneTest,
         save: (settings) async => saved.add(settings),
         settings: settings,
       );
@@ -56,6 +60,14 @@ void main() {
       watcher.hold(false);
       async.elapse(const Duration(seconds: 1));
       expect(calls.isMicrophoneOpen, isFalse);
+    });
+  });
+
+  test('joining ends a microphone test first', () {
+    run(talkKey, (async) {
+      microphoneTest.start();
+      join(async);
+      expect(microphoneTest.isRunning, isFalse);
     });
   });
 

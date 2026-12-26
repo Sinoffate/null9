@@ -75,6 +75,39 @@ void main() {
     expect(changes, [true, false, true]);
   });
 
+  test(
+    'stopping without waiting for the start leaves nothing running',
+    () async {
+      final folder = await Directory.systemTemp.createTemp('null9-bus');
+      final server = DBusServer();
+      final address = await server.listenAddress(
+        DBusAddress.unix(path: '${folder.path}/bus'),
+      );
+      addTearDown(() async {
+        await server.close();
+        await folder.delete(recursive: true);
+      });
+      final reader = FakeReader()..down = true;
+      final watcher = LockAwareWatcher(
+        PollingWatcher(() => reader),
+        connect: () => DBusClient(address),
+      );
+      final result = watcher.start(HoldKey.v);
+      await watcher.stop();
+      expect((await result as CannotWatch).reason, CannotWatchReason.stopped);
+      await settle();
+      expect(watcher.isHeld, isFalse);
+
+      // And while it waits for the bus.
+      final later = watcher.start(HoldKey.v);
+      await Future<void>.delayed(Duration.zero);
+      await watcher.stop();
+      expect((await later as CannotWatch).reason, CannotWatchReason.stopped);
+      await settle();
+      expect(watcher.isHeld, isFalse);
+    },
+  );
+
   test('works on a desktop without a session bus', () async {
     final reader = FakeReader();
     final watcher = LockAwareWatcher(

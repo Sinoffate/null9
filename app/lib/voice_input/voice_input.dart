@@ -5,6 +5,7 @@ import 'package:global_keys/global_keys.dart';
 
 import '../call/call_access.dart';
 import '../call/call_service.dart';
+import '../call/microphone_test.dart';
 import 'voice_gate.dart';
 import 'voice_settings.dart';
 
@@ -16,6 +17,7 @@ class VoiceInput extends ChangeNotifier {
   VoiceInput({
     required this.calls,
     required this.watcher,
+    required this.test,
     required this.save,
     this._settings = const VoiceSettings(),
   }) {
@@ -32,6 +34,10 @@ class VoiceInput extends ChangeNotifier {
 
   /// Null where the system has no way to watch a key.
   final HoldWatcher? watcher;
+
+  /// The test that the settings use. It picks devices for the whole app, so it
+  /// has to end before a call begins.
+  final MicrophoneTest test;
 
   /// Keeps the settings on this device.
   final Future<void> Function(VoiceSettings settings) save;
@@ -65,8 +71,10 @@ class VoiceInput extends ChangeNotifier {
   late final _speaker = _Device('speaker', calls.speakers, calls.useSpeaker);
 
   /// Joins with the microphone closed, whatever the mode.
-  Future<void> join(CallAccess access) =>
-      calls.join(access, microphoneOpen: false);
+  Future<void> join(CallAccess access) async {
+    await test.stop();
+    await calls.join(access, microphoneOpen: false);
+  }
 
   Future<void> change(VoiceSettings settings) async {
     final old = _settings;

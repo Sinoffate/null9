@@ -3,28 +3,10 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/call_service.dart';
-import 'package:null9/call/microphone_test.dart';
 import 'package:null9/voice_input/sound_settings.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
-class FakeTest implements MicrophoneTest {
-  var isRunning = false;
-  var fails = false;
-  AudioDevice? microphone;
-
-  @override
-  Future<void> start({AudioDevice? microphone, AudioDevice? speaker}) async {
-    if (fails) throw const CallException('Could not test the microphone.');
-    this.microphone = microphone;
-    isRunning = true;
-  }
-
-  @override
-  Future<void> stop() async => isRunning = false;
-
-  @override
-  Future<double> level() async => isRunning ? 0.4 : 0;
-}
+import 'fake_microphone.dart';
 
 void main() {
   late FakeTest test;

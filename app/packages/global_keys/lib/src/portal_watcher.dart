@@ -45,14 +45,17 @@ class PortalWatcher implements HoldWatcher {
 
   @override
   Future<StartResult> start(HoldTrigger trigger) async {
-    await stop();
     if (trigger is! HoldKey || trigger.shortcutName == null) {
+      await stop();
       return const CannotWatch(CannotWatchReason.triggerNotSupported);
     }
+    // Take the old one's place before any wait, so that stop() always finds this one.
+    final old = _connection;
     final connection = _connection = _Connection(
       _connect(),
       ShortcutSignals(_state, silenceLimit: silenceLimit),
     );
+    await old?.close();
     StartResult result;
     try {
       result = await connection.bind(appId, trigger);
@@ -100,7 +103,10 @@ class _Closed implements Exception {}
 
 /// One connection to the desktop, for one chosen key.
 class _Connection {
-  _Connection(this._client, this._signals);
+  _Connection(this._client, this._signals) {
+    // Nobody may be waiting when it closes.
+    _closed.future.ignore();
+  }
 
   final DBusClient _client;
   final ShortcutSignals _signals;
@@ -113,9 +119,8 @@ class _Connection {
   Future<void> get closed => _closed.future.then((_) {}, onError: (_) {});
 
   Future<StartResult> bind(String appId, HoldKey key) async {
-    // Nobody may be waiting when it closes.
-    _closed.future.ignore();
-    await _client.ping();
+    if (_closed.isCompleted) throw _Closed();
+    await Future.any([_client.ping(), _closed.future]);
     await _register(appId);
     final version = await _version();
     if (version < 1) {
@@ -244,7 +249,9 @@ class _Connection {
       _on(changes, (locked) => _signals.lockChanged(locked: locked));
     }
     // The bus answers in order, so every subscription above is in place after this.
-    await _client.ping();
+    await Future.any([_client.ping(), _closed.future]);
+    final locked = await Future.any([isScreenLocked(_client), _closed.future]);
+    if (locked) _signals.lockChanged(locked: true);
   }
 
   void _on<T>(Stream<T> stream, void Function(T) handle) {

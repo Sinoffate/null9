@@ -119,7 +119,7 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9` there.
 
 `integration_test/` makes real calls. It needs a desktop, a microphone that hears some sound,
-speakers, X11 with `xdotool`, and a local media server:
+speakers, X11 with `xdotool`, PulseAudio's `pactl`, and a local media server:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1

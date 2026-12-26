@@ -21,6 +21,7 @@ class LockAwareWatcher implements HoldWatcher {
   final _state = HeldState();
   DBusClient? _client;
   var _locked = false;
+  var _turn = 0;
 
   @override
   Stream<bool> get changes => _state.changes;
@@ -33,7 +34,12 @@ class LockAwareWatcher implements HoldWatcher {
 
   @override
   Future<StartResult> start(HoldTrigger trigger) async {
+    // Counted before any wait, so that a later stop() or start() always wins.
+    final turn = ++_turn;
+    const overtaken = CannotWatch(CannotWatchReason.stopped);
+    await _inner.stop();
     await _stopListening();
+    if (turn != _turn) return overtaken;
     final client = _client = _tryConnect();
     if (client != null) {
       for (final changes in screenLockChanges(client)) {
@@ -43,12 +49,16 @@ class LockAwareWatcher implements HoldWatcher {
           _update();
         }, onError: (_) {});
       }
+      var locked = false;
       try {
         // The bus answers in order, so the subscriptions are in place after this.
-        await client.ping();
+        await client.ping().timeout(const Duration(seconds: 1));
+        locked = await isScreenLocked(client);
       } on Object {
         // A desktop without a session bus has no lock signal to miss.
       }
+      if (turn != _turn) return overtaken;
+      if (locked) _locked = true;
     }
     return _inner.start(trigger);
   }
@@ -65,6 +75,7 @@ class LockAwareWatcher implements HoldWatcher {
 
   @override
   Future<void> stop() async {
+    _turn++;
     await _inner.stop();
     await _stopListening();
   }

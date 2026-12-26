@@ -21,6 +21,11 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 60));
       }
 
+      // Xvfb resets when its last client leaves, and refuses the next one meanwhile. A real
+      // desktop always has clients, so be one while the watcher restarts.
+      final client = X11Reader.open();
+      addTearDown(client.close);
+
       final watcher = PollingWatcher(X11Reader.open);
       final changes = <bool>[];
       watcher.changes.listen(changes.add);
