@@ -204,6 +204,13 @@ void main() {
       expect(message('quoted'), findsOneWidget);
     });
 
+    _testDesktop('shows files, also without any text', (tester) async {
+      const file = SharedFile(id: 'f1', name: 'notes.pdf', size: 1200);
+      api.post('netcode', '', files: [file]);
+      await open(tester);
+      expect(find.text('notes.pdf'), findsOneWidget);
+    });
+
     _testDesktop('has no box where the person may not write', (tester) async {
       await open(tester);
       await tapOn(tester, find.text('releases'));
@@ -650,6 +657,22 @@ void main() {
       api.post('netcode', 'needle');
       await tapOn(tester, button('Try again'));
       expect(find.text('1 message for needle'), findsOneWidget);
+    });
+
+    _testDesktop('shows files in search and in followed threads', (
+      tester,
+    ) async {
+      const file = SharedFile(id: 'f1', name: 'notes.pdf', size: 1200);
+      final root = api.post('releases', 'needle', files: [file]);
+      api
+        ..post('releases', 'reply', root: root.id)
+        ..followed.add(root.id);
+      await open(tester);
+      await search(tester, 'needle');
+      expect(find.text('notes.pdf'), findsOneWidget);
+      await tapOn(tester, find.text('Threads'));
+      expect(find.text('notes.pdf'), findsOneWidget);
+      expect(find.byTooltip('Stop following'), findsOneWidget);
     });
 
     _testDesktop('lists followed threads and opens one', (tester) async {
