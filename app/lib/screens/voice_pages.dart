@@ -64,6 +64,7 @@ class _SoundPageState extends State<SoundPage> {
         speakers: voice.calls.speakers,
         test: voice.test,
         callLevel: _level,
+        canHoldKey: voice.watcher != null,
       ),
     );
   }
