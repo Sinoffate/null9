@@ -15,8 +15,9 @@ too, so mute, deafen and leave stay in reach on every one of them.
   own answer, so a screen cannot disagree with what the server does.
 - Something a person may not change is shown with the reason, not hidden, as long as they
   may see it. Menus leave out actions that the person cannot use.
-- Nothing names or counts a channel that the viewer may not see. The screen says only that
-  some channels are not shown.
+- Nothing names or counts a channel that the viewer may not see. Previews, channel counts
+  and the "why" answer always say "Channels you can't see are not listed", even when
+  nothing is hidden, so the sentence itself gives nothing away.
 - In the channel list, a channel group has its own heading, with its voice channels first.
   Channels outside a group stay under "Voice" and "Text".
 - On Android, the settings are the same in one column. Only the screens that people need
@@ -51,8 +52,14 @@ what will happen.
 | Channels that change, and channels that stay as they are | Which channels follow the group |
 | People who will be taken out of a call | Who loses access to a voice channel |
 
-If anything changed between the trial run and saving, the server refuses and the app shows
-the new result.
+- If anything changed between the trial run and saving, the server refuses and the app
+  shows the new result.
+- The server refuses the whole change if any part of it affects the viewer, or someone
+  ranked at or above them. The screen then says which role or person stopped it, and
+  nothing is saved.
+- Someone may control one channel without having a ranked role. For them the exceptions
+  list has no button to add a person, and says "You need a ranked role to make exceptions
+  for people".
 
 ## Why can they do this?
 
@@ -94,7 +101,9 @@ move with buttons, so ordering works by keyboard.
 
 - "Volume for you" changes only what the viewer hears. "Mute for everyone" is kept apart
   from it and named so that nobody mixes them up.
-- "Move to a voice channel" lists only channels that both people may join.
+- "Move to a voice channel" lists the channels where the viewer may move people. If the
+  person may not join the chosen one, the server refuses and nobody is moved.
+- Only someone who could give a timeout can end it.
 - Removing someone asks first.
 
 | Shows | Needs |
@@ -106,16 +115,23 @@ move with buttons, so ordering works by keyboard.
 
 ![Android call after a moderator muted this person](android-moderator-mute.png)
 
+![Android call after being moved to another voice channel](android-moved.png)
+
 ![Android chat while timed out](android-timed-out.png)
 
+- **Muted, moved or taken out of a call:** the app says what happened and who did it.
 - **Muted by a moderator** is a separate state from muting yourself. Mute still works
   during it. When a moderator ends it, the person goes back to their own setting, so
   nobody's microphone turns on after they muted themselves.
+- While muted by a moderator, someone can still share a screen, but without its sound.
+  Screen sound always needs the permission to speak as well as to share a screen, and the
+  share window says so when it is missing.
+- **Moved:** the person arrives muted and chooses when to speak. They may go back.
 - **Timed out:** the message box is replaced by the time it ends. It comes back by itself.
 
 | Shows | Needs |
 | --- | --- |
-| Muted by a moderator | Sent to the person as well as the call |
+| Muted by a moderator, moved or taken out | The action and who did it, sent to that person |
 | When a timeout ends | The end time, sent to the person |
 
 ## Log
@@ -126,6 +142,7 @@ move with buttons, so ordering works by keyboard.
 | --- | --- |
 | Who did what, to whom and when | Entries in pages, newest first |
 | Filters for the kind of change and who made it | The same filters on the server |
-| "Something in a channel you cannot see" | Entries with private names already removed by the server |
+| Only entries the viewer may see | Entries about other channels left out by the server |
 
-The log never holds message text. Entries are deleted after 90 days.
+The log always says that entries about channels the viewer can't see are not listed. It
+never holds message text. Entries are deleted after 90 days.
