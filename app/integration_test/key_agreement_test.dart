@@ -1,7 +1,10 @@
 // The app's half of the call keys against a real Null9 server. The README says how to
 // run it.
+// The server limits how fast people can sign up, so a test may have to wait.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -11,44 +14,15 @@ import 'package:null9/call/key_agreement.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/media_keys.dart';
 
-final _server = Platform.environment['NULL9_SERVER'] ?? '127.0.0.1:8080';
-final _password = Platform.environment['NULL9_PASSWORD'] ?? '';
-
-Future<dynamic> _ask(
-  String method,
-  String path, {
-  String? token,
-  Object? body,
-}) async {
-  final client = HttpClient();
-  final request = await client.openUrl(
-    method,
-    Uri.parse('http://$_server/api/v1$path'),
-  );
-  if (token != null) request.headers.set('Authorization', 'Bearer $token');
-  if (body != null) {
-    request.headers.contentType = ContentType.json;
-    request.write(jsonEncode(body));
-  }
-  final response = await request.close();
-  final text = await utf8.decodeStream(response);
-  client.close();
-  if (response.statusCode == HttpStatus.tooManyRequests) {
-    await Future<void>.delayed(const Duration(seconds: 2));
-    return _ask(method, path, token: token, body: body);
-  }
-  if (response.statusCode >= 300) throw StateError('$method $path: $text');
-  return text.isEmpty ? null : jsonDecode(text);
-}
+import 'test_server.dart';
 
 /// One person with a real connection and real keys.
 class _Person {
-  _Person(this.token, this.id, this.me, String channel)
-    : device = CallDevice(identity: me) {
+  _Person(this.server, this.me) : device = CallDevice(identity: me) {
     keys = KeyAgreement(
-      channelId: channel,
+      channelId: server.channelId,
       device: device,
-      keys: media = MediaKeys(
+      keys: MediaKeys(
         me: me,
         write: (sender, slot, key) async =>
             slots[(sender, slot)] = Uint8List.fromList(key),
@@ -57,60 +31,30 @@ class _Person {
       ),
       send: (message) {
         said.add(message['type']! as String);
-        socket?.add(jsonEncode(message));
+        server.send(message);
       },
       onChanged: () => phases.add(keys.phase),
     );
+    server.messages.listen((message) {
+      heard.add(
+        '${message['type']} ${message['reason'] ?? message['code'] ?? ''}'
+            .trim(),
+      );
+      groupId = message['group_id'] ?? groupId;
+      keys.receive(message);
+    });
   }
 
-  static Future<_Person> enter(
-    Map<String, dynamic> account,
-    String channel,
-  ) async {
-    final token = account['token'] as String;
-    final id = (account['account'] as Map)['id'] as String;
-    final sessions = await _ask('GET', '/me/sessions', token: token) as List;
-    final session = sessions.singleWhere((s) => (s as Map)['current'] == true);
-    final person = _Person(token, id, '$id:${(session as Map)['id']}', channel);
-    await person.connect();
-    return person;
-  }
-
-  final String token;
-  final String id;
+  final TestPerson server;
   final String me;
   final CallDevice device;
   late final KeyAgreement keys;
-  late final MediaKeys media;
   final slots = <(String, int), Uint8List>{};
   final said = <String>[];
   final heard = <String>[];
   final phases = <KeyPhase>[];
   int? sending;
   Object? groupId;
-  WebSocket? socket;
-
-  Future<void> connect() async {
-    final next = await WebSocket.connect(
-      'ws://$_server/api/v1/live',
-      headers: {'Authorization': 'Bearer $token'},
-    );
-    next.add(jsonEncode({'type': 'resume', 'cursors': <String, int>{}}));
-    next.listen((text) {
-      final message = jsonDecode(text as String) as Map<String, Object?>;
-      final type = message['type']! as String;
-      if (!type.startsWith('call_')) return;
-      heard.add('$type ${message['reason'] ?? message['code'] ?? ''}'.trim());
-      groupId = message['group_id'] ?? groupId;
-      keys.receive(message);
-    });
-    socket = next;
-  }
-
-  Future<void> disconnect() async {
-    await socket!.close();
-    socket = null;
-  }
 
   @override
   String toString() =>
@@ -142,65 +86,29 @@ bool _together(List<_Person> all) {
 }
 
 void main() {
-  late Map<String, dynamic> ann;
-  late String server;
-  late String channel;
+  late TestCall call;
   late List<_Person> people;
-  var names = 0;
 
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(loadCallKeyLibrary);
 
-  Future<Map<String, dynamic>> account() async {
-    final invite = await _ask(
-      'POST',
-      '/servers/$server/invites',
-      token: ann['token'] as String,
-      body: <String, Object?>{},
-    );
-    return await _ask(
-      'POST',
-      '/register',
-      body: {
-        'invite': (invite as Map)['code'],
-        'username': 'p${DateTime.now().microsecondsSinceEpoch}${names++}',
-        'password': 'long enough password',
-      },
-    ) as Map<String, dynamic>;
-  }
+  setUp(() async {
+    people = [];
+    call = await TestCall.create();
+  });
 
   Future<_Person> person() async {
-    final one = await _Person.enter(await account(), channel);
+    final server = await call.person();
+    final me = (await server.access()).identity;
+    final one = _Person(server, me);
     people.add(one);
     return one;
   }
 
-  setUp(() async {
-    people = [];
-    ann = await _ask(
-      'POST',
-      '/sign-in',
-      body: {'username': 'ann', 'password': _password},
-    );
-    final token = ann['token'] as String;
-    server =
-        (await _ask('POST', '/servers', token: token, body: {'name': 'Test'})
-                as Map)['id']
-            as String;
-    channel =
-        (await _ask(
-              'POST',
-              '/servers/$server/channels',
-              token: token,
-              body: {'name': 'talk', 'kind': 'voice'},
-            ) as Map)['id']
-            as String;
-  });
-
   tearDown(() async {
     for (final one in people) {
       one.keys.leave();
-      await one.socket?.close();
+      await one.server.disconnect();
     }
   });
 
@@ -240,8 +148,8 @@ void main() {
     a.keys.join();
     b.keys.join();
     await _until(people, () => _together(people));
-    await b.disconnect();
-    await b.connect();
+    await b.server.disconnect();
+    await b.server.connect();
     b.phases.clear();
     b.keys.reconnected();
     await _until(people, () => b.heard.contains('call_resumed'));
@@ -257,10 +165,10 @@ void main() {
       one.keys.join();
     }
     await _until(people, () => _together(people));
-    await b.disconnect();
+    await b.server.disconnect();
     c.keys.leave();
     await _until(people, () => a.keys.members.length == 2);
-    await b.connect();
+    await b.server.connect();
     b.keys.reconnected();
     await _until(people, () => _together([a, b]));
   });
@@ -273,7 +181,7 @@ void main() {
     await _until(people, () => _together(people));
     b.keys.receive({
       'type': 'call_commit',
-      'channel_id': channel,
+      'channel_id': call.channel,
       'group_id': b.groupId,
       'epoch': 50,
       'commit': base64Encode([1, 2, 3]),
@@ -288,11 +196,7 @@ void main() {
     a.keys.join();
     b.keys.join();
     await _until(people, () => _together(people));
-    await _ask(
-      'DELETE',
-      '/servers/$server/members/${b.id}',
-      token: ann['token'] as String,
-    );
+    await call.remove(b.server);
     await _until(people, () => b.keys.phase == KeyPhase.ended);
     await _until(people, () => _together([a]));
   });

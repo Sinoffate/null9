@@ -67,6 +67,18 @@ class CallException implements Exception {
   String toString() => message;
 }
 
+enum NotPrivate {
+  /// Nothing is known yet, or keys are being agreed on. Nothing is sent or played.
+  agreeing,
+
+  /// Everyone typed the same test key, so anyone who has it can listen.
+  typedKey,
+
+  /// The server passed on something that an honest one would have refused. The call has
+  /// ended, and only the person may join again.
+  brokenRule,
+}
+
 enum CallPhase { idle, joining, inCall, reconnecting }
 
 @immutable
@@ -78,6 +90,8 @@ class CallState {
     this.delay,
     this.people = const [],
     this.shares = const [],
+    this.code,
+    this.notPrivate = NotPrivate.agreeing,
     this.notice,
   });
 
@@ -89,6 +103,15 @@ class CallState {
   final Duration? delay;
   final List<CallPerson> people;
   final List<CallShare> shares;
+
+  /// The call code, such as `01234 56789 01234 56789 01234 56789`. People who see the same
+  /// one share the same keys. Null until there are keys.
+  final String? code;
+
+  /// Why the call is not known to be private, or null when it is. Whether each person's
+  /// sound is encrypted is in [CallPerson.isEncrypted].
+  final NotPrivate? notPrivate;
+  bool get isPrivate => notPrivate == null;
 
   /// Why the call ended, when the person did not end it.
   final String? notice;
@@ -102,6 +125,7 @@ class CallPerson {
     required this.isMe,
     required this.isMuted,
     required this.isEncrypted,
+    this.isConnected = true,
     this.isTalking = false,
     this.volume = 1,
   });
@@ -116,6 +140,11 @@ class CallPerson {
 
   /// How loud they are on this device. 1 is normal.
   final double volume;
+
+  /// False for someone who has the keys of the call but is not on the media server. That
+  /// is normal for a moment when someone joins or leaves. If it lasts, they may be
+  /// listening in secret.
+  final bool isConnected;
 
   /// Whether this app has seen encryption work on everything they send.
   final bool isEncrypted;

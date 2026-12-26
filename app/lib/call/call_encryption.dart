@@ -51,11 +51,16 @@ class CallEncryption extends E2EEManager {
   /// The key of each person, or null with a test key.
   MediaKeys? keys;
 
+  /// Whether we are in the group of the call. Without it, nothing is sent or played.
+  bool hasKeys = true;
+
   Future<void> _sendWith(int slot) async {
     for (final sender in _senders.values.toList()) {
       if (!await sender.setKeyIndex(slot)) {
         throw StateError('The media library refused to change keys.');
       }
+      // It may have been waiting for the first key.
+      await sender.setEnabled(true);
     }
   }
 
@@ -81,7 +86,9 @@ class CallEncryption extends E2EEManager {
 
   /// Whether a track may be sent or played.
   bool isWorkingOn(TrackPublication publication) =>
-      _gate.isOpen(publication.sid) && _readable.isReadable(publication.sid);
+      hasKeys &&
+      _gate.isOpen(publication.sid) &&
+      _readable.isReadable(publication.sid);
 
   /// Checks that what arrives on every open track can be decrypted.
   Future<void> checkReadable(Iterable<TrackPublication> publications) async {
@@ -206,7 +213,8 @@ class CallEncryption extends E2EEManager {
       if (publication is LocalTrackPublication) {
         _senders[publication.sid] = cryptor;
         final slot = keys == null ? 0 : keys!.slot;
-        if (slot == null) throw StateError('There is no key yet.');
+        // Until then the library sends nothing at all, and [_sendWith] starts it.
+        if (slot == null) return;
         await cryptor.setKeyIndex(slot);
       }
       await cryptor.setEnabled(true);
