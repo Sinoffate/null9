@@ -136,11 +136,11 @@ class AttachedFiles extends StatelessWidget {
                 label: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 240),
                   child: Text(
-                    '${file.name}, ${sizeText(file.size)}',
+                    '${file.pickedName}, ${sizeText(file.size)}',
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                deleteButtonTooltipMessage: 'Remove ${file.name}',
+                deleteButtonTooltipMessage: 'Remove ${file.pickedName}',
                 onDeleted: () => files.value = [
                   for (final other in files.value)
                     if (other != file) other,
@@ -150,7 +150,8 @@ class AttachedFiles extends StatelessWidget {
         ),
         if (all.any((file) => file.isCleaned))
           Text(
-            'Place, time and camera were taken out of your photos.',
+            'Place, time and camera were taken out of your photos. They are sent '
+            'under a plain name.',
             style: TextStyle(fontSize: 14, color: context.palette.muted),
           ),
       ],

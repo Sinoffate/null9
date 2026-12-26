@@ -85,6 +85,11 @@ void main() {
     await add(tester, [_file('a.jpg', photo)]);
     expect(files.value.single.isCleaned, isTrue);
     expect(find.textContaining('were taken out'), findsOneWidget);
+    expect(find.textContaining('under a plain name'), findsOneWidget);
+    expect(names(), ['photo.jpg']);
+    // Which of several photos it is can still be told.
+    expect(find.textContaining('a.jpg, '), findsOneWidget);
+    expect(find.byTooltip('Remove a.jpg'), findsOneWidget);
   });
 
   testWidgets('leaves photos alone when the person chose that', (tester) async {

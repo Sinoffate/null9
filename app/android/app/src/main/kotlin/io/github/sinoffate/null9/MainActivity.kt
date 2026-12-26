@@ -2,6 +2,7 @@ package io.github.sinoffate.null9
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -118,6 +119,10 @@ class MainActivity : FlutterActivity() {
             result.success(null)
             return
         }
+        if (!isFromAnotherApp(Uri.parse(place))) {
+            result.error("place", "That place can't be used", null)
+            return
+        }
         thread {
             val isNew = holdsNothing(Uri.parse(place))
             runOnUiThread {
@@ -126,6 +131,17 @@ class MainActivity : FlutterActivity() {
                 result.success(place)
             }
         }
+    }
+
+    /**
+     * Whether an address from a file window belongs to another app. Any app can offer
+     * itself as that window, and must not be able to point into Null9's own files.
+     */
+    private fun isFromAnotherApp(place: Uri): Boolean {
+        if (place.scheme != ContentResolver.SCHEME_CONTENT) return false
+        // Android allows a user number in front, as in "0@authority".
+        val authority = place.authority?.substringAfterLast('@') ?: return false
+        return packageManager.resolveContentProvider(authority, 0)?.packageName != packageName
     }
 
     /**
@@ -152,6 +168,7 @@ class MainActivity : FlutterActivity() {
             listOfNotNull(data?.data)
         }
         inBackground(result, "The files could not be read") {
+            if (!places.all(::isFromAnotherApp)) throw IOException("Not another app's file")
             val files = places.map { place ->
                 var name: String? = null
                 var size: Long? = null
