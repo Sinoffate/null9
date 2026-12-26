@@ -153,7 +153,8 @@ All of these need `manage_roles`. Permissions are lists of names:
   `last_reply_by` instead.
 - **Followed threads.** People follow a thread when someone first replies to their
   message, when they reply, and when a reply mentions them. They can stop with
-  `follow`, until they reply or are mentioned again. The list puts the thread with the
+  `follow`, until they reply or are mentioned again. Nobody is told about a thread in a
+  channel that they cannot see. The list puts the thread with the
   newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
 - **Deleting** erases the text at once. A deleted message that still has replies

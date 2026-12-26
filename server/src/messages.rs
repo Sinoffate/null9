@@ -291,7 +291,7 @@ pub async fn create(
     };
     set_mentions(&mut tx, access.server_id, id, &body.body).await?;
     if let Some(root_id) = body.thread_root_id {
-        threads::follow_after_reply(&mut tx, root_id, caller.user_id, seq).await?;
+        threads::follow_after_reply(&mut tx, root_id, channel_id, &access, seq).await?;
     }
     let message = by_ids(&mut tx, &[id]).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;

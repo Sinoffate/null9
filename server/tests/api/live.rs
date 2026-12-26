@@ -198,3 +198,44 @@ async fn reading_on_one_device_shows_on_the_others_and_to_nobody_else(db: PgPool
     ann.say(&channel, "last").await;
     assert_eq!(other.next_of("message_created").await["message"]["body"], "last");
 }
+
+#[sqlx::test]
+async fn a_reply_tells_nobody_who_cannot_see_the_channel(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    let bobs = text(&bob.say(&channel, "from bob").await["id"]);
+    let cats = text(&cat.say(&channel, "from cat").await["id"]);
+    let details = ann.get(&format!("/servers/{id}")).await.ok(200);
+    let everyone = text(&details["roles"][0]["id"]);
+    let limit = format!("/channels/{channel}/overrides/{everyone}");
+    ann.put(&limit, json!({ "deny": ["view_channel"] })).await.ok(204);
+    ann.delete(&format!("/servers/{id}/members/{}", cat.id)).await.ok(204);
+    let mut live = bob.live(json!({})).await;
+    live.next_of("ready").await;
+    let mut cats_live = cat.live(json!({})).await;
+    cats_live.next_of("ready").await;
+
+    // Bob and Cat each wrote the first message of a thread, and Bob is mentioned too.
+    for root in [&bobs, &cats] {
+        let body = format!("<@{}> <@{}>", bob.id, cat.id);
+        ann.post_message(&channel, json!({ "body": body, "thread_root_id": root })).await.ok(201);
+    }
+    let follows: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM thread_follows f JOIN users u ON u.id = f.user_id
+         WHERE u.username <> 'ann'",
+    )
+    .fetch_one(&server.db)
+    .await
+    .unwrap();
+    assert_eq!(follows, 0);
+    // The next thing they hear is something they are allowed to know.
+    ann.put(&limit, json!({})).await.ok(204);
+    live.next_of("access_changed").await;
+    let next = ann.create_server().await.0;
+    let code = ann.invite(&next).await;
+    cat.post("/invites/accept", json!({ "code": code })).await;
+    cats_live.next_of("joined").await;
+}

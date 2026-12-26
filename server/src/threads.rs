@@ -216,16 +216,17 @@ pub async fn mark_read(
 }
 
 /// Makes people follow a thread after a reply. What came before the reply counts as
-/// read for those who are new to it, and the reply itself for whoever wrote it.
+/// read for those who are new to it, and the reply itself for whoever wrote it. Leaves
+/// out anyone who cannot see the channel, so that they hear nothing about it.
 pub async fn follow_after_reply(
     db: &mut PgConnection,
     root_id: Uuid,
-    author_id: Uuid,
+    channel_id: Uuid,
+    author: &Access,
     reply_seq: i64,
 ) -> Result<()> {
-    let started: Vec<Uuid> = sqlx::query_scalar(
-        "INSERT INTO thread_follows (user_id, root_id, seq)
-         SELECT user_id, $1, CASE WHEN user_id = $2 THEN $3 ELSE $3 - 1 END FROM (
+    let involved: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT user_id FROM (
              SELECT $2 AS user_id
              UNION
              -- The person who started the thread, on its first reply only: after that
@@ -235,14 +236,31 @@ pub async fn follow_after_reply(
              UNION
              SELECT x.user_id FROM mentions x JOIN messages r ON r.id = x.message_id
              WHERE r.thread_root_id = $1 AND r.seq = $3) people
-         ON CONFLICT DO NOTHING RETURNING user_id",
+         WHERE NOT EXISTS (SELECT FROM thread_follows f
+             WHERE f.user_id = people.user_id AND f.root_id = $1)",
     )
     .bind(root_id)
-    .bind(author_id)
+    .bind(author.user_id)
     .bind(reply_seq)
     .fetch_all(&mut *db)
     .await?;
-    for user_id in started {
+    for user_id in involved {
+        let is_author = user_id == author.user_id;
+        if !is_author {
+            let access = Access::find(db, author.server_id, user_id).await?;
+            if !access.is_some_and(|access| access.can_view(channel_id)) {
+                continue;
+            }
+        }
+        sqlx::query(
+            "INSERT INTO thread_follows (user_id, root_id, seq) VALUES ($1, $2, $3)
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(root_id)
+        .bind(if is_author { reply_seq } else { reply_seq - 1 })
+        .execute(&mut *db)
+        .await?;
         let change = Personal::ThreadFollowed { root_id, following: true };
         events::tell_person(db, user_id, change).await?;
     }
