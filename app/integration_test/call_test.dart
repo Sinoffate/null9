@@ -1,6 +1,7 @@
 // Runs real calls through a real media server. See ../README.md.
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
@@ -215,6 +216,136 @@ void main() {
     await _until('b sees a gone', () => b.other == null);
   });
 
+  group('with a key for each person,', () {
+    /// The same for everyone, but different for each person and epoch.
+    Map<String, Uint8List> keys(int epoch, [List<String>? people]) => {
+      for (final person in people ?? ['ana', 'ben'])
+        person: Uint8List(32)..setAll(0, '$person-$epoch-secret'.codeUnits),
+    };
+
+    LiveKitCallService service(String me, [Map<String, Uint8List>? first]) =>
+        LiveKitCallService(
+          prepareEncryption: (_) async {
+            final encryption = await CallEncryption.withKeyForEach(me);
+            encryption.keys!.load(0, first ?? keys(0));
+            return encryption;
+          },
+        );
+    setUp(() {
+      a = service('ana');
+      b = service('ben');
+    });
+
+    testWidgets('both hear each other through 20 key changes', (tester) async {
+      await bothJoin();
+      final heard = <bool>[];
+      for (var epoch = 1; epoch <= 20; epoch++) {
+        a.encryption!.keys!.load(epoch, keys(epoch));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        b.encryption!.keys!.load(epoch, keys(epoch));
+        a.encryption!.keys!.everyoneHas(epoch);
+        b.encryption!.keys!.everyoneHas(epoch);
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        heard.add(a.other!.isEncrypted && b.other!.isEncrypted);
+      }
+      expect(heard, everyElement(isTrue));
+    });
+
+    testWidgets('someone left out of the new keys hears nothing', (
+      tester,
+    ) async {
+      await bothJoin();
+      a.encryption!.keys!
+        ..load(1, keys(1, ['ana']))
+        ..everyoneHas(1);
+      await _until('b no longer hears a', () => !b.other!.isEncrypted);
+    });
+
+    testWidgets('a wrong new key plays nothing, and the right one repairs it', (
+      tester,
+    ) async {
+      await bothJoin();
+      a.encryption!.keys!
+        ..load(1, keys(1))
+        ..everyoneHas(1);
+      b.encryption!.keys!.load(1, {
+        ...keys(1),
+        'ana': Uint8List(32)..setAll(0, 'wrong'.codeUnits),
+      });
+      await _until('b no longer hears a', () => !b.other!.isEncrypted);
+
+      a.encryption!.keys!
+        ..load(2, keys(2))
+        ..everyoneHas(2);
+      b.encryption!.keys!.load(2, keys(2));
+      await _until('b hears a again', () => b.other!.isEncrypted);
+    });
+
+    testWidgets('hears and sees people again who come back', (tester) async {
+      await a.join(_access(0));
+      for (var i = 0; i < 3; i++) {
+        await b.join(_access(1));
+        await _until('a hears b', () => a.other?.isEncrypted ?? false);
+        final source = (await b.shareSources()).firstWhere(
+          (source) => source.kind == ShareKind.screen,
+        );
+        for (var j = 0; j < 2; j++) {
+          await b.startShare(source, frameRate: 30);
+          await _until(
+            'a sees share $j of visit $i',
+            () => a.state.value.shares.any((share) => share.isEncrypted),
+          );
+          await b.stopShare();
+          await _until('the share ends', () => a.state.value.shares.isEmpty);
+        }
+        await b.leave();
+        await _until('b is gone', () => a.other == null);
+      }
+    });
+
+    testWidgets('what worked for one person says nothing about the next', (
+      tester,
+    ) async {
+      String? receiver() => a
+          .room!
+          .remoteParticipants
+          .values
+          .firstOrNull
+          ?.audioTrackPublications
+          .firstOrNull
+          ?.track
+          ?.receiver
+          ?.receiverId;
+      await bothJoin();
+      final before = receiver();
+      await b.leave();
+      await _until('b is gone', () => a.other == null);
+      // The server uses a receiver again once both sides agree that it is free.
+      await Future<void>.delayed(const Duration(seconds: 2));
+
+      b = service('ben', {
+        ...keys(0),
+        'ben': Uint8List(32)..setAll(0, 'someone else'.codeUnits),
+      });
+      await b.join(_access(1));
+      await _until('the next one is there', () => receiver() != null);
+      expect(receiver(), before, reason: 'Otherwise this tests nothing.');
+      var wasOpen = false;
+      a.state.addListener(() => wasOpen |= a.other?.isEncrypted ?? false);
+      await Future<void>.delayed(const Duration(seconds: 6));
+      expect(wasOpen || a.other!.isEncrypted, isFalse);
+
+      a.encryption!.keys!.load(1, keys(1));
+      b.encryption!.keys!
+        ..load(1, keys(1))
+        ..everyoneHas(1);
+      await _until(
+        'a hears them with the right key',
+        () => a.other!.isEncrypted,
+      );
+    });
+  });
+
   testWidgets('packet sizes say nothing about the voice', (tester) async {
     Future<void> expectOneSize() async {
       // The size settles once the connection knows how much it can carry.
@@ -222,7 +353,12 @@ void main() {
       final sent = await _voiceSent(a, const Duration(seconds: 5));
       final packets = sent.fold(0, (sum, now) => sum + now.packets);
       expect(packets, greaterThan(200), reason: 'The microphone hears nothing');
-      expect({for (final now in sent) now.bytes / now.packets}, hasLength(1));
+      // Shorter pauses than the test's clip should have mix in the tiny packets of
+      // silence. Constant talking gives 5 packets each time we look.
+      final talking = sent.where((now) => now.packets >= 5);
+      expect({
+        for (final now in talking) now.bytes / now.packets,
+      }, hasLength(1));
     }
 
     await bothJoin();

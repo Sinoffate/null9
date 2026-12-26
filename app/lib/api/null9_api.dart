@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../notifications/notification_settings.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -98,6 +99,14 @@ abstract interface class Null9Api {
   });
 
   Future<CallGrant> joinCall(String channelId);
+
+  /// What the person chose on all of their devices.
+  Future<NotificationSettings> notificationSettings();
+  Future<void> setDoNotDisturb(bool on);
+  Future<void> setServerNotifications(String serverId, NotifyLevel level);
+
+  /// A [level] of null makes the channel follow its server.
+  Future<void> setChannelNotifications(String channelId, NotifyLevel? level);
 
   void close();
 }
