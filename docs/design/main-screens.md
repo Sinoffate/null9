@@ -71,7 +71,7 @@ this.
 | Code | Message text stored as typed. The app does the formatting |
 | Files | Upload and download with permission checks and a size limit |
 | Reply count under a message | Number of replies, last person and time |
-| Pull request details | Developer integrations, planned for roadmap step 4 |
+| Pull request details | Developer integrations, planned for roadmap step 6 |
 | Sending and failed messages | A sender-made id, so that a retry never posts twice |
 
 ## Thread
