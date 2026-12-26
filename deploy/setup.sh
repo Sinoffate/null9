@@ -44,10 +44,12 @@ case $domain:$ip in
         fail "other machines can't reach $ip. Give this server's public address: $again"
         ;;
 esac
-case $ip in
+case $domain:$ip in
+    # Tailscale uses the same addresses, and here it is meant.
+    *.ts.net:100.*) ;;
     # Internet providers share 100.64.0.0 to 100.127.255.255 between customers.
-    100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | \
-    10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*)
+    *:100.6[4-9].* | *:100.[7-9][0-9].* | *:100.1[01][0-9].* | *:100.12[0-7].* | \
+    *:10.* | *:192.168.* | *:172.1[6-9].* | *:172.2[0-9].* | *:172.3[01].*)
         echo "Warning: $ip is not a public address, so only people on the same network can call." >&2
         echo "For others, give the public address as well: $again" >&2
         ;;
@@ -82,10 +84,16 @@ NULL9_DOMAIN=$domain
 NULL9_PUBLIC_IP=$ip
 NULL9_USER=$owner
 EOF
+if ip -4 -o addr 2>/dev/null | grep -Eq ': tailscale[0-9]* .*inet '; then
+    # Seconds for the media server to wait for it after the machine restarts.
+    echo NULL9_WAIT_FOR_TAILSCALE=60 >> .env
+    echo "Found Tailscale. Calls will work over it too."
+fi
 if [ -n "$proxy_port" ]; then
     cat >> .env <<EOF
 NULL9_SITE=http://:$proxy_port
 NULL9_PROXIES=private_ranges
+NULL9_VISITORS=private_ranges
 EOF
     echo "Point your web proxy for https://$domain at http://<this machine's address>:$proxy_port."
 fi
