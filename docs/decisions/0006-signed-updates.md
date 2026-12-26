@@ -35,23 +35,30 @@ A release has two extra files: `null9-update.json` and its
 The app checks the signature with
 [`minisign-verify`](https://crates.io/crates/minisign-verify) (MIT, no dependencies, by the
 author of minisign), through the Rust library that [call keys](0002-call-keys-with-mls.md)
-also need. We write no cryptography. The hashes GitHub shows do not count, because whoever
+also need. Support for old-style signatures (`allow_legacy`) is off. We write no
+cryptography. The hashes GitHub shows do not count, because whoever
 can change a release can change those too.
 
 ### What the app does
 
 1. It finds a newer version with the check on the Updates page.
 2. The person presses **Update**. Nothing is downloaded before that.
-3. The app downloads the list and its signature. It checks the signature before reading
-   anything in the list.
-4. It stops unless the list's version equals the release's and is higher than the
-   installed one. It never installs an older or equal version.
+3. The app goes through the releases from newest to oldest, down to its own version. For
+   each, it downloads the list and signature, and checks the signature before reading
+   anything in the list. The list's version must equal the release's.
+4. It takes the newest release that it can verify and that is higher than the installed
+   version. It never installs an older or equal one.
 5. It downloads the one file for its system, and stops if the size grows past the signed
-   size. The address is built from fixed text, the version and the signed name. Redirects
-   may only go to GitHub's own hosts, over HTTPS.
+   size. The address is built from the version and file names fixed in the app. Redirects
+   may only go, over HTTPS, to the GitHub download hosts that the app lists by name.
 6. It checks the size and hash. A file that fails is deleted and the person is told.
 7. It offers **Restart to update**. During a call it waits until the call ends.
 
+Step 3 matters when a key was replaced. An app that missed that release cannot verify
+newer ones, so it installs that release first and the newest one after it. A test covers
+an app that skipped the release.
+
+If the app closes before the update is installed, it deletes the file at the next start.
 The download goes to a new folder that only this user can write to. The app keeps the file
 open from the check until it is used, and uses that same file, so that it cannot be
 swapped in between.
@@ -81,8 +88,14 @@ swapped in between.
 | Android release key | Signing every Android version | People must uninstall and install again | Move to a new key with Android's key rotation |
 
 - The app holds both public update keys and accepts either.
+- The main key and the Android key are on a removable drive with a strong password. It is
+  connected to the owner's computer only to sign. The backup key is never on that computer
+  in normal use, and is kept in another place. It is as powerful as the main key, so it
+  needs the same care.
+- The update keys are used for nothing else.
 - **To replace a key,** publish a release that holds the new pair and is signed with
-  the key that is still good. Apps that install it no longer accept the old one.
+  the key that is still good. Apps that install it no longer accept the old one. Never
+  delete that release, because apps that missed it need it to go on.
 - **If a key is stolen,** do that at once and publish a security notice. The thief also
   needs to change our GitHub releases to reach anyone. An app that has not installed the
   replacement stays at risk, so the notice says to install it.
@@ -92,11 +105,18 @@ swapped in between.
 
 ## Making a release
 
-1. The build workflow makes the files from the tagged commit, in a draft release.
-2. The owner runs one script on their own computer. It downloads the files and checks
-   GitHub's proof that they came from that workflow and commit. It then signs the Android
-   file, writes the list, and signs the list.
-3. The owner uploads the results and publishes the release.
+1. The owner tags a commit on `main` with the version alone, such as `0.3.0`. The release
+   workflow checks that it matches `app/pubspec.yaml` before the plus sign. The build
+   number after the plus must rise every time, because Android refuses a lower one.
+2. One job builds the files with read access only. A second job puts them in a draft
+   release, with GitHub's proof of where they came from.
+3. The owner runs one script on their own computer. It works in this order:
+   - Refuse a commit that is not on `main`.
+   - Download the files, and check GitHub's proof of the workflow and commit.
+   - Show the commit and its pull request, then ask for the key's password.
+   - Sign the Android file, which changes it.
+   - Take every size and hash, write the list, and sign it.
+4. The owner uploads the results and publishes the release.
 
 ## What this does not stop
 
@@ -105,6 +125,8 @@ swapped in between.
 - **A build changed inside GitHub.** Someone who controls our account could run a changed
   workflow. The script checks the commit, and the owner must know that it is the reviewed
   one. Builds that anyone can repeat exactly would close this gap, later.
+- **A harmful first download.** The app checks updates, not its own first install. The
+  install guide prints the public key and the command to check a download by hand.
 - **Hiding an update.** Someone who controls our releases can hide new versions, but
   cannot make an app install a wrong or older one.
 - **A harmful program already running as the same person.** See "What we do not promise"
@@ -126,7 +148,13 @@ swapped in between.
 - The Rust library must be in the app first, and `minisign-verify` needs a row in
   [dependencies](../dependencies.md) when it is added.
 - `infrastructure-engineer` adds the Windows installer, the draft release and the signing
-  script. The app ID and the Android key cannot change after the first release.
+  script. The app ID and the Android key should not change after the first release.
+- The owner protects version tags in the repository's settings, so that only they can
+  start a release.
+- Test builds may carry a throwaway Android key. If so, people must uninstall them before
+  the first release.
+- The Linux archive cannot install system libraries. The app or its instructions must
+  name any that it needs.
 - Windows warns about programs from unknown publishers. Removing that warning needs a
   paid certificate, which is a separate choice.
 - **Google will limit apps from outside its store.** From 2027, Android's rules for
