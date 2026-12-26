@@ -44,7 +44,9 @@ cargo test --locked
 cargo deny check
 ```
 
-For changes in `call-keys/`, run the same four there. They need no database.
+For changes in `call-keys/`, run the same four there, each for the whole
+workspace (`cargo fmt --all --check`, and `--workspace` for the others but `cargo deny`).
+They need no database.
 
 For changes in `app/`, run these there:
 

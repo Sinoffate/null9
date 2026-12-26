@@ -10,8 +10,10 @@ come in step 3 of the [roadmap](../docs/roadmap.md).
 
 ## Run it
 
-You need Flutter 3.50.4 and its
-[tools for your system](https://docs.flutter.dev/get-started/install).
+You need Flutter 3.50.4, its
+[tools for your system](https://docs.flutter.dev/get-started/install), and
+[rustup](https://rustup.rs). The build uses it to get the right Rust version for the
+[call key library](../call-keys/bridge/README.md).
 
 ```sh
 flutter run
@@ -41,6 +43,8 @@ The app then asks for:
 - `lib/call/call_service.dart` is the only thing the screens know about calls.
 - `lib/call/livekit_call_service.dart` and `call_encryption.dart` are the only files that
   use LiveKit.
+- `lib/call/keys/` is generated, and calls the Rust library in `call-keys/`. Load that with
+  `call_key_library.dart`. Calls do not use it yet.
 - `lib/ui/` has the screens.
 - `lib/updates/` has the Updates page.
 
