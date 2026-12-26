@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'release.dart';
@@ -142,8 +143,8 @@ class WindowsInstaller implements UpdateInstaller {
   @override
   Future<bool> install(CheckedUpdate update) async {
     try {
-      // The file stays locked until this app closes, so this starts the one that
-      // was checked.
+      // Nothing can change the file until this app closes, so this starts the
+      // one that was checked.
       await Process.start(update.file.path, const [
         '/VERYSILENT',
         '/SUPPRESSMSGBOXES',
@@ -151,7 +152,8 @@ class WindowsInstaller implements UpdateInstaller {
         '/RELAUNCH=1',
       ], mode: ProcessStartMode.detached);
       return true;
-    } on ProcessException {
+    } on ProcessException catch (error) {
+      debugPrint('Update install: Windows error ${error.errorCode}');
       throw _failed;
     }
   }
