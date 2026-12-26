@@ -12,7 +12,7 @@ use serde::Serialize;
 use tokio::time::{self, MissedTickBehavior};
 use uuid::Uuid;
 
-use crate::{App, access::Access, error::Result, media::InCall};
+use crate::{App, access::Access, calls, error::Result, media::Media};
 
 const EVERY: Duration = Duration::from_secs(1);
 /// For how many seconds in a row the media server may fail before its calls are taken
@@ -22,6 +22,12 @@ const FAILURES_ALLOWED: u32 = 10;
 /// Every server that has someone online or in a call.
 pub type Everywhere = HashMap<Uuid, Arc<Present>>;
 pub type Calls = BTreeMap<Uuid, BTreeMap<Uuid, InCall>>;
+
+/// One person in a call, whichever device they use.
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+pub struct InCall {
+    sharing_screen: bool,
+}
 
 /// Who is present in one server.
 #[derive(Clone, Default, PartialEq, Serialize)]
@@ -39,7 +45,7 @@ impl Present {
     }
 }
 
-/// Keeps `app.presence` up to date, for ever.
+/// Keeps `app.presence` up to date, and calls in line with permissions, for ever.
 pub async fn watch(app: App) {
     let mut ticks = time::interval(EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -48,15 +54,8 @@ pub async fn watch(app: App) {
     let mut database_failed = false;
     loop {
         ticks.tick().await;
-        let online = app.connections.people();
-        if online.is_empty() {
-            // Nobody to tell, so leave the media server and the database alone.
-            calls.clear();
-            app.presence.send_replace(Arc::default());
-            continue;
-        }
         if let Some(media) = &app.media {
-            match media.calls().await {
+            match look(&app, media).await {
                 Ok(now) => {
                     if failures >= FAILURES_ALLOWED {
                         tracing::info!("the media server answers again");
@@ -73,6 +72,12 @@ pub async fn watch(app: App) {
                 }
             }
         }
+        let online = app.connections.people();
+        if online.is_empty() {
+            // Nobody to tell, so leave the database alone.
+            app.presence.send_replace(Arc::default());
+            continue;
+        }
         match find(&app, &online, &calls).await {
             Ok(now) => {
                 database_failed = false;
@@ -86,6 +91,22 @@ pub async fn watch(app: App) {
             }
         }
     }
+}
+
+/// Finds everyone in a call, and corrects what they may do there.
+async fn look(app: &App, media: &Media) -> Result<Calls> {
+    let devices = media.devices().await?;
+    if let Err(error) = calls::enforce(app, media, &devices).await {
+        tracing::warn!(?error, "could not bring calls in line with permissions, trying again");
+    }
+    let mut calls = Calls::new();
+    for device in devices {
+        if let Some((user, _)) = device.owner() {
+            let people = calls.entry(device.channel_id).or_default();
+            people.entry(user).or_default().sharing_screen |= device.sharing_screen;
+        }
+    }
+    Ok(calls)
 }
 
 async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid, Present>> {

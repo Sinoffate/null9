@@ -209,9 +209,18 @@ apply them before a share starts, and again when `server_updated` arrives. They 
 the owner's connection, but a changed app could ignore them: the media server cannot
 see inside encrypted video. Setting `screen_limits` replaces all three.
 
-**Known gap:** kicking or banning someone, or ending their session, does not yet end a
-call they are in, and a token they already hold still works for up to 5 minutes. See
-[issue 32](https://github.com/Sinoffate/null9/issues/32).
+**Losing access during a call.** About once a second, the server compares everyone in a
+call with what they may do now:
+
+- Someone who was kicked, banned or signed out, or who lost `connect`, is disconnected.
+  So is everyone in a deleted channel. Coming back with an old token does not last.
+- Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
+  LiveKit tells the app about its new permissions. Getting one back works the same way.
+- This also works after either server restarts. While LiveKit cannot be reached, the
+  server keeps trying.
+
+LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
+any room that is named like a channel.
 
 ## Live updates
 
