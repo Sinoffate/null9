@@ -97,6 +97,11 @@ other screens, and the full call screen has a large hold-to-talk button.
 
 ![Desktop call with the call code open, a new-device warning and a join notice](desktop-call-privacy.png)
 
+- The call code vouches only for people who have compared it. The text beside it says
+  so, and says that comparing outside Null9 is safer than reading it aloud.
+- The app remembers devices from roadmap step 3, so the new-device warning does not
+  appear in step 2.
+
 ## Watching a shared screen
 
 ![Desktop window with a shared screen in the centre](desktop-screen-share.png)
@@ -132,6 +137,8 @@ targets.
   setting someone chose by hand is never replaced. "Check again" repeats the check.
 - The check runs at no other time. Results stay on the device and are never logged or
   sent anywhere. The upload test goes only to the person's own Null9 server.
+- The server accepts an upload test only from someone signed in, with a limit on its size
+  and on how often it runs.
 - The call comes first: the upload test is short, and stops if the sound suffers.
 - A choice that the computer, connection or server cannot manage is still listed, with
   the reason beside it.
@@ -176,15 +183,16 @@ People start from a ready-made theme and change it with a live preview. The
 
 ![Android call reconnecting](android-reconnecting.png)
 
-![Android call that is not private, with the microphone stopped](android-not-private.png)
+![Android call that is not private, with sound, microphone and sharing stopped](android-not-private.png)
 
 - **Empty server:** offers to make the first channel or invite people. Someone who may
   not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay
   in place, marked as waiting, and are sent once.
 - **Reconnecting:** says so in words. Mute still works and keeps its setting.
-- **Not private:** when the privacy check fails, the app stops sending. The only ways
-  on are to join again or leave. There is no way to continue without privacy.
+- **Not private:** when the privacy check fails, the app stops the microphone, every
+  screen share and all sound from the call, because that sound may not come from the
+  person shown. Share is disabled. The only ways on are to join again or leave. There is no way to continue without privacy.
 - **Loading:** keep the last known list on screen and mark it as updating.
 - **Not drawn yet:** no permission, microphone blocked, and screen capture refused. Each
   says what happened and how to fix it.
