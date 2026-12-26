@@ -36,6 +36,20 @@ class ArrivedMessage {
   final bool isFollowedThread;
 }
 
+/// Why a session ended without the person signing out.
+enum SessionEnd {
+  signedOut,
+
+  /// The person deleted their account in this app.
+  deleted,
+
+  /// Another device, or whoever runs the server, deleted the account.
+  deletedElsewhere,
+
+  /// The person wanted to delete their account, and the answer got lost.
+  perhapsDeleted,
+}
+
 /// How far someone has read, on any of their devices.
 class ReadMark {
   const ReadMark(this.id, this.seq);
@@ -53,20 +67,22 @@ class Session extends ChangeNotifier {
     required this.account,
     required Future<LiveSocket> Function() connectLive,
     required this.voice,
-    required void Function() onSignedOut,
+    required this._onEnded,
   }) {
-    api.onSignedOut = onSignedOut;
+    api.onSignedOut = _onSignedOut;
     _live = LiveUpdates(
       connect: connectLive,
       cursors: () => Map.of(_cursors),
       onUpdate: _onUpdate,
-      onSignedOut: onSignedOut,
+      onSignedOut: _onSignedOut,
+      onAccountDeleted: () => _end(SessionEnd.deletedElsewhere),
     );
     calls.state.addListener(_onCallState);
   }
 
   final ServerAddress address;
   final Null9Api api;
+  final void Function(SessionEnd end) _onEnded;
   final VoiceInput voice;
   CallService get calls => voice.calls;
   late final LiveUpdates _live;
@@ -481,6 +497,11 @@ class Session extends ChangeNotifier {
           unawaited(_timelines[channel.id]?.load());
         }
         if (serverId == _serverId) unawaited(thread?.load());
+        for (final open in [?thread, ..._closedThreads.values]) {
+          if (channels.any((channel) => channel.id == open.channelId)) {
+            unawaited(_reloadRoot(open));
+          }
+        }
         unawaited(_load(serverId));
       case LiveJoined(:final serverId, :final seq):
         unawaited(_join(serverId, seq));
@@ -637,6 +658,16 @@ class Session extends ChangeNotifier {
     }
   }
 
+  /// Gets the message that started a thread again. Its author may be gone.
+  Future<void> _reloadRoot(Timeline open) async {
+    try {
+      final fresh = await api.message(open.root!.id);
+      if (!_isDisposed && _open.contains(open)) open.apply(fresh);
+    } on ApiException {
+      // It is right again after the next load.
+    }
+  }
+
   /// Gets the count of replies again after [reply] was deleted.
   Future<void> _refreshRoot(Message reply) async {
     final timelines = [?_timelines[reply.channelId], ?thread];
@@ -756,6 +787,79 @@ class Session extends ChangeNotifier {
       for (final channel in gone?.channels ?? const <Channel>[]) channel.id,
     });
     notifyListeners();
+  }
+
+  /// The servers that the person has to hand over or delete before their account can go.
+  List<ServerDetails> get ownServers => [
+    for (final server in servers)
+      if (_details[server.id] case final details?
+          when details.ownerId == account.id)
+        details,
+  ];
+
+  /// Whether every server has loaded, so that none is missing in [ownServers].
+  bool get knowsOwnServers =>
+      isLoaded && servers.every((server) => _details.containsKey(server.id));
+
+  /// Everyone else on a server, by name.
+  Future<List<Member>> othersOn(String serverId) async {
+    final others = [
+      for (final member in await api.members(serverId))
+        if (member.id != account.id) member,
+    ];
+    String name(Member member) => member.displayName.toLowerCase();
+    return others..sort((a, b) => name(a).compareTo(name(b)));
+  }
+
+  Future<void> handOver(String serverId, String userId) async {
+    await api.handOver(serverId, userId);
+    if (!_isDisposed) await _load(serverId);
+  }
+
+  Future<void> deleteServer(String serverId) async {
+    await api.deleteServer(serverId);
+    if (!_isDisposed) _forget(serverId);
+  }
+
+  bool _isDeletingAccount = false;
+
+  /// Whether the server never said how deleting the account went.
+  bool _isPerhapsDeleted = false;
+
+  /// How the session ended while the account was being deleted.
+  SessionEnd? _endedMeanwhile;
+
+  /// Deletes the account. Throws an [ApiException] if that did not work out, or if
+  /// nobody can tell.
+  Future<void> deleteAccount(String password) async {
+    _isDeletingAccount = true;
+    try {
+      await api.deleteAccount(password);
+      _onEnded(SessionEnd.deleted);
+    } on ApiException catch (error) {
+      if (_endedMeanwhile == SessionEnd.deletedElsewhere) {
+        // Only the answer got lost.
+        return _onEnded(SessionEnd.deleted);
+      }
+      if (error.problem case ApiProblem.offline || ApiProblem.notNull9) {
+        _isPerhapsDeleted = true;
+      }
+      _isDeletingAccount = false;
+      if (_endedMeanwhile case final end?) _end(end);
+      rethrow;
+    }
+  }
+
+  void _onSignedOut() => _end(SessionEnd.signedOut);
+
+  void _end(SessionEnd end) {
+    // The server ends the session before it answers that the account is gone.
+    if (_isDeletingAccount) {
+      if (_endedMeanwhile != SessionEnd.deletedElsewhere) _endedMeanwhile = end;
+      return;
+    }
+    final isUnsure = end == SessionEnd.signedOut && _isPerhapsDeleted;
+    _onEnded(isUnsure ? SessionEnd.perhapsDeleted : end);
   }
 
   Future<void> createServer(String name) async {

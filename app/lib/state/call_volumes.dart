@@ -19,7 +19,11 @@ class CallVolumes {
   /// What was chosen since the app started, by user id.
   final Map<String, double> _chosen = {};
 
-  static String _name(String userId) => 'volume.$userId';
+  static const _prefix = 'volume.';
+  static String _name(String userId) => '$_prefix$userId';
+
+  /// Removes what was kept about everyone.
+  static void forget(Settings settings) => settings.dropChoices(_prefix);
 
   double of(CallPerson person) =>
       _chosen[person.userId] ??
