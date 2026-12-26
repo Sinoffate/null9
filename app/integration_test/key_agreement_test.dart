@@ -1,5 +1,9 @@
 // The app's half of the call keys against a real Null9 server. The README says how to
 // run it.
+// The server limits how fast people can sign up, so a test may have to wait.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';

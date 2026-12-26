@@ -3,16 +3,24 @@ import 'package:material_ui/material_ui.dart';
 import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../updates/update_checks.dart';
+import '../updates/update_question.dart';
 import 'home_screen.dart';
 import 'parts.dart';
 import 'welcome_screen.dart';
 
 /// The whole app.
 class Null9 extends StatelessWidget {
-  const Null9({super.key, required this.app, required this.settings});
+  const Null9({
+    super.key,
+    required this.app,
+    required this.settings,
+    required this.updates,
+  });
 
   final AppModel app;
   final Settings settings;
+  final UpdateChecks updates;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -40,12 +48,17 @@ class Null9 extends StatelessWidget {
           if (app.isStarting) {
             return const Scaffold(body: Center(child: Mark()));
           }
-          if (session == null) return WelcomeScreen(app: app);
-          return HomeScreen(
-            key: ObjectKey(session),
-            app: app,
-            session: session,
-            settings: settings,
+          return UpdateQuestion(
+            checks: updates,
+            child: session == null
+                ? WelcomeScreen(app: app)
+                : HomeScreen(
+                    key: ObjectKey(session),
+                    app: app,
+                    session: session,
+                    settings: settings,
+                    updates: updates,
+                  ),
           );
         },
       ),

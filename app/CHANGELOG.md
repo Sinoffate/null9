@@ -9,6 +9,7 @@ The first version of the app, for testing calls between a few people.
 - Sign in to a Null9 server, make an account from an invite, and make servers of your own.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
+- Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
@@ -16,7 +17,8 @@ The first version of the app, for testing calls between a few people.
   key for now.
 - Choose your microphone and speaker, and mute yourself.
 - Share a screen or a window from Linux, at the frame rate you choose.
-- Read what changed in each version, and check whether a newer one is out.
+- Read what changed in each version, and check whether a newer one is out. If you say
+  yes, Null9 also checks when it starts.
 - Null9 has its own icon on Windows and Android.
 
 ### Known problems

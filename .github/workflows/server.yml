@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths: ["server/**", ".github/workflows/server.yml"]
+    paths: ["server/**", "call-keys/**", ".dockerignore", ".github/workflows/server.yml"]
   # New vulnerabilities turn up in code that has not changed.
   schedule:
     - cron: "17 6 * * 1"
@@ -38,7 +38,7 @@ jobs:
           # Pointing a pull request at another base starts no new run, so a pass with
           # the work skipped must only ever be a comparison with main.
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
-            changed=$(git diff --name-only HEAD^1 HEAD -- server .github/workflows/server.yml)
+            changed=$(git diff --name-only HEAD^1 HEAD -- server call-keys .dockerignore .github/workflows/server.yml)
             [ -n "$changed" ] || needed=false
           fi
           echo "needed=$needed" | tee -a "$GITHUB_OUTPUT"
@@ -94,6 +94,15 @@ jobs:
           tar -xzf /tmp/cargo-deny.tar.gz -C /tmp --strip-components=1
       - name: Check vulnerabilities, licences and sources
         run: /tmp/cargo-deny --locked check
+      # Cargo.lock lists this unmaintained crate because a library below OpenMLS uses it
+      # for proofs. cargo-deny cannot tell, so look at what each system really builds.
+      - name: Check that no build includes proc-macro-error2
+        run: |
+          for system in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+            built=$(cargo tree --locked --edges all --prefix none --target "$system")
+            grep -q '^openmls ' <<< "$built"
+            if grep '^proc-macro-error2 ' <<< "$built"; then exit 1; fi
+          done
 
   image:
     needs: changes
@@ -106,7 +115,7 @@ jobs:
           persist-credentials: false
       - name: Build the image and run it locked down
         run: |
-          docker build -t null9-server .
+          docker build -t null9-server -f Dockerfile ..
           docker network create null9
           docker run -d --name db --network null9 -e POSTGRES_HOST_AUTH_METHOD=trust \
             postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325

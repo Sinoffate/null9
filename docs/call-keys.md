@@ -2,8 +2,8 @@
 
 How the people in a call agree on keys that no server sees. The choice of MLS and
 OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
-for groups and commits, and the app's side of a group, are in `call-keys/`. The app does
-not use them yet.
+for groups and commits, and the app's side of a group, are in `call-keys/`. The Null9
+server's half is built. The app does not use its half yet.
 
 ## The idea
 
@@ -79,6 +79,11 @@ This also covers people who lose permission to join the channel, and people in a
 When the timeout ends or a moderator ends it, the block it caused ends too. A block with
 another cause stays. Leaving, or losing connection, does not block anyone from coming back.
 
+The server keeps no separate list of these removals. Being kicked or banned, or losing
+`connect`, is already on disk. The server looks at the permissions of the sender before
+each message, and of everyone in a call once a second. So someone counts as let back in
+as soon as they have `connect` again.
+
 New keys are not enough on their own. Someone whose app has lost the Null9 server keeps
 talking with the old key, because the call carries on without that server. So as soon as
 the removal is recorded, without waiting for the commit, the server also:
@@ -100,7 +105,8 @@ says that it is reconnecting, and waits to be back in a working group. Its old k
 known to someone who was just removed.
 
 The server counts people, not devices, and leaves out the sender and anyone being removed
-or added. A person counts as rejecting if any of their devices does. The server decides as
+or added. It also ignores what a device says about commits from before it was in the group.
+A person counts as rejecting if any of their devices does. The server decides as
 soon as half have rejected, or after 5 seconds. With no rejections, nothing happens.
 
 - **At least one person, and at least half, reject it:** the server starts a new group. The sender of that commit
@@ -112,7 +118,9 @@ soon as half have rejected, or after 5 seconds. With no rejections, nothing happ
 
 Each of these is a strike against the sender. A sender whose commit caused a new group, or
 who has two strikes, makes no more commits in that call while anyone else can. In a call
-of four or more people, the two strikes must come from reports by two different people.
+of four or more people, two strikes from reports must come from two different people. What
+the server saw itself, such as someone who did not commit when it was their turn, needs no
+second witness.
 Strikes last until the call ends, also across new groups. If a moderator removes someone,
 the strikes that came only from their reports are cancelled. Moderators are told who sent the commit
 and who rejected it. Either could be lying, so a strike only takes away the job of
@@ -129,8 +137,16 @@ itself only when every check below passes in the new group. The code then counts
 compared. The device keys seen earlier in the call are still remembered.
 
 The server also starts a new group when a change is waiting and nobody has made a valid
-commit for 10 seconds. If the device asking to join is the only one left in the group, it
-does so at once. Someone who crashes while alone can therefore get back in.
+commit for 10 seconds. Whoever was first in turn gets a strike, and someone else creates
+the group. When the only person in the group has lost the job of committing, and others
+wait to get in, one of those creates a new group.
+
+A commit that brings a key that nothing can be encrypted to would stop every commit after
+it. The server does not pass it on, and starts a new group if it had to use the commit to
+find out. That counts as a commit that caused a new group.
+
+If the device asking to join is the only one left in the group, the server starts a new
+group at once. Someone who crashes while alone can therefore get back in.
 
 ### When the Null9 server restarts
 
