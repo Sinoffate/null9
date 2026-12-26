@@ -219,7 +219,10 @@ void main() {
       () => ofA.state.value.people.every((one) => one.isMuted),
     );
     expect(ofB.state.value.isMuted, isTrue);
-    expect(ofB.room!.localParticipant!.audioTrackPublications, isEmpty);
+    await _until(
+      'b sends nothing',
+      () => ofB.room!.localParticipant!.audioTrackPublications.isEmpty,
+    );
     await _until('b is told', () => b.callNotice!.contains('muted you'));
 
     await call.moderate('DELETE', id, 'mute');
