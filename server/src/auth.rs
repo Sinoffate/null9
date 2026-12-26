@@ -37,16 +37,13 @@ fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-fn hash(password: &str) -> Result<String> {
+/// Takes a while: request handlers use `hash_password` instead.
+pub fn hash_password_now(password: &str) -> Result<String> {
     // The defaults are Argon2id with 19 MiB and 2 passes.
     Argon2::default()
         .hash_password(password.as_bytes())
         .map(|hash| hash.to_string())
         .map_err(|e| Error::Internal(format!("password hashing failed: {e}")))
-}
-
-pub fn hash_password_now(password: &str) -> Result<String> {
-    hash(password)
 }
 
 /// Runs `work` away from the async threads, a few at a time, because each
@@ -69,13 +66,14 @@ async fn slowly<T: Send + 'static>(
 }
 
 pub async fn hash_password(app: &App, password: String) -> Result<String> {
-    slowly(&app.password_slots, move || hash(&password)).await?
+    slowly(&app.password_slots, move || hash_password_now(&password)).await?
 }
 
 /// Checks a password. Takes as long when there is no such account, so that the
 /// delay does not show which usernames exist.
 pub async fn verify_password(app: &App, password: String, stored: Option<String>) -> Result<bool> {
-    static NOBODY: LazyLock<String> = LazyLock::new(|| hash("no such account").unwrap_or_default());
+    static NOBODY: LazyLock<String> =
+        LazyLock::new(|| hash_password_now("no such account").unwrap_or_default());
     slowly(&app.password_slots, move || {
         let exists = stored.is_some();
         let stored = stored.unwrap_or_else(|| NOBODY.clone());
@@ -223,7 +221,8 @@ mod tests {
 
     #[test]
     fn passwords_are_stored_as_salted_argon2id() {
-        let (a, b) = (hash("correct horse").unwrap(), hash("correct horse").unwrap());
+        let hash = || hash_password_now("correct horse").unwrap();
+        let (a, b) = (hash(), hash());
         assert!(a.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{a}");
         assert_ne!(a, b);
     }
