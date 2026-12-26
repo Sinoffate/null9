@@ -78,9 +78,11 @@ share window, and recommends settings that stay smooth. This is [#29](https://gi
   core, so 50% of two cores leaves room.
 - **Upload speed matters more than CPU.** One 5 Mbps screen share to 24 people
   needs about 120 Mbps of upload from the server. A 10-person call needs about
-  45 Mbps. Many home connections cannot do this. Voice at a constant bitrate takes
-  108 kbps from each unmuted person to each listener, even when they are quiet. A
-  call of 25 with everyone unmuted needs about 65 Mbps for voice alone.
+  45 Mbps. Many home connections cannot do this. Voice takes
+  108 kbps from each person talking to each listener, and about 9 kbps from someone
+  unmuted but quiet. A call of 25 with everyone unmuted and 5 talking needs about
+  17 Mbps for voice alone. In loud rooms silence is not detected, so the worst case
+  is about 65 Mbps.
 
 ## Risks to settle first
 
@@ -100,7 +102,8 @@ share window, and recommends settings that stay smooth. This is [#29](https://gi
    bursts with no pass mark, and [#72](https://github.com/Sinoffate/null9/issues/72) improves them in step 3.
 4. **What the server can still see.** Whoever runs the server can see who speaks
    and when, but not what they say. Turning off silence detection would not hide
-   this, so it stays on.
+   this, so it stays on. It saves upload, and in the
+   [first tests](https://github.com/Sinoffate/null9/pull/66) it cost little or no quality.
 5. **Packet sizes.** Opus normally varies packet size with the sound, and sizes
    stay visible after encryption. A constant bitrate hides this, and the
    [first tests](https://github.com/Sinoffate/null9/pull/66) found no measurable loss of quality at 96 kbps. LiveKit has
