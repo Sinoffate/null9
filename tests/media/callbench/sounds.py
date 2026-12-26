@@ -3,7 +3,7 @@
 import subprocess
 import tempfile
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +15,7 @@ from callbench import downloads
 RATE = 48000
 GAP_SECONDS = 1.0
 CLIP_SECONDS = 8.0
+ROOM_NOISE = 0.001  # Loudness of a quiet room through a headset, about -60 dB.
 # ViSQOL's own Apache 2.0 test files, so nothing here needs its own licence.
 SOURCE = (
     "https://raw.githubusercontent.com/google/visqol/"
@@ -29,6 +30,7 @@ class Clip:
     sha256: str
     repeat: int = 1
     music: bool = False
+    pause_seconds: float = 0  # Quiet after each repeat.
 
     def samples(self):
         """Stereo samples from -1 to 1."""
@@ -41,7 +43,16 @@ class Clip:
         sound = data.astype(np.float64) / 32768
         if sound.ndim == 1:
             sound = np.column_stack([sound, sound])
+        if self.pause_seconds:
+            return np.tile(with_pauses(sound, self.pause_seconds), (self.repeat, 1))
         return np.tile(sound, (self.repeat, 1))[: int(CLIP_SECONDS * RATE)]
+
+
+def with_pauses(sound, seconds):
+    """Add a pause. A real pause has faint noise, which is harder to spot than silence."""
+    padded = np.concatenate([sound, np.zeros((int(seconds * RATE), 2))])
+    noise = np.random.default_rng(1).normal(0, ROOM_NOISE, len(padded))
+    return padded + noise[:, None]
 
 
 CLIPS = [
@@ -60,6 +71,18 @@ CLIPS = [
         music=True,
     ),
 ]
+
+
+def words(sound, seconds, repeat):
+    """Cut out the pauses. The faint noise in them would drown out changes to the words."""
+    if not seconds:
+        return sound
+    pause = int(seconds * RATE)
+    return np.concatenate([part[:-pause] for part in np.split(sound, repeat)])
+
+
+# The speech clip again, for judging what happens around pauses.
+PAUSES = replace(CLIPS[0], name="pauses", pause_seconds=2)
 
 
 def playlist(clips):

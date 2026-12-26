@@ -1,0 +1,97 @@
+import 'models.dart';
+
+/// Everything the app asks of a Null9 server.
+///
+/// Each call throws an [ApiException] when it does not work out.
+abstract interface class Null9Api {
+  /// Sent with every request once it is set.
+  abstract String? token;
+
+  /// Called when the server no longer accepts [token].
+  abstract void Function()? onSignedOut;
+
+  Future<SignedIn> signIn({required String username, required String password});
+  Future<SignedIn> register({
+    required String invite,
+    required String username,
+    required String password,
+    String? displayName,
+  });
+  Future<void> signOut();
+  Future<Account> me();
+
+  Future<List<ServerSummary>> servers();
+  Future<ServerDetails> server(String serverId);
+  Future<List<Member>> members(String serverId);
+  Future<ServerSummary> createServer(String name);
+
+  /// Answers with the invite's code.
+  Future<String> createInvite(
+    String serverId, {
+    required int maxUses,
+    required int expiresInHours,
+  });
+
+  /// Answers with the id of the server it leads to.
+  Future<String> acceptInvite(String code);
+
+  /// The newest messages, or those before or after a `seq`.
+  Future<MessagePage> messages(
+    String channelId, {
+    int? before,
+    int? after,
+    int? limit,
+  });
+  Future<MessagePage> replies(String rootId, {int? before});
+  Future<Message> send(
+    String channelId, {
+    required String body,
+    required String nonce,
+    String? threadRootId,
+  });
+  Future<Message> edit(String messageId, String body);
+  Future<void> delete(String messageId);
+  Future<void> markRead(String channelId, int seq);
+  Future<void> markThreadRead(String rootId, int seq);
+
+  Future<CallGrant> joinCall(String channelId);
+
+  void close();
+}
+
+enum ApiProblem {
+  /// Nothing answered in time.
+  offline,
+
+  /// Something answered that is not a Null9 server.
+  notNull9,
+
+  /// The session has ended.
+  signedOut,
+  forbidden,
+  notFound,
+  tooFast,
+
+  /// Anything else that the server refused or could not do.
+  refused,
+}
+
+/// A request that did not work out. [message] is for the user.
+class ApiException implements Exception {
+  const ApiException(this.problem, this.message);
+
+  static const offline = ApiException(
+    ApiProblem.offline,
+    'The server did not answer. Check the address and your connection.',
+  );
+
+  final ApiProblem problem;
+  final String message;
+
+  /// Whether the same request may work a little later.
+  bool get isPassing =>
+      problem == ApiProblem.offline || problem == ApiProblem.tooFast;
+
+  @override
+  String toString() => message;
+}

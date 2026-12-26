@@ -13,6 +13,8 @@ would warn us.
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
 | connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
+| flutter_local_notifications_linux | 9.0.0 | BSD 3-Clause | Not in a database we could reach | Shows desktop notifications. Brings in `dbus` (MPL 2.0) |
+| flutter_local_notifications_windows | 4.1.0 | BSD 3-Clause | Not in a database we could reach | The same on Windows. Brings in `timezone` (BSD 2-Clause) and `xml` (MIT) |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
@@ -20,7 +22,8 @@ would warn us.
 | openmls_basic_credential | 0.7.0 | MIT | None found | Holds the device key |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
-| flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the device key in the system's key store |
+| flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the session, and later the device key, in the system's key store. Linux needs `libsecret` |
+| Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
@@ -39,8 +42,10 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
 - **Unchecked download.** `flutter_webrtc` downloads a ready-made WebRTC library without
   checking its hash. Our own [app builds](../.github/workflows/app-builds.yml) check it on
   every system. A Windows or Linux build on your own machine still doesn't, unless you
-  download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it. Android's sound
-  switching library, `audioswitch`, is not checked either.
+  download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
+- **`audioswitch` against its source.** Android's sound switching library comes from
+  JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
+  JitPack served on 2026-12-26. Nobody has compared that copy with its source code yet.
 - **Continuous checks.** Run `cargo audit` or `cargo deny` on every pull request, once
   there is Rust code. Also follow
   [OpenMLS's own advisories](https://github.com/openmls/openmls/security/advisories),
@@ -49,5 +54,6 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
 ## Licences
 
 Everything above can be used in a project under any licence we are likely to choose.
+The fonts may be shipped with the app but not sold alone.
 Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
 to publish any changes to its own files.

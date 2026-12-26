@@ -5,6 +5,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde_json::json;
+use uuid::Uuid;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -14,6 +15,12 @@ pub enum Error {
     Invalid(String),
     Unauthorized(&'static str),
     Forbidden(&'static str),
+    /// Like `Forbidden`, naming the role or person whose override stands in the way.
+    Blocked {
+        message: &'static str,
+        role_id: Option<Uuid>,
+        user_id: Option<Uuid>,
+    },
     /// Also used for things the caller may not know exist.
     NotFound,
     Conflict(&'static str),
@@ -29,10 +36,15 @@ pub fn invalid<T>(message: impl Into<String>) -> Result<T> {
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
+        let mut about = (None, None);
         let (status, code, message) = match self {
             Error::Invalid(m) => (StatusCode::BAD_REQUEST, "invalid", m),
             Error::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.into()),
             Error::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m.into()),
+            Error::Blocked { message, role_id, user_id } => {
+                about = (role_id, user_id);
+                (StatusCode::FORBIDDEN, "forbidden", message.into())
+            }
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into()),
             Error::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.into()),
             Error::Gone(m) => (StatusCode::GONE, "gone", m.into()),
@@ -51,7 +63,12 @@ impl IntoResponse for Error {
                 )
             }
         };
-        let body = json!({ "error": { "code": code, "message": message } });
+        let mut body = json!({ "error": { "code": code, "message": message } });
+        for (name, id) in [("role_id", about.0), ("user_id", about.1)] {
+            if let Some(id) = id {
+                body["error"][name] = json!(id);
+            }
+        }
         (status, Json(body)).into_response()
     }
 }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_access.dart';
 import '../call/call_service.dart';
+import '../updates/updates_view.dart';
 
 class JoinScreen extends StatefulWidget {
   const JoinScreen({super.key, required this.calls, required this.state});
@@ -44,6 +45,17 @@ class _JoinScreenState extends State<JoinScreen> {
     }
   }
 
+  void _openUpdates() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Updates')),
+          body: const SafeArea(child: UpdatesView()),
+        ),
+      ),
+    );
+  }
+
   void _show(String problem) {
     if (mounted) setState(() => _problem = problem);
   }
@@ -53,7 +65,12 @@ class _JoinScreenState extends State<JoinScreen> {
     final isJoining = widget.state.phase == CallPhase.joining;
     final problem = _problem ?? widget.state.notice;
     return Scaffold(
-      appBar: AppBar(title: const Text('Null9 test client')),
+      appBar: AppBar(
+        title: const Text('Null9 test client'),
+        actions: [
+          TextButton(onPressed: _openUpdates, child: const Text('Updates')),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

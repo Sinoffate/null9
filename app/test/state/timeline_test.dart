@@ -1,0 +1,247 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/state/timeline.dart';
+
+import '../fake_null9_api.dart';
+
+void main() {
+  late FakeNull9Api api;
+  late Timeline timeline;
+  setUp(() {
+    api = FakeNull9Api();
+    timeline = Timeline.channel(api, 'netcode');
+    addTearDown(() => timeline.dispose());
+  });
+
+  List<String> bodies() => [for (final m in timeline.messages) m.body];
+
+  test('loads the newest messages, then older ones', () async {
+    api.pageSize = 2;
+    for (final body in ['a', 'b', 'c', 'd', 'e']) {
+      api.post('netcode', body);
+    }
+    await timeline.load();
+    expect(bodies(), ['d', 'e']);
+    expect(timeline.hasOlder, isTrue);
+    await timeline.loadOlder();
+    await timeline.loadOlder();
+    expect(bodies(), ['a', 'b', 'c', 'd', 'e']);
+    expect(timeline.hasOlder, isFalse);
+  });
+
+  test('shows a live message once', () async {
+    await timeline.load();
+    final message = api.post('netcode', 'Hello');
+    timeline
+      ..apply(message)
+      ..apply(message);
+    expect(bodies(), ['Hello']);
+  });
+
+  test('keeps an edit that arrives while the page is loading', () async {
+    final old = api.post('netcode', 'old');
+    api.holdPages = Completer();
+    final loading = timeline.load();
+    await pumpEventQueue();
+    timeline.apply(await api.edit(old.id, 'new'));
+    api.holdPages!.complete();
+    await loading;
+    expect(bodies(), ['new']);
+  });
+
+  test('ignores changes to messages further back than it has', () async {
+    api.pageSize = 1;
+    final old = api.post('netcode', 'old');
+    api.post('netcode', 'newest');
+    await timeline.load();
+    timeline.apply(await api.edit(old.id, 'changed'));
+    expect(bodies(), ['newest']);
+  });
+
+  test('drops a deleted message unless it has replies', () async {
+    final alone = api.post('netcode', 'alone');
+    final root = api.post('netcode', 'root');
+    api.post('netcode', 'reply', root: root.id);
+    await timeline.load();
+    for (final id in [alone.id, root.id]) {
+      await api.delete(id);
+      timeline.apply(api.posted.firstWhere((m) => m.id == id));
+    }
+    expect(timeline.messages.single.id, root.id);
+    expect(timeline.messages.single.isDeleted, isTrue);
+  });
+
+  test('counts each reply once', () async {
+    final root = api.post('netcode', 'root');
+    await timeline.load();
+    final reply = api.post('netcode', 'reply', root: root.id);
+    timeline
+      ..noteReply(reply)
+      ..noteReply(reply);
+    expect(timeline.messages.single.replyCount, 1);
+    expect(timeline.messages.single.lastReplyBy, 'ben');
+  });
+
+  test('says why it could not load', () async {
+    api.failure = ApiException.offline;
+    await timeline.load();
+    expect(timeline.problem, ApiException.offline);
+    api.failure = null;
+    await timeline.load();
+    expect(timeline.problem, isNull);
+  });
+
+  testWidgets('tries a failed load again by itself', (tester) async {
+    api.failure = ApiException.offline;
+    await timeline.load();
+    expect(timeline.needsLoad, isTrue);
+    api.failure = null;
+    await tester.pump(const Duration(seconds: 10));
+    expect(timeline.isLoaded, isTrue);
+    expect(timeline.needsLoad, isFalse);
+  });
+
+  test('waits to be asked after older messages could not load', () async {
+    api.pageSize = 1;
+    api.post('netcode', 'old');
+    api.post('netcode', 'new');
+    await timeline.load();
+    api.failure = ApiException.offline;
+    await timeline.loadOlder();
+    expect(timeline.olderProblem, ApiException.offline);
+    api
+      ..failure = null
+      ..log.clear();
+    await timeline.loadOlder();
+    expect(api.log, isEmpty);
+    await timeline.retryOlder();
+    expect(bodies(), ['old', 'new']);
+    expect(timeline.olderProblem, isNull);
+  });
+
+  test('drops an older page when everything was loaded again', () async {
+    api.pageSize = 1;
+    for (final body in ['a', 'b']) {
+      api.post('netcode', body);
+    }
+    await timeline.load();
+    final hold = api.holdPages = Completer();
+    final older = timeline.loadOlder();
+    await pumpEventQueue();
+    api.holdPages = null;
+    for (final body in ['missed', 'c']) {
+      api.post('netcode', body);
+    }
+    await timeline.load();
+    hold.complete();
+    await older;
+    expect(bodies(), ['c']);
+    expect(timeline.hasOlder, isTrue);
+    for (var n = 0; n < 3; n++) {
+      await timeline.loadOlder();
+    }
+    expect(bodies(), ['a', 'b', 'missed', 'c']);
+  });
+
+  group('sending', () {
+    test('shows the message at once and then the real one', () async {
+      await timeline.load();
+      final sending = timeline.send('Hi');
+      expect(timeline.pending.single.body, 'Hi');
+      await sending;
+      expect(timeline.pending, isEmpty);
+      expect(bodies(), ['Hi']);
+    });
+
+    test(
+      'keeps messages while offline and sends each once, in order',
+      () async {
+        await timeline.load();
+        api.failure = ApiException.offline;
+        await timeline.send('one');
+        await timeline.send('two');
+        expect([for (final p in timeline.pending) p.isWaiting], [true, true]);
+        api.failure = null;
+        await timeline.sendWaiting();
+        expect(timeline.pending, isEmpty);
+        expect(bodies(), ['one', 'two']);
+      },
+    );
+
+    test('does not post twice when only the answer was lost', () async {
+      await timeline.load();
+      api.failure = ApiException.offline;
+      await timeline.send('Hi');
+      api.failure = null;
+      final arrived = api.post(
+        'netcode',
+        'Hi',
+        by: 'ann',
+        nonce: timeline.pending.single.nonce,
+      );
+      timeline.apply(arrived);
+      expect(timeline.pending, isEmpty);
+      await timeline.sendWaiting();
+      expect(bodies(), ['Hi']);
+    });
+
+    testWidgets('keeps the order when told to slow down', (tester) async {
+      timeline = Timeline.channel(api, 'netcode');
+      await timeline.load();
+      api.failure = const ApiException(ApiProblem.tooFast, 'Slow down.');
+      await timeline.send('one');
+      await timeline.send('two');
+      expect([for (final p in timeline.pending) p.problem], [null, null]);
+      api.failure = null;
+      await tester.pump(const Duration(seconds: 10));
+      expect(bodies(), ['one', 'two']);
+    });
+
+    test('says why a message was refused, and can try again', () async {
+      await timeline.load();
+      api.failure = const ApiException(ApiProblem.forbidden, 'Not here.');
+      await timeline.send('Hi');
+      expect(timeline.pending.single.problem, 'Not here.');
+      api.failure = null;
+      await timeline.sendWaiting();
+      expect(timeline.pending, hasLength(1), reason: 'only when asked');
+      await timeline.retry(timeline.pending.single);
+      expect(bodies(), ['Hi']);
+    });
+
+    test('forgets a refused message', () async {
+      api.failure = const ApiException(ApiProblem.forbidden, 'Not here.');
+      await timeline.send('Hi');
+      timeline.discard(timeline.pending.single);
+      expect(timeline.pending, isEmpty);
+    });
+
+    test('gives every message its own random UUID', () async {
+      api.failure = ApiException.offline;
+      await timeline.send('a');
+      await timeline.send('b');
+      final [a, b] = [for (final p in timeline.pending) p.nonce];
+      expect(a, isNot(b));
+      expect(
+        a,
+        matches(
+          RegExp(
+            r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+          ),
+        ),
+      );
+    });
+  });
+
+  test('a thread holds replies and sends to the thread', () async {
+    final root = api.post('netcode', 'root');
+    api.post('netcode', 'reply', root: root.id);
+    timeline = Timeline.thread(api, root);
+    await timeline.load();
+    expect(bodies(), ['reply']);
+    await timeline.send('mine');
+    expect(api.posted.last.threadRootId, root.id);
+  });
+}

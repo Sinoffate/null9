@@ -96,7 +96,7 @@ window.runCall = async ({ url, tokens, sound, profile, key }) => {
     source: Track.Source.Microphone,
     audioPreset: { maxBitrate: profile.bitrate },
     forceStereo: profile.channels === 2,
-    dtx: false,
+    dtx: profile.silence_detection,
   });
   const track = await within(15000, 'Receiving the track', subscribed);
   // Chromium only decodes a remote track that is attached to a media element.
