@@ -27,3 +27,6 @@ dev_dependencies:
 flutter:
 
   uses-material-design: true
+  assets:
+    # The patch notes shown in the app.
+    - CHANGELOG.md
