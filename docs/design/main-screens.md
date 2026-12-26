@@ -124,6 +124,12 @@ targets.
 | Whether the graphics card does the work | The encoder really in use, not the one asked for |
 | Upload needed, and whether there is enough | An estimate for the choice made, and the measured connection |
 
+- "Find my best settings" checks the computer and connection, then recommends the
+  best-looking settings that should stay stable. It fills them in, and people can still
+  change them.
+- The check runs only when someone presses the button. It looks at the graphics card,
+  video encoder, screen and a short upload test to their own Null9 server. The results
+  stay on the device and are never logged or sent anywhere.
 - A choice that the computer, connection or server cannot manage is still listed, with
   the reason beside it.
 - Without hardware encoding, the app says so and suggests a lower setting.
