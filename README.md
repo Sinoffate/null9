@@ -1,2 +1,27 @@
-# null9
-Self-hosted voice, screen sharing and text chat by nullHybrid
+# Null9
+
+Self-hosted voice, screen sharing and text chat, by nullHybrid.
+
+Null9 aims to combine TeamSpeak's voice quality and self-hosting, Discord's easy
+servers and channels, and Slack's threads and developer focus.
+
+- **Platforms:** Windows, Linux and Android.
+- **Hosting:** run your own server on any ordinary Linux machine.
+- **Never:** ads, subscriptions, or a required cloud provider.
+
+**Status:** project setup. There is nothing to install yet.
+
+**Licence:** none chosen yet. You are welcome to read the code, but you do not have
+permission to reuse it beyond what GitHub's terms allow.
+
+## Where things are
+
+| To find | Go to |
+| --- | --- |
+| What gets built, and in what order | [Roadmap](docs/roadmap.md) |
+| How the pieces fit together | [Architecture](docs/architecture.md) |
+| What is protected, and from whom | [Security model](docs/security-model.md) |
+| Why a choice was made | [Decisions](docs/decisions/README.md) |
+| Who does what, and how work is handed over | [Team](docs/team.md) |
+| How to make a change | [Contributing](CONTRIBUTING.md) |
+| How to report a security problem | [Security policy](SECURITY.md) |

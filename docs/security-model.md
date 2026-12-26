@@ -1,0 +1,30 @@
+# Security model
+
+These are the protections Null9 is being designed for. None is built yet.
+
+| Data | Protection | Can the server read it? |
+| --- | --- | --- |
+| Voice, video, screen sharing | End-to-end encrypted | No |
+| Text messages and files | Encrypted in transit, stored on your server | Yes, so that search works |
+| Passwords | Stored only as a slow, salted hash | No |
+| Who is in a call, and when | Encrypted in transit | Yes |
+
+## Who we defend against
+
+- Someone watching the network.
+- Someone who takes over the media server and tries to listen to calls.
+- A member trying to go beyond their permissions.
+- An outsider flooding or probing a public server.
+- A harmful or vulnerable third-party library.
+
+## What we do not promise
+
+- Protection on a device that is already compromised.
+- Hiding text messages from the person who runs the server.
+- Hiding who talked to whom from the person who runs the server.
+
+## Open question
+
+The Null9 server introduces people to each other, so a dishonest server could
+try to add a hidden listener. The key design must make that visible to the
+people in the call.

@@ -1,0 +1,23 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.keystore
+key.properties
+
+# Build output
+target/
+build/
+.dart_tool/
+.gradle/
+node_modules/
+
+# Editors and local settings
+.idea/
+.vscode/
+.DS_Store
+.claude/settings.local.json
+.claude/worktrees/

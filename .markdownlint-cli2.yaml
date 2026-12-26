@@ -1,0 +1,7 @@
+globs:
+  - "**/*.md"
+gitignore: true
+config:
+  MD013: false
+  # Templates and agent files have no top-level heading.
+  MD041: false

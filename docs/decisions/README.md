@@ -1,0 +1,11 @@
+# Decisions
+
+One short file for each choice that is hard to reverse. Number files in order.
+Do not rewrite an accepted decision: add a new one that replaces it.
+
+Each file has a status (Proposed, Accepted or Replaced), the context, the
+decision, and what follows from it.
+
+| Number | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-build-on-livekit.md) | Build on LiveKit with a Flutter app and Rust services | Proposed |
