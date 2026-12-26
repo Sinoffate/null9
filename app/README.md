@@ -1,0 +1,89 @@
+# Null9 app
+
+A test client for calls on Windows, Linux and Android. You can join and leave a call,
+mute, choose a microphone and speaker, and share a screen or window. The real screens
+come in step 3 of the [roadmap](../docs/roadmap.md).
+
+**For testing only.** Everyone in a call types the same test key, which encrypts it. The
+[real call keys](../docs/call-keys.md) replace this in
+[#9](https://github.com/Sinoffate/null9/issues/9).
+
+## Run it
+
+You need Flutter 3.50.4 and its
+[tools for your system](https://docs.flutter.dev/get-started/install).
+
+```sh
+flutter run
+```
+
+The app then asks for:
+
+- **Server address:** `wss://` and the name of a [test server](../docs/self-hosting.md).
+  `ws://` works only for a server on the same machine.
+- **Call token:** from the [Null9 server](../docs/server-api.md), or made by hand with
+  `livekit-server create-join-token`.
+- **Test key:** at least 16 plain letters, numbers or symbols. Agree on it somewhere
+  other than the Null9 server.
+
+## What works where
+
+| | Windows | Linux, X11 | Linux, Wayland | Android |
+| --- | --- | --- | --- | --- |
+| Voice | Not tested | Works | Not tested | Not tested |
+| Share a screen | Not tested | Works | Works in our kit test. The desktop asks twice | No |
+| Share a window | Not tested | Works | No. The kit crashes, so the app does not offer it | No |
+
+[#5](https://github.com/Sinoffate/null9/issues/5) has the details of the Linux tests.
+
+## Where things are
+
+- `lib/call/call_service.dart` is the only thing the screens know about calls.
+- `lib/call/livekit_call_service.dart` and `call_encryption.dart` are the only files that
+  use LiveKit.
+- `lib/ui/` has the screens.
+- `lib/updates/` has the Updates page.
+
+## Patch notes
+
+[CHANGELOG.md](CHANGELOG.md) ships inside the app, so its Updates page shows the notes
+without a network. Add a line there, in plain words, with every change that people will
+notice. The top entry is the installed version, and a test fails if it differs from
+`pubspec.yaml`.
+
+"Check for updates" reads this repository's published GitHub releases, and only when
+someone presses it. For the app to see a release:
+
+- The tag is the version alone, such as `0.3.0`, without a `v`.
+- It is not marked as a draft or a prerelease.
+- Its description is that version's entry from the changelog. The app shows headings,
+  lists and paragraphs, and leaves any other formatting as typed.
+
+The app does not download or install anything yet.
+
+## Check a change
+
+```sh
+dart format --output=none --set-exit-if-changed .
+flutter analyze
+flutter test
+```
+
+`integration_test/` makes real calls. It needs a desktop, a microphone and speakers, and
+a local media server:
+
+```sh
+livekit-server --dev --bind 127.0.0.1
+```
+
+Then, in another terminal:
+
+```sh
+token() {
+  livekit-server --keys "devkey: secret" create-join-token \
+    --room test --identity "$1" | sed -n 's/^Token: *//p'
+}
+export NULL9_TEST_SERVER=ws://127.0.0.1:7880
+export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
+flutter test integration_test -d linux
+```

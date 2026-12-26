@@ -10,6 +10,8 @@ services:
     build: ../server
     network_mode: host
     user: ${NULL9_USER:?run setup.sh first}
+    # The owner's own limits, if any.
+    env_file: [{path: settings.env, required: false}]
     environment:
       # No password: the database has no network, and only these two containers
       # share the folder that holds its socket.
@@ -19,8 +21,11 @@ services:
       LIVEKIT_PUBLIC_URL: wss://${NULL9_DOMAIN:?run setup.sh first}:${NULL9_HTTPS_PORT:-443}
       LIVEKIT_API_KEY_FILE: /run/secrets/livekit-api-key
       LIVEKIT_API_SECRET_FILE: /run/secrets/livekit-api-secret
+      NULL9_FILES_DIR: /files
     volumes:
       - database-socket:/run/postgresql
+      # A folder made by setup.sh, because a volume would not belong to this user.
+      - {type: bind, source: ./files, target: /files, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-key, target: /run/secrets/livekit-api-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-secret, target: /run/secrets/livekit-api-secret, read_only: true, bind: *existing}
     depends_on:
@@ -68,6 +73,19 @@ services:
 
   livekit:
     image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    # It looks up the machine's addresses only when it starts, so after a restart of the
+    # machine it has to wait for Tailscale, if setup.sh found that in use.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        tries=${NULL9_WAIT_FOR_TAILSCALE:-0}
+        while [ "$$tries" -gt 0 ] && ! ip -4 -o addr | grep -Eq ': tailscale[0-9]* .*inet '; do
+          tries=$$((tries - 1))
+          sleep 1
+        done
+        exec /livekit-server "$$@"
+      - livekit-server
     command:
       - --config=/etc/livekit.yaml
       - --key-file=/run/secrets/livekit-keys.yaml
@@ -89,7 +107,10 @@ services:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
     network_mode: host
     environment:
-      NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
+      # setup.sh sets these three when another web proxy handles HTTPS.
+      NULL9_SITE: ${NULL9_SITE:-${NULL9_DOMAIN:?run setup.sh first}}
+      NULL9_PROXIES: ${NULL9_PROXIES:-127.0.0.1/8}
+      NULL9_VISITORS: ${NULL9_VISITORS:-0.0.0.0/0 ::/0}
       NULL9_HTTP_PORT: ${NULL9_HTTP_PORT:-80}
       NULL9_HTTPS_PORT: ${NULL9_HTTPS_PORT:-443}
     volumes:

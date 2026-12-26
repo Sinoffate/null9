@@ -71,6 +71,8 @@ pub struct Details {
     /// Only the channels the caller can see.
     channels: Vec<Channel>,
     threads: threads::Summary,
+    /// The largest file that can be shared, or null when file sharing is off.
+    max_file_bytes: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -162,8 +164,17 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let visible: Vec<Uuid> = channels.iter().map(|c| c.id).collect();
     let threads = threads::summary(&mut db, user_id, &visible).await?;
     let groups = channels::groups(&mut db, &access, &channels).await?;
+    let max_file_bytes = app.files.as_ref().map(|store| store.config.max_file_bytes);
     let roles = roles::all(&mut db, id).await?;
-    Ok(Details { server, permissions: access.server, roles, groups, channels, threads })
+    Ok(Details {
+        server,
+        permissions: access.server,
+        roles,
+        groups,
+        channels,
+        threads,
+        max_file_bytes,
+    })
 }
 
 pub async fn update(
@@ -209,6 +220,7 @@ pub async fn delete(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<
     sqlx::query("DELETE FROM servers WHERE id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_server(&mut tx, id).await?;
     tx.commit().await?;
+    app.wake_file_removal();
     Ok(StatusCode::NO_CONTENT)
 }
 

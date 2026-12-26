@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
-if [ -e .env ] || [ -e secrets ]; then
+if [ -e .env ] || [ -e secrets ] || [ -e files ]; then
     echo "Error: a server is already set up here. This test would replace it." >&2
     exit 1
 fi
@@ -18,10 +18,11 @@ fi
 export COMPOSE_PROJECT_NAME=null9-test
 # Other programs often hold 80 and 443, as they do on some GitHub runners.
 export NULL9_HTTP_PORT=18080 NULL9_HTTPS_PORT=18443
+proxy_port=18480
 site=localhost:$NULL9_HTTPS_PORT
 
 if command -v ss >/dev/null; then
-    busy=$(ss -Hlntup "( sport = :$NULL9_HTTP_PORT or sport = :$NULL9_HTTPS_PORT or sport = :3478 or sport = :7879 or sport = :7880 or sport = :7881 or sport = :7882 )")
+    busy=$(ss -Hlntup "( sport = :$NULL9_HTTP_PORT or sport = :$NULL9_HTTPS_PORT or sport = :$proxy_port or sport = :3478 or sport = :7879 or sport = :7880 or sport = :7881 or sport = :7882 )")
     if [ -n "$busy" ]; then
         printf 'Error: another program is using a port this test needs:\n%s\n' "$busy" >&2
         exit 1
@@ -33,7 +34,7 @@ passed=false
 clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
-    rm -rf .env secrets "$work"
+    rm -rf .env secrets files "$work"
 }
 trap clean_up EXIT
 trap 'exit 1' INT TERM
@@ -93,6 +94,10 @@ for address in 100.63.0.1 100.128.0.1 172.32.0.1 203.0.113.5; do
         exit 1
     fi
 done
+if [ -n "$(./setup.sh machine.example.ts.net 100.99.0.5 2>&1 >/dev/null)" ]; then
+    echo "FAIL: setup.sh warned about a Tailscale address for a Tailscale name" >&2
+    exit 1
+fi
 echo "ok: setup warns about addresses that only work nearby"
 
 ./setup.sh localhost >/dev/null
@@ -139,19 +144,37 @@ if [ "$servers" != "turn:127.0.0.1:3478" ]; then
 fi
 echo "ok: apps are sent to no outside server"
 
+text=$(api POST "/servers/$server/channels" id '{"name":"files","kind":"text"}')
+file=$(api POST "/channels/$text/files" id '{"name":"note.txt","size":6}')
+curl -s --fail --cacert "$work/ca.crt" -T - -H "Authorization: Bearer $session" \
+    "https://$site/api/v1/files/$file/content" <<EOF || { echo "FAIL: a file could not be uploaded" >&2; exit 1; }
+hello
+EOF
+api POST "/channels/$text/messages" id "{\"nonce\":\"$file\",\"file_ids\":[\"$file\"]}" >/dev/null
+
 # The same commands as in docs/self-hosting.md.
 docker compose exec -T database pg_dump -U null9 -Fc null9 > "$work/backup"
+tar -cf "$work/files.tar" -C files --exclude=./partial .
+rm -rf files/??
+expect "a lost file is reported as lost" 410 "https://$site/api/v1/files/$file" "$session"
 api PATCH "/servers/$server" name '{"name":"Changed after the backup"}' >/dev/null
 if echo "not a backup" | ./restore.sh /dev/stdin >/dev/null 2>&1; then
     echo "FAIL: restore.sh accepted a file that is not a backup" >&2
     exit 1
 fi
+if ./restore.sh "$work/backup" "$work/backup" >/dev/null 2>&1; then
+    echo "FAIL: restore.sh accepted shared files that are not a backup" >&2
+    exit 1
+fi
 expect_name "a bad backup file changes nothing" "Changed after the backup"
-./restore.sh "$work/backup" 2>/dev/null
+./restore.sh "$work/backup" "$work/files.tar" 2>/dev/null
 signed_out=$session
 expect "restoring signs everyone out" 401 "https://$site/api/v1/me" "$signed_out"
 sign_in
 expect_name "a backup can be restored" Test
+restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "https://$site/api/v1/files/$file")
+[ "$restored" = hello ] || { echo "FAIL: the shared file was not restored, got '$restored'" >&2; exit 1; }
+echo "ok: shared files are restored too"
 
 postgres_image=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q database)")
 as_server() {
@@ -193,4 +216,34 @@ if ! grep -Eq 'Total +│ 4/4 +│ [1-9][0-9.]*[kmg]?bps .*│ 0 +│$' "$work/c
     exit 1
 fi
 echo "ok: two listeners hear two speakers"
+
+for port in 0 08480 65536 1000000 http; do
+    if ./setup.sh --proxy-port "$port" localhost >/dev/null 2>&1; then
+        echo "FAIL: setup.sh accepted $port as a port" >&2
+        exit 1
+    fi
+done
+./setup.sh --proxy-port "$proxy_port" localhost >/dev/null
+docker compose up -d --wait 2>/dev/null
+tries=0
+until curl -s -o /dev/null "http://127.0.0.1:$proxy_port/"; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 30 ] || { echo "FAIL: nothing answers another web proxy" >&2; exit 1; }
+    sleep 1
+done
+# Fails to sign in, as another web proxy would pass it on for a caller.
+wrong_sign_in() {
+    curl -s -o /dev/null -w '%{http_code}' \
+        -H "X-Forwarded-For: $1" -H 'Content-Type: application/json' \
+        -d '{"username":"nobody","password":"not the password"}' \
+        "http://127.0.0.1:$proxy_port/api/v1/sign-in"
+}
+for _ in $(seq 10); do wrong_sign_in 203.0.113.1 >/dev/null; done
+blocked=$(wrong_sign_in 203.0.113.1)
+other=$(wrong_sign_in 203.0.113.2)
+if [ "$blocked $other" != "429 401" ]; then
+    echo "FAIL: behind another web proxy, expected 429 and 401 for two callers, got $blocked and $other" >&2
+    exit 1
+fi
+echo "ok: works behind another web proxy, which tells callers apart"
 passed=true

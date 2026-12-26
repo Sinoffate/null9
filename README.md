@@ -10,7 +10,7 @@ servers and channels, and Slack's threads and developer focus.
 - **Never:** ads, subscriptions, or a required cloud provider.
 
 **Status:** proving voice and screen sharing. There is no app to install yet. The
-server can be run for testing.
+server and a [test client](app/README.md) can be run for testing.
 
 **Licence:** none chosen yet. You are welcome to read the code, but you do not have
 permission to reuse it beyond what GitHub's terms allow.
@@ -25,6 +25,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | What is protected, and from whom | [Security model](docs/security-model.md) |
 | How calls stay private | [Call keys](docs/call-keys.md) |
 | How voice is sent, and what we measured | [Voice settings](docs/voice-settings.md) |
+| How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |

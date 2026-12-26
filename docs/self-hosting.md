@@ -15,7 +15,8 @@ not ready yet, so for now this is for testing.
 - A domain name, or a free dynamic DNS name, that points to that address. Apps
   need it for a trusted HTTPS connection.
 - These ports open in the firewall, and forwarded if the server is behind a home
-  router. Nothing else on the machine may use them.
+  router. Nothing else on the machine may use them, except that
+  [another web proxy](#if-the-machine-already-has-a-web-proxy) can keep 80 and 443.
 
 | Port | Used for |
 | --- | --- |
@@ -91,15 +92,117 @@ Ctrl+D:
 docker compose exec -T server /null9-server create-admin yourname
 ```
 
+## If the machine already has a web proxy
+
+Null9 can share a machine with other containers. If a proxy such as Traefik, Nginx
+Proxy Manager or Caddy already has ports 80 and 443, let it handle HTTPS for Null9
+too. Pick a free port and give it to `setup.sh`, every time you run it:
+
+```sh
+./setup.sh --proxy-port 8480 voice.example.org
+docker compose up -d
+```
+
+Then, in your proxy, send `voice.example.org` to `http://192.168.1.10:8480`, with your
+machine's own address on the local network:
+
+- Turn on WebSockets if the proxy has a setting for it. Calls and live updates need it.
+- Let the proxy get the certificate.
+- Only web traffic goes through the proxy. Ports 3478, 7881 and 7882 still have to
+  reach this machine directly.
+- Don't forward the port you picked in the router: it has no HTTPS. If this machine has
+  a firewall, allow the port from the proxy only.
+- Open the address from outside your network and check that the proxy's access log shows
+  the caller's real address. If it shows the same private one for everybody, anyone can
+  get around the limit on password guesses.
+- Then turn off that log for this name, or it will hold the tokens that let people join
+  calls.
+
+Null9 believes what the proxy says about who is calling, and any device on your local
+network could claim the same. That only weakens the limit on password guesses.
+
+### Unraid with Nginx Proxy Manager
+
+Install **Compose Manager Plus** from the Apps tab, which adds `docker compose`. Then
+open Unraid's terminal:
+
+```sh
+mkdir -p /mnt/user/appdata/null9
+cd /mnt/user/appdata/null9
+curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
+docker build -t null9-server server
+cd deploy
+./setup.sh --proxy-port 8480 voice.example.org
+docker compose up -d
+```
+
+`docker build` is a step of its own because the builder in some Unraid versions is too
+old for `docker compose` to use. To update, run everything from `cd` on again, with
+`--force-recreate` added at the end.
+
+In Nginx Proxy Manager, add a proxy host:
+
+| Setting | Value |
+| --- | --- |
+| Domain name | `voice.example.org` |
+| Scheme, address and port | `http`, Unraid's own address, `8480` |
+| Websockets Support | On |
+| Block Common Exploits and Cache Assets | Off |
+| SSL | Request a new certificate, and turn on Force SSL |
+| Custom Nginx configuration | `access_log off;` |
+
+If it answers "502 Bad Gateway", the proxy may have an address of its own on your
+network. Then turn on "Host access to custom networks" in Unraid's Docker settings.
+
+## Reach it over Tailscale
+
+[Tailscale](https://tailscale.com/) is optional. It connects devices privately, with no
+ports to open in the router. The company behind it runs the sign-in and helps devices
+find each other, and everyone needs Tailscale on their own device. It must run on the
+machine itself, not in a container. Null9's accounts and call encryption stay the same.
+
+**Next to the public way:** run `setup.sh` and `docker compose up -d` again, exactly as
+before. It finds Tailscale and then offers calls over it too. People still open the
+public domain, so ports 80 and 443 stay open. Only callers without Tailscale need the
+other ports. Do the same if you add Tailscale later. Everyone in a call is told the
+server's Tailscale address, but only people on your Tailscale network can use it.
+
+**Only over Tailscale:** no public address or open ports are needed. Turn on
+[HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) for your
+Tailscale network. That lists the machine's name in public records. Then use that name
+and the machine's Tailscale address, from `tailscale ip -4`:
+
+```sh
+./setup.sh --proxy-port 8480 machine.example.ts.net 100.99.0.5
+docker compose up -d
+tailscale serve --bg 8480
+```
+
+Nothing else on the machine may use port 443 on the Tailscale address.
+
 ## Look after it
 
 | To | Run in `deploy/` |
 | --- | --- |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
-| Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress). Give `setup.sh` the same domain, and address if you gave one, as the first time |
+| Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress). Give `setup.sh` everything you gave it the first time |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
+
+### Shared files
+
+Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with
+2 GB for each person and 10 GB in all. To change that, put any of these lines in
+`deploy/settings.env`, then run `docker compose up -d`:
+
+```sh
+NULL9_MAX_FILE_MB=100
+NULL9_MAX_PERSON_FILES_GB=2
+NULL9_MAX_FILES_GB=10
+```
+
+If another web proxy is in front, it may have an upload limit of its own.
 
 ### Back up and restore
 
@@ -107,18 +210,21 @@ Back up before every update. This works while the server is running:
 
 ```sh
 (umask 077; docker compose exec -T database pg_dump -U null9 -Fc null9 > null9.backup)
+(umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 
-Copy `null9.backup` to another machine, and keep it private: it holds every message
-and a hash of every password. To put it back:
+Do them in that order, so that every file a message mentions is there. Copy both to
+another machine, and keep them private: they hold every message and shared file, and a
+hash of every password. To put them back:
 
 ```sh
-./restore.sh null9.backup
+./restore.sh null9.backup null9-files.tar
 ```
 
-This replaces everything on the server with what is in the file, and everyone has to
-sign in again. Password changes, bans and removals made after the backup are undone,
-so repeat the ones that matter. If the file can't be read, nothing changes.
+This replaces all accounts and messages with the ones in the backup, and everyone has to
+sign in again. Files shared since then stay on the disk, but nobody can open them.
+Password changes, bans and removals made after the backup are undone, so repeat the ones
+that matter. If a backup can't be read, nothing changes.
 
 The keys in `deploy/secrets/` are not in the backup. Losing them is harmless,
 because `setup.sh` makes new ones. Anyone who has them can join any call as anyone,
@@ -151,5 +257,5 @@ are fixed in [compose.yaml](../deploy/compose.yaml).
 
 `deploy/test.sh` starts a throwaway server, signs in, restores a backup, places a
 short call with LiveKit's own test tool, and removes it all again. It uses ports
-18080 and 18443 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and refuses
-to run while a Null9 server is set up in that folder or running on the machine.
+18080, 18443 and 18480 in place of 80 and 443, needs 3478 and 7879 to 7882 free, and
+refuses to run while a Null9 server is set up in that folder or running on the machine.

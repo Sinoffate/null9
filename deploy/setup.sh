@@ -3,17 +3,28 @@
 # existing keys.
 set -eu
 
-if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "Usage: $0 <domain> [public IPv4 address]" >&2
-    exit 2
-fi
-
 fail() {
     echo "Error: $1" >&2
     exit 1
 }
 
+proxy_port=
+if [ "${1:-}" = --proxy-port ] && [ $# -ge 2 ]; then
+    proxy_port=$2
+    case $proxy_port in
+        '' | 0* | *[!0-9]* | ??????*) fail "'$proxy_port' is not a port number, such as 8480" ;;
+    esac
+    [ "$proxy_port" -le 65535 ] || fail "'$proxy_port' is not a port number, such as 8480"
+    shift 2
+fi
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
+    echo "Usage: $0 [--proxy-port <port>] <domain> [public IPv4 address]" >&2
+    echo "Use --proxy-port when another web proxy on this machine already has ports 80 and 443." >&2
+    exit 2
+fi
+
 domain=$1
+again="$0 ${proxy_port:+--proxy-port $proxy_port }$domain <address>"
 case $domain in
     '' | *[!A-Za-z0-9.-]*) fail "'$domain' is not a domain name, such as voice.example.org" ;;
 esac
@@ -30,15 +41,17 @@ echo "$ip" | awk -F. '
 case $domain:$ip in
     localhost:127.*) ;;
     *:0.* | *:127.* | *:169.254.* | *:22[4-9].* | *:2[3-5][0-9].*)
-        fail "other machines can't reach $ip. Give this server's public address: $0 $domain <address>"
+        fail "other machines can't reach $ip. Give this server's public address: $again"
         ;;
 esac
-case $ip in
+case $domain:$ip in
+    # Tailscale uses the same addresses, and here it is meant.
+    *.ts.net:100.*) ;;
     # Internet providers share 100.64.0.0 to 100.127.255.255 between customers.
-    100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | \
-    10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*)
+    *:100.6[4-9].* | *:100.[7-9][0-9].* | *:100.1[01][0-9].* | *:100.12[0-7].* | \
+    *:10.* | *:192.168.* | *:172.1[6-9].* | *:172.2[0-9].* | *:172.3[01].*)
         echo "Warning: $ip is not a public address, so only people on the same network can call." >&2
-        echo "For others, give the public address as well: $0 $domain <address>" >&2
+        echo "For others, give the public address as well: $again" >&2
         ;;
 esac
 
@@ -46,7 +59,7 @@ docker compose version >/dev/null 2>&1 || fail "Docker with the Compose plugin i
 
 cd "$(dirname "$0")"
 umask 077
-mkdir -p secrets
+mkdir -p secrets files
 if [ ! -s secrets/livekit-keys.yaml ]; then
     random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
     # Renamed once complete, so that a run cut short can't leave half a key behind.
@@ -61,7 +74,10 @@ printf %s "${keys%%: *}" > secrets/livekit-api-key
 printf %s "${keys#*: }" > secrets/livekit-api-secret
 
 # Started with sudo, the servers would otherwise run as root.
-[ "$(id -u)" -ne 0 ] || chown 65532:65532 secrets/livekit-*
+if [ "$(id -u)" -eq 0 ]; then
+    chown 65532:65532 secrets/livekit-*
+    chown -R 65532:65532 files
+fi
 # The containers run as other users, and some systems make new files private.
 chmod a+r Caddyfile livekit.yaml database-setup.sh
 
@@ -71,6 +87,19 @@ NULL9_DOMAIN=$domain
 NULL9_PUBLIC_IP=$ip
 NULL9_USER=$owner
 EOF
+if ip -4 -o addr 2>/dev/null | grep -Eq ': tailscale[0-9]* .*inet '; then
+    # Seconds for the media server to wait for it after the machine restarts.
+    echo NULL9_WAIT_FOR_TAILSCALE=60 >> .env
+    echo "Found Tailscale. Calls will work over it too."
+fi
+if [ -n "$proxy_port" ]; then
+    cat >> .env <<EOF
+NULL9_SITE=http://:$proxy_port
+NULL9_PROXIES=private_ranges
+NULL9_VISITORS=private_ranges
+EOF
+    echo "Point your web proxy for https://$domain at http://<this machine's address>:$proxy_port."
+fi
 
 echo "Null9 will be at https://$domain, with calls on $ip."
 echo "Start it with: docker compose up -d"
