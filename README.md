@@ -6,10 +6,11 @@ Null9 aims to combine TeamSpeak's voice quality and self-hosting, Discord's easy
 servers and channels, and Slack's threads and developer focus.
 
 - **Platforms:** Windows, Linux and Android.
-- **Hosting:** run your own server on any ordinary Linux machine.
+- **Hosting:** [run your own server](docs/self-hosting.md) on any ordinary Linux machine.
 - **Never:** ads, subscriptions, or a required cloud provider.
 
-**Status:** project setup. There is nothing to install yet.
+**Status:** project setup. There is no app to install yet. The call server can be
+run for testing.
 
 **Licence:** none chosen yet. You are welcome to read the code, but you do not have
 permission to reuse it beyond what GitHub's terms allow.
@@ -21,6 +22,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | What gets built, and in what order | [Roadmap](docs/roadmap.md) |
 | How the pieces fit together | [Architecture](docs/architecture.md) |
 | What is protected, and from whom | [Security model](docs/security-model.md) |
+| How to run a test server | [Self-hosting](docs/self-hosting.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |

@@ -21,3 +21,6 @@ node_modules/
 .DS_Store
 .claude/settings.local.json
 .claude/worktrees/
+
+# Keys made by deploy/setup.sh
+deploy/secrets/

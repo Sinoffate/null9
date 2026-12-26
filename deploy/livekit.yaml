@@ -1,0 +1,13 @@
+# Media server settings. Keys and the public address do not belong here:
+# setup.sh creates them and compose.yaml passes them in.
+port: 7880
+bind_addresses: ["127.0.0.1"]
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  # The public address comes from setup.sh, so no outside service is asked.
+  use_external_ip: false
+  # Also offer the local address, for people on the same network as the server.
+  advertise_internal_ip: true
+logging:
+  level: info
