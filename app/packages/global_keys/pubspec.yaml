@@ -1,5 +1,5 @@
 name: global_keys
-description: Tells Null9 whether one chosen key is held, also while another app is in front.
+description: Tells Null9 about the talk key and the hotkeys, also while another app is in front.
 publish_to: 'none'
 
 version: 0.3.0

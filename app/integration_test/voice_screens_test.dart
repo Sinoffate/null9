@@ -62,7 +62,9 @@ void main() {
     final settings = Settings(FakeSettingsStore());
     final voice = VoiceInput(
       calls: LiveKitCallService(),
-      watcher: KeySystem.current.createWatcher(appId: 'test'),
+      watcher: KeySystem.current
+          .createWatchers(appId: 'test', nameOf: (action) => action)
+          ?.talk,
       test: LoopbackMicrophoneTest(),
       save: (choices) async => saveVoiceChoices(settings, choices),
       settings: loadVoiceChoices(settings),

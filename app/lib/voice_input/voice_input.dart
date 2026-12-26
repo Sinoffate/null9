@@ -85,6 +85,7 @@ class VoiceInput extends ChangeNotifier {
     final old = _settings;
     _settings = settings;
     _notice = null;
+    if (settings.talkKey != old.talkKey) _keyResult = null;
     notifyListeners();
     unawaited(save(settings));
     if (settings.mode != old.mode ||
@@ -92,7 +93,11 @@ class VoiceInput extends ChangeNotifier {
         settings.threshold != old.threshold) {
       if (_isInCall) {
         await _applyGate();
-      } else if (settings.talkKey != old.talkKey) {
+      } else if (settings.talkKey != old.talkKey ||
+          (settings.mode != old.mode &&
+              settings.mode == VoiceMode.pushToTalk)) {
+        // Also when the mode changes, because KDE forgets a key that was not asked for
+        // during the calls in between.
         await _tryKey();
       }
     }
