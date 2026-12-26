@@ -20,6 +20,7 @@ chat yet, and it is not ready for daily use.
 | 80 and 443, TCP | Getting the certificate, and joining calls over HTTPS |
 | 7882, UDP | Voice, video and screen sharing |
 | 7881, TCP | The same, for networks that block UDP |
+| 3478, UDP | Telling an app its own public address, so that no outside company is asked |
 
 ## How much upload speed you need
 
@@ -80,9 +81,13 @@ leave out access tokens, but they do contain the network addresses of callers.
 Callers can see the server's private network address as well as its public one, so
 that people on the same network can connect directly.
 
+The service on port 3478 is LiveKit's TURN server with all forwarding turned off, so
+nobody can send traffic to other machines through it. The exact versions of both parts
+are fixed in [compose.yaml](../deploy/compose.yaml).
+
 ## Test a change to the packaging
 
 `deploy/test.sh` starts a throwaway server, places a short call through it with
 LiveKit's own test tool, and removes it again. It uses ports 18080 and 18443 in
-place of 80 and 443, needs 7880, 7881 and 7882 free, and refuses to run while a
+place of 80 and 443, needs 3478, 7880, 7881 and 7882 free, and refuses to run while a
 Null9 server is set up in that folder or running on the machine.

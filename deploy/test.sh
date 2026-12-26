@@ -21,7 +21,7 @@ export NULL9_HTTP_PORT=18080 NULL9_HTTPS_PORT=18443
 site=localhost:$NULL9_HTTPS_PORT
 
 if command -v ss >/dev/null; then
-    busy=$(ss -Hlntup "( sport = :$NULL9_HTTP_PORT or sport = :$NULL9_HTTPS_PORT or sport = :7880 or sport = :7881 or sport = :7882 )")
+    busy=$(ss -Hlntup "( sport = :$NULL9_HTTP_PORT or sport = :$NULL9_HTTPS_PORT or sport = :7880 or sport = :7881 or sport = :7882 or sport = :3478 )")
     if [ -n "$busy" ]; then
         printf 'Error: another program is using a port this test needs:\n%s\n' "$busy" >&2
         exit 1
@@ -71,6 +71,23 @@ keys_before=$(cat secrets/livekit-keys.yaml)
 echo "ok: running setup again keeps the keys"
 
 printf 'LIVEKIT_API_KEY=%s\nLIVEKIT_API_SECRET=%s\n' "${keys_before%%: *}" "${keys_before#*: }" > "$work/lk.env"
+
+# The answer to a join lists the servers an app asks for its own address. LiveKit
+# adds an outside company's unless ours is set.
+token=$(docker run --rm --env-file "$work/lk.env" -e LIVEKIT_LEGACY_AUTH=1 "$lk_image" \
+    token create --join --room test --identity address-check --valid-for 5m --token-only)
+curl -s --http1.1 --max-time 3 --cacert "$work/ca.crt" -o "$work/join" \
+    -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+    -H "Sec-WebSocket-Key: $(head -c 16 /dev/urandom | base64)" \
+    "https://$site/rtc?access_token=$token&protocol=15" || true
+servers=$(grep -aoE '(stun|turn)s?:[][A-Za-z0-9.:-]+' "$work/join" | sort -u)
+if [ "$servers" != "turn:127.0.0.1:3478" ]; then
+    echo "FAIL: apps should ask only this server for their address, but were given:" >&2
+    echo "${servers:-nothing}" >&2
+    exit 1
+fi
+echo "ok: apps are sent to no outside server"
+
 docker run --rm --network host --env-file "$work/lk.env" -e LIVEKIT_LEGACY_AUTH=1 \
     -e SSL_CERT_FILE=/ca.crt -v "$work/ca.crt:/ca.crt:ro" "$lk_image" \
     perf load-test --yes --url "wss://$site" --room test --duration 10s \
