@@ -178,6 +178,30 @@ void main() {
       expect(system.visible, isEmpty);
     });
 
+    test('deleting its message clears it, but an older one does not', () async {
+      await notifier.arrived(_message(seq: 1, mention: true));
+      await notifier.arrived(_message(seq: 2, mention: true));
+      await notifier.deleted('message-1');
+      expect(system.visible, hasLength(1));
+      await notifier.deleted('message-2');
+      expect(system.visible, isEmpty);
+    });
+
+    test('losing a channel clears it and its threads', () async {
+      await notifier.arrived(_message(seq: 1, mention: true));
+      await notifier.arrived(_message(seq: 2, thread: 't', mention: true));
+      await notifier.arrived(_message(seq: 3, channel: 'other', mention: true));
+      await notifier.lostChannel('general');
+      expect(system.visible.values.single.title, contains('#other'));
+    });
+
+    test('ending the session clears everything', () async {
+      await notifier.arrived(_message(seq: 1, mention: true));
+      await notifier.arrived(_message(seq: 2, channel: 'other', mention: true));
+      await notifier.clearAll();
+      expect(system.visible, isEmpty);
+    });
+
     test('clicking opens the newest message', () async {
       await notifier.arrived(_message(seq: 1, mention: true));
       await notifier.arrived(_message(seq: 2, mention: true));

@@ -108,7 +108,26 @@ class Notifier {
     return _inOrder(() => _system.clear(shown.id));
   }
 
-  /// For signing out.
+  Future<void> deleted(String messageId) =>
+      _clearWhere((arrival) => arrival.messageId == messageId);
+
+  /// The person can no longer see this channel, so its threads go too.
+  Future<void> lostChannel(String channelId) =>
+      _clearWhere((arrival) => arrival.channelId == channelId);
+
+  Future<void> _clearWhere(bool Function(Arrival arrival) test) async {
+    final gone = [
+      for (final MapEntry(:key, :value) in _shown.entries)
+        if (test(value.arrival)) key,
+    ];
+    gone.forEach(_shown.remove);
+    await Future.wait([
+      for (final conversation in gone)
+        _inOrder(() => _system.clear(_ids[conversation]!)),
+    ]);
+  }
+
+  /// For when the session ends, here or from another device.
   Future<void> clearAll() {
     _shown.clear();
     return _inOrder(_system.clearAll);
