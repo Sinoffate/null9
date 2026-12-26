@@ -187,6 +187,10 @@ if [ "$servers" != "turn:127.0.0.1:3478" ]; then
 fi
 echo "ok: apps are sent to no outside server"
 
+# Otherwise people in a call could reach the owner's home network through the server.
+python3 -I check_forwarding.py "$work/join"
+echo "ok: the server forwards traffic to no other address"
+
 text=$(api POST "/servers/$server/channels" id '{"name":"files","kind":"text"}')
 file=$(api POST "/channels/$text/files" id '{"name":"note.txt","size":6}')
 curl -s --fail --cacert "$work/ca.crt" -T - -H "Authorization: Bearer $session" \
