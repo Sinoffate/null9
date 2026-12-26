@@ -47,7 +47,7 @@ pub struct Shared {
     pub db: PgPool,
     pub config: config::Config,
     limits: limits::Limits,
-    password_slots: Semaphore,
+    password_slots: Arc<Semaphore>,
     connections: live::Connections,
     wakes: broadcast::Sender<events::Wake>,
 }
@@ -65,7 +65,7 @@ impl App {
             db,
             config,
             limits: limits::Limits::default(),
-            password_slots: Semaphore::new(4),
+            password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
             wakes: broadcast::Sender::new(1024),
         }))

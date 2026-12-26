@@ -95,6 +95,47 @@ async fn a_role_manager_cannot_raise_their_own_power(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_role_manager_cannot_use_roles_to_change_their_own_channel_access(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, open) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let cat = server.join(&ann, &id, "cat").await;
+    // Each new role goes below the ones before it, so Bob outranks the other three.
+    ann.give_role(&id, &bob, json!(["manage_roles"])).await;
+    let staff = ann.give_role(&id, &cat, json!([])).await;
+    let muted = ann.give_role(&id, &bob, json!([])).await;
+    let bans = ann.give_role(&id, &cat, json!(["ban_members"])).await;
+
+    let base = everyone(&ann, &id).await;
+    let hide = json!([
+        { "role_id": base, "deny": ["view_channel"] },
+        { "role_id": staff, "allow": ["view_channel"] },
+    ]);
+    let body = json!({ "name": "staff", "overrides": hide });
+    let hidden = text(&ann.post(&format!("/servers/{id}/channels"), body).await.ok(201)["id"]);
+    let mute = json!({ "deny": ["send_messages"] });
+    ann.put(&format!("/channels/{open}/overrides/{muted}"), mute).await.ok(204);
+
+    let held = |who: &crate::common::Client, role: &str| {
+        format!("/servers/{id}/members/{}/roles/{role}", who.id)
+    };
+    bob.put(&held(&bob, &staff), Value::Null).await.ok(403);
+    bob.get(&format!("/channels/{hidden}/messages")).await.ok(404);
+    bob.delete(&held(&bob, &muted)).await.ok(403);
+    bob.post_message(&open, json!({ "body": "hi" })).await.ok(403);
+    for role in [&staff, &muted, &bans] {
+        bob.delete(&format!("/servers/{id}/roles/{role}")).await.ok(403);
+    }
+    bob.delete(&held(&cat, &bans)).await.ok(403);
+
+    // Someone who has the access themselves can pass it on.
+    ann.put(&held(&bob, &staff), Value::Null).await.ok(204);
+    bob.delete(&held(&cat, &staff)).await.ok(204);
+    bob.put(&held(&cat, &staff), Value::Null).await.ok(204);
+}
+
+#[sqlx::test]
 async fn moving_and_deleting_roles_keeps_them_in_order(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;
@@ -242,6 +283,7 @@ async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     let sources = json!(["microphone", "screen_share", "screen_share_audio"]);
     assert_eq!(all["video"]["canPublishSources"], sources);
     assert_eq!(all["video"]["roomJoin"], true);
+    assert_eq!(all["video"]["canPublishData"], false);
 
     let base = everyone(&ann, &id).await;
     let limit = format!("/channels/{channel}/overrides/{base}");
