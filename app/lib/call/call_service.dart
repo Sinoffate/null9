@@ -17,10 +17,18 @@ abstract interface class CallService {
   ///
   /// Push to talk and voice activation start with [microphoneOpen] false, so
   /// that nobody is heard before they mean to. See [setMicrophoneOpen].
-  Future<void> join(CallAccess access, {bool microphoneOpen = true});
+  ///
+  /// With [isMuted] the person joins muted, and stays so until they unmute.
+  /// Someone who may not speak always does, and their microphone stays off.
+  Future<void> join(
+    CallAccess access, {
+    bool microphoneOpen = true,
+    bool isMuted = false,
+  });
   Future<void> leave();
 
-  /// Muting shows to everyone in the call.
+  /// Muting shows to everyone in the call. Only the person's own choice may
+  /// unmute: never call it by itself, such as when a moderator ends a mute.
   Future<void> setMuted(bool muted);
 
   /// Stops all sound from the call and mutes too. Undoing it brings back the
@@ -100,6 +108,7 @@ class CallState {
     this.phase = CallPhase.idle,
     this.isMuted = false,
     this.isDeafened = false,
+    this.maySpeak = true,
     this.isMicrophoneOpen = false,
     this.delay,
     this.people = const [],
@@ -112,6 +121,10 @@ class CallState {
   final CallPhase phase;
   final bool isMuted;
   final bool isDeafened;
+
+  /// Whether the media server takes sound from this person. When it stops, they
+  /// are muted, and they stay muted once it is allowed again.
+  final bool maySpeak;
 
   /// Whether others hear what this device's microphone picks up now.
   final bool isMicrophoneOpen;

@@ -237,4 +237,45 @@ class FakePermissionApi implements PermissionApi {
     final rest = entries.skip(start);
     return LogPage([...rest.take(2)], hasMore: rest.length > 2);
   }
+
+  List<CallLimit> limits = [];
+
+  @override
+  Future<List<CallLimit>> callLimits(String channelId) async => limits;
+
+  @override
+  Future<void> setMutedInCall(
+    String channelId,
+    String userId, {
+    required bool isMuted,
+  }) async => _limit(channelId, userId, isSet: isMuted, isTakenOut: false);
+
+  @override
+  Future<void> setTakenOut(
+    String channelId,
+    String userId, {
+    required bool isTakenOut,
+  }) async => _limit(channelId, userId, isSet: isTakenOut, isTakenOut: true);
+
+  void _limit(
+    String channelId,
+    String userId, {
+    required bool isSet,
+    required bool isTakenOut,
+  }) {
+    final what = isTakenOut ? 'removal' : 'mute';
+    _save('${isSet ? 'set' : 'end'} $what $channelId $userId');
+    limits = [
+      for (final limit in limits)
+        if (limit.userId != userId || limit.isTakenOut != isTakenOut) limit,
+      if (isSet) CallLimit(userId, isTakenOut: isTakenOut),
+    ];
+  }
+
+  @override
+  Future<void> moveToCall(
+    String channelId,
+    String userId, {
+    required String toChannelId,
+  }) async => _save('move $userId from $channelId to $toChannelId');
 }

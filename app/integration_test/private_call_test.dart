@@ -175,6 +175,92 @@ void main() {
     expect(a.callChannel, isNotNull);
   });
 
+  testWidgets('the app follows a moderator, and never unmutes by itself', (
+    tester,
+  ) async {
+    final a = await joinWithApp();
+    final b = await joinWithApp();
+    final [ofA, ofB] = services;
+    final attic = await call.anotherChannel();
+    final id = b.account.id;
+    await _until(
+      'they hear each other',
+      () => _hears(ofA, 1) && _hears(ofB, 1),
+    );
+
+    // Two people in one app share its sound devices, and now and then a reopened
+    // microphone then stays silent. So from here on only b has one, and after a move
+    // this checks what b sends, not what it sounds like.
+    for (final channel in [call.channel, attic]) {
+      await call.moderate('PUT', a.account.id, 'mute', from: channel);
+    }
+    await _until('a only listens', () => !ofA.state.value.maySpeak);
+    bool isHeard() =>
+        ofA.state.value.isPrivate &&
+        ofA.state.value.people.length == 2 &&
+        ofB.state.value.people.length == 2 &&
+        [ofA, ofB].every(
+          (one) => one.state.value.people.any(
+            (person) => person.userId == id && person.isEncrypted,
+          ),
+        );
+    bool isSending() =>
+        ofA.state.value.isPrivate &&
+        ofB.room!.localParticipant!.audioTrackPublications.length == 1 &&
+        ofA.state.value.people.any(
+          (person) => person.userId == id && !person.isMuted,
+        );
+    await _until('b is heard', isHeard);
+
+    await call.moderate('PUT', id, 'mute');
+    await _until('b may not speak', () => !ofB.state.value.maySpeak);
+    await _until(
+      'a sees b muted',
+      () => ofA.state.value.people.every((one) => one.isMuted),
+    );
+    expect(ofB.state.value.isMuted, isTrue);
+    expect(ofB.room!.localParticipant!.audioTrackPublications, isEmpty);
+    await _until('b is told', () => b.callNotice!.contains('muted you'));
+
+    await call.moderate('DELETE', id, 'mute');
+    await _until('b may speak', () => ofB.state.value.maySpeak);
+    await _until('b is told', () => b.callNotice!.contains('ended your mute'));
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(ofB.state.value.isMuted, isTrue);
+    expect(ofB.room!.localParticipant!.audioTrackPublications, isEmpty);
+    await ofB.setMuted(false);
+    await _until('b is heard again', isHeard);
+
+    await call.moderate('POST', id, 'move', body: {'channel_id': attic});
+    await _until(
+      'b is in the other call',
+      () =>
+          b.callChannel?.id == attic &&
+          ofB.state.value.phase == CallPhase.inCall &&
+          ofB.state.value.isPrivate,
+    );
+    await _until('a is alone', () => ofA.state.value.people.length == 1);
+    expect(ofB.state.value.isMuted, isTrue);
+    await a.joinCall(
+      a.server!.channels.firstWhere((channel) => channel.id == attic),
+    );
+    expect(isSending(), isFalse);
+    await ofB.setMuted(false);
+    await _until('b is sending there', isSending);
+    expect(ofA.state.value.code, ofB.state.value.code);
+
+    await call.moderate('PUT', id, 'removal', from: attic);
+    await _until('b is out', () => ofB.state.value.phase == CallPhase.idle);
+    await _until('b is told', () => b.callNotice!.contains('took you out'));
+    final there = b.server!.channels.firstWhere((one) => one.id == attic);
+    await b.joinCall(there);
+    expect(b.callChannel, isNull);
+    expect(b.callNotice, isNotNull);
+    await call.moderate('DELETE', id, 'removal', from: attic);
+    await b.joinCall(there);
+    await _until('b is sending again', isSending);
+  });
+
   testWidgets('the app tells who came back from who is new', (tester) async {
     final a = await joinWithApp();
     final b = await joinWithApp();

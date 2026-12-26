@@ -42,6 +42,8 @@ const all = {
   'connect',
   'speak',
   'share_screen',
+  'mute_members',
+  'move_members',
 };
 const _member = {'view_channel', 'send_messages', 'connect', 'speak'};
 
