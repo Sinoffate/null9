@@ -1,3 +1,4 @@
+import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -5,6 +6,8 @@ import '../call/call_service.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
+import '../voice_input/voice_input.dart';
+import '../voice_input/voice_settings.dart';
 
 bool canShare(CallService calls) =>
     calls.shareSupport.screens || calls.shareSupport.windows;
@@ -95,7 +98,11 @@ class CallBar extends StatelessWidget {
         };
         final buttons = [
           _CallButton(
-            icon: state.isMuted ? Icons.mic_off_outlined : Icons.mic_none,
+            icon: state.isMuted
+                ? Icons.mic_off_outlined
+                : state.isMicrophoneOpen
+                ? Icons.mic
+                : Icons.mic_none,
             text: state.isMuted ? 'Unmute' : 'Mute',
             back: state.isMuted ? palette.accent : palette.selection,
             front: state.isMuted ? palette.onAccent : palette.listText,
@@ -164,7 +171,10 @@ class CallBar extends StatelessWidget {
                   color: palette.listText,
                 ),
               ),
-              if (isIn) EncryptionSign(state: state, colour: palette.listText),
+              if (isIn) ...[
+                EncryptionSign(state: state, colour: palette.listText),
+                MicrophoneSign(voice: session.voice, state: state),
+              ],
             ],
           ),
         );
@@ -249,6 +259,65 @@ class EncryptionSign extends StatelessWidget {
           child: Text(text, style: TextStyle(fontSize: 14, color: colour)),
         ),
       ],
+    );
+  }
+}
+
+/// Says whether others hear this device now, and if not, what it takes.
+class MicrophoneSign extends StatelessWidget {
+  const MicrophoneSign({super.key, required this.voice, required this.state});
+
+  final VoiceInput voice;
+  final CallState state;
+
+  String get _text {
+    if (state.isMuted) return 'You are muted';
+    if (state.isMicrophoneOpen) return 'Others hear you';
+    final settings = voice.settings;
+    if (settings.mode == VoiceMode.voiceActivation) {
+      return 'Opens when you speak';
+    }
+    if (voice.watcher == null) return 'Push to talk needs a computer';
+    final key = settings.talkKey;
+    if (key == null) return 'Choose a key to talk in the settings';
+    return switch (voice.keyResult) {
+      null => 'Getting your talk key ready',
+      Watching(:final chosenByDesktop) =>
+        'Hold ${chosenByDesktop ?? key.label} to talk',
+      _ => 'Your talk key does not work. See the settings',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ListenableBuilder(
+      listenable: voice,
+      builder: (context, _) {
+        final isOpen = state.isMicrophoneOpen && !state.isMuted;
+        final colour = isOpen ? palette.listAccent : palette.listText;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            Icon(
+              isOpen ? Icons.mic : Icons.mic_off_outlined,
+              size: 16,
+              color: colour,
+            ),
+            Flexible(
+              child: Text(
+                _text,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: colour,
+                  fontWeight: isOpen ? FontWeight.bold : null,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

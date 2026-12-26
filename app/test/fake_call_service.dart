@@ -59,9 +59,10 @@ class FakeCallService implements CallService {
     await holdJoin?.future;
     if (leaveCount != leftBefore) return;
     isMicrophoneOpen = microphoneOpen;
-    state.value = const CallState(
+    state.value = CallState(
       phase: CallPhase.inCall,
-      people: [me],
+      isMicrophoneOpen: microphoneOpen,
+      people: const [me],
       notPrivate: null,
     );
   }
@@ -73,25 +74,40 @@ class FakeCallService implements CallService {
     state.value = const CallState();
   }
 
-  @override
-  Future<void> setMuted(bool muted) async => state.value = CallState(
-    phase: state.value.phase,
-    isMuted: muted,
-    people: state.value.people,
-    notPrivate: state.value.notPrivate,
-  );
+  /// Changes the state as a call does, and leaves the rest of it as it is.
+  void _change({
+    bool? isMuted,
+    bool? isDeafened,
+    List<CallPerson>? people,
+    List<CallShare>? shares,
+  }) {
+    final old = state.value;
+    final muted = isMuted ?? old.isMuted;
+    state.value = CallState(
+      phase: old.phase,
+      isMuted: muted,
+      isDeafened: isDeafened ?? old.isDeafened,
+      isMicrophoneOpen: isMicrophoneOpen && !muted,
+      delay: old.delay,
+      people: people ?? old.people,
+      shares: shares ?? old.shares,
+      code: old.code,
+      notPrivate: old.notPrivate,
+    );
+  }
 
   @override
-  Future<void> setDeafened(bool deafened) async => state.value = CallState(
-    phase: state.value.phase,
-    isMuted: deafened,
-    isDeafened: deafened,
-    people: state.value.people,
-    notPrivate: state.value.notPrivate,
-  );
+  Future<void> setMuted(bool muted) async => _change(isMuted: muted);
 
   @override
-  Future<void> setMicrophoneOpen(bool open) async => isMicrophoneOpen = open;
+  Future<void> setDeafened(bool deafened) async =>
+      _change(isMuted: deafened, isDeafened: deafened);
+
+  @override
+  Future<void> setMicrophoneOpen(bool open) async {
+    isMicrophoneOpen = open;
+    _change();
+  }
 
   @override
   Future<void> setNoiseSuppression(NoiseSuppression choice) async =>
@@ -105,11 +121,7 @@ class FakeCallService implements CallService {
   @override
   Future<void> setVolume(CallPerson person, double volume) async {
     volumes[person.id] = volume;
-    state.value = CallState(
-      phase: state.value.phase,
-      isMuted: state.value.isMuted,
-      isDeafened: state.value.isDeafened,
-      delay: state.value.delay,
+    _change(
       people: [
         for (final other in state.value.people)
           if (other.id == person.id)
@@ -125,7 +137,6 @@ class FakeCallService implements CallService {
           else
             other,
       ],
-      shares: state.value.shares,
     );
   }
 
@@ -164,10 +175,7 @@ class FakeCallService implements CallService {
     shared = source;
     sharedFrameRate = frameRate;
     sharedHeight = height;
-    state.value = CallState(
-      phase: CallPhase.inCall,
-      people: state.value.people,
-      notPrivate: state.value.notPrivate,
+    _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),
       ],
@@ -175,11 +183,7 @@ class FakeCallService implements CallService {
   }
 
   @override
-  Future<void> stopShare() async => state.value = CallState(
-    phase: CallPhase.inCall,
-    people: state.value.people,
-    notPrivate: state.value.notPrivate,
-  );
+  Future<void> stopShare() async => _change(shares: const []);
 
   @override
   Widget pictureOf(CallShare share) => Text('picture ${share.id}');

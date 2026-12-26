@@ -12,6 +12,7 @@ import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../permissions/models.dart';
+import '../voice_input/voice_input.dart';
 import 'timeline.dart';
 
 /// A message that someone else sent while this app was connected.
@@ -51,7 +52,7 @@ class Session extends ChangeNotifier {
     required this.api,
     required this.account,
     required Future<LiveSocket> Function() connectLive,
-    required this.calls,
+    required this.voice,
     required void Function() onSignedOut,
   }) {
     api.onSignedOut = onSignedOut;
@@ -66,7 +67,8 @@ class Session extends ChangeNotifier {
 
   final ServerAddress address;
   final Null9Api api;
-  final CallService calls;
+  final VoiceInput voice;
+  CallService get calls => voice.calls;
   late final LiveUpdates _live;
   bool _isDisposed = false;
 
@@ -839,7 +841,7 @@ class Session extends ChangeNotifier {
     final join = _runningJoin = Object();
     notifyListeners();
     try {
-      await calls.join(access);
+      await voice.join(access, isCancelled: () => _runningJoin != join);
     } on CallException {
       if (_runningJoin != join) return;
       _endCall();

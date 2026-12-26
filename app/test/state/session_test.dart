@@ -10,11 +10,14 @@ import 'package:null9/state/session.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
+import '../fake_voice.dart';
+import '../voice_input/fake_microphone.dart';
 
 void main() {
   late FakeNull9Api api;
   late FakeLive live;
   late FakeCallService calls;
+  late FakeTest microphoneTest;
   late Session session;
 
   Session make() => Session(
@@ -22,7 +25,7 @@ void main() {
     api: api,
     account: FakeNull9Api.ann,
     connectLive: live.connect,
-    calls: calls,
+    voice: voiceFor(calls, test: microphoneTest),
     onSignedOut: () {},
   );
 
@@ -30,6 +33,7 @@ void main() {
     api = FakeNull9Api();
     live = FakeLive();
     calls = FakeCallService();
+    microphoneTest = FakeTest();
     session = make();
     addTearDown(() => session.dispose());
   });
@@ -634,6 +638,13 @@ void main() {
       expect(session.callNotice, isNull);
     });
 
+    test('start with the microphone closed', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(calls.state.value.isMicrophoneOpen, isFalse);
+    });
+
     test('say why they could not be joined', () async {
       await start();
       calls.joinError = const CallException('No microphone.');
@@ -660,23 +671,26 @@ void main() {
 
     /// Starts to join, holds it at each wait in turn, and does [meanwhile].
     Future<void> interrupt(Future<void> Function() meanwhile) async {
-      for (final isEarly in [true, false]) {
+      for (final reason in [
+        'waiting for the server',
+        'ending the microphone test',
+        'connecting',
+      ]) {
         final hold = Completer<void>();
-        if (isEarly) {
-          api.holdCall = hold;
-        } else {
-          api.holdCall = null;
-          calls.holdJoin = hold;
-        }
+        final isConnecting = reason == 'connecting';
+        api.holdCall = reason == 'waiting for the server' ? hold : null;
+        microphoneTest.holdStop = reason == 'ending the microphone test'
+            ? hold
+            : null;
+        calls.holdJoin = isConnecting ? hold : null;
         await start();
         final joining = session.joinCall(channel('workshop'));
         await pumpEventQueue();
         await meanwhile();
         hold.complete();
         await joining;
-        final reason = isEarly ? 'waiting for the server' : 'connecting';
         expect(calls.state.value.phase, CallPhase.idle, reason: reason);
-        if (isEarly) expect(calls.joined, isNull, reason: reason);
+        if (!isConnecting) expect(calls.joined, isNull, reason: reason);
         session.dispose();
         session = make();
       }

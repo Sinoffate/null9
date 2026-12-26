@@ -6,7 +6,7 @@ use null9_call_keys::Call;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, Live, TestServer, text};
+use crate::common::{Client, Live, PASSWORD, TestServer, text};
 
 #[path = "../../src/keys/group/clients.rs"]
 #[allow(dead_code)]
@@ -258,4 +258,57 @@ async fn call_messages_give_nothing_away_and_have_limits(db: PgPool) {
         codes.push(bobs.hear_of("call_refused").await["code"].clone());
     }
     assert_eq!(codes.last().unwrap(), "slow_down");
+}
+
+#[sqlx::test]
+async fn someone_who_deletes_their_account_leaves_the_call_and_its_saved_copy(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let channel = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let (mut anns, mut bobs) = (Phone::new(&ann, &channel).await, Phone::new(&bob, &channel).await);
+    anns.join().await;
+    anns.create_group().await;
+    bobs.join().await;
+    anns.commit().await;
+    bobs.wait_for_welcome().await;
+    for phone in [&mut anns, &mut bobs] {
+        assert_eq!(phone.hear_of("call_everyone_ready").await["epoch"], 1);
+    }
+    assert!(saved_call(&server).await.contains(&bob.id));
+
+    bob.post("/me/delete", json!({ "password": PASSWORD })).await.ok(204);
+    // He may hear that he is out of the call before the connection closes.
+    let last = bobs.hear().await;
+    if last != 4002 {
+        assert_eq!(last["reason"], "removed", "{last}");
+        assert_eq!(bobs.hear().await, 4002);
+    }
+    anns.commit().await;
+    assert_eq!(anns.hear_of("call_everyone_ready").await["epoch"], 2);
+    assert_ne!(anns.app.tag(), bobs.app.tag());
+    let saved = saved_call(&server).await;
+    assert!(saved.contains(&ann.id) && !saved.contains(&bob.id));
+}
+
+/// The saved copy of the only call, with everything in it that is base64 made readable.
+async fn saved_call(server: &TestServer) -> String {
+    fn read(value: &Value, out: &mut String) {
+        match value {
+            Value::Array(all) => all.iter().for_each(|value| read(value, out)),
+            Value::Object(all) => all.values().for_each(|value| read(value, out)),
+            Value::String(text) => {
+                out.push_str(text);
+                let bytes = BASE64_STANDARD.decode(text).unwrap_or_default();
+                out.push_str(&String::from_utf8_lossy(&bytes));
+            }
+            _ => {}
+        }
+    }
+    let state: Vec<u8> =
+        sqlx::query_scalar("SELECT state FROM call_groups").fetch_one(&server.db).await.unwrap();
+    let mut out = String::new();
+    read(&serde_json::from_slice(&state).unwrap(), &mut out);
+    out
 }

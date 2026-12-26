@@ -11,6 +11,7 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 
+import '../fake_voice.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
@@ -39,7 +40,7 @@ void main() {
       );
     app = AppModel(
       store: store,
-      calls: FakeCallService(),
+      voice: voiceFor(FakeCallService()),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
     );
