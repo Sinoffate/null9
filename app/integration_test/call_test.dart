@@ -4,9 +4,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:livekit_client/livekit_client.dart'
-    show RoomDebugMethods, Track;
+import 'package:livekit_client/livekit_client.dart';
 import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
@@ -30,10 +30,44 @@ Future<void> _until(String what, bool Function() isTrue) async {
 }
 
 extension on LiveKitCallService {
+  /// What the media library says about the sound it receives.
+  Future<List<Map<dynamic, dynamic>>> incomingVoice() async => [
+    for (final person in room!.remoteParticipants.values)
+      for (final publication in person.audioTrackPublications)
+        for (final report
+            in await publication.track?.receiver?.getStats() ?? const [])
+          if (report.type == 'inbound-rtp') report.values,
+  ];
+
   CallPerson? get other =>
       state.value.people.where((person) => !person.isMe).firstOrNull;
   CallPerson? get me =>
       state.value.people.where((person) => person.isMe).firstOrNull;
+}
+
+/// Leaves everything as it is.
+class _NoEncryption extends E2EEManager {
+  _NoEncryption(super.keyProvider);
+
+  @override
+  Future<void> setup(Room room) async {}
+}
+
+/// Someone who sends plain sound and tells the server that it is encrypted.
+Future<Room> _joinWithoutEncrypting(String token) async {
+  final encryption = await CallEncryption.withTestKey('integration test key');
+  final room = Room(
+    roomOptions: RoomOptions(
+      encryption: E2EEOptions(keyProvider: encryption.keyProvider),
+    ),
+  );
+  // ignore: invalid_use_of_internal_member
+  room.engine.setE2eeManager(_NoEncryption(encryption.keyProvider));
+  await room.connect(_server, token);
+  await room.localParticipant!.publishAudioTrack(
+    await LocalAudioTrack.create(),
+  );
+  return room;
 }
 
 /// Opens the real microphone, but only when the test says so.
@@ -243,6 +277,45 @@ void main() {
     expect(speakers, isNotEmpty);
     await a.useMicrophone(microphones.last);
     await a.useSpeaker(speakers.last);
+  });
+
+  testWidgets('sound that only claims to be encrypted is never played', (
+    tester,
+  ) async {
+    Future<void> expectSilence(String when) async {
+      await _until('a sees them', () => a.other != null);
+      await Future<void>.delayed(const Duration(milliseconds: 1500));
+      final voice = (await a.incomingVoice()).single;
+      expect(
+        voice['packetsReceived'],
+        greaterThan(20),
+        reason: 'The microphone hears nothing',
+      );
+      expect(voice['totalAudioEnergy'], 0, reason: when);
+      expect(a.other!.isEncrypted, isFalse);
+    }
+
+    // Any sound at the start is short, so look more than once.
+    final liar = await _joinWithoutEncrypting(_tokens[1]);
+    for (var i = 0; i < 4; i++) {
+      await a.join(_access(0));
+      await expectSilence('they were there first');
+      if (i < 3) await a.leave();
+    }
+    await a.room!.sendSimulateScenario(fullReconnect: true);
+    await _until(
+      'a is reconnecting',
+      () => a.state.value.phase == CallPhase.reconnecting,
+    );
+    await _until('a is back', () => a.state.value.phase == CallPhase.inCall);
+    await expectSilence('a came back');
+    await liar.disconnect();
+    await liar.dispose();
+    await _until('they are gone', () => a.other == null);
+    final again = await _joinWithoutEncrypting(_tokens[1]);
+    addTearDown(again.dispose);
+    addTearDown(again.disconnect);
+    await expectSilence('they came later');
   });
 
   testWidgets('a mute by someone else outlasts being deafened', (tester) async {

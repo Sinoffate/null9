@@ -57,6 +57,7 @@ class CallEncryption extends E2EEManager {
   final _cryptors = <String, rtc.FrameCryptor>{};
   final _lastReports = <String, rtc.FrameCryptorState>{};
   EventsListener<RoomEvent>? _events;
+  bool _isStopped = false;
 
   /// Whether a track may be sent or played.
   bool isWorkingOn(TrackPublication publication) =>
@@ -103,7 +104,12 @@ class CallEncryption extends E2EEManager {
         ),
       )
       ..on<LocalTrackUnpublishedEvent>((event) => _detach(event.publication))
-      ..on<TrackUnsubscribedEvent>((event) => _detach(event.publication));
+      ..on<TrackUnsubscribedEvent>((event) {
+        // Its receiver may carry something else next, so close it before it
+        // loses its decryption.
+        event.track.mediaStreamTrack.enabled = false;
+        _detach(event.publication);
+      });
   }
 
   /// Checks that every open track still uses an allowed codec.
@@ -126,8 +132,14 @@ class CallEncryption extends E2EEManager {
   /// Closes every track until its encryption is seen working again.
   void checkEverythingAgain() => _gate.clear();
 
+  /// Call this before leaving starts to take the connection apart. A track that
+  /// is only now being sent would lose its sender while encryption is attached,
+  /// and the media library crashes on that. Without encryption it stays closed.
+  void stopAttaching() => _isStopped = true;
+
   /// Call this only once the connection is closed.
   Future<void> dispose() async {
+    stopAttaching();
     _gate.clear();
     await _events?.dispose();
     for (final cryptor in _cryptors.values.toList()) {
@@ -141,6 +153,7 @@ class CallEncryption extends E2EEManager {
     TrackPublication publication,
     Future<rtc.FrameCryptor> Function() create,
   ) async {
+    if (_isStopped) return;
     _gate.add(publication.sid);
     try {
       final cryptor = await create();
