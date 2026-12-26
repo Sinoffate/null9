@@ -42,19 +42,12 @@ class _Join extends StatefulWidget {
 }
 
 class _JoinState extends State<_Join> {
-  final _testKey = TextEditingController();
   bool _isBusy = false;
-
-  @override
-  void dispose() {
-    _testKey.dispose();
-    super.dispose();
-  }
 
   Future<void> _join() async {
     if (_isBusy) return;
     setState(() => _isBusy = true);
-    await widget.session.joinCall(widget.channel, testKey: _testKey.text);
+    await widget.session.joinCall(widget.channel);
     if (mounted) setState(() => _isBusy = false);
   }
 
@@ -79,17 +72,8 @@ class _JoinState extends State<_Join> {
                 )
               else ...[
                 const Text(
-                  'Calls are for testing only for now. Everyone types the same '
-                  'test key, which encrypts the call. Agree on it somewhere '
-                  'other than Null9.',
+                  'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
-                ),
-                LabelledField(
-                  label: 'Test key, at least 16 characters',
-                  controller: _testKey,
-                  isSecret: true,
-                  isEnabled: !_isBusy,
-                  onSubmitted: _join,
                 ),
                 FilledButton(
                   onPressed: _isBusy ? null : _join,

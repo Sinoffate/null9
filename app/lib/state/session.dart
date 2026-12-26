@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../call/call_access.dart';
+import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
 import 'timeline.dart';
@@ -126,6 +127,11 @@ class Session extends ChangeNotifier {
   final _reads = StreamController<ReadMark>.broadcast();
   final _deletions = StreamController<String>.broadcast();
   final _lostChannels = StreamController<String>.broadcast();
+
+  // These run at once, because sending and playing must stop before the server
+  // hears that something changed.
+  final _callMessages = StreamController<Json>.broadcast(sync: true);
+  final _callConnections = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
   final _ended = Completer<void>();
 
@@ -428,6 +434,9 @@ class Session extends ChangeNotifier {
       case LiveReady(:final cursors):
         _notificationChanges.add(null);
         _onReady(cursors);
+        _callConnections.add(null);
+      case LiveCall(:final message):
+        _callMessages.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
       case LiveEvent():
@@ -754,10 +763,10 @@ class Session extends ChangeNotifier {
 
   /// Joins the call in [channel]. If that does not work out, [callNotice] says
   /// why, because the person may have gone elsewhere in the meantime.
-  Future<void> joinCall(Channel channel, {required String testKey}) async {
+  Future<void> joinCall(Channel channel) async {
     _sayOfCall(null);
     try {
-      await _joinCall(channel, testKey);
+      await _joinCall(channel);
     } on ApiException catch (error) {
       _sayOfCall(error.message);
     } on CallAccessException catch (error) {
@@ -767,7 +776,7 @@ class Session extends ChangeNotifier {
     }
   }
 
-  Future<void> _joinCall(Channel channel, String testKey) async {
+  Future<void> _joinCall(Channel channel) async {
     final serverId = _serverId;
     final attempt = ++_callAttempt;
     // Signing out, leaving or losing the channel can happen during any wait.
@@ -779,11 +788,15 @@ class Session extends ChangeNotifier {
 
     final grant = await api.joinCall(channel.id);
     if (isOff()) return;
-    final access = CallAccess.parse(
+    final access = CallAccess.withCallKeys(
       server: grant.url,
       token: grant.token,
-      testKey: testKey,
+      keys: _CallKeyChannel(this, serverId!, channel.id),
     );
+    // Everyone would see us under the name that it holds.
+    if (access.identity.split(':').first != account.id) {
+      throw const CallAccessException('The server gave a broken call token.');
+    }
     if (_isCallOpen) {
       _endCall();
       await calls.leave();
@@ -869,6 +882,8 @@ class Session extends ChangeNotifier {
       _reads,
       _deletions,
       _lostChannels,
+      _callMessages,
+      _callConnections,
       _notificationChanges,
     ]) {
       unawaited(stream.close());
@@ -877,4 +892,27 @@ class Session extends ChangeNotifier {
     api.close();
     super.dispose();
   }
+}
+
+/// Carries the key messages of the call in one channel over the live connection.
+class _CallKeyChannel implements KeyChannel {
+  _CallKeyChannel(this._session, this._serverId, this.channelId);
+
+  final Session _session;
+  final String _serverId;
+
+  @override
+  final String channelId;
+
+  @override
+  Stream<Json> get messages => _session._callMessages.stream;
+
+  @override
+  Stream<void> get reconnections => _session._callConnections.stream;
+
+  @override
+  void send(Json message) => _session._live.send(message);
+
+  @override
+  String nameOf(String userId) => _session.nameOf(userId, serverId: _serverId);
 }
