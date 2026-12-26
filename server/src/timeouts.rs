@@ -14,6 +14,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
+    log::Entry,
     overrides,
     permissions::Permissions,
     text,
@@ -74,9 +75,9 @@ pub async fn give(
     }
     let reason = text::line("The reason", &body.reason, 200)?;
     let mut tx = app.db.begin().await?;
-    require_control(&mut tx, server_id, caller, user_id).await?;
+    let access = require_control(&mut tx, server_id, caller, user_id).await?;
     Access::load(&mut tx, server_id, user_id).await?;
-    let timeout = sqlx::query_as(
+    let timeout: Timeout = sqlx::query_as(
         "INSERT INTO timeouts (server_id, user_id, given_by, reason, until)
          VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))
          ON CONFLICT (server_id, user_id) DO UPDATE
@@ -91,6 +92,8 @@ pub async fn give(
     .bind(body.minutes)
     .fetch_one(&mut *tx)
     .await?;
+    let entry = Entry::new("timeout_given").person(user_id).detail("minutes", body.minutes);
+    entry.detail("reason", &timeout.reason).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(Json(timeout))
@@ -103,7 +106,7 @@ pub async fn end(
     Path((server_id, user_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
-    require_control(&mut tx, server_id, caller, user_id).await?;
+    let access = require_control(&mut tx, server_id, caller, user_id).await?;
     let ended =
         sqlx::query("DELETE FROM timeouts WHERE server_id = $1 AND user_id = $2 AND until > now()")
             .bind(server_id)
@@ -113,6 +116,7 @@ pub async fn end(
     if ended.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
+    Entry::new("timeout_ended").person(user_id).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -125,8 +129,9 @@ async fn require_control(
     server_id: Uuid,
     caller: Caller,
     user_id: Uuid,
-) -> Result<()> {
+) -> Result<Access> {
     let access = overrides::lock(db, server_id, caller).await?;
     access.require(Permissions::TIME_OUT_MEMBERS)?;
-    access.require_above_member(db, user_id).await
+    access.require_above_member(db, user_id).await?;
+    Ok(access)
 }
