@@ -2,10 +2,10 @@ name: Server package
 
 on:
   pull_request:
-    paths: ["deploy/**", "server/**", ".github/workflows/server-package.yml"]
+    paths: ["deploy/**", "server/**", "docs/self-hosting.md", ".github/workflows/server-package.yml"]
   push:
     branches: [main]
-    paths: ["deploy/**", "server/**", ".github/workflows/server-package.yml"]
+    paths: ["deploy/**", "server/**", "docs/self-hosting.md", ".github/workflows/server-package.yml"]
 
 permissions:
   contents: read
