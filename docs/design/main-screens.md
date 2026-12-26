@@ -112,9 +112,23 @@ The shared screen takes the centre, with chat beside it and people below.
 
 ### Choosing what to share
 
-![Choosing a screen or window, with sharp text or smooth motion](desktop-choose-share.png)
+![Choosing a screen or window, its resolution and its frame rate](desktop-choose-share.png)
 
-- "Sharp text" favours detail and "Smooth motion" favours frame rate.
+The project owner wants any resolution and frame rate to be possible, with hardware
+acceleration to keep shares smooth. The numbers in the mockup are examples, not
+targets.
+
+| Shows | Needs |
+| --- | --- |
+| Resolution and frames per second, listed or typed in | What the source, the video encoder and the server's own limit allow |
+| Whether the graphics card does the work | The encoder really in use, not the one asked for |
+| Upload needed, and whether there is enough | An estimate for the choice made, and the measured connection |
+
+- A choice that the computer, connection or server cannot manage is still listed, with
+  the reason beside it.
+- Without hardware encoding, the app says so and suggests a lower setting.
+- "Sharp text" and "Smooth motion" decide what gives way first when the connection gets
+  worse: frame rate or detail.
 - Mute, deafen and leave stay usable while this is open.
 - On Linux with Wayland, the system shows its own window for choosing a screen. The
   app then asks only about quality and sound.
