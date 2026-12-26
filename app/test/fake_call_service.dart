@@ -55,7 +55,11 @@ class FakeCallService implements CallService {
     final leftBefore = leaveCount;
     await holdJoin?.future;
     if (leaveCount != leftBefore) return;
-    state.value = const CallState(phase: CallPhase.inCall, people: [me]);
+    state.value = const CallState(
+      phase: CallPhase.inCall,
+      people: [me],
+      notPrivate: null,
+    );
   }
 
   @override
@@ -70,6 +74,7 @@ class FakeCallService implements CallService {
     phase: state.value.phase,
     isMuted: muted,
     people: state.value.people,
+    notPrivate: state.value.notPrivate,
   );
 
   @override
@@ -78,6 +83,7 @@ class FakeCallService implements CallService {
     isMuted: deafened,
     isDeafened: deafened,
     people: state.value.people,
+    notPrivate: state.value.notPrivate,
   );
 
   @override
@@ -123,6 +129,7 @@ class FakeCallService implements CallService {
     state.value = CallState(
       phase: CallPhase.inCall,
       people: state.value.people,
+      notPrivate: state.value.notPrivate,
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),
       ],
@@ -133,6 +140,7 @@ class FakeCallService implements CallService {
   Future<void> stopShare() async => state.value = CallState(
     phase: CallPhase.inCall,
     people: state.value.people,
+    notPrivate: state.value.notPrivate,
   );
 
   @override

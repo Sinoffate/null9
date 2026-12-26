@@ -219,8 +219,8 @@ class _FormState extends State<_Form> {
           ),
           Text(
             'Whoever runs this server can read its text messages and see who is '
-            'in a call and when they talk. Calls are encrypted, but for now with '
-            'a test key that everyone in the call types in.',
+            'in a call and when they talk. Calls are encrypted between the '
+            'people in them.',
             style: TextStyle(fontSize: 15, height: 1.5, color: palette.muted),
           ),
         ],

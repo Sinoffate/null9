@@ -68,6 +68,7 @@ sealed class LiveUpdate {
 
   /// Null for a kind that this version of the app does not know.
   static LiveUpdate? read(Json json) => switch (json['type']) {
+    final String type when type.startsWith('call_') => LiveCall(json),
     'ready' => LiveReady((json['cursors'] as Json).cast<String, int>()),
     'event' => LiveEvent(
       serverId: json['server_id'] as String,
@@ -95,6 +96,12 @@ sealed class LiveUpdate {
     ),
     _ => null,
   };
+}
+
+/// Something about the keys of a call, as `docs/call-key-messages.md` describes.
+class LiveCall extends LiveUpdate {
+  const LiveCall(this.message);
+  final Json message;
 }
 
 class LiveReady extends LiveUpdate {
@@ -183,6 +190,9 @@ class LiveUpdates {
   static const _sessionEnded = 4001;
   static const _longestWait = 30;
 
+  /// The most that the server may send at once. See `docs/call-key-messages.md`.
+  static const _mostText = 256 * 1024;
+
   final _random = Random();
   LiveSocket? _socket;
   Timer? _retry;
@@ -207,6 +217,12 @@ class LiveUpdates {
     _socket = null;
   }
 
+  /// Sends something about the keys of a call. Without a connection it is lost, and the
+  /// call catches up after the next [LiveReady].
+  void send(Json message) {
+    if (status.value.isConnected) _socket?.send(jsonEncode(message));
+  }
+
   Future<void> _run(int attempt) async {
     try {
       final socket = await connect();
@@ -219,6 +235,7 @@ class LiveUpdates {
         if (isBroken) continue;
         final LiveUpdate? update;
         try {
+          if (text.length > _mostText) throw const FormatException('Too long');
           update = LiveUpdate.read(jsonDecode(text) as Json);
         } on Object {
           // Later updates must not hide that this one was missed.

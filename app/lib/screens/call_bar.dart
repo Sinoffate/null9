@@ -177,8 +177,8 @@ class CallBar extends StatelessWidget {
   }
 }
 
-/// Whether the app has seen encryption work on everything in the call. The
-/// full call signs need the real call keys.
+/// Whether the call is private, and the app has seen encryption work on
+/// everything in it.
 class EncryptionSign extends StatelessWidget {
   const EncryptionSign({super.key, required this.state, required this.colour});
 
@@ -188,6 +188,7 @@ class EncryptionSign extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isChecked =
+        state.isPrivate &&
         state.people.isNotEmpty &&
         state.people.every((person) => person.isEncrypted);
     return Row(
@@ -201,7 +202,7 @@ class EncryptionSign extends StatelessWidget {
         ),
         Flexible(
           child: Text(
-            isChecked ? 'Encrypted with a test key' : 'Checking encryption',
+            isChecked ? 'Encrypted' : 'Checking encryption',
             style: TextStyle(fontSize: 14, color: colour),
           ),
         ),

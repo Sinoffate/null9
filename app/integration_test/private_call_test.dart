@@ -6,8 +6,12 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:null9/api/http_null9_api.dart';
+import 'package:null9/api/live_updates.dart';
+import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/state/session.dart';
 
 import 'test_server.dart';
 
@@ -57,6 +61,49 @@ void main() {
     await service.join(await person.access());
     return service;
   }
+
+  /// Someone in the call through everything that the app itself uses.
+  Future<Session> joinWithApp() async {
+    final person = await call.person();
+    // Only the app's own connection may speak for them.
+    await person.disconnect();
+    final service = LiveKitCallService();
+    services.add(service);
+    final address = ServerAddress.parse('http://$testServer');
+    final api = HttpNull9Api(address)..token = person.token;
+    final session = Session(
+      address: address,
+      api: api,
+      account: await api.me(),
+      connectLive: () => connectLive(address, person.token),
+      calls: service,
+      onSignedOut: () => fail('Signed out'),
+    );
+    addTearDown(session.dispose);
+    session.start();
+    await _until(
+      'the app is connected',
+      () => session.liveStatus.value.isConnected && session.server != null,
+    );
+    await session.joinCall(
+      session.server!.channels.firstWhere((one) => one.id == call.channel),
+    );
+    expect(session.callNotice, isNull);
+    return session;
+  }
+
+  testWidgets('the app itself joins and leaves a private call', (tester) async {
+    final a = await joinWithApp();
+    final b = await joinWithApp();
+    await _until(
+      'they hear each other',
+      () => _hears(services[0], 1) && _hears(services[1], 1),
+    );
+    expect(services[0].state.value.code, services[1].state.value.code);
+    await b.leaveCall();
+    await _until('one is left', () => _hears(services[0], 0));
+    expect(a.callChannel, isNotNull);
+  });
 
   testWidgets('three people hear each other and see one code', (tester) async {
     final a = await join();
