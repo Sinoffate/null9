@@ -199,7 +199,7 @@ impl CallGroup {
         Ok(self.group.call_code()?.to_vec())
     }
 
-    /// Six groups of five digits that only this device and `other` can compare.
+    /// Twelve groups of five digits that only this device and `other` can compare.
     #[frb(sync)]
     pub fn person_code(&self, other: String) -> Result<Vec<u32>, CallKeyError> {
         Ok(self.group.person_code(other.parse()?)?.to_vec())
