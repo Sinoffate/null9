@@ -6,7 +6,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 
 - Every address starts with `/api/v1`. Bodies are JSON, in both directions.
 - Ids are UUIDs and times are RFC 3339 text.
-- Except for `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
+- Except for `about`, `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file.
@@ -28,6 +28,21 @@ wording:
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
+
+## Who runs the server
+
+`GET /about` needs no account, so that people can read it before they make one:
+
+```json
+{ "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16, "privacy_url": null }
+```
+
+- `host_name`, `host_contact` and `privacy_url` are `null` when the host left them out.
+- They are the host's own words. An app must check them again, show the first two as plain
+  text, and say that the server says so. It opens `privacy_url` only when someone asks.
+- The app states `youngest_age` and never asks for an age. It never fills in an age that a
+  server does not give. Nothing about anyone's age is sent or stored.
+- A server from before this answers `404`.
 
 ## Accounts
 
@@ -616,6 +631,7 @@ start from now. The server then sends:
 | --- | --- |
 | Failed sign-ins from one address for one username | 10, then 1 a minute |
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
+| Reading `about` from one address | 60, then 1 a second |
 | Registrations from one address | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
@@ -645,6 +661,10 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_FILE_MB` | Largest file, in MB. 100 unless set |
 | `NULL9_MAX_FILES_GB` | Space for all files together, in GB. 10 unless set |
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
+| `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
+| `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
+| `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
+| `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
 | `LIVEKIT_URL` | Where this server reaches LiveKit. `http://127.0.0.1:7880` unless set. Not encrypted, so use only the same machine or a private network |
 | `NULL9_CALL_SIGNING_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Signs what the server asks of the people in a call, and cannot decrypt anything. Without it, apps cannot agree on call keys. Changing it ends calls |

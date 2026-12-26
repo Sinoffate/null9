@@ -68,6 +68,9 @@ async fn run() -> Result<(), String> {
     } else if config.calls.as_ref().is_some_and(|calls| calls.signing_key.is_none()) {
         tracing::warn!("apps cannot agree on call keys: set NULL9_CALL_SIGNING_KEY");
     }
+    if config.about.host_name.is_none() || config.about.host_contact.is_none() {
+        tracing::warn!("people cannot see who runs this: set NULL9_HOST_NAME, NULL9_HOST_CONTACT");
+    }
     let db = database().await?;
     let listener =
         TcpListener::bind(listen).await.map_err(|e| format!("Cannot listen on {listen}: {e}"))?;
