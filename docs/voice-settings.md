@@ -10,8 +10,8 @@ for each figure, one speech clip, and no real microphone or speaker.
 | Setting | Value | Why |
 | --- | --- | --- |
 | Bitrate | 96 kbps, mono | Within 0.04 of Opus alone on a good network. LiveKit's own default is lower |
-| Constant bitrate | On (`cbr=1`) | Hides what packet sizes reveal, at no measured cost in quality |
-| Silence detection (DTX) | Off | It stops sending when someone is quiet, which shows when they speak |
+| Constant bitrate | On (`cbr=1`) | While someone talks, packet sizes reveal nothing, at no measured cost in quality |
+| Silence detection (DTX) | On | Someone who is quiet sends 9 kbps instead of 108, and words stay intact. See below |
 | Opus repair (`useinbandfec`) | On | The only copy of a lost packet, because LiveKit turns its own duplicates (RED) off in encrypted calls |
 | Sound in each packet | 20 ms | 10 ms is faster but doubles the packets. See below |
 
@@ -30,9 +30,26 @@ edit. That has not been tried in the app yet.
 | Speech score, 5% loss | 4.22 to 4.24 | 4.24 |
 | Data sent, with packet headers | About 82 kbps for this clip | 108 kbps, always |
 
-**The cost is upload speed.** A person who is unmuted but quiet uses as much as one who
-is talking. In a room of 25 with everyone unmuted, the server sends about 65 Mbps of
-voice alone. Muting has to stop the stream completely.
+## Silence detection
+
+Without it, a person who is unmuted but quiet uses as much as one who is talking.
+
+| Constant bitrate, no loss | Off | On |
+| --- | --- | --- |
+| Median delay | 104 ms | 100 to 103 ms |
+| Score of speech without long pauses (Opus alone: 4.52) | 4.51 | 4.51 |
+| Score of the words between 2-second pauses (Opus alone: 3.78) | 3.77 | 3.68 |
+| Sent by someone quiet, with packet headers | 108 kbps | 9 kbps |
+| Server upload for 25 unmuted people, 5 of them talking | 65 Mbps | 17 Mbps |
+
+- The last row is calculated from the measured rates.
+- The clip with pauses has faint room noise, which lowers its scores with Opus alone too.
+- The first 100 ms after each pause arrived as clear and as loud with it as without.
+- At 5% loss, the words scored 3.33 with it and 3.46 without.
+- It worked with room noise at -60 and -50 dB, but not at -40 dB. A noisy room therefore
+  saves nothing unless the app removes the noise first, and 65 Mbps stays the worst case.
+- It shows the server when someone speaks. The server can see that anyway, because each
+  packet carries a loudness value ([call keys](call-keys.md)).
 
 ## Where the delay goes
 
