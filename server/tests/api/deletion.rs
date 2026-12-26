@@ -161,7 +161,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let theirs = text(&ann.say(channel, "a thread").await["id"]);
     let reply = json!({ "body": "zanzibar again", "thread_root_id": theirs });
     zan.post_message(channel, reply).await.ok(201);
-    let mention = json!({ "body": format!("ask <@{}>", zan.id), "thread_root_id": root });
+    // The name too, because the search index splits some ids into pieces.
+    let ask = format!("ask zanzibar, <@{}>", zan.id);
+    let mention = json!({ "body": ask, "thread_root_id": root });
     ann.post_message(channel, mention).await.ok(201);
     for (message, person) in [(&theirs, zan), (&root, ann)] {
         let body = json!({ "emoji": "👍", "reacted": true });
@@ -232,7 +234,7 @@ async fn nothing_about_the_person_is_left(db: PgPool) {
             .fetch_all(&db)
             .await
             .unwrap();
-    assert_eq!(kept, ["a thread".to_owned(), format!("ask <@{}>", zan.id)]);
+    assert_eq!(kept, ["a thread".to_owned(), format!("ask zanzibar, <@{}>", zan.id)]);
     wait_until_empty(&server.files).await;
 
     // What they did to others still holds, and the log keeps both.
