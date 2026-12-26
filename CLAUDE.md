@@ -30,4 +30,6 @@ python3 -I scripts/check_docs.py
 npx --yes markdownlint-cli2@0.25.0
 # After a change in deploy/. Needs Docker.
 deploy/test.sh
+# After a change in tests/media/. Set up first, as its README says.
+(cd tests/media && .venv/bin/python -m unittest)
 ```

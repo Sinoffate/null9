@@ -1,0 +1,30 @@
+name: Media tests
+
+on:
+  pull_request:
+    paths: ["tests/media/**", ".github/workflows/media-tests.yml"]
+  push:
+    branches: [main]
+    paths: ["tests/media/**", ".github/workflows/media-tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    # Shared runners are too uneven to measure a real call, so this checks the tool only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tests/media
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+      - name: Run the unit tests
+        run: .venv/bin/python -m unittest
