@@ -67,7 +67,7 @@ wording:
 | `PUT /servers/{server}/bans/{user}` | `reason`? | `ban_members` |
 | `DELETE /servers/{server}/bans/{user}` | | `ban_members` |
 | `GET /servers/{server}/invites` | | `create_invites`. Others' need `manage_server` |
-| `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1) | `create_invites` |
+| `POST /servers/{server}/invites` | `expires_in_hours`? (168), `max_uses`? (1), `role_id`? | `create_invites`. With a role, also being allowed to give it |
 | `DELETE /servers/{server}/invites/{invite}` | | Your own, or `manage_server` |
 | `POST /invites/accept` | `code` | |
 | `GET /servers/{server}/timeouts` | | `time_out_members` |
@@ -87,6 +87,20 @@ unread replies (`unread`) and unread mentions (`mentioned`).
 
 Members come 200 at a time, ordered by id. For the next ones, pass the last id as
 `after`.
+
+### Invites that give a role
+
+An invite with a `role_id` also gives that role to whoever joins with it.
+
+- Whoever makes one must be allowed to give the role, and still be allowed when it is
+  used. If not, for example because the role has become stronger, the person joins
+  without the role and the log says so.
+- Someone who is already a member does not get the role.
+- In the list of invites, `code` is `null` for anyone who could not give the role.
+- An invite with uses left also works for someone who had the role taken away, left and
+  came back. Delete the invite to prevent that.
+- Deleting the role leaves an ordinary invite. When a member leaves or is removed, the
+  invites they made are deleted.
 
 ### Timeouts
 
@@ -123,7 +137,8 @@ pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was 
 | `reaction_removed` | None. Only when someone removes another person's reaction |
 | `role_created`, `role_deleted` | `name`, `permissions` |
 | `role_updated` | Changed: `name`, `position`, `permissions` |
-| `role_given`, `role_taken` | `name` |
+| `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
+| `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind` |
 | `channel_updated` | Changed: `name`, `topic`, `moved`, `follows_group` |
@@ -149,12 +164,17 @@ of it. Otherwise only the owner and administrators still see them.
 | `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `position`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
+| `GET /ready-made-roles` | |
 
-All of these need `manage_roles`. Permissions are lists of names:
+`GET /ready-made-roles` lists roles to offer as a starting point, each with `name` and
+`permissions`. For now that is "Moderator". Adding one is an ordinary `POST`, after which
+it can be changed like any other role.
+
+Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
@@ -280,7 +300,7 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /channels/{channel}/messages?before=&after=&limit=` | | `view_channel` |
 | `GET /messages/{message}` | | `view_channel` |
 | `GET /messages/{message}/replies?before=&after=&limit=` | | `view_channel` |
-| `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages` |
+| `POST /channels/{channel}/messages` | `body`?, `nonce`, `thread_root_id`?, `file_ids`? | `send_messages`. With files, also `attach_files` |
 | `PATCH /messages/{message}` | `body` | Being the author |
 | `DELETE /messages/{message}` | | Being the author, or `manage_messages` |
 | `GET /messages/{message}/reactions` | | `view_channel` |
@@ -331,7 +351,7 @@ time, because saying it only sometimes would give a hidden channel away.
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` |
+| `POST /channels/{channel}/files` | `name`, `size` in bytes | `send_messages` and `attach_files` |
 | `PUT /files/{file}/content` | The file itself, not JSON | Having announced it |
 | `GET /files/{file}` | | `view_channel` |
 | `DELETE /files/{file}` | | Having announced it, and not sent it yet |

@@ -136,7 +136,7 @@ pub async fn announce(
     text::at_most("The file size in bytes", body.size, config.max_file_bytes)?;
     let mut tx = app.db.begin().await?;
     let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
-    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
     let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
         .bind(channel_id)
         .fetch_one(&mut *tx)

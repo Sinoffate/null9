@@ -215,12 +215,9 @@ pub async fn give(
     Path((server_id, user_id, role_id)): Path<(Uuid, Uuid, Uuid)>,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
-    let access = manage(&mut tx, server_id, caller).await?;
-    let role = find(&mut tx, server_id, role_id).await?;
-    if role.position == 0 {
-        return invalid("Everyone already has that role.");
-    }
-    require_control(&mut tx, &access, &role).await?;
+    events::lock_server(&mut tx, server_id).await?;
+    let access = Access::load(&mut tx, server_id, caller.user_id).await?;
+    let role = require_giving(&mut tx, &access, role_id).await?;
     Access::load(&mut tx, server_id, user_id).await?;
     let changed = sqlx::query(
         "INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3)
@@ -264,6 +261,70 @@ pub async fn take(
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Finds a role and checks that this person may give it to others.
+pub async fn require_giving(db: &mut PgConnection, access: &Access, role_id: Uuid) -> Result<Role> {
+    access.require(Permissions::MANAGE_ROLES)?;
+    let role = find(db, access.server_id, role_id).await?;
+    if role.position == 0 {
+        return invalid("Everyone already has that role.");
+    }
+    require_control(db, access, &role).await?;
+    Ok(role)
+}
+
+#[derive(Serialize)]
+pub struct ReadyMade {
+    name: &'static str,
+    permissions: Permissions,
+}
+
+/// Roles an app can offer as a starting point. Adding one is an ordinary `create`.
+pub async fn ready_made(_caller: Caller) -> Json<[ReadyMade; 1]> {
+    Json([ReadyMade { name: "Moderator", permissions: Permissions::MODERATOR }])
+}
+
+/// Whether this person could give the role to someone now.
+pub async fn can_give(db: &mut PgConnection, access: &Access, role: &Role) -> Result<bool> {
+    if !access.server.contains(Permissions::MANAGE_ROLES) {
+        return Ok(false);
+    }
+    match require_control(db, access, role).await {
+        Ok(()) => Ok(true),
+        Err(Error::Forbidden(_) | Error::Blocked { .. } | Error::NotFound) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Gives a new member the role that their invite carries, if whoever made the invite
+/// could still give it. `maker` is empty when their account is gone.
+pub async fn give_by_invite(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    maker: Option<&Access>,
+    role_id: Uuid,
+    user_id: Uuid,
+    invite_id: Uuid,
+) -> Result<()> {
+    let role = find(db, server_id, role_id).await?;
+    let entry = |action| {
+        let entry = Entry::new(action).role(role_id).person(user_id).detail("name", &role.name);
+        entry.detail("invite_id", invite_id)
+    };
+    let giver = match maker {
+        Some(maker) if can_give(db, maker, &role).await? => maker,
+        _ => return entry("role_withheld").add_by(db, server_id, None).await,
+    };
+    sqlx::query("INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3)")
+        .bind(server_id)
+        .bind(user_id)
+        .bind(role_id)
+        .execute(&mut *db)
+        .await?;
+    entry("role_given").add(db, giver).await?;
+    events::emit(db, server_id, Event::AccessChanged).await?;
+    Ok(())
 }
 
 /// Locks the server and checks that the caller may manage roles in it.
