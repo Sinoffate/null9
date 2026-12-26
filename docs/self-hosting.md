@@ -195,6 +195,27 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 Run `setup.sh` at every update, as above. It keeps the keys you have and adds any that a
 newer version needs, such as the one that apps need to agree on call keys.
 
+### Say who runs it
+
+Before people make an account, the app shows who runs the server, how to reach them and the
+youngest age allowed. `setup.sh` asks for the first two. To change them, edit
+`deploy/settings.env`, then run `docker compose up -d`:
+
+```sh
+NULL9_HOST_NAME="Example group"
+NULL9_HOST_CONTACT="null9@example.org"
+NULL9_YOUNGEST_AGE=16
+NULL9_PRIVACY_URL="https://example.org/privacy"
+```
+
+- **Anyone on the internet can read these,** and programs collect such addresses. Use an
+  address made for this, not your private one.
+- The app states the age and never asks anyone for theirs. Laws about children differ by
+  country, and allowing people under 16, or under 13 in the United States, can bring duties
+  for you. Ask a lawyer before you lower it.
+- The last one is optional.
+- Put a backslash before any `"`, `\` or `$` in the text.
+
 ### Shared files
 
 Files that people share are kept in `deploy/files/`. Each one can be up to 100 MB, with
