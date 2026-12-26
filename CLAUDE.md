@@ -32,6 +32,9 @@ npx --yes markdownlint-cli2@0.25.0
 deploy/test.sh
 # After a change in tests/media/. Set up first, as its README says.
 (cd tests/media && .venv/bin/python -m unittest)
+# After a change in release/. Needs minisign, apksigner, keytool and the files from an
+# App builds run.
+python3 -I release/test_release.py <folder with the files>
 # After a change in tests/noise/. Set up first, as its README says.
 (cd tests/noise && .venv/bin/python -m unittest)
 ```
