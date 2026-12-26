@@ -142,10 +142,7 @@ class CallEncryption extends E2EEManager {
       })
       ..on<TrackUnsubscribedEvent>((event) {
         final track = event.track;
-        track.mediaStreamTrack.enabled = false;
-        _gate.remove(track);
-        _readable.remove(track);
-        _received.remove(event.publication);
+        _close(track);
         final receiver = track.receiver?.receiverId;
         final cryptor = _incoming[receiver];
         if (cryptor == null || cryptor.track != track) return;
@@ -161,14 +158,15 @@ class CallEncryption extends E2EEManager {
     if (_isStopped || cryptor == null) return;
     // Only the newest track of a publication is ever opened and closed.
     if (_received[event.publication] case final old? when old != track) {
-      old.mediaStreamTrack.enabled = false;
-      _gate.remove(old);
-      _readable.remove(old);
+      _close(old);
     }
+    // The server may never say that what this receiver carried before has ended.
+    if (cryptor.track case final old? when old != track) _close(old);
     _received[event.publication] = track;
     _gate.add(track);
     cryptor.release();
     cryptor.track = track;
+    onChanged?.call();
     bool isCurrent() =>
         !_isStopped &&
         cryptor.track == track &&
@@ -186,6 +184,14 @@ class CallEncryption extends E2EEManager {
     }
     cryptor.onReport = (state) =>
         _onReport(event.publication, track, cryptor, state);
+  }
+
+  /// Stops playing a track for good.
+  void _close(Track track) {
+    track.mediaStreamTrack.enabled = false;
+    _gate.remove(track);
+    _readable.remove(track);
+    _received.removeWhere((_, received) => received == track);
   }
 
   /// Waits until [track] has decoded something that arrived after this was called.
@@ -222,7 +228,11 @@ class CallEncryption extends E2EEManager {
         keyProvider: keyProvider.keyProvider,
       ),
     );
-    if (_incoming[receiver.receiverId] case final old?) _retired.add(old);
+    if (_incoming[receiver.receiverId] case final old?) {
+      if (old.track case final track?) _close(track);
+      old.release();
+      _retired.add(old);
+    }
     _incoming[receiver.receiverId] = cryptor;
     if (!await cryptor.start(0)) {
       throw StateError('The media library refused to decrypt.');

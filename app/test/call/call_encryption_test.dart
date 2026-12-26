@@ -60,10 +60,9 @@ class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
 class _Library {
   _Library(this._tester) {
     final messenger = _tester.binding.defaultBinaryMessenger;
-    messenger
-      ..setMockMethodCallHandler(const MethodChannel('FlutterWebRTC.Method'), (
-        call,
-      ) async {
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('FlutterWebRTC.Method'),
+      (call) async {
         final about = call.arguments as Map?;
         if (call.method == 'keyProviderSetKey') {
           keys[(about!['participantId'], about['keyIndex'])] =
@@ -71,29 +70,39 @@ class _Library {
         }
         return switch (call.method) {
           'frameCryptorFactoryCreateKeyProvider' => {'keyProviderId': 'one'},
-          'frameCryptorFactoryCreateFrameCryptor' => {'frameCryptorId': 'one'},
+          'frameCryptorFactoryCreateFrameCryptor' => {
+            'frameCryptorId': _listen('${++_made}'),
+          },
           'frameCryptorSetKeyIndex' ||
           'frameCryptorSetEnabled' ||
           'keyProviderSetKey' => {'result': true},
           _ => null,
         };
-      })
-      ..setMockStreamHandler(
-        const EventChannel('FlutterWebRTC/frameCryptorEventone'),
-        MockStreamHandler.inline(
-          onListen: (_, events) {
-            _events = events;
-          },
-        ),
-      );
+      },
+    );
   }
 
   final WidgetTester _tester;
-  MockStreamHandlerEventSink? _events;
+  int _made = 0;
+  final _events = <String, MockStreamHandlerEventSink>{};
+
+  String _listen(String cryptor) {
+    _tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      EventChannel('FlutterWebRTC/frameCryptorEvent$cryptor'),
+      MockStreamHandler.inline(
+        onListen: (_, events) {
+          _events[cryptor] = events;
+        },
+      ),
+    );
+    return cryptor;
+  }
+
   final keys = <(Object?, Object?), int>{};
 
-  Future<void> report(String state) async {
-    _events!.success({
+  /// The decryption that was made first reports, or a later one.
+  Future<void> report(String state, {int from = 1}) async {
+    _events['$from']!.success({
       'event': 'frameCryptionStateChanged',
       'participantId': 'receiver',
       'state': state,
@@ -259,6 +268,50 @@ void main() {
       await tester.pump();
       expect(encryption.isWorkingOn(next), isTrue);
       expect(encryption.isWorkingOn(first), isFalse);
+    });
+
+    testReceiver('closes the earlier track when it gets another one', (
+      tester,
+    ) async {
+      final first = await start(tester, 'ann');
+      await library.report('ok');
+      first.track.mediaStreamTrack.enabled = true;
+      var changes = 0;
+      encryption.onChanged = () => changes++;
+
+      // Nobody says that the first one has ended.
+      final next = await start(tester, 'ben');
+      expect(encryption.isWorkingOn(first), isFalse);
+      expect(first.track.mediaStreamTrack.enabled, isFalse);
+      expect(changes, 1);
+
+      await tester.pump(const Duration(seconds: 1));
+      receiver.decoded += 480;
+      await tester.pump(const Duration(seconds: 1));
+      expect(encryption.isWorkingOn(next), isTrue);
+      expect(encryption.isWorkingOn(first), isFalse);
+
+      // Hearing of it late does not disturb the one that is there now.
+      await stop(tester, first, 'ann');
+      expect(encryption.isWorkingOn(next), isTrue);
+      expect(library.keys[('receiver', 3)], 3);
+    });
+
+    testReceiver('closes its track when the connection is rebuilt', (
+      tester,
+    ) async {
+      final lost = await start(tester, 'ann');
+      await library.report('ok');
+      await encryption.decrypt(receiver);
+      expect(encryption.isWorkingOn(lost), isFalse);
+      // The old decryption may still say something.
+      await library.report('decryptionFailed');
+      await library.report('ok');
+      expect(encryption.isWorkingOn(lost), isFalse);
+
+      final back = await start(tester, 'ann');
+      await library.report('ok', from: 2);
+      expect(encryption.isWorkingOn(back), isTrue);
     });
 
     testReceiver('forgets a person who left while it was being checked', (

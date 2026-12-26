@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'release.dart';
 import 'update_download.dart';
@@ -14,8 +15,9 @@ abstract interface class UpdateInstaller {
   /// Does everything that leaves the running version as it is.
   Future<void> install(CheckedUpdate update);
 
-  /// Starts the new version. The app closes right after.
-  Future<void> start(CheckedUpdate update);
+  /// Starts the new version. The app closes right after. False if the person
+  /// said no.
+  Future<bool> start(CheckedUpdate update);
 }
 
 const _failed = UpdateException(
@@ -101,13 +103,14 @@ class LinuxInstaller implements UpdateInstaller {
 
   /// Starts it on its own, so that it goes on after this version.
   @override
-  Future<void> start(CheckedUpdate update) async {
+  Future<bool> start(CheckedUpdate update) async {
     try {
       await Process.start(
         '$_base/current/null9',
         const [],
         mode: ProcessStartMode.detached,
       );
+      return true;
     } on ProcessException {
       throw const UpdateException(
         'The update is installed, but could not be started. Close Null9 and '
@@ -174,7 +177,7 @@ class WindowsInstaller implements UpdateInstaller {
   Future<void> install(CheckedUpdate update) async {}
 
   @override
-  Future<void> start(CheckedUpdate update) async {
+  Future<bool> start(CheckedUpdate update) async {
     try {
       // Nothing can change the file until this app closes, so this starts the
       // one that was checked.
@@ -184,9 +187,46 @@ class WindowsInstaller implements UpdateInstaller {
         '/NORESTART',
         '/RELAUNCH=1',
       ], mode: ProcessStartMode.detached);
+      return true;
     } on ProcessException catch (error) {
       debugPrint('Update install: Windows error ${error.errorCode}');
       throw _failed;
+    }
+  }
+}
+
+/// Hands the update to Android, which asks the person and refuses a file that is
+/// signed with another key than this version.
+class AndroidInstaller implements UpdateInstaller {
+  const AndroidInstaller();
+
+  static const _channel = MethodChannel('null9/updates');
+
+  @override
+  UpdateSystem get system => UpdateSystem.android;
+
+  /// Nothing, because Android closes the app.
+  @override
+  Future<void> install(CheckedUpdate update) async {}
+
+  @override
+  Future<bool> start(CheckedUpdate update) async {
+    try {
+      // No other app can reach the folder that the file is in.
+      return await _channel.invokeMethod<bool>('install', update.file.path) ??
+          false;
+    } on PlatformException catch (error) {
+      throw switch (error.code) {
+        'storage' => const UpdateException(
+          'There is not enough free space to install the update.',
+        ),
+        'conflict' => const UpdateException(
+          'Android refused the update, because it is signed with another key '
+          'than the version you have. If you have a test version, remove it '
+          'and install the new one.',
+        ),
+        _ => _failed,
+      };
     }
   }
 }
