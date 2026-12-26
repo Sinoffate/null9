@@ -2,8 +2,9 @@
 
 mod common;
 
-use common::{Server, call_of, change, device};
+use common::{Server, call_of, call_with_rogue, change, device};
 use null9_call_keys::{Group, Outcome};
+use openmls::prelude::OpenMlsProvider;
 
 fn assert_same_keys(members: &[Group]) {
     let people = members[0].members().unwrap();
@@ -109,6 +110,23 @@ fn a_new_list_of_proposals_replaces_the_old_one() {
     assert_same_keys(&members);
 }
 
+/// After a gap, the server sends the accepted commit again with its proposals.
+#[test]
+fn someone_can_follow_their_own_commit_when_it_is_sent_again() {
+    let (server, mut members) = call_of(3);
+    for (epoch, list) in [(1, vec![server.remove(1, 2)]), (2, vec![])] {
+        for member in &mut members[..2] {
+            member.set_proposals(epoch, &list).unwrap();
+        }
+        let sent = members[0].commit().unwrap();
+        for member in &mut members[..2] {
+            member.set_proposals(epoch, &list).unwrap();
+            assert_eq!(member.receive_commit(epoch, &sent.commit).unwrap(), Outcome::NewEpoch);
+        }
+        assert_same_keys(&members[..2]);
+    }
+}
+
 #[test]
 fn commits_are_judged_by_epoch() {
     let (_, mut members) = call_of(2);
@@ -137,4 +155,26 @@ fn a_full_call_fits_the_size_limits() {
     );
     assert!(sent.welcome.unwrap().len() <= null9_call_keys::MAX_MESSAGE);
     assert!(sent.commit.len() <= null9_call_keys::MAX_MESSAGE);
+}
+
+/// Another app has to get the same keys, so these labels can never change.
+#[test]
+fn keys_come_from_the_agreed_labels() {
+    let (_, members, rogue) = call_with_rogue(1);
+    let export = |label, context: &str, length| {
+        let crypto = rogue.provider.crypto();
+        rogue
+            .group
+            .export_secret(crypto, label, context.as_bytes(), length)
+            .unwrap()
+            .as_slice()
+            .to_vec()
+    };
+    let me = members[0].own_identity();
+    let key = export("null9 media v1", &me.to_string(), 32);
+    assert_eq!(members[0].media_key(me).unwrap().to_vec(), key);
+
+    let code = export("null9 call code v1", "", 30);
+    let first = code[..5].iter().fold(0, |number, byte| number * 256 + u64::from(*byte));
+    assert_eq!(u64::from(members[0].call_code().unwrap()[0]), first % 100_000);
 }

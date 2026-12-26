@@ -4,7 +4,7 @@ mod common;
 
 use common::{Rogue, Server, bytes, call_of, call_with_rogue, device};
 use null9_call_keys::{
-    Error, Group, MAX_MESSAGE, Outcome, Welcome, read_key_package,
+    Error, Group, Identity, MAX_MESSAGE, Outcome, Welcome, read_key_package,
     rules::{CIPHERSUITE, check_key_package, read},
 };
 use openmls::prelude::{
@@ -271,4 +271,44 @@ fn a_commit_for_a_later_epoch_ends_the_keys() {
     let sent = members[0].commit().unwrap();
     assert_eq!(members[1].receive_commit(2, &sent.commit).unwrap(), Outcome::OutOfStep);
     assert_eq!(members[1].media_key(me).unwrap_err(), Error::Stopped);
+}
+
+#[test]
+fn a_removal_of_nobody() {
+    let (server, mut members) = call_of(2);
+    let list = [server.remove(1, 7)];
+    assert_eq!(members[0].set_proposals(1, &list).unwrap_err(), Error::NotInGroup);
+}
+
+#[test]
+fn a_refused_list_leaves_nothing_behind() {
+    let (server, mut members) = call_of(3);
+    let list = [server.remove(1, 2), server.remove(1, 7)];
+    members[0].set_proposals(1, &list).unwrap_err();
+    let sent = members[0].commit().unwrap();
+    assert_eq!(members[1].receive_commit(1, &sent.commit).unwrap(), Outcome::NewEpoch);
+    assert_eq!(members[1].members().unwrap().len(), 3);
+}
+
+#[test]
+fn one_device_key_under_two_names() {
+    let provider = OpenMlsRustCrypto::default();
+    let signer = SignatureKeyPair::new(SignatureScheme::ED25519).unwrap();
+    let (server, mut members) = call_of(1);
+    let adds = [0, 1].map(|_| {
+        let key = CredentialWithKey {
+            credential: common::identity().credential(),
+            signature_key: signer.public().into(),
+        };
+        let package = KeyPackage::builder().build(CIPHERSUITE, &provider, &signer, key).unwrap();
+        server.add(0, &bytes(package.key_package().clone().into()))
+    });
+    assert_eq!(members[0].set_proposals(0, &adds).unwrap_err(), Error::DuplicateMember);
+}
+
+#[test]
+fn a_name_in_another_spelling() {
+    let name = common::identity().to_string();
+    assert!(name.parse::<Identity>().is_ok());
+    assert_eq!(name.replace('-', "").parse::<Identity>(), Err(Error::Invalid));
 }

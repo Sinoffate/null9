@@ -28,6 +28,8 @@ pub struct Group {
     group: Option<MlsGroup>,
     /// Our own commit that the server has not accepted yet.
     sent: Option<Vec<u8>>,
+    /// The server's list for this epoch, as it came.
+    listed: Vec<Vec<u8>>,
 }
 
 /// Someone in the call.
@@ -86,7 +88,7 @@ impl Group {
             .export_group_info(device.provider.crypto(), &device.signer, true)
             .map_err(|_| Error::Internal)?;
         let info = write(&info)?;
-        Ok((Self { device, group: Some(group), sent: None }, info))
+        Ok((Self { device, group: Some(group), sent: None, listed: vec![] }, info))
     }
 
     /// Joins with a welcome, and checks that it leads where the server says.
@@ -104,7 +106,7 @@ impl Group {
         check_members(staged.members(), std::iter::empty())?;
         let group = staged.into_group(&device.provider).map_err(|_| Error::Invalid)?;
 
-        let joined = Self { device, group: Some(group), sent: None };
+        let joined = Self { device, group: Some(group), sent: None, listed: vec![] };
         if joined.epoch()? != welcome.epoch
             || joined.confirmation_tag()? != welcome.confirmation_tag
         {
@@ -151,10 +153,17 @@ impl Group {
         if epoch != self.epoch()? {
             return Err(Error::WrongGroup);
         }
+        // The server sends it again after a gap, and may have accepted our commit since.
+        if proposals == self.listed {
+            return Ok(());
+        }
         self.drop_commit()?;
         self.clear_proposals()?;
+        self.listed.clear();
         let taken = self.take_proposals(proposals);
-        if taken.is_err() {
+        if taken.is_ok() {
+            self.listed = proposals.to_vec();
+        } else {
             self.clear_proposals()?;
         }
         taken
@@ -181,6 +190,7 @@ impl Group {
             Ordering::Equal => self.use_commit(commit),
             Ordering::Greater => Ok(Outcome::OutOfStep),
         };
+        self.listed.clear();
         if used != Ok(Outcome::NewEpoch) {
             self.stop();
         }
