@@ -1,7 +1,7 @@
 # 0006: Sign every release, and let the app install updates
 
-**Status:** Proposed, 2026-12-26. It needs `security-engineer`'s approval, and the
-project owner's answer on who holds the keys, before any of it is built.
+**Status:** Accepted, 2026-12-26. The project owner chose to hold the signing keys, and
+`security-engineer` approved the design.
 
 ## Context
 
@@ -79,7 +79,7 @@ swapped in between.
 
 ## Keys
 
-`security-engineer` recommends that the project owner holds these offline, not GitHub:
+The project owner holds these offline. GitHub never has them:
 
 | Key | Used for | If lost | If stolen |
 | --- | --- | --- | --- |
