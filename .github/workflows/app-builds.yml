@@ -101,6 +101,11 @@ jobs:
         env:
           NULL9_TEST_WINDOWS_KEYS: 1
         run: dart test
+      # Windows locks and starts files in its own way.
+      - name: Test updates on Windows
+        if: matrix.name == 'Windows'
+        working-directory: app
+        run: flutter test test/updates
       # It encrypts the calls, and flutter_webrtc would download it without checking it.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.
       - name: Get the WebRTC library

@@ -12,6 +12,10 @@ abstract interface class UpdateInstaller {
   Future<void> install(CheckedUpdate update);
 }
 
+const _failed = UpdateException(
+  'The update could not be installed. The version you have still works.',
+);
+
 /// Installs beside the running version, in the person's own folder, with the
 /// script that comes in the archive.
 class LinuxInstaller implements UpdateInstaller {
@@ -87,10 +91,6 @@ class LinuxInstaller implements UpdateInstaller {
     await start('$_base/current/null9');
   }
 
-  static const _failed = UpdateException(
-    'The update could not be installed. The version you have still works.',
-  );
-
   /// Starts the new version on its own, so that it goes on after this one.
   Future<void> start(String path) =>
       Process.start(path, const [], mode: ProcessStartMode.detached);
@@ -109,6 +109,46 @@ class LinuxInstaller implements UpdateInstaller {
       }
     } on FileSystemException {
       // They only take up space.
+    }
+  }
+}
+
+/// Starts the installer, which closes what is left of this version, replaces it
+/// and starts the new one.
+class WindowsInstaller implements UpdateInstaller {
+  WindowsInstaller._();
+
+  /// Null if the app is not where that installer puts it.
+  static WindowsInstaller? find({
+    String? executable,
+    Map<String, String>? environment,
+  }) {
+    final data = (environment ?? Platform.environment)['LOCALAPPDATA'];
+    if (data == null || data.isEmpty) return null;
+    final running = executable ?? Platform.resolvedExecutable;
+    // Windows takes capital and small letters for the same.
+    return running.toLowerCase() ==
+            '$data\\Programs\\Null9\\null9.exe'.toLowerCase()
+        ? WindowsInstaller._()
+        : null;
+  }
+
+  @override
+  UpdateSystem get system => UpdateSystem.windows;
+
+  @override
+  Future<void> install(CheckedUpdate update) async {
+    try {
+      // The file stays locked until this app closes, so this starts the one that
+      // was checked.
+      await Process.start(update.file.path, const [
+        '/VERYSILENT',
+        '/SUPPRESSMSGBOXES',
+        '/NORESTART',
+        '/RELAUNCH=1',
+      ], mode: ProcessStartMode.detached);
+    } on ProcessException {
+      throw _failed;
     }
   }
 }
