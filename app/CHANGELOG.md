@@ -11,6 +11,9 @@ The first version of the app, for testing calls between a few people.
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
 - Search for old messages, see the threads you follow in one list, and make channels.
+- Get a notification on Windows and Linux when someone mentions you or answers in a thread
+  you follow. Choose how much you want from each server and channel, or turn on do not
+  disturb. Your choices follow you to your other devices.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.

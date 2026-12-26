@@ -7,6 +7,7 @@ import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/notifications/notification_settings.dart';
 
 const _message = {
   'id': 'm1',
@@ -158,6 +159,32 @@ void main() {
         ('POST', '/api/v1/servers/s1/channels', '{name: Lounge, kind: voice}'),
         ('GET', '/api/v1/messages/m1', 'null'),
         ('PUT', '/api/v1/messages/m1/follow', '{following: false}'),
+      ],
+    );
+  });
+
+  test('reads and changes the notification settings', () async {
+    answer = (request, _) => request.method == 'GET'
+        ? reply(request, 200, {
+            'do_not_disturb': true,
+            'servers': {'s1': 'nothing', 's2': 'from a newer server'},
+            'channels': {'c1': 'all'},
+          })
+        : reply(request, 204);
+    final settings = await api.notificationSettings();
+    expect(settings.doNotDisturb, isTrue);
+    expect(settings.servers, {'s1': NotifyLevel.nothing});
+    expect(settings.channels, {'c1': NotifyLevel.all});
+    await api.setDoNotDisturb(false);
+    await api.setServerNotifications('s1', NotifyLevel.mentions);
+    await api.setChannelNotifications('c1', null);
+    expect(
+      [for (final (method, path, body, _) in requests) (method, path, '$body')],
+      [
+        ('GET', '/api/v1/me/notifications', 'null'),
+        ('PUT', '/api/v1/me/do-not-disturb', '{on: false}'),
+        ('PUT', '/api/v1/servers/s1/notifications', '{level: mentions}'),
+        ('PUT', '/api/v1/channels/c1/notifications', '{level: null}'),
       ],
     );
   });
