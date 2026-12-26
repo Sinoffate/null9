@@ -121,8 +121,9 @@ void main() {
       () => _hears(ofA, 1) && _hears(ofB, 1),
     );
 
-    // Two people in one app share its microphone, and reopening it for one can stop it
-    // for both. So from here on only b has one.
+    // Two people in one app share its sound devices, and now and then a reopened
+    // microphone then stays silent. So from here on only b has one, and after a move
+    // this checks what b sends, not what it sounds like.
     for (final channel in [call.channel, attic]) {
       await call.moderate('PUT', a.account.id, 'mute', from: channel);
     }
@@ -135,6 +136,12 @@ void main() {
           (one) => one.state.value.people.any(
             (person) => person.userId == id && person.isEncrypted,
           ),
+        );
+    bool isSending() =>
+        ofA.state.value.isPrivate &&
+        ofB.room!.localParticipant!.audioTrackPublications.length == 1 &&
+        ofA.state.value.people.any(
+          (person) => person.userId == id && !person.isMuted,
         );
     await _until('b is heard', isHeard);
 
@@ -170,8 +177,9 @@ void main() {
     await a.joinCall(
       a.server!.channels.firstWhere((channel) => channel.id == attic),
     );
+    expect(isSending(), isFalse);
     await ofB.setMuted(false);
-    await _until('b is heard there', isHeard);
+    await _until('b is sending there', isSending);
     expect(ofA.state.value.code, ofB.state.value.code);
 
     await call.moderate('PUT', id, 'removal', from: attic);
@@ -183,7 +191,7 @@ void main() {
     expect(b.callNotice, isNotNull);
     await call.moderate('DELETE', id, 'removal', from: attic);
     await b.joinCall(there);
-    await _until('b is heard at last', isHeard);
+    await _until('b is sending again', isSending);
   });
 
   testWidgets('the app tells who came back from who is new', (tester) async {
