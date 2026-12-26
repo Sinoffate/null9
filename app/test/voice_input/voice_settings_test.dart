@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
 void main() {
@@ -12,6 +13,7 @@ void main() {
       mode: VoiceMode.pushToTalk,
       threshold: 0.3,
       talkKey: HoldButton.back,
+      noise: NoiseSuppression.off,
     );
     final json = jsonDecode(jsonEncode(settings.toJson()));
     final read = VoiceSettings.fromJson(json as Map<String, Object?>);
@@ -25,6 +27,7 @@ void main() {
       'mode': 'shouting',
       'threshold': 7,
       'talkKey': 'no-such-key',
+      'noise': 'loud',
     });
     expect(read.toJson(), const VoiceSettings().toJson());
   });

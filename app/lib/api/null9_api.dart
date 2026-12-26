@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../notifications/notification_settings.dart';
+import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
 import 'models.dart';
@@ -19,6 +20,9 @@ abstract interface class Null9Api {
   /// Called when the server no longer accepts [token].
   abstract void Function()? onSignedOut;
 
+  /// Who runs the server and what they ask of people. Needs no [token]. A server that
+  /// does not say gives [HostInfo.nothing].
+  Future<HostInfo> about();
   Future<SignedIn> signIn({required String username, required String password});
   Future<SignedIn> register({
     required String invite,
@@ -29,16 +33,25 @@ abstract interface class Null9Api {
   Future<void> signOut();
   Future<Account> me();
 
+  /// Deletes the person's account for good. The server may end the session before it
+  /// answers.
+  Future<void> deleteAccount(String password);
+
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
   Future<List<Member>> members(String serverId);
   Future<ServerSummary> createServer(String name);
 
-  /// Answers with the invite's code.
+  /// Makes another member the owner.
+  Future<void> handOver(String serverId, String userId);
+  Future<void> deleteServer(String serverId);
+
+  /// Answers with the invite's code. Whoever joins with it gets the role.
   Future<String> createInvite(
     String serverId, {
     required int maxUses,
     required int expiresInHours,
+    String? roleId,
   });
 
   /// Answers with the id of the server it leads to.

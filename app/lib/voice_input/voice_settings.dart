@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:global_keys/global_keys.dart';
 
+import '../call/noise_removal.dart';
+
 /// What opens the microphone during a call.
 enum VoiceMode { voiceActivation, pushToTalk }
 
@@ -13,6 +15,7 @@ class VoiceSettings {
     this.mode = VoiceMode.voiceActivation,
     this.threshold = 0.05,
     this.talkKey,
+    this.noise = NoiseSuppression.strong,
   });
 
   /// Reads saved settings. Anything missing or unreadable gets its default, so a
@@ -29,6 +32,8 @@ class VoiceSettings {
           ? threshold.toDouble()
           : defaults.threshold,
       talkKey: talkKey is String ? HoldTrigger.fromId(talkKey) : null,
+      noise:
+          NoiseSuppression.values.asNameMap()[json['noise']] ?? defaults.noise,
     );
   }
 
@@ -45,11 +50,15 @@ class VoiceSettings {
   /// Null until the person picks one. Push to talk stays closed without it.
   final HoldTrigger? talkKey;
 
+  /// How to take background noise out of the microphone.
+  final NoiseSuppression noise;
+
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
   VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
   VoiceSettings withThreshold(double threshold) => _copy(threshold: threshold);
   VoiceSettings withTalkKey(HoldTrigger key) => _copy(talkKey: key);
+  VoiceSettings withNoise(NoiseSuppression noise) => _copy(noise: noise);
 
   // The ids are functions so that null can mean "the system's own choice".
   VoiceSettings _copy({
@@ -58,12 +67,14 @@ class VoiceSettings {
     VoiceMode? mode,
     double? threshold,
     HoldTrigger? talkKey,
+    NoiseSuppression? noise,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
     mode: mode ?? this.mode,
     threshold: threshold ?? this.threshold,
     talkKey: talkKey ?? this.talkKey,
+    noise: noise ?? this.noise,
   );
 
   Map<String, Object?> toJson() => {
@@ -72,5 +83,6 @@ class VoiceSettings {
     'mode': mode.name,
     'threshold': threshold,
     'talkKey': talkKey?.id,
+    'noise': noise.name,
   };
 }

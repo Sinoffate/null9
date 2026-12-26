@@ -66,6 +66,7 @@ class ServerDetails extends ServerSummary {
     required super.name,
     super.seq,
     this.ownerId,
+    this.timedOutUntil,
     this.maxFileBytes,
     this.permissions = const {},
     this.roles = const [],
@@ -78,6 +79,10 @@ class ServerDetails extends ServerSummary {
 
   ServerDetails.fromJson(super.json)
     : ownerId = json['owner_id'] as String,
+      timedOutUntil = switch (json['timed_out_until']) {
+        final String time => DateTime.parse(time).toLocal(),
+        _ => null,
+      },
       maxFileBytes = json['max_file_bytes'] as int?,
       permissions = permissionsIn(json['permissions']),
       roles = listOf(json['roles'], Role.fromJson),
@@ -89,6 +94,9 @@ class ServerDetails extends ServerSummary {
       super.fromJson();
 
   final String? ownerId;
+
+  /// When the person's own timeout ends, if they have one.
+  final DateTime? timedOutUntil;
 
   /// The largest file that can be shared, or null if this server shares no files.
   final int? maxFileBytes;
@@ -111,6 +119,7 @@ class ServerDetails extends ServerSummary {
     name: name,
     seq: seq,
     ownerId: ownerId,
+    timedOutUntil: timedOutUntil,
     maxFileBytes: maxFileBytes,
     permissions: permissions,
     roles: roles,
@@ -287,6 +296,9 @@ class SharedFile {
   /// In bytes.
   final int size;
 }
+
+/// The author of messages whose account was deleted. The server keeps no more of them.
+const deletedAccountId = '00000000-0000-0000-0000-000000000000';
 
 @immutable
 class Message {

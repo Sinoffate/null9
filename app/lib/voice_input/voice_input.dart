@@ -28,6 +28,7 @@ class VoiceInput extends ChangeNotifier {
     );
     _lost = watcher?.lost.listen((_) => unawaited(_applyGate()));
     calls.state.addListener(_onCall);
+    unawaited(calls.setNoiseSuppression(_settings.noise));
   }
 
   final CallService calls;
@@ -94,6 +95,9 @@ class VoiceInput extends ChangeNotifier {
       } else if (settings.talkKey != old.talkKey) {
         await _tryKey();
       }
+    }
+    if (settings.noise != old.noise) {
+      await calls.setNoiseSuppression(settings.noise);
     }
     if (_isInCall) await _checkDevices();
   }

@@ -53,6 +53,10 @@ starts alongside step 2.
   ([#100](https://github.com/Sinoffate/null9/issues/100)), signed releases
   ([#102](https://github.com/Sinoffate/null9/issues/102)) and installing updates from the app
   ([#103](https://github.com/Sinoffate/null9/issues/103)).
+- **Privacy:** deleting an account ([#168](https://github.com/Sinoffate/null9/issues/168)), and
+  showing who runs a server and its youngest age before someone joins
+  ([#169](https://github.com/Sinoffate/null9/issues/169)). [Children's privacy](childrens-privacy.md)
+  says why.
 
 **Done when:** the group uses it as its main voice app for two weeks.
 
@@ -99,7 +103,12 @@ Simple server installer, server updates, backups, load tests and an outside secu
 review. Check the Null9 name for trademarks, domains and app stores.
 
 - A second sign-in step for accounts
-- Slow mode, spam limits, word filters for channels, and reporting a message to moderators
+- Slow mode, spam limits and word filters for channels
+- Reporting messages, files and people, to moderators or whoever runs the server
+  ([#171](https://github.com/Sinoffate/null9/issues/171))
+- Giving a person a copy of their data ([#170](https://github.com/Sinoffate/null9/issues/170)), and
+  a limit on how long messages are kept ([#172](https://github.com/Sinoffate/null9/issues/172))
+- Legal advice on children's privacy and app laws, before strangers can install Null9
 - Staying signed in to several Null9 addresses at once
   ([#93](https://github.com/Sinoffate/null9/issues/93))
 - Events with reminders

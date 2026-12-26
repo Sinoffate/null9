@@ -4,7 +4,10 @@ import '../screens/channel_list.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'channels_page.dart';
+import 'invites_page.dart';
+import 'log_view.dart';
 import 'navigation.dart';
+import 'people_page.dart';
 import 'preview_page.dart';
 import 'roles_page.dart';
 import 'why_page.dart';
@@ -13,6 +16,9 @@ import 'why_page.dart';
 const _parts = <(String, IconData, ServerPlace)>[
   ('Roles', Icons.shield_outlined, RolesPlace()),
   ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
+  ('People', Icons.people_outline, PeoplePlace()),
+  ('Invites', Icons.person_add_alt, InvitesPlace()),
+  ('Log', Icons.history, LogPlace()),
 ];
 
 extension ServerSettings on Session {
@@ -115,6 +121,9 @@ class ServerSettingsView extends StatelessWidget {
                 session: session,
                 subject: subject,
               ),
+              PeoplePlace() => PeoplePage(session: session),
+              InvitesPlace() => InvitesPage(session: session),
+              LogPlace() => LogView(session: session),
             },
     ),
   );
