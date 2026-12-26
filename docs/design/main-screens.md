@@ -19,6 +19,18 @@ interface: the service's own documentation decides the shape.
 - No colour, size or spacing is fixed in a screen's code. All of them come from the
   theme.
 
+## Joining a server
+
+![Desktop form for joining a server](desktop-join.png)
+
+![Android form for joining a server](android-join.png)
+
+| Shows | Needs |
+| --- | --- |
+| Server address, username, password | Sign-in, and a clear reason when it is refused |
+| "I have an invite" | Invites that carry the server's address |
+| What the person running the server can see | Text that stays in step with the [security model](../security-model.md) |
+
 ## Channel list
 
 ![Android channel list with the people inside each channel](android-channels.png)
@@ -83,7 +95,7 @@ other screens, and the full call screen has a large hold-to-talk button.
 | Notice when someone joins, and warnings such as "Tess is on a new device" | Changes to the encryption group |
 | Join, move and leave | A call access token, and a clear reason when refused |
 
-The mockups do not show the call code, the join notice or the warnings yet.
+![Desktop call with the call code open, a new-device warning and a join notice](desktop-call-privacy.png)
 
 ## Watching a shared screen
 
@@ -97,6 +109,15 @@ The shared screen takes the centre, with chat beside it and people below.
 | Resolution and frame rate | Read from the video being received |
 | Sound from the shared screen | A separate audio track with its own volume |
 | Pop out and full screen | App only |
+
+### Choosing what to share
+
+![Choosing a screen or window, with sharp text or smooth motion](desktop-choose-share.png)
+
+- "Sharp text" favours detail and "Smooth motion" favours frame rate.
+- Mute, deafen and leave stay usable while this is open.
+- On Linux with Wayland, the system shows its own window for choosing a screen. The
+  app then asks only about quality and sound.
 
 ## Look settings
 
@@ -124,16 +145,26 @@ People start from a ready-made theme and change it with a live preview. The
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
 
-## States still to draw
+## When something is missing or wrong
 
-- **Empty:** no servers, no channels, nobody in a channel, no messages.
+![A new server that has no channels yet](desktop-empty-server.png)
+
+![Desktop chat offline while the call goes on](desktop-chat-offline.png)
+
+![Android call reconnecting](android-reconnecting.png)
+
+![Android call that is not private, with the microphone stopped](android-not-private.png)
+
+- **Empty server:** offers to make the first channel or invite people. Someone who may
+  not make channels is told who can.
+- **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay
+  in place, marked as waiting, and are sent once.
+- **Reconnecting:** says so in words. Mute still works and keeps its setting.
+- **Not private:** when the privacy check fails, the app stops sending. The only ways
+  on are to join again or leave. There is no way to continue without privacy.
 - **Loading:** keep the last known list on screen and mark it as updating.
-- **Offline:** if the Null9 server is lost, the call goes on. Chat shows that it
-  is waiting, and keeps unsent messages.
-- **Not private:** when the privacy check fails, the app stops sending and says
-  "Not private, microphone stopped".
-- **Reconnecting:** the call bar says so in words, and mute still works.
-- **Errors:** no permission, microphone blocked, and screen capture refused.
+- **Not drawn yet:** no permission, microphone blocked, and screen capture refused. Each
+  says what happened and how to fix it.
 
 ## Open questions
 
