@@ -34,7 +34,8 @@ pub struct Row {
 pub struct Batch {
     /// In order, without gaps.
     pub rows: Vec<Row>,
-    /// As they were when the batch was read, by id.
+    /// As they were when the batch was read, by id. Everyone shares them, so
+    /// `reactions::seen_by` has to follow.
     pub messages: HashMap<Uuid, Arc<Message>>,
 }
 
@@ -59,7 +60,7 @@ impl Batch {
             .filter_map(|row| row.subject_id)
             .collect();
         let messages =
-            if ids.is_empty() { vec![] } else { messages::by_ids(&mut db, &ids).await? };
+            if ids.is_empty() { vec![] } else { messages::by_ids(&mut db, &ids, None).await? };
         db.commit().await?;
         let messages = messages.into_iter().map(|m| (m.id, Arc::new(m))).collect();
         Ok(Self { rows, messages })

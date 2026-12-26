@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../theme/palette.dart';
 import 'code_tokens.dart';
 import 'markup.dart';
 import 'message_colors.dart';
@@ -65,9 +66,12 @@ class _MessageBodyState extends State<MessageBody> {
       mentionName: widget.mentionName,
       openLink: widget.openLink,
     );
-    return SelectionContainer.maybeOf(context) == null
-        ? body
-        : SelectionContainer(delegate: _copying, child: body);
+    return DefaultTextStyle.merge(
+      style: const TextStyle(fontSize: 16, height: 1.5),
+      child: SelectionContainer.maybeOf(context) == null
+          ? body
+          : SelectionContainer(delegate: _copying, child: body),
+    );
   }
 }
 
@@ -156,7 +160,7 @@ class _Code extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.codeBackground,
         border: Border.all(color: colors.line),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: context.palette.corners,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

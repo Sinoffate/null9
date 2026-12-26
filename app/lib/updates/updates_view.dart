@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'release.dart';
 import 'release_source.dart';
+import 'update_checks.dart';
+import 'update_question.dart';
 
 /// The installed version, a check for newer ones, and the patch notes.
 class UpdatesView extends StatefulWidget {
@@ -15,8 +17,6 @@ class UpdatesView extends StatefulWidget {
 }
 
 class _UpdatesViewState extends State<UpdatesView> {
-  /// Comes with the app, newest first, so it needs no network. The first entry
-  /// is the installed version: a test keeps it equal to pubspec.yaml.
   List<Release> _installed = const [];
   List<Release>? _newer;
   String? _problem;
@@ -29,8 +29,8 @@ class _UpdatesViewState extends State<UpdatesView> {
   }
 
   Future<void> _load() async {
-    final text = await rootBundle.loadString('CHANGELOG.md', cache: false);
-    if (mounted) setState(() => _installed = parseChangelog(text));
+    final notes = await loadPatchNotes();
+    if (mounted) setState(() => _installed = notes);
   }
 
   Future<void> _check() async {
@@ -43,10 +43,7 @@ class _UpdatesViewState extends State<UpdatesView> {
     String? problem;
     try {
       final current = _installed.first.version;
-      newer = [
-        for (final release in await widget.source.fetch())
-          if (release.version.compareTo(current) > 0) release,
-      ];
+      newer = newerThan(current, await widget.source.fetch());
     } on UpdateCheckException catch (error) {
       problem = error.message;
     }
@@ -64,7 +61,14 @@ class _UpdatesViewState extends State<UpdatesView> {
       return const Center(child: CircularProgressIndicator());
     }
     final theme = Theme.of(context);
-    final newer = _newer;
+    // Only the real app checks at start. The test client has no switch for it.
+    final checks = UpdateScope.maybeOf(context);
+    final newer =
+        _newer ?? (checks?.found.isNotEmpty ?? false ? checks!.found : null);
+    final asksWhen = checks == null
+        ? 'Null9 asks only when you press the button.'
+        : 'Null9 asks only when you press the button, or at start if you turn '
+              'that on.';
     return SelectionArea(
       child: ListView(
         padding: const EdgeInsets.all(24),
@@ -85,9 +89,17 @@ class _UpdatesViewState extends State<UpdatesView> {
           Text(
             'This asks GitHub, where Null9 is published, for the list of '
             'versions. GitHub sees your internet address, as any website '
-            'does. Null9 asks only when you press the button.',
+            'does. $asksWhen',
             style: theme.textTheme.bodySmall,
           ),
+          if (checks != null)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Check when Null9 starts'),
+              subtitle: const Text('At most once a day'),
+              value: checks.isOn ?? false,
+              onChanged: (isOn) => checks.isOn = isOn,
+            ),
           if (_problem case final problem?) ...[
             const SizedBox(height: 16),
             Semantics(

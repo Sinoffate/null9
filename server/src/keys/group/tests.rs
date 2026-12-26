@@ -411,6 +411,7 @@ fn whoever_makes_the_group_passes_the_same_check_as_everyone_else() {
         let config = MlsGroupCreateConfig::builder()
             .ciphersuite(CIPHERSUITE)
             .with_leaf_node_extensions(extensions)
+            .unwrap()
             .with_group_context_extensions(server.call(id).settings().unwrap())
             .build();
         let group = MlsGroup::new_with_group_id(

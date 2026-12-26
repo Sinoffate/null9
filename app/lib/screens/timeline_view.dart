@@ -9,7 +9,7 @@ import '../api/null9_api.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
-import 'message_text.dart';
+import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
 

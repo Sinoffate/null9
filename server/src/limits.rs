@@ -54,6 +54,7 @@ pub struct Limits {
     names: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
+    reactions: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
@@ -70,6 +71,7 @@ impl Default for Limits {
             names: Bucket::new(10.0, 1.0 / 60.0),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
+            reactions: Bucket::new(20.0, 1.0),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             call_messages: Bucket::new(60.0, 5.0),
@@ -113,6 +115,10 @@ impl Limits {
 
     pub fn message(&self, user: Uuid) -> Result<()> {
         self.messages.take(user)
+    }
+
+    pub fn reaction(&self, user: Uuid) -> Result<()> {
+        self.reactions.take(user)
     }
 
     pub fn search(&self, user: Uuid) -> Result<()> {
