@@ -1511,7 +1511,7 @@ class CallGroupImpl extends RustOpaque implements CallGroup {
   List<CallMember> members() =>
       RustLib.instance.api.crateApiCallGroupMembers(that: this);
 
-  /// Six groups of five digits that only this device and `other` can compare.
+  /// Twelve groups of five digits that only this device and `other` can compare.
   Uint32List personCode({required String other}) => RustLib.instance.api
       .crateApiCallGroupPersonCode(that: this, other: other);
 

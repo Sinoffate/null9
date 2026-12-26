@@ -75,7 +75,7 @@ abstract class CallGroup implements RustOpaqueInterface {
 
   List<CallMember> members();
 
-  /// Six groups of five digits that only this device and `other` can compare.
+  /// Twelve groups of five digits that only this device and `other` can compare.
   Uint32List personCode({required String other});
 
   CommitResult receiveCommit({

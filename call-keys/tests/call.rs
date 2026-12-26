@@ -59,11 +59,12 @@ fn each_pair_sees_the_same_person_code_and_no_one_elses() {
     let mut all = codes(&members);
     change(&server, &mut members, vec![], &[]);
     all.extend(codes(&members));
-    all.push(members[0].call_code().unwrap());
+    let call_code = members[0].call_code().unwrap();
+    assert!(all.iter().all(|code| code[..6] != call_code && code[6..] != call_code));
     let count = all.len();
     all.sort();
     all.dedup();
-    assert_eq!((count, all.len()), (7, 7));
+    assert_eq!((count, all.len()), (6, 6));
 }
 
 #[test]

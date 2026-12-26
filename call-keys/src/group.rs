@@ -216,12 +216,13 @@ impl Group {
 
     /// Six groups of five digits. Two people who see the same code share this group.
     pub fn call_code(&self) -> Result<[u32; 6], Error> {
-        self.code(CODE_LABEL, b"")
+        self.code::<30, 6>(CODE_LABEL, b"")
     }
 
-    /// Six groups of five digits for this device and one other. Both see the same code only
-    /// if each has the other's true name and device key.
-    pub fn person_code(&self, other: Identity) -> Result<[u32; 6], Error> {
+    /// Twelve groups of five digits for this device and one other. Both see the same code
+    /// only if each has the other's true name and device key. It is longer than the call
+    /// code, because what people confirm with it lasts.
+    pub fn person_code(&self, other: Identity) -> Result<[u32; 12], Error> {
         let own = Person {
             identity: self.device.identity,
             device_key: self.device.signer.to_public_vec(),
@@ -233,12 +234,18 @@ impl Group {
             .ok_or(Error::NotInGroup)?;
         let mut entries = [own.entry(), other.entry()];
         entries.sort();
-        self.code(PERSON_LABEL, &entries.concat())
+        self.code::<60, 12>(PERSON_LABEL, &entries.concat())
     }
 
-    fn code(&self, label: &str, context: &[u8]) -> Result<[u32; 6], Error> {
-        let secret = self.export::<30>(label, context)?;
-        let mut code = [0; 6];
+    /// Makes each group of digits from five bytes.
+    fn code<const BYTES: usize, const GROUPS: usize>(
+        &self,
+        label: &str,
+        context: &[u8],
+    ) -> Result<[u32; GROUPS], Error> {
+        const { assert!(BYTES == GROUPS * 5) };
+        let secret = self.export::<BYTES>(label, context)?;
+        let mut code = [0; GROUPS];
         for (digits, bytes) in code.iter_mut().zip(secret.as_chunks::<5>().0) {
             let number = bytes.iter().fold(0_u64, |number, byte| number << 8 | u64::from(*byte));
             *digits = (number % 100_000) as u32;
