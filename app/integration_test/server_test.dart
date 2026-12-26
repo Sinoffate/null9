@@ -13,6 +13,9 @@ import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/updates/update_checks.dart';
+
+import '../test/fake_settings_store.dart';
 
 /// Uses the app against a real Null9 server. The README says how to start one.
 void main() {
@@ -43,9 +46,13 @@ void main() {
       makeApi: HttpNull9Api.new,
       connectLive: connectLive,
     );
-    final settings = Settings(FileSettingsStore());
+    final settings = Settings(FakeSettingsStore());
+    // Already answered, so that no question covers the screen.
+    final updates = UpdateChecks(settings)..isOn = false;
     var app = make();
-    await tester.pumpWidget(Null9(app: app, settings: settings));
+    await tester.pumpWidget(
+      Null9(app: app, settings: settings, updates: updates),
+    );
     await app.start();
     await app.signOut();
 
@@ -103,7 +110,7 @@ void main() {
     app.dispose();
     app = make();
     await tester.pumpWidget(
-      Null9(key: UniqueKey(), app: app, settings: settings),
+      Null9(key: UniqueKey(), app: app, settings: settings, updates: updates),
     );
     await app.start();
     await waitFor(tester, find.text(name));

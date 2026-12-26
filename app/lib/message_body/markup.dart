@@ -1,0 +1,489 @@
+import 'dart:math';
+
+import 'package:markdown/markdown.dart' as md;
+
+import 'web_link.dart';
+
+/// A message split into the parts that the app draws.
+sealed class MessageBlock {
+  const MessageBlock();
+}
+
+class ParagraphBlock extends MessageBlock {
+  const ParagraphBlock(this.runs);
+  final List<TextRun> runs;
+}
+
+class CodeBlock extends MessageBlock {
+  const CodeBlock(this.code, this.info);
+  final String code;
+
+  /// What was typed after the opening fence, usually a language. May be empty.
+  final String info;
+}
+
+class QuoteBlock extends MessageBlock {
+  const QuoteBlock(this.blocks);
+  final List<MessageBlock> blocks;
+}
+
+class ListBlock extends MessageBlock {
+  const ListBlock(this.items);
+  final List<ListItem> items;
+}
+
+class ListItem {
+  const ListItem(this.number, this.blocks);
+
+  /// The number as typed, such as `3.` or `3)`. Null for a bullet. People answer
+  /// numbered questions, so the app never renumbers a list.
+  final String? number;
+  final List<MessageBlock> blocks;
+}
+
+/// Text in one style.
+class TextRun {
+  const TextRun(
+    this.text, {
+    this.bold = false,
+    this.italic = false,
+    this.code = false,
+    this.mention = false,
+    this.link,
+  });
+
+  /// For a mention, the person's id.
+  final String text;
+  final bool bold;
+  final bool italic;
+  final bool code;
+  final bool mention;
+
+  /// Runs of one link share the same object.
+  final MessageLink? link;
+}
+
+class MessageLink {
+  MessageLink(this.uri, {required this.showsAddress});
+  final Uri uri;
+
+  /// Whether the link's text is its address. If not, the app must show the address.
+  final bool showsAddress;
+}
+
+/// The server allows no longer message, so this only guards against a faulty one.
+const _maxLength = 16000;
+
+/// Drawing slows down with the number of blocks and runs. Nobody writes a message
+/// this fragmented by hand.
+const _maxBlocks = 600;
+const _maxRuns = 2000;
+
+const _maxDepth = 8;
+
+/// A line that opens more than 20 quotes or lists at once.
+final _absurdNesting = RegExp(
+  r'^(?:[ \t]*(?:>|[-*](?=[ \t])|\d{1,4}[.)](?=[ \t]))){21}',
+  multiLine: true,
+);
+
+/// Reads the formatting in a message. A message built to be slow to draw comes back
+/// as plain text.
+///
+/// Where Markdown would change or hide what someone typed, this follows the typed
+/// text instead.
+///
+/// Headings, tables, HTML, images and link definitions are not formatting here and
+/// stay as typed.
+List<MessageBlock> parseMessage(String text) {
+  if (text.length <= _maxLength && !_absurdNesting.hasMatch(text)) {
+    final document = md.Document(
+      blockSyntaxes: const [
+        md.EmptyBlockSyntax(),
+        md.FencedCodeBlockSyntax(),
+        _QuoteSyntax(),
+        _ListSyntax(),
+        md.ParagraphSyntax(),
+      ],
+      inlineSyntaxes: [
+        _AsTypedSyntax(),
+        md.EscapeSyntax(),
+        md.CodeSyntax(),
+        _MentionSyntax(),
+        _BareLinkSyntax(),
+        md.EmphasisSyntax.asterisk(),
+        md.EmphasisSyntax.underscore(),
+        _LabelledLinkSyntax(),
+      ],
+      withDefaultBlockSyntaxes: false,
+      withDefaultInlineSyntaxes: false,
+      encodeHtml: false,
+    );
+    final reader = _Reader();
+    final blocks = reader.blocks(document.parse(text), 0);
+    if (!reader.tooDeep &&
+        reader.blockCount <= _maxBlocks &&
+        reader.runCount <= _maxRuns) {
+      return blocks;
+    }
+  }
+  return [
+    ParagraphBlock([TextRun(withoutHiddenControls(text))]),
+  ];
+}
+
+final _hiddenControls = RegExp(
+  '[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]',
+);
+
+/// Removes characters that can reorder the text around them, such as making an
+/// address read backwards. Arabic and Hebrew read correctly without them.
+String withoutHiddenControls(String text) =>
+    text.replaceAll(_hiddenControls, '');
+
+/// Code shows these characters instead, because they can hide what the code does.
+String withVisibleControls(String code) =>
+    code.replaceAll(_hiddenControls, '\uFFFD');
+
+class _Reader {
+  int blockCount = 0;
+  int runCount = 0;
+  bool tooDeep = false;
+
+  List<MessageBlock> blocks(List<md.Node> nodes, int depth) {
+    if (depth > _maxDepth) {
+      tooDeep = true;
+      return const [];
+    }
+    final result = <MessageBlock>[];
+    for (final node in nodes.cast<md.Element>()) {
+      blockCount++;
+      final children = node.children ?? const <md.Node>[];
+      switch (node.tag) {
+        case 'p':
+          final paragraph = _paragraph(children);
+          if (paragraph != null) result.add(paragraph);
+        case 'pre':
+          result.add(_code(node));
+        case 'blockquote':
+          result.add(QuoteBlock(blocks(children, depth + 1)));
+        case 'list':
+          result.add(
+            ListBlock([
+              for (final item in children.cast<md.Element>())
+                ListItem(
+                  item.attributes['number'],
+                  blocks(item.children!, depth + 1),
+                ),
+            ]),
+          );
+      }
+    }
+    return result;
+  }
+
+  static CodeBlock _code(md.Element pre) {
+    final code = pre.children!.single as md.Element;
+    final text = code.textContent;
+    final language = (code.attributes['class'] ?? '').replaceFirst(
+      'language-',
+      '',
+    );
+    final rest = pre.attributes['data-metadata'];
+    return CodeBlock(
+      withVisibleControls(
+        text.endsWith('\n') ? text.substring(0, text.length - 1) : text,
+      ),
+      withVisibleControls(rest == null ? language : '$language $rest'),
+    );
+  }
+
+  ParagraphBlock? _paragraph(List<md.Node> nodes) {
+    final runs = <TextRun>[];
+    _addRuns(runs, nodes, const TextRun(''));
+    runCount += runs.length;
+    return runs.isEmpty ? null : ParagraphBlock(runs);
+  }
+
+  // The parser stops nesting inline formatting at 128 levels.
+  void _addRuns(List<TextRun> runs, List<md.Node> nodes, TextRun style) {
+    for (final node in nodes) {
+      if (node is! md.Element) {
+        final text = withoutHiddenControls(node.textContent);
+        if (text.isNotEmpty) runs.add(_styled(style, text: text));
+        continue;
+      }
+      final children = node.children ?? const <md.Node>[];
+      switch (node.tag) {
+        case 'strong':
+          _addRuns(runs, children, _styled(style, bold: true));
+        case 'em':
+          _addRuns(runs, children, _styled(style, italic: true));
+        case 'code':
+          final code = withVisibleControls(node.textContent);
+          runs.add(_styled(style, text: code, code: true));
+        case 'mention':
+          runs.add(_styled(style, text: node.textContent, mention: true));
+        case 'a' when style.link == null:
+          final uri = Uri.parse(node.attributes['href']!);
+          final shown = node.textContent;
+          if (withoutHiddenControls(shown).trim().isEmpty) {
+            final link = MessageLink(uri, showsAddress: true);
+            runs.add(_styled(style, text: '$uri', link: link));
+            continue;
+          }
+          final link = MessageLink(uri, showsAddress: _sameAddress(shown, uri));
+          _addRuns(runs, children, _styled(style, link: link));
+        default:
+          _addRuns(runs, children, style);
+      }
+    }
+  }
+
+  static bool _sameAddress(String text, Uri uri) =>
+      text == withoutHiddenControls(text) && parseWebLink(text) == uri;
+
+  static TextRun _styled(
+    TextRun style, {
+    String text = '',
+    bool bold = false,
+    bool italic = false,
+    bool code = false,
+    bool mention = false,
+    MessageLink? link,
+  }) => TextRun(
+    text,
+    bold: bold || style.bold,
+    italic: italic || style.italic,
+    code: code,
+    mention: mention,
+    link: link ?? style.link,
+  );
+}
+
+/// `<@user id>`, as the server writes mentions.
+class _MentionSyntax extends md.InlineSyntax {
+  _MentionSyntax()
+    : super(
+        r'<@([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})>',
+        startCharacter: 0x3C,
+        caseSensitive: false,
+      );
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Element.text('mention', match[1]!.toLowerCase()));
+    return true;
+  }
+}
+
+/// A quote that ends at the first line without a `>`. Markdown would pull a reply
+/// typed right under a quote into the other person's words.
+class _QuoteSyntax extends md.BlockquoteSyntax {
+  const _QuoteSyntax();
+
+  @override
+  List<md.Line> parseChildLines(md.BlockParser parser) {
+    final lines = <md.Line>[];
+    while (!parser.isDone) {
+      final marker = _marker.matchAsPrefix(parser.current.content);
+      if (marker == null) break;
+      lines.add(md.Line(parser.current.content.substring(marker.end)));
+      parser.advance();
+    }
+    return lines;
+  }
+
+  static final _marker = RegExp(r' {0,3}>[ \t]?');
+}
+
+/// A list that keeps its typed numbers. A line belongs to an item only when it is
+/// indented by a tab or by at least two spaces.
+class _ListSyntax extends md.BlockSyntax {
+  const _ListSyntax();
+
+  @override
+  RegExp get pattern => _item;
+
+  static final _item = RegExp(r'^( {0,3})([-*]|\d{1,4}[.)])[ \t]+(?=\S)');
+  static final _divider = RegExp(r'^[ \t]*([-*])(?:[ \t]*\1)*[ \t]*$');
+  static final _indent = RegExp(r' *');
+
+  @override
+  bool canParse(md.BlockParser parser) => _match(parser.current) != null;
+
+  static RegExpMatch? _match(md.Line line) =>
+      _divider.hasMatch(line.content) ? null : _item.firstMatch(line.content);
+
+  static bool _isBullet(RegExpMatch item) => '-*'.contains(item[2]!);
+
+  @override
+  md.Node parse(md.BlockParser parser) {
+    final bullets = _isBullet(_match(parser.current)!);
+    final items = <md.Node>[];
+    while (!parser.isDone) {
+      final item = _match(parser.current);
+      if (item == null || _isBullet(item) != bullets) break;
+      final lines = [md.Line(parser.current.content.substring(item.end))];
+      parser.advance();
+      _takeIndented(parser, lines, item[1]!.length, item.end);
+      items.add(
+        md.Element(
+          'item',
+          md.BlockParser(lines, parser.document).parseLines(),
+          {if (!bullets) 'number': item[2]!},
+        ),
+      );
+
+      final blank = _blankLines(parser);
+      final next = parser.peek(blank);
+      if (next != null && _match(next) != null) _skip(parser, blank);
+    }
+    return md.Element('list', items);
+  }
+
+  /// Moves the indented lines after an item's first line into [lines].
+  static void _takeIndented(
+    md.BlockParser parser,
+    List<md.Line> lines,
+    int markerIndent,
+    int textIndent,
+  ) {
+    while (!parser.isDone) {
+      final blank = _blankLines(parser);
+      final next = parser.peek(blank);
+      if (next == null) return;
+      final tab = next.content.startsWith('\t');
+      final indent = _indent.matchAsPrefix(next.content)!.end;
+      if (!tab && indent < markerIndent + 2) return;
+      _skip(parser, blank);
+      lines.addAll([for (var i = 0; i < blank; i++) md.Line('')]);
+      lines.add(
+        md.Line(next.content.substring(tab ? 1 : min(indent, textIndent))),
+      );
+      parser.advance();
+    }
+  }
+
+  static int _blankLines(md.BlockParser parser) {
+    var count = 0;
+    while (parser.peek(count)?.isBlankLine ?? false) {
+      count++;
+    }
+    return count;
+  }
+
+  static void _skip(md.BlockParser parser, int lines) {
+    for (var i = 0; i < lines; i++) {
+      parser.advance();
+    }
+  }
+}
+
+/// Common chat text that Markdown would take characters out of: `5*3 and 4*2`, and
+/// the shrug.
+class _AsTypedSyntax extends md.InlineSyntax {
+  _AsTypedSyntax() : super(r'(?<=\d)\*(?=\d)|¯\\_\(ツ\)_/¯');
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Text(match[0]!));
+    return true;
+  }
+}
+
+/// A web address on its own. Nothing inside it counts as formatting.
+class _BareLinkSyntax extends md.InlineSyntax {
+  _BareLinkSyntax()
+    : super(
+        'https?://(?:$_character|\\[$_character*\\])+',
+        caseSensitive: false,
+      );
+
+  // Addresses may hold pairs of square brackets. A single `]` can end a label.
+  static const _character = r'[^\s<>\[\]"`“”‘’«»、。，！？；：（）「」『』【】《》]';
+
+  static final _wordCharacter = RegExp(r'[A-Za-z0-9]');
+
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    final start = startMatchPos ?? parser.pos;
+    if (start > 0 && _wordCharacter.hasMatch(parser.source[start - 1])) {
+      return false;
+    }
+    return super.tryMatch(parser, startMatchPos);
+  }
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final address = _withoutSentenceEnd(match[0]!);
+    // Half an address would open the wrong page.
+    final cutShort = parser.source.startsWith('[', match.end);
+    final uri = cutShort ? null : parseWebLink(address);
+    parser.addNode(
+      uri == null
+          ? md.Text(address)
+          : md.Element.text('a', address, {'href': uri.toString()}),
+    );
+    parser.consume(address.length);
+    return false;
+  }
+
+  /// Leaves out the full stop in "see https://a.example." and the bracket in
+  /// "(https://a.example)", but keeps "https://a.example/b_(c)".
+  static String _withoutSentenceEnd(String address) {
+    var unopened =
+        ')'.allMatches(address).length - '('.allMatches(address).length;
+    var end = address.length;
+    while (true) {
+      final last = address[end - 1];
+      if (last == ')' && unopened > 0) {
+        unopened--;
+      } else if (!'.,:;!?*_~\''.contains(last)) {
+        return address.substring(0, end);
+      }
+      end--;
+    }
+  }
+}
+
+/// `[label](address)`. Anything that is not a web link stays as typed. So does a link
+/// with a title, because the app has no place to show the title.
+class _LabelledLinkSyntax extends md.LinkSyntax {
+  late md.InlineParser _parser;
+  late int _labelEnd;
+
+  @override
+  Iterable<md.Node>? close(
+    md.InlineParser parser,
+    covariant md.SimpleDelimiter opener,
+    md.Delimiter? closer, {
+    String? tag,
+    required List<md.Node> Function() getChildren,
+  }) {
+    _parser = parser;
+    _labelEnd = parser.pos;
+    return super.close(
+      parser,
+      opener,
+      closer,
+      tag: tag,
+      getChildren: getChildren,
+    );
+  }
+
+  @override
+  md.Node createNode(
+    String destination,
+    String? title, {
+    required List<md.Node> Function() getChildren,
+  }) {
+    final uri = title == null ? parseWebLink(destination) : null;
+    if (uri != null) {
+      return md.Element('a', getChildren(), {'href': uri.toString()});
+    }
+    // The parser now stands on the closing `)`.
+    final rest = _parser.source.substring(_labelEnd, _parser.pos + 1);
+    return md.Element('span', [md.Text('['), ...getChildren(), md.Text(rest)]);
+  }
+}

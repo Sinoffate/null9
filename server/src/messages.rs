@@ -18,6 +18,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
+    reactions::{self, Reaction},
     text, threads,
 };
 
@@ -44,6 +45,9 @@ pub struct Message {
     pub edited_at: Option<OffsetDateTime>,
     pub deleted: bool,
     pub files: sqlx::types::Json<Vec<File>>,
+    /// Filled in separately, because they depend on who gets the message.
+    #[sqlx(skip)]
+    pub reactions: Vec<Reaction>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -133,7 +137,7 @@ pub async fn list(
 ) -> Result<Json<Messages>> {
     let mut db = app.db.acquire().await?;
     access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    load_page(&mut db, channel_id, None, page).await.map(Json)
+    load_page(&mut db, caller.user_id, channel_id, None, page).await.map(Json)
 }
 
 /// One message, such as the one that started the thread of a reply found by searching.
@@ -151,11 +155,12 @@ pub async fn replies(
 ) -> Result<Json<Messages>> {
     let mut db = app.db.acquire().await?;
     let root = find_visible(&mut db, root_id, caller.user_id).await?.0;
-    load_page(&mut db, root.channel_id, Some(root_id), page).await.map(Json)
+    load_page(&mut db, caller.user_id, root.channel_id, Some(root_id), page).await.map(Json)
 }
 
 async fn load_page(
     db: &mut PgConnection,
+    viewer: Uuid,
     channel_id: Uuid,
     root_id: Option<Uuid>,
     page: Page,
@@ -194,19 +199,28 @@ async fn load_page(
         .bind(root_id)
         .bind(page.after.or(page.before).unwrap_or(i64::MAX))
         .bind(limit + 1)
-        .fetch_all(db)
+        .fetch_all(&mut *db)
         .await?;
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
     if !forwards {
         messages.reverse();
     }
+    reactions::fill(db, &mut messages, Some(viewer)).await?;
     Ok(Messages { messages, has_more })
 }
 
-pub async fn by_ids(db: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<Message>> {
-    let messages =
-        sqlx::query_as(select_messages!("WHERE m.id = ANY($1)")).bind(ids).fetch_all(db).await?;
+/// `viewer` is the person who gets to see them. See `reactions::fill` for None.
+pub async fn by_ids(
+    db: &mut PgConnection,
+    ids: &[Uuid],
+    viewer: Option<Uuid>,
+) -> Result<Vec<Message>> {
+    let mut messages = sqlx::query_as(select_messages!("WHERE m.id = ANY($1)"))
+        .bind(ids)
+        .fetch_all(&mut *db)
+        .await?;
+    reactions::fill(db, &mut messages, viewer).await?;
     Ok(messages)
 }
 
@@ -216,18 +230,18 @@ pub async fn find_visible(
     message_id: Uuid,
     user_id: Uuid,
 ) -> Result<(Message, Access)> {
-    let message = by_ids(db, &[message_id]).await?.pop().ok_or(Error::NotFound)?;
+    let message = by_ids(db, &[message_id], Some(user_id)).await?.pop().ok_or(Error::NotFound)?;
     let access = access::for_channel(db, message.channel_id, user_id).await?;
     Ok((message, access))
 }
 
 /// Like `find_visible`, for changing the message. See `access::lock_for_channel`.
-async fn lock_message(
+pub async fn lock_message(
     db: &mut PgConnection,
     message_id: Uuid,
     user_id: Uuid,
 ) -> Result<(Message, Access)> {
-    let message = by_ids(db, &[message_id]).await?.pop().ok_or(Error::NotFound)?;
+    let message = by_ids(db, &[message_id], Some(user_id)).await?.pop().ok_or(Error::NotFound)?;
     let access = access::lock_for_channel(db, message.channel_id, user_id).await?;
     Ok((message, access))
 }
@@ -286,7 +300,8 @@ pub async fn create(
         if sent_to != channel_id {
             return Err(NONCE_USED);
         }
-        let message = by_ids(&mut tx, &[id]).await?.pop().ok_or(Error::NotFound)?;
+        let message =
+            by_ids(&mut tx, &[id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
         return Ok((StatusCode::OK, Json(message)));
     }
 
@@ -319,7 +334,8 @@ pub async fn create(
         let reply = threads::Reply { root_id, channel_id, seq };
         threads::follow_after_reply(&mut tx, reply, &access, mentioned).await?;
     }
-    let message = by_ids(&mut tx, &[id]).await?.pop().ok_or(Error::NotFound)?;
+    let message =
+        by_ids(&mut tx, &[id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(message)))
 }
@@ -358,12 +374,13 @@ pub async fn update(
     }
     let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
     events::emit(&mut tx, access.server_id, event).await?;
-    let message = by_ids(&mut tx, &[message_id]).await?.pop().ok_or(Error::NotFound)?;
+    let message =
+        by_ids(&mut tx, &[message_id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;
     Ok(Json(message))
 }
 
-/// Erases the text and files at once. An empty record stays so that threads hold together
+/// Erases the text, files and reactions at once. An empty record stays so that threads hold together
 /// and apps that were offline learn of it.
 pub async fn delete(
     app: State,
@@ -384,6 +401,10 @@ pub async fn delete(
     if deleted.rows_affected() > 0 {
         set_mentions(&mut tx, access.server_id, message_id, "").await?;
         sqlx::query("DELETE FROM files WHERE message_id = $1")
+            .bind(message_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM reactions WHERE message_id = $1")
             .bind(message_id)
             .execute(&mut *tx)
             .await?;
@@ -458,6 +479,7 @@ pub async fn search(
     .await?;
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
+    reactions::fill(&mut db, &mut messages, Some(caller.user_id)).await?;
     Ok(Json(Messages { messages, has_more }))
 }
 
@@ -480,10 +502,10 @@ async fn set_mentions(
     }
     let new = sqlx::query_scalar(
         "INSERT INTO mentions (message_id, user_id, channel_id, seq)
-             SELECT m.id, p.user_id, m.channel_id, m.seq FROM messages m, members p
-             WHERE m.id = $1 AND p.server_id = $2 AND p.user_id = ANY($3)
-                 AND p.user_id <> m.author_id
-             ON CONFLICT DO NOTHING RETURNING user_id",
+         SELECT m.id, p.user_id, m.channel_id, m.seq FROM messages m, members p
+         WHERE m.id = $1 AND p.server_id = $2 AND p.user_id = ANY($3)
+             AND p.user_id <> m.author_id
+         ON CONFLICT DO NOTHING RETURNING user_id",
     )
     .bind(message_id)
     .bind(server_id)

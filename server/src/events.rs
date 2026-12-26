@@ -121,6 +121,11 @@ pub async fn lock_server(db: &mut PgConnection, server_id: Uuid) -> Result<()> {
 
 /// Records an event and returns its number. Call inside the transaction that makes
 /// the change: both then commit together, or not at all.
+///
+/// Every change to who can see a channel needs an event without a channel, such as
+/// `AccessChanged`. Live connections only look up again what someone may see after such
+/// an event, so without one they would keep sending messages from channels that are now
+/// hidden.
 pub async fn emit(db: &mut PgConnection, server_id: Uuid, event: Event) -> Result<i64> {
     let (kind, channel_id, subject_id) = event.parts();
     let seq: i64 = sqlx::query_scalar(
