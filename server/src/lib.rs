@@ -21,6 +21,7 @@ use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 mod access;
 pub mod accounts;
 pub mod auth;
+mod batches;
 mod calls;
 mod channels;
 pub mod config;
@@ -57,6 +58,7 @@ pub struct Shared {
     limits: limits::Limits,
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
+    batches: batches::Batches,
     wakes: broadcast::Sender<events::Wake>,
     media: Option<media::Media>,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -80,6 +82,7 @@ impl App {
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
+            batches: batches::Batches::default(),
             wakes: broadcast::Sender::new(1024),
         }))
     }
