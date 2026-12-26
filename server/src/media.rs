@@ -183,8 +183,8 @@ impl Media {
     }
 
     /// Disconnects a device's whisper connection to a channel, if it has one at this moment.
-    /// Its connection to the call of that channel would have the same identity, so
-    /// `ending_whispers` must be held: while it is, nobody is let into a call.
+    /// Its connection to the call of that channel would have the same identity, so the
+    /// device's lock in `old_whispers` must be held: while it is, it is not let into a call.
     pub async fn end_whisper(&self, channel_id: Uuid, identity: &str) -> Result<()> {
         for device in self.devices_in(channel_id).await? {
             if !device.can_hear && device.identity == identity {

@@ -75,9 +75,7 @@ pub struct Shared {
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
-    /// Held while ending a whisper connection, so that it can't hit the connection to a call
-    /// that the same device opens next.
-    ending_whispers: tokio::sync::Mutex<()>,
+    old_whispers: calls::OldWhispers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
 }
 
@@ -94,7 +92,7 @@ impl App {
             db,
             files: config.files.clone().map(files::Store::new).map(Arc::new),
             media: config.calls.clone().map(media::Media::new),
-            ending_whispers: tokio::sync::Mutex::default(),
+            old_whispers: calls::OldWhispers::default(),
             presence: watch::Sender::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             config,
