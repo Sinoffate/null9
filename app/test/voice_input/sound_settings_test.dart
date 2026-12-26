@@ -1,0 +1,125 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/microphone_test.dart';
+import 'package:null9/voice_input/sound_settings.dart';
+import 'package:null9/voice_input/voice_settings.dart';
+
+class FakeTest implements MicrophoneTest {
+  var isRunning = false;
+  var fails = false;
+  AudioDevice? microphone;
+
+  @override
+  Future<void> start({AudioDevice? microphone, AudioDevice? speaker}) async {
+    if (fails) throw const CallException('Could not test the microphone.');
+    this.microphone = microphone;
+    isRunning = true;
+  }
+
+  @override
+  Future<void> stop() async => isRunning = false;
+
+  @override
+  Future<double> level() async => isRunning ? 0.4 : 0;
+}
+
+void main() {
+  late FakeTest test;
+  late VoiceSettings settings;
+
+  Future<void> show(
+    WidgetTester tester, {
+    VoiceSettings initial = const VoiceSettings(),
+    Stream<double>? callLevel,
+  }) async {
+    test = FakeTest();
+    settings = initial;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: StatefulBuilder(
+              builder: (context, setState) => SoundSettings(
+                settings: settings,
+                onChanged: (changed) => setState(() => settings = changed),
+                microphones: () async => const [
+                  AudioDevice(id: 'usb', name: 'USB microphone'),
+                ],
+                speakers: () async => const [],
+                test: test,
+                callLevel: callLevel,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  double level(WidgetTester tester) => tester
+      .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+      .value!;
+
+  testWidgets('the test shows the level until it is stopped', (tester) async {
+    await show(tester, initial: const VoiceSettings(microphoneId: 'usb'));
+    await tester.tap(find.text('Test my microphone'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+    expect(test.microphone?.id, 'usb');
+    expect(level(tester), 0.4);
+    expect(find.textContaining('Open: others'), findsOneWidget);
+    await tester.tap(find.text('Stop the test'));
+    await tester.pump();
+    expect(test.isRunning, isFalse);
+    expect(level(tester), 0);
+  });
+
+  testWidgets('leaving the page stops the test', (tester) async {
+    await show(tester);
+    await tester.tap(find.text('Test my microphone'));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(test.isRunning, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    expect(test.isRunning, isFalse);
+  });
+
+  testWidgets('says when the test can not start', (tester) async {
+    await show(tester);
+    test.fails = true;
+    await tester.tap(find.text('Test my microphone'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Could not test the microphone.'), findsOneWidget);
+    expect(find.text('Test my microphone'), findsOneWidget);
+  });
+
+  testWidgets('a call shows its own level and offers no test', (tester) async {
+    final call = StreamController<double>();
+    addTearDown(call.close);
+    await show(tester, callLevel: call.stream);
+    expect(find.text('Test my microphone'), findsNothing);
+    call.add(0.7);
+    await tester.pump();
+    await tester.pump();
+    expect(level(tester), 0.7);
+  });
+
+  testWidgets('choosing a key hides the level to open at', (tester) async {
+    await show(tester);
+    expect(find.byType(Slider), findsOneWidget);
+    await tester.tap(find.text('While I hold a key'));
+    await tester.pump();
+    expect(settings.mode, VoiceMode.pushToTalk);
+    expect(find.byType(Slider), findsNothing);
+  });
+
+  testWidgets('an unplugged microphone is shown as such', (tester) async {
+    await show(tester, initial: const VoiceSettings(microphoneId: 'gone'));
+    expect(find.text('Not connected now'), findsWidgets);
+    expect(settings.microphoneId, 'gone');
+  });
+}

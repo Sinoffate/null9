@@ -45,6 +45,27 @@ class VoiceSettings {
   /// Null until the person picks one. Push to talk stays closed without it.
   final HoldTrigger? talkKey;
 
+  VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
+  VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
+  VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
+  VoiceSettings withThreshold(double threshold) => _copy(threshold: threshold);
+  VoiceSettings withTalkKey(HoldTrigger key) => _copy(talkKey: key);
+
+  // The ids are functions so that null can mean "the system's own choice".
+  VoiceSettings _copy({
+    String? Function()? microphoneId,
+    String? Function()? speakerId,
+    VoiceMode? mode,
+    double? threshold,
+    HoldTrigger? talkKey,
+  }) => VoiceSettings(
+    microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
+    speakerId: speakerId == null ? this.speakerId : speakerId(),
+    mode: mode ?? this.mode,
+    threshold: threshold ?? this.threshold,
+    talkKey: talkKey ?? this.talkKey,
+  );
+
   Map<String, Object?> toJson() => {
     'microphone': microphoneId,
     'speaker': speakerId,
