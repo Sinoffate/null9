@@ -1,0 +1,161 @@
+name: Update trial builds
+
+# Two versions of the app with throwaway keys, to try an update between them. Their updates
+# come from the test machine itself, so nothing is published.
+on:
+  push:
+    branches: [0.3.0-update-trial]
+    paths: [.github/workflows/trial-build.yml]
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.4
+  FLUTTER_COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+  WEBRTC_VERSION: m150.7871.10
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  keys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Make throwaway keys
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign
+          mkdir keys public
+          for name in main backup; do minisign -G -W -p "keys/$name.pub" -s "keys/$name.key"; done
+          for name in app other; do
+            keytool -genkeypair -keystore "keys/$name.p12" -storetype PKCS12 -alias null9 -keyalg RSA \
+              -keysize 2048 -validity 30 -dname CN=Trial -storepass throwaway
+          done
+          cp keys/*.pub public/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: throwaway-keys, path: keys, retention-days: 1}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: public-keys, path: public, retention-days: 1}
+
+  build:
+    needs: keys
+    name: ${{ matrix.system }} ${{ matrix.version }}
+    strategy:
+      matrix:
+        system: [Windows, Android]
+        version: [0.3.0, 0.3.1]
+        include:
+          - {system: Windows, os: windows-2025, command: windows, output: out/null9-windows-x64.exe}
+          - {system: Android, os: ubuntu-24.04, command: apk, output: app/build/app/outputs/flutter-apk/app-release.apk}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: public-keys, path: app/release-keys}
+      - name: Raise the version
+        if: matrix.version == '0.3.1'
+        run: |
+          sed -i 's/^version: 0\.3\.0+2/version: 0.3.1+3/' app/pubspec.yaml
+          sed -i '0,/^## /s//## 0.3.1 - Trial\n\n- A change.\n\n## /' app/CHANGELOG.md
+          grep -x 'version: 0.3.1+3' <(tr -d '\r' < app/pubspec.yaml)
+          head -8 app/CHANGELOG.md
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          actual=$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)
+          if [ "$actual" != "$FLUTTER_COMMIT" ]; then
+            echo "::error::Flutter $FLUTTER_VERSION is commit $actual, not the pinned $FLUTTER_COMMIT"
+            exit 1
+          fi
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+          if [ "$RUNNER_OS" = Windows ]; then
+            cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          else
+            echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Get packages
+        working-directory: app
+        run: flutter pub get --enforce-lockfile
+      - name: Get the WebRTC library
+        if: matrix.system == 'Windows'
+        run: |
+          package=$(jq -r '.packages[] | select(.name == "flutter_webrtc").rootUri' \
+            app/.dart_tool/package_config.json | tr -d '\r' | sed -E 's#^file://(/[A-Za-z]:)?#\1#; s#^/([A-Za-z]:)#\1#')
+          if ! grep -Eq "^binary_version *= *$WEBRTC_VERSION" "$package/third_party/libwebrtc_version.ini"; then
+            echo "::error::flutter_webrtc now wants another WebRTC version. Update WEBRTC_VERSION and the hashes."
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o webrtc.zip "https://github.com/webrtc-sdk/webrtc-build/releases/download/$WEBRTC_VERSION/libwebrtc-win-x64-release.zip"
+          echo "07bbc368878aa79b4e1dc30f94f6184f34ce6d9b7bec48452b0850221be98120  webrtc.zip" | sha256sum --check
+          mkdir webrtc
+          cd webrtc
+          # The Windows machine has no unzip.
+          cmake -E tar xf ../webrtc.zip
+          folder=$(echo "$PWD"/*)
+          [ "$RUNNER_OS" != Windows ] || folder=$(cygpath -m "$folder")
+          echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$folder" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: app
+        run: flutter build ${{ matrix.command }} --release --dart-define=NULL9_TEST_UPDATES=http://127.0.0.1:8000/
+      - name: Make the Windows installer
+        if: matrix.system == 'Windows'
+        run: |
+          app=app/build/windows/x64/runner/Release
+          # The app needs these from Microsoft, and a new Windows does not have them.
+          runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
+          cp "$runtime"/{msvcp140,vcruntime140,vcruntime140_1}.dll "$app/"
+          version=$(sed -En 's/^version: ([0-9.]+)\+.*/\1/p' app/pubspec.yaml | tr -d '\r')
+          MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Qp \
+            "/DVersion=$version" "/DAppFolder=$(cygpath -aw "$app")" release\\windows.iss
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built-${{ matrix.system }}-${{ matrix.version }}
+          path: ${{ matrix.output }}
+          if-no-files-found: error
+          retention-days: 1
+
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {path: in}
+      - name: Sign both versions
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y minisign apksigner
+          keys=in/throwaway-keys
+          sign_app() { # key, version, output
+            apksigner sign --ks "$keys/$1.p12" --ks-pass pass:throwaway --v4-signing-enabled false \
+              --out "$3" "in/built-Android-$2/app-release.apk"
+          }
+          mkdir -p trial/old trial/download/0.3.1 trial/download/0.3.2
+          cp in/built-Windows-0.3.0/null9-windows-x64.exe trial/old/
+          sign_app app 0.3.0 trial/old/null9-android.apk
+          for version in 0.3.1 0.3.2; do
+            cp in/built-Windows-0.3.1/null9-windows-x64.exe "trial/download/$version/"
+            echo "not part of this trial" > "trial/download/$version/null9-linux-x64.tar.gz"
+          done
+          sign_app app 0.3.1 trial/download/0.3.1/null9-android.apk
+          # The list is right, but Android must refuse this one.
+          sign_app other 0.3.1 trial/download/0.3.2/null9-android.apk
+          for version in 0.3.1 0.3.2; do
+            python3 -I -c 'import sys; sys.path.insert(0, "release"); import pathlib, sign; sign.write_list(pathlib.Path(sys.argv[1]), sys.argv[2])' \
+              "trial/download/$version" "$version"
+            minisign -S -H -s "$keys/main.key" -m "trial/download/$version/null9-update.json" -t "Null9 $version"
+          done
+          ls -lR trial
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: {name: trial, path: trial, retention-days: 7}
