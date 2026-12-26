@@ -1,0 +1,129 @@
+# Main screens and call controls
+
+**Status:** The project owner approved the look on 2026-12-26, with dark as the
+default and room for people to make it their own. The theme maker and the open
+questions at the end are still proposals.
+
+This says what each screen shows and what it needs from the
+[Null9 server and media server](../architecture.md). It names needs, not an
+interface: the service's own documentation decides the shape.
+
+## Rules for every screen
+
+- Mute, deafen and leave are one action away for as long as someone is in a call,
+  whatever else is open.
+- A sign that someone is talking uses a shape as well as a colour.
+- Desktop and Android have their own layouts, with the same names for things.
+- Everything works by keyboard and screen reader, and with larger text.
+- Dark is the default. Light is one of the themes people can pick.
+- No colour, size or spacing is fixed in a screen's code. All of them come from the
+  theme.
+
+## Channel list
+
+![Android channel list with the people inside each channel](android-channels.png)
+
+On desktop it is always visible, with servers as tabs above it. On Android it is
+the first screen.
+
+| Shows | Needs |
+| --- | --- |
+| Servers someone belongs to | Name and number of people online, for each server |
+| Channels in named groups | Groups, channels, their order, and only those this person may see |
+| People inside each channel | Live joins and leaves, also for people outside the channel |
+| Who is sharing a screen | Live start and stop |
+| Who is talking | In your own call, from the media server. In other channels, see the open questions |
+| Unread channels and mentions | Unread state and mention count, the same on every device |
+
+## Channel and chat
+
+![Desktop window with channels, chat and an open thread](desktop-chat.png)
+
+| Shows | Needs |
+| --- | --- |
+| Name and topic | Both, with live changes |
+| Messages | Pages of history, live new messages, edits and deletions |
+| Code | Message text stored as typed. The app does the formatting |
+| Files | Upload and download with permission checks and a size limit |
+| Reply count under a message | Number of replies, last person and time |
+| Pull request details | Developer integrations, planned for roadmap step 4 |
+| Sending and failed messages | A sender-made id, so that a retry never posts twice |
+
+## Thread
+
+![Android thread with the call bar below it](android-thread.png)
+
+Opens beside the chat on desktop and as its own screen on Android.
+
+| Shows | Needs |
+| --- | --- |
+| First message and replies | Replies tied to one message, in pages, with live updates |
+| All threads someone is in | A list of followed threads with unread state |
+
+## Call
+
+![Android call with a large hold-to-talk button](android-call.png)
+
+The controls sit under the channel list on desktop. On Android a bar stays on
+other screens, and the full call screen has a large hold-to-talk button.
+
+| Shows | Needs |
+| --- | --- |
+| People, talking, muted, deafened | Live state for everyone in the call |
+| Delay to the server | Measured by the app |
+| Volume for each person | Kept on the device |
+| Whether the call is private | A real check from the call key design, never a fixed label |
+| Join, move and leave | A call access token, and a clear reason when refused |
+
+## Watching a shared screen
+
+![Desktop window with a shared screen in the centre](desktop-screen-share.png)
+
+The shared screen takes the centre, with chat beside it and people below.
+
+| Shows | Needs |
+| --- | --- |
+| Several shares at once | Each share's owner, and a choice of which to receive |
+| Resolution and frame rate | Read from the video being received |
+| Sound from the shared screen | A separate audio track with its own volume |
+| Pop out and full screen | App only |
+
+## Look settings
+
+![Settings with ready-made themes, colours, layout and a live preview](desktop-look-settings.png)
+
+People start from a ready-made theme and change it with a live preview. The
+[light theme](desktop-chat-light.png) is one of them.
+
+| Shows | Needs |
+| --- | --- |
+| Colours for the list, background, text and talking | Four chosen colours. The app works out the rest |
+| Side of the channel list, spacing, corners, text size | App only |
+| A warning when text would be hard to read | App only |
+| Save, share as a file, import | A small, versioned theme file |
+
+- A theme file holds only named values, such as colours and sizes. It never holds
+  code, styles or web addresses, and the app refuses anything it does not know. A
+  theme from a stranger must not be able to run anything or contact anyone.
+- A theme cannot hide mute, leave, or the sign that a call is private.
+- Themes live on the device at first. Having them follow someone between devices
+  would need a small settings store on the Null9 server.
+
+## States still to draw
+
+- **Empty:** no servers, no channels, nobody in a channel, no messages.
+- **Loading:** keep the last known list on screen and mark it as updating.
+- **Offline:** if the Null9 server is lost, the call goes on. Chat shows that it
+  is waiting, and keeps unsent messages.
+- **Reconnecting:** the call bar says so in words, and mute still works.
+- **Errors:** no permission, microphone blocked, and screen capture refused.
+
+## Open questions
+
+- **One kind of channel or two?** The mockups put voice and text in every channel.
+  The project owner has been asked.
+- **Who is talking in other channels?** Showing this to people outside a call means
+  the server passes on who speaks and when. `security-engineer` should decide
+  whether that is acceptable. If not, the list shows only who is there.
+- **Sharing a screen from Android.** The roadmap covers desktop only, so the phone's
+  Share button stays out of the first version unless that changes.

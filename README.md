@@ -21,6 +21,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | What gets built, and in what order | [Roadmap](docs/roadmap.md) |
 | How the pieces fit together | [Architecture](docs/architecture.md) |
 | What is protected, and from whom | [Security model](docs/security-model.md) |
+| What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |
