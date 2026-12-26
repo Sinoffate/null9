@@ -637,6 +637,67 @@ void main() {
       }
     }
 
+    /// Joins while an older call, still closing, sets the state to idle.
+    Future<void> joinBesideOldCall() async {
+      await start();
+      final hold = calls.holdJoin = Completer();
+      final joining = session.joinCall(channel('workshop'), testKey: key);
+      await pumpEventQueue();
+      calls.state.value = const CallState();
+      await pumpEventQueue();
+      calls.holdJoin = null;
+      hold.complete();
+      await joining;
+    }
+
+    test('stay on screen when an older one closes meanwhile', () async {
+      await joinBesideOldCall();
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callChannel?.id, 'workshop');
+      session.dispose();
+      await pumpEventQueue();
+      expect(calls.state.value.phase, CallPhase.idle);
+    });
+
+    test('are never left running unseen when another is asked for', () async {
+      await start();
+      final hold = calls.holdJoin = Completer();
+      final first = session.joinCall(channel('workshop'), testKey: key);
+      await pumpEventQueue();
+      final wait = api.holdCall = Completer();
+      final second = session.joinCall(channel('workshop'), testKey: key);
+      calls.state.value = const CallState();
+      hold.complete();
+      await first;
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callChannel?.id, 'workshop');
+      calls.holdJoin = null;
+      wait.complete();
+      await second;
+      expect(calls.leaveCount, 1);
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callChannel?.id, 'workshop');
+    });
+
+    test('end with the session even if it lost track of them', () async {
+      await start();
+      calls.state.value = const CallState(phase: CallPhase.inCall);
+      session.dispose();
+      await pumpEventQueue();
+      expect(calls.state.value.phase, CallPhase.idle);
+    });
+
+    test('are over when joining comes back without one', () async {
+      await start();
+      final hold = calls.holdJoin = Completer();
+      final joining = session.joinCall(channel('workshop'), testKey: key);
+      await pumpEventQueue();
+      await calls.leave();
+      hold.complete();
+      await joining;
+      expect(session.callChannel, isNull);
+    });
+
     test('stay when an earlier one that was left ends late', () async {
       await start();
       final hold = calls.holdJoin = Completer();

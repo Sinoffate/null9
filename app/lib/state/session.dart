@@ -703,6 +703,13 @@ class Session extends ChangeNotifier {
   String? _callChannelId;
   int? _maxFps;
 
+  /// Set while the call on screen is being joined.
+  Object? _runningJoin;
+
+  /// Asks the call service too, so that no call goes on unseen.
+  bool get _isCallOpen =>
+      _callChannelId != null || calls.state.value.phase != CallPhase.idle;
+
   /// Changes whenever a call is joined or left.
   int _callAttempt = 0;
 
@@ -754,7 +761,7 @@ class Session extends ChangeNotifier {
       token: grant.token,
       testKey: testKey,
     );
-    if (_callChannelId != null) {
+    if (_isCallOpen) {
       _endCall();
       await calls.leave();
       if (isOff()) return;
@@ -762,16 +769,19 @@ class Session extends ChangeNotifier {
     _callServerId = serverId;
     _callChannelId = channel.id;
     _maxFps = grant.maxFps;
+    final join = _runningJoin = Object();
     notifyListeners();
     try {
       await calls.join(access);
     } on CallException {
-      if (isOff()) return;
+      if (_runningJoin != join) return;
       _endCall();
+      if (isOff()) return;
       rethrow;
     }
     // Leaving cancelled it. Leaving again could end a call joined since.
-    if (isOff()) return;
+    if (_runningJoin != join) return;
+    _runningJoin = null;
     // It can also end before this gets to know of it.
     _onCallState();
   }
@@ -798,11 +808,14 @@ class Session extends ChangeNotifier {
   }
 
   void _endCall() {
+    _runningJoin = null;
     _callServerId = _callChannelId = null;
     notifyListeners();
   }
 
   void _onCallState() {
+    // An older call can report its end while the next one is being joined.
+    if (_runningJoin != null) return;
     final state = calls.state.value;
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
     callNotice = state.notice ?? callNotice;
@@ -817,7 +830,7 @@ class Session extends ChangeNotifier {
   @override
   void dispose() {
     if (_isDisposed) return;
-    if (_callChannelId != null) unawaited(leaveCall());
+    if (_isCallOpen) unawaited(leaveCall());
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
     _startAgain?.cancel();
