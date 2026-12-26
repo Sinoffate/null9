@@ -19,7 +19,9 @@ import 'package:livekit_client/src/proto/livekit_models.pb.dart' as wire;
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/loudness.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/readable.dart';
 import 'package:null9/call/whisper_agreement.dart';
 import 'package:null9/call/whispers.dart';
@@ -621,7 +623,9 @@ void main() {
     final [a, b, _] = await three();
     await a.aimAt({b.id});
     await _until('it is ready', () => a.isReady && b.whispers.toMe.isNotEmpty);
-    // The tail after a whisper would count for the microphone.
+    await a.app.setNoiseSuppression(NoiseSuppression.off);
+    await _wait(3000);
+    await _until('it is ready again', () => a.isReady);
     final levels = <String, DateTime?>{};
     final stops = <Future<void> Function()>[];
     for (final whispers in [true, false]) {
@@ -629,7 +633,8 @@ void main() {
       stops.add(
         (track as RemoteAudioTrack).addAudioRenderer(
           onFrame: (piece) {
-            if (piece.data.any((byte) => byte != 0) && _isLoud(piece)) {
+            // Louder than what is left of a sound that has ended.
+            if (loudness(piece.data) > 0.01) {
               levels['$whispers'] ??= DateTime.now();
             }
           },
@@ -677,6 +682,35 @@ void main() {
     expect(whisper[12] - normal[12], lessThanOrEqualTo(50));
   }, skip: !measure);
 
+  testWidgets('measures how late the microphone hands over sound', (
+    tester,
+  ) async {
+    final a = await join();
+    await _until('it is up', () => a.isInCallWith(0));
+    await a.app.setNoiseSuppression(NoiseSuppression.off);
+    await _wait(3000);
+    var isQuiet = false;
+    final levels = a.app.microphoneLevel.listen(
+      (level) => isQuiet = level < 0.01,
+    );
+    final late = <int>[];
+    for (var i = 0; i < 15; i++) {
+      await _until('it hears something', () => !isQuiet);
+      await Process.run('pactl', ['set-source-mute', '@DEFAULT_SOURCE@', '1']);
+      final clock = Stopwatch()..start();
+      while (!isQuiet && clock.elapsedMilliseconds < 2000) {
+        await _wait(1);
+      }
+      late.add(clock.elapsedMilliseconds);
+      await Process.run('pactl', ['set-source-mute', '@DEFAULT_SOURCE@', '0']);
+      await _wait(300);
+    }
+    await levels.cancel();
+    // ignore: avoid_print
+    print('Sound kept coming for, in ms: ${late..sort()}');
+    expect(late.last, lessThan(150));
+  }, skip: !measure);
+
   testWidgets('measures what each extra connection costs', (tester) async {
     final a = await join();
     final there = <String>[];
@@ -686,7 +720,9 @@ void main() {
       others.add(await call.person(at: channel));
       await _KeyThief.join(others.last);
     }
-    for (var i = 0; i <= 4; i++) {
+    for (final i in [0, 1, 2, 3, 4, 4]) {
+      final isHeld = a.whispers.sent.length == 4;
+      if (isHeld) await a.app.startWhisper('k');
       await a.app.setWhisperTargets([
         for (final channel in there.take(i))
           WhisperTarget(keyId: 'k', channelId: channel),
@@ -706,17 +742,11 @@ void main() {
           .firstWhere((line) => line.startsWith('VmRSS'));
       // ignore: avoid_print
       print(
-        '$i extra: CPU ${(_cpuTicks() - cpu) / 10}% of a core, '
+        '$i extra${isHeld ? ', whispering' : ''}: CPU ${(_cpuTicks() - cpu) / 10}% of a core, '
         '${(_sentBytes() - sent) * 8 / 10000} kbit/s on this machine, $memory',
       );
     }
   }, skip: !measure);
-}
-
-/// Louder than what is left of a sound that has ended.
-bool _isLoud(AudioFrame piece) {
-  final samples = Int16List.sublistView(piece.data);
-  return samples.any((sample) => sample.abs() > 300);
 }
 
 /// Hundredths of a second that this program has used.
