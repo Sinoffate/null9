@@ -16,6 +16,7 @@ constexpr int kWidth = 260;
 constexpr int kRowHeight = 34;
 constexpr int kPadding = 10;
 constexpr int kMargin = 24;
+constexpr int kStep = 16;
 constexpr UINT_PTR kTimer = 1;
 
 #ifndef WDA_EXCLUDEFROMCAPTURE
@@ -130,13 +131,29 @@ void CALLBACK FrontChanged(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD)
   StayOnTop();
 }
 
+void MoveBy(int right, int down) {
+  RECT area;
+  GetWindowRect(g_window, &area);
+  SetWindowPos(g_window, nullptr, area.left + right, area.top + down, 0, 0,
+               SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 void SetMoving(bool moving) {
   g_moving = moving;
+  // Borrows the arrow keys from Windows, because taking the keyboard would push the game
+  // out of the front. VK_LEFT, VK_UP, VK_RIGHT and VK_DOWN follow each other.
+  for (int i = 0; i < 4; i++) {
+    if (!moving) {
+      UnregisterHotKey(g_window, kHotkeyLeft + i);
+    } else if (!RegisterHotKey(g_window, kHotkeyLeft + i, 0, VK_LEFT + i)) {
+      Say("Another program already uses an arrow key.");
+    }
+  }
   LONG_PTR style = GetWindowLongPtrW(g_window, GWL_EXSTYLE);
   style = moving ? style & ~WS_EX_TRANSPARENT : style | WS_EX_TRANSPARENT;
   SetWindowLongPtrW(g_window, GWL_EXSTYLE, style);
   Draw();
-  Say(moving ? "Moving: drag the overlay with the mouse." : "Fixed: clicks go to the game.");
+  Say(moving ? "Moving: drag the overlay, or use the arrow keys." : "Fixed: clicks go to the game.");
 }
 
 void SetHiddenFromCapture(bool hidden) {
@@ -187,6 +204,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lpa
         SetHiddenFromCapture(!g_hidden_from_capture);
       } else if (wparam == kHotkeyQuit) {
         DestroyWindow(window);
+      } else if (wparam == kHotkeyLeft || wparam == kHotkeyRight) {
+        MoveBy(wparam == kHotkeyLeft ? -kStep : kStep, 0);
+      } else if (wparam == kHotkeyUp || wparam == kHotkeyDown) {
+        MoveBy(0, wparam == kHotkeyUp ? -kStep : kStep);
       }
       return 0;
     case WM_TIMER:

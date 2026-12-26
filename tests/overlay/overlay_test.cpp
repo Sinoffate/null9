@@ -35,6 +35,7 @@ int g_failed = 0;
 HANDLE g_overlay_process = nullptr;
 int g_clicks = 0;
 int g_letters = 0;
+int g_arrows = 0;
 
 void Check(const char* what, bool passed) {
   std::printf("  %s  %s\n", passed ? "pass" : "FAIL", what);
@@ -59,6 +60,7 @@ double Now() {
 LRESULT CALLBACK GameProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
   if (message == WM_LBUTTONDOWN) g_clicks++;
   if (message == WM_KEYDOWN && wparam == 'W') g_letters++;
+  if (message == WM_KEYDOWN && wparam == VK_RIGHT) g_arrows++;
   return DefWindowProcW(window, message, wparam, lparam);
 }
 
@@ -369,8 +371,18 @@ void CheckMouse(Game& game, HWND overlay) {
   Check("the overlay can be dragged when it is being moved",
         moved.left - area.left > 40 && moved.top - area.top > 20);
   Check("those clicks do not reach the game", g_clicks == 0);
-  Check("the game stays in front while it is dragged", game.InFront());
+  g_arrows = 0;
+  Game::Key(VK_RIGHT, true);
+  Game::Key(VK_RIGHT, false);
+  game.RunFor(0.3);
+  Check("an arrow key moves it too", Area(overlay).left > moved.left);
+  Check("that arrow key does not reach the game", g_arrows == 0);
+  Check("the game stays in front while it is moved", game.InFront());
   game.Hotkey(VK_F9);
+  Game::Key(VK_RIGHT, true);
+  Game::Key(VK_RIGHT, false);
+  game.RunFor(0.3);
+  Check("arrow keys go to the game again afterwards", g_arrows == 1);
   g_clicks = 0;
   const RECT now = Area(overlay);
   SetCursorPos((now.left + now.right) / 2, (now.top + now.bottom) / 2);
