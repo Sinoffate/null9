@@ -25,6 +25,7 @@ a library is missing, it says which, and how to install it. To remove Null9:
 ```sh
 rm -r ~/.local/share/null9
 rm ~/.local/bin/null9 ~/.local/share/applications/io.github.sinoffate.null9.desktop
+rm ~/.local/share/icons/hicolor/scalable/apps/io.github.sinoffate.null9.svg
 ```
 
 ## Check your first download

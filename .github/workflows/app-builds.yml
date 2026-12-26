@@ -117,7 +117,7 @@ jobs:
         if: matrix.name == 'Linux'
         run: |
           mkdir out
-          cp release/linux/install.sh app/build/linux/x64/release/bundle/
+          cp release/linux/install.sh app/icon/null9.svg app/build/linux/x64/release/bundle/
           tar -C app/build/linux/x64/release --transform 's/^bundle/null9/' \
             -czf out/null9-linux-x64.tar.gz bundle
       - name: Install and start the Linux app

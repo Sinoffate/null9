@@ -29,7 +29,8 @@ if [ -n "$missing" ]; then
   exit 1
 fi
 
-mkdir -p "$base" "$data/applications" "$HOME/.local/bin"
+icons=$data/icons/hicolor/scalable/apps
+mkdir -p "$base" "$data/applications" "$icons" "$HOME/.local/bin"
 new=$(mktemp -d "$base/new.XXXXXX")
 trap 'rm -rf "$new"' EXIT
 cp -R "$here/." "$new"
@@ -40,6 +41,7 @@ ln -sfn "$version" "$base/current.new"
 mv -T "$base/current.new" "$base/current"
 ln -sf "$base/current/null9" "$HOME/.local/bin/null9"
 
+cp "$here/null9.svg" "$icons/$id.svg"
 # Desktops know the app by this file's name, for shortcuts and notifications.
 cat > "$data/applications/$id.desktop" <<END
 [Desktop Entry]
@@ -47,6 +49,7 @@ Type=Application
 Name=Null9
 Comment=Voice, screen sharing and text chat
 Exec="$base/current/null9"
+Icon=$id
 Categories=Network;Chat;
 StartupWMClass=$id
 END
