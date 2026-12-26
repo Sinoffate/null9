@@ -1,0 +1,141 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+
+/// Gives the media library the keys of a call at the right moments, and overwrites them
+/// when they are no longer needed. See "Media keys" in `docs/call-keys.md`.
+///
+/// The library has 16 slots for each sender. The keys of an epoch go in slot
+/// *epoch modulo 16*, and every packet names the slot of its key.
+class MediaKeys {
+  MediaKeys({
+    required this.me,
+    required this._write,
+    required this._use,
+    required this._onFailed,
+  });
+
+  static const _slots = 16;
+
+  /// How long we keep sending with the old key while others get the new one.
+  static const _switchAfter = Duration(seconds: 2);
+
+  /// How long others' packets with an old key can still arrive.
+  static const _forgetAfter = Duration(seconds: 10);
+
+  final String me;
+  final Future<void> Function(String sender, int slot, Uint8List key) _write;
+  final Future<void> Function(int slot) _use;
+  final void Function() _onFailed;
+
+  /// The keys of each epoch that may still be needed, oldest first.
+  final _epochs = <int, Map<String, Uint8List>>{};
+  final _timers = <Timer>[];
+  int? _sending;
+  Future<void> _work = Future.value();
+
+  /// The slot that what we send must use, or null without a key.
+  int? get slot => _sending == null ? null : _sending! % _slots;
+
+  /// Takes the keys of the next epoch, one for each person in the call. They are
+  /// overwritten once they are no longer needed.
+  void load(int epoch, Map<String, Uint8List> keys) {
+    _epochs[epoch] = keys;
+    _run(() => _writeAll(epoch, keys));
+    if (_sending == null) {
+      _switchTo(epoch);
+    } else {
+      _rewriteCurrent();
+      // Each epoch has its own wait, which later ones do not restart.
+      _after(_switchAfter, () => _switchTo(epoch));
+    }
+  }
+
+  /// Everyone can use the keys of this epoch, so there is no need to wait.
+  void everyoneHas(int epoch) {
+    if (_epochs.containsKey(epoch)) _switchTo(epoch);
+  }
+
+  /// Overwrites every key at once, because the group has ended.
+  void clear() {
+    for (final timer in _timers) {
+      timer.cancel();
+    }
+    _timers.clear();
+    _sending = null;
+    _epochs.keys.toList().forEach(_forget);
+  }
+
+  void _switchTo(int epoch) {
+    final old = _sending;
+    if (old != null && epoch <= old) return;
+    _sending = epoch;
+    _rewriteCurrent();
+    _run(() => _use(epoch % _slots));
+    final done = _epochs.keys.where((other) => other < epoch).toList();
+    _after(_forgetAfter, () {
+      done.forEach(_forget);
+      _rewriteCurrent();
+    });
+  }
+
+  void _forget(int epoch) {
+    final keys = _epochs.remove(epoch);
+    if (keys == null) return;
+    _run(() async {
+      final slot = epoch % _slots;
+      final random = Random.secure();
+      for (final MapEntry(key: sender, value: key) in keys.entries) {
+        key.fillRange(0, key.length, 0);
+        final isReused = _epochs.entries.any(
+          (newer) =>
+              newer.key % _slots == slot && newer.value.containsKey(sender),
+        );
+        if (isReused) continue;
+        final junk = Uint8List.fromList([
+          for (var i = 0; i < 32; i++) random.nextInt(256),
+        ]);
+        await _write(sender, slot, junk);
+      }
+    }, always: true);
+  }
+
+  /// Writing any key also makes its slot the one that our new tracks start on, so the
+  /// key we send with has to be written last.
+  void _rewriteCurrent() {
+    final epoch = _sending;
+    final key = _epochs[epoch]?[me];
+    if (epoch == null || key == null) return;
+    _run(() => _write(me, epoch % _slots, key));
+  }
+
+  Future<void> _writeAll(int epoch, Map<String, Uint8List> keys) async {
+    for (final MapEntry(key: sender, value: key) in keys.entries) {
+      await _write(sender, epoch % _slots, key);
+    }
+  }
+
+  /// Runs everything in order. After a failure it only overwrites keys.
+  void _run(Future<void> Function() action, {bool always = false}) {
+    _work = _work.then((_) async {
+      if (_hasFailed && !always) return;
+      try {
+        await action();
+      } catch (_) {
+        if (!_hasFailed) _onFailed();
+        _hasFailed = true;
+      }
+    });
+  }
+
+  bool _hasFailed = false;
+
+  void _after(Duration time, void Function() action) {
+    late final Timer timer;
+    timer = Timer(time, () {
+      _timers.remove(timer);
+      action();
+    });
+    _timers.add(timer);
+  }
+}
