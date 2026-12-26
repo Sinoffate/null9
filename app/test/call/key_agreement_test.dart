@@ -343,6 +343,94 @@ void main() {
     expect(sent.last['type'], 'call_join');
   });
 
+  void refuse(String about, String code) =>
+      receive('call_refused', {'about': about, 'code': code});
+
+  List<Object?> types() => [for (final message in sent) message['type']];
+
+  for (final code in ['slow_down', 'unavailable']) {
+    testKeys('resumes again after 5 seconds when told $code', (tester) async {
+      enter();
+      keys.reconnected();
+      refuse('call_resume', code);
+      await tester.pump(const Duration(milliseconds: 4999));
+      expect(types(), ['call_resume']);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(types(), ['call_resume', 'call_resume']);
+      receive('call_resumed', {'epoch': 4});
+      await tester.pump(const Duration(minutes: 1));
+      expect(events, ['call_resume', 'call_resume']);
+    });
+  }
+
+  testKeys('stops and joins again when it was not resumed for 30 seconds', (
+    tester,
+  ) async {
+    enter();
+    keys.reconnected();
+    // Trying again does not make the wait longer.
+    for (var i = 0; i < 5; i++) {
+      refuse('call_resume', 'unavailable');
+      await tester.pump(const Duration(seconds: 5));
+    }
+    await tester.pump(const Duration(milliseconds: 4999));
+    expect(keys.phase, KeyPhase.ready);
+    events.clear();
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(events, ['joining', 'call_join']);
+    await tester.pump(const Duration(minutes: 1));
+    expect(events, hasLength(2));
+  });
+
+  testKeys('leaves when it may not resume', (tester) async {
+    enter();
+    keys.reconnected();
+    refuse('call_resume', 'forbidden');
+    expect(keys.phase, KeyPhase.ended);
+    expect(keys.reason, 'forbidden');
+    await tester.pump(const Duration(minutes: 1));
+    expect(types(), ['call_resume']);
+  });
+
+  testKeys('joins again when resuming is refused for another reason', (
+    _,
+  ) async {
+    enter();
+    keys.reconnected();
+    refuse('call_resume', 'invalid');
+    expect(events, ['call_resume', 'joining', 'call_join']);
+  });
+
+  for (final (error, about) in [
+    (CallKeyError.unusable, 'call_rejected'),
+    (CallKeyError.missingProposal, 'call_out_of_step'),
+  ]) {
+    testKeys('joins again 5 seconds after its $about was refused', (
+      tester,
+    ) async {
+      enter();
+      group.refusesCommit = error;
+      commit(4);
+      refuse(about, 'slow_down');
+      await tester.pump(const Duration(milliseconds: 4999));
+      expect(types(), [about]);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(types(), [about, 'call_join']);
+    });
+
+    testKeys('does not join again if it got a place after $about', (
+      tester,
+    ) async {
+      enter();
+      group.refusesCommit = error;
+      commit(4);
+      receive('call_wait', {'server_key': _bytes});
+      refuse(about, 'slow_down');
+      await tester.pump(const Duration(minutes: 1));
+      expect(types(), [about]);
+    });
+  }
+
   testKeys('joins again after losing the connection while joining', (_) async {
     keys.join();
     keys.reconnected();

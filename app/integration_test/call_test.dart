@@ -4,13 +4,16 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:integration_test/integration_test.dart';
-import 'package:livekit_client/livekit_client.dart'
-    show RoomDebugMethods, Track;
+import 'package:livekit_client/livekit_client.dart';
+// ignore: implementation_imports, invalid_use_of_internal_member
+import 'package:livekit_client/src/internal/events.dart' show SignalOfferEvent;
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/gated_tracks.dart';
+import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/share_support.dart';
 
@@ -32,10 +35,73 @@ Future<void> _until(String what, bool Function() isTrue) async {
 }
 
 extension on LiveKitCallService {
+  /// What the media library says about the sound it receives.
+  Future<List<Map<dynamic, dynamic>>> incomingVoice() async => [
+    for (final person in room!.remoteParticipants.values)
+      for (final publication in person.audioTrackPublications)
+        for (final report
+            in await publication.track?.receiver?.getStats() ?? const [])
+          if (report.type == 'inbound-rtp') report.values,
+  ];
+
+  /// The same, but for the whole connection. This also counts sound that belongs
+  /// to none of the tracks we know.
+  Future<double> allEnergy() async {
+    // ignore: invalid_use_of_internal_member
+    final reports = await room!.engine.subscriber!.pc.getStats();
+    return reports
+        .where((r) => r.type == 'inbound-rtp' && r.values['kind'] == 'audio')
+        .fold<double>(
+          0,
+          (sum, r) => sum + ((r.values['totalAudioEnergy'] as num?) ?? 0),
+        );
+  }
+
+  /// Changes each offer from the server before the app sees it.
+  void changeOffers(String Function(String sdp) change) {
+    // ignore: invalid_use_of_internal_member
+    room!.engine.signalClient.events.on<SignalOfferEvent>((event) {
+      event.sd.sdp = change(event.sd.sdp!);
+    });
+  }
+
+  String get ownMicrophone => room!
+      .localParticipant!
+      .audioTrackPublications
+      .single
+      .track!
+      .mediaStreamTrack
+      .id!;
+
   CallPerson? get other =>
       state.value.people.where((person) => !person.isMe).firstOrNull;
   CallPerson? get me =>
       state.value.people.where((person) => person.isMe).firstOrNull;
+}
+
+/// Leaves everything as it is.
+class _NoEncryption extends E2EEManager {
+  _NoEncryption(super.keyProvider);
+
+  @override
+  Future<void> setup(Room room) async {}
+}
+
+/// Someone who sends plain sound and tells the server that it is encrypted.
+Future<Room> _joinWithoutEncrypting(String token) async {
+  final encryption = await CallEncryption.withTestKey('integration test key');
+  final room = Room(
+    roomOptions: RoomOptions(
+      encryption: E2EEOptions(keyProvider: encryption.keyProvider),
+    ),
+  );
+  // ignore: invalid_use_of_internal_member
+  room.engine.setE2eeManager(_NoEncryption(encryption.keyProvider));
+  await room.connect(_server, token);
+  await room.localParticipant!.publishAudioTrack(
+    await LocalAudioTrack.create(),
+  );
+  return room;
 }
 
 /// Opens the real microphone, but only when the test says so.
@@ -48,6 +114,20 @@ class _SlowMicrophone {
     isAsked.complete();
     await mayOpen.future;
     return microphone = await GatedMicrophone.open(isAllowed);
+  }
+}
+
+/// A real microphone that takes as long to stop as the test says.
+class _SlowToStop extends GatedMicrophone {
+  _SlowToStop(GatedMicrophone microphone, bool Function() isAllowed, this.wait)
+    : super(microphone.mediaStream, microphone.mediaStreamTrack, isAllowed);
+
+  final Future<void> wait;
+
+  @override
+  Future<bool> stop() async {
+    await wait;
+    return super.stop();
   }
 }
 
@@ -143,13 +223,14 @@ void main() {
         person: Uint8List(32)..setAll(0, '$person-$epoch-secret'.codeUnits),
     };
 
-    LiveKitCallService service(String me) => LiveKitCallService(
-      prepareEncryption: (_) async {
-        final encryption = await CallEncryption.withKeyForEach(me);
-        encryption.keys!.load(0, keys(0));
-        return encryption;
-      },
-    );
+    LiveKitCallService service(String me, [Map<String, Uint8List>? first]) =>
+        LiveKitCallService(
+          prepareEncryption: (_) async {
+            final encryption = await CallEncryption.withKeyForEach(me);
+            encryption.keys!.load(0, first ?? keys(0));
+            return encryption;
+          },
+        );
     setUp(() {
       a = service('ana');
       b = service('ben');
@@ -198,6 +279,70 @@ void main() {
         ..everyoneHas(2);
       b.encryption!.keys!.load(2, keys(2));
       await _until('b hears a again', () => b.other!.isEncrypted);
+    });
+
+    testWidgets('hears and sees people again who come back', (tester) async {
+      await a.join(_access(0));
+      for (var i = 0; i < 3; i++) {
+        await b.join(_access(1));
+        await _until('a hears b', () => a.other?.isEncrypted ?? false);
+        final source = (await b.shareSources()).firstWhere(
+          (source) => source.kind == ShareKind.screen,
+        );
+        for (var j = 0; j < 2; j++) {
+          await b.startShare(source, frameRate: 30);
+          await _until(
+            'a sees share $j of visit $i',
+            () => a.state.value.shares.any((share) => share.isEncrypted),
+          );
+          await b.stopShare();
+          await _until('the share ends', () => a.state.value.shares.isEmpty);
+        }
+        await b.leave();
+        await _until('b is gone', () => a.other == null);
+      }
+    });
+
+    testWidgets('what worked for one person says nothing about the next', (
+      tester,
+    ) async {
+      String? receiver() => a
+          .room!
+          .remoteParticipants
+          .values
+          .firstOrNull
+          ?.audioTrackPublications
+          .firstOrNull
+          ?.track
+          ?.receiver
+          ?.receiverId;
+      await bothJoin();
+      final before = receiver();
+      await b.leave();
+      await _until('b is gone', () => a.other == null);
+      // The server uses a receiver again once both sides agree that it is free.
+      await Future<void>.delayed(const Duration(seconds: 2));
+
+      b = service('ben', {
+        ...keys(0),
+        'ben': Uint8List(32)..setAll(0, 'someone else'.codeUnits),
+      });
+      await b.join(_access(1));
+      await _until('the next one is there', () => receiver() != null);
+      expect(receiver(), before, reason: 'Otherwise this tests nothing.');
+      var wasOpen = false;
+      a.state.addListener(() => wasOpen |= a.other?.isEncrypted ?? false);
+      await Future<void>.delayed(const Duration(seconds: 6));
+      expect(wasOpen || a.other!.isEncrypted, isFalse);
+
+      a.encryption!.keys!.load(1, keys(1));
+      b.encryption!.keys!
+        ..load(1, keys(1))
+        ..everyoneHas(1);
+      await _until(
+        'a hears them with the right key',
+        () => a.other!.isEncrypted,
+      );
     });
   });
 
@@ -405,6 +550,51 @@ void main() {
     expect(slow.microphone!.isStopped, isTrue);
   });
 
+  for (final (what, end) in [
+    ('leaving', (LiveKitCallService call) => call.leave()),
+    (
+      'encryption that fails',
+      (LiveKitCallService call) async => call.encryption!.onSendingFailed!(),
+    ),
+  ]) {
+    testWidgets('a new call outlasts the slow end of the last: $what', (
+      tester,
+    ) async {
+      final mayStop = Completer<void>();
+      addTearDown(() => mayStop.isCompleted ? null : mayStop.complete());
+      var opened = 0;
+      final call = LiveKitCallService(
+        openMicrophone: (isAllowed) async {
+          final microphone = await GatedMicrophone.open(isAllowed);
+          if (opened++ > 0) return microphone;
+          return _SlowToStop(microphone, isAllowed, mayStop.future);
+        },
+      );
+      addTearDown(call.leave);
+      await call.join(_access(0));
+      final oldRoom = call.room!;
+      final oldEncryption = call.encryption!;
+      final ending = end(call);
+      await _until('it is ending', () => call.room == null);
+      await call.leave();
+      await call.join(_access(0));
+      expect(call.state.value.phase, CallPhase.inCall);
+      final phases = <CallPhase>{};
+      call.state.addListener(() => phases.add(call.state.value.phase));
+      // The last call can still report things while it ends.
+      oldEncryption.onSendingFailed?.call();
+      oldRoom.events
+        ..emit(const RoomReconnectingEvent())
+        ..emit(RoomDisconnectedEvent(reason: DisconnectReason.roomDeleted));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      mayStop.complete();
+      await ending;
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(call.state.value.phase, CallPhase.inCall);
+      expect(phases.difference({CallPhase.inCall}), isEmpty);
+    });
+  }
+
   testWidgets('lists and picks microphones and speakers', (tester) async {
     await bothJoin();
     final microphones = await a.microphones();
@@ -413,6 +603,207 @@ void main() {
     expect(speakers, isNotEmpty);
     await a.useMicrophone(microphones.last);
     await a.useSpeaker(speakers.last);
+  });
+
+  testWidgets('sound that only claims to be encrypted is never played', (
+    tester,
+  ) async {
+    Future<void> expectSilence(String when) async {
+      await _until('a sees them', () => a.other != null);
+      // The first sound can take a few seconds.
+      final deadline = DateTime.now().add(const Duration(seconds: 10));
+      var voice = <dynamic, dynamic>{};
+      while ((voice['packetsReceived'] as num? ?? 0) <= 20) {
+        if (DateTime.now().isAfter(deadline)) fail('No sound arrives.');
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        voice = (await a.incomingVoice()).firstOrNull ?? voice;
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+      voice = (await a.incomingVoice()).single;
+      expect(voice['totalAudioEnergy'], 0, reason: when);
+      expect(a.other!.isEncrypted, isFalse);
+    }
+
+    // Any sound at the start is short, so look more than once.
+    final liar = await _joinWithoutEncrypting(_tokens[1]);
+    for (var i = 0; i < 4; i++) {
+      await a.join(_access(0));
+      await expectSilence('they were there first');
+      if (i < 3) await a.leave();
+    }
+    await a.room!.sendSimulateScenario(fullReconnect: true);
+    await _until(
+      'a is reconnecting',
+      () => a.state.value.phase == CallPhase.reconnecting,
+    );
+    await _until('a is back', () => a.state.value.phase == CallPhase.inCall);
+    await expectSilence('a came back');
+    await liar.disconnect();
+    await liar.dispose();
+    await _until('they are gone', () => a.other == null);
+    final again = await _joinWithoutEncrypting(_tokens[1]);
+    addTearDown(again.dispose);
+    addTearDown(again.disconnect);
+    await expectSilence('they came later');
+  });
+
+  testWidgets('sound stays silent whatever number it arrives under', (
+    tester,
+  ) async {
+    await a.join(_access(0));
+    var changed = 0;
+    a.changeOffers(
+      (sdp) => sdp.replaceAllMapped(RegExp(r'a=ssrc:(\d+)'), (match) {
+        changed++;
+        return 'a=ssrc:${int.parse(match[1]!) ^ 12345}';
+      }),
+    );
+    final liar = await _joinWithoutEncrypting(_tokens[1]);
+    addTearDown(liar.dispose);
+    addTearDown(liar.disconnect);
+    await _until('a sees them', () => a.other != null);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    expect(changed, greaterThan(0));
+    expect(await a.allEnergy(), 0);
+    expect(a.other!.isEncrypted, isFalse);
+    // Opening the track lets in only what the server announced and we decrypt.
+    final track = a
+        .room!
+        .remoteParticipants
+        .values
+        .single
+        .audioTrackPublications
+        .single
+        .track!
+        .mediaStreamTrack;
+    (track as IncomingTrack).isOpen = true;
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await a.allEnergy(), 0);
+  });
+
+  for (final (what, name) in [
+    ('one name for two tracks', (String _) => 'TR_same'),
+    ('the name of our own microphone', (String own) => own),
+  ]) {
+    testWidgets('tells tracks apart when the server uses $what', (
+      tester,
+    ) async {
+      await a.join(_access(0));
+      final own = a.ownMicrophone;
+      a.changeOffers(
+        (sdp) => sdp.replaceAllMapped(
+          RegExp(r'^(a=msid:\S+) \S+', multiLine: true),
+          (match) => '${match[1]} ${name(own)}',
+        ),
+      );
+      await b.join(_access(1));
+      final sources = await b.shareSources();
+      await b.startShare(
+        sources.firstWhere((source) => source.kind == ShareKind.screen),
+        frameRate: 30,
+      );
+      await _until(
+        'a sees the share',
+        () => a.state.value.shares.any((share) => share.isEncrypted),
+      );
+      final names = [
+        for (final publication
+            in a
+                .room!
+                .remoteParticipants
+                .values
+                .single
+                .trackPublications
+                .values)
+          publication.track!.mediaStreamTrack.id,
+      ];
+      expect({...names, own}, hasLength(3));
+    });
+  }
+
+  testWidgets('decrypts a new receiver that takes the place of an old one', (
+    tester,
+  ) async {
+    var decrypted = 0;
+    final connections = CallConnections(decrypt: (_) async => decrypted++);
+    final them = await rtc.createPeerConnection({});
+    final us = await connections.connect({});
+    addTearDown(them.close);
+    addTearDown(us.close);
+    Future<void> agree() async {
+      await them.setLocalDescription(await them.createOffer({}));
+      final offer = (await them.getLocalDescription())!;
+      await us.setRemoteDescription(offer);
+      final answer = await us.createAnswer();
+      await us.setLocalDescription(answer);
+      await them.setRemoteDescription(answer);
+    }
+
+    Future<rtc.RTCRtpTransceiver> add() => them.addTransceiver(
+      kind: rtc.RTCRtpMediaType.RTCRtpMediaTypeAudio,
+      init: rtc.RTCRtpTransceiverInit(
+        direction: rtc.TransceiverDirection.SendOnly,
+        streams: [],
+      ),
+    );
+    final first = await add();
+    await agree();
+    await agree();
+    expect(decrypted, 1);
+    await first.stop();
+    await agree();
+    await add();
+    await agree();
+    expect(decrypted, 2);
+  });
+
+  testWidgets('checks belong to one track, not to its name', (tester) async {
+    await bothJoin();
+    final mine = a.room!.localParticipant!.audioTrackPublications.single;
+    expect(a.encryption!.isWorkingOn(mine), isTrue);
+    final namesake = RemoteTrackPublication(
+      participant: a.room!.remoteParticipants.values.single,
+      // ignore: invalid_use_of_internal_member
+      info: mine.latestInfo!,
+      track: null,
+    );
+    expect(a.encryption!.isWorkingOn(namesake), isFalse);
+  });
+
+  testWidgets('hears and sees people again who come back', (tester) async {
+    await a.join(_access(0));
+    for (var i = 0; i < 3; i++) {
+      await b.join(_access(1));
+      await _until('a hears b', () => a.other?.isEncrypted ?? false);
+      final source = (await b.shareSources()).firstWhere(
+        (source) => source.kind == ShareKind.screen,
+      );
+      for (var j = 0; j < 2; j++) {
+        await b.startShare(source, frameRate: 30);
+        await _until(
+          'a sees share $j of visit $i',
+          () => a.state.value.shares.any((share) => share.isEncrypted),
+        );
+        await b.stopShare();
+        await _until('the share ends', () => a.state.value.shares.isEmpty);
+      }
+      await b.leave();
+      await _until('b is gone', () => a.other == null);
+    }
+  });
+
+  testWidgets('hears someone again after not receiving them for a while', (
+    tester,
+  ) async {
+    await bothJoin();
+    final voice =
+        a.room!.remoteParticipants.values.single.audioTrackPublications.single;
+    for (var i = 0; i < 2; i++) {
+      await voice.unsubscribe();
+      await _until('it stops', () => !a.other!.isEncrypted);
+      await voice.subscribe();
+      await _until('it is back', () => a.other!.isEncrypted);
+    }
   });
 
   testWidgets('a mute by someone else outlasts being deafened', (tester) async {

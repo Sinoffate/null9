@@ -1,7 +1,6 @@
-import 'dart:math';
-
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../call/call_service.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -26,17 +25,35 @@ Future<void> attemptCall(
 Future<void> pickShare(BuildContext context, Session session) async {
   final choice = await showDialog<ShareChoice>(
     context: context,
-    builder: (_) => ShareDialog(calls: session.calls),
+    builder: (_) => ShareDialog(
+      calls: session.calls,
+      limits: _inWords(session.screenLimits),
+    ),
   );
   if (choice == null || !context.mounted) return;
-  final most = session.maxFps;
-  final frameRate = most == null
-      ? choice.frameRate
-      : min(choice.frameRate, most);
   await attemptCall(
     context,
-    () => session.calls.startShare(choice.source, frameRate: frameRate),
+    () => session.calls.startShare(choice.source, frameRate: choice.frameRate),
   );
+}
+
+String? _inWords(ScreenLimits limits) {
+  final all = [
+    if (limits.maxHeight case final height?) '$height lines',
+    if (limits.maxFps case final rate?) '$rate frames per second',
+    if (limits.maxKbps case final rate?) '$rate kilobits per second',
+  ];
+  return all.isEmpty
+      ? null
+      : 'This server allows at most ${all.join(', ')}. Anything above that is '
+            'lowered.';
+}
+
+Future<void> _toggleMute(CallService calls) async {
+  final state = calls.state.value;
+  // Nobody means to talk to people they can't hear.
+  if (state.isDeafened) await calls.setDeafened(false);
+  await calls.setMuted(!state.isMuted);
 }
 
 /// The call this device is in. It stays on screen whatever else is open.
@@ -81,9 +98,24 @@ class CallBar extends StatelessWidget {
             // There is no microphone to mute yet while joining.
             onTap: state.phase == CallPhase.joining
                 ? null
+                : () => attemptCall(context, () => _toggleMute(calls)),
+          ),
+          _CallButton(
+            icon: state.isDeafened
+                ? Icons.headset_off_outlined
+                : Icons.headset_outlined,
+            text: state.isDeafened ? 'Undeafen' : 'Deafen',
+            label: state.isDeafened
+                ? 'Undeafen, to hear the call again, and be heard unless you were '
+                      'muted before'
+                : 'Deafen, to hear nothing and be muted',
+            back: state.isDeafened ? palette.accent : palette.selection,
+            front: state.isDeafened ? palette.onAccent : palette.listText,
+            onTap: state.phase == CallPhase.joining
+                ? null
                 : () => attemptCall(
                     context,
-                    () => calls.setMuted(!state.isMuted),
+                    () => calls.setDeafened(!state.isDeafened),
                   ),
           ),
           if (!isPhone && canShare(calls))
@@ -146,7 +178,7 @@ class CallBar extends StatelessWidget {
                       children: [
                         Expanded(child: about),
                         for (final button in buttons)
-                          SizedBox(width: 72, child: button),
+                          SizedBox(width: 66, child: button),
                       ],
                     )
                   : Column(
@@ -187,24 +219,30 @@ class EncryptionSign extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The media server fills a muted person's sound with silence that nobody can
+    // decrypt. The call keeps that closed, whatever the server says about them.
+    final heard = state.people.where((person) => !person.isMuted);
     final isChecked =
         state.isPrivate &&
         state.people.isNotEmpty &&
-        state.people.every((person) => person.isEncrypted);
+        heard.every((person) => person.isEncrypted) &&
+        state.shares.every((share) => share.isEncrypted);
+    final (icon, text) = switch (isChecked) {
+      false => (Icons.warning_amber_rounded, 'Checking encryption'),
+      // Nothing is sent that could prove it.
+      true when heard.isEmpty && state.shares.isEmpty => (
+        Icons.mic_off_outlined,
+        'Everyone is muted',
+      ),
+      true => (Icons.lock_outline, 'Encrypted'),
+    };
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 6,
       children: [
-        Icon(
-          isChecked ? Icons.lock_outline : Icons.warning_amber_rounded,
-          size: 16,
-          color: colour,
-        ),
+        Icon(icon, size: 16, color: colour),
         Flexible(
-          child: Text(
-            isChecked ? 'Encrypted' : 'Checking encryption',
-            style: TextStyle(fontSize: 14, color: colour),
-          ),
+          child: Text(text, style: TextStyle(fontSize: 14, color: colour)),
         ),
       ],
     );
@@ -241,11 +279,14 @@ class _CallButton extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 20),
-        Text(
-          text,
-          semanticsLabel: label,
-          maxLines: 1,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.normal),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            text,
+            semanticsLabel: label,
+            maxLines: 1,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.normal),
+          ),
         ),
       ],
     ),

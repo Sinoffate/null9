@@ -10,16 +10,20 @@ The first version of the app, for testing calls between a few people.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
+- See the pictures and files that people share, and save them.
 - Search for old messages, see the threads you follow in one list, and make channels.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Join a call that is encrypted between the people in it. Everyone types the same test
   key for now.
-- Choose your microphone and speaker, and mute yourself.
+- Choose your microphone and speaker, mute yourself, or deafen the whole call.
+- See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Linux, at the frame rate you choose.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
+- On Windows and Linux, install a new version from the Updates page. Nothing changes until you
+  restart Null9.
 - Null9 has its own icon on Windows and Android.
 
 ### Known problems

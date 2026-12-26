@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../files/file_settings.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../updates/updates_view.dart';
@@ -27,6 +28,11 @@ final settingsPages = [
     'Look',
     Icons.palette_outlined,
     (settings) => LookPage(settings: settings),
+  ),
+  SettingsPage(
+    'Files',
+    Icons.image_outlined,
+    (settings) => FilesPage(settings: settings),
   ),
   updatesPage,
 ];

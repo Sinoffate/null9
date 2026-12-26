@@ -9,9 +9,10 @@ import 'package:livekit_client/livekit_client.dart';
 import 'call_access.dart';
 import 'call_encryption.dart';
 import 'call_key_link.dart';
+import 'call_room.dart';
 import 'call_service.dart';
-import 'constant_bitrate.dart';
 import 'gated_tracks.dart';
+import 'incoming_tracks.dart';
 import 'key_agreement.dart';
 import 'retry.dart';
 import 'share_support.dart';
@@ -109,9 +110,13 @@ class LiveKitCallService implements CallService {
       if (isCancelled()) return await encryption.dispose();
       _encryption = encryption;
       encryption
-        ..onChanged = _refresh
-        ..onSendingFailed = () =>
-            _end('Encryption stopped working, so you left the call.');
+        ..onChanged = () {
+          if (_encryption == encryption) _refresh();
+        }
+        ..onSendingFailed = () {
+          if (_encryption != encryption) return;
+          _end('Encryption stopped working, so you left the call.');
+        };
 
       if (access.keys case final channel?) {
         problem = 'Could not agree on keys with the others. Try again.';
@@ -120,7 +125,9 @@ class LiveKitCallService implements CallService {
           channel: channel,
           me: access.identity,
           encryption: encryption,
-          onChanged: _onKeysChanged,
+          onChanged: () {
+            if (_encryption == encryption) _onKeysChanged();
+          },
         );
         if (isCancelled()) return keys.close();
         _keys = keys;
@@ -134,10 +141,11 @@ class LiveKitCallService implements CallService {
 
       problem = 'Could not set up encryption.';
       // The options mark what we send as encrypted. The manager does the work.
-      room = _room = roomWithConstantBitrate(
+      room = _room = callRoom(
         RoomOptions(
           encryption: E2EEOptions(keyProvider: encryption.keyProvider),
         ),
+        CallConnections(decrypt: encryption.decrypt),
       );
       await encryption.takeOver(room);
       if (isCancelled()) return;
@@ -147,7 +155,7 @@ class LiveKitCallService implements CallService {
       await room.connect(
         access.server,
         access.token,
-        connectOptions: const ConnectOptions(autoSubscribe: false),
+        connectOptions: callConnection,
       );
       if (isCancelled()) return await room.disconnect();
       _receiveAll(room);
@@ -181,9 +189,10 @@ class LiveKitCallService implements CallService {
         return;
       }
       final isBroken = _keys?.phase == KeyPhase.notPrivate;
-      await _close();
-      state.value = CallState(
-        notPrivate: isBroken ? NotPrivate.brokenRule : NotPrivate.agreeing,
+      await _close(
+        CallState(
+          notPrivate: isBroken ? NotPrivate.brokenRule : NotPrivate.agreeing,
+        ),
       );
       throw CallException(problem);
     }
@@ -197,18 +206,14 @@ class LiveKitCallService implements CallService {
   }
 
   @override
-  Future<void> leave() async {
-    await _close();
-    state.value = const CallState();
-  }
+  Future<void> leave() => _close(const CallState());
 
   Future<void> _end(
     String notice, [
     NotPrivate reason = NotPrivate.agreeing,
   ]) async {
     if (_room == null) return;
-    await _close();
-    state.value = CallState(notice: notice, notPrivate: reason);
+    await _close(CallState(notice: notice, notPrivate: reason));
   }
 
   void _onKeysChanged() {
@@ -236,8 +241,10 @@ class LiveKitCallService implements CallService {
           'private.',
   };
 
-  Future<void> _close() async {
-    _attempt++;
+  /// Closes everything, and then shows [after]. By then, the person may already
+  /// have left or joined again. Then this says nothing.
+  Future<void> _close(CallState after) async {
+    final attempt = ++_attempt;
     final devices = [_microphone, _share];
     final room = _room;
     final events = _events;
@@ -261,53 +268,59 @@ class LiveKitCallService implements CallService {
     await room?.disconnect();
     await encryption?.dispose();
     await room?.dispose();
+    if (attempt == _attempt) state.value = after;
   }
 
   void _listen(Room room) {
-    _events = room.createListener()
-      ..on<TrackPublishedEvent>((event) => _receive(event.publication))
-      ..on<TrackSubscribedEvent>((event) => _onReceiving(room, event))
-      ..on<TrackUnsubscribedEvent>((_) => _onTracksChanged(room))
-      ..on<LocalTrackPublishedEvent>((event) {
-        // A share that is sent again starts at full size.
-        if (event.publication.track == _share) _shareEncoding = null;
-        _onTracksChanged(room);
-      })
-      ..on<LocalTrackUnpublishedEvent>((event) {
-        if (event.publication.track == _share) _share = null;
-        _onTracksChanged(room);
-      })
-      ..on<ParticipantConnectedEvent>((_) => _refresh())
-      ..on<ParticipantDisconnectedEvent>((_) => _refresh())
-      ..on<ParticipantNameUpdatedEvent>((_) => _refresh())
-      ..on<TrackMutedEvent>((event) {
-        // Whoever runs the call can mute someone too.
-        if (event.publication.track == _microphone) _isMuted = true;
-        _refresh();
-      })
-      ..on<ActiveSpeakersChangedEvent>((_) => _refresh())
-      ..on<TrackUnmutedEvent>((_) => _refresh())
-      ..on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting))
-      ..on<RoomReconnectingEvent>((_) {
-        // Every track is sent again on a new connection, so check them again.
-        _encryption?.checkEverythingAgain();
-        _refresh(CallPhase.reconnecting);
-      })
-      ..on<RoomReconnectedEvent>((_) {
-        _refresh(CallPhase.inCall);
-        _receiveAll(room);
-        _onTracksChanged(room);
-      })
-      ..on<RoomDisconnectedEvent>(
-        (event) => _end(switch (event.reason) {
-          DisconnectReason.duplicateIdentity =>
-            'You joined this call from somewhere else.',
-          DisconnectReason.participantRemoved =>
-            'You were removed from the call.',
-          DisconnectReason.roomDeleted => 'The call was ended.',
-          _ => 'The connection was lost.',
-        }),
-      );
+    final events = _events = room.createListener();
+    // A call that is ending must not change the next one.
+    void on<E extends RoomEvent>(void Function(E event) react) =>
+        events.on<E>((event) {
+          if (_room == room) react(event);
+        });
+    on<TrackPublishedEvent>((event) => _receive(event.publication));
+    on<TrackSubscribedEvent>((event) => _onReceiving(room, event));
+    on<TrackUnsubscribedEvent>((_) => _onTracksChanged(room));
+    on<LocalTrackPublishedEvent>((event) {
+      // A share that is sent again starts at full size.
+      if (event.publication.track == _share) _shareEncoding = null;
+      _onTracksChanged(room);
+    });
+    on<LocalTrackUnpublishedEvent>((event) {
+      if (event.publication.track == _share) _share = null;
+      _onTracksChanged(room);
+    });
+    on<ParticipantConnectedEvent>((_) => _refresh());
+    on<ParticipantDisconnectedEvent>((_) => _refresh());
+    on<ParticipantNameUpdatedEvent>((_) => _refresh());
+    on<TrackMutedEvent>((event) {
+      // Whoever runs the call can mute someone too.
+      if (event.publication.track == _microphone) _isMuted = true;
+      _refresh();
+    });
+    on<ActiveSpeakersChangedEvent>((_) => _refresh());
+    on<TrackUnmutedEvent>((_) => _refresh());
+    on<RoomResumingEvent>((_) => _refresh(CallPhase.reconnecting));
+    on<RoomReconnectingEvent>((_) {
+      // Every track is sent again on a new connection, so check them again.
+      _encryption?.checkEverythingAgain();
+      _refresh(CallPhase.reconnecting);
+    });
+    on<RoomReconnectedEvent>((_) {
+      _refresh(CallPhase.inCall);
+      _receiveAll(room);
+      _onTracksChanged(room);
+    });
+    on<RoomDisconnectedEvent>(
+      (event) => _end(switch (event.reason) {
+        DisconnectReason.duplicateIdentity =>
+          'You joined this call from somewhere else.',
+        DisconnectReason.participantRemoved =>
+          'You were removed from the call.',
+        DisconnectReason.roomDeleted => 'The call was ended.',
+        _ => 'The connection was lost.',
+      }),
+    );
   }
 
   /// Any change can make both sides agree on codecs again, so check them.
@@ -335,11 +348,7 @@ class LiveKitCallService implements CallService {
 
   Future<void> _onReceiving(Room room, TrackSubscribedEvent event) async {
     _onTracksChanged(room);
-    // The kit switches a track on when it starts, so close it again after that.
-    await event.track.start();
     await _applyVolume(event.participant);
-    await Future<void>.delayed(Duration.zero);
-    _refresh();
   }
 
   // Sending
@@ -648,7 +657,13 @@ class LiveKitCallService implements CallService {
         RemoteAudioTrack() => !_isDeafened,
         _ => true,
       };
-      track?.mediaStreamTrack.enabled = _isOpen(publication) && isWanted;
+      final isOpen = _isOpen(publication) && isWanted;
+      switch (track?.mediaStreamTrack) {
+        case final IncomingTrack incoming:
+          incoming.isOpen = isOpen;
+        case final outgoing:
+          outgoing?.enabled = isOpen;
+      }
     }
     state.value = CallState(
       phase: _connection == CallPhase.inCall && !(_encryption?.hasKeys ?? false)

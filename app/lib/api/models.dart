@@ -68,6 +68,7 @@ class ServerDetails extends ServerSummary {
     this.channels = const [],
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
+    this.screenLimits = const ScreenLimits(),
   });
 
   ServerDetails.fromJson(super.json)
@@ -76,6 +77,7 @@ class ServerDetails extends ServerSummary {
       channels = listOf(json['channels'], Channel.fromJson),
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
+      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
       super.fromJson();
 
   final Set<String> permissions;
@@ -85,6 +87,7 @@ class ServerDetails extends ServerSummary {
   /// How many followed threads have unread replies, and unread mentions.
   final int unreadThreads;
   final int mentionedThreads;
+  final ScreenLimits screenLimits;
 
   ServerDetails withChannels(List<Channel> channels) => ServerDetails(
     id: id,
@@ -95,7 +98,24 @@ class ServerDetails extends ServerSummary {
     channels: channels,
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
+    screenLimits: screenLimits,
   );
+}
+
+/// The most a server lets people send when they share a screen. Null means no
+/// limit.
+@immutable
+class ScreenLimits {
+  const ScreenLimits({this.maxHeight, this.maxFps, this.maxKbps});
+
+  ScreenLimits.fromJson(Json json)
+    : maxHeight = json['max_height'] as int?,
+      maxFps = json['max_fps'] as int?,
+      maxKbps = json['max_kbps'] as int?;
+
+  final int? maxHeight;
+  final int? maxFps;
+  final int? maxKbps;
 }
 
 Set<String> _permissions(Json json) => {
@@ -184,6 +204,25 @@ class Member {
   final String displayName;
 }
 
+/// A file that came with a message.
+@immutable
+class SharedFile {
+  const SharedFile({required this.id, required this.name, required this.size});
+
+  SharedFile.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      size = json['size'] as int;
+
+  final String id;
+
+  /// Chosen by whoever shared it, so never trusted.
+  final String name;
+
+  /// In bytes.
+  final int size;
+}
+
 @immutable
 class Message {
   const Message({
@@ -201,6 +240,7 @@ class Message {
     this.replyCount = 0,
     this.lastReplyAt,
     this.lastReplyBy,
+    this.files = const [],
   });
 
   Message.fromJson(Json json)
@@ -220,7 +260,8 @@ class Message {
         final String time => DateTime.parse(time).toLocal(),
         _ => null,
       },
-      lastReplyBy = json['last_reply_by'] as String?;
+      lastReplyBy = json['last_reply_by'] as String?,
+      files = listOf(json['files'], SharedFile.fromJson);
 
   final String id;
   final String channelId;
@@ -242,6 +283,7 @@ class Message {
   final int replyCount;
   final DateTime? lastReplyAt;
   final String? lastReplyBy;
+  final List<SharedFile> files;
 
   bool mentions(String userId) => body.contains('<@$userId>');
 
@@ -264,6 +306,7 @@ class Message {
       replyCount: replyCount + 1,
       lastReplyAt: reply.createdAt,
       lastReplyBy: reply.authorId,
+      files: files,
     );
   }
 }
@@ -319,16 +362,18 @@ class ThreadPage {
 
 /// What it takes to connect to the call in one voice channel.
 class CallGrant {
-  const CallGrant({required this.url, required this.token, this.maxFps});
+  const CallGrant({
+    required this.url,
+    required this.token,
+    this.screenLimits = const ScreenLimits(),
+  });
 
   CallGrant.fromJson(Json json)
     : url = json['url'] as String,
       token = json['token'] as String,
-      maxFps = (json['screen_limits'] as Json)['max_fps'] as int?;
+      screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json);
 
   final String url;
   final String token;
-
-  /// The most frames a second to share a screen at, if there is a limit.
-  final int? maxFps;
+  final ScreenLimits screenLimits;
 }

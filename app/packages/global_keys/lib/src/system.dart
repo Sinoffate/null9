@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'hold_watcher.dart';
+import 'lock_aware_watcher.dart';
 import 'polling_watcher.dart';
 import 'portal_watcher.dart';
 import 'windows_reader.dart';
@@ -43,7 +44,7 @@ enum KeySystem {
   /// Null when this system has no way to do it.
   HoldWatcher? createWatcher({required String appId}) => switch (this) {
     windows => PollingWatcher(WindowsReader.open),
-    x11 => PollingWatcher(X11Reader.open),
+    x11 => LockAwareWatcher(PollingWatcher(X11Reader.open)),
     wayland => PortalWatcher(
       appId: appId,
       silenceLimit: losesReleases(Platform.environment)

@@ -194,7 +194,10 @@ The server checks the same things before it lets a second person in.
 
 - For each epoch, every app works out one 32-byte key for each sender with the MLS
   exporter: label `null9 media v1`, context the sender's identity.
-- That key goes to LiveKit's key provider for that sender, in slot *epoch modulo 16*.
+- That key goes to LiveKit's key provider in slot *epoch modulo 16*. Our own is stored under
+  our name. Someone else's is stored under each receiver that carries something from them,
+  because decryption is there before the app knows whose it will be. A receiver that goes
+  to someone else, or to nobody, loses the earlier keys first.
 - A sender leaves an epoch once everyone reports ready for the next one, or at most 2
   seconds after receiving the commit that ended it. A later commit never restarts that
   wait.
@@ -228,6 +231,8 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   and codec change.
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 and anything marked unencrypted.
+  LiveKit reports only when decryption starts or stops working. So when a receiver had
+  someone else's keys before, wait until something was decoded with the new ones.
 - Judge by what the app attached itself, not by track details that came through the
   server.
 - If the kit cannot guarantee one of these, we carry a small patch and offer it to

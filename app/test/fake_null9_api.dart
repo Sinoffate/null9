@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -95,6 +97,7 @@ class FakeNull9Api implements Null9Api {
     String by = benId,
     String? nonce,
     String? root,
+    List<SharedFile> files = const [],
   }) {
     final message = Message(
       id: 'm${++seq}',
@@ -106,6 +109,7 @@ class FakeNull9Api implements Null9Api {
       nonce: nonce ?? 'n$seq',
       createdAt: DateTime(2026, 12, 26, 14).add(Duration(seconds: seq)),
       threadRootId: root,
+      files: files,
     );
     posted.add(message);
     if (root != null) {
@@ -377,6 +381,31 @@ class FakeNull9Api implements Null9Api {
   @override
   Future<void> markThreadRead(String rootId, int seq) async =>
       _check('read thread $rootId $seq');
+
+  @override
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  }) async {
+    final content = await readFile(fileId, limit: 1 << 40);
+    onProgress?.call(content.length);
+    target.writeAsBytesSync(content);
+  }
+
+  /// The content of each shared file, by its id.
+  final Map<String, List<int>> contents = {};
+
+  @override
+  Future<Uint8List> readFile(String fileId, {required int limit}) async {
+    _check('read $fileId');
+    final content = contents[fileId];
+    if (content == null) {
+      throw const ApiException(ApiProblem.notFound, 'Not found.');
+    }
+    return Uint8List.fromList(content);
+  }
 
   @override
   Future<CallGrant> joinCall(String channelId) async {

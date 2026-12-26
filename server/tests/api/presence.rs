@@ -174,7 +174,7 @@ async fn people_see_who_is_in_the_calls_of_channels_they_can_see(db: PgPool) {
         (lounge.as_str()): [device(&ann, json!([])).await, device(&ann, sharing).await, leaving],
         "test": [device(&bob, json!([])).await],
     }));
-    let calls = json!({ (lounge.as_str()): { (ann.id.as_str()): { "sharing_screen": true, "muted": false } } });
+    let calls = json!({ (lounge.as_str()): { (ann.id.as_str()): { "sharing_screen": true, "muted": false, "being_removed": false } } });
     anns.wait_for_presence(&id, &both, calls.clone()).await;
     bobs.wait_for_presence(&id, &both, calls.clone()).await;
 
@@ -189,7 +189,7 @@ async fn people_see_who_is_in_the_calls_of_channels_they_can_see(db: PgPool) {
 
     let paused = json!([{ "source": "SCREEN_SHARE", "muted": true }]);
     media.set(json!({ (lounge.as_str()): [device(&ann, paused).await] }));
-    let calls = json!({ (lounge.as_str()): { (ann.id.as_str()): { "sharing_screen": false, "muted": false } } });
+    let calls = json!({ (lounge.as_str()): { (ann.id.as_str()): { "sharing_screen": false, "muted": false, "being_removed": false } } });
     bobs.wait_for_presence(&id, &both, calls).await;
     media.set(json!({ (lounge.as_str()): [] }));
     bobs.wait_for_presence(&id, &both, json!({})).await;
@@ -292,4 +292,36 @@ async fn losing_speak_or_share_takes_effect_during_the_call(db: PgPool) {
         });
         media.wait_for_permission(&lounge, &wanted).await;
     }
+}
+
+#[sqlx::test]
+async fn moderators_see_who_could_not_be_removed_yet(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let lounge = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let (anns, bobs) = (device(&ann, json!([])).await, device(&bob, json!([])).await);
+    let rooms = json!({ (lounge.as_str()): [anns, bobs] });
+    media.set(rooms.clone());
+    let person = |being_removed: bool| json!({ "sharing_screen": false, "muted": false, "being_removed": being_removed });
+    let mut live = ann.live(json!({})).await;
+    let here = json!({ (lounge.as_str()): {
+        (ann.id.as_str()): person(false), (bob.id.as_str()): person(false) } });
+    live.wait_for_presence(&id, &[&ann], here).await;
+
+    media.fail();
+    ann.delete(&format!("/servers/{id}/members/{}", bob.id)).await.ok(204);
+    let still = json!({ (lounge.as_str()): {
+        (ann.id.as_str()): person(false), (bob.id.as_str()): person(true) } });
+    live.wait_for_presence(&id, &[&ann], still).await;
+    // Later nothing is known about the call any more, except that he may still be there.
+    let alone = json!({ (lounge.as_str()): { (bob.id.as_str()): person(true) } });
+    live.wait_for_presence(&id, &[&ann], alone).await;
+
+    media.set(rooms);
+    media.wait_for(&lounge, &[&anns]).await;
+    let gone = json!({ (lounge.as_str()): { (ann.id.as_str()): person(false) } });
+    live.wait_for_presence(&id, &[&ann], gone).await;
 }

@@ -74,6 +74,28 @@ expect_name() {
     echo "ok: $1"
 }
 
+# Stands in for Docker, to answer with a version of Compose.
+mkdir "$work/bin"
+cat > "$work/bin/docker" <<'EOF'
+#!/bin/sh
+echo "$COMPOSE_VERSION"
+EOF
+chmod +x "$work/bin/docker"
+setup_with() {
+    COMPOSE_VERSION=$1 PATH="$work/bin:$PATH" ./setup.sh voice.example.org 203.0.113.5 2>&1
+}
+for version in 1.29.2 2.9.0 v2.23.3; do
+    if ! setup_with "$version" | grep -q 'too old' || [ -e .env ]; then
+        echo "FAIL: setup.sh accepted Compose $version" >&2
+        exit 1
+    fi
+done
+for version in 2.24.0 v2.24.6-desktop.1 2.40.3+ds1 5.0.0; do
+    setup_with "$version" >/dev/null || { echo "FAIL: setup.sh refused Compose $version" >&2; exit 1; }
+done
+rm .env
+echo "ok: setup refuses a Docker Compose that is too old"
+
 for address in 0.0.0.0 127.0.0.1 169.254.1.1 224.0.0.1 255.255.255.255 999.1.1.1 010.1.1.1; do
     if ./setup.sh voice.example.org "$address" >/dev/null 2>&1 || [ -e .env ]; then
         echo "FAIL: setup.sh accepted $address as the public address" >&2
@@ -118,9 +140,30 @@ expect "the admin API is not public" 404 "https://$site/twirp/livekit.RoomServic
 expect "joining needs a token" 401 "https://$site/rtc/validate?access_token=not-a-token"
 
 keys_before=$(cat secrets/livekit-keys.yaml)
+signing_key=$(cat secrets/call-signing-key)
 ./setup.sh localhost >/dev/null
-[ "$keys_before" = "$(cat secrets/livekit-keys.yaml)" ] || { echo "FAIL: setup.sh replaced the keys" >&2; exit 1; }
+if [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ] || [ "$signing_key" != "$(cat secrets/call-signing-key)" ]; then
+    echo "FAIL: setup.sh replaced the keys" >&2
+    exit 1
+fi
 echo "ok: running setup again keeps the keys"
+
+# As on a server from before calls had a signing key.
+mv secrets/call-signing-key "$work/signing-key"
+./setup.sh localhost >/dev/null
+added=$(cat secrets/call-signing-key)
+if ! printf %s "$added" | grep -Eqx '[0-9a-f]{64}' || [ "$added" = "$signing_key" ] ||
+    [ "$(stat -c '%a %u' secrets/call-signing-key)" != "600 $(stat -c %u secrets/livekit-keys.yaml)" ] ||
+    [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ]; then
+    echo "FAIL: setup.sh did not add a private signing key for calls to an older server" >&2
+    exit 1
+fi
+mv "$work/signing-key" secrets/call-signing-key
+if docker compose logs server | grep -q 'NULL9_CALL_SIGNING_KEY'; then
+    echo "FAIL: the server did not get its signing key for calls" >&2
+    exit 1
+fi
+echo "ok: the server gets a signing key for calls, and setup adds a missing one"
 
 password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
 echo "$password" | docker compose exec -T server /null9-server create-admin tester
@@ -177,6 +220,34 @@ restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "
 [ "$restored" = hello ] || { echo "FAIL: the shared file was not restored, got '$restored'" >&2; exit 1; }
 echo "ok: shared files are restored too"
 
+leftover=files/ff/00000000-0000-4000-8000-0000000000ff
+stray=files/zz/$file
+mkdir -p files/ff files/zz files/partial
+echo stray > "$stray"
+echo left > "$leftover"
+echo arriving > files/partial/00000000-0000-4000-8000-0000000000ff
+if echo no | ./clear-files.sh >/dev/null || [ ! -e "$leftover" ]; then
+    echo "FAIL: clear-files.sh went on without a yes" >&2
+    exit 1
+fi
+if echo yes | flock files ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ] ||
+    flock files ./restore.sh "$work/backup" >/dev/null 2>&1; then
+    echo "FAIL: clear-files.sh and restore.sh can run at the same time" >&2
+    exit 1
+fi
+docker compose stop database 2>/dev/null
+if echo yes | ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ]; then
+    echo "FAIL: clear-files.sh went on without the database" >&2
+    exit 1
+fi
+docker compose up -d --wait 2>/dev/null
+echo yes | ./clear-files.sh >/dev/null
+if [ -e "$leftover" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
+    echo "FAIL: clear-files.sh did not delete exactly the leftover file" >&2
+    exit 1
+fi
+expect "a file in a message is not cleared" 200 "https://$site/api/v1/files/$file" "$session"
+
 postgres_image=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q database)")
 as_server() {
     docker run --rm --network none --user 65532 -v null9-test_database-socket:/var/run/postgresql \
@@ -199,11 +270,11 @@ if ! docker compose logs database | grep -q 'duplicate key' || docker compose lo
 fi
 echo "ok: the database log leaves out what people wrote"
 
-if docker compose logs 2>&1 | grep -qF -e "$session" -e "$signed_out" -e "$call" -e "$password"; then
-    echo "FAIL: a token or password is in the logs" >&2
+if docker compose logs 2>&1 | grep -qF -e "$session" -e "$signed_out" -e "$call" -e "$password" -e "$signing_key"; then
+    echo "FAIL: a token, key or password is in the logs" >&2
     exit 1
 fi
-echo "ok: no token or password in the logs"
+echo "ok: no token, key or password in the logs"
 
 printf 'LIVEKIT_API_KEY=%s\nLIVEKIT_API_SECRET=%s\n' "${keys_before%%: *}" "${keys_before#*: }" > "$work/lk.env"
 docker run --rm --network host --env-file "$work/lk.env" -e LIVEKIT_LEGACY_AUTH=1 \

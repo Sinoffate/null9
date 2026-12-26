@@ -6,6 +6,7 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../state/app_model.dart';
+import '../state/call_volumes.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/look.dart';
@@ -54,15 +55,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Session get _session => widget.session;
 
+  late final CallVolumes _volumes;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _volumes = CallVolumes(_session.calls, widget.settings);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _volumes.dispose();
     super.dispose();
   }
 
@@ -240,6 +245,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   key: ValueKey(channel.id),
                   session: session,
                   channel: channel,
+                  volumes: _volumes,
                 )
               : TimelineView(
                   key: ValueKey(channel.id),

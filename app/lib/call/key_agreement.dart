@@ -35,7 +35,11 @@ class KeyAgreement {
     this._join = CallGroup.join,
   });
 
-  static const _tooOften = Duration(seconds: 5);
+  /// How long to wait after the server refused something for now.
+  static const _tryAgainAfter = Duration(seconds: 5);
+
+  /// The server removes a device that has not come back by then.
+  static const _resumeWithin = Duration(seconds: 30);
 
   final String channelId;
   final CallDevice _device;
@@ -81,6 +85,10 @@ class KeyAgreement {
   Uint8List? _serverKey;
   Timer? _timer;
 
+  /// Runs until the server has resumed the call on this connection.
+  Timer? _resumeLimit;
+  Timer? _resumeAgain;
+
   bool get _isActive => _phase == KeyPhase.joining || _phase == KeyPhase.ready;
 
   /// Enters the call. Only the person may do this after [KeyPhase.notPrivate].
@@ -100,10 +108,21 @@ class KeyAgreement {
     final group = _group;
     if (!_isActive) return;
     if (group == null) return join();
+    _resumed();
+    _resumeLimit = Timer(_resumeWithin, join);
+    _resume(group);
+  }
+
+  void _resume(CallGroup group) {
     _tellGroup('call_resume', {
       'epoch': group.epoch(),
       'confirmation_tag': base64Encode(group.confirmationTag()),
     });
+  }
+
+  void _resumed() {
+    _resumeLimit?.cancel();
+    _resumeAgain?.cancel();
   }
 
   /// Takes any message from the server, and ignores those that are not for this call.
@@ -145,6 +164,8 @@ class KeyAgreement {
     final group = _group;
     if (group == null) return;
     switch (message['type']) {
+      case 'call_resumed':
+        _resumed();
       case 'call_proposals':
         _proposals(group, message);
       case 'call_commit':
@@ -276,14 +297,42 @@ class KeyAgreement {
       // Resuming comes first, and joining again when that is refused too.
       return about == 'call_resume' ? join() : reconnected();
     }
-    if (about != 'call_join') return;
-    if (code == 'slow_down') {
-      _timer?.cancel();
-      _timer = Timer(_tooOften, join);
-    } else {
-      reason = _word(code);
-      _stop(KeyPhase.ended);
+    switch (about) {
+      case 'call_join' when code == 'slow_down':
+        _joinLater();
+      case 'call_join':
+        _refuse(code);
+      case 'call_resume':
+        _resumeRefused(code);
+      case 'call_rejected' || 'call_out_of_step'
+          when _phase == KeyPhase.joining && _groupId == null:
+        // The server still counts us in, so nothing more would come.
+        code == 'forbidden' ? _refuse(code) : _joinLater();
     }
+  }
+
+  void _resumeRefused(Object? code) {
+    final group = _group;
+    if (group == null) return;
+    switch (code) {
+      case 'slow_down' || 'unavailable':
+        _resumeAgain?.cancel();
+        _resumeAgain = Timer(_tryAgainAfter, () => _resume(group));
+      case 'forbidden':
+        _refuse(code);
+      default:
+        join();
+    }
+  }
+
+  void _refuse(Object? code) {
+    reason = _word(code);
+    _stop(KeyPhase.ended);
+  }
+
+  void _joinLater() {
+    _timer?.cancel();
+    _timer = Timer(_tryAgainAfter, join);
   }
 
   /// Uses the group's current epoch.
@@ -304,11 +353,12 @@ class KeyAgreement {
   /// about this one are ignored.
   void _stop(KeyPhase next) {
     _timer?.cancel();
+    _resumed();
     _phase = next;
     members = const [];
     code = const [];
     _onChanged();
-    _keys.clear();
+    unawaited(_keys.clear());
     _group?.stop();
     _group = null;
     _groupId = null;
