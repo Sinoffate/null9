@@ -11,9 +11,15 @@
 			wrap json
 		}
 	}
+	# Who may say which address a caller really has: this machine, or with
+	# --proxy-port, the other web proxy.
+	servers {
+		trusted_proxies static {$NULL9_PROXIES}
+		trusted_proxies_strict
+	}
 }
 
-{$NULL9_DOMAIN} {
+{$NULL9_SITE} {
 	# Only the paths the app needs. The media server's admin API stays private
 	# to this machine.
 	@calls path /rtc /rtc/*
@@ -21,7 +27,10 @@
 		reverse_proxy 127.0.0.1:7880
 	}
 	handle /api/* {
-		reverse_proxy 127.0.0.1:7879
+		reverse_proxy 127.0.0.1:7879 {
+			# Sign-in limits are for each address, so pass on the caller's own.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle / {
 		respond "This is a Null9 server."

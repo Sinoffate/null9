@@ -3,17 +3,28 @@
 # existing keys.
 set -eu
 
-if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "Usage: $0 <domain> [public IPv4 address]" >&2
-    exit 2
-fi
-
 fail() {
     echo "Error: $1" >&2
     exit 1
 }
 
+proxy_port=
+if [ "${1:-}" = --proxy-port ] && [ $# -ge 2 ]; then
+    proxy_port=$2
+    case $proxy_port in
+        '' | 0* | *[!0-9]* | ??????*) fail "'$proxy_port' is not a port number, such as 8480" ;;
+    esac
+    [ "$proxy_port" -le 65535 ] || fail "'$proxy_port' is not a port number, such as 8480"
+    shift 2
+fi
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
+    echo "Usage: $0 [--proxy-port <port>] <domain> [public IPv4 address]" >&2
+    echo "Use --proxy-port when another web proxy on this machine already has ports 80 and 443." >&2
+    exit 2
+fi
+
 domain=$1
+again="$0 ${proxy_port:+--proxy-port $proxy_port }$domain <address>"
 case $domain in
     '' | *[!A-Za-z0-9.-]*) fail "'$domain' is not a domain name, such as voice.example.org" ;;
 esac
@@ -30,7 +41,7 @@ echo "$ip" | awk -F. '
 case $domain:$ip in
     localhost:127.*) ;;
     *:0.* | *:127.* | *:169.254.* | *:22[4-9].* | *:2[3-5][0-9].*)
-        fail "other machines can't reach $ip. Give this server's public address: $0 $domain <address>"
+        fail "other machines can't reach $ip. Give this server's public address: $again"
         ;;
 esac
 case $ip in
@@ -38,7 +49,7 @@ case $ip in
     100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | \
     10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*)
         echo "Warning: $ip is not a public address, so only people on the same network can call." >&2
-        echo "For others, give the public address as well: $0 $domain <address>" >&2
+        echo "For others, give the public address as well: $again" >&2
         ;;
 esac
 
@@ -71,6 +82,13 @@ NULL9_DOMAIN=$domain
 NULL9_PUBLIC_IP=$ip
 NULL9_USER=$owner
 EOF
+if [ -n "$proxy_port" ]; then
+    cat >> .env <<EOF
+NULL9_SITE=http://:$proxy_port
+NULL9_PROXIES=private_ranges
+EOF
+    echo "Point your web proxy for https://$domain at http://<this machine's address>:$proxy_port."
+fi
 
 echo "Null9 will be at https://$domain, with calls on $ip."
 echo "Start it with: docker compose up -d"
