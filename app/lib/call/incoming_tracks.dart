@@ -31,7 +31,11 @@ class CallConnections {
   final Future<void> Function(rtc.RTCRtpReceiver receiver) decrypt;
 
   /// Puts encryption on a sender, before anything is agreed that it could send.
-  final Future<void> Function(rtc.RTCRtpSender sender) encrypt;
+  final Future<void> Function(
+    rtc.RTCRtpSender sender,
+    rtc.MediaStreamTrack track,
+  )
+  encrypt;
 
   /// Runs just before the kit decides whether to use one of the server's addresses.
   void Function()? beforeAddress;
@@ -176,7 +180,7 @@ class _Connection extends RTCPeerConnectionNative {
       // Stays so if anything here fails.
       _isUnprotected = true;
       final added = await add();
-      await _call.encrypt(senderOf(added));
+      await _call.encrypt(senderOf(added), track);
       _isUnprotected = wasUnprotected;
       return added;
     });

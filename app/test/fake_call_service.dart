@@ -5,6 +5,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/whispers.dart';
 
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
@@ -104,6 +105,25 @@ class FakeCallService implements CallService {
 
   @override
   Future<void> setMuted(bool muted) async => _change(isMuted: muted);
+
+  List<WhisperTarget> whisperTargets = const [];
+
+  @override
+  Future<void> setWhisperTargets(List<WhisperTarget> targets) async =>
+      whisperTargets = targets;
+  @override
+  Future<void> startWhisper(String keyId) async {}
+  @override
+  Future<void> stopWhisper() async {}
+  @override
+  Future<void> loseWhisperKey() async {}
+  @override
+  Future<void> answerWhisper(
+    WhisperDevice device, {
+    required bool mayListen,
+  }) async {}
+  @override
+  Future<void> askAboutWhispersAgain() async {}
 
   bool _wasMuted = false;
 

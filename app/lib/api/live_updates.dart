@@ -121,7 +121,9 @@ sealed class LiveUpdate {
     'call_moved' => _moderated(json, CallModeration.moved),
     'notifications_changed' => const LiveNotificationsChanged(),
     // The rest of these are about its keys.
-    final String type when type.startsWith('call_') => LiveCall(json),
+    final String type
+        when type.startsWith('call_') || type.startsWith('whisper_') =>
+      LiveCall(json),
     _ => null,
   };
 
@@ -166,7 +168,7 @@ class LiveCallModeration extends LiveUpdate {
   final String? toChannelId;
 }
 
-/// Something about the keys of a call, as `docs/call-key-messages.md` describes.
+/// Something about the keys of a call or a whisper, as `docs/call-key-messages.md` describes.
 class LiveCall extends LiveUpdate {
   const LiveCall(this.message);
   final Json message;

@@ -11,6 +11,7 @@ import '../call/call_access.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
+import '../call/whisper_agreement.dart';
 import '../permissions/models.dart';
 import '../voice_input/voice_input.dart';
 import 'code_checks.dart';
@@ -78,6 +79,7 @@ class Session extends ChangeNotifier {
       onSignedOut: _onSignedOut,
       onAccountDeleted: onAccountDeleted,
     );
+    _live.status.addListener(_onLiveStatus);
     codeChecks = CodeChecks(
       calls.state,
       usernameOf: (userId) => _members[_callServerId]?[userId]?.username,
@@ -159,6 +161,8 @@ class Session extends ChangeNotifier {
   final _callDevices = CallDevices();
   final _callMessages = StreamController<Json>.broadcast(sync: true);
   final _callConnections = StreamController<void>.broadcast(sync: true);
+  final _callDisconnections = StreamController<void>.broadcast(sync: true);
+  final _whisperAnswers = WhisperAnswers();
   final _notificationChanges = StreamController<void>.broadcast();
   final _ended = Completer<void>();
 
@@ -254,7 +258,12 @@ class Session extends ChangeNotifier {
   Map<String, int> pause() {
     _isPaused = true;
     _live.stop();
+    _callDisconnections.add(null);
     return _wasReady ? Map.of(_cursors) : const {};
+  }
+
+  void _onLiveStatus() {
+    if (!liveStatus.value.isConnected) _callDisconnections.add(null);
   }
 
   /// Gets everything that was missed since [pause].
@@ -1205,6 +1214,7 @@ class Session extends ChangeNotifier {
     if (_isCallOpen) unawaited(leaveCall());
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
+    _live.status.removeListener(_onLiveStatus);
     codeChecks.dispose();
     _startAgain?.cancel();
     _live.stop();
@@ -1225,6 +1235,7 @@ class Session extends ChangeNotifier {
       _lostChannels,
       _callMessages,
       _callConnections,
+      _callDisconnections,
       _notificationChanges,
     ]) {
       unawaited(stream.close());
@@ -1253,6 +1264,13 @@ class _CallKeyChannel implements KeyChannel {
   Stream<void> get reconnections => _session._callConnections.stream;
 
   @override
+  Stream<void> get disconnections => _session._callDisconnections.stream;
+
+  @override
+  bool get isConnected =>
+      !_session._isPaused && _session.liveStatus.value.isConnected;
+
+  @override
   void send(Json message) => _session._live.send(message);
 
   @override
@@ -1260,4 +1278,24 @@ class _CallKeyChannel implements KeyChannel {
 
   @override
   String nameOf(String userId) => _session.nameOf(userId, serverId: _serverId);
+
+  // Nothing is remembered from other calls yet (#214).
+  @override
+  DeviceTrust trustOf(String userId, String deviceKey) =>
+      DeviceTrust.notVerified;
+
+  @override
+  WhisperAnswers get whisperAnswers => _session._whisperAnswers;
+
+  // The app can't show who whispers yet (#220).
+  @override
+  bool acceptsWhispersFrom(String userId) => false;
+
+  @override
+  Future<({String server, String token})> whisperAccess(
+    String channelId,
+  ) async {
+    final grant = await _session.api.whisperTo(channelId);
+    return (server: grant.url, token: grant.token);
+  }
 }

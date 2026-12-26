@@ -1038,7 +1038,7 @@ void main() {
   ) async {
     final us = await CallConnections(
       decrypt: (_) async {},
-      encrypt: (_) async => throw StateError('refused'),
+      encrypt: (_, _) async => throw StateError('refused'),
     ).connect({});
     addTearDown(us.close);
     final microphone = await GatedMicrophone.open(() => false);
@@ -1054,7 +1054,7 @@ void main() {
     final attached = Completer<void>();
     final us = await CallConnections(
       decrypt: (_) async {},
-      encrypt: (_) => attached.future,
+      encrypt: (_, _) => attached.future,
     ).connect({});
     addTearDown(us.close);
     final microphone = await GatedMicrophone.open(() => false);
@@ -1072,7 +1072,7 @@ void main() {
   testWidgets('nothing is added while an offer is being made', (tester) async {
     final us = await CallConnections(
       decrypt: (_) async {},
-      encrypt: (_) async {},
+      encrypt: (_, _) async {},
     ).connect({});
     addTearDown(us.close);
     final microphone = await GatedMicrophone.open(() => false);
@@ -1096,7 +1096,7 @@ void main() {
     var decrypted = 0;
     final connections = CallConnections(
       decrypt: (_) async => decrypted++,
-      encrypt: (_) async {},
+      encrypt: (_, _) async {},
     );
     final them = await rtc.createPeerConnection({});
     final us = await connections.connect({});

@@ -525,3 +525,14 @@ class CallGrant {
   final String token;
   final ScreenLimits screenLimits;
 }
+
+class WhisperGrant {
+  const WhisperGrant({required this.url, required this.token});
+
+  WhisperGrant.fromJson(Json json)
+    : url = json['url'] as String,
+      token = json['token'] as String;
+
+  final String url;
+  final String token;
+}

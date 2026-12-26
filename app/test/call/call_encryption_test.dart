@@ -9,6 +9,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart'
 import 'package:flutter_webrtc/src/native/rtc_rtp_receiver_impl.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:null9/call/call_encryption.dart';
+import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/share_support.dart';
 
 class _Room extends Fake implements Room {
@@ -51,9 +52,13 @@ class _Person extends Fake implements RemoteParticipant {
 }
 
 class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
-  _Publication(this.track);
+  _Publication(this.track, {this.name = 'microphone'});
   @override
   final RemoteTrack track;
+  @override
+  final String name;
+  @override
+  final TrackSource source = TrackSource.microphone;
 }
 
 /// The media library, with one receiver that says what a test wants.
@@ -209,8 +214,12 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
-    Future<_Publication> start(WidgetTester tester, String person) async {
-      final publication = _Publication(_Track(receiver));
+    Future<_Publication> start(
+      WidgetTester tester,
+      String person, {
+      String name = 'microphone',
+    }) async {
+      final publication = _Publication(_Track(receiver), name: name);
       room.events.emit(
         TrackSubscribedEvent(
           participant: _Person(person),
@@ -331,6 +340,58 @@ void main() {
       receiver.decoded += 480;
       await tester.pump(const Duration(seconds: 1));
       expect(encryption.isWorkingOn(next), isFalse);
+    });
+
+    /// Lets us hear a whisper from Ann, whose voice in the call has another key.
+    MediaKeys hearAnn() =>
+        encryption.hearWhisper('whisper:g', speaker: 'ann')
+          ..load(3, {'whisper:g': _key(7)});
+
+    testReceiver('gives a whisper its own key, and nothing else', (
+      tester,
+    ) async {
+      hearAnn();
+      final whisper = await start(tester, 'ann', name: 'whisper:g');
+      expect(library.keys[('receiver', 3)], _key(7));
+      expect(encryption.ownerOf(whisper), 'whisper:g');
+      await library.report('ok');
+      expect(encryption.isWorkingOn(whisper), isTrue);
+      encryption.stopHearing('whisper:g');
+      expect(encryption.isWorkingOn(whisper), isFalse);
+    });
+
+    testReceiver('never gives a call key to something named a whisper', (
+      tester,
+    ) async {
+      hearAnn();
+      for (final (person, name) in [
+        ('ben', 'whisper:g'),
+        ('ann', 'whisper:other'),
+      ]) {
+        final track = await start(tester, person, name: name);
+        expect(library.keys[('receiver', 3)], isNull);
+        await library.report('ok');
+        expect(encryption.isWorkingOn(track), isFalse);
+      }
+    });
+
+    testReceiver('has only one kind of key when it changes over', (
+      tester,
+    ) async {
+      final keys = hearAnn();
+      final whisper = await start(tester, 'ann', name: 'whisper:g');
+      await stop(tester, whisper, 'ann');
+      await start(tester, 'ben');
+      expect(library.keys[('receiver', 3)], _key(3));
+      // The whisper goes on elsewhere, or ends. Neither touches this receiver.
+      keys.load(4, {'whisper:g': _key(8)});
+      await tester.pump();
+      expect(library.keys[('receiver', 4)], isNull);
+      unawaited(keys.clear());
+      await tester.pump();
+      expect(library.keys[('receiver', 3)], _key(3));
+      await start(tester, 'ann', name: 'whisper:gone');
+      expect(library.keys[('receiver', 3)], isNot(_key(3)));
     });
 
     testReceiver('only pauses while a key is missing', (tester) async {

@@ -32,6 +32,7 @@ class KeyAgreement {
     required this._keys,
     required this._send,
     required this._onChanged,
+    this._isTaken = _isNeverTaken,
     this._create = CallGroup.create,
     this._join = CallGroup.join,
   });
@@ -50,6 +51,10 @@ class KeyAgreement {
   /// Runs after every change, and always before the server hears of it. When [phase] is
   /// no longer [KeyPhase.ready], sending and playing must stop before this returns.
   final void Function() _onChanged;
+
+  /// Whether something else uses a group with this id, such as a whisper.
+  final bool Function(String groupId) _isTaken;
+  static bool _isNeverTaken(String groupId) => false;
 
   final CallGroup Function({
     required CallDevice device,
@@ -84,6 +89,9 @@ class KeyAgreement {
   /// The group that we are in, or were told to make or wait for.
   String? _groupId;
   Uint8List? _serverKey;
+
+  /// The key that the server signs with, while we are in the group.
+  Uint8List? get serverKey => _phase == KeyPhase.ready ? _serverKey : null;
   Timer? _timer;
 
   /// Runs until the server has resumed the call on this connection.
@@ -146,6 +154,7 @@ class KeyAgreement {
       case 'call_wait':
         final id = message.text('group_id');
         final serverKey = message.bytes('server_key');
+        if (_isTaken(id)) return;
         _stop(KeyPhase.joining);
         _groupId = id;
         _serverKey = serverKey;
@@ -179,6 +188,7 @@ class KeyAgreement {
   void _createGroup(Map<String, Object?> message) {
     final id = message.text('group_id');
     final serverKey = message.bytes('server_key');
+    if (_isTaken(id)) return;
     _stop(KeyPhase.joining);
     final CallGroup group;
     try {
@@ -187,6 +197,7 @@ class KeyAgreement {
       return; // The server gives this up after 10 seconds.
     }
     _groupId = id;
+    _serverKey = serverKey;
     _enter(group);
     _tellGroup('call_group_created', {
       'group_info': base64Encode(group.takeGroupInfo()!),

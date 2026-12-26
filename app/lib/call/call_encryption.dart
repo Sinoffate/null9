@@ -12,6 +12,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'media_gate.dart';
 import 'media_keys.dart';
 import 'readable.dart';
+import 'whisper_agreement.dart';
 
 /// Encrypts everything sent, decrypts everything received, and checks both.
 ///
@@ -32,21 +33,117 @@ class CallEncryption extends E2EEManager {
   static Future<CallEncryption> withKeyForEach(String me) async {
     final provider = await _Keys.create(shared: false);
     final encryption = CallEncryption._(provider);
-    encryption.keys = MediaKeys(
+    encryption.keys = encryption._makeKeys(
+      me,
+      onFailed: () => encryption.onSendingFailed?.call(),
+    );
+    return encryption;
+  }
+
+  /// A place for keys under the name [me]. What is sent with them uses that name too.
+  MediaKeys _makeKeys(
+    String me, {
+    required void Function() onFailed,
+    void Function(int slot)? onUsing,
+  }) {
+    late final MediaKeys made;
+    return made = MediaKeys(
       me: me,
       write: (place, slot, key) async {
-        final isSet = await provider.keyProvider.setKey(
+        final isSet = await keyProvider.keyProvider.setKey(
           participantId: place,
           index: slot,
           key: key,
         );
         if (!isSet) throw StateError('The media library refused a key.');
       },
-      use: encryption._sendWith,
-      onFailed: () => encryption.onSendingFailed?.call(),
+      use: (slot) async {
+        await _sendWith(made, slot);
+        onUsing?.call(slot);
+      },
+      onFailed: onFailed,
     );
-    return encryption;
   }
+
+  // Whispers. Each has keys and tracks of its own, which never mix with those of the call.
+
+  final _sentWhispers = <LocalTrack, SentWhisperKeys>{};
+  final _heardWhispers = <String, ({String speaker, MediaKeys keys})>{};
+
+  /// Makes a place for the keys of a whisper that we send. [onChanged] runs when they are
+  /// in use, and [onFailed] when it cannot be encrypted.
+  SentWhisperKeys sendWhisper(
+    String name, {
+    required void Function() onChanged,
+    required void Function() onFailed,
+  }) {
+    late final SentWhisperKeys made;
+    return made = SentWhisperKeys._(
+      name,
+      _makeKeys(
+        name,
+        onFailed: onFailed,
+        onUsing: (slot) {
+          made._slot = slot;
+          onChanged();
+        },
+      ),
+      onFailed,
+    );
+  }
+
+  /// Everything sent on [track] is encrypted with [whisper] and nothing else. Call this
+  /// before publishing it.
+  void useFor(LocalTrack track, SentWhisperKeys whisper) =>
+      _sentWhispers[track] = whisper;
+
+  /// Call this once [track] has stopped for good.
+  void forgetTrack(LocalTrack track) => _sentWhispers.remove(track);
+
+  /// Lets us hear the whisper [name] from [speaker], who is an identity in the room.
+  MediaKeys hearWhisper(String name, {required String speaker}) {
+    final keys = _makeKeys(name, onFailed: () => stopHearing(name));
+    _heardWhispers[name] = (speaker: speaker, keys: keys);
+    return keys;
+  }
+
+  /// Whether [name] is a whisper that we can hear from [speaker].
+  bool isHearing(String name, {required String speaker}) =>
+      _heardWhispers[name]?.speaker == speaker;
+
+  /// The names of the whispers that we can hear.
+  Iterable<String> get heardWhispers => _heardWhispers.keys;
+
+  /// Closes the whisper [name] for good.
+  void stopHearing(String name) {
+    _heardWhispers.remove(name);
+    for (final MapEntry(key: track, value: owner) in _owners.entries.toList()) {
+      if (owner == name) _close(track);
+    }
+  }
+
+  /// The keys that something from someone else must use, and the name that they are under.
+  /// With null, it is never opened. What the media server says here is not trusted: with
+  /// the wrong keys, there is nothing to hear.
+  ({String name, MediaKeys keys})? _keysFor(TrackSubscribedEvent event) {
+    final call = keys;
+    if (call == null) return null;
+    final sender = event.participant.identity;
+    final name = event.publication.name;
+    if (!Whisper.isName(name)) return (name: sender, keys: call);
+    final whisper = _heardWhispers[name];
+    final isIt =
+        whisper != null &&
+        whisper.speaker == sender &&
+        event.publication.source == TrackSource.microphone;
+    return isIt ? (name: name, keys: whisper.keys) : null;
+  }
+
+  /// Whether what we send on [track] has the keys that it should have.
+  bool _hasRightKeys(Track track) =>
+      track is! LocalTrack ||
+      keys == null ||
+      _own[track]?.keys == (_sentWhispers[track]?.keys ?? keys);
 
   /// The key of each person, or null with a test key.
   MediaKeys? keys;
@@ -54,9 +151,9 @@ class CallEncryption extends E2EEManager {
   /// Whether we are in the group of the call. Without it, nothing is sent or played.
   bool hasKeys = true;
 
-  Future<void> _sendWith(int slot) async {
+  Future<void> _sendWith(MediaKeys keys, int slot) async {
     for (final sender in _senders.values.toList()) {
-      if (!sender.mayStart) continue;
+      if (!sender.mayStart || sender.keys != keys) continue;
       var isSet = false;
       try {
         isSet = await sender.start(slot);
@@ -93,7 +190,10 @@ class CallEncryption extends E2EEManager {
   /// Whether a track may be sent or played.
   bool isWorkingOn(TrackPublication publication) => switch (publication.track) {
     final track? =>
-      hasKeys && _gate.isOpen(track) && _readable.isReadable(track),
+      hasKeys &&
+          _gate.isOpen(track) &&
+          _readable.isReadable(track) &&
+          _hasRightKeys(track),
     null => false,
   };
 
@@ -155,7 +255,7 @@ class CallEncryption extends E2EEManager {
         final cryptor = _incoming[receiver];
         if (cryptor == null || cryptor.track != track) return;
         cryptor.release();
-        unawaited(keys?.place(receiver!, null));
+        unawaited(cryptor.keys?.place(receiver!, null));
       });
   }
 
@@ -171,7 +271,8 @@ class CallEncryption extends E2EEManager {
     // The server may never say that what this receiver carried before has ended.
     if (cryptor.track case final old? when old != track) _close(old);
     _received[event.publication] = track;
-    final owner = _owners[track] = event.participant.identity;
+    final right = _keysFor(event);
+    final owner = _owners[track] = right?.name ?? event.participant.identity;
     _gate.add(track);
     cryptor.release();
     cryptor.track = track;
@@ -182,10 +283,14 @@ class CallEncryption extends E2EEManager {
         _incoming[receiver] == cryptor &&
         _received[event.publication] == track;
 
-    if (keys case final keys?) {
+    if (keys != null) {
+      final before = cryptor.keys;
+      cryptor.keys = right?.keys;
+      if (before != right?.keys) await before?.place(receiver!, null);
+      if (right == null || !isCurrent()) return;
       final hadKeys = cryptor.hasHadKeys;
       cryptor.hasHadKeys = true;
-      await keys.place(receiver!, owner);
+      await right.keys.place(receiver!, owner);
       // Its last report was about someone else's keys, and the library does not repeat
       // it. So wait until something is decoded with these ones.
       if (hadKeys && !await _isDecoding(track, isCurrent)) return;
@@ -229,7 +334,12 @@ class CallEncryption extends E2EEManager {
   Future<void> decrypt(rtc.RTCRtpReceiver receiver) async {
     if (_isStopped) throw StateError('The call has ended.');
     // A rebuilt connection uses the same names again. This one starts without keys.
-    await keys?.place(receiver.receiverId, null);
+    for (final keys in [
+      ?keys,
+      for (final one in _heardWhispers.values) one.keys,
+    ]) {
+      await keys.place(receiver.receiverId, null);
+    }
     final cryptor = _Cryptor(
       await rtc.frameCryptorFactory.createFrameCryptorForRtpReceiver(
         participantId: receiver.receiverId,
@@ -286,7 +396,11 @@ class CallEncryption extends E2EEManager {
     onChanged = onSendingFailed = null;
     _gate.clear();
     // The provider takes no more keys once it is gone.
-    await keys?.clear();
+    await Future.wait([
+      ?keys?.clear(),
+      for (final one in _sentWhispers.values) one.keys.clear(),
+      for (final one in _heardWhispers.values) one.keys.clear(),
+    ]);
     await _events?.dispose();
     for (final cryptor in {
       ..._senders.values,
@@ -305,8 +419,16 @@ class CallEncryption extends E2EEManager {
 
   /// Puts encryption on a sender before it can send. On a slot without a key, the
   /// library drops everything, until [_open].
-  Future<void> encrypt(rtc.RTCRtpSender sender) async {
+  Future<void> encrypt(
+    rtc.RTCRtpSender sender,
+    rtc.MediaStreamTrack track,
+  ) async {
     if (_isStopped) throw StateError('The call has ended.');
+    final whisper = _sentWhispers.entries
+        .where((one) => one.key.mediaStreamTrack.id == track.id)
+        .firstOrNull
+        ?.value;
+    final keys = whisper?.keys ?? this.keys;
     final cryptor = _Cryptor(
       await rtc.frameCryptorFactory.createFrameCryptorForRtpSender(
         // With a test key, everyone uses the same one.
@@ -315,6 +437,8 @@ class CallEncryption extends E2EEManager {
         algorithm: rtc.Algorithm.kAesGcm,
         keyProvider: keyProvider.keyProvider,
       ),
+      keys: keys,
+      onFailed: whisper?._onFailed,
     );
     if (_senders[sender.senderId] case final old?) {
       old.release();
@@ -335,7 +459,8 @@ class CallEncryption extends E2EEManager {
     if (_isStopped || !_senders.containsValue(cryptor)) return;
     cryptor.mayStart = true;
     // Without a key yet, [_sendWith] starts it.
-    final slot = keys == null ? 0 : keys!.slot;
+    final keys = cryptor.keys;
+    final slot = keys == null ? 0 : keys.slot;
     if (slot == null) return;
     var isSet = false;
     try {
@@ -343,7 +468,7 @@ class CallEncryption extends E2EEManager {
     } catch (_) {
       // The track may have gone, and then this does not matter.
     }
-    if (!isSet && _senders.containsValue(cryptor)) onSendingFailed?.call();
+    if (!isSet && _senders.containsValue(cryptor)) _failSending(cryptor);
   }
 
   /// Checks the encryption of what is now being sent.
@@ -409,8 +534,14 @@ class CallEncryption extends E2EEManager {
     if (!_gate.isWatching(track)) return;
     _gate.fail(track);
     onChanged?.call();
-    if (publication is LocalTrackPublication) onSendingFailed?.call();
+    if (publication is LocalTrackPublication) {
+      _failSending(_own[track], _sentWhispers[track]?._onFailed);
+    }
   }
+
+  /// A whisper that fails ends alone. Anything else ends the call.
+  void _failSending(_Cryptor? cryptor, [void Function()? onFailed]) =>
+      (onFailed ?? cryptor?.onFailed ?? onSendingFailed)?.call();
 
   /// Reads the codec from the media library here, not from the server's word.
   static Future<String?> _codecInUse(Track? track) async {
@@ -429,10 +560,23 @@ class CallEncryption extends E2EEManager {
   }
 }
 
+/// The keys of a whisper that we send.
+class SentWhisperKeys {
+  SentWhisperKeys._(this.name, this.keys, this._onFailed);
+
+  final String name;
+  final MediaKeys keys;
+  final void Function() _onFailed;
+  int? _slot;
+
+  /// Whether the media library has switched to the key of [epoch].
+  bool isUsing(int epoch) => _slot == MediaKeys.slotOf(epoch);
+}
+
 /// The library's encryption on one sender or receiver. It reports only changes, so
 /// this remembers the last one.
 class _Cryptor {
-  _Cryptor(this._cryptor) {
+  _Cryptor(this._cryptor, {this.keys, this.onFailed}) {
     _cryptor.onFrameCryptorStateChanged = (_, state) {
       if (state == rtc.FrameCryptorState.FrameCryptorStateMissingKey &&
           !_dropped.isCompleted) {
@@ -445,6 +589,12 @@ class _Cryptor {
   }
 
   final rtc.FrameCryptor _cryptor;
+
+  /// Whose keys it uses. A receiver gets others when it carries something else.
+  MediaKeys? keys;
+
+  /// What to do when it can't encrypt, if that does not end the call.
+  final void Function()? onFailed;
   rtc.FrameCryptorState? lastReport;
   void Function(rtc.FrameCryptorState state)? _onReport;
 

@@ -606,6 +606,12 @@ class FakeNull9Api implements Null9Api {
     return grant;
   }
 
+  @override
+  Future<WhisperGrant> whisperTo(String channelId) async {
+    _check('whisper $channelId');
+    return WhisperGrant(url: grant.url, token: grant.token);
+  }
+
   NotificationSettings notifications = const NotificationSettings();
 
   /// Holds back the notification settings until it completes.

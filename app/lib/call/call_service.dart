@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'call_access.dart';
 import 'noise_removal.dart';
 import 'share_support.dart';
+import 'whispers.dart';
 
 /// Everything the app needs from a call.
 ///
@@ -74,6 +75,29 @@ abstract interface class CallService {
   /// Sets the server's limits, for this share and later ones.
   Future<void> limitShare(ShareLimits limits);
 
+  /// Sets everyone whom this person can whisper to, for this call and later ones. Each
+  /// target gets ready at once, so that pressing its key waits for nothing.
+  Future<void> setWhisperTargets(List<WhisperTarget> targets);
+
+  /// The person pressed the key of some targets. This closes the normal microphone and
+  /// then opens the whisper. A muted person can whisper too, but not one who may not
+  /// speak. Nobody hears anything while the whisper is not ready.
+  Future<void> startWhisper(String keyId);
+
+  /// The app saw that the key was released, or the person turned their microphone on.
+  /// Never call this for any other reason: they may still be whispering.
+  Future<void> stopWhisper();
+
+  /// The app can't tell any more whether the key is down, for example because its window
+  /// or the device lost the focus. Nobody hears the person until [stopWhisper].
+  Future<void> loseWhisperKey();
+
+  /// Whether a device in [WhisperTo.asking] may listen.
+  Future<void> answerWhisper(WhisperDevice device, {required bool mayListen});
+
+  /// Asks again about everyone whom the person left out.
+  Future<void> askAboutWhispersAgain();
+
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
 }
@@ -116,6 +140,7 @@ class CallState {
     this.code,
     this.notPrivate = NotPrivate.agreeing,
     this.notice,
+    this.whispers = const CallWhispers(),
   });
 
   final CallPhase phase;
@@ -145,6 +170,8 @@ class CallState {
 
   /// Why the call ended, when the person did not end it.
   final String? notice;
+
+  final CallWhispers whispers;
 }
 
 @immutable
