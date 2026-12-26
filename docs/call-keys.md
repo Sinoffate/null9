@@ -77,6 +77,18 @@ ends, or a moderator lets the person back in, none of their devices is:
 This also covers people who lose permission to join the channel. Leaving, or losing
 connection, does not block anyone from coming back.
 
+New keys are not enough on their own. Someone whose app has lost the Null9 server keeps
+talking with the old key, because the call carries on without that server. So as soon as
+the removal is recorded, without waiting for the commit, the server also:
+
+- disconnects the person's devices from the media server
+- gives them no new call token while the block lasts
+- watches for them on the media server, and disconnects them again if they return with a
+  token that has not expired yet
+
+It does the first step again after a restart, for every removal it has on record. If it
+cannot reach the media server, it keeps trying, and the moderator sees "not yet removed".
+
 ### When a commit does not work
 
 A member can send a commit that follows these rules but that other members cannot use,
@@ -87,18 +99,20 @@ known to someone who was just removed.
 
 The server counts people, not devices, and leaves out the sender and anyone being removed
 or added. A person counts as rejecting if any of their devices does. The server decides as
-soon as half have rejected, or after 5 seconds.
+soon as half have rejected, or after 5 seconds. With no rejections, nothing happens.
 
-- **At least half reject it:** the server starts a new group. The sender of that commit
+- **At least one person, and at least half, reject it:** the server starts a new group. The sender of that commit
   does not create it.
 - **Fewer than half reject it:** the server removes the devices that rejected it and lets
-  them join again.
+  them join again. A rejection that arrives after the 5 seconds is treated the same way.
 - **A new person cannot use the welcome:** the server removes them and adds them again,
   with a commit from someone else.
 
 Each of these is a strike against the sender. A sender whose commit caused a new group, or
-who has two strikes, makes no more commits in that call while anyone else can. Strikes
-last until the call ends, also across new groups. Moderators are told who sent the commit
+who has two strikes, makes no more commits in that call while anyone else can. In a call
+of four or more people, the two strikes must come from reports by two different people.
+Strikes last until the call ends, also across new groups. If a moderator removes someone,
+the strikes that came only from their reports are cancelled. Moderators are told who sent the commit
 and who rejected it. Either could be lying, so a strike only takes away the job of
 committing. It does not remove anyone.
 
@@ -122,20 +136,25 @@ Sound and pictures carry on without the Null9 server, but nobody can join until 
 back. It does not ask the apps what the group looked like, because a member could answer
 with an old or made-up one. It uses its own saved copy.
 
-1. Before sending out an accepted commit, the server saves that commit and the public side
-   of the group it leads to. Neither holds a call key.
+1. Before sending out an accepted commit, the server saves it with the proposals it refers
+   to, the public side of the group it leads to, and any change to removals and strikes.
+   All of this goes into one database transaction. None of it holds a call key.
 2. After a restart, it loads each group, its removals and its strikes. It makes no
    changes for 10 seconds, so that apps can reconnect and report their group id, epoch and
    confirmation tag.
 3. Apps that match the saved group carry on. An app exactly one epoch behind gets the
-   saved commit again. All others join again.
-4. The server proposes again any removal that had not finished. Members still missing
-   after 30 seconds are removed as usual.
+   saved proposals and commit again, in that order, because the commit cannot be used
+   without them. All others join again.
+4. A removal is unfinished while a blocked person is still in the loaded group. The server
+   proposes it again. Members still missing after 30 seconds are removed as usual.
 5. If the saved copy is missing or damaged, it starts a new group. If its record of
    removals is missing or damaged too, it ends the call instead.
 
-Restoring a database backup ends every saved call, because an old copy could bring back
-someone who was removed since.
+A restored database backup looks like a normal restart, but its old copy could bring back
+someone who was removed since. So saved calls are left out of backups, and the steps for
+restoring one also delete them. As a second check, during the 10 seconds after a restart,
+the server ends a call if a member's app reports a later epoch of the saved group than
+the server has.
 
 ### Checks when a group starts
 
@@ -242,7 +261,7 @@ in the standard encoding.
 | Server | Proposals | Epoch, list of proposals |
 | App | Group created | Group information and member tree, so that the server can follow the group |
 | App | Commit | Epoch, commit, welcome if someone was added |
-| Server | Commit accepted | Epoch, commit |
+| Server | Commit accepted | Epoch, commit. When sent again, the proposals it refers to go first |
 | Server | Welcome | Epoch, welcome, confirmation tag, to the new person only |
 | App | Ready | Epoch |
 | App | Rejected | Epoch, and whether it was a commit or a welcome |
@@ -250,6 +269,7 @@ in the standard encoding.
 | App | Out of step | Epoch. For an app that missed messages. The server removes the device and lets it join again |
 | App | Still in a call | Call, group id, epoch, confirmation tag. Sent on every reconnect |
 | Server | Join again | Call, and the new group id if there is one |
+| Server | Call ended | Call, and why. The app stops sending and playing |
 
 The server must:
 
@@ -262,11 +282,12 @@ The server must:
   close together in one change. Removals never count towards the limit and never wait
   for it
 - accept a commit with no proposals only when the hourly key change is due
-- save removals, strikes, and each group's public side with its latest commit, as
-  described under "When the Null9 server restarts". This shows who was in the call, so
+- save removals, strikes, and each group's public side with its latest commit and
+  proposals, as described under "When the Null9 server restarts". This shows who was in the call, so
   delete it when the call ends
-- show a moderator "not yet removed" until the epoch changes
-- keep the commits of the current call in memory, so that someone who reconnects can
+- show a moderator "not yet removed" until the epoch has changed and the media server has
+  disconnected the person
+- keep the commits of the current call, with their proposals, in memory, so that someone who reconnects can
   catch up, and delete them when the call ends
 - limit key packages to 8 KB, other messages to 64 KB, calls to 100 devices, and how
   often a device may join, report being out of step or reject a commit
@@ -288,9 +309,13 @@ From step 3 it also stores each device's public key, next to the session.
 - **Withheld removals.** Removing someone relies on an honest Null9 server. A hostile one
   can hold back the removal, and the person can keep decrypting if they still get the
   packets. They stay in the member list until they are really out.
-- **A short overlap.** With an honest server, a removed person's keys stop being used
-  about 2 seconds after the commit. The commit itself can take 500 ms longer for each
-  unresponsive person whose turn comes first.
+- **A short overlap.** With honest servers, a removed person's keys stop being used about
+  2 seconds after the commit, by everyone who receives it. The commit itself can take
+  500 ms longer for each unresponsive person whose turn comes first.
+- **People out of contact.** Someone who has lost the Null9 server uses the old keys until
+  they are back. Then only the media server keeps the removed person from hearing them,
+  by having disconnected that person. This fails if the media server is hostile, or while
+  the Null9 server is down or cannot reach it.
 - **Replays.** A hostile media server can repeat any packet while its key is still held,
   which can be over an hour, and can swap one person's tracks, such as microphone and
   screen sound.
@@ -325,6 +350,11 @@ safely", and a check that every platform works out the same key. They include:
   three end up together in a new group that the sender did not create
 - a commit that removes someone from a call of three, rejected by their friend. The new
   group does not include the removed person, who cannot decrypt anything sent in it
+- a removal while one other person has lost the Null9 server but not the media server. The
+  removed person hears nothing more from them, also after trying an old token again
+- someone in a call of three who misses a proposal and its commit, then reconnects. They
+  carry on, with no new group and no strike
+- a first person adding a second, which starts no new group
 - a welcome into a different group with the same id, which the new person refuses
 - a person who returns with a different device key after the code was compared
 - a Null9 server that restarts during a call, with and without a removal waiting, followed

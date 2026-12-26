@@ -1,7 +1,8 @@
 # Architecture
 
-This is the proposed design. Step 2 of the [roadmap](roadmap.md) tests it, so
-nothing below is built or measured yet.
+This is the proposed design, and step 2 of the [roadmap](roadmap.md) tests it. A first
+version of the Null9 server is in `server/`, and its
+[interface](server-api.md) is documented.
 
 | Part | Job | Proposed technology |
 | --- | --- | --- |
@@ -25,6 +26,8 @@ nothing below is built or measured yet.
   that LiveKit can be replaced.
 - All parts run on one Linux machine for a small group. Larger setups may split
   them, but must not need to.
+- Apps catch up on whatever they missed while disconnected
+  ([decision 0003](decisions/0003-number-every-change.md)).
 - Losing the Null9 server must not cut off a call already in progress.
 
 ## Open questions

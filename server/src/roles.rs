@@ -1,0 +1,269 @@
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::{Access, require_grantable},
+    auth::Caller,
+    error::{Error, Result, invalid},
+    events::{self, Event},
+    extract::{Json, Path},
+    permissions::Permissions,
+    text,
+};
+
+type State = axum::extract::State<App>;
+
+const ROLES_PER_SERVER: i32 = 100;
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Role {
+    pub id: Uuid,
+    pub name: String,
+    /// Higher roles can manage lower ones. 0 is the role every member has.
+    pub position: i32,
+    pub permissions: Permissions,
+}
+
+#[derive(Deserialize)]
+pub struct Create {
+    name: String,
+    #[serde(default)]
+    permissions: Permissions,
+}
+
+#[derive(Deserialize)]
+pub struct Update {
+    name: Option<String>,
+    permissions: Option<Permissions>,
+    position: Option<i32>,
+}
+
+pub async fn insert(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    name: &str,
+    position: i32,
+    permissions: Permissions,
+) -> Result<Role> {
+    let role = sqlx::query_as(
+        "INSERT INTO roles (id, server_id, name, position, permissions)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id, name, position, permissions",
+    )
+    .bind(Uuid::now_v7())
+    .bind(server_id)
+    .bind(name)
+    .bind(position)
+    .bind(permissions)
+    .fetch_one(db)
+    .await?;
+    Ok(role)
+}
+
+pub async fn all(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Role>> {
+    let roles = sqlx::query_as(
+        "SELECT id, name, position, permissions FROM roles WHERE server_id = $1
+         ORDER BY position DESC",
+    )
+    .bind(server_id)
+    .fetch_all(db)
+    .await?;
+    Ok(roles)
+}
+
+/// Fails with `NotFound` when the role belongs to another server.
+pub async fn find(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Role> {
+    let role = sqlx::query_as(
+        "SELECT id, name, position, permissions FROM roles WHERE server_id = $1 AND id = $2",
+    )
+    .bind(server_id)
+    .bind(role_id)
+    .fetch_one(db)
+    .await?;
+    Ok(role)
+}
+
+/// Adds a role just above "everyone", below all the others.
+pub async fn create(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Json(body): Json<Create>,
+) -> Result<(StatusCode, Json<Role>)> {
+    let name = text::name("The role name", &body.name, 40)?;
+    let mut tx = app.db.begin().await?;
+    let access = manage(&mut tx, server_id, caller).await?;
+    access.require_above(0)?;
+    require_grantable(access.server, body.permissions)?;
+    let count = top_position(&mut tx, server_id).await?;
+    if count >= ROLES_PER_SERVER {
+        return Err(Error::Conflict("This server has too many roles."));
+    }
+    sqlx::query("UPDATE roles SET position = position + 1 WHERE server_id = $1 AND position > 0")
+        .bind(server_id)
+        .execute(&mut *tx)
+        .await?;
+    let role = insert(&mut tx, server_id, &name, 1, body.permissions).await?;
+    events::emit(&mut tx, server_id, Event::AccessChanged).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(role)))
+}
+
+pub async fn update(
+    app: State,
+    caller: Caller,
+    Path((server_id, role_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<Update>,
+) -> Result<Json<Role>> {
+    let mut tx = app.db.begin().await?;
+    let access = manage(&mut tx, server_id, caller).await?;
+    let mut role = find(&mut tx, server_id, role_id).await?;
+    access.require_above(role.position)?;
+
+    if let Some(name) = body.name {
+        role.name = text::name("The role name", &name, 40)?;
+    }
+    if let Some(permissions) = body.permissions {
+        require_grantable(access.server, role.permissions ^ permissions)?;
+        role.permissions = permissions;
+    }
+    if let Some(position) = body.position.filter(|p| *p != role.position) {
+        if role.position == 0 {
+            return invalid("The role that everyone has cannot be moved.");
+        }
+        if !(1..=top_position(&mut tx, server_id).await?).contains(&position) {
+            return invalid("There is no such role position.");
+        }
+        access.require_above(position)?;
+        // Close the gap the role leaves, and open one where it goes.
+        sqlx::query(
+            "UPDATE roles SET position = CASE
+                 WHEN id = $2 THEN $4
+                 WHEN $3 < $4 THEN position - 1
+                 ELSE position + 1 END
+             WHERE server_id = $1 AND position BETWEEN least($3, $4) AND greatest($3, $4)",
+        )
+        .bind(server_id)
+        .bind(role_id)
+        .bind(role.position)
+        .bind(position)
+        .execute(&mut *tx)
+        .await?;
+        role.position = position;
+    }
+    sqlx::query("UPDATE roles SET name = $2, permissions = $3 WHERE id = $1")
+        .bind(role_id)
+        .bind(&role.name)
+        .bind(role.permissions)
+        .execute(&mut *tx)
+        .await?;
+    events::emit(&mut tx, server_id, Event::AccessChanged).await?;
+    tx.commit().await?;
+    Ok(Json(role))
+}
+
+pub async fn delete(
+    app: State,
+    caller: Caller,
+    Path((server_id, role_id)): Path<(Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let access = manage(&mut tx, server_id, caller).await?;
+    let role = find(&mut tx, server_id, role_id).await?;
+    if role.position == 0 {
+        return invalid("The role that everyone has cannot be deleted.");
+    }
+    require_control(&mut tx, &access, &role).await?;
+    sqlx::query("DELETE FROM roles WHERE id = $1").bind(role_id).execute(&mut *tx).await?;
+    sqlx::query("UPDATE roles SET position = position - 1 WHERE server_id = $1 AND position > $2")
+        .bind(server_id)
+        .bind(role.position)
+        .execute(&mut *tx)
+        .await?;
+    events::emit(&mut tx, server_id, Event::AccessChanged).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn give(
+    app: State,
+    caller: Caller,
+    Path((server_id, user_id, role_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let access = manage(&mut tx, server_id, caller).await?;
+    let role = find(&mut tx, server_id, role_id).await?;
+    if role.position == 0 {
+        return invalid("Everyone already has that role.");
+    }
+    require_control(&mut tx, &access, &role).await?;
+    Access::load(&mut tx, server_id, user_id).await?;
+    sqlx::query(
+        "INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .bind(role_id)
+    .execute(&mut *tx)
+    .await?;
+    events::emit(&mut tx, server_id, Event::AccessChanged).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn take(
+    app: State,
+    caller: Caller,
+    Path((server_id, user_id, role_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let access = manage(&mut tx, server_id, caller).await?;
+    let role = find(&mut tx, server_id, role_id).await?;
+    require_control(&mut tx, &access, &role).await?;
+    sqlx::query("DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2 AND role_id = $3")
+        .bind(server_id)
+        .bind(user_id)
+        .bind(role_id)
+        .execute(&mut *tx)
+        .await?;
+    events::emit(&mut tx, server_id, Event::AccessChanged).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Locks the server and checks that the caller may manage roles in it.
+async fn manage(db: &mut PgConnection, server_id: Uuid, caller: Caller) -> Result<Access> {
+    events::lock_server(db, server_id).await?;
+    let access = Access::load(db, server_id, caller.user_id).await?;
+    access.require(Permissions::MANAGE_ROLES)?;
+    Ok(access)
+}
+
+/// Checks that the caller may give, take or delete this role. Doing so changes what
+/// people can do in every channel where the role has its own settings, so the caller
+/// must hold those permissions there as well. Otherwise a role that opens a private
+/// channel, or one that restricts the caller, would be a way around the rules.
+async fn require_control(db: &mut PgConnection, access: &Access, role: &Role) -> Result<()> {
+    access.require_above(role.position)?;
+    require_grantable(access.server, role.permissions)?;
+    let overrides: Vec<(Uuid, Permissions, Permissions)> =
+        sqlx::query_as("SELECT channel_id, allow, deny FROM channel_overrides WHERE role_id = $1")
+            .bind(role.id)
+            .fetch_all(db)
+            .await?;
+    for (channel_id, allow, deny) in overrides {
+        require_grantable(access.channel(channel_id), allow | deny)?;
+    }
+    Ok(())
+}
+
+async fn top_position(db: &mut PgConnection, server_id: Uuid) -> Result<i32> {
+    let top = sqlx::query_scalar("SELECT max(position) FROM roles WHERE server_id = $1")
+        .bind(server_id)
+        .fetch_one(db)
+        .await?;
+    Ok(top)
+}

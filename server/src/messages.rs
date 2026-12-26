@@ -1,0 +1,460 @@
+use std::collections::BTreeSet;
+
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::{self, Access},
+    auth::Caller,
+    error::{Error, Result, invalid, is_duplicate},
+    events::{self, Event},
+    extract::{Json, Path, Query},
+    permissions::Permissions,
+    text,
+};
+
+type State = axum::extract::State<App>;
+
+#[derive(Clone, Serialize, sqlx::FromRow)]
+pub struct Message {
+    pub id: Uuid,
+    pub channel_id: Uuid,
+    /// Orders messages within a server. Use it to page and to mark as read.
+    pub seq: i64,
+    pub author_id: Uuid,
+    pub author_username: String,
+    pub author_name: String,
+    /// Set on a reply: the message that started the thread.
+    pub thread_root_id: Option<Uuid>,
+    /// Empty once deleted.
+    pub body: String,
+    /// The id the sender chose, so their app can match this to what it sent.
+    pub nonce: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub edited_at: Option<OffsetDateTime>,
+    pub deleted: bool,
+    pub reply_count: i64,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_reply_at: Option<OffsetDateTime>,
+    pub last_reply_by: Option<Uuid>,
+}
+
+/// Selects `Message` from `messages m`. The arguments complete the query.
+macro_rules! select_messages {
+    ($rest:literal) => {
+        concat!(
+            "SELECT m.id, m.channel_id, m.seq, m.author_id, u.username AS author_username,
+                 u.display_name AS author_name, m.thread_root_id, m.body, m.nonce, m.created_at,
+                 m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
+                 replies.last AS last_reply_at, replies.last_by AS last_reply_by
+             FROM messages m JOIN users u ON u.id = m.author_id
+             CROSS JOIN LATERAL (
+                 SELECT count(*) AS count, max(r.created_at) AS last,
+                     (array_agg(r.author_id ORDER BY r.seq DESC))[1] AS last_by
+                 FROM messages r
+                 WHERE r.thread_root_id = m.id AND r.deleted_at IS NULL) replies ",
+            $rest
+        )
+    };
+}
+
+#[derive(Deserialize)]
+pub struct Page {
+    /// Messages older than this `seq`, newest page first.
+    before: Option<i64>,
+    /// Messages newer than this `seq`, oldest page first.
+    after: Option<i64>,
+    limit: Option<i64>,
+}
+
+#[derive(Serialize)]
+pub struct Messages {
+    /// Always oldest first.
+    messages: Vec<Message>,
+    /// True when there are more in the direction asked for.
+    has_more: bool,
+}
+
+#[derive(Deserialize)]
+pub struct Create {
+    body: String,
+    nonce: Uuid,
+    thread_root_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+pub struct Update {
+    body: String,
+}
+
+#[derive(Deserialize)]
+pub struct Read {
+    seq: i64,
+}
+
+/// Sent as a body, not in the address, so that searches stay out of proxy logs.
+#[derive(Deserialize)]
+pub struct Search {
+    query: String,
+    channel_id: Option<Uuid>,
+    author_id: Option<Uuid>,
+    before: Option<i64>,
+    limit: Option<i64>,
+}
+
+fn page_size(limit: Option<i64>) -> i64 {
+    limit.unwrap_or(50).clamp(1, 100)
+}
+
+/// A channel's messages, without the replies inside threads.
+pub async fn list(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Query(page): Query<Page>,
+) -> Result<Json<Messages>> {
+    let mut db = app.db.acquire().await?;
+    access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    load_page(&mut db, channel_id, None, page).await.map(Json)
+}
+
+/// The replies in a thread.
+pub async fn replies(
+    app: State,
+    caller: Caller,
+    Path(root_id): Path<Uuid>,
+    Query(page): Query<Page>,
+) -> Result<Json<Messages>> {
+    let mut db = app.db.acquire().await?;
+    let root = find_visible(&mut db, root_id, caller.user_id).await?.0;
+    load_page(&mut db, root.channel_id, Some(root_id), page).await.map(Json)
+}
+
+async fn load_page(
+    db: &mut PgConnection,
+    channel_id: Uuid,
+    root_id: Option<Uuid>,
+    page: Page,
+) -> Result<Messages> {
+    if page.before.is_some() && page.after.is_some() {
+        return invalid("Use before or after, not both.");
+    }
+    let limit = page_size(page.limit);
+    let forwards = page.after.is_some();
+    // A deleted message still shows while there are replies hanging from it.
+    // One query for each direction and place, so that each can use its own index.
+    let query = match (root_id, forwards) {
+        (None, false) => select_messages!(
+            "WHERE m.channel_id = $1 AND m.thread_root_id IS NULL AND $2::uuid IS NULL
+                 AND m.seq < $3 AND (m.deleted_at IS NULL OR replies.count > 0)
+             ORDER BY m.seq DESC LIMIT $4"
+        ),
+        (None, true) => select_messages!(
+            "WHERE m.channel_id = $1 AND m.thread_root_id IS NULL AND $2::uuid IS NULL
+                 AND m.seq > $3 AND (m.deleted_at IS NULL OR replies.count > 0)
+             ORDER BY m.seq LIMIT $4"
+        ),
+        (Some(_), false) => select_messages!(
+            "WHERE m.channel_id = $1 AND m.thread_root_id = $2 AND m.seq < $3
+                 AND m.deleted_at IS NULL
+             ORDER BY m.seq DESC LIMIT $4"
+        ),
+        (Some(_), true) => select_messages!(
+            "WHERE m.channel_id = $1 AND m.thread_root_id = $2 AND m.seq > $3
+                 AND m.deleted_at IS NULL
+             ORDER BY m.seq LIMIT $4"
+        ),
+    };
+    let mut messages: Vec<Message> = sqlx::query_as(query)
+        .bind(channel_id)
+        .bind(root_id)
+        .bind(page.after.or(page.before).unwrap_or(i64::MAX))
+        .bind(limit + 1)
+        .fetch_all(db)
+        .await?;
+    let has_more = messages.len() as i64 > limit;
+    messages.truncate(limit as usize);
+    if !forwards {
+        messages.reverse();
+    }
+    Ok(Messages { messages, has_more })
+}
+
+pub async fn by_ids(db: &mut PgConnection, ids: &[Uuid]) -> Result<Vec<Message>> {
+    let messages =
+        sqlx::query_as(select_messages!("WHERE m.id = ANY($1)")).bind(ids).fetch_all(db).await?;
+    Ok(messages)
+}
+
+/// Finds a message in a channel that the person can see.
+async fn find_visible(
+    db: &mut PgConnection,
+    message_id: Uuid,
+    user_id: Uuid,
+) -> Result<(Message, Access)> {
+    let message = by_ids(db, &[message_id]).await?.pop().ok_or(Error::NotFound)?;
+    let access = access::for_channel(db, message.channel_id, user_id).await?;
+    Ok((message, access))
+}
+
+/// Sending the same nonce again returns the first message instead of a second copy,
+/// so an app can safely retry when it did not hear back.
+pub async fn create(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(body): Json<Create>,
+) -> Result<(StatusCode, Json<Message>)> {
+    app.limits.message(caller.user_id)?;
+    text::message(&body.body)?;
+    let mut tx = app.db.begin().await?;
+    let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
+    let has_text: bool = sqlx::query_scalar("SELECT has_text FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !has_text {
+        return Err(Error::Forbidden("This channel is for voice only."));
+    }
+    if let Some(root_id) = body.thread_root_id {
+        let root: Option<(Option<Uuid>, bool)> = sqlx::query_as(
+            "SELECT thread_root_id, deleted_at IS NOT NULL FROM messages
+             WHERE id = $1 AND channel_id = $2",
+        )
+        .bind(root_id)
+        .bind(channel_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match root {
+            Some((None, false)) => {}
+            Some((Some(_), _)) => return invalid("Reply to the message that started the thread."),
+            Some((None, true)) => {
+                return Err(Error::Conflict("The message you are replying to was deleted."));
+            }
+            None => return invalid("The message you are replying to is not in this channel."),
+        }
+    }
+
+    events::lock_server(&mut tx, access.server_id).await?;
+    let sent: Option<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT id, channel_id FROM messages WHERE author_id = $1 AND nonce = $2")
+            .bind(caller.user_id)
+            .bind(body.nonce)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some((id, sent_to)) = sent {
+        if sent_to != channel_id {
+            return Err(NONCE_USED);
+        }
+        let message = by_ids(&mut tx, &[id]).await?.pop().ok_or(Error::NotFound)?;
+        return Ok((StatusCode::OK, Json(message)));
+    }
+
+    let id = Uuid::now_v7();
+    let event = Event::MessageCreated { channel: channel_id, message: id };
+    let seq = events::emit(&mut tx, access.server_id, event).await?;
+    let inserted = sqlx::query(
+        "INSERT INTO messages (id, channel_id, seq, author_id, thread_root_id, body, nonce)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(id)
+    .bind(channel_id)
+    .bind(seq)
+    .bind(caller.user_id)
+    .bind(body.thread_root_id)
+    .bind(&body.body)
+    .bind(body.nonce)
+    .execute(&mut *tx)
+    .await;
+    match inserted {
+        // Sent to another server at the same moment, with the same nonce.
+        Err(e) if is_duplicate(&e) => return Err(NONCE_USED),
+        other => other?,
+    };
+    set_mentions(&mut tx, access.server_id, id, &body.body).await?;
+    let message = by_ids(&mut tx, &[id]).await?.pop().ok_or(Error::NotFound)?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(message)))
+}
+
+const NONCE_USED: Error = Error::Conflict("That nonce was already used for another message.");
+
+/// Only the author can edit: nobody can put words in someone else's mouth.
+pub async fn update(
+    app: State,
+    caller: Caller,
+    Path(message_id): Path<Uuid>,
+    Json(body): Json<Update>,
+) -> Result<Json<Message>> {
+    app.limits.message(caller.user_id)?;
+    text::message(&body.body)?;
+    let mut tx = app.db.begin().await?;
+    let (message, access) = find_visible(&mut tx, message_id, caller.user_id).await?;
+    if message.author_id != caller.user_id {
+        return Err(Error::Forbidden("Only the author can edit a message."));
+    }
+    access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
+    events::lock_server(&mut tx, access.server_id).await?;
+    let changed = sqlx::query(
+        "UPDATE messages SET body = $2, edited_at = now() WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(message_id)
+    .bind(&body.body)
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    set_mentions(&mut tx, access.server_id, message_id, &body.body).await?;
+    let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
+    events::emit(&mut tx, access.server_id, event).await?;
+    let message = by_ids(&mut tx, &[message_id]).await?.pop().ok_or(Error::NotFound)?;
+    tx.commit().await?;
+    Ok(Json(message))
+}
+
+/// Erases the text at once. An empty record stays so that threads hold together
+/// and apps that were offline learn of it.
+pub async fn delete(
+    app: State,
+    caller: Caller,
+    Path(message_id): Path<Uuid>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let (message, access) = find_visible(&mut tx, message_id, caller.user_id).await?;
+    if message.author_id != caller.user_id {
+        access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
+    }
+    events::lock_server(&mut tx, access.server_id).await?;
+    let deleted = sqlx::query(
+        "UPDATE messages SET body = '', deleted_at = now() WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(message_id)
+    .execute(&mut *tx)
+    .await?;
+    if deleted.rows_affected() > 0 {
+        set_mentions(&mut tx, access.server_id, message_id, "").await?;
+        let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
+        events::emit(&mut tx, access.server_id, event).await?;
+        tx.commit().await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Marks everything up to `seq` as read. Never moves backwards, so that a slow
+/// device cannot undo what a faster one has read.
+pub async fn mark_read(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(body): Json<Read>,
+) -> Result<StatusCode> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    sqlx::query(
+        "INSERT INTO read_markers (user_id, channel_id, seq)
+         SELECT $1, $2, least($3, last_event) FROM servers WHERE id = $4
+         ON CONFLICT (user_id, channel_id)
+         DO UPDATE SET seq = greatest(read_markers.seq, excluded.seq)",
+    )
+    .bind(caller.user_id)
+    .bind(channel_id)
+    .bind(body.seq)
+    .bind(access.server_id)
+    .execute(&mut *db)
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Finds messages in the channels the person can see, newest first.
+pub async fn search(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Json(body): Json<Search>,
+) -> Result<Json<Messages>> {
+    app.limits.search(caller.user_id)?;
+    let query = text::name("The search", &body.query, 200)?;
+    let mut db = app.db.acquire().await?;
+    let access = Access::load(&mut db, server_id, caller.user_id).await?;
+    let channels: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM channels WHERE server_id = $1")
+        .bind(server_id)
+        .fetch_all(&mut *db)
+        .await?;
+    let channels: Vec<Uuid> = channels
+        .into_iter()
+        .filter(|id| access.can_view(*id) && body.channel_id.is_none_or(|only| only == *id))
+        .collect();
+    let limit = page_size(body.limit);
+    let mut messages: Vec<Message> = sqlx::query_as(select_messages!(
+        "WHERE m.search @@ websearch_to_tsquery('simple', $1) AND m.channel_id = ANY($2)
+             AND ($3::uuid IS NULL OR m.author_id = $3) AND m.seq < $4 AND m.deleted_at IS NULL
+         ORDER BY m.seq DESC LIMIT $5"
+    ))
+    .bind(query)
+    .bind(&channels)
+    .bind(body.author_id)
+    .bind(body.before.unwrap_or(i64::MAX))
+    .bind(limit + 1)
+    .fetch_all(&mut *db)
+    .await?;
+    let has_more = messages.len() as i64 > limit;
+    messages.truncate(limit as usize);
+    Ok(Json(Messages { messages, has_more }))
+}
+
+/// Records who a message mentions. Ids of people outside the server are ignored.
+async fn set_mentions(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    message_id: Uuid,
+    body: &str,
+) -> Result<()> {
+    let users = mentioned(body);
+    sqlx::query("DELETE FROM mentions WHERE message_id = $1 AND user_id <> ALL($2)")
+        .bind(message_id)
+        .bind(&users)
+        .execute(&mut *db)
+        .await?;
+    if !users.is_empty() {
+        sqlx::query(
+            "INSERT INTO mentions (message_id, user_id, channel_id, seq)
+             SELECT m.id, p.user_id, m.channel_id, m.seq FROM messages m, members p
+             WHERE m.id = $1 AND p.server_id = $2 AND p.user_id = ANY($3)
+                 AND p.user_id <> m.author_id
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(message_id)
+        .bind(server_id)
+        .bind(&users)
+        .execute(db)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Finds mentions, which are written `<@user id>`.
+fn mentioned(body: &str) -> Vec<Uuid> {
+    let users: BTreeSet<Uuid> =
+        body.split("<@").skip(1).filter_map(|rest| rest.split_once('>')?.0.parse().ok()).collect();
+    users.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_each_mention_once() {
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        assert_eq!(mentioned(&format!("<@{b}> hi <@{a}>, <@{a}>")), [a, b]);
+        assert!(mentioned("<@nobody> <@ a@b.example <@").is_empty());
+    }
+}
