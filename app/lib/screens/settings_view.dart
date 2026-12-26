@@ -15,6 +15,12 @@ class SettingsPage {
   final Widget Function(Settings settings) build;
 }
 
+final updatesPage = SettingsPage(
+  'Updates',
+  Icons.system_update_outlined,
+  (_) => const UpdatesView(),
+);
+
 /// Every page of the settings. Add one here to show it.
 final settingsPages = [
   SettingsPage(
@@ -22,11 +28,7 @@ final settingsPages = [
     Icons.palette_outlined,
     (settings) => LookPage(settings: settings),
   ),
-  SettingsPage(
-    'Updates',
-    Icons.system_update_outlined,
-    (_) => const UpdatesView(),
-  ),
+  updatesPage,
 ];
 
 /// The pages to choose from, in place of the channels.
