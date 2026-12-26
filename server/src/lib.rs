@@ -32,6 +32,7 @@ mod invites;
 mod layers;
 mod limits;
 mod live;
+mod log;
 mod media;
 mod members;
 mod messages;
@@ -152,6 +153,7 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
+        .route("/servers/{server}/log", get(log::list))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/servers/{server}/roles", post(roles::create))
@@ -208,7 +210,7 @@ fn router(app: App) -> Router {
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
         ))
-        .layer(middleware::from_fn(log))
+        .layer(middleware::from_fn(log_request))
         .with_state(app)
 }
 
@@ -218,7 +220,7 @@ async fn health(State(app): State<App>) -> error::Result<&'static str> {
 }
 
 /// Logs the route's pattern, never the address itself, a header or a body.
-async fn log(request: Request, next: Next) -> Response {
+async fn log_request(request: Request, next: Next) -> Response {
     let method = request.method().clone();
     let route = request.extensions().get::<MatchedPath>().cloned();
     let started = Instant::now();

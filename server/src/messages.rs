@@ -15,6 +15,8 @@ use crate::{
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
     files::{self, File},
+    log::Entry,
+    overrides::Place,
     permissions::Permissions,
     reactions::{self, Reaction},
     text, threads,
@@ -393,6 +395,10 @@ pub async fn delete(
             .await?;
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
+        if message.author_id != caller.user_id {
+            let entry = Entry::new("message_deleted").place(Place::Channel(message.channel_id));
+            entry.person(message.author_id).add(&mut tx, &access).await?;
+        }
         tx.commit().await?;
         app.wake_file_removal();
     }

@@ -192,7 +192,16 @@ async fn only_moderators_remove_someone_elses_reaction(db: PgPool) {
     // Nobody can react in someone else's name.
     let add = json!({ "emoji": "👍", "reacted": true, "user_id": eve.id });
     bob.put(&path, add).await.ok(400);
+    bob.put(&path, remove.clone()).await.ok(200);
+    // The log says so once. Taking back their own is nobody's business.
     bob.put(&path, remove).await.ok(200);
+    react(&ann, &message, "👍", true).await.ok(200);
+    react(&ann, &message, "👍", false).await.ok(200);
+    let log = ann.get(&format!("/servers/{id}/log?action=reaction_removed")).await.ok(200);
+    let entries = log["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!((&entries[0]["actor_id"], &entries[0]["user_id"]), (&json!(bob.id), &json!(eve.id)));
+    assert_eq!(entries[0]["channel_id"], json!(channel));
     let shown = reactions(&bob, &message).await;
     assert_eq!((&shown[0]["count"], &shown[0]["mine"]), (&json!(1), &json!(true)));
 }

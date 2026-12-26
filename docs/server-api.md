@@ -73,6 +73,7 @@ wording:
 | `GET /servers/{server}/timeouts` | | `time_out_members` |
 | `PUT /servers/{server}/timeouts/{user}` | `minutes`, `reason`? | `time_out_members` |
 | `DELETE /servers/{server}/timeouts/{user}` | | `time_out_members` |
+| `GET /servers/{server}/log?before=&actor_id=&user_id=&action=` | | `view_log` |
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
@@ -101,6 +102,45 @@ leave, and delete their own messages.
 - `GET /servers/{server}` has `timed_out_until` for the caller, or `null`. No live event
   announces that the time is up, so the app loads the server again at that moment.
 
+### The log
+
+The log says who did what, to whom and when. It covers moderation, and changes to roles,
+permissions, channels, invites and the server itself. Nobody can edit it, and entries are
+deleted after 90 days.
+
+Entries come newest first, 50 at a time, as `entries` and `has_more`. For the next ones,
+pass the last `id` as `before`. `actor_id` (who did it), `user_id` (whom it was about) and
+`action` each narrow it down. An entry has `id`, `created_at`, `actor_id`, `action`,
+`user_id`, `role_id`, `channel_id`, `group_id` and `details`. Ids that do not apply are
+`null`. A role, channel or group may have been deleted since.
+
+| `action` | `details` |
+| --- | --- |
+| `member_kicked`, `member_unbanned`, `timeout_ended`, `owner_changed` | |
+| `member_banned` | `reason` |
+| `timeout_given` | `minutes`, `reason` |
+| `message_deleted` | None. Only when someone deletes another person's message |
+| `reaction_removed` | None. Only when someone removes another person's reaction |
+| `role_created`, `role_deleted` | `name`, `permissions` |
+| `role_updated` | Changed: `name`, `position`, `permissions` |
+| `role_given`, `role_taken` | `name` |
+| `override_changed` | Changed: `allow`, `deny` |
+| `channel_created` | `name`, `kind` |
+| `channel_updated` | Changed: `name`, `topic`, `moved`, `follows_group` |
+| `group_updated` | Changed: `name` |
+| `channel_deleted`, `group_created`, `group_deleted` | `name` |
+| `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
+| `invite_deleted` | `invite_id`. `user_id` is who made it |
+| `server_updated` | Changed: `name`. Also `screen_limits` as they are now |
+
+A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
+out. The log never holds message text or invite codes.
+
+Entries about a channel or group that the reader cannot see are left out without a trace,
+so an app should always say that such entries are not listed. After a channel or group is
+deleted, its entries stay visible to everyone with `view_log` only if nobody was kept out
+of it. Otherwise only the owner and administrators still see them.
+
 ## Roles and permissions
 
 | Request | Body |
@@ -114,7 +154,7 @@ All of these need `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `share_screen` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
@@ -355,9 +395,9 @@ see inside encrypted video. Setting `screen_limits` replaces all three.
 **Losing access during a call.** About once a second, the server compares everyone in a
 call with what they may do now:
 
-- Someone who was kicked, banned or signed out, or who lost `connect` or `view_channel`,
-  also through a group, is disconnected. So is everyone in a deleted channel. Coming
-  back with an old token does not last.
+- Someone who was kicked, banned, timed out or signed out, or who lost `connect` or
+  `view_channel`, also through a group, is disconnected. So is everyone in a deleted
+  channel. Coming back with an old token does not last.
 - Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
   LiveKit tells the app about its new permissions. Getting one back works the same way.
 - This also works after either server restarts. While LiveKit cannot be reached, the

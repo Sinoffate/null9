@@ -32,8 +32,9 @@ permissions! {
     CONNECT = 10, "connect";
     SPEAK = 11, "speak";
     SHARE_SCREEN = 12, "share_screen";
-    // 13 to 15 and 17 are taken by work that has not landed yet.
+    // 13 to 15 are taken by work that has not landed yet.
     TIME_OUT_MEMBERS = 16, "time_out_members";
+    VIEW_LOG = 17, "view_log";
     ADD_REACTIONS = 18, "add_reactions";
 }
 

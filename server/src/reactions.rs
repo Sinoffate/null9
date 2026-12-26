@@ -12,7 +12,9 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
+    log::Entry,
     messages::{self, Message},
+    overrides::Place,
     permissions::Permissions,
 };
 
@@ -121,6 +123,10 @@ pub async fn set(
     if changed.rows_affected() > 0 {
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
+        if !is_own {
+            let entry = Entry::new("reaction_removed").place(Place::Channel(message.channel_id));
+            entry.person(user_id).add(&mut tx, &access).await?;
+        }
     }
     let message = messages::by_ids(&mut tx, &[message_id], caller.user_id).await?.pop();
     tx.commit().await?;
