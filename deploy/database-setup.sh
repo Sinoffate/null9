@@ -1,3 +1,4 @@
+#!/bin/sh
 # The database container runs this once, when it creates the database.
 # The Null9 server gets an ordinary role that owns only its own database. The
 # "peer" rule means that only the database container's own user can be "postgres".
