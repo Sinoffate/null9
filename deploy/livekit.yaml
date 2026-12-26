@@ -9,6 +9,10 @@ rtc:
   use_external_ip: false
   # Also offer the local address, for people on the same network as the server.
   advertise_internal_ip: true
+  # After a network cut the server would otherwise move a call from UDP to TCP, which
+  # interrupts it again and handles lost packets worse. Where UDP is blocked, apps still
+  # use TCP by themselves.
+  allow_tcp_fallback: false
 # Apps use this to learn their own public address. Without it, LiveKit sends them to
 # an outside company's servers.
 turn:

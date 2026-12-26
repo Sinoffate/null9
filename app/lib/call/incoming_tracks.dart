@@ -29,6 +29,9 @@ class CallConnections {
   /// Puts decryption on a receiver, which keeps it until its connection closes.
   final Future<void> Function(rtc.RTCRtpReceiver receiver) decrypt;
 
+  /// Runs just before the kit decides whether to use one of the server's addresses.
+  void Function()? beforeAddress;
+
   final _ownTracks = <String>{};
 
   /// Apart from the above, it does what the kit's own function does.
@@ -106,6 +109,14 @@ class _Connection extends RTCPeerConnectionNative {
     }
     if (unnumbered != named) await apply(named);
     _isSafe = true;
+  }
+
+  @override
+  Future<rtc.RTCSessionDescription?> getRemoteDescription() async {
+    final description = await super.getRemoteDescription();
+    // The kit asks for this first, and then decides at once.
+    _call.beforeAddress?.call();
+    return description;
   }
 
   @override

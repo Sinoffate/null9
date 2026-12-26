@@ -4,8 +4,11 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:livekit_client/livekit_client.dart' show Room, RemoteTrack;
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
@@ -32,6 +35,70 @@ bool _hears(LiveKitCallService who, int others) {
       state.isPrivate &&
       state.people.length == others + 1 &&
       state.people.every((person) => person.isEncrypted);
+}
+
+/// Cuts the network, or puts it back. See the README.
+final _cut = Platform.environment['NULL9_TEST_CUT'];
+
+Future<void> _setCut(String to) async {
+  final [program, ...first] = _cut!.split(' ');
+  final done = await Process.run(program, [
+    ...first,
+    to,
+    testServer.split(':').last,
+  ]);
+  if (done.exitCode != 0) fail('Could not turn the cut $to: ${done.stderr}');
+}
+
+/// How many packets of sound have come from the other person.
+Future<num> _packets(LiveKitCallService who) async {
+  final track = who
+      .room
+      ?.remoteParticipants
+      .values
+      .firstOrNull
+      ?.audioTrackPublications
+      .firstOrNull
+      ?.track;
+  try {
+    final reports = await (track as RemoteTrack?)?.receiver?.getStats() ?? [];
+    return reports
+                .where((report) => report.type == 'inbound-rtp')
+                .firstOrNull
+                ?.values['packetsReceived']
+            as num? ??
+        0;
+  } catch (_) {
+    return 0; // The connection is being rebuilt.
+  }
+}
+
+/// Watches two people for 15 seconds, and returns how long it took until both were in
+/// a private call and heard each other without another break.
+Future<Duration> _backForGood(List<LiveKitCallService> services) async {
+  final clock = Stopwatch()..start();
+  final before = [for (final _ in services) 0 as num];
+  final heardAt = [for (final _ in services) Duration.zero];
+  final startedAt = [for (final _ in services) Duration.zero];
+  while (clock.elapsed < const Duration(seconds: 15)) {
+    for (final (i, who) in services.indexed) {
+      final packets = await _packets(who);
+      final now = clock.elapsed;
+      // In a pause between words there are packets too, but fewer.
+      final isBreak = now - heardAt[i] > const Duration(seconds: 1);
+      if (!_hears(who, 1)) {
+        startedAt[i] = now;
+      } else if (packets != before[i]) {
+        if (isBreak) startedAt[i] = now;
+        heardAt[i] = now;
+      } else if (isBreak) {
+        startedAt[i] = now;
+      }
+      before[i] = packets;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  return startedAt.reduce((a, b) => a > b ? a : b);
 }
 
 void main() {
@@ -229,6 +296,45 @@ void main() {
     await _until('they are back', () => key() != null);
     expect(key(), before);
     seen.leave();
+  });
+
+  for (final (seconds, limit) in [(10, 3), (30, 10)]) {
+    testWidgets(
+      'comes back by itself after $seconds seconds without a network',
+      (tester) async {
+        await joinWithApp();
+        await joinWithApp();
+        await _until(
+          'they hear each other',
+          () => services.every((one) => _hears(one, 1)),
+        );
+        await _setCut('on');
+        try {
+          await Future<void>.delayed(Duration(seconds: seconds));
+        } finally {
+          await _setCut('off');
+        }
+        final took = await _backForGood(services);
+        // ignore: avoid_print
+        print('Back ${took.inMilliseconds} ms after a cut of $seconds s');
+        expect(took, lessThan(Duration(seconds: limit)));
+      },
+      skip: _cut == null,
+    );
+  }
+
+  testWidgets('joining from somewhere else ends the first, and says why', (
+    tester,
+  ) async {
+    final a = await join();
+    final b = await join();
+    await _until('they hear each other', () => _hears(a, 1) && _hears(b, 1));
+    final access = await people[1].access();
+    final copy = Room();
+    addTearDown(copy.dispose);
+    await copy.connect(access.server, access.token);
+    await _until('b is out', () => b.state.value.phase == CallPhase.idle);
+    expect(b.state.value.notice, contains('somewhere else'));
   });
 
   testWidgets('someone who is removed is out, and says why', (tester) async {
