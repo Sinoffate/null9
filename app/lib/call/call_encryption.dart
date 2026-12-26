@@ -185,10 +185,7 @@ class CallEncryption extends E2EEManager {
 
   /// Waits until [track] has decoded something that arrived after this was called.
   /// False if the track is no longer wanted.
-  static Future<bool> _isDecoding(
-    Track track,
-    bool Function() isWanted,
-  ) async {
+  static Future<bool> _isDecoding(Track track, bool Function() isWanted) async {
     // What arrived before may still wait to be played.
     await Future<void>.delayed(const Duration(milliseconds: 500));
     num? before;
