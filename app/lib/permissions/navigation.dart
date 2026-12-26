@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../state/session.dart';
 import 'models.dart';
+import 'names.dart';
 import 'ranks.dart';
 
 /// Something in the server's settings that can be opened.
@@ -36,6 +37,18 @@ class WhyPlace extends ServerPlace {
 class PreviewPlace extends ServerPlace {
   const PreviewPlace(this.subject);
   final Subject subject;
+}
+
+class PeoplePlace extends ServerPlace {
+  const PeoplePlace();
+}
+
+class InvitesPlace extends ServerPlace {
+  const InvitesPlace();
+}
+
+class LogPlace extends ServerPlace {
+  const LogPlace();
 }
 
 /// Lets anything below it open a part of the server's settings.
@@ -73,9 +86,19 @@ extension Openable on Session {
     ];
   }
 
+  bool _mayAny(Set<String> permissions) =>
+      server?.permissions.any(permissions.contains) ?? false;
+
   bool mayOpen(ServerPlace place) => switch (place) {
-    RolesPlace() ||
-    PreviewPlace() => server?.permissions.contains('manage_roles') ?? false,
+    RolesPlace() || PreviewPlace() => _mayAny(const {'manage_roles'}),
+    PeoplePlace() => _mayAny(const {
+      'manage_roles',
+      'time_out_members',
+      'kick_members',
+      'ban_members',
+    }),
+    InvitesPlace() => _mayAny(const {'create_invites'}),
+    LogPlace() => _mayAny(const {'view_log'}),
     ChannelsPlace() || WhyPlace() => manageablePlaces.isNotEmpty,
   };
 
@@ -84,6 +107,9 @@ extension Openable on Session {
     ChannelsPlace() => 'Channel permissions',
     WhyPlace() => 'Why can they do this?',
     PreviewPlace(:final subject) => 'Preview as ${nameOfSubject(subject)}',
+    PeoplePlace() => 'People',
+    InvitesPlace() => 'Invites',
+    LogPlace() => 'Log',
   };
 
   String detailOf(ServerPlace place) => switch (place) {
@@ -93,5 +119,10 @@ extension Openable on Session {
       'Every permission, and the one setting that decided it. Channels you '
           "can't see are not listed.",
     PreviewPlace() => "Channels you can't see are not listed.",
+    PeoplePlace() => peopleText(memberCount),
+    InvitesPlace() => 'Ways to join that still work.',
+    LogPlace() =>
+      'Who changed what. Nobody can edit it, and entries are deleted after 90 '
+          "days. Entries about channels you can't see are not listed.",
   };
 }

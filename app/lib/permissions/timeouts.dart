@@ -1,0 +1,182 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../screens/parts.dart';
+import '../state/session.dart';
+import 'models.dart';
+import 'parts.dart';
+
+/// "Today 14:20", or with a date for other days.
+String momentText(BuildContext context, DateTime time) {
+  final clock = TimeOfDay.fromDateTime(time).format(context);
+  final now = DateTime.now();
+  final days = DateTime(
+    time.year,
+    time.month,
+    time.day,
+  ).difference(DateTime(now.year, now.month, now.day)).inHours;
+  // Hours, because a day can have 23 or 25 of them.
+  return switch ((days / 24).round()) {
+    0 => 'Today $clock',
+    -1 => 'Yesterday $clock',
+    1 => 'Tomorrow $clock',
+    _ => '${MaterialLocalizations.of(context).formatMediumDate(time)} $clock',
+  };
+}
+
+String minutesText(int minutes) {
+  String count(int number, String unit) =>
+      number == 1 ? '1 $unit' : '$number ${unit}s';
+  const hour = 60, day = 24 * hour;
+  if (minutes % day == 0) return count(minutes ~/ day, 'day');
+  if (minutes % hour == 0) return count(minutes ~/ hour, 'hour');
+  return count(minutes, 'minute');
+}
+
+/// Takes the place of what someone who is timed out cannot use.
+class TimeoutNote extends StatelessWidget {
+  const TimeoutNote({super.key, required this.until});
+
+  final DateTime until;
+
+  @override
+  Widget build(BuildContext context) {
+    final isToday = DateUtils.isSameDay(until, DateTime.now());
+    final end = isToday
+        ? TimeOfDay.fromDateTime(until).format(context)
+        : momentText(context, until);
+    return Note(
+      icon: Icons.schedule,
+      text:
+          'You are timed out until $end. You can read, but not write or join '
+          'calls.',
+    );
+  }
+}
+
+/// Gives someone a timeout, or changes or ends the one they have.
+Future<void> showTimeoutDialog(
+  BuildContext context,
+  Session session,
+  String userId,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _TimeoutDialog(session: session, userId: userId),
+);
+
+class _TimeoutDialog extends StatefulWidget {
+  const _TimeoutDialog({required this.session, required this.userId});
+
+  final Session session;
+  final String userId;
+
+  @override
+  State<_TimeoutDialog> createState() => _TimeoutDialogState();
+}
+
+class _TimeoutDialogState extends State<_TimeoutDialog> {
+  final _reason = TextEditingController();
+  int _minutes = 10;
+
+  static const _choices = [
+    1,
+    5,
+    10,
+    30,
+    60,
+    6 * 60,
+    24 * 60,
+    3 * 24 * 60,
+    7 * 24 * 60,
+    28 * 24 * 60,
+  ];
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<List<Timeout>> _load() =>
+      widget.session.api.permissions.timeouts(widget.session.serverId!);
+
+  @override
+  Widget build(BuildContext context) {
+    final session = widget.session;
+    final server = session.server!;
+    final name = session.nameOf(widget.userId);
+    return ActionDialog(
+      session: session,
+      title: 'Time out $name',
+      action: 'Time out',
+      onAction: () async {
+        await session.api.permissions.timeOut(
+          server.id,
+          widget.userId,
+          minutes: _minutes,
+          reason: _reason.text.trim(),
+        );
+        await session.reload();
+      },
+      children: [
+        Loaded(
+          initial: const <Timeout>[],
+          load: _load,
+          version: null,
+          builder: (context, timeouts, _) {
+            final now = timeouts
+                .where((timeout) => timeout.userId == widget.userId)
+                .firstOrNull;
+            if (now == null) return const SizedBox.shrink();
+            return Note(
+              icon: Icons.schedule,
+              text:
+                  '$name is timed out until '
+                  '${momentText(context, now.until)}. Another timeout replaces '
+                  'it.',
+              action: OutlinedButton(
+                onPressed: () async {
+                  final navigator = Navigator.of(context);
+                  final isDone = await attempt(
+                    context,
+                    session,
+                    () => session.api.permissions.endTimeout(
+                      server.id,
+                      widget.userId,
+                    ),
+                  );
+                  if (isDone) navigator.pop();
+                },
+                child: const Text('End it now'),
+              ),
+            );
+          },
+        ),
+        Text(
+          '$name can still read, but cannot write, share files or join calls, '
+          'and is taken out of any call now.',
+          style: const TextStyle(fontSize: 16),
+        ),
+        DropdownButtonFormField<int>(
+          initialValue: _minutes,
+          decoration: const InputDecoration(labelText: 'For how long'),
+          items: [
+            for (final minutes in _choices)
+              DropdownMenuItem(
+                value: minutes,
+                child: Text(minutesText(minutes)),
+              ),
+          ],
+          onChanged: (minutes) => setState(() => _minutes = minutes!),
+        ),
+        LabelledField(
+          label: 'Reason, if you want to give one',
+          controller: _reason,
+        ),
+        Muted(
+          'The reason goes in the log. Leaving ${server.name} and coming back '
+          'does not end a timeout. You can end it early from the same menu.',
+        ),
+      ],
+    );
+  }
+}

@@ -99,14 +99,7 @@ pub async fn close(
         .await?;
     // First the servers, always in the same order, and then the account. Everything else
     // locks them in that order too.
-    let joined = memberships(&mut tx, user_id).await?;
-    for server_id in &joined {
-        match events::lock_server(&mut tx, *server_id).await {
-            // It was deleted just now.
-            Err(Error::NotFound) => {}
-            other => other?,
-        }
-    }
+    let joined = members::lock_servers_of(&mut tx, user_id).await?;
     let is_admin: Option<bool> = sqlx::query_scalar(
         "SELECT is_admin FROM users
          WHERE id = $1 AND password_hash = $2 AND NOT being_deleted FOR UPDATE",
@@ -117,7 +110,7 @@ pub async fn close(
     .await?;
     let is_admin = is_admin.ok_or(CHANGED)?;
     // From here on, they cannot join or create a server.
-    let servers = memberships(&mut tx, user_id).await?;
+    let servers = members::servers_of(&mut tx, user_id).await?;
     if servers.iter().any(|id| !joined.contains(id)) {
         return Err(CHANGED);
     }
@@ -158,11 +151,6 @@ pub async fn close(
     Ok(())
 }
 
-async fn memberships(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Uuid>> {
-    let query = "SELECT server_id FROM members WHERE user_id = $1 ORDER BY 1";
-    Ok(sqlx::query_scalar(query).bind(user_id).fetch_all(db).await?)
-}
-
 async fn is_last_admin(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
     let query = "SELECT NOT EXISTS (SELECT FROM users WHERE is_admin AND id <> $1)";
     Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
@@ -172,7 +160,7 @@ async fn is_last_admin(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
 pub async fn watch(app: App) {
     loop {
         if let Err(error) = erase_all(&app).await {
-            tracing::warn!(?error, "could not finish deleting an account, trying again");
+            tracing::warn!(?error, "could not look for deleted accounts, trying again");
         }
         let _ = timeout(EVERY, app.erase.notified()).await;
     }
@@ -182,8 +170,13 @@ async fn erase_all(app: &App) -> Result<()> {
     let accounts: Vec<Uuid> =
         sqlx::query_scalar("SELECT id FROM users WHERE being_deleted").fetch_all(&app.db).await?;
     for user_id in accounts {
-        erase(&app.db, user_id).await?;
-        app.wake_file_removal();
+        // One that keeps failing must not hold up the others.
+        match erase(&app.db, user_id).await {
+            Ok(()) => app.wake_file_removal(),
+            Err(error) => {
+                tracing::warn!(%user_id, ?error, "could not finish deleting an account, trying again");
+            }
+        }
     }
     Ok(())
 }

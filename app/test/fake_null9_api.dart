@@ -273,8 +273,12 @@ class FakeNull9Api implements Null9Api {
     String serverId, {
     required int maxUses,
     required int expiresInHours,
+    String? roleId,
   }) async {
-    _check('invite to $serverId for $maxUses, $expiresInHours hours');
+    _check(
+      'invite to $serverId for $maxUses, $expiresInHours hours'
+      '${roleId == null ? '' : ' as $roleId'}',
+    );
     return 'c0de';
   }
 

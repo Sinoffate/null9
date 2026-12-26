@@ -173,4 +173,69 @@ class HttpPermissionApi implements PermissionApi {
     ),
     Preview.fromJson,
   );
+
+  @override
+  Future<List<Timeout>> timeouts(String serverId) =>
+      readAnswers(_ask('GET', '/servers/$serverId/timeouts'), Timeout.fromJson);
+
+  @override
+  Future<void> timeOut(
+    String serverId,
+    String userId, {
+    required int minutes,
+    String reason = '',
+  }) => _ask(
+    'PUT',
+    '/servers/$serverId/timeouts/$userId',
+    body: {'minutes': minutes, 'reason': reason},
+  );
+
+  @override
+  Future<void> endTimeout(String serverId, String userId) =>
+      _ask('DELETE', '/servers/$serverId/timeouts/$userId');
+
+  @override
+  Future<void> removeMember(String serverId, String userId) =>
+      _ask('DELETE', '/servers/$serverId/members/$userId');
+
+  @override
+  Future<List<Ban>> bans(String serverId) =>
+      readAnswers(_ask('GET', '/servers/$serverId/bans'), Ban.fromJson);
+
+  @override
+  Future<void> ban(String serverId, String userId, {String reason = ''}) =>
+      _ask('PUT', '/servers/$serverId/bans/$userId', body: {'reason': reason});
+
+  @override
+  Future<void> undoBan(String serverId, String userId) =>
+      _ask('DELETE', '/servers/$serverId/bans/$userId');
+
+  @override
+  Future<List<Invite>> invites(String serverId) =>
+      readAnswers(_ask('GET', '/servers/$serverId/invites'), Invite.fromJson);
+
+  @override
+  Future<void> deleteInvite(String serverId, String inviteId) =>
+      _ask('DELETE', '/servers/$serverId/invites/$inviteId');
+
+  @override
+  Future<LogPage> log(
+    String serverId, {
+    String? before,
+    String? action,
+    String? actorId,
+    String? userId,
+  }) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/log',
+      query: {
+        'before': ?before,
+        'action': ?action,
+        'actor_id': ?actorId,
+        'user_id': ?userId,
+      },
+    ),
+    LogPage.fromJson,
+  );
 }
