@@ -71,7 +71,7 @@ class BackgroundService : Service() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 main.post {
-                    if (network != known) AppEngine.background?.wake()
+                    if (network != known) AppEngine.background?.wake(isNewNetwork = true)
                     known = network
                 }
             }

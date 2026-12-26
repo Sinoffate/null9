@@ -10,7 +10,7 @@ class StartReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, WAKE -> {
                 if (BackgroundService.isRunning) {
-                    AppEngine.background?.wake()
+                    AppEngine.background?.wake(isNewNetwork = false)
                 } else {
                     BackgroundService.startIfWanted(context)
                 }

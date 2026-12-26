@@ -216,7 +216,7 @@ void main() {
     await start();
     await go(AppLifecycleState.paused);
     await show([_notice(1001)]);
-    final looked = phone.wake();
+    final looked = phone.wake(isNewNetwork: true);
     await pumpEventQueue();
     expect(quiet.sockets.first.isClosed, isTrue);
     expect(quiet.sockets, hasLength(2));
@@ -243,6 +243,31 @@ void main() {
     quiet.drop();
     await pumpEventQueue();
     expect(phone.awake, hasLength(1));
+  });
+
+  test('a new network gets more than one try before the phone sleeps', () async {
+    await start();
+    await go(AppLifecycleState.paused);
+    await show([]);
+    quiet.failure = ApiException.offline;
+    // The alarm comes every 10 minutes, also when the server is down for hours.
+    await phone.wake(isNewNetwork: false);
+    expect(phone.awake, isEmpty);
+    await phone.wake(isNewNetwork: true);
+    expect(phone.awake, [const Duration(minutes: 1)]);
+    quiet.failure = null;
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    expect(quiet.sockets, hasLength(2));
+  });
+
+  test('losing the screen ends a call, but going elsewhere does not', () async {
+    await start();
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    await go(AppLifecycleState.paused);
+    expect(calls.leaveCount, 0);
+    await go(AppLifecycleState.detached);
+    expect(calls.leaveCount, 1);
+    expect(quiet.sockets, hasLength(1));
   });
 
   test('is off until the person turns it on', () async {

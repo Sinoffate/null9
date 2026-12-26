@@ -89,6 +89,7 @@ class NotificationsPage extends StatelessWidget {
       );
     },
   );
+
   List<Widget> _phoneChoices(PhoneNotifications phone) => [
     SwitchListTile(
       title: const Text('Notifications on this phone'),

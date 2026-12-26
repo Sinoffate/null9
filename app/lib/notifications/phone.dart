@@ -16,10 +16,10 @@ class PhoneState {
 /// What a phone does for an app that wants to stay connected without a screen.
 abstract interface class Phone {
   /// Call once. [onWake] is for when the phone woke the app to look at its connection:
-  /// the network changed, or the time given to [wakeIn] is over. The phone sleeps again
+  /// it is on a new network, or the time given to [wakeIn] is over. The phone sleeps again
   /// once it completes. [onStopped] is for when the phone stopped what [hold] began.
   void listen({
-    required Future<void> Function() onWake,
+    required Future<void> Function({required bool isNewNetwork}) onWake,
     required void Function() onStopped,
   });
 
@@ -55,12 +55,12 @@ class AndroidPhone implements Phone, SystemNotices {
 
   @override
   void listen({
-    required Future<void> Function() onWake,
+    required Future<void> Function({required bool isNewNetwork}) onWake,
     required void Function() onStopped,
   }) => _background.setMethodCallHandler((call) async {
     switch (call.method) {
       case 'wake':
-        await onWake();
+        await onWake(isNewNetwork: call.arguments as bool);
       case 'stopped':
         onStopped();
     }

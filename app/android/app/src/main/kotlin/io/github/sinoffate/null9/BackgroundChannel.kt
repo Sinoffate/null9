@@ -123,11 +123,11 @@ class BackgroundChannel(private val context: Context, messenger: BinaryMessenger
     }
 
     /** Something may have cut the connection. Keeps the phone awake until Dart has looked. */
-    fun wake() {
+    fun wake(isNewNetwork: Boolean) {
         val lock = stayAwake(LONGEST_LOOK)
         channel.invokeMethod(
             "wake",
-            null,
+            isNewNetwork,
             object : MethodChannel.Result {
                 override fun success(result: Any?) = done()
 

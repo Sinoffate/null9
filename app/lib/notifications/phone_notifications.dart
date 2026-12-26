@@ -132,7 +132,8 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _onWake() async => _quiet?.connect();
+  Future<void> _onWake({required bool isNewNetwork}) async =>
+      _quiet?.connect(isNewNetwork: isNewNetwork);
 
   void _onStopped() {
     _isHeld = false;
@@ -144,6 +145,8 @@ class PhoneNotifications extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _lifecycle = state;
+    // The app now outlives its screen, but nobody should be heard without one.
+    if (state == AppLifecycleState.detached) unawaited(_session?.leaveCall());
     _apply();
     // The person may come back from the phone's settings.
     if (state == AppLifecycleState.resumed) unawaited(refresh());

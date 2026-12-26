@@ -47,11 +47,19 @@ class QuietConnection {
 
   /// Connects, also when it is connected already: the phone may have moved to another
   /// network. Completes once that worked or failed.
-  Future<void> connect() {
+  Future<void> connect({bool isNewNetwork = false}) {
     _drop();
-    final isDone = Completer<void>();
-    unawaited(_run(_attempt, isDone));
-    return isDone.future;
+    if (isNewNetwork) _failures = 0;
+    final looked = Completer<void>();
+    void done() => looked.isCompleted ? null : looked.complete();
+    unawaited(
+      _run(
+        _attempt,
+        isPromising: isNewNetwork,
+        onHeard: done,
+      ).whenComplete(done),
+    );
+    return looked.future;
   }
 
   void stop() {
@@ -66,20 +74,21 @@ class QuietConnection {
     _socket = null;
   }
 
-  Future<void> _run(int attempt, Completer<void> isDone) async {
+  /// [isPromising] is for when another attempt will likely work soon.
+  Future<void> _run(
+    int attempt, {
+    required bool isPromising,
+    required void Function() onHeard,
+  }) async {
     unawaited(_phone.wakeIn(_silence));
-    var hasHeard = false;
     try {
       final socket = await _connect();
-      if (attempt != _attempt) {
-        isDone.complete();
-        return socket.close();
-      }
+      if (attempt != _attempt) return socket.close();
       _socket = socket;
       await for (final text in socket.messages) {
-        if (attempt != _attempt) break;
+        if (attempt != _attempt) return;
         unawaited(_phone.wakeIn(_silence));
-        hasHeard = true;
+        isPromising = true;
         _failures = 0;
         try {
           final notices = readNotices(jsonDecode(text) as Json);
@@ -87,22 +96,20 @@ class QuietConnection {
         } on Object {
           // From a server that this app does not understand. The text goes nowhere.
         }
-        if (!isDone.isCompleted) isDone.complete();
+        onHeard();
       }
-      if (attempt == _attempt && socket.closeCode == LiveUpdates.sessionEnded) {
-        _end();
-      }
+      if (attempt != _attempt) return;
+      if (socket.closeCode == LiveUpdates.sessionEnded) return _end();
     } on ApiException catch (error) {
-      if (attempt == _attempt && error.problem == ApiProblem.signedOut) _end();
+      if (attempt != _attempt) return;
+      if (error.problem == ApiProblem.signedOut) return _end();
     } on IOException {
-      // Tried again below.
+      if (attempt != _attempt) return;
     }
-    if (!isDone.isCompleted) isDone.complete();
-    if (attempt != _attempt) return;
     _socket = null;
-    // Only the first time: a server that is down for hours must not keep it awake.
-    if (hasHeard) unawaited(_phone.stayAwake(_patience));
     _waitThenRetry();
+    // Not for every attempt: a server that is down for hours must not keep it awake.
+    if (isPromising) await _phone.stayAwake(_patience);
   }
 
   void _end() {
