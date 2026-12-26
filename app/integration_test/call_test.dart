@@ -13,6 +13,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'package:livekit_client/src/internal/events.dart' show SignalOfferEvent;
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_encryption.dart';
+import 'package:null9/call/call_room.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/incoming_tracks.dart';
@@ -287,7 +288,8 @@ void main() {
         LiveKitCallService(
           prepareEncryption: (_) async {
             final encryption = await CallEncryption.withKeyForEach(me);
-            encryption.keys!.load(0, first ?? keys(0));
+            final now = first ?? keys(0);
+            if (now.isNotEmpty) encryption.keys!.load(0, now);
             return encryption;
           },
         );
@@ -309,6 +311,46 @@ void main() {
         heard.add(a.other!.isEncrypted && b.other!.isEncrypted);
       }
       expect(heard, everyElement(isTrue));
+    });
+
+    testWidgets('nothing leaves before there is a key', (tester) async {
+      a = service('ana', const {});
+      Future<num> sent() async => (await reportsOf(a.room!))
+          .where((report) => report.type == 'outbound-rtp')
+          .fold<num>(0, (sum, one) => sum + (one.values['packetsSent'] as num));
+      Future<void> expectNothing(String when, int tracks) async {
+        await _until('$when is ready to send', () {
+          final all = a.room!.localParticipant!.trackPublications.values;
+          return all.length == tracks &&
+              all.every((one) => one.track?.sender != null);
+        });
+        for (var i = 0; i < 20; i++) {
+          expect(await sent(), 0, reason: when);
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+      }
+
+      await a.join(_access(0));
+      await expectNothing('the microphone', 1);
+      await a.room!.localParticipant!.publishAudioTrack(
+        await GatedMicrophone.open(() => false),
+      );
+      await expectNothing('another one on the same connection', 2);
+      final source = (await a.shareSources()).firstWhere(
+        (source) => source.kind == ShareKind.screen,
+      );
+      await a.startShare(source, frameRate: 30);
+      await expectNothing('a share', 3);
+      final rebuilt = a.room!.createListener().waitFor<RoomReconnectedEvent>(
+        duration: const Duration(seconds: 20),
+      );
+      await a.room!.sendSimulateScenario(fullReconnect: true);
+      await rebuilt;
+      await expectNothing('a rebuilt connection', 3);
+
+      a.encryption!.keys!.load(0, keys(0));
+      await _until('it sends once there is a key', () => a.me!.isEncrypted);
+      expect(await sent(), greaterThan(0));
     });
 
     testWidgets('someone left out of the new keys hears nothing', (
@@ -991,11 +1033,71 @@ void main() {
     });
   }
 
+  testWidgets('agrees on nothing when something can not be encrypted', (
+    tester,
+  ) async {
+    final us = await CallConnections(
+      decrypt: (_) async {},
+      encrypt: (_) async => throw StateError('refused'),
+    ).connect({});
+    addTearDown(us.close);
+    final microphone = await GatedMicrophone.open(() => false);
+    addTearDown(microphone.stop);
+    final track = microphone.mediaStreamTrack;
+    await expectLater(us.addTransceiver(track: track), throwsStateError);
+    await expectLater(us.createOffer(), throwsStateError);
+  });
+
+  testWidgets('an offer waits for the encryption of what is being added', (
+    tester,
+  ) async {
+    final attached = Completer<void>();
+    final us = await CallConnections(
+      decrypt: (_) async {},
+      encrypt: (_) => attached.future,
+    ).connect({});
+    addTearDown(us.close);
+    final microphone = await GatedMicrophone.open(() => false);
+    addTearDown(microphone.stop);
+    final adding = us.addTransceiver(track: microphone.mediaStreamTrack);
+    var isOffered = false;
+    final offering = us.createOffer().whenComplete(() => isOffered = true);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(isOffered, isFalse);
+    attached.complete();
+    await adding;
+    expect((await offering).sdp, contains('m=audio'));
+  });
+
+  testWidgets('nothing is added while an offer is being made', (tester) async {
+    final us = await CallConnections(
+      decrypt: (_) async {},
+      encrypt: (_) async {},
+    ).connect({});
+    addTearDown(us.close);
+    final microphone = await GatedMicrophone.open(() => false);
+    addTearDown(microphone.stop);
+    final done = <String>[];
+    final offering = us.createOffer().then((offer) {
+      done.add('offer');
+      return offer;
+    });
+    final adding = us
+        .addTransceiver(track: microphone.mediaStreamTrack)
+        .then((_) => done.add('microphone'));
+    expect((await offering).sdp, isNot(contains('m=audio')));
+    await adding;
+    expect(done, ['offer', 'microphone']);
+  });
+
   testWidgets('decrypts a new receiver that takes the place of an old one', (
     tester,
   ) async {
     var decrypted = 0;
-    final connections = CallConnections(decrypt: (_) async => decrypted++);
+    final connections = CallConnections(
+      decrypt: (_) async => decrypted++,
+      encrypt: (_) async {},
+    );
     final them = await rtc.createPeerConnection({});
     final us = await connections.connect({});
     addTearDown(them.close);

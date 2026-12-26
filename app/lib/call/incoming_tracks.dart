@@ -22,12 +22,16 @@ class IncomingTrack extends MediaStreamTrackNative {
 }
 
 /// Makes the connections of one call. On them, everything from others passes
-/// through its decryption and starts closed.
+/// through its decryption and starts closed, and everything we send has its
+/// encryption before the server hears of it.
 class CallConnections {
-  CallConnections({required this.decrypt});
+  CallConnections({required this.decrypt, required this.encrypt});
 
   /// Puts decryption on a receiver, which keeps it until its connection closes.
   final Future<void> Function(rtc.RTCRtpReceiver receiver) decrypt;
+
+  /// Puts encryption on a sender, before anything is agreed that it could send.
+  final Future<void> Function(rtc.RTCRtpSender sender) encrypt;
 
   /// Runs just before the kit decides whether to use one of the server's addresses.
   void Function()? beforeAddress;
@@ -68,6 +72,11 @@ class _Connection extends RTCPeerConnectionNative {
   final _decrypted = <String>{};
   Future<void> _lastStep = Future.value();
   bool _isSafe = true;
+
+  Future<void> _lastToSend = Future.value();
+
+  /// Whether something could not be given its encryption.
+  bool _isUnprotected = false;
 
   /// Runs one step at a time, so that an answer never covers something unchecked.
   Future<T> _inTurn<T>(Future<T> Function() step) {
@@ -141,19 +150,57 @@ class _Connection extends RTCPeerConnectionNative {
     rtc.MediaStreamTrack? track,
     rtc.RTCRtpMediaType? kind,
     rtc.RTCRtpTransceiverInit? init,
-  }) {
-    if (track?.id case final id?) _call._ownTracks.add(id);
-    return super.addTransceiver(track: track, kind: kind, init: init);
+  }) async {
+    Future<rtc.RTCRtpTransceiver> add() =>
+        super.addTransceiver(track: track, kind: kind, init: init);
+    if (track == null) return add();
+    return _addProtected(track, add, (added) => added.sender);
   }
+
+  /// Runs one at a time: adding something to send with its encryption, or making
+  /// an offer. So an offer never covers something without encryption.
+  Future<T> _sendInTurn<T>(Future<T> Function() step) {
+    final result = _lastToSend.then((_) => step());
+    _lastToSend = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<T> _addProtected<T>(
+    rtc.MediaStreamTrack track,
+    Future<T> Function() add,
+    rtc.RTCRtpSender Function(T added) senderOf,
+  ) {
+    if (track.id case final id?) _call._ownTracks.add(id);
+    return _sendInTurn(() async {
+      final wasUnprotected = _isUnprotected;
+      // Stays so if anything here fails.
+      _isUnprotected = true;
+      final added = await add();
+      await _call.encrypt(senderOf(added));
+      _isUnprotected = wasUnprotected;
+      return added;
+    });
+  }
+
+  @override
+  Future<rtc.RTCSessionDescription> createOffer([
+    Map<String, dynamic>? constraints,
+  ]) => _sendInTurn(() {
+    if (_isUnprotected) {
+      throw StateError('Something would go out unencrypted.');
+    }
+    return super.createOffer(constraints ?? {});
+  });
 
   @override
   Future<rtc.RTCRtpSender> addTrack(
     rtc.MediaStreamTrack track, [
     rtc.MediaStream? stream,
-  ]) {
-    if (track.id case final id?) _call._ownTracks.add(id);
-    return super.addTrack(track, stream);
-  }
+  ]) => _addProtected(
+    track,
+    () => super.addTrack(track, stream),
+    (sender) => sender,
+  );
 
   @override
   set onTrack(void Function(rtc.RTCTrackEvent event)? listener) {
