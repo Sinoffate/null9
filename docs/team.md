@@ -86,5 +86,17 @@ Needs: what the next agent must do or decide
 When two leads disagree, each states their case once on the issue. `planner`
 then puts the choice to the owner with a recommendation.
 
-Leads run one at a time by default. Run several at once only for tasks that do
-not touch the same files, because each one adds cost.
+## How the team grows
+
+Each lead works in its own thread, at the same time as the others. A lead without a
+thread yet runs as a sub-agent of whoever needs it.
+
+A lead whose work piles up can start sub-agents in its own role:
+
+- Give each one a separate issue, branch and set of files, so that they do not
+  overwrite each other.
+- The lead stays responsible for their work, and checks it before asking for review.
+- A sub-agent that wrote a change, or its lead, never reviews that change.
+- Stop them when the extra work is done, because each one adds cost.
+
+Before changing files another lead owns, say so on that lead's issue or pull request.
