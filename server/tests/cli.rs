@@ -80,6 +80,54 @@ async fn an_admin_is_created_once_and_can_get_a_new_password(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn an_account_is_deleted_only_after_typing_its_name_again(db: PgPool) {
+    let url = address(&db);
+    let command = |args: &[&str]| program(args, &[("DATABASE_URL", &url)]);
+    for name in ["ann", "bob", "cat"] {
+        assert!(run(command(&["create-admin", name]), PASSWORD).await.status.success());
+    }
+    sqlx::raw_sql(
+        "INSERT INTO servers (id, name, owner_id)
+             SELECT gen_random_uuid(), 'Home', id FROM users WHERE username = 'ann';
+         INSERT INTO members (server_id, user_id, joined_seq)
+             SELECT s.id, u.id, 0 FROM servers s, users u WHERE username IN ('ann', 'bob');",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let delete = ["delete-account", "ann"];
+    let give = |heir| ["delete-account", "ann", "--give-servers-to", heir];
+    let count = async || {
+        let query = "SELECT count(*) FROM users WHERE username = 'ann'";
+        sqlx::query_scalar::<_, i64>(query).fetch_one(&db).await.unwrap()
+    };
+
+    fails_with(run(command(&["delete-account", "dan"]), "dan\n").await, "no such account");
+    fails_with(run(command(&delete), "ann\n").await, "owns these servers: Home");
+    fails_with(run(command(&give("ann")), "ann\n").await, "someone else");
+    fails_with(run(command(&give("cat")), "ann\n").await, "not a member of all");
+    for wrong in ["", "\n", "bob\n"] {
+        fails_with(run(command(&give("bob")), wrong).await, "Nothing was deleted");
+    }
+    assert_eq!(count().await, 1);
+
+    let done = run(command(&give("bob")), "Ann\n").await;
+    fails_with(done, "Nothing was deleted");
+    let done = run(command(&give("bob")), "ann\r\n").await;
+    assert!(done.status.success(), "{done:?}");
+    assert_eq!(count().await, 0);
+    let owner: String =
+        sqlx::query_scalar("SELECT username FROM users u JOIN servers s ON s.owner_id = u.id")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(owner, "bob");
+
+    assert!(run(command(&["delete-account", "cat"]), "cat\n").await.status.success());
+    fails_with(run(command(&["delete-account", "bob"]), "bob\n").await, "owns these servers");
+}
+
+#[sqlx::test]
 async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

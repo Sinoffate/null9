@@ -71,6 +71,12 @@ impl CallDevice {
         Ok(Self(Arc::new(Device::new(identity.parse::<Identity>()?)?)))
     }
 
+    /// The same device and key for one call, without anything from other calls.
+    #[frb(sync)]
+    pub fn for_call(&self) -> Self {
+        Self(Arc::new(self.0.for_call()))
+    }
+
     #[frb(sync)]
     pub fn key_package(&self) -> Result<Vec<u8>, CallKeyError> {
         Ok(self.0.key_package()?)
@@ -157,7 +163,9 @@ impl CallGroup {
         epoch: i64,
         commit: Vec<u8>,
     ) -> Result<CommitResult, CallKeyError> {
-        Ok(match self.group.receive_commit(number(epoch)?, &commit)? {
+        // Like every other commit that cannot be used, this ends the group.
+        let epoch = number(epoch).inspect_err(|_| self.group.stop())?;
+        Ok(match self.group.receive_commit(epoch, &commit)? {
             Outcome::NewEpoch => CommitResult::NewEpoch,
             Outcome::Removed => CommitResult::Removed,
             Outcome::AlreadyUsed => CommitResult::AlreadyUsed,
@@ -198,5 +206,16 @@ mod tests {
             CallKeyError::Unusable,
         ];
         assert_eq!(seen, does);
+    }
+
+    #[test]
+    fn a_commit_with_an_impossible_epoch_stops_the_group() {
+        let me = format!("{}:{}", Uuid::from_u128(1), Uuid::from_u128(2));
+        let device = CallDevice::new(me).unwrap();
+        let id = Uuid::from_u128(3).to_string();
+        let mut group = CallGroup::create(&device, id, vec![0; 32]).unwrap();
+        assert!(group.epoch().is_ok());
+        assert!(group.receive_commit(-1, vec![1]).is_err());
+        assert!(group.epoch().is_err());
     }
 }

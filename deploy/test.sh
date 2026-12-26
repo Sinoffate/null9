@@ -140,9 +140,30 @@ expect "the admin API is not public" 404 "https://$site/twirp/livekit.RoomServic
 expect "joining needs a token" 401 "https://$site/rtc/validate?access_token=not-a-token"
 
 keys_before=$(cat secrets/livekit-keys.yaml)
+signing_key=$(cat secrets/call-signing-key)
 ./setup.sh localhost >/dev/null
-[ "$keys_before" = "$(cat secrets/livekit-keys.yaml)" ] || { echo "FAIL: setup.sh replaced the keys" >&2; exit 1; }
+if [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ] || [ "$signing_key" != "$(cat secrets/call-signing-key)" ]; then
+    echo "FAIL: setup.sh replaced the keys" >&2
+    exit 1
+fi
 echo "ok: running setup again keeps the keys"
+
+# As on a server from before calls had a signing key.
+mv secrets/call-signing-key "$work/signing-key"
+./setup.sh localhost >/dev/null
+added=$(cat secrets/call-signing-key)
+if ! printf %s "$added" | grep -Eqx '[0-9a-f]{64}' || [ "$added" = "$signing_key" ] ||
+    [ "$(stat -c '%a %u' secrets/call-signing-key)" != "600 $(stat -c %u secrets/livekit-keys.yaml)" ] ||
+    [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ]; then
+    echo "FAIL: setup.sh did not add a private signing key for calls to an older server" >&2
+    exit 1
+fi
+mv "$work/signing-key" secrets/call-signing-key
+if docker compose logs server | grep -q 'NULL9_CALL_SIGNING_KEY'; then
+    echo "FAIL: the server did not get its signing key for calls" >&2
+    exit 1
+fi
+echo "ok: the server gets a signing key for calls, and setup adds a missing one"
 
 password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
 echo "$password" | docker compose exec -T server /null9-server create-admin tester
@@ -165,6 +186,10 @@ if [ "$servers" != "turn:127.0.0.1:3478" ]; then
     exit 1
 fi
 echo "ok: apps are sent to no outside server"
+
+# Otherwise people in a call could reach the owner's home network through the server.
+python3 -I check_forwarding.py "$work/join"
+echo "ok: the server forwards traffic to no other address"
 
 text=$(api POST "/servers/$server/channels" id '{"name":"files","kind":"text"}')
 file=$(api POST "/channels/$text/files" id '{"name":"note.txt","size":6}')
@@ -190,7 +215,8 @@ if ./restore.sh "$work/backup" "$work/backup" >/dev/null 2>&1; then
     exit 1
 fi
 expect_name "a bad backup file changes nothing" "Changed after the backup"
-./restore.sh "$work/backup" "$work/files.tar" 2>/dev/null
+./restore.sh "$work/backup" "$work/files.tar" 2>/dev/null > "$work/restored"
+grep -q 'delete-account' "$work/restored" || { echo "FAIL: restore.sh does not say to delete accounts again" >&2; exit 1; }
 signed_out=$session
 expect "restoring signs everyone out" 401 "https://$site/api/v1/me" "$signed_out"
 sign_in
@@ -238,6 +264,15 @@ if ! as_server null9 || as_server postgres; then
 fi
 echo "ok: the Null9 server is not the database's administrator"
 
+echo "$password" | docker compose exec -T server /null9-server create-admin leaver >/dev/null
+if echo tester | docker compose exec -T server /null9-server delete-account leaver >/dev/null 2>&1 ||
+    ! echo leaver | docker compose exec -T server /null9-server delete-account leaver >/dev/null ||
+    echo leaver | docker compose exec -T server /null9-server delete-account leaver >/dev/null 2>&1; then
+    echo "FAIL: delete-account did not delete exactly the account that was confirmed" >&2
+    exit 1
+fi
+echo "ok: an account can be deleted on the server"
+
 # A refused row must not reach the database's log.
 if echo "$password" | docker compose exec -T server /null9-server create-admin tester 2>/dev/null; then
     echo "FAIL: the same username was created twice" >&2
@@ -249,11 +284,11 @@ if ! docker compose logs database | grep -q 'duplicate key' || docker compose lo
 fi
 echo "ok: the database log leaves out what people wrote"
 
-if docker compose logs 2>&1 | grep -qF -e "$session" -e "$signed_out" -e "$call" -e "$password"; then
-    echo "FAIL: a token or password is in the logs" >&2
+if docker compose logs 2>&1 | grep -qF -e "$session" -e "$signed_out" -e "$call" -e "$password" -e "$signing_key"; then
+    echo "FAIL: a token, key or password is in the logs" >&2
     exit 1
 fi
-echo "ok: no token or password in the logs"
+echo "ok: no token, key or password in the logs"
 
 printf 'LIVEKIT_API_KEY=%s\nLIVEKIT_API_SECRET=%s\n' "${keys_before%%: *}" "${keys_before#*: }" > "$work/lk.env"
 docker run --rm --network host --env-file "$work/lk.env" -e LIVEKIT_LEGACY_AUTH=1 \

@@ -9,6 +9,7 @@ import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
@@ -53,7 +54,12 @@ void main() {
     final updates = UpdateChecks(settings)..isOn = false;
     var app = make();
     await tester.pumpWidget(
-      Null9(app: app, settings: settings, updates: updates),
+      Null9(
+        app: app,
+        settings: settings,
+        updates: updates,
+        notifications: AppNotifications(app: app, device: settings),
+      ),
     );
     await app.start();
     await app.signOut();
@@ -128,7 +134,13 @@ void main() {
     app.dispose();
     app = make();
     await tester.pumpWidget(
-      Null9(key: UniqueKey(), app: app, settings: settings, updates: updates),
+      Null9(
+        key: UniqueKey(),
+        app: app,
+        settings: settings,
+        updates: updates,
+        notifications: AppNotifications(app: app, device: settings),
+      ),
     );
     await app.start();
     await waitFor(tester, find.text(name));

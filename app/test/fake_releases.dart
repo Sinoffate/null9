@@ -8,7 +8,7 @@ class FakeReleases implements ReleaseSource {
   int checks = 0;
 
   @override
-  Future<List<Release>> fetch() async {
+  Future<List<Release>> fetch({AppVersion? downTo}) async {
     checks++;
     if (fails) throw const UpdateCheckException('No connection.');
     return [

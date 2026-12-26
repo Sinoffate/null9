@@ -1,5 +1,6 @@
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -117,10 +118,12 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<Details>)> {
     let name = text::name("The server name", &body.name, 60)?;
     let mut tx = app.db.begin().await?;
-    let is_admin: bool = sqlx::query_scalar("SELECT is_admin FROM users WHERE id = $1")
-        .bind(caller.user_id)
-        .fetch_one(&mut *tx)
-        .await?;
+    // Waits if the account is being deleted at this moment.
+    let is_admin: bool =
+        sqlx::query_scalar("SELECT is_admin FROM users WHERE id = $1 FOR KEY SHARE")
+            .bind(caller.user_id)
+            .fetch_one(&mut *tx)
+            .await?;
     if !is_admin {
         return Err(Error::Forbidden("Only an administrator of this installation can do that."));
     }
@@ -254,17 +257,29 @@ pub async fn change_owner(
     events::lock_server(&mut tx, id).await?;
     let access = Access::load(&mut tx, id, caller.user_id).await?;
     require_owner(&access)?;
-    Access::load(&mut tx, id, body.user_id).await?;
-    sqlx::query("UPDATE servers SET owner_id = $2 WHERE id = $1")
-        .bind(id)
-        .bind(body.user_id)
-        .execute(&mut *tx)
-        .await?;
-    Entry::new("owner_changed").person(body.user_id).add(&mut tx, &access).await?;
-    events::emit(&mut tx, id, Event::ServerUpdated).await?;
-    events::emit(&mut tx, id, Event::AccessChanged).await?;
+    set_owner(&mut tx, id, body.user_id, Some(caller.user_id)).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lock the server first. Fails with `NotFound` if the new owner is not a member. `actor`
+/// is empty when it was done on the command line.
+pub async fn set_owner(
+    db: &mut PgConnection,
+    id: Uuid,
+    new_owner: Uuid,
+    actor: Option<Uuid>,
+) -> Result<()> {
+    Access::load(db, id, new_owner).await?;
+    sqlx::query("UPDATE servers SET owner_id = $2 WHERE id = $1")
+        .bind(id)
+        .bind(new_owner)
+        .execute(&mut *db)
+        .await?;
+    Entry::new("owner_changed").person(new_owner).add_by(db, id, actor).await?;
+    events::emit(db, id, Event::ServerUpdated).await?;
+    events::emit(db, id, Event::AccessChanged).await?;
+    Ok(())
 }
 
 fn require_owner(access: &Access) -> Result<()> {

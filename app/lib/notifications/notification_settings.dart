@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import '../api/models.dart';
+
 /// How much of a server or channel someone wants to be notified about.
 enum NotifyLevel {
   all,
@@ -17,6 +19,19 @@ class NotificationSettings {
     this.servers = const {},
     this.channels = const {},
   });
+
+  /// Reads the server's answer. It does not know [hideText].
+  NotificationSettings.fromJson(Json json)
+    : doNotDisturb = json['do_not_disturb'] as bool,
+      hideText = false,
+      servers = _levels(json['servers'] as Json),
+      channels = _levels(json['channels'] as Json);
+
+  /// Leaves out a level that only a newer app knows.
+  static Map<String, NotifyLevel> _levels(Json json) => {
+    for (final MapEntry(:key, :value) in json.entries)
+      key: ?NotifyLevel.values.asNameMap()[value],
+  };
 
   final bool doNotDisturb;
 
@@ -69,6 +84,9 @@ class NotificationSettings {
 /// throws, and leaves [settings] as it was.
 abstract interface class NotificationSettingsStore {
   ValueListenable<NotificationSettings> get settings;
+
+  /// False until the person's own choices are known.
+  ValueListenable<bool> get isLoaded;
 
   Future<void> setDoNotDisturb(bool on);
 

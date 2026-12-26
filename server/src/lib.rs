@@ -14,7 +14,7 @@ use axum::{
 use sqlx::{PgPool, migrate::Migrator};
 use tokio::{
     net::TcpListener,
-    sync::{Semaphore, broadcast, watch},
+    sync::{Notify, Semaphore, broadcast, watch},
 };
 use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 
@@ -25,6 +25,7 @@ mod batches;
 mod calls;
 mod channels;
 pub mod config;
+pub mod deletion;
 pub mod error;
 pub mod events;
 mod extract;
@@ -69,6 +70,8 @@ pub struct Shared {
     phones: live::Connections,
     batches: batches::Batches,
     wakes: broadcast::Sender<events::Wake>,
+    /// Woken when there is a deleted account to erase.
+    erase: Notify,
     media: Option<media::Media>,
     presence: watch::Sender<Arc<presence::Everywhere>>,
 }
@@ -95,6 +98,7 @@ impl App {
             phones: live::Connections::default(),
             batches: batches::Batches::default(),
             wakes: broadcast::Sender::new(1024),
+            erase: Notify::new(),
         }))
     }
 
@@ -117,6 +121,7 @@ pub async fn serve(
         tokio::spawn(events::clean_up(app.db.clone())),
         tokio::spawn(presence::watch(app.clone())),
         tokio::spawn(keys::watch(app.clone())),
+        tokio::spawn(deletion::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -142,6 +147,7 @@ fn router(app: App) -> Router {
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))
         .route("/me", get(accounts::me).patch(accounts::update_me))
+        .route("/me/delete", post(deletion::delete_me))
         .route("/me/password", put(accounts::change_password))
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))

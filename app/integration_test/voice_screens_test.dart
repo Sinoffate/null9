@@ -1,19 +1,19 @@
-// Uses the app's own screens with a real call, key and microphone, on X11. Only the Null9
-// server is a stand-in. See ../README.md.
+// Uses the app's own screens with a real server, call, key and microphone, on X11. The
+// README says how to run it.
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:null9/api/models.dart';
+import 'package:null9/api/http_null9_api.dart';
+import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
-import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/microphone_test.dart';
 import 'package:null9/screens/null9.dart';
-import 'package:null9/screens/parts.dart';
+import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
@@ -22,16 +22,10 @@ import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
-import '../test/fake_live.dart';
-import '../test/fake_null9_api.dart';
 import '../test/fake_releases.dart';
 import '../test/fake_session_store.dart';
 import '../test/fake_settings_store.dart';
-
-const _testKey = 'integration test key';
-final _server = Platform.environment['NULL9_TEST_SERVER'] ?? '';
-String _token(String person) =>
-    Platform.environment['NULL9_TEST_TOKEN_$person'] ?? '';
+import 'test_server.dart';
 
 Future<void> _xdotool(List<String> arguments) async {
   final result = await Process.run('xdotool', arguments);
@@ -73,36 +67,41 @@ void main() {
       save: (choices) async => saveVoiceChoices(settings, choices),
       settings: loadVoiceChoices(settings),
     );
-    final api = FakeNull9Api()
-      ..grant = CallGrant(url: _server, token: _token('A'));
-    final live = FakeLive();
+    final call = await TestCall.create();
+    final me = await call.person();
+    // Only the app's own connection may speak for them.
+    await me.disconnect();
+    final address = ServerAddress.parse('http://$testServer');
+    final api = HttpNull9Api(address)..token = me.token;
     final app = AppModel(
       store: FakeSessionStore()
-        ..saved = SavedSession(
-          ServerAddress.parse('voice.example.org'),
-          'token',
-          api.account,
-        ),
+        ..saved = SavedSession(address, me.token, await api.me()),
       voice: voice,
-      makeApi: (_) => api,
-      connectLive: (_, _) => live.connect(),
+      makeApi: HttpNull9Api.new,
+      connectLive: connectLive,
     );
+    final otherPerson = await call.person();
     final other = LiveKitCallService();
     addTearDown(() async {
       await voice.calls.leave();
       await other.leave();
+      await otherPerson.disconnect();
+      api.close();
       app.dispose();
     });
     await tester.pumpWidget(
       Null9(
         app: app,
         settings: settings,
+        notifications: AppNotifications(app: app, device: settings),
         updates: UpdateChecks(settings, source: FakeReleases())..isOn = false,
       ),
     );
     await app.start();
-    await until('the app connects', () => live.sockets.isNotEmpty);
-    live.ready({'s1': 100});
+    await until(
+      'the app connects',
+      () => app.session?.liveStatus.value.isConnected ?? false,
+    );
 
     // The microphone test, then push to talk with F9, all in the settings.
     await tap(find.byTooltip('You'));
@@ -125,23 +124,13 @@ void main() {
     await tap(find.byTooltip('Close settings'));
 
     // The call.
-    await other.join(
-      CallAccess.parse(server: _server, token: _token('B'), testKey: _testKey),
-    );
-    await tap(find.text('Workshop'));
-    await tester.enterText(
-      find.descendant(
-        of: find.byWidgetPredicate(
-          (w) => w is LabelledField && w.label.startsWith('Test key'),
-        ),
-        matching: find.byType(EditableText),
-      ),
-      _testKey,
-    );
+    await other.join(await otherPerson.access());
+    await tap(find.text('talk'));
     await tap(find.text('Join call'));
     CallPerson? heard() =>
         other.state.value.people.where((person) => !person.isMe).firstOrNull;
     await until('the other sees them', () => heard()?.isEncrypted ?? false);
+    await until('the call is private', () => shows('Encrypted'));
     await until('the bar names the key', () => shows('Hold F9 to talk'));
     for (var i = 0; i < 30; i++) {
       await tester.pump(const Duration(milliseconds: 100));
