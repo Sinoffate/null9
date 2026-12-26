@@ -1,0 +1,210 @@
+//! What the app can call for whispers. Every rule is in `null9-call-keys`; this only
+//! changes types.
+#![forbid(unsafe_code)]
+
+use flutter_rust_bridge::frb;
+use null9_call_keys::{Listening, Welcome, Whispering};
+use uuid::Uuid;
+
+use crate::api::{
+    CallDevice, CallKeyError, CallMember, CommitResult, NewCommit, call, members, number,
+};
+
+/// A device that could hear a whisper, once the app lets it in.
+pub struct WhisperOffer {
+    /// Names its key package, for the server and for [`SpeakerGroup::let_in`].
+    pub reference: Vec<u8>,
+    pub device_key: Vec<u8>,
+}
+
+fn channel(id: &str) -> Result<Uuid, CallKeyError> {
+    Uuid::try_parse(id).map_err(|_| CallKeyError::Unusable)
+}
+
+/// The group of one of this device's own whispers. Use a new [`CallDevice::for_call`] for
+/// each.
+#[frb(opaque)]
+pub struct SpeakerGroup {
+    group: Whispering,
+    info: Option<Vec<u8>>,
+}
+
+impl SpeakerGroup {
+    #[frb(sync)]
+    pub fn create(
+        device: &CallDevice,
+        group_id: String,
+        server_key: Vec<u8>,
+        channel_id: String,
+    ) -> Result<Self, CallKeyError> {
+        let call = call(&group_id, server_key)?;
+        let (group, info) = Whispering::create(device.0.clone(), call, channel(&channel_id)?)?;
+        Ok(Self { group, info: Some(info) })
+    }
+
+    /// For the server, right after [`SpeakerGroup::create`]. Empty otherwise.
+    #[frb(sync)]
+    pub fn take_group_info(&mut self) -> Option<Vec<u8>> {
+        self.info.take()
+    }
+
+    /// Checks a key package that the server offered. It lets nobody in yet.
+    #[frb(sync)]
+    pub fn offer(
+        &mut self,
+        device: String,
+        key_package: Vec<u8>,
+    ) -> Result<WhisperOffer, CallKeyError> {
+        let offer = self.group.offer(device.parse()?, &key_package)?;
+        Ok(WhisperOffer { reference: offer.reference, device_key: offer.device_key })
+    }
+
+    /// Lets in one offered key package. It can be used once.
+    #[frb(sync)]
+    pub fn let_in(&mut self, reference: Vec<u8>) -> Result<(), CallKeyError> {
+        Ok(self.group.let_in(&reference)?)
+    }
+
+    /// Takes back whatever a device was let in with. If it listens already, it stays until
+    /// the server removes it.
+    #[frb(sync)]
+    pub fn withdraw(&mut self, device: String) -> Result<(), CallKeyError> {
+        self.group.withdraw(device.parse()?);
+        Ok(())
+    }
+
+    #[frb(sync)]
+    pub fn epoch(&self) -> Result<i64, CallKeyError> {
+        self.group.epoch()?.try_into().map_err(|_| CallKeyError::Unusable)
+    }
+
+    #[frb(sync)]
+    pub fn confirmation_tag(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.group.confirmation_tag()?)
+    }
+
+    /// This device, and then everyone who hears it.
+    #[frb(sync)]
+    pub fn members(&self) -> Result<Vec<CallMember>, CallKeyError> {
+        Ok(members(self.group.members()?))
+    }
+
+    #[frb(sync)]
+    pub fn set_proposals(
+        &mut self,
+        epoch: i64,
+        proposals: Vec<Vec<u8>>,
+    ) -> Result<(), CallKeyError> {
+        Ok(self.group.set_proposals(number(epoch)?, &proposals)?)
+    }
+
+    #[frb(sync)]
+    pub fn commit(&mut self) -> Result<NewCommit, CallKeyError> {
+        Ok(self.group.commit()?.into())
+    }
+
+    #[frb(sync)]
+    pub fn receive_commit(
+        &mut self,
+        epoch: i64,
+        commit: Vec<u8>,
+    ) -> Result<CommitResult, CallKeyError> {
+        let epoch = number(epoch).inspect_err(|_| self.group.stop())?;
+        Ok(self.group.receive_commit(epoch, &commit)?.into())
+    }
+
+    /// The key to encrypt the whisper with in this epoch. Overwrite it after use.
+    #[frb(sync)]
+    pub fn media_key(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.group.media_key()?.to_vec())
+    }
+
+    /// Six groups of five digits, the same for everyone in this group.
+    #[frb(sync)]
+    pub fn code(&self) -> Result<Vec<u32>, CallKeyError> {
+        Ok(self.group.code()?.to_vec())
+    }
+
+    #[frb(sync)]
+    pub fn stop(&mut self) {
+        self.group.stop();
+    }
+}
+
+/// The group of a whisper that this device listens to.
+#[frb(opaque)]
+pub struct ListenerGroup(Listening);
+
+impl ListenerGroup {
+    /// Refuses the group unless `speaker` made it and signed the welcome. Whether the
+    /// speaker's device key is the right one is for the app to check.
+    #[frb(sync)]
+    #[allow(clippy::too_many_arguments)] // They all have names in Dart.
+    pub fn join(
+        device: &CallDevice,
+        group_id: String,
+        server_key: Vec<u8>,
+        channel_id: String,
+        speaker: String,
+        epoch: i64,
+        confirmation_tag: Vec<u8>,
+        welcome: Vec<u8>,
+    ) -> Result<Self, CallKeyError> {
+        let welcome = Welcome { epoch: number(epoch)?, confirmation_tag, message: welcome };
+        let call = call(&group_id, server_key)?;
+        let (channel, speaker) = (channel(&channel_id)?, speaker.parse()?);
+        Ok(Self(Listening::join(device.0.clone(), call, channel, speaker, &welcome)?))
+    }
+
+    #[frb(sync)]
+    pub fn epoch(&self) -> Result<i64, CallKeyError> {
+        self.0.epoch()?.try_into().map_err(|_| CallKeyError::Unusable)
+    }
+
+    #[frb(sync)]
+    pub fn confirmation_tag(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.0.confirmation_tag()?)
+    }
+
+    /// The speaker, and then everyone who hears it in this channel.
+    #[frb(sync)]
+    pub fn members(&self) -> Result<Vec<CallMember>, CallKeyError> {
+        Ok(members(self.0.members()?))
+    }
+
+    #[frb(sync)]
+    pub fn set_proposals(
+        &mut self,
+        epoch: i64,
+        proposals: Vec<Vec<u8>>,
+    ) -> Result<(), CallKeyError> {
+        Ok(self.0.set_proposals(number(epoch)?, &proposals)?)
+    }
+
+    #[frb(sync)]
+    pub fn receive_commit(
+        &mut self,
+        epoch: i64,
+        commit: Vec<u8>,
+    ) -> Result<CommitResult, CallKeyError> {
+        let epoch = number(epoch).inspect_err(|_| self.0.stop())?;
+        Ok(self.0.receive_commit(epoch, &commit)?.into())
+    }
+
+    /// The key to decrypt the whisper with in this epoch. Overwrite it after use.
+    #[frb(sync)]
+    pub fn media_key(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.0.media_key()?.to_vec())
+    }
+
+    /// Six groups of five digits, the same for everyone in this group.
+    #[frb(sync)]
+    pub fn code(&self) -> Result<Vec<u32>, CallKeyError> {
+        Ok(self.0.code()?.to_vec())
+    }
+
+    #[frb(sync)]
+    pub fn stop(&mut self) {
+        self.0.stop();
+    }
+}

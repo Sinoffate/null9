@@ -103,8 +103,8 @@ If the key is still held when the commit is accepted, the whisper goes on by its
 ## Media keys
 
 - For each epoch, the key is 32 bytes from the MLS exporter: label `null9 whisper v1`,
-  context the channel id (16 bytes) followed by the speaker's identity. Each channel has
-  its own group, so two connections never share a key.
+  context the channel id (16 bytes) followed by the speaker's identity, written as in its
+  credential. Each channel has its own group, so two connections never share a key.
 - It goes to the kit's key provider under a name of its own, `whisper:<group id>`, and
   never under the speaker's identity. Otherwise it would overwrite the key of the
   speaker's normal voice.
