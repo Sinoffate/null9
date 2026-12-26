@@ -1,5 +1,7 @@
 //! Muting people in a call, taking them out, and moving them.
 
+use std::time::{Duration, Instant};
+
 use crate::{
     common::{Client, TestServer, text},
     presence::{Media, device},
@@ -241,4 +243,21 @@ async fn nobody_acts_on_someone_at_or_above_their_rank(db: PgPool) {
     let owner = json!({ "user_id": s.bob.id });
     s.ann.put(&format!("/servers/{}/owner", s.id), owner).await.ok(204);
     assert!(s.may(&s.bob, "speak").await);
+}
+
+#[sqlx::test]
+async fn a_slow_media_server_does_not_hold_up_everything_else(db: PgPool) {
+    let s = Scene::start(db).await;
+    let there = json!({ "channel_id": s.make_voice("other").await });
+    // Each answer comes in time, but together they take too long.
+    let mut devices = vec![device(&s.bob, json!([])).await];
+    for _ in 0..3 {
+        devices.push(device(&s.server.sign_in("bob").await, json!([])).await);
+    }
+    s.media.slow_down(Duration::from_millis(1500));
+    s.media.set(json!({ (s.lounge.as_str()): devices }));
+    let started = Instant::now();
+    s.mod_.post(&s.path(&s.bob, "move"), there).await.ok(503);
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    assert!(s.logged().await.is_empty());
 }

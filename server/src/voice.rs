@@ -4,6 +4,8 @@
 //!
 //! Nothing here can turn a microphone on. Ending a mute only allows it again.
 
+use std::time::Duration;
+
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -24,6 +26,10 @@ use crate::{
 };
 
 type State = axum::extract::State<App>;
+
+/// How long the media server gets to let go of someone's devices. Every other change to
+/// the server waits for this.
+const MOVE_WITHIN: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, PartialEq, Serialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
@@ -190,10 +196,14 @@ pub async fn move_to(
         return Err(Error::Unavailable("Calls are not set up on this server."));
     };
     // Before saving anything, so that a move that fails is not announced or logged.
-    let moved = media.remove_person(channel_id, user_id).await.map_err(|error| {
-        tracing::warn!(?error, "could not move someone");
-        Error::Unavailable("The call could not be reached. Try again.")
-    })?;
+    let unreachable = || Error::Unavailable("The call could not be reached. Try again.");
+    let moved = tokio::time::timeout(MOVE_WITHIN, media.remove_person(channel_id, user_id))
+        .await
+        .map_err(|_| unreachable())?
+        .map_err(|error| {
+            tracing::warn!(?error, "could not move someone");
+            unreachable()
+        })?;
     if !moved {
         return Err(Error::Conflict("They are not in that call."));
     }

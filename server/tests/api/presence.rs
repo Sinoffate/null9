@@ -10,13 +10,13 @@ use sqlx::PgPool;
 use crate::common::{Client, TestServer, text};
 
 /// Stands in for LiveKit. Holds the participants of each room, or nothing when it is
-/// failing.
+/// failing. Disconnecting a device takes as long as the second part says.
 #[derive(Clone, Default)]
-pub struct Media(Arc<Mutex<Option<Value>>>);
+pub struct Media(Arc<Mutex<Option<Value>>>, Arc<Mutex<Duration>>);
 
 impl Media {
     pub async fn start() -> (Self, String) {
-        let media = Self(Arc::new(Mutex::new(Some(json!({})))));
+        let media = Self(Arc::new(Mutex::new(Some(json!({})))), Arc::default());
         let rooms = async |State(media): State<Media>| {
             let rooms = media.0.lock().unwrap().clone().ok_or(StatusCode::BAD_GATEWAY)?;
             let names = rooms.as_object().unwrap().keys().map(|name| json!({ "name": name }));
@@ -31,6 +31,8 @@ impl Media {
             }
         };
         let remove = async |State(media): State<Media>, Json(body): Json<Value>| {
+            let delay = *media.1.lock().unwrap();
+            tokio::time::sleep(delay).await;
             media.edit(&body, |people, at| drop(people.remove(at)))
         };
         let update = async |State(media): State<Media>, Json(body): Json<Value>| {
@@ -50,6 +52,10 @@ impl Media {
 
     pub fn set(&self, rooms: Value) {
         *self.0.lock().unwrap() = Some(rooms);
+    }
+
+    pub fn slow_down(&self, delay: Duration) {
+        *self.1.lock().unwrap() = delay;
     }
 
     pub fn fail(&self) {
