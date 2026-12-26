@@ -770,8 +770,8 @@ class Session extends ChangeNotifier {
       _endCall();
       rethrow;
     }
-    // Leaving early may have found nothing to close yet.
-    if (isOff()) return calls.leave();
+    // Leaving cancelled it. Leaving again could end a call joined since.
+    if (isOff()) return;
     // It can also end before this gets to know of it.
     _onCallState();
   }

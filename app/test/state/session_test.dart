@@ -637,6 +637,20 @@ void main() {
       }
     }
 
+    test('stay when an earlier one that was left ends late', () async {
+      await start();
+      final hold = calls.holdJoin = Completer();
+      final left = session.joinCall(channel('workshop'), testKey: key);
+      await pumpEventQueue();
+      await session.leaveCall();
+      calls.holdJoin = null;
+      await session.joinCall(channel('workshop'), testKey: key);
+      hold.complete();
+      await left;
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callChannel?.id, 'workshop');
+    });
+
     test('never start after signing out', () async {
       await interrupt(() async => session.dispose());
     });
