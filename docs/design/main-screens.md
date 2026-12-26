@@ -68,11 +68,21 @@ this.
 | --- | --- |
 | Name and topic | Both, with live changes |
 | Messages | Pages of history, live new messages, edits and deletions |
-| Code | Message text stored as typed. The app does the formatting |
+| Bold, italic, lists, quotes, links and code | Message text stored as typed. The app does the formatting |
 | Files | Upload and download with permission checks and a size limit |
 | Reply count under a message | Number of replies, last person and time |
 | Pull request details | Developer integrations, planned for roadmap step 4 |
 | Sending and failed messages | A sender-made id, so that a retry never posts twice |
+
+Message text comes from other people, so the app does not trust it:
+
+- Nothing in a message loads by itself. Images and HTML stay as text.
+- Only `http` and `https` links open, in the browser, and only when someone clicks them.
+- A link whose text is not its address shows the real site beside it. Clicking it shows
+  the full address and asks first.
+- An address that could be misread stays plain text. That covers a name before an `@`,
+  and letters from other alphabets that copy a known name.
+- A message built to be slow to draw is shown without formatting.
 
 ## Thread
 

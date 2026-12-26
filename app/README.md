@@ -42,6 +42,8 @@ The app then asks for:
 - `lib/call/livekit_call_service.dart` and `call_encryption.dart` are the only files that
   use LiveKit.
 - `lib/ui/` has the screens.
+- `lib/message_body/` draws the text of a message with its formatting. No screen uses it
+  yet. `web_link.dart` decides which links may be opened.
 
 ## Check a change
 
