@@ -145,7 +145,7 @@ Only four things make one track wait for another:
 | [#3](https://github.com/Sinoffate/null9/issues/3) Load test the server | `network-engineer` | [#1](https://github.com/Sinoffate/null9/issues/1) |
 | [#4](https://github.com/Sinoffate/null9/issues/4) Measure the client against every target | `network-engineer` | [#2](https://github.com/Sinoffate/null9/issues/2), [#3](https://github.com/Sinoffate/null9/issues/3), [#9](https://github.com/Sinoffate/null9/issues/9), [#10](https://github.com/Sinoffate/null9/issues/10), [#27](https://github.com/Sinoffate/null9/issues/27) |
 | [#5](https://github.com/Sinoffate/null9/issues/5) Test Linux screen sharing | `software-engineer` | |
-| [#7](https://github.com/Sinoffate/null9/issues/7) Choose the client kit | `software-engineer` | [#5](https://github.com/Sinoffate/null9/issues/5) |
+| [#7](https://github.com/Sinoffate/null9/issues/7) Choose the client kit | `software-engineer` | [#5](https://github.com/Sinoffate/null9/issues/5), first findings from [#27](https://github.com/Sinoffate/null9/issues/27) |
 | [#8](https://github.com/Sinoffate/null9/issues/8) Hold a call on all three platforms | `software-engineer` | [#7](https://github.com/Sinoffate/null9/issues/7) |
 | [#9](https://github.com/Sinoffate/null9/issues/9) Encrypt calls with the agreed keys | `network-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8), [#12](https://github.com/Sinoffate/null9/issues/12) |
 | [#10](https://github.com/Sinoffate/null9/issues/10) Share a screen from Windows and Linux | `software-engineer` | [#8](https://github.com/Sinoffate/null9/issues/8) |

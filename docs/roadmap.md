@@ -4,14 +4,14 @@ Voice comes before features because it is the riskiest part and everything else
 depends on it. Work from a later step may start early when it does not depend on
 the voice results. A step is finished only when its "done when" line is met.
 
-## 1. Set up the project (current)
+## 1. Set up the project (done)
 
 Repo, automated checks, documentation and agent roles.
 
 **Done when:** a small test change goes from planner to engineer to reviewer to
 merge.
 
-## 2. Prove the voice and screen sharing
+## 2. Prove the voice and screen sharing (current)
 
 A bare client and one server that hold an encrypted call between Windows, Linux
 and Android, with screen sharing from desktop.
