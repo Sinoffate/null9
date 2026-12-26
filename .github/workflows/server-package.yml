@@ -27,7 +27,9 @@ jobs:
         name: See if anything covered here has changed
         run: |
           needed=true
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+          # Pointing a pull request at another base starts no new run, so a pass with
+          # the work skipped must only ever be a comparison with main.
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ "$GITHUB_BASE_REF" = main ]; then
             changed=$(git diff --name-only HEAD^1 HEAD -- deploy server docs/self-hosting.md .github/workflows/server-package.yml)
             [ -n "$changed" ] || needed=false
           fi
