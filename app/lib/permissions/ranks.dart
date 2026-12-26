@@ -1,0 +1,85 @@
+import '../api/models.dart';
+import '../state/session.dart';
+import 'models.dart';
+import 'names.dart';
+
+/// Who stands above whom on the server on screen.
+///
+/// The app uses this only to choose what to offer. Whether something is allowed
+/// is always the server's decision.
+extension Ranks on Session {
+  static const _owner = 1 << 31;
+
+  bool get isOwner => server?.ownerId == account.id;
+
+  /// The position of someone's highest role. The owner is above every role.
+  int rankOf(String userId) {
+    final server = this.server;
+    if (server == null) return 0;
+    if (userId == server.ownerId) return _owner;
+    final held = memberOf(userId)?.roleIds ?? const {};
+    for (final role in server.roles) {
+      if (held.contains(role.id)) return role.position;
+    }
+    return 0;
+  }
+
+  int get myRank => rankOf(account.id);
+
+  bool outranks(Subject subject) {
+    if (subject.isPerson) {
+      return subject.id != account.id && rankOf(subject.id) < myRank;
+    }
+    final role = roleOf(subject.id);
+    return role != null && role.position < myRank;
+  }
+
+  Role? roleOf(String id) =>
+      server?.roles.where((role) => role.id == id).firstOrNull;
+
+  String roleName(String id) => switch (roleOf(id)) {
+    null => 'a deleted role',
+    Role(isEveryone: true, name: 'everyone') => 'Everyone',
+    final role => role.name,
+  };
+
+  /// Their roles, the highest first, without the one that everyone has.
+  List<Role> rolesOf(String userId) {
+    final held = memberOf(userId)?.roleIds ?? const {};
+    return [
+      for (final role in server?.roles ?? const <Role>[])
+        if (held.contains(role.id)) role,
+    ];
+  }
+
+  String nameOfSubject(Subject subject) => !subject.isPerson
+      ? roleName(subject.id)
+      : memberOf(subject.id)?.displayName ?? 'Someone who left';
+
+  Channel? channelOf(String? id) =>
+      server?.channels.where((channel) => channel.id == id).firstOrNull;
+  Group? groupOf(String? id) =>
+      server?.groups.where((group) => group.id == id).firstOrNull;
+
+  /// Null for a place that is gone, or that the person may no longer see.
+  String? nameOfPlace(Place place) =>
+      place.isGroup ? groupOf(place.id)?.name : channelOf(place.id)?.name;
+
+  /// What the person may do in [place].
+  Set<String> heldIn(Place place) =>
+      (place.isGroup
+          ? groupOf(place.id)?.permissions
+          : channelOf(place.id)?.permissions) ??
+      const {};
+
+  /// Leaves out what the server does not know. Someone who may do everything
+  /// has every permission there is, so one that they lack does not exist.
+  List<PermissionInfo> known(Iterable<PermissionInfo> permissions) {
+    final held = server?.permissions ?? const {};
+    return [
+      for (final permission in permissions)
+        if (!held.contains('administrator') || held.contains(permission.name))
+          permission,
+    ];
+  }
+}

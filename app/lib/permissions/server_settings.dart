@@ -1,0 +1,121 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../screens/channel_list.dart';
+import '../state/session.dart';
+import '../theme/palette.dart';
+import 'channels_page.dart';
+import 'navigation.dart';
+import 'preview_page.dart';
+import 'roles_page.dart';
+import 'why_page.dart';
+
+/// The parts of the server's settings, as the list names them.
+const _parts = <(String, IconData, ServerPlace)>[
+  ('Roles', Icons.shield_outlined, RolesPlace()),
+  ('Channel permissions', Icons.key_outlined, ChannelsPlace()),
+];
+
+extension ServerSettings on Session {
+  /// What the person may open, the first of it on top.
+  List<ServerPlace> get serverPlaces => [
+    for (final (_, _, place) in _parts)
+      if (mayOpen(place)) place,
+  ];
+}
+
+/// Whether [place] is found under [part] of the list.
+bool _isIn(ServerPlace part, ServerPlace? place) => switch (place) {
+  WhyPlace() || PreviewPlace() => part is ChannelsPlace,
+  null => false,
+  _ => part.runtimeType == place.runtimeType,
+};
+
+/// The parts to choose from, in place of the channels.
+class ServerSettingsList extends StatelessWidget {
+  const ServerSettingsList({super.key, required this.session, this.open});
+
+  final Session session;
+  final ServerPlace? open;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+      children: [
+        Semantics(
+          header: true,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
+            child: Text(
+              '${session.server?.name ?? 'Server'} settings',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: palette.listText,
+              ),
+            ),
+          ),
+        ),
+        for (final (title, icon, place) in _parts)
+          if (session.mayOpen(place))
+            ListButton(
+              icon: icon,
+              text: title,
+              colour: _isIn(place, open) ? palette.listText : palette.listMuted,
+              isBold: _isIn(place, open),
+              isSelected: _isIn(place, open),
+              onTap: () => ServerNavigation.of(context)(place),
+            ),
+      ],
+    );
+  }
+}
+
+/// One part of the server's settings.
+class ServerSettingsView extends StatelessWidget {
+  const ServerSettingsView({
+    super.key,
+    required this.session,
+    required this.place,
+  });
+
+  final Session session;
+  final ServerPlace place;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    // Another part starts at its top.
+    key: ValueKey((session.serverId, place.runtimeType)),
+    padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+    child: Material(
+      type: MaterialType.transparency,
+      child: !session.mayOpen(place)
+          ? const Text(
+              'You may no longer open this. Someone changed what you can do '
+              'here.',
+              style: TextStyle(fontSize: 16),
+            )
+          : switch (place) {
+              RolesPlace(:final roleId) => RolesPage(
+                session: session,
+                roleId: roleId,
+              ),
+              ChannelsPlace(:final place, :final subject) => ChannelsPage(
+                session: session,
+                place: place,
+                subject: subject,
+              ),
+              WhyPlace(:final userId, :final channelId) => WhyPage(
+                session: session,
+                userId: userId,
+                channelId: channelId,
+              ),
+              PreviewPlace(:final subject) => PreviewPage(
+                session: session,
+                subject: subject,
+              ),
+            },
+    ),
+  );
+}
