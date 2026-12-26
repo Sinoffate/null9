@@ -218,7 +218,7 @@ void main() {
     levels = 0;
     await Future<void>.delayed(const Duration(seconds: 1));
     expect(errors, isEmpty);
-    expect(levels, greaterThan(3));
+    expect(levels, greaterThan(40));
     await listening.cancel();
   });
 

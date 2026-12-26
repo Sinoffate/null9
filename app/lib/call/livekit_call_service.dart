@@ -11,6 +11,7 @@ import 'call_encryption.dart';
 import 'call_service.dart';
 import 'constant_bitrate.dart';
 import 'gated_tracks.dart';
+import 'retry.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
 
@@ -464,7 +465,8 @@ class LiveKitCallService implements CallService {
 
   Future<void> _useDevice(Future<void> Function() select) async {
     try {
-      await select();
+      // Just after a switch, the library sometimes can't find a device it lists.
+      await retryBriefly(select);
     } catch (_) {
       throw const CallException('Could not switch to that device.');
     }
