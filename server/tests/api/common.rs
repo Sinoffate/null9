@@ -53,6 +53,7 @@ impl TestServer {
                 url: url.into(),
                 api_key: "test-key".into(),
                 api_secret: CALL_SECRET.into(),
+                signing_key: Some([7; 32]),
             }),
             files: Some(FileConfig {
                 dir: files.clone(),
@@ -140,6 +141,11 @@ impl Reply {
 }
 
 impl Client {
+    /// The same signed-in device, after the server came back at another address.
+    pub fn on(&self, server: &TestServer) -> Self {
+        Self { address: server.address, ..self.clone() }
+    }
+
     pub async fn send(&self, method: Method, path: &str, body: Option<Value>) -> Reply {
         self.send_from("192.0.2.1", method, path, body).await
     }
@@ -241,13 +247,22 @@ impl Client {
     }
 
     pub async fn live(&self, cursors: Value) -> Live {
-        let mut request =
-            format!("ws://{}/api/v1/live", self.address).into_client_request().unwrap();
-        let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
-        request.headers_mut().insert("authorization", header);
-        let mut live = Live(connect_async(request).await.unwrap().0);
+        let mut live = self.open("/live").await;
         live.say(json!({ "type": "resume", "cursors": cursors })).await;
         live
+    }
+
+    /// The quiet connection for phones.
+    pub async fn quiet(&self) -> Live {
+        self.open("/me/notifications/live").await
+    }
+
+    async fn open(&self, path: &str) -> Live {
+        let mut request =
+            format!("ws://{}/api/v1{path}", self.address).into_client_request().unwrap();
+        let header = format!("Bearer {}", self.token.as_ref().unwrap()).parse().unwrap();
+        request.headers_mut().insert("authorization", header);
+        Live(connect_async(request).await.unwrap().0)
     }
 }
 
@@ -281,12 +296,13 @@ impl Live {
                 last = self.next_of_any().await;
             }
         };
-        let done = tokio::time::timeout(std::time::Duration::from_secs(8), wait).await;
+        let done = tokio::time::timeout(std::time::Duration::from_secs(15), wait).await;
         assert!(done.is_ok(), "wanted {wanted}, last was {last}");
     }
 
     async fn next_of_any(&mut self) -> Value {
-        let wait = std::time::Duration::from_secs(10);
+        // Longer than the 10 seconds in which calls change nothing after a restart.
+        let wait = std::time::Duration::from_secs(20);
         loop {
             let frame = tokio::time::timeout(wait, self.0.next()).await.expect("nothing arrived");
             match frame {

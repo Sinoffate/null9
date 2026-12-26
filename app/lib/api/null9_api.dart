@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -35,6 +38,15 @@ abstract interface class Null9Api {
   /// Answers with the id of the server it leads to.
   Future<String> acceptInvite(String code);
 
+  /// Answers with the new channel's id.
+  Future<String> createChannel(
+    String serverId, {
+    required String name,
+    required ChannelKind kind,
+  });
+
+  Future<Message> message(String messageId);
+
   /// The newest messages, or those before or after a `seq`.
   Future<MessagePage> messages(
     String channelId, {
@@ -42,7 +54,14 @@ abstract interface class Null9Api {
     int? after,
     int? limit,
   });
-  Future<MessagePage> replies(String rootId, {int? before});
+  Future<MessagePage> replies(String rootId, {int? before, int? after});
+
+  /// Messages and replies that the person may see, newest first.
+  Future<MessagePage> search(String serverId, String query, {int? before});
+
+  /// The followed threads, or those whose newest reply is before a `seq`.
+  Future<ThreadPage> threads(String serverId, {int? before});
+  Future<void> follow(String rootId, {required bool isFollowing});
   Future<Message> send(
     String channelId, {
     required String body,
@@ -64,6 +83,19 @@ abstract interface class Null9Api {
   Future<List<Reaction>> reactions(String messageId);
   Future<void> markRead(String channelId, int seq);
   Future<void> markThreadRead(String rootId, int seq);
+
+  /// The content of a shared file. Fails when it is larger than [limit] bytes,
+  /// because all of it is held in memory.
+  Future<Uint8List> readFile(String fileId, {required int limit});
+
+  /// Writes a shared file to [target], however large it is. [onProgress] hears how many
+  /// bytes have arrived.
+  Future<void> downloadFile(
+    String fileId,
+    File target, {
+    required int size,
+    void Function(int received)? onProgress,
+  });
 
   Future<CallGrant> joinCall(String channelId);
 

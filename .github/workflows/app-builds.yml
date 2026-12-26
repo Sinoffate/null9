@@ -2,10 +2,10 @@ name: App builds
 
 on:
   pull_request:
-    paths: ["app/**", "release/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
   push:
     branches: [main]
-    paths: ["app/**", "release/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
   workflow_dispatch:
   # release.yml makes a release's files with the same steps.
   workflow_call:

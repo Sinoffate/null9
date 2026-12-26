@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../files/file_list.dart';
 import '../message_body/message_body.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
@@ -160,7 +161,7 @@ class _MessageTileState extends State<MessageTile> {
               style: TextStyle(fontSize: 16, color: palette.muted),
             )
           else
-            MessageBody(text: message.body, mentionName: session.nameOf),
+            MessageContent(session: session, message: message),
           if (message.reactions.isNotEmpty)
             ReactionRow(
               reactions: message.reactions,
@@ -176,6 +177,30 @@ class _MessageTileState extends State<MessageTile> {
       ),
     );
   }
+}
+
+/// The text and the files of a message.
+class MessageContent extends StatelessWidget {
+  const MessageContent({
+    super.key,
+    required this.session,
+    required this.message,
+  });
+
+  final Session session;
+  final Message message;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    spacing: 6,
+    children: [
+      if (message.body.isNotEmpty)
+        MessageBody(text: message.body, mentionName: session.nameOf),
+      if (message.files.isNotEmpty)
+        FileList(api: session.api, files: message.files),
+    ],
+  );
 }
 
 /// A picture, a name and a time, with something under them.
@@ -318,4 +343,24 @@ class PendingTile extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Something in a list that opens a message.
+class OpenableMessage extends StatelessWidget {
+  const OpenableMessage({super.key, required this.onTap, required this.child});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: context.palette.corners,
+        onTap: onTap,
+        child: Padding(padding: const EdgeInsets.all(12), child: child),
+      ),
+    ),
+  );
 }

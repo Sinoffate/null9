@@ -30,6 +30,7 @@ pub mod events;
 mod extract;
 mod files;
 mod invites;
+mod keys;
 mod layers;
 mod limits;
 mod live;
@@ -40,6 +41,7 @@ mod messages;
 mod notifications;
 mod overrides;
 mod permissions;
+mod phones;
 mod presence;
 mod previews;
 mod reactions;
@@ -48,6 +50,7 @@ mod servers;
 pub mod text;
 mod threads;
 mod timeouts;
+mod voice;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -60,8 +63,10 @@ pub struct Shared {
     pub config: config::Config,
     files: Option<Arc<files::Store>>,
     limits: limits::Limits,
+    keys: keys::Calls,
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
+    phones: live::Connections,
     batches: batches::Batches,
     wakes: broadcast::Sender<events::Wake>,
     media: Option<media::Media>,
@@ -82,10 +87,12 @@ impl App {
             files: config.files.clone().map(files::Store::new).map(Arc::new),
             media: config.calls.clone().map(media::Media::new),
             presence: watch::Sender::default(),
+            keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
+            phones: live::Connections::default(),
             batches: batches::Batches::default(),
             wakes: broadcast::Sender::new(1024),
         }))
@@ -109,6 +116,7 @@ pub async fn serve(
         tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
         tokio::spawn(events::clean_up(app.db.clone())),
         tokio::spawn(presence::watch(app.clone())),
+        tokio::spawn(keys::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -138,6 +146,7 @@ fn router(app: App) -> Router {
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
         .route("/me/notifications", get(notifications::get))
+        .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
         .route("/invites/accept", post(invites::accept))
         .route("/servers", get(servers::list).post(servers::create))
@@ -186,6 +195,16 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/notifications", put(notifications::set_channel))
         .route("/channels/{channel}/call", post(calls::join))
+        .route("/channels/{channel}/call/limits", get(voice::list))
+        .route(
+            "/channels/{channel}/call/members/{user}/mute",
+            put(voice::mute).delete(voice::unmute),
+        )
+        .route(
+            "/channels/{channel}/call/members/{user}/removal",
+            put(voice::take_out).delete(voice::let_in),
+        )
+        .route("/channels/{channel}/call/members/{user}/move", post(voice::move_to))
         .route(
             "/messages/{message}",
             get(messages::show).patch(messages::update).delete(messages::delete),

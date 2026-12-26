@@ -1,0 +1,8 @@
+# Only what server/Dockerfile needs, so that nothing else ends up in an image.
+*
+!call-keys/Cargo.toml
+!call-keys/src
+!server/Cargo.lock
+!server/Cargo.toml
+!server/migrations
+!server/src

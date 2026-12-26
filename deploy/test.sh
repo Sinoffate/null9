@@ -74,6 +74,28 @@ expect_name() {
     echo "ok: $1"
 }
 
+# Stands in for Docker, to answer with a version of Compose.
+mkdir "$work/bin"
+cat > "$work/bin/docker" <<'EOF'
+#!/bin/sh
+echo "$COMPOSE_VERSION"
+EOF
+chmod +x "$work/bin/docker"
+setup_with() {
+    COMPOSE_VERSION=$1 PATH="$work/bin:$PATH" ./setup.sh voice.example.org 203.0.113.5 2>&1
+}
+for version in 1.29.2 2.9.0 v2.23.3; do
+    if ! setup_with "$version" | grep -q 'too old' || [ -e .env ]; then
+        echo "FAIL: setup.sh accepted Compose $version" >&2
+        exit 1
+    fi
+done
+for version in 2.24.0 v2.24.6-desktop.1 2.40.3+ds1 5.0.0; do
+    setup_with "$version" >/dev/null || { echo "FAIL: setup.sh refused Compose $version" >&2; exit 1; }
+done
+rm .env
+echo "ok: setup refuses a Docker Compose that is too old"
+
 for address in 0.0.0.0 127.0.0.1 169.254.1.1 224.0.0.1 255.255.255.255 999.1.1.1 010.1.1.1; do
     if ./setup.sh voice.example.org "$address" >/dev/null 2>&1 || [ -e .env ]; then
         echo "FAIL: setup.sh accepted $address as the public address" >&2
@@ -153,7 +175,8 @@ EOF
 api POST "/channels/$text/messages" id "{\"nonce\":\"$file\",\"file_ids\":[\"$file\"]}" >/dev/null
 
 # The same commands as in docs/self-hosting.md.
-docker compose exec -T database pg_dump -U null9 -Fc null9 > "$work/backup"
+docker compose exec -T database pg_dump -U null9 -Fc \
+    --exclude-table-data=call_groups null9 > "$work/backup"
 tar -cf "$work/files.tar" -C files --exclude=./partial .
 rm -rf files/??
 expect "a lost file is reported as lost" 410 "https://$site/api/v1/files/$file" "$session"
@@ -175,6 +198,34 @@ expect_name "a backup can be restored" Test
 restored=$(curl -s --cacert "$work/ca.crt" -H "Authorization: Bearer $session" "https://$site/api/v1/files/$file")
 [ "$restored" = hello ] || { echo "FAIL: the shared file was not restored, got '$restored'" >&2; exit 1; }
 echo "ok: shared files are restored too"
+
+leftover=files/ff/00000000-0000-4000-8000-0000000000ff
+stray=files/zz/$file
+mkdir -p files/ff files/zz files/partial
+echo stray > "$stray"
+echo left > "$leftover"
+echo arriving > files/partial/00000000-0000-4000-8000-0000000000ff
+if echo no | ./clear-files.sh >/dev/null || [ ! -e "$leftover" ]; then
+    echo "FAIL: clear-files.sh went on without a yes" >&2
+    exit 1
+fi
+if echo yes | flock files ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ] ||
+    flock files ./restore.sh "$work/backup" >/dev/null 2>&1; then
+    echo "FAIL: clear-files.sh and restore.sh can run at the same time" >&2
+    exit 1
+fi
+docker compose stop database 2>/dev/null
+if echo yes | ./clear-files.sh >/dev/null 2>&1 || [ ! -e "$leftover" ]; then
+    echo "FAIL: clear-files.sh went on without the database" >&2
+    exit 1
+fi
+docker compose up -d --wait 2>/dev/null
+echo yes | ./clear-files.sh >/dev/null
+if [ -e "$leftover" ] || [ ! -e "$stray" ] || [ ! -e files/partial/00000000-0000-4000-8000-0000000000ff ]; then
+    echo "FAIL: clear-files.sh did not delete exactly the leftover file" >&2
+    exit 1
+fi
+expect "a file in a message is not cleared" 200 "https://$site/api/v1/files/$file" "$session"
 
 postgres_image=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q database)")
 as_server() {

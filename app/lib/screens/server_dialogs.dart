@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../state/session.dart';
@@ -251,6 +252,115 @@ class _ServerAdderState extends State<ServerAdder> {
         ),
       ],
       if (_problem case final problem?) Problem(problem),
+    ],
+  );
+}
+
+Future<void> showChannelDialog(BuildContext context, Session session) =>
+    showDialog<void>(context: context, builder: (_) => _ChannelDialog(session));
+
+class _ChannelDialog extends StatefulWidget {
+  const _ChannelDialog(this.session);
+
+  final Session session;
+
+  @override
+  State<_ChannelDialog> createState() => _ChannelDialogState();
+}
+
+class _ChannelDialogState extends State<_ChannelDialog> {
+  final _name = TextEditingController();
+  ChannelKind _kind = ChannelKind.voice;
+  bool _isBusy = false;
+  String? _problem;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _make() async {
+    if (_isBusy) return;
+    final name = _name.text.trim();
+    if (name.isEmpty) {
+      return setState(() => _problem = 'Give the channel a name.');
+    }
+    setState(() {
+      _isBusy = true;
+      _problem = null;
+    });
+    try {
+      await widget.session.createChannel(name, _kind);
+      if (mounted) Navigator.pop(context);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _problem = error.message;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Make a channel'),
+    scrollable: true,
+    content: SizedBox(
+      width: 460,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 16,
+        children: [
+          Material(
+            type: MaterialType.transparency,
+            child: RadioGroup<ChannelKind>(
+              groupValue: _kind,
+              onChanged: (kind) => setState(() => _kind = kind!),
+              child: const Column(
+                children: [
+                  RadioListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: ChannelKind.voice,
+                    secondary: Icon(Icons.volume_up_outlined),
+                    title: Text('Voice'),
+                    subtitle: Text('Talk and share screens'),
+                  ),
+                  RadioListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: ChannelKind.text,
+                    secondary: Icon(Icons.tag),
+                    title: Text('Text'),
+                    subtitle: Text('Messages and threads'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          LabelledField(
+            label: 'Channel name',
+            hint: 'For example, Lounge',
+            controller: _name,
+            isEnabled: !_isBusy,
+            onSubmitted: _make,
+          ),
+          if (_problem case final problem?) Problem(problem),
+          Text(
+            'A channel cannot change between voice and text later.',
+            style: TextStyle(color: context.palette.muted),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: _isBusy ? null : _make,
+        child: const Text('Make channel'),
+      ),
     ],
   );
 }

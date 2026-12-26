@@ -28,8 +28,8 @@ not ready yet, so for now this is for testing.
 ## Install Docker
 
 Ubuntu and Arch Linux are supported first, and every change to the server package is
-tested on both. Other systems need Docker Engine 25 or newer, installed with
-[Docker's own steps](https://docs.docker.com/engine/install/).
+tested on both. Other systems need Docker Engine 25 and Docker Compose 2.24
+or newer, installed with [Docker's own steps](https://docs.docker.com/engine/install/).
 
 **Ubuntu 24.04 or newer:**
 
@@ -107,6 +107,8 @@ Then, in your proxy, send `voice.example.org` to `http://192.168.1.10:8480`, wit
 machine's own address on the local network:
 
 - Turn on WebSockets if the proxy has a setting for it. Calls and live updates need it.
+- Let the proxy keep a quiet connection open for 20 minutes. Phones will use one for
+  notifications. In nginx, this is `proxy_read_timeout 20m;`.
 - Let the proxy get the certificate.
 - Only web traffic goes through the proxy. Ports 3478, 7881 and 7882 still have to
   reach this machine directly.
@@ -130,7 +132,7 @@ open Unraid's terminal:
 mkdir -p /mnt/user/appdata/null9
 cd /mnt/user/appdata/null9
 curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
-docker build -t null9-server server
+docker build -t null9-server -f server/Dockerfile .
 cd deploy
 ./setup.sh --proxy-port 8480 voice.example.org
 docker compose up -d
@@ -149,7 +151,7 @@ In Nginx Proxy Manager, add a proxy host:
 | Websockets Support | On |
 | Block Common Exploits and Cache Assets | Off |
 | SSL | Request a new certificate, and turn on Force SSL |
-| Custom Nginx configuration | `access_log off;` |
+| Custom Nginx configuration | `access_log off; proxy_read_timeout 20m;` |
 
 If it answers "502 Bad Gateway", the proxy may have an address of its own on your
 network. Then turn on "Host access to custom networks" in Unraid's Docker settings.
@@ -209,20 +211,27 @@ If another web proxy is in front, it may have an upload limit of its own.
 Back up before every update. This works while the server is running:
 
 ```sh
-(umask 077; docker compose exec -T database pg_dump -U null9 -Fc null9 > null9.backup)
+(umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
+    --exclude-table-data=call_groups null9 > null9.backup)
 (umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
 ```
 
-Do them in that order, so that every file a message mentions is there. Copy both to
-another machine, and keep them private: they hold every message and shared file, and a
-hash of every password. To put them back:
+The first command leaves out calls that are going on, because an old copy could bring back
+someone who was removed since. Do them in that order, so that every file a message
+mentions is there. Copy both to another machine, and keep them private: they hold every
+message and shared file, and a hash of every password. To put them back:
 
 ```sh
 ./restore.sh null9.backup null9-files.tar
 ```
 
 This replaces all accounts and messages with the ones in the backup, and everyone has to
-sign in again. Files shared since then stay on the disk, but nobody can open them.
+sign in again. Only restore a backup that you made and kept yourself: whoever can change
+the file controls the restored server.
+
+Files shared since the backup stay on the disk, but nobody can open or delete them. If you
+won't restore a newer backup, `./clear-files.sh` deletes them. It asks first.
+
 Password changes, bans and removals made after the backup are undone, so repeat the ones
 that matter. If a backup can't be read, nothing changes.
 
