@@ -10,7 +10,7 @@ servers and channels, and Slack's threads and developer focus.
 - **Never:** ads, subscriptions, or a required cloud provider.
 
 **Status:** proving voice and screen sharing. There is no app to install yet. The
-server can be run for testing.
+server and a [test client](app/README.md) can be run for testing.
 
 **Licence:** none chosen yet. You are welcome to read the code, but you do not have
 permission to reuse it beyond what GitHub's terms allow.
