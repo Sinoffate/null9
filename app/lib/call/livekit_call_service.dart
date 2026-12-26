@@ -120,7 +120,7 @@ class LiveKitCallService implements CallService {
     _connection = CallPhase.joining;
     // Leaving can happen during any wait below. Then stop, and close whatever
     // was opened since.
-    final attempt = ++_attempt;
+    final attempt = _openingFor = ++_attempt;
     bool isCancelled() => attempt != _attempt;
     Room? room;
     var problem = 'Could not set up encryption.';
@@ -206,6 +206,7 @@ class LiveKitCallService implements CallService {
       );
       throw CallException(problem);
     }
+    _openingFor = null;
     _checks = Timer.periodic(const Duration(seconds: 2), (_) {
       _measureDelay();
       _applyShareLimits();
@@ -316,7 +317,7 @@ class LiveKitCallService implements CallService {
     on<ParticipantPermissionsUpdatedEvent>((event) {
       final isOver = event.participant is LocalParticipant && !_maySpeak;
       // The server let go of the microphone already.
-      if (isOver && _microphone != null) unawaited(_dropMicrophone());
+      if (isOver) unawaited(_dropMicrophone());
       _refresh();
     });
     on<TrackMutedEvent>((event) {
@@ -382,26 +383,32 @@ class LiveKitCallService implements CallService {
   /// Opens the microphone and sends it, muted if the person is.
   Future<void> _startMicrophone(Room room, bool Function() isCancelled) async {
     noiseRemoval.start();
+    GatedMicrophone? opened;
     final microphone = await openMicrophone(
-      () => _mayTalk && _isSending(_microphone),
+      () => _mayTalk && _microphone == opened && _isSending(opened),
       builtInNoiseRemoval: noiseRemoval.isBuiltIn,
     );
+    opened = microphone;
+    // A moderator can mute this person during any wait below.
+    bool isDropped() => _microphone != microphone;
     try {
       if (isCancelled()) return;
       _microphone = microphone;
       _listenToLevel();
       // Opening one makes the library go back to the first device.
       if (_microphoneInUse case final device?) await useMicrophone(device);
-      if (isCancelled()) return;
+      if (isCancelled() || isDropped()) return;
       if (_isMuted) await microphone.muteByPerson();
-      if (_maySpeak) await _send(room, microphone);
+      if (_maySpeak && !isDropped()) await _send(room, microphone);
       // They can have muted themselves since.
       if (_isMuted && !microphone.muted) await microphone.muteByPerson();
     } catch (_) {
-      if (isCancelled() || _maySpeak) rethrow;
+      if (isCancelled() || _maySpeak && !isDropped()) rethrow;
     } finally {
       if (isCancelled()) {
         await microphone.stop();
+      } else if (isDropped()) {
+        await _stopSending(room, microphone);
       } else if (!_maySpeak) {
         await _dropMicrophone();
       }
@@ -413,29 +420,30 @@ class LiveKitCallService implements CallService {
   Future<void> _dropMicrophone() async {
     _isMuted = _wasMutedBeforeDeafened = true;
     final microphone = _microphone;
-    final person = _room?.localParticipant;
+    _microphone = null;
+    _stopLevel = null;
+    _refresh();
+    if (microphone != null) await _stopSending(_room, microphone);
+  }
+
+  Future<void> _stopSending(Room? room, GatedMicrophone microphone) async {
+    final person = room?.localParticipant;
     final sid = person?.trackPublications.values
         .where((publication) => publication.track == microphone)
         .firstOrNull
         ?.sid;
-    _microphone = null;
-    _stopLevel = null;
-    _refresh();
-    await microphone?.stop();
-    if (microphone != null && sid != null) {
-      await person?.removePublishedTrack(sid);
-    }
+    await microphone.stop();
+    if (sid != null) await person?.removePublishedTrack(sid);
   }
 
   /// Sending a microphone needs to begin anew after [_dropMicrophone].
   Future<void> _unmuteAnew() async {
     final room = _room;
-    if (room == null || _isUnmuting) return;
+    if (room == null) return;
     if (!_maySpeak) {
       throw const CallException('You may not speak in this call.');
     }
-    final attempt = _attempt;
-    _isUnmuting = true;
+    final attempt = _openingFor = _attempt;
     _isMuted = false;
     try {
       await _startMicrophone(room, () => attempt != _attempt);
@@ -444,12 +452,14 @@ class LiveKitCallService implements CallService {
       await _dropMicrophone();
       throw const CallException('Could not use the microphone.');
     } finally {
-      _isUnmuting = false;
+      if (_openingFor == attempt) _openingFor = null;
     }
     if (attempt == _attempt) _refresh();
   }
 
-  bool _isUnmuting = false;
+  /// The attempt that is joining or unmuting. It opens the microphone, and nothing else
+  /// may open another meanwhile.
+  int? _openingFor;
 
   bool get _maySpeak => _isAllowedToSpeak(_room?.localParticipant);
 
@@ -474,7 +484,7 @@ class LiveKitCallService implements CallService {
   Future<void> setMuted(bool muted) async {
     final track = _microphone;
     if (track == null) {
-      if (state.value.phase == CallPhase.joining || muted) {
+      if (_openingFor == _attempt || muted) {
         // The microphone starts out this way.
         _isMuted = _isMuted || muted;
         return _refresh();
@@ -828,7 +838,9 @@ class LiveKitCallService implements CallService {
     for (final publication in _publications(room)) {
       final track = publication.track;
       final isWanted = switch (track) {
-        LocalTrack() => track != _microphone || _mayTalk,
+        // Never one that is on its way out, or that nothing here knows about.
+        GatedMicrophone() => track == _microphone && _mayTalk,
+        LocalTrack() => true,
         RemoteAudioTrack() => !_isDeafened,
         _ => true,
       };

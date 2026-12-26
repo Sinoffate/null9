@@ -1195,6 +1195,63 @@ void main() {
     });
   });
 
+  testWidgets('only the microphone that the app mutes can carry sound', (
+    tester,
+  ) async {
+    await bothJoin();
+    await a.setMuted(true);
+    final other = await GatedMicrophone.open(() => false);
+    addTearDown(other.stop);
+    await a.room!.localParticipant!.publishAudioTrack(other);
+    for (var i = 0; i < 15; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      // ignore: invalid_use_of_internal_member
+      a.room!.events.emit(const RoomReconnectedEvent());
+      expect(other.mediaStreamTrack.enabled, isFalse);
+    }
+    expect(a.state.value.isMuted, isTrue);
+  });
+
+  testWidgets('unmuting never opens a second microphone while joining', (
+    tester,
+  ) async {
+    final slow = _SlowMicrophone();
+    a = LiveKitCallService(openMicrophone: slow.open);
+    final joining = a.join(_access(0), isMuted: true);
+    await slow.isAsked.future;
+    // The connection dropped for a moment, so the app shows the call's buttons.
+    // ignore: invalid_use_of_internal_member
+    a.room!.events.emit(const RoomReconnectedEvent());
+    await _until('it is back', () => a.state.value.phase == CallPhase.inCall);
+    // Opening a second one would complete isAsked again, which throws.
+    await a.setMuted(false);
+    expect(a.state.value.isMuted, isTrue);
+    slow.mayOpen.complete();
+    await joining;
+    expect(a.state.value.isMuted, isTrue);
+    expect(a.room!.localParticipant!.audioTrackPublications, hasLength(1));
+    expect(a.microphone!.mediaStreamTrack.enabled, isFalse);
+    await a.setMuted(false);
+    await _until('a is heard', () => a.me!.isEncrypted);
+  });
+
+  testWidgets('a mute that ends while the microphone opens still counts', (
+    tester,
+  ) async {
+    final slow = _SlowMicrophone();
+    a = LiveKitCallService(openMicrophone: slow.open);
+    final joining = a.join(_access(0));
+    await slow.isAsked.future;
+    await _allow(a, ['SCREEN_SHARE']);
+    await _until('a knows', () => !a.state.value.maySpeak);
+    await _allow(a, ['MICROPHONE', 'SCREEN_SHARE']);
+    await _until('a may speak', () => a.state.value.maySpeak);
+    slow.mayOpen.complete();
+    await joining;
+    expect(a.state.value.isMuted, isTrue);
+    expect(a.microphone!.mediaStreamTrack.enabled, isFalse);
+  }, skip: _admin.isEmpty);
+
   testWidgets('someone who joins muted is silent until they unmute', (
     tester,
   ) async {
