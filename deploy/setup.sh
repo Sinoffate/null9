@@ -59,7 +59,7 @@ docker compose version >/dev/null 2>&1 || fail "Docker with the Compose plugin i
 
 cd "$(dirname "$0")"
 umask 077
-mkdir -p secrets
+mkdir -p secrets files
 if [ ! -s secrets/livekit-keys.yaml ]; then
     random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
     # Renamed once complete, so that a run cut short can't leave half a key behind.
@@ -74,7 +74,10 @@ printf %s "${keys%%: *}" > secrets/livekit-api-key
 printf %s "${keys#*: }" > secrets/livekit-api-secret
 
 # Started with sudo, the servers would otherwise run as root.
-[ "$(id -u)" -ne 0 ] || chown 65532:65532 secrets/livekit-*
+if [ "$(id -u)" -eq 0 ]; then
+    chown 65532:65532 secrets/livekit-*
+    chown -R 65532:65532 files
+fi
 # The containers run as other users, and some systems make new files private.
 chmod a+r Caddyfile livekit.yaml database-setup.sh
 

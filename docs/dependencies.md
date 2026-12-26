@@ -35,10 +35,13 @@ maintained.
   fixes, and decide how quickly we can follow them.
 - **Frames the media server adds.** The WebRTC source lets a few fixed blank frames skip
   decryption and drops any others. Confirm that the prebuilt library does the same.
-- **Unchecked download.** On Windows and Linux, `flutter_webrtc` downloads a ready-made
-  WebRTC library while building, and does not check its hash. Android uses a prebuilt
-  package, which needs its hash pinned too. Our builds must download
-  it themselves, check a pinned hash, and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
+- **Unchecked download.** `flutter_webrtc` downloads a ready-made WebRTC library without
+  checking its hash. Our own [app builds](../.github/workflows/app-builds.yml) check it on
+  every system. A Windows or Linux build on your own machine still doesn't, unless you
+  download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
+- **`audioswitch` against its source.** Android's sound switching library comes from
+  JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
+  JitPack served on 2026-12-26. Nobody has compared that copy with its source code yet.
 - **Continuous checks.** Run `cargo audit` or `cargo deny` on every pull request, once
   there is Rust code. Also follow
   [OpenMLS's own advisories](https://github.com/openmls/openmls/security/advisories),

@@ -285,6 +285,7 @@ pub async fn delete(
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *tx).await?;
     events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;
     tx.commit().await?;
+    app.wake_file_removal();
     Ok(StatusCode::NO_CONTENT)
 }
 

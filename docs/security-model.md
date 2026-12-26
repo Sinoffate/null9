@@ -19,6 +19,13 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 - An outsider flooding or probing a public server.
 - A harmful or vulnerable third-party library.
 
+## What the app contacts
+
+The app talks to the servers a person joins. The one other place is GitHub, for the
+list of released versions, and only when someone presses "Check for updates". GitHub
+then sees their internet address, as any website does. The request does not say which
+version they have or anything about them or their server.
+
 ## What we do not promise
 
 - Protection on a device that is already compromised.

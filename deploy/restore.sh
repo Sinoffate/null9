@@ -1,13 +1,14 @@
 #!/bin/sh
-# Replaces all accounts and messages with those in a backup file. If the backup
-# can't be read, the server keeps what it has.
+# Replaces all accounts and messages with those in a backup file, and puts back the
+# shared files. If the backup can't be read, the server keeps what it has.
 set -eu
 
-if [ $# -ne 1 ] || [ ! -r "$1" ]; then
-    echo "Usage: $0 <backup file>" >&2
+if [ $# -lt 1 ] || [ $# -gt 2 ] || [ ! -r "$1" ] || [ ! -r "${2:-$1}" ]; then
+    echo "Usage: $0 <database backup> [shared files backup]" >&2
     exit 2
 fi
 exec < "$1"
+files=${2:+$(realpath "$2")}
 cd "$(dirname "$0")"
 
 in_database() {
@@ -20,6 +21,14 @@ in_database psql -qU postgres -v ON_ERROR_STOP=1 \
 in_database pg_restore -U null9 -d null9_restored --exit-on-error
 # A device signed out after the backup was made must not come back.
 in_database psql -qU null9 -d null9_restored -v ON_ERROR_STOP=1 -c "DELETE FROM sessions" < /dev/null
+
+# Every file has a name of its own that is never used again, so adding files can't harm
+# what the server has now.
+if [ -n "$files" ]; then
+    tar -tf "$files" > /dev/null < /dev/null
+    tar -xf "$files" -C files --no-same-owner < /dev/null
+    chown -R --reference=secrets/livekit-keys.yaml files
+fi
 
 # Both names change in one step, so there is always a database called null9.
 docker compose stop server < /dev/null

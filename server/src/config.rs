@@ -1,4 +1,4 @@
-use std::{env, fs, net::IpAddr, net::SocketAddr};
+use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -7,6 +7,16 @@ pub struct Config {
     pub listen: SocketAddr,
     pub trusted_proxies: Vec<IpAddr>,
     pub calls: Option<CallConfig>,
+    pub files: Option<FileConfig>,
+}
+
+#[derive(Clone)]
+pub struct FileConfig {
+    pub dir: PathBuf,
+    pub max_file_bytes: i64,
+    /// For everyone together, and for each person.
+    pub max_total_bytes: i64,
+    pub max_person_bytes: i64,
 }
 
 #[derive(Clone)]
@@ -48,7 +58,16 @@ impl Config {
                     .into());
             }
         };
-        Ok(Self { listen, trusted_proxies, calls })
+        let files = match setting("NULL9_FILES_DIR")? {
+            Some(dir) => Some(FileConfig {
+                dir: dir.into(),
+                max_file_bytes: amount("NULL9_MAX_FILE_MB", 100)? * 1_000_000,
+                max_total_bytes: amount("NULL9_MAX_FILES_GB", 10)? * 1_000_000_000,
+                max_person_bytes: amount("NULL9_MAX_PERSON_FILES_GB", 2)? * 1_000_000_000,
+            }),
+            None => None,
+        };
+        Ok(Self { listen, trusted_proxies, calls, files })
     }
 }
 
@@ -61,6 +80,12 @@ pub fn listen_address() -> Result<SocketAddr> {
 
 pub fn database_url() -> Result<String> {
     setting("DATABASE_URL")?.ok_or_else(|| "Set DATABASE_URL or DATABASE_URL_FILE".into())
+}
+
+fn amount(name: &str, default: i64) -> Result<i64> {
+    let Some(value) = setting(name)? else { return Ok(default) };
+    let value = value.parse().ok().filter(|value| (1..=1_000_000).contains(value));
+    value.ok_or_else(|| format!("{name} must be a whole number from 1 to 1000000"))
 }
 
 /// Reads NAME, or the file named by NAME_FILE, which keeps secrets out of the
