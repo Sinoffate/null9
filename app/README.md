@@ -52,6 +52,9 @@ What does not work, and what to do instead:
 
 - **Windows, with a game running as administrator:** Windows hides keys from other apps, so
   the microphone stays closed. Run the game without administrator rights.
+- **X11 with a separate screen locker, such as i3lock:** it does not tell apps that the
+  screen is locked, so the talk key still opens the microphone. The lockers of KDE, Xfce, MATE
+  and Cinnamon do.
 - **Wayland with GNOME:** GNOME sometimes does not report that the key was let go, for
   example when Shift was pressed after it. The microphone then closes after 10 seconds. The
   same limit can end a long sentence if other keys are pressed meanwhile. Press again to go

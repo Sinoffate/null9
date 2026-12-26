@@ -1,0 +1,82 @@
+import 'dart:async';
+
+import 'package:dbus/dbus.dart';
+
+import 'hold_trigger.dart';
+import 'hold_watcher.dart';
+import 'screen_lock.dart';
+import 'start_result.dart';
+
+/// Stops another watcher from reporting the key while the screen is locked.
+///
+/// X11 still tells apps about keys then, so typing a password would open the microphone.
+class LockAwareWatcher implements HoldWatcher {
+  LockAwareWatcher(this._inner, {DBusClient Function()? connect})
+    : _connect = connect ?? DBusClient.session {
+    _inner.changes.listen((_) => _update());
+  }
+
+  final HoldWatcher _inner;
+  final DBusClient Function() _connect;
+  final _state = HeldState();
+  DBusClient? _client;
+  var _locked = false;
+
+  @override
+  Stream<bool> get changes => _state.changes;
+
+  @override
+  bool get isHeld => _state.isHeld;
+
+  @override
+  Stream<void> get lost => _inner.lost;
+
+  @override
+  Future<StartResult> start(HoldTrigger trigger) async {
+    await _stopListening();
+    final client = _client = _tryConnect();
+    if (client != null) {
+      for (final changes in screenLockChanges(client)) {
+        changes.listen((locked) {
+          if (!identical(client, _client)) return;
+          _locked = locked;
+          _update();
+        }, onError: (_) {});
+      }
+      try {
+        // The bus answers in order, so the subscriptions are in place after this.
+        await client.ping();
+      } on Object {
+        // A desktop without a session bus has no lock signal to miss.
+      }
+    }
+    return _inner.start(trigger);
+  }
+
+  DBusClient? _tryConnect() {
+    try {
+      return _connect();
+    } on Object {
+      return null;
+    }
+  }
+
+  void _update() => _state.set(_inner.isHeld && !_locked);
+
+  @override
+  Future<void> stop() async {
+    await _inner.stop();
+    await _stopListening();
+  }
+
+  Future<void> _stopListening() async {
+    final client = _client;
+    _client = null;
+    _locked = false;
+    try {
+      await client?.close();
+    } on Object {
+      // It never connected.
+    }
+  }
+}

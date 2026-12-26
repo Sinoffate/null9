@@ -111,10 +111,12 @@ void main() {
   testWidgets('choosing a key hides the level to open at', (tester) async {
     await show(tester);
     expect(find.byType(Slider), findsOneWidget);
+    expect(find.textContaining('while you are muted'), findsOneWidget);
     await tester.tap(find.text('While I hold a key'));
     await tester.pump();
     expect(settings.mode, VoiceMode.pushToTalk);
     expect(find.byType(Slider), findsNothing);
+    expect(find.textContaining('while you are muted'), findsNothing);
   });
 
   testWidgets('an unplugged microphone is shown as such', (tester) async {

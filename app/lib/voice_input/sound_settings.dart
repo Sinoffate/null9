@@ -198,6 +198,14 @@ class _SoundSettingsState extends State<SoundSettings> {
             ),
           ),
         ),
+        if (settings.mode == VoiceMode.voiceActivation ||
+            widget.callLevel != null)
+          Text(
+            'During a call, Null9 checks how loud your microphone is, also '
+            'while you are muted. That is why your system shows it as in use. '
+            'It stays on this device.',
+            style: text.bodySmall,
+          ),
         if (settings.mode == VoiceMode.voiceActivation) ...[
           Slider(
             value: settings.threshold,

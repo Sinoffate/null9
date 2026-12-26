@@ -4,6 +4,7 @@ import 'package:dbus/dbus.dart';
 
 import 'hold_trigger.dart';
 import 'hold_watcher.dart';
+import 'screen_lock.dart';
 import 'shortcut_signals.dart';
 import 'start_result.dart';
 
@@ -239,23 +240,8 @@ class _Connection {
     _on(_client.nameOwnerChanged, (event) {
       if (event.name == _portal && event.newOwner == null) unawaited(close());
     });
-    for (final (name, path) in const [
-      ('org.gnome.ScreenSaver', '/org/gnome/ScreenSaver'),
-      ('org.freedesktop.ScreenSaver', '/ScreenSaver'),
-      ('org.freedesktop.ScreenSaver', '/org/freedesktop/ScreenSaver'),
-    ]) {
-      _on(
-        DBusSignalStream(
-          _client,
-          sender: name,
-          path: DBusObjectPath(path),
-          interface: name,
-          name: 'ActiveChanged',
-          signature: DBusSignature('b'),
-        ),
-        (signal) =>
-            _signals.lockChanged(locked: signal.values.single.asBoolean()),
-      );
+    for (final changes in screenLockChanges(_client)) {
+      _on(changes, (locked) => _signals.lockChanged(locked: locked));
     }
     // The bus answers in order, so every subscription above is in place after this.
     await _client.ping();
