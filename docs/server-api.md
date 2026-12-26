@@ -284,6 +284,27 @@ To share a file:
 - The server always sends files as unknown data to be saved, whatever they contain. The
   app may preview a file, but must treat the name and contents as untrusted.
 
+## Notifications
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `GET /me/notifications` | | |
+| `PUT /me/do-not-disturb` | `on` | |
+| `PUT /servers/{server}/notifications` | `level` | Membership |
+| `PUT /channels/{channel}/notifications` | `level` | `view_channel` |
+
+These settings are the same on all of a person's devices, and nobody else can see them.
+The app decides from them which live updates to show as notifications.
+
+- `level` is `all`, `mentions` or `nothing`. `mentions` includes replies in followed
+  threads, and is where every server starts.
+- `GET` returns `do_not_disturb`, `servers` and `channels`. The last two hold levels by id.
+  `channels` lists only those that differ from their server. A `level` of `null` makes a
+  channel follow its server again.
+- Do not disturb silences everything.
+- Load the settings again after a lost connection, since a change may have been missed.
+- Leaving a server forgets its settings.
+
 ## Calls
 
 `POST /channels/{channel}/call` works in voice channels and needs `connect`. It returns
@@ -338,6 +359,7 @@ start from now. The server then sends:
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
+| `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
 
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
@@ -348,7 +370,7 @@ start from now. The server then sends:
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.
 - `seq` skips numbers when something happens that the person may not see.
-- The last three messages in the first table have no number, and are not repeated after
+- The last four messages in the first table have no number, and are not repeated after
   a lost connection. Load the server again to get the current unread state.
 - An event can arrive twice, so apply it by message id.
 - Answer pings, which WebSocket libraries do by themselves. The server drops an app

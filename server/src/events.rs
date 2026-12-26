@@ -28,9 +28,20 @@ pub enum Wake {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Personal {
-    ChannelRead { channel_id: Uuid, seq: i64 },
-    ThreadRead { root_id: Uuid, seq: i64 },
-    ThreadFollowed { root_id: Uuid, following: bool },
+    ChannelRead {
+        channel_id: Uuid,
+        seq: i64,
+    },
+    ThreadRead {
+        root_id: Uuid,
+        seq: i64,
+    },
+    ThreadFollowed {
+        root_id: Uuid,
+        following: bool,
+    },
+    /// The person changed what they want to be notified about.
+    NotificationsChanged,
 }
 
 #[derive(Clone, Copy)]

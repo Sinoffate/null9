@@ -5,6 +5,7 @@ mod common;
 mod files;
 mod live;
 mod messages;
+mod notifications;
 mod overrides;
 mod permissions;
 mod presence;
