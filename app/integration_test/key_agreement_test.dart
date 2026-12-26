@@ -4,6 +4,7 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -63,7 +64,15 @@ class _Person {
         said.add(message['type']! as String);
         socket?.add(jsonEncode(message));
       },
-      onChanged: () => phases.add(keys.phase),
+      onChanged: () {
+        phases.add(keys.phase);
+        // As if a receiver for each of them were there at once.
+        for (final member in keys.members) {
+          if (heardFrom.add(member.identity)) {
+            unawaited(media.place(member.identity, member.identity));
+          }
+        }
+      },
     );
   }
 
@@ -87,6 +96,7 @@ class _Person {
   late final KeyAgreement keys;
   late final MediaKeys media;
   final slots = <(String, int), Uint8List>{};
+  late final heardFrom = {me};
   final said = <String>[];
   final heard = <String>[];
   final phases = <KeyPhase>[];
