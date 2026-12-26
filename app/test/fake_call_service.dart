@@ -21,6 +21,9 @@ class FakeCallService implements CallService {
   AudioDevice? speaker;
   ShareSource? shared;
   int? sharedFrameRate;
+  bool isMicrophoneOpen = true;
+  ShareLimits shareLimits = const ShareLimits();
+  final volumes = <String, double>{};
   List<AudioDevice> microphoneList = const [
     AudioDevice(id: 'm1', name: 'Desk microphone'),
     AudioDevice(id: 'm2', name: 'Headset microphone'),
@@ -49,6 +52,27 @@ class FakeCallService implements CallService {
     isMuted: muted,
     people: state.value.people,
   );
+
+  @override
+  Future<void> setDeafened(bool deafened) async => state.value = CallState(
+    phase: state.value.phase,
+    isMuted: deafened,
+    isDeafened: deafened,
+    people: state.value.people,
+  );
+
+  @override
+  Future<void> setMicrophoneOpen(bool open) async => isMicrophoneOpen = open;
+
+  @override
+  Stream<double> get microphoneLevel => const Stream.empty();
+
+  @override
+  Future<void> setVolume(CallPerson person, double volume) async =>
+      volumes[person.id] = volume;
+
+  @override
+  Future<void> limitShare(ShareLimits limits) async => shareLimits = limits;
 
   @override
   Future<List<AudioDevice>> microphones() async => microphoneList;
