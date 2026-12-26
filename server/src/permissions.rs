@@ -33,7 +33,8 @@ permissions! {
     SPEAK = 11, "speak";
     SHARE_SCREEN = 12, "share_screen";
     ATTACH_FILES = 13, "attach_files";
-    // 14 and 15 are taken by work that has not landed yet.
+    MUTE_MEMBERS = 14, "mute_members";
+    MOVE_MEMBERS = 15, "move_members";
     TIME_OUT_MEMBERS = 16, "time_out_members";
     VIEW_LOG = 17, "view_log";
 }
@@ -55,6 +56,8 @@ impl Permissions {
     pub const MODERATOR: Self = Self(
         Self::CREATE_INVITES.0
             | Self::MANAGE_MESSAGES.0
+            | Self::MUTE_MEMBERS.0
+            | Self::MOVE_MEMBERS.0
             | Self::TIME_OUT_MEMBERS.0
             | Self::KICK_MEMBERS.0
             | Self::VIEW_LOG.0,
@@ -62,7 +65,12 @@ impl Permissions {
 
     /// The ones that can be changed for a single channel.
     pub const CHANNEL: Self = Self(
-        Self::DEFAULT.0 | Self::MANAGE_ROLES.0 | Self::MANAGE_CHANNELS.0 | Self::MANAGE_MESSAGES.0,
+        Self::DEFAULT.0
+            | Self::MANAGE_ROLES.0
+            | Self::MANAGE_CHANNELS.0
+            | Self::MANAGE_MESSAGES.0
+            | Self::MUTE_MEMBERS.0
+            | Self::MOVE_MEMBERS.0,
     );
 
     /// All that is left to someone during a timeout.

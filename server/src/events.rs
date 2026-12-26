@@ -43,6 +43,29 @@ pub enum Personal {
         root_id: Uuid,
         following: bool,
     },
+    /// A moderator did something to the person in a call. `by` is that moderator.
+    CallMuted {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    /// They may speak again. The app must leave the microphone off until they turn it on.
+    CallUnmuted {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    CallRemoved {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    CallLetIn {
+        channel_id: Uuid,
+        by: Uuid,
+    },
+    CallMoved {
+        channel_id: Uuid,
+        to_channel_id: Uuid,
+        by: Uuid,
+    },
     /// The person changed what they want to be notified about.
     NotificationsChanged,
 }

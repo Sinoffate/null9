@@ -51,7 +51,11 @@ pub fn sources(permissions: Permissions) -> Vec<&'static str> {
         sources.push("microphone");
     }
     if permissions.contains(Permissions::SHARE_SCREEN) {
-        sources.extend(["screen_share", "screen_share_audio"]);
+        sources.push("screen_share");
+        // Nobody can check what is in it, so it would be a way around a mute.
+        if permissions.contains(Permissions::SPEAK) {
+            sources.push("screen_share_audio");
+        }
     }
     sources
 }
@@ -134,16 +138,29 @@ impl Media {
         // Rooms are named after their channel. Anything else is not ours.
         let ids = rooms.rooms.into_iter().filter_map(|room| room.name.parse::<Uuid>().ok());
         let devices: Vec<Vec<Device>> = stream::iter(ids)
-            .map(async |id| {
-                let grant = json!({ "roomAdmin": true, "room": id });
-                let found: Option<Participants> =
-                    self.ask("ListParticipants", grant, json!({ "room": id })).await?;
-                Ok::<_, Error>(devices_in(id, found.unwrap_or_default()))
-            })
+            .map(|id| self.devices_in(id))
             .buffer_unordered(AT_ONCE)
             .try_collect()
             .await?;
         Ok(devices.into_iter().flatten().collect())
+    }
+
+    /// Every device in one channel's call.
+    async fn devices_in(&self, channel_id: Uuid) -> Result<Vec<Device>> {
+        let grant = json!({ "roomAdmin": true, "room": channel_id });
+        let found: Option<Participants> =
+            self.ask("ListParticipants", grant, json!({ "room": channel_id })).await?;
+        Ok(devices_from(channel_id, found.unwrap_or_default()))
+    }
+
+    /// Disconnects all of a person's devices from a call. False if none was in it.
+    pub async fn remove_person(&self, channel_id: Uuid, user_id: Uuid) -> Result<bool> {
+        let mut devices = self.devices_in(channel_id).await?;
+        devices.retain(|device| device.owner().is_some_and(|(user, _)| user == user_id));
+        for device in &devices {
+            self.remove(device).await?;
+        }
+        Ok(!devices.is_empty())
     }
 
     /// Disconnects a device. It does no harm if the device has just left.
@@ -224,7 +241,7 @@ pub fn sign(config: &CallConfig, grant: &impl Serialize) -> Result<String> {
         .map_err(|e| Error::Internal(format!("could not sign a call token: {e}")))
 }
 
-fn devices_in(channel_id: Uuid, found: Participants) -> Vec<Device> {
+fn devices_from(channel_id: Uuid, found: Participants) -> Vec<Device> {
     let present = found.participants.into_iter().filter(|p| p.state != "DISCONNECTED");
     let device = |p: Participant| Device {
         channel_id,

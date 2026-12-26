@@ -13,3 +13,4 @@ mod permissions;
 mod presence;
 mod previews;
 mod timeouts;
+mod voice;
