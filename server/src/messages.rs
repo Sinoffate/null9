@@ -10,6 +10,7 @@ use crate::{
     App,
     access::{self, Access},
     auth::Caller,
+    channels::Kind,
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event},
     extract::{Json, Path, Query},
@@ -203,6 +204,17 @@ async fn find_visible(
     Ok((message, access))
 }
 
+/// Like `find_visible`, for changing the message. See `access::lock_for_channel`.
+async fn lock_message(
+    db: &mut PgConnection,
+    message_id: Uuid,
+    user_id: Uuid,
+) -> Result<(Message, Access)> {
+    let message = by_ids(db, &[message_id]).await?.pop().ok_or(Error::NotFound)?;
+    let access = access::lock_for_channel(db, message.channel_id, user_id).await?;
+    Ok((message, access))
+}
+
 /// Sending the same nonce again returns the first message instead of a second copy,
 /// so an app can safely retry when it did not hear back.
 pub async fn create(
@@ -214,14 +226,14 @@ pub async fn create(
     app.limits.message(caller.user_id)?;
     text::message(&body.body)?;
     let mut tx = app.db.begin().await?;
-    let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
+    let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
-    let has_text: bool = sqlx::query_scalar("SELECT has_text FROM channels WHERE id = $1")
+    let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
         .bind(channel_id)
         .fetch_one(&mut *tx)
         .await?;
-    if !has_text {
-        return Err(Error::Forbidden("This channel is for voice only."));
+    if kind != Kind::Text {
+        return Err(Error::Forbidden("Voice channels do not hold messages."));
     }
     if let Some(root_id) = body.thread_root_id {
         let root: Option<(Option<Uuid>, bool)> = sqlx::query_as(
@@ -242,7 +254,6 @@ pub async fn create(
         }
     }
 
-    events::lock_server(&mut tx, access.server_id).await?;
     let sent: Option<(Uuid, Uuid)> =
         sqlx::query_as("SELECT id, channel_id FROM messages WHERE author_id = $1 AND nonce = $2")
             .bind(caller.user_id)
@@ -296,12 +307,11 @@ pub async fn update(
     app.limits.message(caller.user_id)?;
     text::message(&body.body)?;
     let mut tx = app.db.begin().await?;
-    let (message, access) = find_visible(&mut tx, message_id, caller.user_id).await?;
+    let (message, access) = lock_message(&mut tx, message_id, caller.user_id).await?;
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the author can edit a message."));
     }
     access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
-    events::lock_server(&mut tx, access.server_id).await?;
     let changed = sqlx::query(
         "UPDATE messages SET body = $2, edited_at = now() WHERE id = $1 AND deleted_at IS NULL",
     )
@@ -328,11 +338,10 @@ pub async fn delete(
     Path(message_id): Path<Uuid>,
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
-    let (message, access) = find_visible(&mut tx, message_id, caller.user_id).await?;
+    let (message, access) = lock_message(&mut tx, message_id, caller.user_id).await?;
     if message.author_id != caller.user_id {
         access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
     }
-    events::lock_server(&mut tx, access.server_id).await?;
     let deleted = sqlx::query(
         "UPDATE messages SET body = '', deleted_at = now() WHERE id = $1 AND deleted_at IS NULL",
     )

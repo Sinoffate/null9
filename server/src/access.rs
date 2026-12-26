@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     error::{Error, Result},
+    events,
     permissions::Permissions,
 };
 
@@ -156,6 +157,20 @@ fn require(held: Permissions, wanted: Permissions) -> Result<()> {
     } else {
         Err(Error::Forbidden("You do not have permission to do that."))
     }
+}
+
+/// Like `for_channel`, but nothing in the server can change until the transaction ends.
+/// Use it before saving something, so that a request that was waiting while its sender
+/// was kicked is refused.
+pub async fn lock_for_channel(
+    db: &mut PgConnection,
+    channel: Uuid,
+    user_id: Uuid,
+) -> Result<Access> {
+    // Checked before the lock as well, so that outsiders cannot make members wait.
+    let server_id = for_channel(db, channel, user_id).await?.server_id;
+    events::lock_server(db, server_id).await?;
+    for_channel(db, channel, user_id).await
 }
 
 /// Finds a channel's server and what `user_id` may do there.

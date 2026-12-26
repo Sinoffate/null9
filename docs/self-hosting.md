@@ -94,7 +94,7 @@ docker compose exec -T server /null9-server create-admin yourname
 | --- | --- |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
-| Update | `git pull && docker compose up -d --build --force-recreate` (this ends calls in progress) |
+| Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress) |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 

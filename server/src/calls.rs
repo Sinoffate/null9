@@ -8,9 +8,11 @@ use uuid::Uuid;
 use crate::{
     App, access,
     auth::Caller,
+    channels::Kind,
     error::{Error, Result},
     extract::{Json, Path},
     permissions::Permissions,
+    servers::ScreenLimits,
 };
 
 type State = axum::extract::State<App>;
@@ -23,6 +25,8 @@ pub struct Call {
     url: String,
     room: String,
     token: String,
+    /// What the app must keep to when sharing a screen.
+    screen_limits: ScreenLimits,
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -51,16 +55,22 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::CONNECT)?;
-    let (has_voice, name): (bool, String) = sqlx::query_as(
-        "SELECT c.has_voice, u.display_name FROM channels c, users u WHERE c.id = $1 AND u.id = $2",
+    let (kind, name): (Kind, String) = sqlx::query_as(
+        "SELECT c.kind, u.display_name FROM channels c, users u WHERE c.id = $1 AND u.id = $2",
     )
     .bind(channel_id)
     .bind(caller.user_id)
     .fetch_one(&mut *db)
     .await?;
-    if !has_voice {
-        return Err(Error::Forbidden("This channel is for text only."));
+    if kind != Kind::Voice {
+        return Err(Error::Forbidden("Text channels do not hold calls."));
     }
+    let screen_limits = sqlx::query_as(
+        "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
+    )
+    .bind(access.server_id)
+    .fetch_one(&mut *db)
+    .await?;
     let Some(config) = &app.config.calls else {
         return Err(Error::Unavailable("Calls are not set up on this server."));
     };
@@ -96,5 +106,5 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     let token = EncodingKey::from_secret(config.api_secret.as_bytes())
         .and_then(|key| encode(&Header::default(), &grant, &key))
         .map_err(|e| Error::Internal(format!("could not sign a call token: {e}")))?;
-    Ok(Json(Call { url: config.public_url.clone(), room, token }))
+    Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
 }

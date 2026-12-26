@@ -53,7 +53,9 @@ async fn members_cannot_do_what_their_roles_do_not_allow(db: PgPool) {
     bob.put(&format!("/servers/{id}/owner"), json!({ "user_id": bob.id })).await.ok(403);
     bob.post(&format!("/servers/{id}/roles"), json!({ "name": "x" })).await.ok(403);
     bob.post(&format!("/servers/{id}/invites"), json!({})).await.ok(403);
-    bob.post(&format!("/servers/{id}/channels"), json!({ "name": "x" })).await.ok(403);
+    bob.post(&format!("/servers/{id}/channels"), json!({ "name": "x", "kind": "text" }))
+        .await
+        .ok(403);
     bob.post(&format!("/servers/{id}/groups"), json!({ "name": "x" })).await.ok(403);
     bob.patch(&format!("/channels/{channel}"), json!({ "name": "x" })).await.ok(403);
     bob.delete(&format!("/channels/{channel}")).await.ok(403);
@@ -112,7 +114,7 @@ async fn a_role_manager_cannot_use_roles_to_change_their_own_channel_access(db: 
         { "role_id": base, "deny": ["view_channel"] },
         { "role_id": staff, "allow": ["view_channel"] },
     ]);
-    let body = json!({ "name": "staff", "overrides": hide });
+    let body = json!({ "name": "staff", "kind": "text", "overrides": hide });
     let hidden = text(&ann.post(&format!("/servers/{id}/channels"), body).await.ok(201)["id"]);
     let mute = json!({ "deny": ["send_messages"] });
     ann.put(&format!("/channels/{open}/overrides/{muted}"), mute).await.ok(204);
@@ -191,14 +193,15 @@ async fn a_private_channel_is_hidden_until_a_role_opens_it(db: PgPool) {
     let group =
         ann.post(&format!("/servers/{id}/groups"), json!({ "name": "Staff" })).await.ok(201);
     let body = json!({
-        "name": "staff", "group_id": group["id"],
+        "name": "staff", "kind": "text", "group_id": group["id"],
         "overrides": [{ "role_id": base, "deny": ["view_channel"] }],
     });
     let channel = text(&ann.post(&format!("/servers/{id}/channels"), body).await.ok(201)["id"]);
     let message = text(&ann.say(&channel, "the plan").await["id"]);
 
     let details = bob.get(&format!("/servers/{id}")).await.ok(200);
-    assert_eq!(details["channels"].as_array().unwrap().len(), 1);
+    // Only the two that every server starts with.
+    assert_eq!(details["channels"].as_array().unwrap().len(), 2);
     assert_eq!(details["groups"], json!([]));
     bob.get(&format!("/channels/{channel}/messages")).await.ok(404);
     bob.get(&format!("/messages/{message}/replies")).await.ok(404);
@@ -258,10 +261,41 @@ async fn kicks_and_bans_respect_rank_and_a_ban_lasts(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn screen_limits_are_off_until_a_manager_sets_them(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let channel = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let limits = async || {
+        let details = bob.get(&format!("/servers/{id}")).await.ok(200);
+        let call = bob.post(&format!("/channels/{channel}/call"), Value::Null).await.ok(200);
+        assert_eq!(details["screen_limits"], call["screen_limits"]);
+        call["screen_limits"].clone()
+    };
+    let path = format!("/servers/{id}");
+    assert_eq!(limits().await, json!({ "max_height": null, "max_fps": null, "max_kbps": null }));
+
+    let change = json!({ "screen_limits": { "max_height": 1080, "max_kbps": 8000 } });
+    bob.patch(&path, change.clone()).await.ok(403);
+    ann.patch(&path, change).await.ok(204);
+    let set = json!({ "max_height": 1080, "max_fps": null, "max_kbps": 8000 });
+    assert_eq!(limits().await, set);
+    // Renaming leaves the limits alone.
+    ann.patch(&path, json!({ "name": "New name" })).await.ok(204);
+    assert_eq!(limits().await, set);
+    ann.patch(&path, json!({ "screen_limits": { "max_fps": 0 } })).await.ok(400);
+    ann.patch(&path, json!({ "screen_limits": {} })).await.ok(204);
+    assert_eq!(limits().await["max_height"], Value::Null);
+}
+
+#[sqlx::test]
 async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;
     let (id, channel) = ann.create_server().await;
+    let text_channel = channel;
+    let channel = ann.voice_channel(&id).await;
     let bob = server.join(&ann, &id, "bob").await;
     let path = format!("/channels/{channel}/call");
     let claims = |call: &Value| -> Value {
@@ -292,6 +326,8 @@ async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     ann.put(&limit, json!({ "deny": ["connect"] })).await.ok(204);
     bob.post(&path, Value::Null).await.ok(403);
     ann.put(&limit, json!({})).await.ok(204);
-    ann.patch(&format!("/channels/{channel}"), json!({ "has_voice": false })).await.ok(204);
-    bob.post(&path, Value::Null).await.ok(403);
+
+    // Each kind of channel does one thing.
+    bob.post(&format!("/channels/{text_channel}/call"), Value::Null).await.ok(403);
+    bob.post_message(&channel, json!({ "body": "hi" })).await.ok(403);
 }

@@ -1,0 +1,378 @@
+# Call keys
+
+How the people in a call agree on keys that no server sees. The choice of MLS and
+OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). Nothing here is
+built yet.
+
+## The idea
+
+Each call has an MLS group. Everyone in the group can work out the same secret, and
+the group's member list is part of what they agree on. When someone joins or leaves,
+the group moves to a new **epoch** with a new secret.
+
+The app shows people from the group's member list, not from the server. Whoever can
+decrypt the call is therefore on screen, even if the server hides them.
+
+| Part | Holds | Never holds |
+| --- | --- | --- |
+| App | Device key, group state, media keys | |
+| Null9 server | Who may join, the order of key messages, the public member list | Any call key |
+| Media server | Encrypted media | Any call key |
+
+## Who someone is
+
+- Each device makes its own Ed25519 **device key** and keeps the private half in the
+  system's key store.
+- The name inside the group is the LiveKit identity, `<user id>:<session id>`. The app
+  refuses media from any identity that is not in the group.
+- One device is in a group once. When it comes back after a crash, the old entry is
+  removed in the same change that adds the new one.
+
+## Joining, leaving and being removed
+
+1. The app asks to join and sends a fresh **key package**, used once.
+2. The Null9 server checks permission. It then proposes the change to the group,
+   signed with a key the group was created with.
+3. Someone in the call turns the proposal into a **commit**. The person with the
+   lowest place in the group goes first, and each other person waits 500 ms longer
+   than the one before.
+4. The server accepts the first valid commit for each epoch and sends it to everyone.
+   Anyone whose commit lost drops it and follows the accepted one.
+5. The new person gets a **welcome** message with the group's state. The server cannot
+   read it, so it sends the epoch and **confirmation tag** of the accepted commit along
+   with it. The tag is a short value that only that exact group and epoch can produce.
+6. Each app reports Ready for the new epoch, or Rejected if it could not use the commit
+   or welcome.
+
+Leaving, being removed by a moderator, and losing connection for 30 seconds work the
+same way, with a proposal to remove. The first person in an empty call creates the group.
+
+Apps refuse a commit that:
+
+- leaves out any proposal the server listed for that epoch, so a removal cannot be
+  dodged with an empty commit
+- adds or removes anyone the server did not propose, so a member cannot bring in a guest
+- contains any kind of proposal other than adding or removing someone
+- leaves two entries with the same identity or the same device key
+- changes an existing member's name or device key
+- changes the group's settings, or comes from outside the group
+
+The server applies the same rules before it accepts a commit, and takes none from a
+device it is removing. An app that still receives one of these stops sending and playing,
+and shows that the call is not private. Only the person can then join again or leave,
+because an honest server would not have passed it on.
+
+So adding someone takes both the server, which allows it, and the people in the call,
+who all see it.
+
+### When someone is removed by a moderator
+
+The server records the removal on disk before it proposes it. From then until the call
+ends, or a moderator lets the person back in, none of their devices is:
+
+- proposed for any group in this call, or picked to create one
+- allowed to commit
+- counted when others report on a commit, and their own reports are ignored
+
+This also covers people who lose permission to join the channel. Leaving, or losing
+connection, does not block anyone from coming back.
+
+New keys are not enough on their own. Someone whose app has lost the Null9 server keeps
+talking with the old key, because the call carries on without that server. So as soon as
+the removal is recorded, without waiting for the commit, the server also:
+
+- disconnects the person's devices from the media server
+- gives them no new call token while the block lasts
+- watches for them on the media server, and disconnects them again if they return with a
+  token that has not expired yet
+
+It does the first step again after a restart, for every removal it has on record. If it
+cannot reach the media server, it keeps trying, and the moderator sees "not yet removed".
+
+### When a commit does not work
+
+A member can send a commit that follows these rules but that other members cannot use,
+for example with a broken membership tag. The server cannot see that, so it relies on
+what the apps report. An app that cannot use a commit stops sending and playing at once,
+says that it is reconnecting, and waits to be back in a working group. Its old keys may be
+known to someone who was just removed.
+
+The server counts people, not devices, and leaves out the sender and anyone being removed
+or added. A person counts as rejecting if any of their devices does. The server decides as
+soon as half have rejected, or after 5 seconds. With no rejections, nothing happens.
+
+- **At least one person, and at least half, reject it:** the server starts a new group. The sender of that commit
+  does not create it.
+- **Fewer than half reject it:** the server removes the devices that rejected it and lets
+  them join again. A rejection that arrives after the 5 seconds is treated the same way.
+- **A new person cannot use the welcome:** the server removes them and adds them again,
+  with a commit from someone else.
+
+Each of these is a strike against the sender. A sender whose commit caused a new group, or
+who has two strikes, makes no more commits in that call while anyone else can. In a call
+of four or more people, the two strikes must come from reports by two different people.
+Strikes last until the call ends, also across new groups. If a moderator removes someone,
+the strikes that came only from their reports are cancelled. Moderators are told who sent the commit
+and who rejected it. Either could be lying, so a strike only takes away the job of
+committing. It does not remove anyone.
+
+### Starting a new group during a call
+
+The server names a new group id, picks someone to create the group, and proposes everyone
+else who is connected, except people blocked by a removal. Someone who does not create the
+group within 10 seconds gets a strike, and the server tries a different person.
+
+Each app stops sending and playing, says that it is reconnecting, and starts again by
+itself only when every check below passes in the new group. The code then counts as not
+compared. The device keys seen earlier in the call are still remembered.
+
+The server also starts a new group when a change is waiting and nobody has made a valid
+commit for 10 seconds. If the device asking to join is the only one left in the group, it
+does so at once. Someone who crashes while alone can therefore get back in.
+
+### When the Null9 server restarts
+
+Sound and pictures carry on without the Null9 server, but nobody can join until it is
+back. It does not ask the apps what the group looked like, because a member could answer
+with an old or made-up one. It uses its own saved copy.
+
+1. Before sending out an accepted commit, the server saves it with the proposals it refers
+   to, the public side of the group it leads to, and any change to removals and strikes.
+   All of this goes into one database transaction. None of it holds a call key.
+2. After a restart, it loads each group, its removals and its strikes. It makes no
+   changes for 10 seconds, so that apps can reconnect and report their group id, epoch and
+   confirmation tag.
+3. Apps that match the saved group carry on. An app exactly one epoch behind gets the
+   saved proposals and commit again, in that order, because the commit cannot be used
+   without them. All others join again.
+4. A removal is unfinished while a blocked person is still in the loaded group. The server
+   proposes it again. Members still missing after 30 seconds are removed as usual.
+5. If the saved copy is missing or damaged, it starts a new group. If its record of
+   removals is missing or damaged too, it ends the call instead.
+
+A restored database backup looks like a normal restart, but its old copy could bring back
+someone who was removed since. So saved calls are left out of backups, and the steps for
+restoring one also delete them. As a second check, during the 10 seconds after a restart,
+the server ends a call if a member's app reports a later epoch of the saved group than
+the server has.
+
+### Checks when a group starts
+
+The first person creates the group, so everyone else checks their work. The server
+gives its public signing key to each person who joins. Before using a group, the app
+checks that:
+
+- the group id is the one the server named for this call
+- the cipher suite and settings are exactly the ones in this document
+- the only outsider allowed to make proposals is that server key
+- its own entry is correct, and no identity or device key appears twice
+- for someone joining, the epoch and confirmation tag are the ones the server sent with
+  the welcome, so that a member cannot welcome them into a different group
+
+The server checks the same things before it lets a second person in.
+
+## Media keys
+
+- For each epoch, every app works out one 32-byte key for each sender with the MLS
+  exporter: label `null9 media v1`, context the sender's identity.
+- That key goes to LiveKit's key provider for that sender, in slot *epoch modulo 16*.
+- A sender leaves an epoch once everyone reports ready for the next one, or at most 2
+  seconds after receiving the commit that ended it. A later commit never restarts that
+  wait.
+- Ten seconds after leaving an epoch, the app overwrites that epoch's keys with fresh
+  random bytes, unless the slot already holds a newer epoch's key.
+- When a new group replaces this one, the app overwrites every old key before loading the
+  new group's. Epochs start again from zero, so the slots would otherwise mix.
+- In the Flutter kit, writing any key also makes its slot the one new tracks start on.
+  So write the current key again last, and set the slot on every new track before
+  unmuting it.
+- Once an hour, someone makes an empty commit so that long calls get new keys.
+
+Set LiveKit up like this:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Shared key | Off | Each sender needs their own key |
+| Key derivation | HKDF | The default is for passwords and slow on phones. Our keys are already random. In the Flutter kit this needs the lower-level key provider options |
+| Ratchet window | 0 (the kit's default is 16) | MLS already changes the keys, and guessing ahead wastes effort on bad packets |
+| Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded |
+| Video codec | VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row |
+| Dynacast and backup codecs | Off | They start extra streams that the app does not control |
+
+## Failing safely
+
+Encryption must be proved by the app, never assumed or taken from the server's word.
+
+- **Sending:** a track carries silence or a blank picture until the app has confirmed
+  that its encryption is attached, uses the current key, and that the codec in use is an
+  allowed one. This applies each time a stream starts: first publish, reconnect, republish
+  and codec change.
+- **Receiving:** play nothing until the app's own decryption is attached to that track
+  and its sender is in the group. Refuse AV1 and anything marked unencrypted.
+- Judge by what the app attached itself, not by track details that came through the
+  server.
+- If the kit cannot guarantee one of these, we carry a small patch and offer it to
+  LiveKit.
+- If a check fails, stop sending, stop playing sound and pictures from the call, and say
+  so. Never fall back to an unencrypted call.
+- Do not trust LiveKit data messages. The kit accepts unencrypted ones.
+- Never log keys, key packages, welcomes or tokens. Log only epoch numbers and error
+  types.
+
+The app shows "encrypted" only while all of these checks pass. That is separate from "code
+compared", because an impostor's call is encrypted too. No single sign may stand for both.
+
+## Spotting a hidden listener or an impostor
+
+- **Hidden listener:** they must be in the group to get keys, so they are in the list.
+  The app shows every entry, never merges two devices into one row, and announces each
+  arrival.
+- **Impostor:** a dishonest server could pretend to be someone when they join. The
+  **call code** shows this. It is six groups of five digits, worked out from the epoch
+  with the label `null9 call code v1`.
+  - If two people see the same code, those two share one group and one member list. It
+    says nothing about anyone else, so compare it with each person you want to be sure of.
+  - Compare it by voice with someone you know, or better, somewhere other than Null9.
+  - It changes when anyone joins or leaves, and at the hourly key change.
+  - Show and compare all 30 digits. With fewer, an attacker in two groups could search for
+    a pair of codes that match.
+- **Someone swapped later:** for the length of a call, the app remembers the device keys
+  it has seen for each person. The same key coming back is shown as "back". A different
+  key is announced as a new device.
+  - Once the code is compared, it stays compared only while every device in the group was
+    in it at that moment. When any other key arrives, even one seen earlier in the call,
+    the app shows the code as not compared.
+- The names shown for people come from the Null9 server.
+- **From step 3:** the app remembers device keys between calls too, and lets two people
+  verify each other once instead of in every call.
+
+Each code group is five bytes of the exported secret, read as a big-endian number,
+modulo 100,000, with leading zeros.
+
+## What the Null9 server must do
+
+All messages travel over the app's signed-in connection. MLS messages are opaque bytes
+in the standard encoding.
+
+| From | Message | Contents |
+| --- | --- | --- |
+| App | Join | Call, key package |
+| Server | Create group, or wait to be added | Call, group id, the server's signing public key |
+| Server | Proposals | Epoch, list of proposals |
+| App | Group created | Group information and member tree, so that the server can follow the group |
+| App | Commit | Epoch, commit, welcome if someone was added |
+| Server | Commit accepted | Epoch, commit. When sent again, the proposals it refers to go first |
+| Server | Welcome | Epoch, welcome, confirmation tag, to the new person only |
+| App | Ready | Epoch |
+| App | Rejected | Epoch, and whether it was a commit or a welcome |
+| Server | Everyone ready | Epoch |
+| App | Out of step | Epoch. For an app that missed messages. The server removes the device and lets it join again |
+| App | Still in a call | Call, group id, epoch, confirmation tag. Sent on every reconnect |
+| Server | Join again | Call, and the new group id if there is one |
+| Server | Call ended | Call, and why. The app stops sending and playing |
+
+The server must:
+
+- take the sender's identity from the session, never from the message, and check that a
+  key package carries that same identity
+- follow the public side of the group with OpenMLS, and apply the same rules as the
+  apps. Commits and proposals must use MLS's plain format, because OpenMLS encrypts them
+  by default
+- limit how often joins may change a call's epoch, and put joins and leaves that arrive
+  close together in one change. Removals never count towards the limit and never wait
+  for it
+- accept a commit with no proposals only when the hourly key change is due
+- save removals, strikes, and each group's public side with its latest commit and
+  proposals, as described under "When the Null9 server restarts". This shows who was in the call, so
+  delete it when the call ends
+- show a moderator "not yet removed" until the epoch has changed and the media server has
+  disconnected the person
+- keep the commits of the current call, with their proposals, in memory, so that someone who reconnects can
+  catch up, and delete them when the call ends
+- limit key packages to 8 KB, other messages to 64 KB, calls to 100 devices, and how
+  often a device may join, report being out of step or reject a commit
+- have one signing key per server, created on the machine and kept with its other secrets
+
+From step 3 it also stores each device's public key, next to the session.
+
+## What this does not stop
+
+- **Whoever runs the server** can see who is in a call, who speaks and when, and packet
+  sizes. LiveKit reads a loudness value from each audio packet, so turning off quiet
+  detection would not hide this. A constant bitrate would hide what packet sizes reveal,
+  and step 2 measures its effect on quality.
+- **A member faking another member.** Everyone in a call can work out every sender's
+  key, so someone who also controls the media server could fake another member's audio.
+- **A member disrupting a call.** Someone allowed into a call can interrupt it, with
+  broken commits or false reports, until a moderator removes them. They cannot use this
+  to listen after they are removed, or to hide.
+- **Withheld removals.** Removing someone relies on an honest Null9 server. A hostile one
+  can hold back the removal, and the person can keep decrypting if they still get the
+  packets. They stay in the member list until they are really out.
+- **A short overlap.** With honest servers, a removed person's keys stop being used about
+  2 seconds after the commit, by everyone who receives it. The commit itself can take
+  500 ms longer for each unresponsive person whose turn comes first.
+- **People out of contact.** Someone who has lost the Null9 server uses the old keys until
+  they are back. Then only the media server keeps the removed person from hearing them,
+  by having disconnected that person. This fails if the media server is hostile, or while
+  the Null9 server is down or cannot reach it.
+- **Replays.** A hostile media server can repeat any packet while its key is still held,
+  which can be over an hour, and can swap one person's tracks, such as microphone and
+  screen sound.
+- **Faking by a removed person.** With the media server's help, they could fake audio
+  until the old keys are overwritten.
+- **Blocking.** A hostile server can always refuse, delay or end a call.
+- A device that is already compromised, or a person who records the call.
+
+## What gets built when
+
+| Step 2 | Step 3 | Step 4 |
+| --- | --- | --- |
+| The group, commits, welcomes and recovery | Device keys remembered between calls | Outside security review |
+| Keys for each sender, changed on every join and leave | Verifying a person once | Protection against future quantum computers, if the standard is ready |
+| Member list from the group, call code, new-device warnings within a call, safe failure | Approving a new device from an old one | |
+| The server messages above | Stored device keys | |
+
+## How step 2 is tested
+
+A throwaway program with OpenMLS 0.10.0 has already shown that the server can propose
+changes, that two people committing at once is recoverable, that an app can refuse an
+unapproved guest, and that keys change after a removal, with OpenMLS refusing to give
+the removed person new ones. It also showed that a server can load its saved public side
+of a group and follow the next change, and that a welcome into another group has a
+different confirmation tag. It ran on one machine, with storage in memory and no media.
+
+[Issue 9](https://github.com/Sinoffate/null9/issues/9) needs automated tests
+for each rule under "Joining, leaving and being removed", "Media keys" and "Failing
+safely", and a check that every platform works out the same key. They include:
+
+- a commit with a broken membership tag, sent by one member of a call of four. The other
+  three end up together in a new group that the sender did not create
+- a commit that removes someone from a call of three, rejected by their friend. The new
+  group does not include the removed person, who cannot decrypt anything sent in it
+- a removal while one other person has lost the Null9 server but not the media server. The
+  removed person hears nothing more from them, also after trying an old token again
+- someone in a call of three who misses a proposal and its commit, then reconnects. They
+  carry on, with no new group and no strike
+- a first person adding a second, which starts no new group
+- a welcome into a different group with the same id, which the new person refuses
+- a person who returns with a different device key after the code was compared
+- a Null9 server that restarts during a call, with and without a removal waiting, followed
+  by a new person joining. Everyone ends up in one group, except the person removed
+- the same restart while two members report an older epoch, which the server ignores
+- someone who crashes while alone in a call and joins again
+
+For [issue 13](https://github.com/Sinoffate/null9/issues/13), the security
+engineer runs changed servers that try to:
+
+1. record and play a call
+2. tell the app that a track is not encrypted
+3. add a device without the app showing it
+4. put two people in separate groups and pass audio between them
+5. send audio in someone else's name
+6. keep a removed person's keys working after the commit that removes them
+
+The attempts include changing what the server says about tracks and codecs, and forcing
+reconnects. Test 5 has two parts. A server that pretends to be someone from the start must
+be caught by comparing the call code. After that comparison, no server may be able to do
+it without the app announcing a new device and showing the code as not compared.
