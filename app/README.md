@@ -223,6 +223,15 @@ export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="the password of ann"
 flutter test integration_test/private_call_test.dart -d linux
 ```
 
+Two of its tests cut the network for a while. They run only when `NULL9_TEST_CUT` names a
+way to do that, which needs root and `iptables`. Give the media server the setting that
+ours has:
+
+```sh
+livekit-server --dev --bind 127.0.0.1 --config-body 'rtc: {allow_tcp_fallback: false}'
+export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
+```
+
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each
 time, so use a database that you can throw away. It needs a system key store and an

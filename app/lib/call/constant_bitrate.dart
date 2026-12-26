@@ -2,7 +2,8 @@
 import 'package:livekit_client/livekit_client.dart';
 import 'package:livekit_client/src/core/signal_client.dart';
 import 'package:livekit_client/src/internal/events.dart';
-import 'package:livekit_client/src/support/websocket.dart';
+
+import 'call_socket.dart';
 
 /// Makes all voice packets the same size while someone talks, so that their sizes say
 /// nothing about the words. See `docs/voice-settings.md`.
@@ -10,7 +11,7 @@ import 'package:livekit_client/src/support/websocket.dart';
 /// The Opus encoder does this when the other side asks for it, and LiveKit's server never
 /// asks, so this adds it to each of the server's answers.
 class ConstantBitrateSignals extends SignalClient {
-  ConstantBitrateSignals() : super(LiveKitWebSocket.connect);
+  ConstantBitrateSignals() : super(CallSocket.connect);
 
   final _edited = _EditedSignals();
 

@@ -127,6 +127,9 @@ class LiveKitCallService implements CallService {
         }
         ..onSendingFailed = () {
           if (_encryption != encryption) return;
+          // The server has ended the connection, so nothing is sent any more, and
+          // nothing can be checked. The room says why in a moment.
+          if (_room case final room? when hasEnded(room)) return;
           _end('Encryption stopped working, so you left the call.');
         };
 
