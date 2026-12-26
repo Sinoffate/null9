@@ -73,6 +73,28 @@ expect_name() {
     echo "ok: $1"
 }
 
+for address in 0.0.0.0 127.0.0.1 169.254.1.1 224.0.0.1 255.255.255.255 999.1.1.1 010.1.1.1; do
+    if ./setup.sh voice.example.org "$address" >/dev/null 2>&1 || [ -e .env ]; then
+        echo "FAIL: setup.sh accepted $address as the public address" >&2
+        exit 1
+    fi
+done
+echo "ok: setup refuses addresses that can't work"
+
+for address in 10.0.0.1 100.64.0.1 100.99.0.1 100.127.255.254 172.16.0.1 192.168.1.1; do
+    if ! ./setup.sh voice.example.org "$address" 2>&1 >/dev/null | grep -q '^Warning'; then
+        echo "FAIL: setup.sh gave no warning about $address" >&2
+        exit 1
+    fi
+done
+for address in 100.63.0.1 100.128.0.1 172.32.0.1 203.0.113.5; do
+    if ! warnings=$(./setup.sh voice.example.org "$address" 2>&1 >/dev/null) || [ -n "$warnings" ]; then
+        echo "FAIL: setup.sh complained about $address: $warnings" >&2
+        exit 1
+    fi
+done
+echo "ok: setup warns about addresses that only work nearby"
+
 ./setup.sh localhost >/dev/null
 docker compose up -d --build --quiet-pull --wait --wait-timeout 120
 

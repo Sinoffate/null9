@@ -22,18 +22,22 @@ ip=${2:-}
 if [ -z "$ip" ]; then
     ip=$(getent ahostsv4 "$domain" | awk 'NR == 1 { print $1 }')
     [ -n "$ip" ] || fail "$domain has no IPv4 address yet. Add a DNS A record that points to this server."
-    case $domain:$ip in
-        localhost:*) ;;
-        *:127.*) fail "$domain points to this machine's loopback address. Give the public address as well: $0 $domain <address>" ;;
-    esac
 fi
 echo "$ip" | awk -F. '
     !/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { exit 1 }
-    { for (i = 1; i <= 4; i++) if ($i > 255) exit 1 }
+    { for (i = 1; i <= 4; i++) if ($i > 255 || $i ~ /^0./) exit 1 }
 ' || fail "'$ip' is not an IPv4 address"
+case $domain:$ip in
+    localhost:127.*) ;;
+    *:0.* | *:127.* | *:169.254.* | *:22[4-9].* | *:2[3-5][0-9].*)
+        fail "other machines can't reach $ip. Give this server's public address: $0 $domain <address>"
+        ;;
+esac
 case $ip in
+    # Internet providers share 100.64.0.0 to 100.127.255.255 between customers.
+    100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].* | \
     10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*)
-        echo "Warning: $ip is a private address, so only people on the same network can call." >&2
+        echo "Warning: $ip is not a public address, so only people on the same network can call." >&2
         echo "For others, give the public address as well: $0 $domain <address>" >&2
         ;;
 esac
@@ -45,7 +49,9 @@ umask 077
 mkdir -p secrets
 if [ ! -s secrets/livekit-keys.yaml ]; then
     random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
-    echo "null9-$(random 6): $(random 32)" > secrets/livekit-keys.yaml
+    # Renamed once complete, so that a run cut short can't leave half a key behind.
+    echo "null9-$(random 6): $(random 32)" > secrets/new-keys
+    mv secrets/new-keys secrets/livekit-keys.yaml
     echo "Created secrets/livekit-keys.yaml. Never share this file."
 fi
 
