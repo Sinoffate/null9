@@ -14,6 +14,7 @@ import 'call_service.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'key_agreement.dart';
+import 'noise_removal.dart';
 import 'people_in_call.dart';
 import 'retry.dart';
 import 'share_support.dart';
@@ -27,7 +28,8 @@ class LiveKitCallService implements CallService {
   LiveKitCallService({
     this.openMicrophone = GatedMicrophone.open,
     this.prepareEncryption = _prepareEncryption,
-  }) {
+    VoiceCleaner? cleaner,
+  }) : noiseRemoval = NoiseRemoval(cleaner ?? VoiceCleaner()) {
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
     if (Platform.isLinux &&
@@ -75,8 +77,14 @@ class LiveKitCallService implements CallService {
   ShareLimits _shareLimits = const ShareLimits();
 
   @visibleForTesting
-  final Future<GatedMicrophone> Function(bool Function() isAllowed)
+  final Future<GatedMicrophone> Function(
+    bool Function() isAllowed, {
+    bool builtInNoiseRemoval,
+  })
   openMicrophone;
+
+  @visibleForTesting
+  final NoiseRemoval noiseRemoval;
 
   @visibleForTesting
   final Future<CallEncryption> Function(CallAccess access) prepareEncryption;
@@ -201,6 +209,7 @@ class LiveKitCallService implements CallService {
     _checks = Timer.periodic(const Duration(seconds: 2), (_) {
       _measureDelay();
       _applyShareLimits();
+      _applyNoiseRemoval();
       final room = _room;
       if (room != null) _encryption?.checkReadable(_publications(room));
     });
@@ -270,6 +279,8 @@ class LiveKitCallService implements CallService {
     for (final device in devices) {
       await device?.stop();
     }
+    // A new call may be using it by now.
+    if (attempt == _attempt) noiseRemoval.stop();
     await events?.dispose();
     await room?.disconnect();
     await encryption?.dispose();
@@ -370,8 +381,10 @@ class LiveKitCallService implements CallService {
 
   /// Opens the microphone and sends it, muted if the person is.
   Future<void> _startMicrophone(Room room, bool Function() isCancelled) async {
+    noiseRemoval.start();
     final microphone = await openMicrophone(
       () => _mayTalk && _isSending(_microphone),
+      builtInNoiseRemoval: noiseRemoval.isBuiltIn,
     );
     try {
       if (isCancelled()) return;
@@ -498,6 +511,44 @@ class LiveKitCallService implements CallService {
     _refresh();
   }
 
+  @override
+  Future<void> setNoiseSuppression(NoiseSuppression choice) async {
+    noiseRemoval.choice = choice;
+    // Someone who is still joining may have started it already.
+    if (_room == null) return;
+    noiseRemoval.start();
+    await _applyNoiseRemoval();
+  }
+
+  /// Runs every few seconds too, because this device can turn out to be too slow for
+  /// the strong one.
+  Future<void> _applyNoiseRemoval() async {
+    final microphone = _microphone;
+    if (microphone == null || _isReopening) return;
+    if (microphone.hasBuiltInNoiseRemoval == noiseRemoval.isBuiltIn) return;
+    _isReopening = true;
+    try {
+      await _stopLevel?.call();
+      _stopLevel = null;
+      await microphone.setBuiltInNoiseRemoval(noiseRemoval.isBuiltIn);
+    } catch (_) {
+      // The connection is being rebuilt. The next check tries again.
+    } finally {
+      _isReopening = false;
+    }
+    if (_microphone != microphone) {
+      // The call ended or a moderator muted them meanwhile, so nothing else closes
+      // what was just opened.
+      await microphone.stop();
+      _listenToLevel();
+      return;
+    }
+    _listenToLevel();
+    _refresh();
+  }
+
+  bool _isReopening = false;
+
   bool get _mayTalk => !_isMuted && _isMicrophoneOpen;
 
   @override
@@ -514,7 +565,9 @@ class LiveKitCallService implements CallService {
 
   /// Works out the level only while something uses it.
   void _listenToLevel() {
-    if (_level.hasListener) _stopLevel = _microphone?.listenToLevel(_level.add);
+    // Whoever opens the microphone again calls this when it is open.
+    if (!_level.hasListener || _stopLevel != null || _isReopening) return;
+    _stopLevel = _microphone?.listenToLevel(_level.add);
   }
 
   @override
@@ -665,7 +718,9 @@ class LiveKitCallService implements CallService {
 
   @override
   Future<void> useMicrophone(AudioDevice device) async {
+    final microphone = _microphone;
     await _useDevice(() => rtc.Helper.selectAudioInput(device.id));
+    microphone?.deviceId = device.id;
     _microphoneInUse = device;
   }
 

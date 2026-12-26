@@ -136,6 +136,7 @@ class OpenApp {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final settings = Settings(FakeSettingsStore());
     app = AppModel(
       store: FakeSessionStore()
         ..saved = SavedSession(
@@ -146,8 +147,8 @@ class OpenApp {
       voice: voiceFor(calls),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
+      settings: settings,
     );
-    final settings = Settings(FakeSettingsStore());
     final notifications = AppNotifications(
       app: app,
       device: settings,

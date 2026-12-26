@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:null9/call/microphone_test.dart';
 
+import 'two_microphones.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -33,6 +35,17 @@ void main() {
     await test.stop();
     expect(await test.level(), 0);
     await expectMicrophoneFree();
+  });
+
+  testWidgets('records from the chosen microphone', (_) async {
+    final microphones = await addTwoMicrophones();
+    final test = LoopbackMicrophoneTest();
+    addTearDown(test.stop);
+    for (final microphone in microphones) {
+      await test.start(microphone: microphone);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(await microphonesInUse(), {microphone.name});
+    }
   });
 
   testWidgets('stopping while it starts lets go of the microphone', (_) async {

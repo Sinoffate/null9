@@ -45,7 +45,27 @@ Filename: "{app}\null9.exe"; Description: "{cm:LaunchProgram,Null9}"; Flags: now
 Filename: "{app}\null9.exe"; Flags: nowait; Check: Relaunch
 
 [Code]
+var
+  Installed: Boolean;
+
 function Relaunch: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    Installed := True;
+end;
+
+{ Someone who pressed Update should get the app back also when the update fails. }
+procedure DeinitializeSetup;
+var
+  App: String;
+  ErrorCode: Integer;
+begin
+  App := ExpandConstant('{autopf}\Null9\null9.exe');
+  if Relaunch and not Installed and FileExists(App) then
+    Exec(App, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
 end;

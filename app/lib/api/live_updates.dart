@@ -231,6 +231,7 @@ class LiveUpdates {
     required this.cursors,
     required this.onUpdate,
     required this.onSignedOut,
+    required this.onAccountDeleted,
   });
 
   final Future<LiveSocket> Function() connect;
@@ -240,9 +241,13 @@ class LiveUpdates {
   final void Function(LiveUpdate update) onUpdate;
   final void Function() onSignedOut;
 
+  /// The account was deleted, here or on another device.
+  final void Function() onAccountDeleted;
+
   final ValueNotifier<LiveStatus> status = ValueNotifier(const LiveStatus());
 
   static const _sessionEnded = 4001;
+  static const _accountDeleted = 4002;
   static const _longestWait = 30;
 
   /// The most that the server may send at once. See `docs/call-key-messages.md`.
@@ -307,6 +312,10 @@ class LiveUpdates {
       }
       if (attempt != _attempt) return;
       if (socket.closeCode == _sessionEnded) return _end();
+      if (socket.closeCode == _accountDeleted) {
+        stop();
+        return onAccountDeleted();
+      }
     } on ApiException catch (error) {
       if (attempt != _attempt) return;
       if (error.problem == ApiProblem.signedOut) return _end();

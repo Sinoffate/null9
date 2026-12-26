@@ -111,6 +111,13 @@ class Settings extends ChangeNotifier {
     _changed();
   }
 
+  /// Removes the choices whose name starts with [prefix].
+  void dropChoices(String prefix) {
+    final before = _choices.length;
+    _choices.removeWhere((name, _) => name.startsWith(prefix));
+    if (_choices.length != before) _changed();
+  }
+
   /// Takes what it can read. Anything else stays as in a new app.
   Future<void> load() async {
     final Object? saved;

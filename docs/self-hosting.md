@@ -68,8 +68,7 @@ limit on a home connection. These are estimates, not measurements yet:
 ```sh
 git clone https://github.com/Sinoffate/null9.git
 cd null9/deploy
-./setup.sh voice.example.org
-docker compose up -d
+./setup.sh voice.example.org && docker compose up -d
 ```
 
 The first start builds the Null9 server, which takes a few minutes.
@@ -99,8 +98,7 @@ Proxy Manager or Caddy already has ports 80 and 443, let it handle HTTPS for Nul
 too. Pick a free port and give it to `setup.sh`, every time you run it:
 
 ```sh
-./setup.sh --proxy-port 8480 voice.example.org
-docker compose up -d
+./setup.sh --proxy-port 8480 voice.example.org && docker compose up -d
 ```
 
 Then, in your proxy, send `voice.example.org` to `http://192.168.1.10:8480`, with your
@@ -134,8 +132,7 @@ cd /mnt/user/appdata/null9
 curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
 docker build -t null9-server -f server/Dockerfile .
 cd deploy
-./setup.sh --proxy-port 8480 voice.example.org
-docker compose up -d
+./setup.sh --proxy-port 8480 voice.example.org && docker compose up -d
 ```
 
 `docker build` is a step of its own because the builder in some Unraid versions is too
@@ -175,9 +172,8 @@ Tailscale network. That lists the machine's name in public records. Then use tha
 and the machine's Tailscale address, from `tailscale ip -4`:
 
 ```sh
-./setup.sh --proxy-port 8480 machine.example.ts.net 100.99.0.5
-docker compose up -d
-tailscale serve --bg 8480
+./setup.sh --proxy-port 8480 machine.example.ts.net 100.99.0.5 &&
+  docker compose up -d && tailscale serve --bg 8480
 ```
 
 Nothing else on the machine may use port 443 on the Tailscale address.
@@ -195,6 +191,28 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 
 Run `setup.sh` at every update, as above. It keeps the keys you have and adds any that a
 newer version needs, such as the one that apps need to agree on call keys.
+
+### Say who runs it
+
+Before people make an account, the app shows who runs the server, how to reach them and the
+youngest age allowed. `setup.sh` asks for the first two. Keep `&&` between it and the next
+command, or a pasted command could become the answer. To change them, edit
+`deploy/settings.env`, then run `docker compose up -d`:
+
+```sh
+NULL9_HOST_NAME="Example group"
+NULL9_HOST_CONTACT="null9@example.org"
+NULL9_YOUNGEST_AGE=16
+NULL9_PRIVACY_URL="https://example.org/privacy"
+```
+
+- **Anyone on the internet can read these,** and programs collect such addresses. Use an
+  address made for this, not your private one.
+- The app states the age and never asks anyone for theirs. Laws about children differ by
+  country, and allowing people under 16, or under 13 in the United States, can bring duties
+  for you. Ask a lawyer before you lower it.
+- The last one is optional.
+- Put a backslash before any `"`, `\` or `$` in the text.
 
 ### Delete an account
 

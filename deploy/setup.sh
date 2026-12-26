@@ -111,5 +111,37 @@ EOF
     echo "Point your web proxy for https://$domain at http://<this machine's address>:$proxy_port."
 fi
 
+# What people see before they make an account. The answers go into the owner's own
+# settings, which nothing else here changes.
+has_setting() { grep -Eqs "^[[:space:]]*$1=." settings.env; }
+# Quoted so that Docker Compose reads back exactly what was typed.
+add_setting() {
+    if [ -s settings.env ] && [ -n "$(tail -c 1 settings.env)" ]; then
+        echo >> settings.env
+    fi
+    printf '%s="%s"\n' "$1" "$(printf %s "$2" | sed 's/[\\"$]/\\&/g')" >> settings.env
+}
+ask() {
+    while true; do
+        printf '%s: ' "$2"
+        IFS= read -r answer || answer=
+        [ "$(printf %s "$answer" | wc -m)" -gt "$3" ] || break
+        echo "That is longer than $3 characters. Try again."
+    done
+    [ -z "$answer" ] || add_setting "$1" "$answer"
+}
+if [ -t 0 ] && ! has_setting NULL9_HOST_CONTACT; then
+    echo
+    echo "The app shows people who runs this server before they make an account."
+    echo "Anyone on the internet can read both answers, so use an address made for this."
+    echo "Press Enter to leave one out."
+    has_setting NULL9_HOST_NAME || ask NULL9_HOST_NAME "Your name, or your group's" 60
+    ask NULL9_HOST_CONTACT "How people can reach you, such as an email address" 200
+    echo
+fi
+if ! has_setting NULL9_HOST_CONTACT; then
+    echo "Note: nobody can see how to reach you. Set NULL9_HOST_CONTACT in deploy/settings.env."
+fi
+
 echo "Null9 will be at https://$domain, with calls on $ip."
 echo "Start it with: docker compose up -d"

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/state/voice_choices.dart';
 import 'package:null9/voice_input/voice_settings.dart';
@@ -15,6 +16,7 @@ void main() {
         microphoneId: 'm2',
         mode: VoiceMode.pushToTalk,
         talkKey: HoldKey.f9,
+        noise: NoiseSuppression.off,
       ),
     );
     await pumpEventQueue();
@@ -24,6 +26,7 @@ void main() {
     expect(choices.microphoneId, 'm2');
     expect(choices.mode, VoiceMode.pushToTalk);
     expect(choices.talkKey, HoldKey.f9);
+    expect(choices.noise, NoiseSuppression.off);
   });
 
   for (final damaged in ['{', '[]', '7', '']) {

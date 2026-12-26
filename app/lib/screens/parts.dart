@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../theme/palette.dart';
 
 /// The Null9 sign: a crossed zero and a nine.
@@ -54,7 +55,8 @@ class _MarkPainter extends CustomPainter {
   bool shouldRepaint(_MarkPainter old) => old.colour != colour;
 }
 
-/// A coloured square with someone's first letter.
+/// A coloured square with someone's first letter. Empty for a deleted account, so that
+/// nobody takes it for a person.
 class Avatar extends StatelessWidget {
   const Avatar({
     super.key,
@@ -79,6 +81,7 @@ class Avatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isGone = id == deletedAccountId;
     // The same person gets the same colour on every device.
     final sum = id.codeUnits.fold(0, (sum, unit) => sum * 31 + unit & 0xFFFFFF);
     return ExcludeSemantics(
@@ -87,11 +90,13 @@ class Avatar extends StatelessWidget {
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: _colours[sum % _colours.length],
+          color: isGone
+              ? context.palette.line
+              : _colours[sum % _colours.length],
           borderRadius: BorderRadius.circular(size * 0.28),
         ),
         child: Text(
-          name.characters.firstOrNull?.toUpperCase() ?? '?',
+          isGone ? '' : name.characters.firstOrNull?.toUpperCase() ?? '?',
           textScaler: TextScaler.noScaling,
           style: TextStyle(
             color: const Color(0xFF0C2528),
@@ -223,4 +228,57 @@ class Problem extends StatelessWidget {
       style: TextStyle(fontSize: 16, color: context.palette.danger),
     ),
   );
+}
+
+/// The title of a part of a page.
+class PageHeading extends StatefulWidget {
+  const PageHeading(
+    this.text, {
+    super.key,
+    this.size = 20,
+    this.takesFocus = false,
+  });
+
+  final String text;
+  final double size;
+
+  /// Whether it gets the focus when it shows up, so that a screen reader starts there and
+  /// no keyboard covers what comes before the first field.
+  final bool takesFocus;
+
+  @override
+  State<PageHeading> createState() => _PageHeadingState();
+}
+
+class _PageHeadingState extends State<PageHeading> {
+  final _focus = FocusNode(skipTraversal: true);
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.takesFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _focus.requestFocus();
+      Scrollable.maybeOf(context)?.position.jumpTo(0);
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(
+      widget.text,
+      style: TextStyle(fontSize: widget.size, fontWeight: FontWeight.bold),
+    );
+    return Semantics(
+      header: true,
+      child: widget.takesFocus ? Focus(focusNode: _focus, child: text) : text,
+    );
+  }
 }

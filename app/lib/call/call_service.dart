@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
+import 'noise_removal.dart';
 import 'share_support.dart';
 
 /// Everything the app needs from a call.
@@ -38,6 +39,9 @@ abstract interface class CallService {
   ///
   /// Nobody sees this as muting. It never opens a muted microphone.
   Future<void> setMicrophoneOpen(bool open);
+
+  /// Chooses how to take noise out of the microphone, for this call and later ones.
+  Future<void> setNoiseSuppression(NoiseSuppression choice);
 
   /// How loud the microphone is, from 0 to 1, about every 20 ms during a call.
   /// It keeps going while the microphone is closed or muted, and stays on this
