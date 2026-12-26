@@ -10,6 +10,8 @@ The first version of the app, for testing calls between a few people.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Stay in a voice channel while you read and write elsewhere.
+- Make the app your own: pick a theme, change its colors and layout, and share it with
+  others as a file.
 - Join a call that is encrypted between the people in it. Everyone types the same test
   key for now.
 - Choose your microphone and speaker, and mute yourself.

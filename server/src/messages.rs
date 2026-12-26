@@ -45,7 +45,7 @@ pub struct Message {
     pub edited_at: Option<OffsetDateTime>,
     pub deleted: bool,
     pub files: sqlx::types::Json<Vec<File>>,
-    /// Filled in separately, because they depend on who is asking.
+    /// Filled in separately, because they depend on who gets the message.
     #[sqlx(skip)]
     pub reactions: Vec<Reaction>,
     pub reply_count: i64,
@@ -206,12 +206,16 @@ async fn load_page(
     if !forwards {
         messages.reverse();
     }
-    reactions::fill(db, &mut messages, viewer).await?;
+    reactions::fill(db, &mut messages, Some(viewer)).await?;
     Ok(Messages { messages, has_more })
 }
 
-/// `viewer` is the person who gets to see them.
-pub async fn by_ids(db: &mut PgConnection, ids: &[Uuid], viewer: Uuid) -> Result<Vec<Message>> {
+/// `viewer` is the person who gets to see them. See `reactions::fill` for None.
+pub async fn by_ids(
+    db: &mut PgConnection,
+    ids: &[Uuid],
+    viewer: Option<Uuid>,
+) -> Result<Vec<Message>> {
     let mut messages = sqlx::query_as(select_messages!("WHERE m.id = ANY($1)"))
         .bind(ids)
         .fetch_all(&mut *db)
@@ -226,7 +230,7 @@ pub async fn find_visible(
     message_id: Uuid,
     user_id: Uuid,
 ) -> Result<(Message, Access)> {
-    let message = by_ids(db, &[message_id], user_id).await?.pop().ok_or(Error::NotFound)?;
+    let message = by_ids(db, &[message_id], Some(user_id)).await?.pop().ok_or(Error::NotFound)?;
     let access = access::for_channel(db, message.channel_id, user_id).await?;
     Ok((message, access))
 }
@@ -237,7 +241,7 @@ pub async fn lock_message(
     message_id: Uuid,
     user_id: Uuid,
 ) -> Result<(Message, Access)> {
-    let message = by_ids(db, &[message_id], user_id).await?.pop().ok_or(Error::NotFound)?;
+    let message = by_ids(db, &[message_id], Some(user_id)).await?.pop().ok_or(Error::NotFound)?;
     let access = access::lock_for_channel(db, message.channel_id, user_id).await?;
     Ok((message, access))
 }
@@ -292,7 +296,8 @@ pub async fn create(
         if sent_to != channel_id {
             return Err(NONCE_USED);
         }
-        let message = by_ids(&mut tx, &[id], caller.user_id).await?.pop().ok_or(Error::NotFound)?;
+        let message =
+            by_ids(&mut tx, &[id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
         return Ok((StatusCode::OK, Json(message)));
     }
 
@@ -317,14 +322,16 @@ pub async fn create(
         Err(e) if is_duplicate(&e) => return Err(NONCE_USED),
         other => other?,
     };
-    set_mentions(&mut tx, access.server_id, id, &body.body).await?;
+    let mentioned = set_mentions(&mut tx, access.server_id, id, &body.body).await?;
     if !body.file_ids.is_empty() {
         files::attach(&mut tx, &body.file_ids, id, channel_id, caller.user_id).await?;
     }
     if let Some(root_id) = body.thread_root_id {
-        threads::follow_after_reply(&mut tx, root_id, channel_id, &access, seq).await?;
+        let reply = threads::Reply { root_id, channel_id, seq };
+        threads::follow_after_reply(&mut tx, reply, &access, mentioned).await?;
     }
-    let message = by_ids(&mut tx, &[id], caller.user_id).await?.pop().ok_or(Error::NotFound)?;
+    let message =
+        by_ids(&mut tx, &[id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(message)))
 }
@@ -356,11 +363,15 @@ pub async fn update(
     if changed.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
-    set_mentions(&mut tx, access.server_id, message_id, &body.body).await?;
+    let mentioned = set_mentions(&mut tx, access.server_id, message_id, &body.body).await?;
+    if let Some(root_id) = message.thread_root_id {
+        let reply = threads::Reply { root_id, channel_id: message.channel_id, seq: message.seq };
+        threads::follow(&mut tx, reply, &access, mentioned).await?;
+    }
     let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
     events::emit(&mut tx, access.server_id, event).await?;
     let message =
-        by_ids(&mut tx, &[message_id], caller.user_id).await?.pop().ok_or(Error::NotFound)?;
+        by_ids(&mut tx, &[message_id], Some(caller.user_id)).await?.pop().ok_or(Error::NotFound)?;
     tx.commit().await?;
     Ok(Json(message))
 }
@@ -464,38 +475,40 @@ pub async fn search(
     .await?;
     let has_more = messages.len() as i64 > limit;
     messages.truncate(limit as usize);
-    reactions::fill(&mut db, &mut messages, caller.user_id).await?;
+    reactions::fill(&mut db, &mut messages, Some(caller.user_id)).await?;
     Ok(Json(Messages { messages, has_more }))
 }
 
-/// Records who a message mentions. Ids of people outside the server are ignored.
+/// Records who a message mentions, and returns those it did not mention before. Ids of
+/// people outside the server are ignored.
 async fn set_mentions(
     db: &mut PgConnection,
     server_id: Uuid,
     message_id: Uuid,
     body: &str,
-) -> Result<()> {
+) -> Result<Vec<Uuid>> {
     let users = mentioned(body);
     sqlx::query("DELETE FROM mentions WHERE message_id = $1 AND user_id <> ALL($2)")
         .bind(message_id)
         .bind(&users)
         .execute(&mut *db)
         .await?;
-    if !users.is_empty() {
-        sqlx::query(
-            "INSERT INTO mentions (message_id, user_id, channel_id, seq)
+    if users.is_empty() {
+        return Ok(users);
+    }
+    let new = sqlx::query_scalar(
+        "INSERT INTO mentions (message_id, user_id, channel_id, seq)
              SELECT m.id, p.user_id, m.channel_id, m.seq FROM messages m, members p
              WHERE m.id = $1 AND p.server_id = $2 AND p.user_id = ANY($3)
                  AND p.user_id <> m.author_id
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(message_id)
-        .bind(server_id)
-        .bind(&users)
-        .execute(db)
-        .await?;
-    }
-    Ok(())
+             ON CONFLICT DO NOTHING RETURNING user_id",
+    )
+    .bind(message_id)
+    .bind(server_id)
+    .bind(&users)
+    .fetch_all(db)
+    .await?;
+    Ok(new)
 }
 
 /// Finds mentions, which are written `<@user id>`.

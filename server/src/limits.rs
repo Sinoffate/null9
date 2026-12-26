@@ -51,6 +51,7 @@ pub struct Limits {
     sign_in_account: Bucket<(IpAddr, String)>,
     register: Bucket<IpAddr>,
     password: Bucket<Uuid>,
+    names: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
@@ -65,6 +66,7 @@ impl Default for Limits {
             sign_in_account: Bucket::new(10.0, 1.0 / 60.0),
             register: Bucket::new(20.0, 1.0 / 60.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
+            names: Bucket::new(10.0, 1.0 / 60.0),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
@@ -96,6 +98,11 @@ impl Limits {
 
     pub fn password_change(&self, user: Uuid) -> Result<()> {
         self.password.take(user)
+    }
+
+    /// Every app that shares a server with this person hears of a new name.
+    pub fn name_change(&self, user: Uuid) -> Result<()> {
+        self.names.take(user)
     }
 
     pub fn request(&self, user: Uuid) -> Result<()> {

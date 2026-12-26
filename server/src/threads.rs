@@ -136,7 +136,7 @@ pub async fn list(
     let has_more = rows.len() as i64 > limit;
     rows.truncate(limit as usize);
     let ids: Vec<Uuid> = rows.iter().map(|row| row.root_id).collect();
-    let mut roots: HashMap<Uuid, Message> = messages::by_ids(&mut db, &ids, caller.user_id)
+    let mut roots: HashMap<Uuid, Message> = messages::by_ids(&mut db, &ids, Some(caller.user_id))
         .await?
         .into_iter()
         .map(|m| (m.id, m))
@@ -218,40 +218,56 @@ pub async fn mark_read(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Makes people follow a thread after a reply. What came before the reply counts as
-/// read for those who are new to it, and the reply itself for whoever wrote it. Leaves
-/// out anyone who cannot see the channel, so that they hear nothing about it.
+#[derive(Clone, Copy)]
+pub struct Reply {
+    pub root_id: Uuid,
+    pub channel_id: Uuid,
+    pub seq: i64,
+}
+
+/// Makes everyone involved in a new reply follow its thread.
 pub async fn follow_after_reply(
     db: &mut PgConnection,
-    root_id: Uuid,
-    channel_id: Uuid,
+    reply: Reply,
     author: &Access,
-    reply_seq: i64,
+    mentioned: Vec<Uuid>,
 ) -> Result<()> {
-    let involved: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT user_id FROM (
-             SELECT $2 AS user_id
-             UNION
-             -- The person who started the thread, on its first reply only: after that
-             -- they may have stopped following it.
-             SELECT root.author_id FROM messages root WHERE root.id = $1 AND NOT EXISTS (
-                 SELECT FROM messages r WHERE r.thread_root_id = $1 AND r.seq < $3)
-             UNION
-             SELECT x.user_id FROM mentions x JOIN messages r ON r.id = x.message_id
-             WHERE r.thread_root_id = $1 AND r.seq = $3) people
-         WHERE NOT EXISTS (SELECT FROM thread_follows f
-             WHERE f.user_id = people.user_id AND f.root_id = $1)",
+    // The person who started the thread, on its first reply only: after that they may
+    // have stopped following it.
+    let starter: Option<Uuid> = sqlx::query_scalar(
+        "SELECT root.author_id FROM messages root WHERE root.id = $1 AND NOT EXISTS (
+             SELECT FROM messages r WHERE r.thread_root_id = $1 AND r.seq < $2)",
     )
-    .bind(root_id)
-    .bind(author.user_id)
-    .bind(reply_seq)
+    .bind(reply.root_id)
+    .bind(reply.seq)
+    .fetch_optional(&mut *db)
+    .await?;
+    let people = [author.user_id].into_iter().chain(starter).chain(mentioned).collect();
+    follow(db, reply, author, people).await
+}
+
+/// Makes people follow a thread because of a reply. What came before the reply counts
+/// as read for those who are new to it, and the reply itself for whoever wrote it.
+/// Leaves out anyone who cannot see the channel, so that they hear nothing about it.
+pub async fn follow(
+    db: &mut PgConnection,
+    reply: Reply,
+    author: &Access,
+    people: Vec<Uuid>,
+) -> Result<()> {
+    let new: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT id FROM unnest($1) AS people (id) WHERE NOT EXISTS (
+             SELECT FROM thread_follows f WHERE f.user_id = id AND f.root_id = $2)",
+    )
+    .bind(people)
+    .bind(reply.root_id)
     .fetch_all(&mut *db)
     .await?;
-    for user_id in involved {
+    for user_id in new {
         let is_author = user_id == author.user_id;
         if !is_author {
             let access = Access::find(db, author.server_id, user_id).await?;
-            if !access.is_some_and(|access| access.can_view(channel_id)) {
+            if !access.is_some_and(|access| access.can_view(reply.channel_id)) {
                 continue;
             }
         }
@@ -260,11 +276,11 @@ pub async fn follow_after_reply(
              ON CONFLICT DO NOTHING",
         )
         .bind(user_id)
-        .bind(root_id)
-        .bind(if is_author { reply_seq } else { reply_seq - 1 })
+        .bind(reply.root_id)
+        .bind(if is_author { reply.seq } else { reply.seq - 1 })
         .execute(&mut *db)
         .await?;
-        let change = Personal::ThreadFollowed { root_id, following: true };
+        let change = Personal::ThreadFollowed { root_id: reply.root_id, following: true };
         events::tell_person(db, user_id, change).await?;
     }
     Ok(())

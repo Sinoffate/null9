@@ -306,10 +306,10 @@ time, because saying it only sometimes would give a hidden channel away.
   `last_reply_by` instead. To open the thread of a reply that search found, ask for the
   message in its `thread_root_id`.
 - **Followed threads.** People follow a thread when someone first replies to their
-  message, when they reply, and when a reply mentions them. They can stop with
-  `follow`, until they reply or are mentioned again. Nobody is told about a thread in a
-  channel that they cannot see. The list puts the thread with the
-  newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
+  message, when they reply, and when a reply mentions them. Editing in a mention counts
+  too. They can stop with `follow`, until they reply or are mentioned again. Nobody is
+  told about a thread in a channel that they cannot see. The list puts the thread with
+  the newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
 - **Reactions.** `PUT` with `reacted` set to true or false adds or removes the caller's
   own reaction, and answers with the message. Repeating it changes nothing. A message
@@ -435,13 +435,15 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list |
+| `member_updated` | `user_id` | They have a new display name. Load the members again |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
   missed for up to 7 days away. Wait a little longer after each failed attempt.
 - `seq` skips numbers when something happens that the person may not see.
 - The last four messages in the first table have no number, and are not repeated after
-  a lost connection. Load the server again to get the current unread state.
+  a lost connection. Load the server again to get the current unread state. The server
+  sends `resync` if it had to skip any.
 - An event can arrive twice, so apply it by message id.
 - Answer pings, which WebSocket libraries do by themselves. The server drops an app
   that is silent for 75 seconds.
@@ -481,6 +483,7 @@ start from now. The server then sends:
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
 | Registrations from one address | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
+| New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
 | Reactions added or removed by one person | 20, then 1 a second |
 | Searches by one person | 10, then 1 a second |

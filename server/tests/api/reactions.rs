@@ -99,6 +99,30 @@ async fn reactions_arrive_live_and_after_reconnecting(db: PgPool) {
     assert_eq!(event["message"]["reactions"][0]["count"], 1);
 }
 
+/// They share one read of the message, which must not make them share whose reaction it is.
+#[sqlx::test]
+async fn people_connected_at_once_each_see_which_reactions_are_theirs(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, channel) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let message = text(&ann.say(&channel, "hello").await["id"]);
+    let (mut anns, mut bobs) = (ann.live(json!({})).await, bob.live(json!({})).await);
+    anns.next_of("ready").await;
+    bobs.next_of("ready").await;
+
+    let mine = |event: Value| {
+        let reactions = event["message"]["reactions"].as_array().unwrap().clone();
+        reactions.iter().map(|r| r["mine"].as_bool().unwrap()).collect::<Vec<_>>()
+    };
+    react(&ann, &message, "🎉", true).await.ok(200);
+    assert_eq!(mine(anns.next_of("message_updated").await), [true]);
+    assert_eq!(mine(bobs.next_of("message_updated").await), [false]);
+    react(&bob, &message, "👍", true).await.ok(200);
+    assert_eq!(mine(anns.next_of("message_updated").await), [true, false]);
+    assert_eq!(mine(bobs.next_of("message_updated").await), [false, true]);
+}
+
 #[sqlx::test]
 async fn only_an_emoji_can_be_a_reaction(db: PgPool) {
     let server = TestServer::start(db).await;

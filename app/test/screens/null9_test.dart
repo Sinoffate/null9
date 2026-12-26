@@ -11,11 +11,14 @@ import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
+import 'package:null9/state/settings.dart';
+import 'package:null9/theme/look.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
+import '../fake_settings_store.dart';
 
 const _desktop = Size(1440, 900);
 const _phone = Size(390, 844);
@@ -33,12 +36,14 @@ void main() {
   late FakeCallService calls;
   late FakeSessionStore store;
   late AppModel app;
+  late Settings settings;
 
   setUp(() {
     api = FakeNull9Api();
     live = FakeLive();
     calls = FakeCallService();
     store = FakeSessionStore();
+    settings = Settings(FakeSettingsStore());
   });
 
   Future<void> open(
@@ -63,7 +68,7 @@ void main() {
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
     );
-    await tester.pumpWidget(Null9(app: app));
+    await tester.pumpWidget(Null9(app: app, settings: settings));
     await app.start();
     await tester.pumpAndSettle();
     if (isSignedIn) {
@@ -535,6 +540,99 @@ void main() {
       await tapOn(tester, find.text('netcode'));
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('settings', () {
+    Future<void> openSettings(WidgetTester tester) async {
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+    }
+
+    _testDesktop('open beside the call controls', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.text('Workshop'));
+      await tester.enterText(
+        field('Test key, at least 16 characters'),
+        'correct horse battery',
+      );
+      await tapOn(tester, button('Join call'));
+      await openSettings(tester);
+      expect(find.text('Colors'), findsOneWidget);
+      await tapOn(tester, button('Mute'));
+      expect(calls.state.value.isMuted, isTrue);
+      await tapOn(tester, find.text('Updates'));
+      expect(find.text('Patch notes'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Close settings'));
+      expect(find.text('netcode'), findsOneWidget);
+      await openSettings(tester);
+      await tapOn(tester, find.text('In Workshop'));
+      expect(find.text('Colors'), findsNothing);
+    });
+
+    _testDesktop('close when a server is chosen', (tester) async {
+      await open(tester);
+      await openSettings(tester);
+      await tapOn(tester, find.text('nullHybrid'));
+      expect(find.text('Colors'), findsNothing);
+    });
+
+    _testDesktop('change the look of the whole app', (tester) async {
+      await open(tester);
+      await openSettings(tester);
+      await tapOn(tester, find.text('Ember'));
+      expect(settings.look.name, 'Ember');
+      final app = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(app.theme!.scaffoldBackgroundColor, settings.look.background);
+    });
+
+    testWidgets('go from the list to a page and back', (tester) async {
+      await open(tester, size: _phone);
+      await openSettings(tester);
+      expect(find.text('Colors'), findsNothing);
+      await tapOn(tester, find.text('Look'));
+      expect(find.text('Night train'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Updates'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('netcode'), findsOneWidget);
+    });
+
+    testWidgets('fit with very large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await open(tester, size: _phone);
+      await openSettings(tester);
+      await tapOn(tester, find.text('Look'));
+      final last = find.text('Paste a theme');
+      for (var n = 0; n < 20 && last.evaluate().isEmpty; n++) {
+        await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      expect(last, findsOneWidget);
+    });
+
+    for (final size in [_desktop, _phone]) {
+      testWidgets('have readable text and named buttons at $size', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        settings.saveTheme(Look.readyMade.last.copyWith(name: 'Mine'));
+        await open(tester, size: size);
+        await openSettings(tester);
+        if (size == _phone) await tapOn(tester, find.text('Look'));
+        for (var n = 0; n < 4; n++) {
+          await expectLater(tester, meetsGuideline(textContrastGuideline));
+          await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+          if (size == _desktop) break;
+          await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+          await tester.pumpAndSettle();
+        }
+        handle.dispose();
+      });
+    }
   });
 
   for (final size in [_desktop, _phone]) {

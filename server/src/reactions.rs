@@ -1,6 +1,6 @@
 //! Emoji that people put under a message.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -30,10 +30,21 @@ const PEOPLE_SHOWN: i32 = 10;
 pub struct Reaction {
     emoji: String,
     count: i64,
-    /// Whether the person asking is one of them.
+    /// Whether the person who gets this is one of them. See `seen_by`.
     mine: bool,
     /// Whoever reacted first comes first.
     people: Vec<Person>,
+    /// Everyone who reacted.
+    #[serde(skip)]
+    user_ids: Arc<[Uuid]>,
+}
+
+/// Sets `mine` for one person. This needs no database, so that connections can share one
+/// read of a message and each still tell its own person the truth.
+pub fn seen_by(reactions: &mut [Reaction], viewer: Uuid) {
+    for reaction in reactions {
+        reaction.mine = reaction.user_ids.contains(&viewer);
+    }
 }
 
 #[derive(Clone, Serialize)]
@@ -47,7 +58,6 @@ struct Row {
     message_id: Uuid,
     emoji: String,
     count: i64,
-    mine: bool,
     user_ids: Vec<Uuid>,
     names: Vec<String>,
 }
@@ -69,8 +79,10 @@ pub async fn list(
 ) -> Result<Json<Vec<Reaction>>> {
     let mut db = app.db.acquire().await?;
     messages::find_visible(&mut db, message_id, caller.user_id).await?;
-    let mut found = load(&mut db, &[message_id], caller.user_id, i32::MAX).await?;
-    Ok(Json(found.remove(&message_id).unwrap_or_default()))
+    let mut found = load(&mut db, &[message_id], i32::MAX).await?;
+    let mut reactions = found.remove(&message_id).unwrap_or_default();
+    seen_by(&mut reactions, caller.user_id);
+    Ok(Json(reactions))
 }
 
 /// Adds or removes a reaction. Doing it twice is the same as doing it once.
@@ -128,20 +140,28 @@ pub async fn set(
             entry.person(user_id).add(&mut tx, &access).await?;
         }
     }
-    let message = messages::by_ids(&mut tx, &[message_id], caller.user_id).await?.pop();
+    let message = messages::by_ids(&mut tx, &[message_id], Some(caller.user_id)).await?.pop();
     tx.commit().await?;
     message.map(Json).ok_or(Error::NotFound)
 }
 
-/// Adds to each message its reactions, as `viewer` sees them.
-pub async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Uuid) -> Result<()> {
+/// Adds to each message its reactions, as `viewer` sees them. None is for a copy that
+/// people share: `seen_by` then has to follow for each of them.
+pub async fn fill(
+    db: &mut PgConnection,
+    messages: &mut [Message],
+    viewer: Option<Uuid>,
+) -> Result<()> {
     if messages.is_empty() {
         return Ok(());
     }
     let ids: Vec<Uuid> = messages.iter().map(|m| m.id).collect();
-    let mut found = load(db, &ids, viewer, PEOPLE_SHOWN).await?;
+    let mut found = load(db, &ids, PEOPLE_SHOWN).await?;
     for message in messages {
         message.reactions = found.remove(&message.id).unwrap_or_default();
+        if let Some(viewer) = viewer {
+            seen_by(&mut message.reactions, viewer);
+        }
     }
     Ok(())
 }
@@ -150,30 +170,31 @@ pub async fn fill(db: &mut PgConnection, messages: &mut [Message], viewer: Uuid)
 async fn load(
     db: &mut PgConnection,
     message_ids: &[Uuid],
-    viewer: Uuid,
     people: i32,
 ) -> Result<HashMap<Uuid, Vec<Reaction>>> {
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT r.message_id, r.emoji, count(*) AS count, bool_or(r.user_id = $2) AS mine,
-             (array_agg(u.id ORDER BY r.created_at, u.id))[1:$3] AS user_ids,
-             (array_agg(u.display_name ORDER BY r.created_at, u.id))[1:$3] AS names
+        "SELECT r.message_id, r.emoji, count(*) AS count,
+             array_agg(u.id ORDER BY r.created_at, u.id) AS user_ids,
+             (array_agg(u.display_name ORDER BY r.created_at, u.id))[1:$2] AS names
          FROM reactions r JOIN users u ON u.id = r.user_id
          WHERE r.message_id = ANY($1)
          GROUP BY r.message_id, r.emoji ORDER BY min(r.created_at), r.emoji",
     )
     .bind(message_ids)
-    .bind(viewer)
     .bind(people)
     .fetch_all(db)
     .await?;
     let mut found = HashMap::<Uuid, Vec<Reaction>>::new();
     for row in rows {
-        let people = row.user_ids.into_iter().zip(row.names);
+        // As many as there are names.
+        let people = row.user_ids.iter().copied().zip(row.names);
+        let people = people.map(|(user_id, name)| Person { user_id, name }).collect();
         found.entry(row.message_id).or_default().push(Reaction {
             emoji: row.emoji,
             count: row.count,
-            mine: row.mine,
-            people: people.map(|(user_id, name)| Person { user_id, name }).collect(),
+            mine: false,
+            people,
+            user_ids: row.user_ids.into(),
         });
     }
     Ok(found)

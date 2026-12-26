@@ -12,6 +12,7 @@ import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
+import 'package:null9/state/settings.dart';
 
 /// Uses the app against a real Null9 server. The README says how to start one.
 void main() {
@@ -42,8 +43,9 @@ void main() {
       makeApi: HttpNull9Api.new,
       connectLive: connectLive,
     );
+    final settings = Settings(FileSettingsStore());
     var app = make();
-    await tester.pumpWidget(Null9(app: app));
+    await tester.pumpWidget(Null9(app: app, settings: settings));
     await app.start();
     await app.signOut();
 
@@ -100,7 +102,9 @@ void main() {
     // Starting again must not ask for the password.
     app.dispose();
     app = make();
-    await tester.pumpWidget(Null9(key: UniqueKey(), app: app));
+    await tester.pumpWidget(
+      Null9(key: UniqueKey(), app: app, settings: settings),
+    );
     await app.start();
     await waitFor(tester, find.text(name));
     expect(app.session, isNotNull);
