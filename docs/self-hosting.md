@@ -1,8 +1,8 @@
 # Run your own server
 
 Null9's server runs in Docker, so it works the same on a home machine, a rented
-server or a virtual machine. This runs the call server for the test client. There are no accounts or text
-chat yet, and it is not ready for daily use.
+server or a virtual machine. It includes accounts, text chat and calls. The app is
+not ready yet, so for now this is for testing.
 
 ## What you need
 
@@ -17,7 +17,7 @@ chat yet, and it is not ready for daily use.
 
 | Port | Used for |
 | --- | --- |
-| 80 and 443, TCP | Getting the certificate, and joining calls over HTTPS |
+| 80 and 443, TCP | Getting the certificate, and everything except media, over HTTPS |
 | 7882, UDP | Voice, video and screen sharing |
 | 7881, TCP | The same, for networks that block UDP |
 
@@ -41,16 +41,24 @@ cd null9/deploy
 docker compose up -d
 ```
 
+The first start builds the Null9 server, which takes a few minutes.
+
 `setup.sh` creates the server's keys on your machine and looks up its public
 address from the domain. If that finds the wrong address, add the right one:
-`./setup.sh voice.example.org 203.0.113.7`. Do the same,
-then `docker compose up -d`, if your address changes. The keys are kept, but an
-address you gave by hand is not, so give it each time.
+`./setup.sh voice.example.org 203.0.113.7`. Do the same, then
+`docker compose up -d`, if your address changes. The keys are kept, but an address
+you gave by hand is not, so give it each time.
 
 The first start gets a free certificate from Let's Encrypt, which can take a
 minute. Opening `https://voice.example.org` should then show "This is a Null9
-server." with no certificate warning. Joining a call needs the test client, which is
-not ready yet.
+server." with no certificate warning.
+
+Now create the first account, which can create servers and invite people. Type a
+password of at least 10 characters, press Enter, then Ctrl+D:
+
+```sh
+docker compose exec -T server /null9-server create-admin yourname
+```
 
 ## Look after it
 
@@ -58,11 +66,31 @@ not ready yet.
 | --- | --- |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
-| Update | `git pull && docker compose up -d --force-recreate` (this ends calls in progress) |
-| Stop it | `docker compose down` |
+| Update | `git pull && docker compose up -d --build --force-recreate` (this ends calls in progress) |
+| Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
+| Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
-The one thing to back up is `deploy/secrets/`. Anyone who has it can join any
-room, so store the copy somewhere private.
+### Back up and restore
+
+Back up before every update. This works while the server is running:
+
+```sh
+(umask 077; docker compose exec -T database pg_dump -U null9 -Fc null9 > null9.backup)
+```
+
+Copy `null9.backup` to another machine, and keep it private: it holds every message.
+Restoring replaces everything on the server with what is in the file:
+
+```sh
+docker compose stop server
+docker compose exec -T database pg_restore -U null9 -d null9 \
+  --clean --if-exists --single-transaction < null9.backup
+docker compose up -d
+```
+
+The keys in `deploy/secrets/` are not in the backup. Losing them is harmless,
+because `setup.sh` makes new ones. Anyone who has them can join any call as anyone,
+though call encryption is designed to keep the sound from them.
 
 To replace the keys, delete `deploy/secrets/`, then run `setup.sh` and
 `docker compose up -d --force-recreate`. Everyone must join again.
@@ -71,18 +99,21 @@ To replace the keys, delete `deploy/secrets/`, then run `setup.sh` and
 
 | Part | Why | Licence |
 | --- | --- | --- |
+| Null9 server | Accounts, channels, messages and access to calls | See the [README](../README.md) |
+| [PostgreSQL](https://www.postgresql.org/) | Stores accounts and messages | PostgreSQL Licence |
 | [LiveKit](https://github.com/livekit/livekit) | Relays the calls | Apache 2.0 |
 | [Caddy](https://github.com/caddyserver/caddy) | HTTPS, with certificates it renews itself | Apache 2.0 |
 
-Both use the machine's own network, because LiveKit has to know its real
-addresses. LiveKit's admin API is reachable only from the machine itself. Logs
-leave out access tokens, but they do contain the network addresses of callers.
-Callers can see the server's private network address as well as its public one, so
-that people on the same network can connect directly.
+LiveKit has to know the machine's real addresses, so the servers use the machine's
+own network. The database has no network at all: only the Null9 server can reach it,
+through a shared folder. LiveKit's admin API is reachable only from the machine
+itself. Logs leave out access tokens, but they do contain the network addresses of
+callers. Callers can see the server's private network address as well as its public
+one, so that people on the same network can connect directly.
 
 ## Test a change to the packaging
 
-`deploy/test.sh` starts a throwaway server, places a short call through it with
-LiveKit's own test tool, and removes it again. It uses ports 18080 and 18443 in
-place of 80 and 443, needs 7880, 7881 and 7882 free, and refuses to run while a
-Null9 server is set up in that folder or running on the machine.
+`deploy/test.sh` starts a throwaway server, signs in, restores a backup, places a
+short call with LiveKit's own test tool, and removes it all again. It uses ports
+18080 and 18443 in place of 80 and 443, needs 7879 to 7882 free, and refuses to run
+while a Null9 server is set up in that folder or running on the machine.

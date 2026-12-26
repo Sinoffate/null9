@@ -9,6 +9,10 @@ updates:
     directory: "/deploy"
     schedule:
       interval: "weekly"
+    ignore:
+      # A new major version cannot read the old one's files, so it needs a plan.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "cargo"
     directory: "/server"
     schedule:

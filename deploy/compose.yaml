@@ -3,6 +3,65 @@
 name: null9
 
 services:
+  server:
+    build: ../server
+    network_mode: host
+    user: ${NULL9_USER:?run setup.sh first}
+    environment:
+      # No password: the database has no network, and only these two containers
+      # share the folder that holds its socket.
+      DATABASE_URL: postgres:///null9?host=/run/postgresql&user=null9
+      NULL9_LISTEN: 127.0.0.1:7879
+      NULL9_TRUSTED_PROXIES: 127.0.0.1
+      LIVEKIT_PUBLIC_URL: wss://${NULL9_DOMAIN:?run setup.sh first}:${NULL9_HTTPS_PORT:-443}
+      LIVEKIT_API_KEY_FILE: /run/secrets/livekit-api-key
+      LIVEKIT_API_SECRET_FILE: /run/secrets/livekit-api-secret
+    volumes:
+      - database-socket:/run/postgresql
+      - ./secrets/livekit-api-key:/run/secrets/livekit-api-key:ro
+      - ./secrets/livekit-api-secret:/run/secrets/livekit-api-secret:ro
+    depends_on:
+      database: {condition: service_healthy}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+  database:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    command: ["postgres", "-c", "listen_addresses="]
+    network_mode: none
+    user: postgres
+    environment:
+      POSTGRES_USER: null9
+      POSTGRES_DB: null9
+      POSTGRES_HOST_AUTH_METHOD: trust
+      # Notices a failing disk instead of returning damaged data.
+      POSTGRES_INITDB_ARGS: --data-checksums
+    volumes:
+      - database:/var/lib/postgresql/data
+      - database-socket:/var/run/postgresql
+    # The first start runs a temporary database before the real one, so also check
+    # that the main process is the database itself.
+    healthcheck:
+      test: ["CMD-SHELL", "grep -qx postgres /proc/1/comm && pg_isready -q -U null9 -d null9"]
+      interval: 5s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
+      retries: 5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Time to finish writing before Docker stops it.
+    stop_grace_period: 1m
+    restart: unless-stopped
+    logging: *logging
+
   livekit:
     image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
     command:
@@ -20,9 +79,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
-    logging: &logging
-      driver: json-file
-      options: {max-size: 10m, max-file: "3"}
+    logging: *logging
 
   caddy:
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
@@ -43,5 +100,7 @@ services:
     logging: *logging
 
 volumes:
+  database:
+  database-socket:
   caddy-data:
   caddy-config:

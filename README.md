@@ -9,7 +9,7 @@ servers and channels, and Slack's threads and developer focus.
 - **Hosting:** [run your own server](docs/self-hosting.md) on any ordinary Linux machine.
 - **Never:** ads, subscriptions, or a required cloud provider.
 
-**Status:** project setup. There is no app to install yet. The call server can be
+**Status:** project setup. There is no app to install yet. The server can be
 run for testing.
 
 **Licence:** none chosen yet. You are welcome to read the code, but you do not have
