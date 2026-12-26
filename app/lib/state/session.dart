@@ -13,6 +13,7 @@ import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../permissions/models.dart';
 import '../voice_input/voice_input.dart';
+import 'code_checks.dart';
 import 'timeline.dart';
 
 /// A message that someone else sent while this app was connected.
@@ -77,6 +78,10 @@ class Session extends ChangeNotifier {
       onSignedOut: _onSignedOut,
       onAccountDeleted: () => _end(SessionEnd.deletedElsewhere),
     );
+    codeChecks = CodeChecks(
+      calls.state,
+      usernameOf: (userId) => _members[_callServerId]?[userId]?.username,
+    );
     calls.state.addListener(_onCallState);
   }
 
@@ -86,6 +91,7 @@ class Session extends ChangeNotifier {
   final VoiceInput voice;
   CallService get calls => voice.calls;
   late final LiveUpdates _live;
+  late final CodeChecks codeChecks;
   bool _isDisposed = false;
 
   Account account;
@@ -1025,6 +1031,7 @@ class Session extends ChangeNotifier {
     if (_isCallOpen) unawaited(leaveCall());
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
+    codeChecks.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [

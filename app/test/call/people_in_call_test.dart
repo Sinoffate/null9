@@ -28,7 +28,8 @@ void main() {
     me: '1:a',
     senders: senders,
     withKeys: withKeys,
-    nameOf: (userId) => names[userId]!,
+    deviceKeys: {for (final id in withKeys) id: 'key of $id'},
+    nameOf: (userId) => names[userId] ?? '',
     volumes: const {'2:b': 0.5},
     isMuted: false,
   );
@@ -40,6 +41,17 @@ void main() {
     expect(all.map((one) => one.isMe), [true, false, false]);
     expect(all.every((one) => one.isEncrypted && one.isConnected), isTrue);
     expect(all[1].volume, 0.5);
+  });
+
+  test('device keys follow the keys, not the media server', () {
+    final all = people(
+      [me, _sender('3:c', keys: '2:b'), _sender('4:d')],
+      withKeys: ['1:a', '2:b'],
+    );
+    expect(
+      {for (final one in all) one.id: one.deviceKey},
+      {'1:a': 'key of 1:a', '2:b': 'key of 2:b', '4:d': null},
+    );
   });
 
   test('sound belongs to the person whose keys it uses', () {
@@ -105,6 +117,7 @@ void main() {
       me: '1:a',
       senders: [me, _sender('2:b')],
       withKeys: const [],
+      deviceKeys: const {},
       nameOf: null,
       volumes: const {},
       isMuted: true,
