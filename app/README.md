@@ -211,14 +211,25 @@ there.
 `call_test.dart`, `voice_input_test.dart` and `microphone_test_test.dart` in
 `integration_test/` use real sound. They need a desktop on X11 with `xdotool`, PulseAudio's
 `pactl`, speakers, a local media server, and a microphone that hears someone talk without
-long pauses. Play that sound without a break: `paplay` in a loop stops for up to 2 seconds
-now and then.
+long pauses. A virtual microphone works. Play one long stream into it, not a file in a loop.
+PulseAudio goes silent for up to 2 seconds when someone opens a virtual microphone again
+while `paplay` plays into it, and then tests fail for no reason:
+
+```sh
+pactl load-module module-null-sink sink_name=voice
+pactl set-default-source voice.monitor
+# speech.raw is a recording in 16 bits, mono, 48 kHz, without a header.
+while :; do cat speech.raw; done |
+  pacat -d voice --raw --rate=48000 --channels=1 --format=s16le --latency-msec=30
+```
+
+Start the media server in another terminal:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1
 ```
 
-Then, in another terminal:
+Then, in a third one:
 
 ```sh
 token() {
