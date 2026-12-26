@@ -10,8 +10,8 @@ not ready yet, so for now this is for testing.
   It must be x86-64 or 64-bit ARM.
   Some internet providers share one address between customers. If `setup.sh` warns
   about an address between 100.64 and 100.127, ask yours for a public one.
-- [Docker Engine](https://docs.docker.com/engine/install/) with the Compose
-  plugin.
+- Docker Engine with its Compose and Buildx plugins, and Git. The next section
+  installs them.
 - A domain name, or a free dynamic DNS name, that points to that address. Apps
   need it for a trusted HTTPS connection.
 - These ports open in the firewall, and forwarded if the server is behind a home
@@ -23,6 +23,33 @@ not ready yet, so for now this is for testing.
 | 7882, UDP | Voice, video and screen sharing |
 | 7881, TCP | The same, for networks that block UDP |
 | 3478, UDP | Telling an app its own public address, so that no outside company is asked |
+
+## Install Docker
+
+Ubuntu and Arch Linux are supported first, and every change to the server package is
+tested on both. Other systems need Docker Engine 25 or newer, installed with
+[Docker's own steps](https://docs.docker.com/engine/install/).
+
+**Ubuntu 24.04 or newer:**
+
+```sh
+sudo apt update
+sudo apt install git docker.io docker-compose-v2 docker-buildx
+```
+
+**Arch Linux:**
+
+```sh
+sudo pacman -Syu git docker docker-compose docker-buildx
+sudo systemctl enable --now docker.service
+```
+
+Run every command below as root, or with `sudo` in front of it. You can also add
+yourself to the `docker` group, but anyone in that group has full control of the
+machine.
+
+**Windows:** not supported yet. Docker Desktop can't give the media server the
+machine's real address, so calls would fail.
 
 ## How much upload speed you need
 
@@ -70,7 +97,7 @@ docker compose exec -T server /null9-server create-admin yourname
 | --- | --- |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
-| Update | `git pull && docker compose up -d --build --force-recreate` (this ends calls in progress) |
+| Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress). Give `setup.sh` the same domain, and address if you gave one, as the first time |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
