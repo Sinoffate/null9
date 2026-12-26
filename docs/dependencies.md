@@ -9,6 +9,7 @@ would warn us.
 | Part | Version | Licence | Known problems | Notes |
 | --- | --- | --- | --- | --- |
 | LiveKit server | 1.14.1 | Apache 2.0 | None found | Set our own STUN server, or it uses a third party's |
+| LiveKit command-line tool | 2.20.2 | Apache 2.0 | Not checked yet | Plays the people in the load test. Not part of what we ship |
 | LiveKit Flutter kit | 2.16.0 | Apache 2.0 | Not in a database we could reach | Follow "Failing safely" in [call keys](call-keys.md) |
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
@@ -30,9 +31,14 @@ would warn us.
 | file_selector | 1.1.0 | BSD 3-Clause | Not in a database we could reach | The system's own windows for opening and saving a file, for sharing themes |
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
+| Inno Setup | 6.7.1 | [Its own](https://jrsoftware.org/files/is/license.txt), any use allowed | Not in a database we could reach | Makes the Windows installer. Already on GitHub's build machine |
+| Microsoft Visual C++ runtime | The build machine's | Microsoft's, may be shipped with apps built by Visual Studio | Not checked yet | Three files that the Windows app needs and a new Windows lacks |
+| minisign | 0.11 or newer | ISC | Not in a database we could reach | Only on the owner's computer. [Signs releases](releasing.md) |
+| apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | Only on the owner's computer. Signs the Android app |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
+| emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
 
 `cargo audit` on OpenMLS with its RustCrypto provider covered 173 packages. It found no
 vulnerabilities and one warning: `proc-macro-error2` is no longer maintained. We don't use

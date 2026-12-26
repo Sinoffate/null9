@@ -28,6 +28,8 @@ permission to reuse it beyond what GitHub's terms allow.
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
+| How to install the app, once there is a release | [Installing](docs/installing.md) |
+| How releases are made and signed | [Releasing](docs/releasing.md) |
 | What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |

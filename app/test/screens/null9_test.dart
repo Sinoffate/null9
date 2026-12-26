@@ -14,11 +14,13 @@ import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/updates/update_checks.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
+import '../fake_releases.dart';
 import '../fake_settings_store.dart';
 
 const _desktop = Size(1440, 900);
@@ -50,6 +52,8 @@ void main() {
   late FakeSessionStore store;
   late AppModel app;
   late Settings settings;
+  late FakeReleases releases;
+  late UpdateChecks updates;
 
   setUp(() {
     api = FakeNull9Api();
@@ -57,6 +61,9 @@ void main() {
     calls = FakeCallService();
     store = FakeSessionStore();
     settings = Settings(FakeSettingsStore());
+    releases = FakeReleases();
+    // Most tests are not about the question at the first start.
+    updates = UpdateChecks(settings, source: releases)..isOn = false;
   });
 
   Future<void> open(
@@ -81,7 +88,9 @@ void main() {
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
     );
-    await tester.pumpWidget(Null9(app: app, settings: settings));
+    await tester.pumpWidget(
+      Null9(app: app, settings: settings, updates: updates),
+    );
     await app.start();
     await tester.pumpAndSettle();
     if (isSignedIn) {
@@ -631,6 +640,75 @@ void main() {
       api.post('netcode', 'hello there, this is a longer message');
       await open(tester, size: _phone);
       await tapOn(tester, find.text('netcode'));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('checking for updates', () {
+    void askAgain() => updates.isOn = null;
+
+    for (final (how, isSignedIn) in [('in', true), ('out', false)]) {
+      testWidgets('is asked once, signed $how', (tester) async {
+        askAgain();
+        await open(tester, isSignedIn: isSignedIn);
+        expect(find.text('Check for new versions?'), findsOneWidget);
+        expect(releases.checks, 0);
+        await tapOn(tester, button('Don’t check'));
+        expect(find.text('Check for new versions?'), findsNothing);
+        expect(updates.isOn, isFalse);
+        expect(releases.checks, 0);
+      });
+    }
+
+    testWidgets('counts closing the question as no', (tester) async {
+      askAgain();
+      await open(tester);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Check for new versions?'), findsNothing);
+      expect(updates.isOn, isFalse);
+      expect(releases.checks, 0);
+    });
+
+    for (final size in [_desktop, _phone]) {
+      testWidgets('tells about a new version at ${size.width}', (tester) async {
+        askAgain();
+        releases.versions = ['9999.0.0'];
+        await open(tester, size: size);
+        await tapOn(tester, button('Check'));
+        expect(releases.checks, 1);
+        expect(find.text('Null9 9999.0.0 is out.'), findsOneWidget);
+        await tapOn(tester, button('See'));
+        expect(find.text('Patch notes'), findsOneWidget);
+        // The page names it too, with its notes, without another check.
+        expect(find.text('Null9 9999.0.0 is out'), findsOneWidget);
+        expect(find.text('Null9 9999.0.0 is out.'), findsNothing);
+        expect(releases.checks, 1);
+      });
+    }
+
+    testWidgets('can be turned off in the settings', (tester) async {
+      updates.isOn = true;
+      await open(tester);
+      await tapOn(tester, find.byTooltip('You'));
+      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.text('Updates'));
+      await tapOn(tester, find.text('Check when Null9 starts'));
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        isFalse,
+      );
+      expect(updates.isOn, isFalse);
+    });
+
+    testWidgets('fits a phone with very large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      askAgain();
+      releases.versions = ['9999.0.0'];
+      await open(tester, size: _phone);
+      await tapOn(tester, button('Check'));
+      expect(find.text('Null9 9999.0.0 is out.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

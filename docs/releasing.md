@@ -1,0 +1,143 @@
+# Making a release
+
+For the project owner. [Decision 0006](decisions/0006-signed-updates.md) explains why
+releases are signed this way. GitHub builds the files, and you sign them on your own
+computer. Nobody can send people an update without your keys, not even with your GitHub
+account.
+
+## What you need
+
+- A removable drive for the main keys, and another place for the backup key, such as a
+  second drive that you keep somewhere else.
+- A password manager. Each key gets its own strong password. Never keep a password with
+  the drives.
+- These programs:
+
+| | Ubuntu | Arch | Windows |
+| --- | --- | --- | --- |
+| Python 3.9 or newer | installed | `python` | `winget install Python.Python.3.14` |
+| [GitHub CLI](https://cli.github.com/) 2.89 or newer | [its own package source](https://github.com/cli/cli/blob/trunk/docs/install_linux.md) | `github-cli` | `winget install GitHub.cli` |
+| [minisign](https://jedisct1.github.io/minisign/) 0.11 or newer | `minisign` | `minisign` | `winget install jedisct1.minisign` |
+| Java, for `keytool` | `default-jre-headless` | `jre-openjdk-headless` | comes with Android Studio |
+| `apksigner` | `apksigner` | comes with Android Studio | comes with Android Studio |
+
+Android Studio puts `apksigner` in the `build-tools` folder of its SDK, and `keytool` in
+its own `jbr/bin` folder. Add both to your `PATH`.
+
+Sign in to GitHub once with `gh auth login`.
+
+## Make the keys
+
+You do this once, before the first release. In these commands, `KEYS` is a folder on
+the removable drive and `BACKUP` is one on the other drive.
+
+1. Make the main update key. It asks for a new password:
+
+   ```sh
+   minisign -G -p KEYS/main.pub -s KEYS/null9-main.key
+   ```
+
+2. Make the backup update key:
+
+   ```sh
+   minisign -G -p BACKUP/backup.pub -s BACKUP/null9-backup.key
+   ```
+
+3. Make the Android key. It asks for a new password:
+
+   ```sh
+   keytool -genkeypair -keystore KEYS/null9-android.p12 -storetype PKCS12 -alias null9 -keyalg RSA -keysize 4096 -validity 10000 -dname CN=Null9
+   ```
+
+4. Show the Android key's fingerprint, and copy the line that starts with `SHA256:`:
+
+   ```sh
+   keytool -list -v -keystore KEYS/null9-android.p12
+   ```
+
+5. Copy `null9-android.p12` to the other drive too. If this key is lost, everyone has to
+   uninstall the Android app and install it again.
+6. Copy `backup.pub` to `KEYS`, so that both public keys are there. The signing script
+   compares them with the ones in the app.
+7. Read `release/sign.py`, and copy it to `KEYS`. You always run this copy. Someone who
+   took over your GitHub account could change the one in the repository so that it takes
+   your keys.
+8. Hand over `main.pub`, `backup.pub` and the fingerprint. These three are public. They go
+   in `app/release-keys/` through a pull request, as `main.pub`, `backup.pub` and
+   `android.sha256`. The last one holds only the fingerprint, in small letters and without
+   colons.
+
+Never copy a `.key` or `.p12` file, or a password, to GitHub, a chat or a cloud drive.
+Put the other drive away now. Use these keys for nothing else.
+
+In the repository's settings, add a tag rule that lets only you create, change or delete
+tags such as `0.3.0`. A tag starts a release.
+
+## Release a version
+
+1. Merge a pull request that raises both parts of `version` in `app/pubspec.yaml`, such
+   as from `0.2.0+1` to `0.3.0+2`, and gives the version's entry in `app/CHANGELOG.md` a
+   date.
+2. Tag that commit with the version alone, and push the tag:
+
+   ```sh
+   git switch main
+   git pull
+   git tag 0.3.0
+   git push origin 0.3.0
+   ```
+
+3. Wait until the Release workflow has made a draft release. It stops if the tag, the
+   version or the patch notes do not fit together.
+4. Connect the removable drive, and run your copy of the script:
+
+   ```sh
+   python3 -I KEYS/sign.py 0.3.0 --keys KEYS
+   ```
+
+   It checks that GitHub built the files from `main`, and lists every pull request since
+   the last version that you signed. Stop if you don't know one of them, or if it warns
+   about new update keys that you didn't make. It then asks for the two passwords, signs,
+   and puts the results in the draft. It notes in `KEYS/last-signed.json` what you signed.
+5. Disconnect the drive.
+6. Open the draft on GitHub, read it, and publish it. Leave "Set as a pre-release" off, or
+   the app does not see it.
+
+If the script stops, nothing in the draft has changed unless it was already uploading.
+To start again, delete the draft and run the workflow again from its page. Do not move a
+tag that people may already have seen. Release the next version instead.
+
+## Update the signing script
+
+Only when the script says it has to, or a release needs a newer one. With the drive
+connected, look at what changed, and copy the new script only if you understand every line
+or someone you trust has explained it to you outside GitHub:
+
+```sh
+git diff --no-index KEYS/sign.py release/sign.py
+```
+
+## Replace a key
+
+Do this if a key is lost or may be stolen. Decision 0006 says what each case means for
+people.
+
+1. Make a new main and backup key as above, in new folders. Put both new public keys in
+   one of them, `NEW_KEYS`, and in `app/release-keys/`.
+2. Release a new version, signed with the old key that is still good:
+
+   ```sh
+   python3 -I KEYS/sign.py 0.3.1 --keys KEYS --new-keys NEW_KEYS
+   ```
+
+   If that is the backup key, copy it to `KEYS` first, and add `--backup`. The script
+   checks that the app holds your new keys, and asks once more.
+3. Move the Android key, `sign.py` and `last-signed.json` to `NEW_KEYS`, and use that
+   folder from the next release on. Never delete the release that replaced
+   them, because apps that missed it need it to go on.
+
+The script refuses a key that the last published version does not know.
+
+The Android key can only be replaced with Android's
+[key rotation](https://developer.android.com/tools/apksigner). The script cannot do that
+yet.

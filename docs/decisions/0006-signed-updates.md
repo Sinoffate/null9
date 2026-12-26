@@ -92,6 +92,8 @@ The project owner holds these offline. GitHub never has them:
   connected to the owner's computer only to sign. The backup key is never on that computer
   in normal use, and is kept in another place. It is as powerful as the main key, so it
   needs the same care.
+- A copy of the Android key is kept with the backup key, because losing it would make
+  everyone install the app again. No password is ever kept with the drives.
 - The update keys are used for nothing else.
 - **To replace a key,** publish a release that holds the new pair and is signed with
   the key that is still good. Apps that install it no longer accept the old one. Never
@@ -110,10 +112,15 @@ The project owner holds these offline. GitHub never has them:
    number after the plus must rise every time, because Android refuses a lower one.
 2. One job builds the files with read access only. A second job puts them in a draft
    release, with GitHub's proof of where they came from.
-3. The owner runs one script on their own computer. It works in this order:
-   - Refuse a commit that is not on `main`.
+3. The owner runs one script on their own computer. They keep their own copy of it with
+   the keys, and replace it only after reading what changed, because someone who controls
+   our GitHub account can change the one in the repository. It works in this order:
+   - Refuse a commit that is not on `main`, or if any commit since the last version that
+     the owner signed did not come from a merged pull request.
    - Download the files, and check GitHub's proof of the workflow and commit.
-   - Show the commit and its pull request, then ask for the key's password.
+   - List all those pull requests. If the version holds other update keys than the last
+     one, say so, check them against the owner's own copies, and ask separately.
+   - Ask for the key's password.
    - Sign the Android file, which changes it.
    - Take every size and hash, write the list, and sign it.
 4. The owner uploads the results and publishes the release.
