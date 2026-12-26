@@ -199,9 +199,12 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     }
                     Ok(Wake::User(id)) if id != feed.caller.user_id => {}
                     Ok(Wake::Stopping) | Err(RecvError::Closed) => return Err(End::Close(RESTARTING)),
-                    // We fell behind and missed some wakes, so check everything.
-                    Ok(Wake::User(_) | Wake::Everyone) | Err(RecvError::Lagged(_)) => {
+                    Ok(Wake::User(_) | Wake::Everyone) => feed.update_all().await?,
+                    // Events are still in the database. What only this person's devices
+                    // hear is not, so have the app load that again.
+                    Ok(Wake::Missed) | Err(RecvError::Lagged(_)) => {
                         feed.update_all().await?;
+                        feed.resync_all().await?;
                     }
                 },
                 Ok(()) = presence.changed() => {
@@ -325,6 +328,13 @@ impl Feed {
         ids.extend(self.cursors.keys());
         for id in ids {
             self.update(id).await?;
+        }
+        Ok(())
+    }
+
+    async fn resync_all(&mut self) -> Result<(), End> {
+        for (server_id, seq) in self.cursors.clone() {
+            self.send(&ToApp::Resync { server_id, seq }).await?;
         }
         Ok(())
     }

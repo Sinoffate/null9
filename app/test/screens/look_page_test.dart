@@ -1,0 +1,236 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/screens/look_page.dart';
+import 'package:null9/screens/theme_files.dart';
+import 'package:null9/state/settings.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/theme_file.dart';
+
+import '../fake_settings_store.dart';
+
+class _FakeFiles implements ThemeFiles {
+  List<int>? picked;
+  ThemeFileException? failure;
+  (String, String)? saved;
+
+  @override
+  bool canSave = true;
+
+  @override
+  Future<List<int>?> open() async {
+    if (failure case final failure?) throw failure;
+    return picked;
+  }
+
+  @override
+  Future<bool> save(String name, String text) async {
+    if (failure case final failure?) throw failure;
+    saved = (name, text);
+    return true;
+  }
+}
+
+void main() {
+  late Settings settings;
+  late FakeSettingsStore store;
+  late _FakeFiles files;
+  final ember = Look.readyMade[2];
+
+  setUp(() {
+    store = FakeSettingsStore();
+    settings = Settings(store);
+    files = _FakeFiles();
+  });
+
+  Future<void> open(WidgetTester tester) async {
+    tester.view
+      ..physicalSize = const Size(1200, 1400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ListenableBuilder(
+        listenable: settings,
+        builder: (_, _) => MaterialApp(
+          theme: Palette.of(settings.look).theme,
+          home: Scaffold(
+            body: LookPage(settings: settings, files: files),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> tapOn(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('starts from a ready-made theme and saves a new one', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapOn(tester, find.text('Ember'));
+    await tapOn(tester, find.text('Right'));
+    await tapOn(tester, find.text('Compact'));
+    await tapOn(tester, find.text('Square'));
+    await tapOn(tester, find.text('Large'));
+    final mine = ember.copyWith(
+      name: 'Lava',
+      side: ListSide.right,
+      spacing: Spacing.compact,
+      corners: Corners.square,
+      textSize: TextSize.large,
+    );
+    expect(settings.look, mine.copyWith(name: 'My theme'));
+    await tapOn(tester, find.text('Save theme'));
+    await tester.enterText(find.byType(TextField), 'Ember');
+    await tapOn(tester, find.text('Save'));
+    expect(find.textContaining('ready-made theme has that'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), ' Lava ');
+    await tapOn(tester, find.text('Save'));
+    expect(settings.themes, [mine]);
+    expect(settings.look, mine);
+    expect(find.text('Lava'), findsOneWidget);
+  });
+
+  testWidgets('changes a colour by its code, and can take it back', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapOn(tester, find.text('Background'));
+    await tester.enterText(find.byType(TextField), '#102');
+    await tester.pump();
+    expect(find.text('Type a code such as #0d2b2f.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '#102030');
+    await tester.pumpAndSettle();
+    expect(settings.look.background, const Color(0xFF102030));
+    await tapOn(tester, find.text('Cancel'));
+    expect(settings.look.background, Look.standard.background);
+    await tapOn(tester, find.text('Background'));
+    await tester.enterText(find.byType(TextField), '#102030');
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Use it'));
+    expect(settings.look.background, const Color(0xFF102030));
+  });
+
+  testWidgets('changes a colour with the sliders', (tester) async {
+    await open(tester);
+    await tapOn(tester, find.text('Talking and mentions'));
+    await tester.drag(find.byType(Slider).first, const Offset(60, 0));
+    await tester.pumpAndSettle();
+    expect(settings.look.accent, isNot(Look.standard.accent));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      writeColour(settings.look.accent),
+    );
+  });
+
+  testWidgets('puts everything back when a colour is cancelled', (
+    tester,
+  ) async {
+    await open(tester);
+    await tapOn(tester, find.text('Background'));
+    await tapOn(tester, find.text('Cancel'));
+    expect(settings.look, Look.standard);
+  });
+
+  testWidgets('warns about colours that are hard to read', (tester) async {
+    await open(tester);
+    expect(find.textContaining('easy to read'), findsOneWidget);
+    settings.look = Look.standard.copyWith(text: Look.standard.background);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('text is hard to read'), findsOneWidget);
+  });
+
+  testWidgets('imports a theme without replacing one of your own', (
+    tester,
+  ) async {
+    final mine = ember.copyWith(name: 'Mine');
+    settings.saveTheme(mine);
+    await open(tester);
+    final theirs = mine.copyWith(corners: Corners.square);
+    files.picked = utf8.encode(writeTheme(theirs));
+    await tapOn(tester, find.text('Import a file'));
+    expect(settings.themes, [mine, theirs.copyWith(name: 'Mine (2)')]);
+    expect(settings.look.name, 'Mine (2)');
+    files.picked = utf8.encode(writeTheme(mine));
+    await tapOn(tester, find.text('Import a file'));
+    expect(settings.themes, hasLength(2), reason: 'it was here already');
+    expect(settings.look, mine);
+  });
+
+  testWidgets('changes nothing when a file is refused', (tester) async {
+    settings.look = ember;
+    await tester.pump();
+    final before = store.saved;
+    await open(tester);
+    for (final bad in ['{"null9_theme": 1}', 'x' * (largestThemeFile + 1)]) {
+      files.picked = utf8.encode(bad);
+      await tapOn(tester, find.text('Import a file'));
+      expect(find.textContaining('Nothing was changed.'), findsOneWidget);
+    }
+    files.failure = const ThemeFileException('The file could not be read.');
+    await tapOn(tester, find.text('Import a file'));
+    expect(find.textContaining('could not be read'), findsOneWidget);
+    expect(settings.look, ember);
+    expect(settings.themes, isEmpty);
+    expect(store.saved, before);
+  });
+
+  testWidgets('shares a theme as a file and as text', (tester) async {
+    String? clipboard;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboard = (call.arguments as Map)['text'] as String;
+        }
+        return call.method == 'Clipboard.getData' ? {'text': clipboard} : null;
+      },
+    );
+    settings.look = Look.readyMade[1];
+    await open(tester);
+    await tapOn(tester, find.text('Share as a file'));
+    final (name, text) = files.saved!;
+    expect(name, 'night-train');
+    expect(readTheme(utf8.encode(text)), settings.look);
+    final theirs = ember.copyWith(name: 'Theirs');
+    settings.look = theirs;
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Copy as text'));
+    settings.look = Look.standard;
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Paste a theme'));
+    expect(settings.look, theirs);
+  });
+
+  testWidgets('leaves out saving a file where that does not work', (
+    tester,
+  ) async {
+    files.canSave = false;
+    await open(tester);
+    expect(find.text('Share as a file'), findsNothing);
+    expect(find.text('Copy as text'), findsOneWidget);
+  });
+
+  testWidgets('deletes a theme of your own, and can undo it', (tester) async {
+    final mine = ember.copyWith(name: 'Mine');
+    settings.saveTheme(mine);
+    await open(tester);
+    await tapOn(tester, find.byTooltip('Delete Mine'));
+    expect(settings.themes, isEmpty);
+    await tapOn(tester, find.text('Undo'));
+    expect(settings.themes, [mine]);
+  });
+
+  testWidgets('says when choices could not be kept', (tester) async {
+    store.isBroken = true;
+    await open(tester);
+    await tapOn(tester, find.text('Ember'));
+    expect(find.textContaining('could not be saved'), findsOneWidget);
+  });
+}

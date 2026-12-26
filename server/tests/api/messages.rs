@@ -273,6 +273,20 @@ async fn people_follow_the_threads_they_take_part_in(db: PgPool) {
     ann.put(&follow, json!({ "following": true })).await.ok(204);
     assert_eq!(threads(&ann).await, [(0, 0)]);
 
+    // Editing in a mention counts, but only the first time.
+    let edit = async |message: &str, body: String| {
+        bob.patch(&format!("/messages/{message}"), json!({ "body": body })).await.ok(200);
+    };
+    cat.put(&follow, json!({ "following": false })).await.ok(204);
+    let late = json!({ "body": "hm", "thread_root_id": root });
+    let late = text(&bob.post_message(&channel, late).await.ok(201)["id"]);
+    edit(&late, format!("<@{}>!", cat.id)).await;
+    assert_eq!(threads(&cat).await, [(1, 1)]);
+    cat.put(&follow, json!({ "following": false })).await.ok(204);
+    edit(&late, format!("<@{}>!!", cat.id)).await;
+    assert_eq!(threads(&cat).await, []);
+    cat.put(&follow, json!({ "following": true })).await.ok(204);
+
     // Losing sight of the channel hides its threads.
     let details = ann.get(&format!("/servers/{id}")).await.ok(200);
     let everyone = text(&details["roles"][0]["id"]);

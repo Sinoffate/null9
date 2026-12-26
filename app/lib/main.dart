@@ -8,8 +8,9 @@ import 'call/livekit_call_service.dart';
 import 'screens/null9.dart';
 import 'state/app_model.dart';
 import 'state/session_store.dart';
+import 'state/settings.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     for (final font in ['Next', 'Mono']) {
@@ -25,6 +26,9 @@ void main() {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
   );
-  runApp(Null9(app: app));
-  app.start();
+  final settings = Settings(FileSettingsStore());
+  // First, so that the app does not start in another look.
+  await settings.load();
+  runApp(Null9(app: app, settings: settings));
+  await app.start();
 }
