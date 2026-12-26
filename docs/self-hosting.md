@@ -83,6 +83,6 @@ that people on the same network can connect directly.
 ## Test a change to the packaging
 
 `deploy/test.sh` starts a throwaway server, places a short call through it with
-LiveKit's own test tool, and removes it again. It needs ports 80, 443, 7880, 7881
-and 7882 free, and refuses to run while a Null9 server is set up in that folder or
-running on the machine.
+LiveKit's own test tool, and removes it again. It uses ports 18080 and 18443 in
+place of 80 and 443, needs 7880, 7881 and 7882 free, and refuses to run while a
+Null9 server is set up in that folder or running on the machine.
