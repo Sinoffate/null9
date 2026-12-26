@@ -1,0 +1,103 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'notification_settings.dart';
+
+String _label(NotifyLevel level) => switch (level) {
+  NotifyLevel.all => 'All messages',
+  NotifyLevel.mentions => 'Mentions only',
+  NotifyLevel.nothing => 'Nothing',
+};
+
+/// How much of a whole server to be notified about.
+class ServerLevelPicker extends StatelessWidget {
+  const ServerLevelPicker({
+    super.key,
+    required this.store,
+    required this.serverId,
+  });
+
+  final NotificationSettingsStore store;
+  final String serverId;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: store.settings,
+    builder: (context, settings, _) => _Menu(
+      current: _label(settings.serverLevel(serverId)),
+      choices: {
+        for (final level in NotifyLevel.values)
+          _label(level): () => store.setServer(serverId, level),
+      },
+    ),
+  );
+}
+
+/// How much of one channel to be notified about.
+class ChannelLevelPicker extends StatelessWidget {
+  const ChannelLevelPicker({
+    super.key,
+    required this.store,
+    required this.serverId,
+    required this.channelId,
+  });
+
+  final NotificationSettingsStore store;
+  final String serverId;
+  final String channelId;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: store.settings,
+    builder: (context, settings, _) {
+      final own = settings.channels[channelId];
+      final server = _label(settings.serverLevel(serverId));
+      final follow = 'Same as the server ($server)';
+      return _Menu(
+        current: own == null ? follow : _label(own),
+        choices: {
+          follow: () => store.setChannel(channelId, null),
+          for (final level in NotifyLevel.values)
+            _label(level): () => store.setChannel(channelId, level),
+        },
+      );
+    },
+  );
+}
+
+class _Menu extends StatelessWidget {
+  const _Menu({required this.current, required this.choices});
+
+  final String current;
+  final Map<String, Future<void> Function()> choices;
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+    menuChildren: [
+      for (final MapEntry(key: label, value: save) in choices.entries)
+        MenuItemButton(
+          leadingIcon: Icon(label == current ? Icons.check : null),
+          onPressed: () => saveSetting(context, save),
+          child: Text(label),
+        ),
+    ],
+    builder: (context, menu, _) => OutlinedButton(
+      onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+      child: Text(current),
+    ),
+  );
+}
+
+/// Runs [save], and says so when it fails.
+Future<void> saveSetting(
+  BuildContext context,
+  Future<void> Function() save,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await save();
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Could not save that. Try again.')),
+    );
+  }
+}

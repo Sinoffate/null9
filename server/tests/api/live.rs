@@ -233,9 +233,58 @@ async fn a_reply_tells_nobody_who_cannot_see_the_channel(db: PgPool) {
     assert_eq!(follows, 0);
     // The next thing they hear is something they are allowed to know.
     ann.put(&limit, json!({})).await.ok(204);
-    live.next_of("access_changed").await;
+    // On a slow machine the messages may only be looked at now, when Bob may see them again.
+    let mut heard = live.next().await;
+    while heard["kind"] == "message_created" {
+        heard = live.next().await;
+    }
+    assert_eq!(heard["kind"], "access_changed", "{heard}");
     let next = ann.create_server().await.0;
     let code = ann.invite(&next).await;
     cat.post("/invites/accept", json!({ "code": code })).await;
     cats_live.next_of("joined").await;
+}
+
+#[sqlx::test]
+async fn a_new_display_name_reaches_people_who_share_a_server(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let seq = ann.get(&format!("/servers/{id}")).await.ok(200)["seq"].clone();
+    let mut live = ann.live(json!({})).await;
+    live.next_of("ready").await;
+    let rename = async |name: &str| {
+        let account = bob.patch("/me", json!({ "display_name": name })).await.ok(200);
+        assert_eq!(account["display_name"], name);
+    };
+    rename("Bobby").await;
+    assert_eq!(live.next_of("member_updated").await["user_id"], bob.id);
+    // The same name again is not news.
+    rename("Bobby").await;
+    rename("Rob").await;
+    live.next_of("member_updated").await;
+    // An app that was away hears of both changes, and no more.
+    let mut away = ann.live(json!({ (id.as_str()): seq })).await;
+    away.next_of("ready").await;
+    away.next_of("member_updated").await;
+    let last = away.next_of("member_updated").await["seq"].clone();
+    assert_eq!(ann.get(&format!("/servers/{id}")).await.ok(200)["seq"], last);
+}
+
+#[sqlx::test]
+async fn a_connection_that_missed_something_reloads(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let mut live = ann.live(json!({})).await;
+    live.next_of("ready").await;
+    // Far more at once than a connection can fall behind.
+    sqlx::query(
+        "SELECT pg_notify('null9', 'user:' || gen_random_uuid()) FROM generate_series(1, 20000)",
+    )
+    .execute(&server.db)
+    .await
+    .unwrap();
+    assert_eq!(live.next_of("resync").await["server_id"], id);
 }

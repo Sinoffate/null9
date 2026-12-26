@@ -1,0 +1,105 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/state/settings.dart';
+import 'package:null9/theme/look.dart';
+
+import '../fake_settings_store.dart';
+
+void main() {
+  final ember = Look.readyMade[2];
+  final mine = ember.copyWith(name: 'Mine', corners: Corners.square);
+
+  test('come back after a restart', () async {
+    final store = FakeSettingsStore();
+    Settings(store)
+      ..look = ember
+      ..saveTheme(mine)
+      ..setChoice('updates.check', false);
+    await pumpEventQueue();
+    final again = Settings(store);
+    await again.load();
+    expect(again.look, ember);
+    expect(again.themes, [mine]);
+    expect(again.choice<bool>('updates.check'), isFalse);
+    expect(again.choice<String>('updates.check'), isNull);
+    expect(again.choice<bool>('other'), isNull);
+  });
+
+  test('start as new when the file is damaged', () async {
+    for (final text in ['', '{', '[]', '{"look": 1, "themes": {}}']) {
+      final settings = Settings(FakeSettingsStore(text));
+      await settings.load();
+      expect(settings.look, Look.standard);
+      expect(settings.themes, isEmpty);
+    }
+  });
+
+  test('keep what is good next to what is damaged', () async {
+    final store = FakeSettingsStore();
+    Settings(store).saveTheme(mine);
+    await pumpEventQueue();
+    final json = jsonDecode(store.saved!) as Map<String, dynamic>;
+    json['look'] = 'gone';
+    (json['themes'] as List).insert(0, {'name': 'broken'});
+    store.saved = jsonEncode(json);
+    final settings = Settings(store);
+    await settings.load();
+    expect(settings.look, Look.standard);
+    expect(settings.themes, [mine]);
+  });
+
+  test('replace a theme with the same name, and delete one', () {
+    final settings = Settings(FakeSettingsStore())
+      ..saveTheme(mine)
+      ..saveTheme(ember)
+      ..saveTheme(mine.copyWith(side: ListSide.right));
+    expect(
+      [for (final theme in settings.themes) theme.name],
+      ['Ember', 'Mine'],
+    );
+    settings.deleteTheme(ember);
+    expect(settings.themes.single.side, ListSide.right);
+  });
+
+  test('save the newest of many quick changes', () async {
+    final store = FakeSettingsStore();
+    final settings = Settings(store);
+    for (var n = 0; n < 50; n++) {
+      settings.setChoice('n', n);
+    }
+    await pumpEventQueue();
+    expect(store.saves, 2);
+    expect(store.saved, contains('"n":49'));
+  });
+
+  test('say when they could not be kept', () async {
+    final store = FakeSettingsStore()..isBroken = true;
+    final settings = Settings(store)..look = ember;
+    await pumpEventQueue();
+    expect(settings.hasFailed, isTrue);
+    store.isBroken = false;
+    settings.look = mine;
+    await pumpEventQueue();
+    expect(settings.hasFailed, isFalse);
+  });
+
+  test('live in one file', () async {
+    final folder = await Directory.systemTemp.createTemp('settings');
+    addTearDown(() => folder.delete(recursive: true));
+    final store = FileSettingsStore(
+      () async => Directory('${folder.path}/new'),
+    );
+    expect(await store.load(), isNull);
+    expect(await store.save('one'), isTrue);
+    expect(await store.save('two'), isTrue);
+    expect(await store.load(), 'two');
+    expect(Directory('${folder.path}/new').listSync(), hasLength(1));
+    final nowhere = FileSettingsStore(
+      () async => throw const FileSystemException(),
+    );
+    expect(await nowhere.load(), isNull);
+    expect(await nowhere.save('x'), isFalse);
+  });
+}

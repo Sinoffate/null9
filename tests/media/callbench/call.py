@@ -35,6 +35,7 @@ class Profile:
     channels: int = 1
     constant: bool = False  # Constant bitrate: every packet has the same size.
     frame_ms: int = 20
+    silence_detection: bool = False  # DTX: send almost nothing during pauses.
 
 
 @dataclass

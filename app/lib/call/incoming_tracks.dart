@@ -5,19 +5,6 @@
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart';
 import 'package:flutter_webrtc/src/native/rtc_peerconnection_impl.dart';
-import 'package:livekit_client/livekit_client.dart';
-import 'package:livekit_client/src/core/engine.dart';
-
-/// Makes a room in which everything received stays silent until
-/// [IncomingTrack.isOpen] says otherwise, from the first packet on.
-Room roomWithClosedIncomingTracks(RoomOptions options) => Room(
-  roomOptions: options,
-  engine: Engine(
-    connectOptions: const ConnectOptions(),
-    roomOptions: options,
-    peerConnectionCreate: _connect,
-  ),
-);
 
 /// Sound or a picture from someone else. Only [isOpen] can switch it on.
 class IncomingTrack extends MediaStreamTrackNative {
@@ -34,8 +21,9 @@ class IncomingTrack extends MediaStreamTrackNative {
   }
 }
 
-/// Does what the kit's own function does, but makes a [_Connection].
-Future<rtc.RTCPeerConnection> _connect(
+/// Makes a connection in which every new track is an [IncomingTrack] that starts
+/// closed. Apart from that, it does what the kit's own function does.
+Future<rtc.RTCPeerConnection> connectWithSilentTracks(
   Map<String, dynamic> configuration, [
   Map<String, dynamic> constraints = const {},
 ]) async {

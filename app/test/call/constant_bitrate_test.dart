@@ -1,0 +1,66 @@
+// ignore_for_file: implementation_imports, invalid_use_of_internal_member
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show RTCSessionDescription;
+import 'package:livekit_client/livekit_client.dart' show RoomOptions;
+import 'package:livekit_client/src/internal/events.dart';
+import 'package:null9/call/call_room.dart';
+import 'package:null9/call/constant_bitrate.dart';
+
+void main() {
+  const answer =
+      'm=audio 9 UDP/TLS/RTP/SAVPF 63 111\r\n'
+      'a=rtpmap:63 red/48000/2\r\n'
+      'a=fmtp:63 111/111\r\n'
+      'a=rtpmap:111 opus/48000/2\r\n'
+      'a=fmtp:111 minptime=10;useinbandfec=1\r\n'
+      'm=video 9 UDP/TLS/RTP/SAVPF 96\r\n'
+      'a=rtpmap:96 VP8/90000\r\n'
+      'a=fmtp:96 max-fs=12288\r\n';
+
+  const opus = 'a=rtpmap:111 opus/48000/2\r\n';
+  final asked = answer.replaceFirst(opus, '${opus}a=fmtp:111 cbr=1\r\n');
+
+  test('asks for a constant bitrate in Opus only', () {
+    expect(withConstantBitrate(answer), asked);
+  });
+
+  test('covers every Opus line, also for others in the call', () {
+    expect(withConstantBitrate('$answer$answer'), '$asked$asked');
+  });
+
+  test('replaces what the server says about it', () {
+    final server = answer.replaceFirst('minptime=10', 'cbr=0;minptime=10');
+    expect(withConstantBitrate(server), asked);
+    expect(withConstantBitrate(asked), asked);
+  });
+
+  group('a server cannot switch it off', () {
+    for (final (trick, extra) in [
+      ('another spelling of the number', 'a=fmtp:0111 cbr=0\r\n'),
+      ('a second line', 'a=fmtp:111 cbr=0\r\n'),
+      ('spaces and capitals', 'a=fmtp: 111  CBR = 0 ; cbr =0\r\n'),
+      ('a false section', 'a=x\rm=audio 9 x 111\r\na=fmtp:111 cbr=0\r\n'),
+      ('an odd line ending', 'a=x\u2028m=audio\na=fmtp:111 cbr=0\n'),
+    ]) {
+      test('with $trick', () {
+        final edited = withConstantBitrate(
+          answer.replaceFirst('m=video', '${extra}m=video'),
+        );
+        expect(edited.toLowerCase(), isNot(contains(RegExp(r'cbr\s*=\s*0'))));
+        expect(edited, contains('cbr=1'));
+        expect(
+          edited.replaceAll('\r\n', ''),
+          isNot(contains(RegExp('[\r\n]'))),
+        );
+      });
+    }
+  });
+
+  test('edits an answer before the kit sees it', () async {
+    final signals = callRoom(const RoomOptions()).engine.signalClient;
+    final sent = RTCSessionDescription(answer, 'answer');
+    signals.events.emit(SignalAnswerEvent(sd: sent, offerId: 1));
+    // Nobody who listens has been told yet.
+    expect(sent.sdp, withConstantBitrate(answer));
+  });
+}

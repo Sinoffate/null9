@@ -40,7 +40,10 @@ few lower-case words joined by hyphens, such as `0.2.0-call-server`.
 | --- | --- |
 | `0.2.0` | [Step 2](roadmap.md): prove the voice and screen sharing |
 | `0.3.0` | Step 3: the version nullHybrid uses daily |
-| `1.0.0` | Step 4: the public release |
+| `0.4.0` | Step 4: gaming voice |
+| `0.5.0` | Step 5: messages and cameras between friends |
+| `0.6.0` | Step 6: tools for development work |
+| `1.0.0` | Step 7: the public release |
 
 Use the current step's release for docs and repo upkeep. A fix to a finished
 release raises the last number, such as `0.2.1-mute-button`. Branches opened before

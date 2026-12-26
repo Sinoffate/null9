@@ -136,7 +136,7 @@ pub async fn announce(
     text::at_most("The file size in bytes", body.size, config.max_file_bytes)?;
     let mut tx = app.db.begin().await?;
     let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
-    access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
+    access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
     let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
         .bind(channel_id)
         .fetch_one(&mut *tx)
@@ -467,5 +467,49 @@ mod tests {
             assert!(file_name(bad).is_err(), "{bad:?}");
         }
         assert_eq!(percent_encode("é \"x\".md"), "%C3%A9%20%22x%22.md");
+    }
+
+    /// The upload that lost a race must not touch what the other one stored. Checked here
+    /// because over HTTP it depends on timing.
+    #[sqlx::test]
+    async fn a_confirmed_upload_cannot_be_replaced(db: PgPool) {
+        let dir = std::env::temp_dir().join(format!("null9-test-{}", Uuid::new_v4()));
+        let limit = 100;
+        let store = Store::new(FileConfig {
+            dir: dir.clone(),
+            max_file_bytes: limit,
+            max_total_bytes: limit,
+            max_person_bytes: limit,
+        });
+        store.prepare().await.unwrap();
+        let id = Uuid::now_v7();
+        sqlx::raw_sql(
+            "INSERT INTO users (id, username, display_name, password_hash)
+                 VALUES (gen_random_uuid(), 'ann', 'ann', '');
+             INSERT INTO servers (id, name, owner_id) SELECT gen_random_uuid(), 'x', id FROM users;
+             INSERT INTO channels (id, server_id, name, topic, position, kind)
+                 SELECT gen_random_uuid(), id, 'x', '', 0, 'text' FROM servers;",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO files (id, channel_id, uploader_id, name, size)
+             SELECT $1, c.id, u.id, 'x', 5 FROM channels c, users u",
+        )
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+
+        let upload = async |contents: &str| {
+            let partial = Partial(store.partial().join(id.to_string()));
+            fs::write(&partial.0, contents).await.unwrap();
+            keep(&db, &store, id, &partial).await
+        };
+        upload("first").await.unwrap();
+        assert!(matches!(upload("other").await, Err(Error::NotFound)));
+        assert_eq!(fs::read(store.path(id)).await.unwrap(), b"first");
+        fs::remove_dir_all(dir).await.unwrap();
     }
 }
