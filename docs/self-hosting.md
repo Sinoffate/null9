@@ -112,8 +112,11 @@ machine's own address on the local network:
   reach this machine directly.
 - Don't forward the port you picked in the router: it has no HTTPS. If this machine has
   a firewall, allow the port from the proxy only.
-- Turn off the proxy's access log for this name, or its log will hold the tokens that
-  let people join calls.
+- Open the address from outside your network and check that the proxy's access log shows
+  the caller's real address. If it shows the same private one for everybody, anyone can
+  get around the limit on password guesses.
+- Then turn off that log for this name, or it will hold the tokens that let people join
+  calls.
 
 Null9 believes what the proxy says about who is calling, and any device on your local
 network could claim the same. That only weakens the limit on password guesses.
@@ -150,6 +153,32 @@ In Nginx Proxy Manager, add a proxy host:
 
 If it answers "502 Bad Gateway", the proxy may have an address of its own on your
 network. Then turn on "Host access to custom networks" in Unraid's Docker settings.
+
+## Reach it over Tailscale
+
+[Tailscale](https://tailscale.com/) is optional. It connects devices privately, with no
+ports to open in the router. The company behind it runs the sign-in and helps devices
+find each other, and everyone needs Tailscale on their own device. It must run on the
+machine itself, not in a container. Null9's accounts and call encryption stay the same.
+
+**Next to the public way:** run `setup.sh` and `docker compose up -d` again, exactly as
+before. It finds Tailscale and then offers calls over it too. People still open the
+public domain, so ports 80 and 443 stay open. Only callers without Tailscale need the
+other ports. Do the same if you add Tailscale later. Everyone in a call is told the
+server's Tailscale address, but only people on your Tailscale network can use it.
+
+**Only over Tailscale:** no public address or open ports are needed. Turn on
+[HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates) for your
+Tailscale network. That lists the machine's name in public records. Then use that name
+and the machine's Tailscale address, from `tailscale ip -4`:
+
+```sh
+./setup.sh --proxy-port 8480 machine.example.ts.net 100.99.0.5
+docker compose up -d
+tailscale serve --bg 8480
+```
+
+Nothing else on the machine may use port 443 on the Tailscale address.
 
 ## Look after it
 
