@@ -268,7 +268,7 @@ The app asks the Null9 server for it when the person starts to share, and not be
   and has `share_screen`. There is one share part for each device.
 - It allows sending `screen_share` in that room. It does not allow receiving, sending
   data, or changing its own name or details. It is valid for 5 minutes, which only
-  limits connecting.
+  limits connecting. The app asks for a new one for each new connection.
 - **Whatever ends or limits the device's place in the call does the same to its share
   part.** Leaving, a removal, a kick, a ban, a timeout and signing out disconnect both, and
   neither gets a new token. Losing `share_screen` disconnects the share part only. The
@@ -277,6 +277,14 @@ The app asks the Null9 server for it when the person starts to share, and not be
   are gone.
 - In `presence`, the server counts it as its device sharing, and never as another device.
 - The server's limits for shares apply to it.
+- The part also tells the kit to subscribe to nothing, although its token doesn't allow it.
+
+### Leaving room for the voice
+
+With one connection, WebRTC shares out the upload between voice and picture. With two, each
+works out by itself how much it can send, and the picture could delay the voice or make it
+drop out. So the app gives the share part a data limit from the start. It watches the
+delay and losses of the voice, and lowers the limit during the share when those get worse.
 
 ### How the app and the share part talk
 
@@ -298,6 +306,7 @@ The app asks the Null9 server for it when the person starts to share, and not be
 | --- | --- |
 | App | Start: address, token, size and speed limits |
 | App | A key for a slot. Use this slot. Overwrite this slot |
+| App | A new data limit. A new token, to connect again |
 | App | Stop |
 | Share part | The person chose something, or closed the window to choose |
 | Share part | Connected. Encrypted and sending. Not encrypted. Ended, and why |
@@ -344,6 +353,8 @@ With real media, next to the tests for the Flutter kit:
 7. The arguments, environment, open files and output of the share part hold no key and
    no token.
 8. The member list and `presence` show the person once.
+9. On an upload just large enough for both, the voice keeps its targets for delay and gaps
+   while a share starts and runs.
 
 ## Failing safely
 
