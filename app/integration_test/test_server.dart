@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
+import 'package:null9/call/call_key_library.dart';
 import 'package:null9/call/key_agreement.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/media_keys.dart';
@@ -145,6 +146,7 @@ class TestPerson implements KeyChannel {
 
   /// Joins the keys of the call, but not the media server.
   Future<KeyAgreement> joinKeysOnly() async {
+    await loadCallKeyLibrary();
     final me = (await access()).identity;
     final keys = KeyAgreement(
       channelId: channelId,
