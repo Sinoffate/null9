@@ -69,8 +69,8 @@ flutter analyze
 flutter test
 ```
 
-`integration_test/` makes real calls. It needs a desktop, a microphone and speakers, and
-a local media server:
+`integration_test/` makes real calls. It needs a desktop, speakers, a local media
+server, and a microphone that hears someone talk without long pauses:
 
 ```sh
 livekit-server --dev --bind 127.0.0.1
