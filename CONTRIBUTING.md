@@ -22,16 +22,17 @@ the project owner must agree to an outside change before it is built or merged.
 ## Updating pinned tools
 
 Dependabot opens weekly pull requests for the GitHub Actions in
-`.github/workflows/`. Keep the version comment on the same line as the commit
-hash, or Dependabot will not update the comment. These pull requests get the normal
-reviews.
+`.github/workflows/` and the server images in `deploy/compose.yaml`. Keep the
+version comment on the same line as an action's commit hash, or Dependabot will not
+update the comment. These pull requests get the normal reviews.
 
-Dependabot does not see these two tools, so update them by hand:
+Dependabot does not see these tools, so update them by hand:
 
 | Tool | Pinned in |
 | --- | --- |
 | `markdownlint-cli2` | `.github/workflows/checks.yml` and `CLAUDE.md` (change both together) |
 | `gitleaks` | `.github/workflows/checks.yml` |
+| `livekit-cli` | `deploy/test.sh` |
 
 ## Security problems
 

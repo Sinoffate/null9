@@ -28,4 +28,6 @@ what and how work is handed over.
 ```sh
 python3 -I scripts/check_docs.py
 npx --yes markdownlint-cli2@0.25.0
+# After a change in deploy/. Needs Docker, and ports 80 and 443 free.
+deploy/test.sh
 ```

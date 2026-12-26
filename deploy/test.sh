@@ -1,0 +1,62 @@
+#!/bin/sh
+# Starts a throwaway server on this machine and checks that a call works through
+# it. It refuses to run where a server is already set up.
+set -eu
+cd "$(dirname "$0")"
+
+lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
+
+if [ -e .env ] || [ -e secrets ]; then
+    echo "Error: a server is already set up here. This test would replace it." >&2
+    exit 1
+fi
+
+work=$(mktemp -d)
+passed=false
+clean_up() {
+    [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
+    docker compose down --volumes >/dev/null 2>&1 || true
+    rm -rf .env secrets "$work"
+}
+trap clean_up EXIT
+trap 'exit 1' INT TERM
+
+expect() {
+    what=$1 want=$2 url=$3
+    got=$(curl -s --cacert "$work/ca.crt" -o /dev/null -w '%{http_code}' "$url" || true)
+    if [ "$got" != "$want" ]; then
+        echo "FAIL: $what: expected status $want, got $got" >&2
+        exit 1
+    fi
+    echo "ok: $what"
+}
+
+./setup.sh localhost >/dev/null
+docker compose up -d --quiet-pull
+
+# "localhost" gets a certificate from Caddy's own test authority.
+tries=0
+until docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/ca.crt" >/dev/null 2>&1 &&
+    curl -s --cacert "$work/ca.crt" -o /dev/null https://localhost/ &&
+    curl -s -o /dev/null http://127.0.0.1:7880/; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 30 ] || { echo "FAIL: the server did not start in 30 seconds" >&2; exit 1; }
+    sleep 1
+done
+echo "ok: starts with HTTPS"
+
+expect "the admin API is not public" 404 https://localhost/twirp/livekit.RoomService/ListRooms
+expect "joining needs a token" 401 "https://localhost/rtc/validate?access_token=not-a-token"
+
+keys_before=$(cat secrets/livekit-keys.yaml)
+./setup.sh localhost >/dev/null
+[ "$keys_before" = "$(cat secrets/livekit-keys.yaml)" ] || { echo "FAIL: setup.sh replaced the keys" >&2; exit 1; }
+echo "ok: running setup again keeps the keys"
+
+printf 'LIVEKIT_API_KEY=%s\nLIVEKIT_API_SECRET=%s\n' "${keys_before%%: *}" "${keys_before#*: }" > "$work/lk.env"
+docker run --rm --network host --env-file "$work/lk.env" -e LIVEKIT_LEGACY_AUTH=1 \
+    -e SSL_CERT_FILE=/ca.crt -v "$work/ca.crt:/ca.crt:ro" "$lk_image" \
+    perf load-test --yes --url wss://localhost --room test --duration 10s \
+    --audio-publishers 2 --subscribers 2 > "$work/call.txt" 2>&1 || { cat "$work/call.txt" >&2; exit 1; }
+cat "$work/call.txt"
+passed=true

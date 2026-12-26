@@ -1,0 +1,45 @@
+# Runs a Null9 server on one Linux machine. Run setup.sh first.
+# See docs/self-hosting.md.
+name: null9
+
+services:
+  livekit:
+    image: livekit/livekit-server:v1.14.1@sha256:d5156d09b1053fd51a11d4cb568031185813044ea6a93a19363705fa270b1b3c
+    command:
+      - --config=/etc/livekit.yaml
+      - --key-file=/run/secrets/livekit-keys.yaml
+      - --node-ip=${NULL9_PUBLIC_IP:?run setup.sh first}
+    # The media server must know the machine's real addresses, and this avoids
+    # passing every audio packet through Docker's address translation.
+    network_mode: host
+    user: ${NULL9_USER:?run setup.sh first}
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+      - ./secrets/livekit-keys.yaml:/run/secrets/livekit-keys.yaml:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+
+  caddy:
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    network_mode: host
+    environment:
+      NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:

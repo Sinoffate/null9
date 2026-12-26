@@ -1,0 +1,23 @@
+{
+	admin off
+	# Joining a call puts the access token in the address, so never log what
+	# follows the "?".
+	log {
+		format filter {
+			request>uri regexp \?.* ""
+			wrap json
+		}
+	}
+}
+
+{$NULL9_DOMAIN} {
+	# Only the paths the app needs. The media server's admin API stays private
+	# to this machine.
+	@calls path /rtc /rtc/*
+	handle @calls {
+		reverse_proxy 127.0.0.1:7880
+	}
+	handle {
+		respond 404
+	}
+}
