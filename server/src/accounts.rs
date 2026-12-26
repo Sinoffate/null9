@@ -183,6 +183,7 @@ pub async fn update_me(
     Json(body): Json<UpdateAccount>,
 ) -> Result<Json<Account>> {
     let display_name = text::name("The display name", &body.display_name, 40)?;
+    app.limits.name_change(caller.user_id)?;
     let mut tx = app.db.begin().await?;
     let changed =
         sqlx::query("UPDATE users SET display_name = $2 WHERE id = $1 AND display_name <> $2")

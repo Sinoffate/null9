@@ -2,6 +2,8 @@
 
 use std::fmt::Display;
 
+use unicode_properties::{UnicodeEmoji, emoji::is_regional_indicator};
+
 use crate::error::{Error, Result, invalid};
 
 pub const MESSAGE_CHARS: usize = 8_000;
@@ -77,22 +79,17 @@ fn hides_something(value: &str) -> bool {
     let mut at = 0;
     while at < chars.len() {
         let c = chars[at];
-        let before = at.checked_sub(1).map(|i| chars[i]);
-        let after = chars.get(at + 1).copied();
+        let before = at.checked_sub(1).map_or('\0', |i| chars[i]);
+        let after = chars.get(at + 1).copied().unwrap_or('\0');
         let fine = match c {
-            // Joiners, for Persian, Indian scripts and joined emoji. Latin, Greek and
-            // Cyrillic have no use for them.
-            '\u{200C}' | '\u{200D}' => before.is_some_and(can_join) && after.is_some_and(can_join),
+            '\u{200C}' | '\u{200D}' => can_join(before, c, after),
             // Selects the colourful or the plain form of a symbol, or makes a keycap.
             '\u{FE0E}' | '\u{FE0F}' => {
-                before.is_some_and(|b| b > '\u{A0}' && !b.is_alphabetic() && !is_invisible(b))
-                    || after == Some('\u{20E3}')
+                is_symbol(before) || is_keycap(before) && after == '\u{20E3}'
             }
-            // Spells out which region's flag this is, such as Scotland's.
             '\u{1F3F4}' => {
-                let tags = chars[at + 1..].iter().take_while(|c| is_tag(**c)).count();
-                at += tags;
-                tags == 0 || chars[at] == '\u{E007F}'
+                at += region_length(&chars[at + 1..]);
+                true
             }
             _ => !c.is_control() && !is_invisible(c),
         };
@@ -104,12 +101,59 @@ fn hides_something(value: &str) -> bool {
     false
 }
 
-fn can_join(c: char) -> bool {
-    c >= '\u{590}' && !matches!(c, '\u{200C}' | '\u{200D}') && !is_invisible(c)
+/// Joiners are for joined emoji, for Persian and its relatives, and for Indian scripts,
+/// where they stand next to the sign that drops a vowel. Elsewhere they do nothing.
+fn can_join(before: char, joiner: char, after: char) -> bool {
+    if joiner == '\u{200D}' && is_symbol(after) {
+        return is_symbol(before) || is_skin_tone(before) || before == '\u{FE0F}';
+    }
+    let indian = |c| matches!(c, '\u{900}'..='\u{DFF}');
+    joiner == '\u{200C}' && is_arabic(before) && is_arabic(after)
+        || indian(before) && indian(after) && (drops_vowel(before) || drops_vowel(after))
 }
 
-fn is_tag(c: char) -> bool {
-    matches!(c, '\u{E0020}'..='\u{E007F}')
+fn is_arabic(c: char) -> bool {
+    let block = matches!(c, '\u{600}'..='\u{6FF}' | '\u{750}'..='\u{77F}' | '\u{870}'..='\u{8FF}');
+    block && c.is_alphabetic()
+}
+
+/// The virama of each Indian script.
+fn drops_vowel(c: char) -> bool {
+    matches!(
+        c,
+        '\u{94D}'
+            | '\u{9CD}'
+            | '\u{A4D}'
+            | '\u{ACD}'
+            | '\u{B4D}'
+            | '\u{BCD}'
+            | '\u{C4D}'
+            | '\u{CCD}'
+            | '\u{D4D}'
+            | '\u{DCA}'
+    )
+}
+
+/// An emoji that is a picture by itself.
+fn is_symbol(c: char) -> bool {
+    c.is_emoji_char() && !is_keycap(c) && !is_skin_tone(c) && !is_regional_indicator(c)
+}
+
+fn is_keycap(c: char) -> bool {
+    matches!(c, '0'..='9' | '#' | '*')
+}
+
+fn is_skin_tone(c: char) -> bool {
+    matches!(c, '\u{1F3FB}'..='\u{1F3FF}')
+}
+
+/// How many hidden letters after a black flag say that it is England's, Scotland's or
+/// Wales's. Those are the only ones with a picture.
+fn region_length(after: &[char]) -> usize {
+    let hidden = |c: char| char::from_u32(0xE0000 + u32::from(c));
+    let known = ["gbeng\u{7F}", "gbsct\u{7F}", "gbwls\u{7F}"];
+    let is = |region: &&str| region.chars().map(hidden).eq(after.iter().take(6).map(|c| Some(*c)));
+    if known.iter().any(is) { 6 } else { 0 }
 }
 
 /// Text direction controls, blank letters and characters without a picture. The ones
@@ -119,7 +163,8 @@ fn is_invisible(c: char) -> bool {
         | '\u{17B4}' | '\u{17B5}' | '\u{180B}'..='\u{180F}' | '\u{200B}' | '\u{200E}'
         | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{2800}'
         | '\u{3164}' | '\u{FE00}'..='\u{FE0D}' | '\u{FEFF}' | '\u{FFA0}'
-        | '\u{FFF0}'..='\u{FFFB}' | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D173}'..='\u{1D17A}'
+        | '\u{FFF0}'..='\u{FFFC}' | '\u{13430}'..='\u{13442}' | '\u{16FE4}'
+        | '\u{1BCA0}'..='\u{1BCA3}' | '\u{1D159}' | '\u{1D173}'..='\u{1D17A}'
         | '\u{E0000}'..='\u{E0FFF}')
 }
 
@@ -151,6 +196,34 @@ mod tests {
             "👩\u{200D}\u{200D}💻",
             "🏴\u{E0067}",
             "🏴\u{E0067}\u{E007F}\u{E007F}\u{E0067}",
+            // Other hidden text in a flag, and a flag that has no picture.
+            "🏴\u{E0068}\u{E0069}\u{E007F}",
+            "🏴\u{E0075}\u{E0073}\u{E0063}\u{E0061}\u{E007F}",
+            "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}",
+            "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}\u{E007F}",
+            // Characters without a picture.
+            "\u{1D159}",
+            "\u{13430}",
+            "\u{13442}",
+            "\u{16FE4}",
+            "\u{FFFC}",
+            // Joiners and selectors where they do nothing.
+            "東\u{200D}京",
+            "한\u{200D}국",
+            "さ\u{200C}く",
+            "ש\u{200D}ל",
+            "ệ\u{200D}ể",
+            "क\u{200D}ख",
+            "س\u{200D}ل",
+            "س\u{200C}\u{200C}ل",
+            "1\u{200D}2",
+            "👍\u{FE0F}\u{FE0F}",
+            "👍\u{200D}\u{FE0F}\u{200D}\u{FE0F}",
+            "👍🏽\u{FE0F}",
+            "Jose\u{301}\u{FE0F}",
+            "—\u{FE0F}",
+            "1\u{FE0F}",
+            "a\u{FE0F}\u{20E3}",
         ] {
             assert!(name("Name", bad, 40).is_err(), "{bad:?}");
         }
@@ -164,6 +237,14 @@ mod tests {
             "1\u{FE0F}\u{20E3}",
             "می\u{200C}خواهم",
             "क्\u{200D}ष",
+            "র\u{200D}্যাব",
+            "🏴\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}",
+            "🏴\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}",
+            "🏳\u{FE0F}\u{200D}🌈",
+            "👁\u{FE0F}\u{200D}🗨\u{FE0F}",
+            "👨\u{200D}👩\u{200D}👧",
+            "☀\u{FE0E}",
+            "Jose\u{301}",
             "Zoë 東京 한국",
         ] {
             assert_eq!(name("Name", good, 40).unwrap(), good);

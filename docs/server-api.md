@@ -432,6 +432,7 @@ start from now. The server then sends:
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
 | Registrations from one address | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
+| New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
