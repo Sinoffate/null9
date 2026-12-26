@@ -1,0 +1,648 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+import '../api/live_updates.dart';
+import '../api/models.dart';
+import '../api/null9_api.dart';
+import '../api/server_address.dart';
+import '../call/call_access.dart';
+import '../call/call_service.dart';
+import 'timeline.dart';
+
+/// Everything the app knows while someone is signed in, kept up to date live.
+class Session extends ChangeNotifier {
+  Session({
+    required this.address,
+    required this.api,
+    required this.account,
+    required Future<LiveSocket> Function() connectLive,
+    required this.calls,
+    required void Function() onSignedOut,
+  }) {
+    api.onSignedOut = onSignedOut;
+    _live = LiveUpdates(
+      connect: connectLive,
+      cursors: () => Map.of(_cursors),
+      onUpdate: _onUpdate,
+      onSignedOut: onSignedOut,
+    );
+    calls.state.addListener(_onCallState);
+  }
+
+  final ServerAddress address;
+  final Null9Api api;
+  final CallService calls;
+  late final LiveUpdates _live;
+  bool _isDisposed = false;
+
+  Account account;
+
+  /// Why nothing could be loaded yet.
+  ApiException? problem;
+  Timer? _startAgain;
+  bool _isStarting = false;
+
+  /// Whether [servers] came from the server yet.
+  bool isLoaded = false;
+  List<ServerSummary> servers = const [];
+  final Map<String, ServerDetails> _details = {};
+  final Map<String, Map<String, Member>> _members = {};
+
+  /// The last event seen in each server.
+  final Map<String, int> _cursors = {};
+
+  /// Messages that arrived since each server was last asked for, because the
+  /// answer may not count them yet.
+  final Map<String, List<Message>> _sinceLoad = {};
+  final Map<String, Future<void>> _loading = {};
+  final Set<String> _loadAgain = {};
+
+  String? _serverId;
+  final Map<String, String> _channelIds = {};
+  final Map<String, Timeline> _timelines = {};
+  Timeline? thread;
+
+  /// Closed threads that still have something to send or to finish writing, by
+  /// the message that started them.
+  final Map<String, Timeline> _closedThreads = {};
+
+  Iterable<Timeline> get _open => [
+    ..._timelines.values,
+    ?thread,
+    ..._closedThreads.values,
+  ];
+
+  ValueListenable<LiveStatus> get liveStatus => _live.status;
+
+  /// The server on screen. Null until it has loaded, or if there is none.
+  ServerDetails? get server => _details[_serverId];
+  String? get serverId => _serverId;
+
+  /// The channel on screen.
+  Channel? get channel => _channel(server, _channelIds[_serverId]);
+  Timeline? get timeline => _timelines[channel?.id];
+
+  static Channel? _channel(ServerDetails? server, String? id) =>
+      server?.channels.where((channel) => channel.id == id).firstOrNull;
+
+  bool hasUnread(String serverId) =>
+      _details[serverId]?.channels.any((channel) => channel.unread > 0) ??
+      false;
+
+  String nameOf(String userId) =>
+      _members[_serverId]?[userId]?.displayName ?? 'Someone';
+
+  int get memberCount => _members[_serverId]?.length ?? 0;
+
+  /// The id of the member called [username] on the server on screen.
+  String? idOf(String username) => _members[_serverId]?.values
+      .where((member) => member.username == username)
+      .firstOrNull
+      ?.id;
+
+  String? usernameOf(String userId) => _members[_serverId]?[userId]?.username;
+
+  void start() {
+    _startAgain?.cancel();
+    unawaited(_start());
+  }
+
+  Future<void> _start() async {
+    if (_isStarting) return;
+    _isStarting = true;
+    try {
+      account = await api.me();
+      final found = await api.servers();
+      if (_isDisposed) return;
+      servers = found;
+      isLoaded = true;
+      for (final server in found) {
+        _cursors[server.id] = server.seq;
+      }
+      _serverId ??= found.firstOrNull?.id;
+      problem = null;
+      _live.start();
+      await Future.wait([for (final server in found) _load(server.id)]);
+    } on ApiException catch (error) {
+      if (_isDisposed) return;
+      problem = error;
+      _startAgain = Timer(_pause, start);
+    } finally {
+      _isStarting = false;
+    }
+    notifyListeners();
+  }
+
+  /// Connects again now instead of waiting.
+  void tryNow() {
+    if (problem != null) {
+      start();
+    } else {
+      _live.tryNow();
+    }
+  }
+
+  static const _pause = Duration(seconds: 10);
+  final Map<String, Timer> _loadLater = {};
+
+  /// Loads a server. Tries again by itself if the server could not answer. Asking again while it loads makes it load once more after.
+  Future<void> _load(String serverId) {
+    _loadLater.remove(serverId)?.cancel();
+    if (_loading[serverId] case final loading?) {
+      _loadAgain.add(serverId);
+      return loading;
+    }
+    return _loading[serverId] = _loadNow(serverId).whenComplete(() {
+      _loading.remove(serverId);
+    });
+  }
+
+  Future<void> _loadNow(String serverId) async {
+    do {
+      _loadAgain.remove(serverId);
+      _sinceLoad[serverId] = [];
+      try {
+        final needsMembers = !_members.containsKey(serverId);
+        final (details, members) = await (
+          api.server(serverId),
+          needsMembers ? api.members(serverId) : Future.value(null),
+        ).wait;
+        if (_isDisposed || !_cursors.containsKey(serverId)) return;
+        final old = _details[serverId];
+        _details[serverId] = details;
+        servers = [
+          for (final server in servers)
+            server.id == serverId ? details : server,
+          if (!servers.any((server) => server.id == serverId)) details,
+        ];
+        _serverId ??= serverId;
+        _dropChannels({
+          for (final channel in old?.channels ?? const <Channel>[])
+            if (_channel(details, channel.id) == null) channel.id,
+        });
+        if (members != null) _setMembers(serverId, members);
+        for (final message in _sinceLoad.remove(serverId)!) {
+          if (message.seq > details.seq) _count(serverId, message);
+        }
+        _tidy(serverId);
+      } on ParallelWaitError {
+        _sinceLoad.remove(serverId);
+        if (_isDisposed) return;
+        if (_cursors.containsKey(serverId)) {
+          _loadLater[serverId] = Timer(_pause, () => _load(serverId));
+        }
+      }
+      if (_isDisposed) return;
+      notifyListeners();
+    } while (_loadAgain.contains(serverId));
+  }
+
+  void _setMembers(String serverId, List<Member> members) =>
+      _members[serverId] = {for (final member in members) member.id: member};
+
+  Future<void> _loadMembers(String serverId) async {
+    try {
+      _setMembers(serverId, await api.members(serverId));
+      notifyListeners();
+    } on ApiException {
+      // Names stay as they were.
+    }
+  }
+
+  /// Drops what is no longer there, and opens a channel if none is.
+  void _tidy(String serverId) {
+    final details = _details[serverId]!;
+    if (_channel(details, _channelIds[serverId]) == null) {
+      if (serverId == _serverId) _closeThread();
+      final first = details.channels
+          .where((channel) => channel.kind == ChannelKind.text)
+          .firstOrNull;
+      if (first == null) {
+        _channelIds.remove(serverId);
+      } else {
+        _channelIds[serverId] = first.id;
+      }
+    }
+    if (serverId == _serverId) _openTimeline();
+    if (_callServerId == serverId && callChannel == null) _loseCall();
+  }
+
+  void _openTimeline() {
+    final open = channel;
+    if (open == null || open.kind != ChannelKind.text) return;
+    if (!_timelines.containsKey(open.id)) {
+      _timelines[open.id] = Timeline.channel(api, open.id)..load();
+    } else if (timeline!.needsLoad) {
+      unawaited(timeline!.load());
+    }
+  }
+
+  void selectServer(String serverId) {
+    _closeThread();
+    _serverId = serverId;
+    if (_details.containsKey(serverId)) {
+      _tidy(serverId);
+    } else {
+      unawaited(_load(serverId));
+    }
+    notifyListeners();
+  }
+
+  void selectChannel(String channelId) {
+    _closeThread();
+    _channelIds[_serverId!] = channelId;
+    _openTimeline();
+    notifyListeners();
+  }
+
+  void openThread(Message root) {
+    _closeThread();
+    final kept = _closedThreads.remove(root.id);
+    kept?.root = root;
+    thread = (kept ?? Timeline.thread(api, root))..load();
+    notifyListeners();
+  }
+
+  void closeThread() {
+    _closeThread();
+    notifyListeners();
+  }
+
+  void _closeThread() {
+    if (thread case final closing?) _closedThreads[closing.root!.id] = closing;
+    thread = null;
+    final done = [
+      for (final MapEntry(:key, :value) in _closedThreads.entries)
+        if (value.pending.isEmpty && value.draft.trim().isEmpty) key,
+    ];
+    _disposeLater([for (final id in done) _closedThreads.remove(id)!]);
+  }
+
+  /// Forgets the messages of channels that are gone. They may come back with
+  /// more than was here.
+  void _dropChannels(Set<String> channelIds) {
+    final closing = [
+      for (final timeline in _open)
+        if (channelIds.contains(timeline.channelId)) timeline,
+    ];
+    if (closing.contains(thread)) thread = null;
+    _timelines.removeWhere((_, timeline) => closing.contains(timeline));
+    _closedThreads.removeWhere((_, timeline) => closing.contains(timeline));
+    _disposeLater(closing);
+  }
+
+  /// Widgets may still listen until the next frame.
+  void _disposeLater(List<Timeline> closing) => scheduleMicrotask(() {
+    for (final timeline in closing) {
+      timeline.dispose();
+    }
+  });
+
+  void _onUpdate(LiveUpdate update) {
+    switch (update) {
+      case LiveReady(:final cursors):
+        _onReady(cursors);
+      case LiveEvent():
+        _onEvent(update);
+      case LiveResync(:final serverId, :final seq):
+        _cursors[serverId] = seq;
+        _members.remove(serverId);
+        final channels = _details[serverId]?.channels ?? const [];
+        for (final channel in channels) {
+          unawaited(_timelines[channel.id]?.load());
+        }
+        if (serverId == _serverId) unawaited(thread?.load());
+        unawaited(_load(serverId));
+      case LiveJoined(:final serverId, :final seq):
+        unawaited(_join(serverId, seq));
+      case LiveRemoved(:final serverId):
+        _forget(serverId);
+      case LiveChannelRead(:final channelId, :final seq):
+        for (final server in _details.values) {
+          final read = _channel(server, channelId);
+          if (read != null && read.readSeq != seq) unawaited(_load(server.id));
+        }
+    }
+  }
+
+  bool _wasReady = false;
+
+  void _onReady(Map<String, int> cursors) {
+    for (final MapEntry(key: serverId, value: seq) in cursors.entries) {
+      // It may have been joined on another device in the meantime.
+      if (!_cursors.containsKey(serverId)) unawaited(_join(serverId, seq));
+      _cursors[serverId] = max(_cursors[serverId]!, seq);
+    }
+    // Reads on other devices are not repeated after a lost connection.
+    for (final server in servers) {
+      if (_wasReady || !_details.containsKey(server.id)) {
+        unawaited(_load(server.id));
+      }
+    }
+    _wasReady = true;
+    for (final timeline in _open) {
+      // A closed thread loads when it is opened again.
+      final isClosed = _closedThreads.containsValue(timeline);
+      if (timeline.needsLoad && !isClosed) unawaited(timeline.load());
+      unawaited(timeline.sendWaiting());
+    }
+  }
+
+  void _onEvent(LiveEvent event) {
+    final serverId = event.serverId;
+    final isNew = event.seq > (_cursors[serverId] ?? 0);
+    if (isNew) _cursors[serverId] = event.seq;
+    switch (event.kind) {
+      case 'message_created' || 'message_updated':
+        final message = event.message;
+        if (message == null) return;
+        _onMessage(message);
+        if (event.kind == 'message_created' && isNew) {
+          _sinceLoad[serverId]?.add(message);
+          _count(serverId, message);
+        }
+      case 'member_joined' || 'member_left':
+        unawaited(_loadMembers(serverId));
+      case _:
+        if (event.kind == 'access_changed') unawaited(_loadMembers(serverId));
+        if (isNew) unawaited(_load(serverId));
+    }
+  }
+
+  void _onMessage(Message message) {
+    final timeline = _timelines[message.channelId];
+    timeline?.apply(message);
+    for (final thread in [?thread, ..._closedThreads.values]) {
+      thread.apply(message);
+    }
+    if (message.threadRootId == null) return;
+    if (message.isDeleted) {
+      unawaited(_refreshRoot(message));
+    } else if (!message.isEdited) {
+      timeline?.noteReply(message);
+      thread?.noteReply(message);
+    }
+  }
+
+  /// Gets the count of replies again after [reply] was deleted.
+  Future<void> _refreshRoot(Message reply) async {
+    final timelines = [?_timelines[reply.channelId], ?thread];
+    final root = [
+      for (final timeline in timelines) ...[
+        ?timeline.root,
+        ...timeline.messages,
+      ],
+    ].where((message) => message.id == reply.threadRootId).firstOrNull;
+    if (root == null) return;
+    try {
+      final page = await api.messages(
+        root.channelId,
+        after: root.seq - 1,
+        limit: 1,
+      );
+      for (final fresh in page.messages) {
+        if (fresh.id != root.id) continue;
+        for (final timeline in timelines) {
+          timeline.apply(fresh);
+        }
+      }
+    } on ApiException {
+      // The count is right again after the next load.
+    }
+  }
+
+  static const _mostCounted = 100;
+
+  void _count(String serverId, Message message) {
+    final channel = _channel(_details[serverId], message.channelId);
+    if (channel == null ||
+        message.authorId == account.id ||
+        message.threadRootId != null ||
+        message.isDeleted ||
+        message.seq <= channel.readSeq ||
+        message.seq <= _details[serverId]!.seq) {
+      return;
+    }
+    final mentions = message.mentions(account.id) ? 1 : 0;
+    _replaceChannel(
+      serverId,
+      channel.withRead(
+        unread: min(channel.unread + 1, _mostCounted),
+        mentions: min(channel.mentions + mentions, _mostCounted),
+      ),
+    );
+    notifyListeners();
+  }
+
+  void _replaceChannel(String serverId, Channel changed) {
+    final old = _details[serverId]!;
+    _details[serverId] = old.withChannels([
+      for (final channel in old.channels)
+        channel.id == changed.id ? changed : channel,
+    ]);
+  }
+
+  /// The person has seen the newest message of the open channel, and of the
+  /// open thread.
+  void markRead() {
+    final open = channel;
+    final newest = timeline?.messages.lastOrNull;
+    if (open != null &&
+        newest != null &&
+        (newest.seq > open.readSeq || open.unread > 0)) {
+      _replaceChannel(
+        _serverId!,
+        open.withRead(readSeq: max(newest.seq, open.readSeq)),
+      );
+      _ignoreProblems(api.markRead(open.id, newest.seq));
+      notifyListeners();
+    }
+    final reply = thread?.messages.lastOrNull;
+    if (reply == null) return;
+    final rootId = thread!.root!.id;
+    if (reply.seq > (_threadReads[rootId] ?? 0)) {
+      _threadReads[rootId] = reply.seq;
+      _ignoreProblems(api.markThreadRead(rootId, reply.seq));
+    }
+  }
+
+  /// The newest reply that was marked as read in each thread.
+  final Map<String, int> _threadReads = {};
+
+  void _ignoreProblems(Future<void> request) =>
+      unawaited(request.catchError((_) {}, test: (e) => e is ApiException));
+
+  Future<void> _join(String serverId, int seq) {
+    _cursors[serverId] = max(_cursors[serverId] ?? 0, seq);
+    return _load(serverId);
+  }
+
+  void _forget(String serverId) {
+    final gone = _details.remove(serverId);
+    servers = [
+      for (final server in servers)
+        if (server.id != serverId) server,
+    ];
+    _cursors.remove(serverId);
+    _loadLater.remove(serverId)?.cancel();
+    _members.remove(serverId);
+    _channelIds.remove(serverId);
+    if (_serverId == serverId) {
+      _closeThread();
+      _serverId = servers.firstOrNull?.id;
+      _openTimeline();
+    }
+    if (_callServerId == serverId) _loseCall();
+    _dropChannels({
+      for (final channel in gone?.channels ?? const <Channel>[]) channel.id,
+    });
+    notifyListeners();
+  }
+
+  Future<void> createServer(String name) async {
+    final made = await api.createServer(name);
+    await _join(made.id, made.seq);
+    selectServer(made.id);
+  }
+
+  Future<void> acceptInvite(String code) async {
+    final serverId = await api.acceptInvite(code);
+    await _join(serverId, 0);
+    selectServer(serverId);
+  }
+
+  String? _callServerId;
+  String? _callChannelId;
+  int? _maxFps;
+
+  /// Changes whenever a call is joined or left.
+  int _callAttempt = 0;
+
+  /// The voice channel that this device is in.
+  Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
+
+  /// The most frames a second that the server's owner wants for a share.
+  int? get maxFps => _maxFps;
+
+  /// Why the last call ended or could not be joined, for the person to read.
+  String? callNotice;
+
+  void dismissCallNotice() => _sayOfCall(null);
+
+  void _sayOfCall(String? notice) {
+    callNotice = notice;
+    notifyListeners();
+  }
+
+  /// Joins the call in [channel]. If that does not work out, [callNotice] says
+  /// why, because the person may have gone elsewhere in the meantime.
+  Future<void> joinCall(Channel channel, {required String testKey}) async {
+    _sayOfCall(null);
+    try {
+      await _joinCall(channel, testKey);
+    } on ApiException catch (error) {
+      _sayOfCall(error.message);
+    } on CallAccessException catch (error) {
+      _sayOfCall(error.message);
+    } on CallException catch (error) {
+      _sayOfCall(error.message);
+    }
+  }
+
+  Future<void> _joinCall(Channel channel, String testKey) async {
+    final serverId = _serverId;
+    final attempt = ++_callAttempt;
+    // Signing out, leaving or losing the channel can happen during any wait.
+    // The microphone must not go live after that.
+    bool isOff() =>
+        _isDisposed ||
+        attempt != _callAttempt ||
+        _channel(_details[serverId], channel.id) == null;
+
+    final grant = await api.joinCall(channel.id);
+    if (isOff()) return;
+    final access = CallAccess.parse(
+      server: grant.url,
+      token: grant.token,
+      testKey: testKey,
+    );
+    if (_callChannelId != null) {
+      _endCall();
+      await calls.leave();
+      if (isOff()) return;
+    }
+    _callServerId = serverId;
+    _callChannelId = channel.id;
+    _maxFps = grant.maxFps;
+    notifyListeners();
+    try {
+      await calls.join(access);
+    } on CallException {
+      if (isOff()) return;
+      _endCall();
+      rethrow;
+    }
+    // Leaving early may have found nothing to close yet.
+    if (isOff()) return calls.leave();
+    // It can also end before this gets to know of it.
+    _onCallState();
+  }
+
+  /// Brings the call's channel on screen.
+  void showCall() {
+    final channelId = _callChannelId;
+    if (channelId == null) return;
+    if (_serverId != _callServerId) selectServer(_callServerId!);
+    selectChannel(channelId);
+  }
+
+  Future<void> leaveCall() async {
+    _callAttempt++;
+    _endCall();
+    await calls.leave();
+  }
+
+  void _loseCall() {
+    callNotice =
+        'You left the call, because its channel is gone or you may no longer '
+        'use it.';
+    unawaited(leaveCall());
+  }
+
+  void _endCall() {
+    _callServerId = _callChannelId = null;
+    notifyListeners();
+  }
+
+  void _onCallState() {
+    final state = calls.state.value;
+    if (state.phase != CallPhase.idle || _callChannelId == null) return;
+    callNotice = state.notice ?? callNotice;
+    _endCall();
+  }
+
+  @override
+  void notifyListeners() {
+    if (!_isDisposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    if (_isDisposed) return;
+    if (_callChannelId != null) unawaited(leaveCall());
+    _isDisposed = true;
+    calls.state.removeListener(_onCallState);
+    _startAgain?.cancel();
+    _live.stop();
+    for (final timer in _loadLater.values) {
+      timer.cancel();
+    }
+    for (final timeline in _open) {
+      timeline.dispose();
+    }
+    api.close();
+    super.dispose();
+  }
+}

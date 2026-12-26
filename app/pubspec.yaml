@@ -7,10 +7,14 @@ version: 0.2.0+1
 environment:
   sdk: ^3.14.4
 
+workspace:
+  - packages/global_keys
+
 dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
+  flutter_secure_storage: 11.2.0
 
   livekit_client: 2.16.0
   flutter_webrtc: 1.8.0
@@ -29,6 +33,17 @@ dev_dependencies:
 flutter:
 
   uses-material-design: true
+
   assets:
     # The patch notes shown in the app.
     - CHANGELOG.md
+    - fonts/OFL-AtkinsonHyperlegibleNext.txt
+    - fonts/OFL-AtkinsonHyperlegibleMono.txt
+
+  fonts:
+    - family: Atkinson Hyperlegible Next
+      fonts:
+        - asset: fonts/AtkinsonHyperlegibleNext.ttf
+    - family: Atkinson Hyperlegible Mono
+      fonts:
+        - asset: fonts/AtkinsonHyperlegibleMono.ttf

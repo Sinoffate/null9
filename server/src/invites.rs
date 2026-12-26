@@ -11,6 +11,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
+    log::Entry,
     permissions::Permissions,
 };
 
@@ -136,7 +137,7 @@ pub async fn create(
     if count >= INVITES_PER_SERVER {
         return Err(Error::Conflict("This server has too many invites. Delete some first."));
     }
-    let invite = sqlx::query_as(
+    let invite: Invite = sqlx::query_as(
         "INSERT INTO invites (id, code, server_id, created_by, expires_at, max_uses)
          VALUES ($1, $2, $3, $4, now() + make_interval(hours => $5), $6)
          RETURNING id, code, created_by, expires_at, max_uses, uses",
@@ -149,6 +150,12 @@ pub async fn create(
     .bind(body.max_uses)
     .fetch_one(&mut *tx)
     .await?;
+    Entry::new("invite_created")
+        .detail("invite_id", invite.id)
+        .detail("expires_in_hours", body.expires_in_hours)
+        .detail("max_uses", body.max_uses)
+        .add(&mut tx, &access)
+        .await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(invite)))
 }
@@ -179,16 +186,21 @@ pub async fn delete(
     caller: Caller,
     Path((server_id, invite_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
-    let mut db = app.db.acquire().await?;
-    let access = Access::load(&mut db, server_id, caller.user_id).await?;
-    let deleted = sqlx::query(
-        "DELETE FROM invites WHERE id = $1 AND server_id = $2 AND ($3 OR created_by = $4)",
+    let mut tx = app.db.begin().await?;
+    let access = Access::load(&mut tx, server_id, caller.user_id).await?;
+    // `NotFound` when there is no such invite, or it is not theirs to delete.
+    let made_by: Option<Uuid> = sqlx::query_scalar(
+        "DELETE FROM invites WHERE id = $1 AND server_id = $2 AND ($3 OR created_by = $4)
+         RETURNING created_by",
     )
     .bind(invite_id)
     .bind(server_id)
     .bind(access.server.contains(Permissions::MANAGE_SERVER))
     .bind(caller.user_id)
-    .execute(&mut *db)
+    .fetch_one(&mut *tx)
     .await?;
-    if deleted.rows_affected() == 0 { Err(Error::NotFound) } else { Ok(StatusCode::NO_CONTENT) }
+    let entry = Entry::new("invite_deleted").person(made_by).detail("invite_id", invite_id);
+    entry.add(&mut tx, &access).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }

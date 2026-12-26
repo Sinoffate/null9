@@ -1,0 +1,152 @@
+//! What each person wants to be notified about. Apps decide with it which messages to
+//! show, from the live updates they already get.
+
+use std::collections::HashMap;
+
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::{
+    App, access,
+    auth::Caller,
+    error::{Error, Result},
+    events::{self, Personal},
+    extract::{Json, Path},
+};
+
+type State = axum::extract::State<App>;
+
+#[derive(Clone, Copy, Serialize, Deserialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum Level {
+    All,
+    /// Mentions, and replies in followed threads.
+    Mentions,
+    Nothing,
+}
+
+#[derive(Serialize)]
+pub struct Settings {
+    do_not_disturb: bool,
+    /// Every server the person is in.
+    servers: HashMap<Uuid, Level>,
+    /// Only the channels that differ from their server.
+    channels: HashMap<Uuid, Level>,
+}
+
+#[derive(Deserialize)]
+pub struct SetDoNotDisturb {
+    on: bool,
+}
+
+#[derive(Deserialize)]
+pub struct SetServer {
+    level: Level,
+}
+
+#[derive(Deserialize)]
+pub struct SetChannel {
+    /// Null makes the channel follow its server.
+    level: Option<Level>,
+}
+
+pub async fn get(app: State, caller: Caller) -> Result<Json<Settings>> {
+    let mut db = app.db.acquire().await?;
+    let do_not_disturb = sqlx::query_scalar("SELECT do_not_disturb FROM users WHERE id = $1")
+        .bind(caller.user_id)
+        .fetch_one(&mut *db)
+        .await?;
+    let servers: Vec<(Uuid, Level)> =
+        sqlx::query_as("SELECT server_id, notify FROM members WHERE user_id = $1")
+            .bind(caller.user_id)
+            .fetch_all(&mut *db)
+            .await?;
+    let channels: Vec<(Uuid, Level)> =
+        sqlx::query_as("SELECT channel_id, level FROM channel_notify WHERE user_id = $1")
+            .bind(caller.user_id)
+            .fetch_all(&mut *db)
+            .await?;
+    Ok(Json(Settings {
+        do_not_disturb,
+        servers: servers.into_iter().collect(),
+        channels: channels.into_iter().collect(),
+    }))
+}
+
+pub async fn set_do_not_disturb(
+    app: State,
+    caller: Caller,
+    Json(body): Json<SetDoNotDisturb>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    sqlx::query("UPDATE users SET do_not_disturb = $2 WHERE id = $1")
+        .bind(caller.user_id)
+        .bind(body.on)
+        .execute(&mut *tx)
+        .await?;
+    tell(&mut tx, caller).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn set_server(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Json(body): Json<SetServer>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let changed =
+        sqlx::query("UPDATE members SET notify = $3 WHERE server_id = $1 AND user_id = $2")
+            .bind(server_id)
+            .bind(caller.user_id)
+            .bind(body.level)
+            .execute(&mut *tx)
+            .await?;
+    if changed.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    tell(&mut tx, caller).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn set_channel(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(body): Json<SetChannel>,
+) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    // Locked, so that someone who is being removed can't leave a setting behind.
+    let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
+    if let Some(level) = body.level {
+        sqlx::query(
+            "INSERT INTO channel_notify (user_id, channel_id, server_id, level)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (user_id, channel_id) DO UPDATE SET level = excluded.level",
+        )
+        .bind(caller.user_id)
+        .bind(channel_id)
+        .bind(access.server_id)
+        .bind(level)
+        .execute(&mut *tx)
+        .await?;
+    } else {
+        sqlx::query("DELETE FROM channel_notify WHERE user_id = $1 AND channel_id = $2")
+            .bind(caller.user_id)
+            .bind(channel_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tell(&mut tx, caller).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn tell(db: &mut PgConnection, caller: Caller) -> Result<()> {
+    events::tell_person(db, caller.user_id, Personal::NotificationsChanged).await
+}

@@ -9,6 +9,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'call_access.dart';
 import 'call_encryption.dart';
 import 'call_service.dart';
+import 'constant_bitrate.dart';
 import 'gated_tracks.dart';
 import 'share_support.dart';
 import 'tolerant_connectivity.dart';
@@ -62,8 +63,8 @@ class LiveKitCallService implements CallService {
         access.testKey,
       );
       // The options mark what we send as encrypted. The manager does the work.
-      final room = _room = Room(
-        roomOptions: RoomOptions(
+      final room = _room = roomWithConstantBitrate(
+        RoomOptions(
           encryption: E2EEOptions(keyProvider: encryption.keyProvider),
         ),
       );

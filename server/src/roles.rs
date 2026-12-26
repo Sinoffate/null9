@@ -10,6 +10,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
+    log::Entry,
     permissions::Permissions,
     text,
 };
@@ -18,7 +19,7 @@ type State = axum::extract::State<App>;
 
 const ROLES_PER_SERVER: i32 = 100;
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Clone, Serialize, sqlx::FromRow)]
 pub struct Role {
     pub id: Uuid,
     pub name: String,
@@ -115,6 +116,8 @@ pub async fn create(
         .execute(&mut *tx)
         .await?;
     let role = insert(&mut tx, server_id, &name, 1, body.permissions).await?;
+    let entry = Entry::new("role_created").role(role.id).detail("name", &role.name);
+    entry.detail("permissions", role.permissions).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(role)))
@@ -130,6 +133,7 @@ pub async fn update(
     let access = manage(&mut tx, server_id, caller).await?;
     let mut role = find(&mut tx, server_id, role_id).await?;
     access.require_above(role.position)?;
+    let old = role.clone();
 
     if let Some(name) = body.name {
         role.name = text::name("The role name", &name, 40)?;
@@ -168,6 +172,13 @@ pub async fn update(
         .bind(role.permissions)
         .execute(&mut *tx)
         .await?;
+    Entry::new("role_updated")
+        .role(role_id)
+        .change("name", &old.name, &role.name)
+        .change("position", old.position, role.position)
+        .change("permissions", old.permissions, role.permissions)
+        .add_if_changed(&mut tx, &access)
+        .await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(Json(role))
@@ -191,6 +202,8 @@ pub async fn delete(
         .bind(role.position)
         .execute(&mut *tx)
         .await?;
+    let entry = Entry::new("role_deleted").role(role_id).detail("name", &role.name);
+    entry.detail("permissions", role.permissions).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -209,7 +222,7 @@ pub async fn give(
     }
     require_control(&mut tx, &access, &role).await?;
     Access::load(&mut tx, server_id, user_id).await?;
-    sqlx::query(
+    let changed = sqlx::query(
         "INSERT INTO member_roles (server_id, user_id, role_id) VALUES ($1, $2, $3)
          ON CONFLICT DO NOTHING",
     )
@@ -218,6 +231,10 @@ pub async fn give(
     .bind(role_id)
     .execute(&mut *tx)
     .await?;
+    if changed.rows_affected() > 0 {
+        let entry = Entry::new("role_given").role(role_id).person(user_id);
+        entry.detail("name", &role.name).add(&mut tx, &access).await?;
+    }
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -232,12 +249,18 @@ pub async fn take(
     let access = manage(&mut tx, server_id, caller).await?;
     let role = find(&mut tx, server_id, role_id).await?;
     require_control(&mut tx, &access, &role).await?;
-    sqlx::query("DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2 AND role_id = $3")
-        .bind(server_id)
-        .bind(user_id)
-        .bind(role_id)
-        .execute(&mut *tx)
-        .await?;
+    let changed = sqlx::query(
+        "DELETE FROM member_roles WHERE server_id = $1 AND user_id = $2 AND role_id = $3",
+    )
+    .bind(server_id)
+    .bind(user_id)
+    .bind(role_id)
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() > 0 {
+        let entry = Entry::new("role_taken").role(role_id).person(user_id);
+        entry.detail("name", &role.name).add(&mut tx, &access).await?;
+    }
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
