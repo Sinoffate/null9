@@ -27,16 +27,10 @@ The first version of the app, for testing calls between a few people.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
-<<<<<<< HEAD
-- Join a call that is encrypted between the people in it. Their apps agree on the keys by
-  themselves, and make new ones whenever someone joins or leaves.
-- Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
-  Linux, a short sound that only you hear tells you what happened.
-=======
 - Join a call that is encrypted between the people in it. Compare the call code with
   someone to be sure that nobody else is in between, and see when a new device joins.
-- Choose your microphone and speaker, mute yourself, or deafen the whole call.
->>>>>>> origin/main
+- Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
+  Linux, a short sound tells you what happened.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. The call bar always says whether others hear you.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows
