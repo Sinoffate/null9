@@ -33,6 +33,7 @@ the host keeps them.
 - **Never ask for an age or a birth date.** Null9 would hold more about children, and
   knowing that someone is a child brings duties of its own. The app will state the
   server's youngest age instead ([#169](https://github.com/Sinoffate/null9/issues/169)).
+  It starts at 16, chosen by the project owner on 2026-12-26, and hosts can change it.
   Changing this rule takes the project owner's agreement and legal advice.
 - **No ads, tracking or profiles**, and no feed that picks what people see.
 - **No public list of servers or people.** Joining takes an invite.
