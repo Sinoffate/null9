@@ -4,7 +4,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:livekit_client/livekit_client.dart' show RoomDebugMethods;
+import 'package:livekit_client/livekit_client.dart'
+    show RoomDebugMethods, Track;
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/gated_tracks.dart';
@@ -209,6 +210,58 @@ void main() {
     expect(speakers, isNotEmpty);
     await a.useMicrophone(microphones.last);
     await a.useSpeaker(speakers.last);
+  });
+
+  testWidgets('a mute by someone else outlasts being deafened', (tester) async {
+    await bothJoin();
+    await a.setDeafened(true);
+    // What the kit does when the media server says that a moderator muted them.
+    await a.room!.localParticipant!.audioTrackPublications.single.mute();
+    await a.setDeafened(false);
+    expect(a.state.value.isMuted, isTrue);
+    await a.setMuted(false);
+    expect(a.state.value.isMuted, isFalse);
+  });
+
+  for (final (name, readCodec) in [
+    ('not allowed', (Track? _) async => 'red'),
+    ('unknown', (Track? _) async => throw StateError('No statistics')),
+  ]) {
+    testWidgets('checks codecs again when a share starts: $name', (
+      tester,
+    ) async {
+      await bothJoin();
+      a.encryption!.readCodec = readCodec;
+      final sources = await b.shareSources();
+      await b.startShare(
+        sources.firstWhere((source) => source.kind == ShareKind.screen),
+        frameRate: 30,
+      );
+      await _until(
+        'a leaves by itself',
+        () => a.state.value.phase == CallPhase.idle,
+      );
+      expect(a.state.value.notice, contains('Encryption'));
+    });
+  }
+
+  testWidgets('checks codecs again when a share stops', (tester) async {
+    await bothJoin();
+    final sources = await b.shareSources();
+    await b.startShare(
+      sources.firstWhere((source) => source.kind == ShareKind.screen),
+      frameRate: 30,
+    );
+    await _until(
+      'a sees the share',
+      () => a.state.value.shares.any((share) => share.isEncrypted),
+    );
+    a.encryption!.readCodec = (_) async => 'red';
+    await b.stopShare();
+    await _until(
+      'a leaves by itself',
+      () => a.state.value.phase == CallPhase.idle,
+    );
   });
 
   testWidgets('a limit set during a share makes it smaller', (tester) async {

@@ -63,6 +63,9 @@ class LiveKitCallService implements CallService {
   @visibleForTesting
   Room? get room => _room;
 
+  @visibleForTesting
+  CallEncryption? get encryption => _encryption;
+
   @override
   Future<void> join(CallAccess access) async {
     if (state.value.phase != CallPhase.idle) {
@@ -271,7 +274,7 @@ class LiveKitCallService implements CallService {
     // Close the microphone first, without waiting for the server.
     _refresh();
     if (muted) {
-      await track.mute();
+      await track.muteByPerson();
     } else {
       await track.unmuteByPerson();
     }
@@ -284,7 +287,11 @@ class LiveKitCallService implements CallService {
     if (_room == null || deafened == _isDeafened) return;
     if (deafened) _wasMutedBeforeDeafened = _isMuted;
     _isDeafened = deafened;
-    await setMuted(deafened || _wasMutedBeforeDeafened);
+    await setMuted(
+      deafened ||
+          _wasMutedBeforeDeafened ||
+          (_microphone?.isMutedByOthers ?? false),
+    );
   }
 
   @override
