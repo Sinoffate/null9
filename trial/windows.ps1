@@ -1,7 +1,42 @@
 # Updates the installed app by pressing its own buttons. $Trial is the folder that trial-build made.
 param([Parameter(Mandatory)] [string] $Trial)
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+# Flutter tells what is on the screen through the older of Windows' two ways.
+Add-Type -ReferencedAssemblies Accessibility -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using Accessibility;
+public class Part { public string Name; public int X, Y, Width, Height; }
+public static class Screen {
+    [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr window, uint id, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object found);
+    [DllImport("oleacc.dll")] static extern int AccessibleChildren(IAccessible parent, int start, int count, [Out] object[] children, out int got);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string name);
+    public static List<Part> Read(IntPtr window) {
+        var parts = new List<Part>();
+        var iid = new Guid("618736e0-3c3d-11cf-810c-00aa00389b71");
+        var view = FindWindowEx(window, IntPtr.Zero, "FLUTTERVIEW", null);
+        object root;
+        if (view != IntPtr.Zero && AccessibleObjectFromWindow(view, 0xFFFFFFFC, ref iid, out root) == 0) Walk(root as IAccessible, parts, 0);
+        return parts;
+    }
+    static void Walk(IAccessible one, List<Part> parts, int depth) {
+        if (one == null || depth > 60) return;
+        try {
+            var part = new Part { Name = one.get_accName(0) };
+            one.accLocation(out part.X, out part.Y, out part.Width, out part.Height, 0);
+            if (!string.IsNullOrEmpty(part.Name)) parts.Add(part);
+        } catch (Exception) { }
+        try {
+            var children = new object[one.accChildCount];
+            int got;
+            if (children.Length > 0) AccessibleChildren(one, 0, children.Length, children, out got);
+            foreach (var child in children) Walk(child as IAccessible, parts, depth + 1);
+        } catch (Exception) { }
+    }
+}
+'@
 Add-Type -Namespace Win -Name Api -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
@@ -24,11 +59,7 @@ function Get-Parts {
     $process = Get-Process null9 -ErrorAction Ignore | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
     if (-not $process) { return @() }
     [void][Win.Api]::SetForegroundWindow($process.MainWindowHandle)
-    try {
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-        @($window.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) |
-            ForEach-Object { [pscustomobject]@{ Name = $_.Current.Name; Box = $_.Current.BoundingRectangle } })
-    } catch { @() }
+    @([Screen]::Read($process.MainWindowHandle))
 }
 function Wait-Part($Pattern, $Seconds = 60) {
     for ($i = 0; $i -lt $Seconds; $i++) {
@@ -37,7 +68,7 @@ function Wait-Part($Pattern, $Seconds = 60) {
         Start-Sleep 1
     }
     Save-Shot 'missing'
-    Get-Parts | ForEach-Object { Write-Host "  [$($_.Name)] $($_.Box)" }
+    Get-Parts | ForEach-Object { Write-Host "  [$($_.Name)] $($_.X),$($_.Y) $($_.Width)x$($_.Height)" }
     throw "Nothing on the screen says $Pattern."
 }
 function Push-Part($Pattern) {
@@ -45,7 +76,7 @@ function Push-Part($Pattern) {
     Start-Sleep 1
     $part = Wait-Part $Pattern
     Save-Shot ($Pattern -replace '\W', '')
-    [void][Win.Api]::SetCursorPos($part.Box.X + $part.Box.Width / 2, $part.Box.Y + $part.Box.Height / 2)
+    [void][Win.Api]::SetCursorPos([int]($part.X + $part.Width / 2), [int]($part.Y + $part.Height / 2))
     Start-Sleep -Milliseconds 200
     [Win.Api]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
     [Win.Api]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)

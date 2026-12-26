@@ -46,6 +46,11 @@ def wait(*patterns, seconds=90):
     until = time.time() + seconds
     while time.time() < until:
         seen = parts()
+        stuck = [box for text, box, _ in seen if text == "Wait"]
+        if stuck:
+            left, top, right, bottom = stuck[0]
+            adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+            continue
         for pattern in patterns:
             for text, box, _ in seen:
                 if re.search(pattern, text):
@@ -84,6 +89,8 @@ def open_app():
     adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
 
 
+# A slow emulator says that its own home screen hangs, over everything else.
+adb("shell", "settings", "put", "global", "hide_error_dialogs", "1")
 offer("0.3.1")
 subprocess.Popen(
     [sys.executable, "-m", "http.server", "8000", "--bind", "127.0.0.1", "-d", TRIAL],
