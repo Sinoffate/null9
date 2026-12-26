@@ -99,6 +99,29 @@ void main() {
     ]);
   });
 
+  testWidgets('keeps showing which link has focus after an edit', (
+    tester,
+  ) async {
+    bool highlighted() {
+      var found = false;
+      final text = tester.widget<Text>(find.textContaining('.example'));
+      text.textSpan!.visitChildren((span) {
+        found |= span.style?.backgroundColor != null;
+        return true;
+      });
+      return found;
+    }
+
+    await show(tester, 'https://a.example');
+    expect(highlighted(), isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(highlighted(), isTrue);
+    await show(tester, 'https://b.example');
+    expect(highlighted(), isTrue);
+  });
+
   testWidgets('tells screen readers about links', (tester) async {
     final semantics = tester.ensureSemantics();
     await show(tester, 'see https://a.example');

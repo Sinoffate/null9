@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:markdown/markdown.dart' as md;
 
 import 'web_link.dart';
@@ -26,11 +28,17 @@ class QuoteBlock extends MessageBlock {
 }
 
 class ListBlock extends MessageBlock {
-  const ListBlock(this.items, {this.firstNumber});
-  final List<List<MessageBlock>> items;
+  const ListBlock(this.items);
+  final List<ListItem> items;
+}
 
-  /// Null for a list with bullets.
-  final int? firstNumber;
+class ListItem {
+  const ListItem(this.number, this.blocks);
+
+  /// The number as typed, such as `3.` or `3)`. Null for a bullet. People answer
+  /// numbered questions, so the app never renumbers a list.
+  final String? number;
+  final List<MessageBlock> blocks;
 }
 
 /// Text in one style.
@@ -68,20 +76,22 @@ const _maxLength = 16000;
 
 /// Drawing slows down with the number of blocks and runs. Nobody writes a message
 /// this fragmented by hand.
-const _maxBlocks = 400;
+const _maxBlocks = 600;
 const _maxRuns = 2000;
 
-/// Deeper quotes and lists are drawn at this depth.
-const _maxDepth = 6;
+const _maxDepth = 8;
 
 /// A line that opens more than 20 quotes or lists at once.
 final _absurdNesting = RegExp(
-  r'^(?:[ \t]*(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t]))){21}',
+  r'^(?:[ \t]*(?:>|[-*](?=[ \t])|\d{1,4}[.)](?=[ \t]))){21}',
   multiLine: true,
 );
 
 /// Reads the formatting in a message. A message built to be slow to draw comes back
 /// as plain text.
+///
+/// Where Markdown would change or hide what someone typed, this follows the typed
+/// text instead.
 ///
 /// Headings, tables, HTML, images and link definitions are not formatting here and
 /// stay as typed.
@@ -91,12 +101,12 @@ List<MessageBlock> parseMessage(String text) {
       blockSyntaxes: const [
         md.EmptyBlockSyntax(),
         md.FencedCodeBlockSyntax(),
-        md.BlockquoteSyntax(),
-        md.UnorderedListSyntax(),
-        md.OrderedListSyntax(),
+        _QuoteSyntax(),
+        _ListSyntax(),
         md.ParagraphSyntax(),
       ],
       inlineSyntaxes: [
+        _AsTypedSyntax(),
         md.EscapeSyntax(),
         md.CodeSyntax(),
         _MentionSyntax(),
@@ -111,7 +121,9 @@ List<MessageBlock> parseMessage(String text) {
     );
     final reader = _Reader();
     final blocks = reader.blocks(document.parse(text), 0);
-    if (reader.blockCount <= _maxBlocks && reader.runCount <= _maxRuns) {
+    if (!reader.tooDeep &&
+        reader.blockCount <= _maxBlocks &&
+        reader.runCount <= _maxRuns) {
       return blocks;
     }
   }
@@ -136,25 +148,15 @@ String withVisibleControls(String code) =>
 class _Reader {
   int blockCount = 0;
   int runCount = 0;
+  bool tooDeep = false;
 
   List<MessageBlock> blocks(List<md.Node> nodes, int depth) {
-    final result = <MessageBlock>[];
-    final inline = <md.Node>[];
-
-    // Short list items hold text without a paragraph around it.
-    void endParagraph() {
-      if (inline.isEmpty) return;
-      final paragraph = _paragraph(inline);
-      if (paragraph != null) result.add(paragraph);
-      inline.clear();
+    if (depth > _maxDepth) {
+      tooDeep = true;
+      return const [];
     }
-
-    for (final node in nodes) {
-      if (node is! md.Element || !_blockTags.contains(node.tag)) {
-        inline.add(node);
-        continue;
-      }
-      endParagraph();
+    final result = <MessageBlock>[];
+    for (final node in nodes.cast<md.Element>()) {
       blockCount++;
       final children = node.children ?? const <md.Node>[];
       switch (node.tag) {
@@ -164,34 +166,21 @@ class _Reader {
         case 'pre':
           result.add(_code(node));
         case 'blockquote':
-          final inside = blocks(children, depth + 1);
-          if (depth < _maxDepth) {
-            result.add(QuoteBlock(inside));
-          } else {
-            result.addAll(inside);
-          }
-        case 'ul' || 'ol':
-          blockCount += children.length;
-          final items = [
-            for (final item in children)
-              blocks((item as md.Element).children ?? const [], depth + 1),
-          ];
-          if (depth < _maxDepth) {
-            result.add(ListBlock(items, firstNumber: _firstNumber(node)));
-          } else {
-            result.addAll(items.expand((item) => item));
-          }
+          result.add(QuoteBlock(blocks(children, depth + 1)));
+        case 'list':
+          result.add(
+            ListBlock([
+              for (final item in children.cast<md.Element>())
+                ListItem(
+                  item.attributes['number'],
+                  blocks(item.children!, depth + 1),
+                ),
+            ]),
+          );
       }
     }
-    endParagraph();
     return result;
   }
-
-  static const _blockTags = {'p', 'pre', 'blockquote', 'ul', 'ol'};
-
-  static int? _firstNumber(md.Element list) => list.tag == 'ol'
-      ? int.tryParse(list.attributes['start'] ?? '') ?? 1
-      : null;
 
   static CodeBlock _code(md.Element pre) {
     final code = pre.children!.single as md.Element;
@@ -288,9 +277,131 @@ class _MentionSyntax extends md.InlineSyntax {
   }
 }
 
+/// A quote that ends at the first line without a `>`. Markdown would pull a reply
+/// typed right under a quote into the other person's words.
+class _QuoteSyntax extends md.BlockquoteSyntax {
+  const _QuoteSyntax();
+
+  @override
+  List<md.Line> parseChildLines(md.BlockParser parser) {
+    final lines = <md.Line>[];
+    while (!parser.isDone) {
+      final marker = _marker.matchAsPrefix(parser.current.content);
+      if (marker == null) break;
+      lines.add(md.Line(parser.current.content.substring(marker.end)));
+      parser.advance();
+    }
+    return lines;
+  }
+
+  static final _marker = RegExp(r' {0,3}>[ \t]?');
+}
+
+/// A list that keeps its typed numbers. A line belongs to an item only when it is
+/// indented by a tab or by at least two spaces.
+class _ListSyntax extends md.BlockSyntax {
+  const _ListSyntax();
+
+  @override
+  RegExp get pattern => _item;
+
+  static final _item = RegExp(r'^( {0,3})([-*]|\d{1,4}[.)])[ \t]+(?=\S)');
+  static final _divider = RegExp(r'^[ \t]*([-*])(?:[ \t]*\1)*[ \t]*$');
+  static final _indent = RegExp(r' *');
+
+  @override
+  bool canParse(md.BlockParser parser) => _match(parser.current) != null;
+
+  static RegExpMatch? _match(md.Line line) =>
+      _divider.hasMatch(line.content) ? null : _item.firstMatch(line.content);
+
+  static bool _isBullet(RegExpMatch item) => '-*'.contains(item[2]!);
+
+  @override
+  md.Node parse(md.BlockParser parser) {
+    final bullets = _isBullet(_match(parser.current)!);
+    final items = <md.Node>[];
+    while (!parser.isDone) {
+      final item = _match(parser.current);
+      if (item == null || _isBullet(item) != bullets) break;
+      final lines = [md.Line(parser.current.content.substring(item.end))];
+      parser.advance();
+      _takeIndented(parser, lines, item[1]!.length, item.end);
+      items.add(
+        md.Element(
+          'item',
+          md.BlockParser(lines, parser.document).parseLines(),
+          {if (!bullets) 'number': item[2]!},
+        ),
+      );
+
+      final blank = _blankLines(parser);
+      final next = parser.peek(blank);
+      if (next != null && _match(next) != null) _skip(parser, blank);
+    }
+    return md.Element('list', items);
+  }
+
+  /// Moves the indented lines after an item's first line into [lines].
+  static void _takeIndented(
+    md.BlockParser parser,
+    List<md.Line> lines,
+    int markerIndent,
+    int textIndent,
+  ) {
+    while (!parser.isDone) {
+      final blank = _blankLines(parser);
+      final next = parser.peek(blank);
+      if (next == null) return;
+      final tab = next.content.startsWith('\t');
+      final indent = _indent.matchAsPrefix(next.content)!.end;
+      if (!tab && indent < markerIndent + 2) return;
+      _skip(parser, blank);
+      lines.addAll([for (var i = 0; i < blank; i++) md.Line('')]);
+      lines.add(
+        md.Line(next.content.substring(tab ? 1 : min(indent, textIndent))),
+      );
+      parser.advance();
+    }
+  }
+
+  static int _blankLines(md.BlockParser parser) {
+    var count = 0;
+    while (parser.peek(count)?.isBlankLine ?? false) {
+      count++;
+    }
+    return count;
+  }
+
+  static void _skip(md.BlockParser parser, int lines) {
+    for (var i = 0; i < lines; i++) {
+      parser.advance();
+    }
+  }
+}
+
+/// Common chat text that Markdown would take characters out of: `5*3 and 4*2`, and
+/// the shrug.
+class _AsTypedSyntax extends md.InlineSyntax {
+  _AsTypedSyntax() : super(r'(?<=\d)\*(?=\d)|¯\\_\(ツ\)_/¯');
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    parser.addNode(md.Text(match[0]!));
+    return true;
+  }
+}
+
 /// A web address on its own. Nothing inside it counts as formatting.
 class _BareLinkSyntax extends md.InlineSyntax {
-  _BareLinkSyntax() : super(r'https?://[^\s<>\[\]"`]+', caseSensitive: false);
+  _BareLinkSyntax()
+    : super(
+        'https?://(?:$_character|\\[$_character*\\])+',
+        caseSensitive: false,
+      );
+
+  // Addresses may hold pairs of square brackets. A single `]` can end a label.
+  static const _character = r'[^\s<>\[\]"`“”‘’«»、。，！？；：（）「」『』【】《》]';
 
   static final _wordCharacter = RegExp(r'[A-Za-z0-9]');
 
@@ -306,7 +417,9 @@ class _BareLinkSyntax extends md.InlineSyntax {
   @override
   bool onMatch(md.InlineParser parser, Match match) {
     final address = _withoutSentenceEnd(match[0]!);
-    final uri = parseWebLink(address);
+    // Half an address would open the wrong page.
+    final cutShort = parser.source.startsWith('[', match.end);
+    final uri = cutShort ? null : parseWebLink(address);
     parser.addNode(
       uri == null
           ? md.Text(address)
@@ -334,23 +447,43 @@ class _BareLinkSyntax extends md.InlineSyntax {
   }
 }
 
-/// `[label](address)`. Anything that is not a web link stays as typed.
+/// `[label](address)`. Anything that is not a web link stays as typed. So does a link
+/// with a title, because the app has no place to show the title.
 class _LabelledLinkSyntax extends md.LinkSyntax {
+  late md.InlineParser _parser;
+  late int _labelEnd;
+
+  @override
+  Iterable<md.Node>? close(
+    md.InlineParser parser,
+    covariant md.SimpleDelimiter opener,
+    md.Delimiter? closer, {
+    String? tag,
+    required List<md.Node> Function() getChildren,
+  }) {
+    _parser = parser;
+    _labelEnd = parser.pos;
+    return super.close(
+      parser,
+      opener,
+      closer,
+      tag: tag,
+      getChildren: getChildren,
+    );
+  }
+
   @override
   md.Node createNode(
     String destination,
     String? title, {
     required List<md.Node> Function() getChildren,
   }) {
-    final uri = parseWebLink(destination);
-    if (uri == null) {
-      final rest = title == null ? destination : '$destination "$title"';
-      return md.Element('span', [
-        md.Text('['),
-        ...getChildren(),
-        md.Text(']($rest)'),
-      ]);
+    final uri = title == null ? parseWebLink(destination) : null;
+    if (uri != null) {
+      return md.Element('a', getChildren(), {'href': uri.toString()});
     }
-    return md.Element('a', getChildren(), {'href': uri.toString()});
+    // The parser now stands on the closing `)`.
+    final rest = _parser.source.substring(_labelEnd, _parser.pos + 1);
+    return md.Element('span', [md.Text('['), ...getChildren(), md.Text(rest)]);
   }
 }

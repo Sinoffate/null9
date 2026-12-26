@@ -123,21 +123,17 @@ class _Blocks extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     spacing: 4,
     children: [
-      for (final (index, item) in list.items.indexed)
+      for (final ListItem(:number, :blocks) in list.items)
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SelectionContainer.disabled(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minWidth: 24),
-                child: Text(
-                  list.firstNumber == null
-                      ? '•'
-                      : '${list.firstNumber! + index}. ',
-                ),
+                child: Text(number == null ? '•' : '$number '),
               ),
             ),
-            Expanded(child: _inner(item)),
+            Expanded(child: _inner(blocks)),
           ],
         ),
     ],
@@ -208,7 +204,7 @@ class _Paragraph extends StatefulWidget {
 
 class _ParagraphState extends State<_Paragraph> {
   final _links = <MessageLink, TapGestureRecognizer>{};
-  MessageLink? _focused;
+  int? _focused;
 
   @override
   void initState() {
@@ -222,6 +218,7 @@ class _ParagraphState extends State<_Paragraph> {
     if (oldWidget.runs == widget.runs) return;
     _dropLinks();
     _findLinks();
+    if ((_focused ?? 0) >= _links.length) _focused = null;
   }
 
   @override
@@ -245,7 +242,6 @@ class _ParagraphState extends State<_Paragraph> {
       recognizer.dispose();
     }
     _links.clear();
-    _focused = null;
   }
 
   Future<void> _open(MessageLink link) async {
@@ -294,8 +290,8 @@ class _ParagraphState extends State<_Paragraph> {
                   includeFocusSemantics: false,
                   onShowFocusHighlight: (focused) => setState(() {
                     if (focused) {
-                      _focused = link;
-                    } else if (_focused == link) {
+                      _focused = index;
+                    } else if (_focused == index) {
                       _focused = null;
                     }
                   }),
@@ -314,10 +310,11 @@ class _ParagraphState extends State<_Paragraph> {
   }
 
   List<InlineSpan> _spans(MessageColors colors) {
+    final focused = _focused == null ? null : _links.keys.elementAt(_focused!);
     final spans = <InlineSpan>[];
     for (final (index, run) in widget.runs.indexed) {
       final link = run.link;
-      final focusColor = link != null && link == _focused
+      final focusColor = link != null && link == focused
           ? colors.link.withValues(alpha: 0.3)
           : null;
       final style = TextStyle(
