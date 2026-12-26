@@ -20,6 +20,7 @@ The first version of the app, for testing calls between a few people.
 - Make private channels, and put channels in groups that share their permissions.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
+- Rename a server, and limit how much people send when they share a screen.
 - Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not

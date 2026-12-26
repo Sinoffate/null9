@@ -19,6 +19,17 @@ class HttpPermissionApi implements PermissionApi {
   static const _trial = {'dry_run': 'true'};
 
   @override
+  Future<void> updateServer(
+    String serverId, {
+    String? name,
+    ScreenLimits? screenLimits,
+  }) => _ask(
+    'PATCH',
+    '/servers/$serverId',
+    body: {'name': ?name, 'screen_limits': ?screenLimits?.toJson()},
+  );
+
+  @override
   Future<void> createRole(
     String serverId, {
     required String name,

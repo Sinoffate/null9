@@ -12,6 +12,10 @@ sealed class ServerPlace {
   const ServerPlace();
 }
 
+class OverviewPlace extends ServerPlace {
+  const OverviewPlace();
+}
+
 class RolesPlace extends ServerPlace {
   const RolesPlace([this.roleId]);
   final String? roleId;
@@ -90,6 +94,7 @@ extension Openable on Session {
       server?.permissions.any(permissions.contains) ?? false;
 
   bool mayOpen(ServerPlace place) => switch (place) {
+    OverviewPlace() => _mayAny(const {'manage_server'}),
     RolesPlace() || PreviewPlace() => _mayAny(const {'manage_roles'}),
     PeoplePlace() => _mayAny(const {
       'manage_roles',
@@ -103,6 +108,7 @@ extension Openable on Session {
   };
 
   String titleOf(ServerPlace place) => switch (place) {
+    OverviewPlace() => 'Server',
     RolesPlace() => 'Roles',
     ChannelsPlace() => 'Channel permissions',
     WhyPlace() => 'Why can they do this?',
@@ -113,6 +119,7 @@ extension Openable on Session {
   };
 
   String detailOf(ServerPlace place) => switch (place) {
+    OverviewPlace() => 'Its name, and limits for shared screens.',
     RolesPlace() => 'A role higher in the list outranks those below it.',
     ChannelsPlace() => 'What roles and people can do in one place.',
     WhyPlace() =>

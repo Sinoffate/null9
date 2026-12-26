@@ -145,6 +145,22 @@ class ScreenLimits {
   final int? maxHeight;
   final int? maxFps;
   final int? maxKbps;
+
+  Json toJson() => {
+    'max_height': maxHeight,
+    'max_fps': maxFps,
+    'max_kbps': maxKbps,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScreenLimits &&
+      other.maxHeight == maxHeight &&
+      other.maxFps == maxFps &&
+      other.maxKbps == maxKbps;
+
+  @override
+  int get hashCode => Object.hash(maxHeight, maxFps, maxKbps);
 }
 
 @immutable
