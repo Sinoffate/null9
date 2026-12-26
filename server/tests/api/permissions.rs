@@ -261,6 +261,35 @@ async fn kicks_and_bans_respect_rank_and_a_ban_lasts(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn screen_limits_are_off_until_a_manager_sets_them(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let channel = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let limits = async || {
+        let details = bob.get(&format!("/servers/{id}")).await.ok(200);
+        let call = bob.post(&format!("/channels/{channel}/call"), Value::Null).await.ok(200);
+        assert_eq!(details["screen_limits"], call["screen_limits"]);
+        call["screen_limits"].clone()
+    };
+    let path = format!("/servers/{id}");
+    assert_eq!(limits().await, json!({ "max_height": null, "max_fps": null, "max_kbps": null }));
+
+    let change = json!({ "screen_limits": { "max_height": 1080, "max_kbps": 8000 } });
+    bob.patch(&path, change.clone()).await.ok(403);
+    ann.patch(&path, change).await.ok(204);
+    let set = json!({ "max_height": 1080, "max_fps": null, "max_kbps": 8000 });
+    assert_eq!(limits().await, set);
+    // Renaming leaves the limits alone.
+    ann.patch(&path, json!({ "name": "New name" })).await.ok(204);
+    assert_eq!(limits().await, set);
+    ann.patch(&path, json!({ "screen_limits": { "max_fps": 0 } })).await.ok(400);
+    ann.patch(&path, json!({ "screen_limits": {} })).await.ok(204);
+    assert_eq!(limits().await["max_height"], Value::Null);
+}
+
+#[sqlx::test]
 async fn call_tokens_carry_only_what_the_person_may_do(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;

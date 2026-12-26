@@ -49,10 +49,15 @@ if [ ! -s secrets/livekit-keys.yaml ]; then
     echo "Created secrets/livekit-keys.yaml. Never share this file."
 fi
 
-# Started with sudo, the media server would otherwise run as root.
-[ "$(id -u)" -ne 0 ] || chown 65532:65532 secrets/livekit-keys.yaml
+# The Null9 server reads the same key and secret, from a file each.
+keys=$(cat secrets/livekit-keys.yaml)
+printf %s "${keys%%: *}" > secrets/livekit-api-key
+printf %s "${keys#*: }" > secrets/livekit-api-secret
+
+# Started with sudo, the servers would otherwise run as root.
+[ "$(id -u)" -ne 0 ] || chown 65532:65532 secrets/livekit-*
 # The containers run as other users, and some systems make new files private.
-chmod a+r Caddyfile livekit.yaml
+chmod a+r Caddyfile livekit.yaml database-setup.sh
 
 owner=$(stat -c '%u:%g' secrets/livekit-keys.yaml)
 cat > .env <<EOF

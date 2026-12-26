@@ -26,3 +26,6 @@ __pycache__/
 
 # Keys made by deploy/setup.sh
 deploy/secrets/
+
+# Database backups
+*.backup

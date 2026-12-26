@@ -13,7 +13,7 @@ checks both against fixed checksums.
 ```sh
 cd tests/media
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install --require-hashes -r requirements.txt
 .venv/bin/playwright install chromium
 npm ci
 ```
@@ -31,6 +31,9 @@ It takes about two minutes on 4 cores. Close other heavy programs first, and sto
 LiveKit server on the same machine. The command ends with status 1 if a target in the
 [step 2 plan](../../docs/plans/step-2-voice-proof.md) is missed. `--help` lists the
 options for packet loss, jitter, bitrate, stereo, constant bitrate and music.
+
+To change a Python package, edit `requirements.in`, then run
+`uv pip compile --generate-hashes --universal --python-version 3.12 requirements.in -o requirements.txt`.
 
 The unit tests need neither a browser nor a server:
 

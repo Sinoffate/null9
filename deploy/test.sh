@@ -1,6 +1,6 @@
 #!/bin/sh
-# Starts a throwaway server on this machine and checks that a call works through
-# it. It refuses to run where a server is already set up or running.
+# Starts a throwaway server on this machine and checks that accounts, a backup and
+# a call work through it. It refuses to run where a server is already set up or running.
 set -eu
 cd "$(dirname "$0")"
 
@@ -21,7 +21,7 @@ export NULL9_HTTP_PORT=18080 NULL9_HTTPS_PORT=18443
 site=localhost:$NULL9_HTTPS_PORT
 
 if command -v ss >/dev/null; then
-    busy=$(ss -Hlntup "( sport = :$NULL9_HTTP_PORT or sport = :$NULL9_HTTPS_PORT or sport = :7880 or sport = :7881 or sport = :7882 )")
+    busy=$(ss -Hlntup "( sport = :$NULL9_HTTP_PORT or sport = :$NULL9_HTTPS_PORT or sport = :7879 or sport = :7880 or sport = :7881 or sport = :7882 )")
     if [ -n "$busy" ]; then
         printf 'Error: another program is using a port this test needs:\n%s\n' "$busy" >&2
         exit 1
@@ -32,15 +32,15 @@ work=$(mktemp -d)
 passed=false
 clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
-    docker compose down --volumes >/dev/null 2>&1 || true
+    docker compose down --volumes --rmi local >/dev/null 2>&1 || true
     rm -rf .env secrets "$work"
 }
 trap clean_up EXIT
 trap 'exit 1' INT TERM
 
 expect() {
-    what=$1 want=$2 url=$3
-    got=$(curl -s --cacert "$work/ca.crt" -o /dev/null -w '%{http_code}' "$url" || true)
+    what=$1 want=$2 url=$3 bearer=${4:-}
+    got=$(curl -s --cacert "$work/ca.crt" -o /dev/null -w '%{http_code}' ${bearer:+-H "Authorization: Bearer $bearer"} "$url" || true)
     if [ "$got" != "$want" ]; then
         echo "FAIL: $what: expected status $want, got $got" >&2
         exit 1
@@ -48,8 +48,33 @@ expect() {
     echo "ok: $what"
 }
 
+# Calls the Null9 server and prints the first text field of that name in the answer.
+api() {
+    method=$1 path=$2 field=$3 body=$4
+    answer=$(curl -s --fail-with-body --cacert "$work/ca.crt" -X "$method" \
+        -H "Authorization: Bearer ${session:-}" -H 'Content-Type: application/json' \
+        -d "$body" "https://$site/api/v1$path") || {
+        echo "FAIL: $method $path: $answer" >&2
+        exit 1
+    }
+    printf %s "$answer" | grep -o "\"$field\":\"[^\"]*\"" | head -n 1 | cut -d '"' -f 4
+}
+
+sign_in() {
+    session=$(api POST /sign-in token "{\"username\":\"tester\",\"password\":\"$password\"}")
+}
+
+expect_name() {
+    name=$(api GET /servers name '')
+    if [ "$name" != "$2" ]; then
+        echo "FAIL: $1: expected the name '$2', got '$name'" >&2
+        exit 1
+    fi
+    echo "ok: $1"
+}
+
 ./setup.sh localhost >/dev/null
-docker compose up -d --quiet-pull
+docker compose up -d --build --quiet-pull --wait --wait-timeout 120
 
 # "localhost" gets a certificate from Caddy's own test authority.
 tries=0
@@ -69,6 +94,56 @@ keys_before=$(cat secrets/livekit-keys.yaml)
 ./setup.sh localhost >/dev/null
 [ "$keys_before" = "$(cat secrets/livekit-keys.yaml)" ] || { echo "FAIL: setup.sh replaced the keys" >&2; exit 1; }
 echo "ok: running setup again keeps the keys"
+
+password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
+echo "$password" | docker compose exec -T server /null9-server create-admin tester
+sign_in
+server=$(api POST /servers id '{"name":"Test"}')
+channel=$(api POST "/servers/$server/channels" id '{"name":"lobby","kind":"voice"}')
+call=$(api POST "/channels/$channel/call" token '{}')
+expect "a member's call token is accepted" 200 "https://$site/rtc/validate?access_token=$call"
+
+# The same commands as in docs/self-hosting.md.
+docker compose exec -T database pg_dump -U null9 -Fc null9 > "$work/backup"
+api PATCH "/servers/$server" name '{"name":"Changed after the backup"}' >/dev/null
+if echo "not a backup" | ./restore.sh /dev/stdin >/dev/null 2>&1; then
+    echo "FAIL: restore.sh accepted a file that is not a backup" >&2
+    exit 1
+fi
+expect_name "a bad backup file changes nothing" "Changed after the backup"
+./restore.sh "$work/backup" 2>/dev/null
+signed_out=$session
+expect "restoring signs everyone out" 401 "https://$site/api/v1/me" "$signed_out"
+sign_in
+expect_name "a backup can be restored" Test
+
+postgres_image=$(docker inspect --format '{{.Config.Image}}' "$(docker compose ps -q database)")
+as_server() {
+    docker run --rm --network none --user 65532 -v null9-test_database-socket:/var/run/postgresql \
+        "$postgres_image" psql -d null9 -c 'SELECT 1' -U "$1" >/dev/null 2>&1
+}
+if ! as_server null9 || as_server postgres; then
+    echo "FAIL: the Null9 server has the wrong access to the database" >&2
+    exit 1
+fi
+echo "ok: the Null9 server is not the database's administrator"
+
+# A refused row must not reach the database's log.
+if echo "$password" | docker compose exec -T server /null9-server create-admin tester 2>/dev/null; then
+    echo "FAIL: the same username was created twice" >&2
+    exit 1
+fi
+if ! docker compose logs database | grep -q 'duplicate key' || docker compose logs database | grep -q tester; then
+    echo "FAIL: expected the refused username's error in the database log, without the name" >&2
+    exit 1
+fi
+echo "ok: the database log leaves out what people wrote"
+
+if docker compose logs 2>&1 | grep -qF -e "$session" -e "$signed_out" -e "$call" -e "$password"; then
+    echo "FAIL: a token or password is in the logs" >&2
+    exit 1
+fi
+echo "ok: no token or password in the logs"
 
 printf 'LIVEKIT_API_KEY=%s\nLIVEKIT_API_SECRET=%s\n' "${keys_before%%: *}" "${keys_before#*: }" > "$work/lk.env"
 docker run --rm --network host --env-file "$work/lk.env" -e LIVEKIT_LEGACY_AUTH=1 \

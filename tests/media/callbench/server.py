@@ -28,8 +28,10 @@ SHIPPED_CONFIG = Path(__file__).resolve().parents[3] / "deploy/livekit.yaml"
 
 # The server listens on one loopback address and tells clients to use another,
 # where the relay is. Nothing else listens there, so no call can go around it.
-SERVER_IP = "127.0.0.2"
-RELAY_IP = "127.0.0.1"
+# LiveKit needs an address that a network interface really has, and every machine
+# has 127.0.0.1. The relay's sockets work with any address that starts with 127.
+SERVER_IP = "127.0.0.1"
+RELAY_IP = "127.0.0.2"
 TOKEN_SECONDS = 300
 
 
@@ -79,8 +81,8 @@ def binary():
 
 
 @contextlib.asynccontextmanager
-async def running(keys, cores=None):
-    """Start the server and yield its process. `cores` limits it to those CPUs."""
+async def running(keys):
+    """Start the server and yield its process."""
     config = local_config(yaml.safe_load(SHIPPED_CONFIG.read_text(encoding="utf-8")))
     with tempfile.TemporaryDirectory(prefix="null9-media-") as folder:
         program = Path(folder, "livekit-server")
@@ -93,11 +95,14 @@ async def running(keys, cores=None):
                 program, "--config", settings,
                 env={**os.environ, "LIVEKIT_KEYS": f"{keys.key}: {keys.secret}"},
                 stdout=log, stderr=log,
-                preexec_fn=(lambda: os.sched_setaffinity(0, cores)) if cores else None,
             )
             try:
-                await _answering(process, config["port"], log)
+                await _answering(process, config["port"])
                 yield process
+            except Exception as error:
+                log.seek(0)
+                error.add_note(f"The LiveKit server's log ends with:\n{log.read()[-2000:]}")
+                raise
             finally:
                 await _stop(process)
 
@@ -112,11 +117,10 @@ async def _stop(process):
         await process.wait()
 
 
-async def _answering(process, port, log):
+async def _answering(process, port):
     for _ in range(100):
         if process.returncode is not None:
-            log.seek(0)
-            raise RuntimeError(f"The LiveKit server stopped:\n{log.read()[-2000:]}")
+            raise RuntimeError("The LiveKit server stopped")
         with contextlib.suppress(OSError):
             await asyncio.to_thread(
                 lambda: urllib.request.urlopen(f"http://127.0.0.1:{port}", timeout=1).close()

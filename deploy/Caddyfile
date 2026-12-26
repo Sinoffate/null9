@@ -20,6 +20,9 @@
 	handle @calls {
 		reverse_proxy 127.0.0.1:7880
 	}
+	handle /api/* {
+		reverse_proxy 127.0.0.1:7879
+	}
 	handle / {
 		respond "This is a Null9 server."
 	}

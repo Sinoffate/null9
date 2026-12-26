@@ -12,6 +12,7 @@ use crate::{
     error::{Error, Result},
     extract::{Json, Path},
     permissions::Permissions,
+    servers::ScreenLimits,
 };
 
 type State = axum::extract::State<App>;
@@ -24,6 +25,8 @@ pub struct Call {
     url: String,
     room: String,
     token: String,
+    /// What the app must keep to when sharing a screen.
+    screen_limits: ScreenLimits,
 }
 
 /// What LiveKit reads from the token, in the names it uses.
@@ -62,6 +65,12 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     if kind != Kind::Voice {
         return Err(Error::Forbidden("Text channels do not hold calls."));
     }
+    let screen_limits = sqlx::query_as(
+        "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
+    )
+    .bind(access.server_id)
+    .fetch_one(&mut *db)
+    .await?;
     let Some(config) = &app.config.calls else {
         return Err(Error::Unavailable("Calls are not set up on this server."));
     };
@@ -97,5 +106,5 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     let token = EncodingKey::from_secret(config.api_secret.as_bytes())
         .and_then(|key| encode(&Header::default(), &grant, &key))
         .map_err(|e| Error::Internal(format!("could not sign a call token: {e}")))?;
-    Ok(Json(Call { url: config.public_url.clone(), room, token }))
+    Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
 }
