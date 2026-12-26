@@ -359,7 +359,9 @@ impl Feed {
                     .await?;
                 drop(db);
                 self.cursors.insert(server_id, seq);
-                return self.send(&ToApp::Joined { server_id, seq }).await;
+                self.send(&ToApp::Joined { server_id, seq }).await?;
+                // It may have been looked at already, before the person had joined.
+                return self.update_presence().await;
             };
 
             let rows: Vec<Row> = sqlx::query_as(

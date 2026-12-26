@@ -19,6 +19,8 @@ use crate::{
 const PATIENCE: Duration = Duration::from_secs(2);
 const AT_ONCE: usize = 8;
 const TOKEN_SECONDS: u64 = 60;
+/// Room for far more people than a server can hold.
+const ANSWER_BYTES: usize = 16 * 1024 * 1024;
 
 /// One person in a call, whichever device they use.
 #[derive(Clone, Copy, Default, PartialEq, Serialize)]
@@ -123,7 +125,16 @@ impl Media {
         if reply.status() == StatusCode::NOT_FOUND && method != "ListRooms" {
             return Ok(None);
         }
-        reply.error_for_status().map_err(failed)?.json().await.map(Some).map_err(failed)
+        let mut reply = reply.error_for_status().map_err(failed)?;
+        let mut answer = Vec::new();
+        while let Some(part) = reply.chunk().await.map_err(failed)? {
+            answer.extend_from_slice(&part);
+            if answer.len() > ANSWER_BYTES {
+                return Err(Error::Internal(format!("{method}: the answer is too long")));
+            }
+        }
+        let answer = serde_json::from_slice(&answer);
+        answer.map(Some).map_err(|e| Error::Internal(format!("{method}: {e}")))
     }
 }
 
@@ -146,4 +157,29 @@ fn people(found: Participants) -> BTreeMap<Uuid, InCall> {
             participant.tracks.iter().any(|t| t.source == "SCREEN_SHARE" && !t.muted);
     }
     people
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{Router, routing::post};
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn an_endless_answer_is_cut_off() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let answer = async || format!("{{\"rooms\":[]{}}}", " ".repeat(ANSWER_BYTES));
+        let app = Router::new().route("/twirp/livekit.RoomService/ListRooms", post(answer));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let media = Media::new(CallConfig {
+            public_url: String::new(),
+            url,
+            api_key: "key".into(),
+            api_secret: "test-only-secret-that-is-32-chars-or-more".into(),
+        });
+        let error = media.calls().await.err().unwrap();
+        assert!(format!("{error:?}").contains("too long"), "{error:?}");
+    }
 }

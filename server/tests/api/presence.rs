@@ -122,3 +122,16 @@ async fn people_see_who_is_in_the_calls_of_channels_they_can_see(db: PgPool) {
     media.set(json!({ (lounge.as_str()): [] }));
     bobs.wait_for_presence(&id, &both, json!({})).await;
 }
+
+#[sqlx::test]
+async fn someone_who_joins_a_server_sees_who_is_there(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.admin("bob").await;
+    let _anns = ann.live(json!({})).await;
+    let mut bobs = bob.live(json!({})).await;
+    let code = ann.invite(&id).await;
+    bob.post("/invites/accept", json!({ "code": code })).await.ok(200);
+    bobs.wait_for_presence(&id, &[&ann, &bob], json!({})).await;
+}
