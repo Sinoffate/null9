@@ -360,6 +360,35 @@ async fn joining_a_call_ends_the_whisper_connection_first(db: PgPool) {
     assert_eq!(media.now(&other), json!([host, own]));
 }
 
+/// The server corrects what people may send in a call. Doing that to a whisper connection
+/// would let it hear the call.
+#[sqlx::test]
+async fn a_whisper_connection_is_never_given_more_rights(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let (lounge, other) = (ann.voice_channel(&id).await, make_voice(&ann, &id, "other").await);
+    let bob = server.join(&ann, &id, "bob").await;
+    let mut bobs = Whisperer::new(&bob, &lounge).await;
+    let mut anns = Whisperer::new(&ann, &other).await;
+    bobs.whisper_to(&mut anns, &ann, &other).await;
+    let (right, whisper) = (device(&ann, json!([])).await, extra(&bob).await);
+    let mut wrong = right.clone();
+    wrong["permission"]["can_publish_sources"] = json!(["MICROPHONE"]);
+    // The second time, everything from the first round is done.
+    for _ in 0..2 {
+        media.set(json!({ (other.as_str()): [wrong, whisper] }));
+        let wanted = json!({
+            "can_subscribe": true, "can_publish": true, "can_publish_data": false,
+            "can_publish_sources": right["permission"]["can_publish_sources"],
+        });
+        media.wait_for_permission(&other, &wanted).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(media.now(&other)[1], whisper);
+    }
+}
+
 #[sqlx::test]
 async fn only_the_device_that_whispered_waits_for_the_media_server(db: PgPool) {
     let (media, url) = Media::start().await;
