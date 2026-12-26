@@ -251,6 +251,7 @@ modulo 100,000, with leading zeros.
 
 ## What the Null9 server must do
 
+The exact format is in [call-key-messages.md](call-key-messages.md).
 All messages travel over the app's signed-in connection. MLS messages are opaque bytes
 in the standard encoding.
 
