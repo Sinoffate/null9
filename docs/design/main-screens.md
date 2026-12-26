@@ -11,7 +11,7 @@ interface: the service's own documentation decides the shape.
 ## Rules for every screen
 
 - Mute, deafen and leave are one action away for as long as someone is in a call,
-  whatever else is open.
+  whatever else is open, settings included. The Android call bar holds all three.
 - A sign that someone is talking uses a shape as well as a colour.
 - Desktop and Android have their own layouts, with the same names for things.
 - Everything works by keyboard and screen reader, and with larger text.
@@ -30,10 +30,15 @@ the first screen.
 | --- | --- |
 | Servers someone belongs to | Name and number of people online, for each server |
 | Channels in named groups | Groups, channels, their order, and only those this person may see |
-| People inside each channel | Live joins and leaves, also for people outside the channel |
+| People inside each channel | Live joins and leaves, sent to anyone allowed to see that channel |
 | Who is sharing a screen | Live start and stop |
-| Who is talking | In your own call, from the media server. In other channels, see the open questions |
+| Who is talking | Your own call only, from the media server |
 | Unread channels and mentions | Unread state and mention count, the same on every device |
+
+**Decided by `security-engineer`, 2026-12-26:** people outside a call see who is in
+it, but not who is talking. Speech activity says a lot about a conversation, and
+the server would have to collect it and pass it on. The project owner can overrule
+this.
 
 ## Channel and chat
 
@@ -69,11 +74,16 @@ other screens, and the full call screen has a large hold-to-talk button.
 
 | Shows | Needs |
 | --- | --- |
-| People, talking, muted, deafened | Live state for everyone in the call |
+| People in the call | The encryption group on the device, not the server's list. Anyone able to decrypt the call appears, even if the server says they are not there |
+| Talking, muted, deafened | Live state for everyone in the call |
 | Delay to the server | Measured by the app |
 | Volume for each person | Kept on the device |
 | Whether the call is private | A real check from the call key design, never a fixed label |
+| Call code, opened from the private sign | Six groups of five digits that people can compare |
+| Notice when someone joins, and warnings such as "Tess is on a new device" | Changes to the encryption group |
 | Join, move and leave | A call access token, and a clear reason when refused |
+
+The mockups do not show the call code, the join notice or the warnings yet.
 
 ## Watching a shared screen
 
@@ -105,7 +115,12 @@ People start from a ready-made theme and change it with a live preview. The
 - A theme file holds only named values, such as colours and sizes. It never holds
   code, styles or web addresses, and the app refuses anything it does not know. A
   theme from a stranger must not be able to run anything or contact anyone.
-- A theme cannot hide mute, leave, or the sign that a call is private.
+- A theme file is at most 64 KB. Every number has a fixed range, and a value
+  outside it is refused.
+- Fonts come only from a built-in list. A theme's name has a length limit and is
+  shown as plain text.
+- Mute, deafen, leave, the private sign and security warnings always show, with a
+  minimum contrast that no theme can lower.
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
 
@@ -115,6 +130,8 @@ People start from a ready-made theme and change it with a live preview. The
 - **Loading:** keep the last known list on screen and mark it as updating.
 - **Offline:** if the Null9 server is lost, the call goes on. Chat shows that it
   is waiting, and keeps unsent messages.
+- **Not private:** when the privacy check fails, the app stops sending and says
+  "Not private, microphone stopped".
 - **Reconnecting:** the call bar says so in words, and mute still works.
 - **Errors:** no permission, microphone blocked, and screen capture refused.
 
@@ -122,8 +139,5 @@ People start from a ready-made theme and change it with a live preview. The
 
 - **One kind of channel or two?** The mockups put voice and text in every channel.
   The project owner has been asked.
-- **Who is talking in other channels?** Showing this to people outside a call means
-  the server passes on who speaks and when. `security-engineer` should decide
-  whether that is acceptable. If not, the list shows only who is there.
 - **Sharing a screen from Android.** The roadmap covers desktop only, so the phone's
   Share button stays out of the first version unless that changes.
