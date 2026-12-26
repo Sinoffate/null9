@@ -1,0 +1,80 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:null9/api/live_updates.dart';
+import 'package:null9/api/models.dart';
+
+/// The server's end of live updates.
+class FakeLive {
+  final List<FakeSocket> sockets = [];
+
+  /// Thrown instead of connecting while it is set.
+  Object? failure;
+  int attempts = 0;
+
+  FakeSocket get socket => sockets.last;
+
+  Future<LiveSocket> connect() async {
+    attempts++;
+    if (failure case final failure?) throw failure;
+    sockets.add(FakeSocket());
+    return socket;
+  }
+
+  void push(Json message) => socket._messages.add(jsonEncode(message));
+
+  void ready([Map<String, int> cursors = const {}]) =>
+      push({'type': 'ready', 'cursors': cursors});
+
+  void event(String kind, int seq, {Message? message, String server = 's1'}) =>
+      push({
+        'type': 'event',
+        'server_id': server,
+        'seq': seq,
+        'kind': kind,
+        if (message != null)
+          'message': {
+            'id': message.id,
+            'channel_id': message.channelId,
+            'seq': message.seq,
+            'author_id': message.authorId,
+            'author_username': message.authorId,
+            'author_name': message.authorName,
+            'thread_root_id': message.threadRootId,
+            'body': message.body,
+            'nonce': message.nonce,
+            'created_at': message.createdAt.toUtc().toIso8601String(),
+            'edited_at': message.isEdited ? '2026-12-26T14:00:00Z' : null,
+            'deleted': message.isDeleted,
+            'reply_count': message.replyCount,
+            'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
+            'last_reply_by': message.lastReplyBy,
+          },
+      });
+
+  void drop([int? code]) {
+    socket.closeCode = code;
+    unawaited(socket._messages.close());
+  }
+}
+
+class FakeSocket implements LiveSocket {
+  final _messages = StreamController<String>();
+  final List<Object?> sent = [];
+  bool isClosed = false;
+
+  @override
+  int? closeCode;
+
+  @override
+  Stream<String> get messages => _messages.stream;
+
+  @override
+  void send(String message) => sent.add(jsonDecode(message));
+
+  @override
+  void close() {
+    isClosed = true;
+    unawaited(_messages.close());
+  }
+}

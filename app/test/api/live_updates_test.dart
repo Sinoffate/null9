@@ -1,0 +1,123 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/live_updates.dart';
+import 'package:null9/api/null9_api.dart';
+
+import '../fake_live.dart';
+
+void main() {
+  late FakeLive server;
+  late LiveUpdates live;
+  late List<LiveUpdate> updates;
+  late Map<String, int> cursors;
+  var signedOut = 0;
+
+  setUp(() {
+    server = FakeLive();
+    updates = [];
+    cursors = {'s1': 5};
+    signedOut = 0;
+    live = LiveUpdates(
+      connect: server.connect,
+      cursors: () => cursors,
+      onUpdate: updates.add,
+      onSignedOut: () => signedOut++,
+    );
+  });
+
+  // testWidgets gives control over time.
+  testWidgets('resumes from the cursors and passes updates on', (tester) async {
+    live.start();
+    await tester.pump();
+    expect(server.socket.sent, [
+      {
+        'type': 'resume',
+        'cursors': {'s1': 5},
+      },
+    ]);
+    expect(live.status.value.isConnected, isFalse);
+    server.ready({'s1': 6});
+    server.event('channels_changed', 7);
+    server.push({'type': 'something_new'});
+    server.push({'type': 'removed', 'server_id': 's1'});
+    await tester.pump();
+    expect(live.status.value.isConnected, isTrue);
+    expect(updates, [isA<LiveReady>(), isA<LiveEvent>(), isA<LiveRemoved>()]);
+    live.stop();
+  });
+
+  testWidgets('connects again with new cursors, waiting longer each time', (
+    tester,
+  ) async {
+    live.start();
+    await tester.pump();
+    server.ready();
+    await tester.pump();
+    cursors = {'s1': 9};
+    server
+      ..failure = ApiException.offline
+      ..drop(1012);
+    await tester.pump();
+    expect(live.status.value.isConnected, isFalse);
+    expect(live.status.value.retryAt, isNotNull);
+    await tester.pump(const Duration(seconds: 60));
+    final early = server.attempts;
+    expect(early, inInclusiveRange(4, 12));
+    await tester.pump(const Duration(seconds: 60));
+    expect(server.attempts - early, inInclusiveRange(1, 4));
+    server.failure = null;
+    await tester.pump(const Duration(seconds: 40));
+    expect((server.socket.sent.single! as Map)['cursors'], {'s1': 9});
+    live.stop();
+  });
+
+  testWidgets('treats something unreadable as a lost connection', (
+    tester,
+  ) async {
+    live.start();
+    await tester.pump();
+    server.push({'type': 'event'});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(server.sockets.first.isClosed, isTrue);
+    expect(server.sockets, hasLength(2));
+    live.stop();
+  });
+
+  testWidgets('tries at once when asked', (tester) async {
+    server.failure = ApiException.offline;
+    live.start();
+    await tester.pump();
+    server.failure = null;
+    live.tryNow();
+    await tester.pump();
+    expect(server.sockets, hasLength(1));
+    live.stop();
+  });
+
+  testWidgets('stops when the session has ended', (tester) async {
+    live.start();
+    await tester.pump();
+    server.drop(4001);
+    await tester.pump(const Duration(minutes: 2));
+    expect(signedOut, 1);
+    expect(server.attempts, 1);
+  });
+
+  testWidgets('stops when the server refuses the token', (tester) async {
+    server.failure = const ApiException(ApiProblem.signedOut, 'Signed out.');
+    live.start();
+    await tester.pump(const Duration(minutes: 2));
+    expect(signedOut, 1);
+    expect(server.attempts, 1);
+  });
+
+  testWidgets('does nothing after it was stopped', (tester) async {
+    live.start();
+    await tester.pump();
+    live.stop();
+    await tester.pump(const Duration(minutes: 2));
+    expect(server.attempts, 1);
+    expect(server.socket.isClosed, isTrue);
+    expect(updates, isEmpty);
+  });
+}

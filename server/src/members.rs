@@ -11,6 +11,8 @@ use crate::{
     error::{Error, Result},
     events::{self, Event},
     extract::{Json, Path, Query},
+    log::Entry,
+    overrides,
     permissions::Permissions,
     text,
 };
@@ -95,6 +97,9 @@ pub async fn remove(
     if !remove_member(&mut tx, server_id, user_id).await? {
         return Err(Error::NotFound);
     }
+    if user_id != caller.user_id {
+        Entry::new("member_kicked").person(user_id).add(&mut tx, &access).await?;
+    }
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -136,18 +141,21 @@ pub async fn ban(
     let banned = sqlx::query(
         "INSERT INTO bans (server_id, user_id, banned_by, reason)
          SELECT $1, id, $3, $4 FROM users WHERE id = $2
-         ON CONFLICT (server_id, user_id) DO UPDATE SET reason = excluded.reason",
+         ON CONFLICT (server_id, user_id) DO UPDATE
+             SET reason = excluded.reason, banned_by = excluded.banned_by",
     )
     .bind(server_id)
     .bind(user_id)
     .bind(caller.user_id)
-    .bind(reason)
+    .bind(&reason)
     .execute(&mut *tx)
     .await?;
     if banned.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
     remove_member(&mut tx, server_id, user_id).await?;
+    let entry = Entry::new("member_banned").person(user_id).detail("reason", reason);
+    entry.add(&mut tx, &access).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -157,15 +165,20 @@ pub async fn unban(
     caller: Caller,
     Path((server_id, user_id)): Path<(Uuid, Uuid)>,
 ) -> Result<StatusCode> {
-    let mut db = app.db.acquire().await?;
-    let access = Access::load(&mut db, server_id, caller.user_id).await?;
+    let mut tx = app.db.begin().await?;
+    let access = overrides::lock(&mut tx, server_id, caller).await?;
     access.require(Permissions::BAN_MEMBERS)?;
     let removed = sqlx::query("DELETE FROM bans WHERE server_id = $1 AND user_id = $2")
         .bind(server_id)
         .bind(user_id)
-        .execute(&mut *db)
+        .execute(&mut *tx)
         .await?;
-    if removed.rows_affected() == 0 { Err(Error::NotFound) } else { Ok(StatusCode::NO_CONTENT) }
+    if removed.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
+    Entry::new("member_unbanned").person(user_id).add(&mut tx, &access).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Returns false if they were not a member. Their invites go too, so that they
@@ -184,6 +197,7 @@ async fn remove_member(db: &mut PgConnection, server_id: Uuid, user_id: Uuid) ->
         .bind(user_id)
         .execute(&mut *db)
         .await?;
+    overrides::forget_allowed(db, server_id, user_id).await?;
     events::emit(db, server_id, Event::MemberLeft(user_id)).await?;
     Ok(true)
 }

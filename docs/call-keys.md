@@ -302,9 +302,8 @@ From step 3 it also stores each device's public key, next to the session.
 
 - **Whoever runs the server** can see who is in a call, who speaks and when, and packet
   sizes. LiveKit reads a loudness value from each audio packet, so turning off quiet
-  detection would not hide this. A constant bitrate hides what packet sizes reveal, at
-  no measured cost in quality. The app does not use one yet. See
-  [voice settings](voice-settings.md).
+  detection would not hide this. The app sends voice at a constant bitrate, which hides
+  what packet sizes reveal. See [voice settings](voice-settings.md).
 - **A member faking another member.** Everyone in a call can work out every sender's
   key, so someone who also controls the media server could fake another member's audio.
 - **A member disrupting a call.** Someone allowed into a call can interrupt it, with
@@ -333,7 +332,7 @@ From step 3 it also stores each device's public key, next to the session.
 
 ## What gets built when
 
-| Step 2 | Step 3 | Step 4 |
+| Step 2 | Step 3 | Step 7 |
 | --- | --- | --- |
 | The group, commits, welcomes and recovery | Device keys remembered between calls | Outside security review |
 | Keys for each sender, changed on every join and leave | Verifying a person once | Protection against future quantum computers, if the standard is ready |

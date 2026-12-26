@@ -1,0 +1,274 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../state/session.dart';
+import '../state/timeline.dart';
+import '../theme/palette.dart';
+import 'message_text.dart';
+import 'parts.dart';
+
+String timeOf(BuildContext context, DateTime time) =>
+    TimeOfDay.fromDateTime(time).format(context);
+
+String repliesText(int count) => count == 1 ? '1 reply' : '$count replies';
+
+/// One message, with what can be done to it.
+class MessageTile extends StatefulWidget {
+  const MessageTile({
+    super.key,
+    required this.session,
+    required this.message,
+    this.isInThread = false,
+    this.onEdit,
+    this.onDelete,
+  });
+
+  final Session session;
+  final Message message;
+  final bool isInThread;
+
+  /// Null when this person may not.
+  final VoidCallback? onEdit;
+  final VoidCallback? onDelete;
+
+  @override
+  State<MessageTile> createState() => _MessageTileState();
+}
+
+class _MessageTileState extends State<MessageTile> {
+  final _menuFocus = FocusNode();
+  bool _isPointedAt = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _menuFocus.addListener(_onFocus);
+  }
+
+  void _onFocus() => setState(() {});
+
+  @override
+  void dispose() {
+    _menuFocus.dispose();
+    super.dispose();
+  }
+
+  Widget _menu() {
+    final session = widget.session;
+    final message = widget.message;
+    final items = [
+      if (!widget.isInThread && !message.isDeleted)
+        MenuItemButton(
+          onPressed: () => session.openThread(message),
+          child: const Text('Reply in a thread'),
+        ),
+      if (!message.isDeleted)
+        MenuItemButton(
+          onPressed: () => Clipboard.setData(
+            ClipboardData(text: readMentions(message.body, session.usernameOf)),
+          ),
+          child: const Text('Copy text'),
+        ),
+      if (widget.onEdit case final edit? when !message.isDeleted)
+        MenuItemButton(onPressed: edit, child: const Text('Edit')),
+      if (widget.onDelete case final delete? when !message.isDeleted)
+        MenuItemButton(onPressed: delete, child: const Text('Delete')),
+    ];
+    if (items.isEmpty) return const SizedBox(width: 40);
+    // Nothing hovers over a touch screen.
+    final isShown =
+        _isPointedAt ||
+        _menuFocus.hasFocus ||
+        defaultTargetPlatform == TargetPlatform.android;
+    return MenuAnchor(
+      childFocusNode: _menuFocus,
+      menuChildren: items,
+      builder: (context, menu, _) => Opacity(
+        opacity: isShown || menu.isOpen ? 1 : 0,
+        alwaysIncludeSemantics: true,
+        child: IconButton(
+          focusNode: _menuFocus,
+          tooltip: 'Message options',
+          color: context.palette.muted,
+          icon: const Icon(Icons.more_horiz),
+          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final session = widget.session;
+    final message = widget.message;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isPointedAt = true),
+      onExit: (_) => setState(() => _isPointedAt = false),
+      child: MessageFrame(
+        authorId: message.authorId,
+        name: message.authorId == session.account.id
+            ? 'You'
+            : message.authorName,
+        time: message.createdAt,
+        detail: message.isEdited && !message.isDeleted ? 'edited' : null,
+        trailing: _menu(),
+        children: [
+          if (message.isDeleted)
+            Text(
+              'This message was deleted.',
+              style: TextStyle(fontSize: 16, color: palette.muted),
+            )
+          else
+            MessageText(message.body, nameOf: session.nameOf),
+          if (message.replyCount > 0 && !widget.isInThread)
+            _Replies(session: session, message: message),
+        ],
+      ),
+    );
+  }
+}
+
+/// A picture, a name and a time, with something under them.
+class MessageFrame extends StatelessWidget {
+  const MessageFrame({
+    super.key,
+    required this.authorId,
+    required this.name,
+    required this.time,
+    this.detail,
+    this.trailing,
+    required this.children,
+  });
+
+  final String authorId;
+  final String name;
+  final DateTime time;
+  final String? detail;
+  final Widget? trailing;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = TextStyle(fontSize: 13, color: context.palette.muted);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Avatar(id: authorId, name: name),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [
+              Wrap(
+                spacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.end,
+                children: [
+                  Text(
+                    name,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  Text(timeOf(context, time), style: small),
+                  if (detail case final detail?) Text(detail, style: small),
+                ],
+              ),
+              ...children,
+            ],
+          ),
+        ),
+        ?trailing,
+      ],
+    );
+  }
+}
+
+class _Replies extends StatelessWidget {
+  const _Replies({required this.session, required this.message});
+
+  final Session session;
+  final Message message;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final by = message.lastReplyBy;
+    final at = message.lastReplyAt;
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        backgroundColor: palette.panel,
+        side: BorderSide(color: palette.line),
+        minimumSize: const Size(48, 40),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+      ),
+      onPressed: () => session.openThread(message),
+      child: Text.rich(
+        TextSpan(
+          text: repliesText(message.replyCount),
+          children: [
+            if (by != null && at != null)
+              TextSpan(
+                text:
+                    '  Last from '
+                    '${by == session.account.id ? 'you' : session.nameOf(by)}, '
+                    '${timeOf(context, at)}',
+                style: TextStyle(
+                  color: palette.muted,
+                  fontWeight: FontWeight.normal,
+                ),
+              ),
+          ],
+        ),
+        style: const TextStyle(fontSize: 14),
+      ),
+    );
+  }
+}
+
+/// A message that the server does not have yet.
+class PendingTile extends StatelessWidget {
+  const PendingTile({
+    super.key,
+    required this.session,
+    required this.message,
+    required this.onRetry,
+    required this.onTakeBack,
+  });
+
+  final Session session;
+  final PendingMessage message;
+  final VoidCallback onRetry;
+  final VoidCallback onTakeBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MessageFrame(
+      authorId: session.account.id,
+      name: 'You',
+      time: message.createdAt,
+      children: [
+        MessageText(message.body, nameOf: session.nameOf),
+        if (message.problem case final problem?) ...[
+          Problem('Not sent. $problem'),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(onPressed: onRetry, child: const Text('Try again')),
+              TextButton(onPressed: onTakeBack, child: const Text('Change it')),
+            ],
+          ),
+        ] else
+          Text(
+            message.isWaiting ? 'Waiting to send' : 'Sending…',
+            style: TextStyle(fontSize: 14, color: palette.muted),
+          ),
+      ],
+    );
+  }
+}

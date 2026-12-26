@@ -23,7 +23,8 @@ would warn us.
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
 | flutter_rust_bridge_hooks | 2.13.0 | MIT | Not in a database we could reach | Builds the Rust library as part of the app, with native_toolchain_rust 1.2.0 (MIT). Both run only while building |
-| flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the device key in the system's key store |
+| flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the session, and later the device key, in the system's key store. Linux needs `libsecret` |
+| Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
@@ -54,5 +55,6 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
 ## Licences
 
 Everything above can be used in a project under any licence we are likely to choose.
+The fonts may be shipped with the app but not sold alone.
 Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
 to publish any changes to its own files.

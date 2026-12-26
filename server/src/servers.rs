@@ -1,5 +1,6 @@
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -10,6 +11,7 @@ use crate::{
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path},
+    log::Entry,
     permissions::Permissions,
     roles::{self, Role},
     text, threads,
@@ -66,6 +68,9 @@ pub struct Details {
     server: Server,
     /// What the caller may do in the server as a whole.
     permissions: Permissions,
+    /// When the caller's timeout ends, if they have one.
+    #[serde(with = "time::serde::rfc3339::option")]
+    timed_out_until: Option<OffsetDateTime>,
     roles: Vec<Role>,
     groups: Vec<Group>,
     /// Only the channels the caller can see.
@@ -169,6 +174,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     Ok(Details {
         server,
         permissions: access.server,
+        timed_out_until: access.timed_out_until,
         roles,
         groups,
         channels,
@@ -191,12 +197,19 @@ pub async fn update(
     events::lock_server(&mut tx, id).await?;
     let access = Access::load(&mut tx, id, caller.user_id).await?;
     access.require(Permissions::MANAGE_SERVER)?;
+    let old_name: String = sqlx::query_scalar("SELECT name FROM servers WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let mut entry =
+        Entry::new("server_updated").change("name", &old_name, name.as_ref().unwrap_or(&old_name));
     sqlx::query("UPDATE servers SET name = coalesce($2, name) WHERE id = $1")
         .bind(id)
         .bind(name)
         .execute(&mut *tx)
         .await?;
     if let Some(limits) = body.screen_limits {
+        entry = entry.detail("screen_limits", &limits);
         sqlx::query(
             "UPDATE servers SET screen_max_height = $2, screen_max_fps = $3, screen_max_kbps = $4
              WHERE id = $1",
@@ -208,6 +221,7 @@ pub async fn update(
         .execute(&mut *tx)
         .await?;
     }
+    entry.add_if_changed(&mut tx, &access).await?;
     events::emit(&mut tx, id, Event::ServerUpdated).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -232,13 +246,15 @@ pub async fn change_owner(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
-    require_owner(&Access::load(&mut tx, id, caller.user_id).await?)?;
+    let access = Access::load(&mut tx, id, caller.user_id).await?;
+    require_owner(&access)?;
     Access::load(&mut tx, id, body.user_id).await?;
     sqlx::query("UPDATE servers SET owner_id = $2 WHERE id = $1")
         .bind(id)
         .bind(body.user_id)
         .execute(&mut *tx)
         .await?;
+    Entry::new("owner_changed").person(body.user_id).add(&mut tx, &access).await?;
     events::emit(&mut tx, id, Event::ServerUpdated).await?;
     events::emit(&mut tx, id, Event::AccessChanged).await?;
     tx.commit().await?;

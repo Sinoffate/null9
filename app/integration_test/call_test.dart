@@ -32,6 +32,43 @@ extension on LiveKitCallService {
       state.value.people.where((person) => person.isMe).firstOrNull;
 }
 
+/// How much of our own voice was sent, a few times a second for [time]: the packets, and
+/// the bytes in them, since the last look.
+Future<List<({int packets, int bytes})>> _voiceSent(
+  LiveKitCallService person,
+  Duration time,
+) async {
+  final sender = person
+      .room!
+      .localParticipant!
+      .audioTrackPublications
+      .single
+      .track!
+      .transceiver!
+      .sender;
+  final sent = <({int packets, int bytes})>[];
+  ({int packets, int bytes})? last;
+  final clock = Stopwatch()..start();
+  while (clock.elapsed < time) {
+    final voice = (await sender.getStats())
+        .firstWhere((report) => report.type == 'outbound-rtp')
+        .values;
+    final now = (
+      packets: (voice['packetsSent'] as num).toInt(),
+      bytes: (voice['bytesSent'] as num).toInt(),
+    );
+    if (last != null && now.packets > last.packets) {
+      sent.add((
+        packets: now.packets - last.packets,
+        bytes: now.bytes - last.bytes,
+      ));
+    }
+    last = now;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  return sent;
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -78,6 +115,36 @@ void main() {
     await a.leave();
     expect(a.state.value.phase, CallPhase.idle);
     await _until('b sees a gone', () => b.other == null);
+  });
+
+  testWidgets('packet sizes say nothing about the voice', (tester) async {
+    Future<void> expectOneSize() async {
+      // The size settles once the connection knows how much it can carry.
+      await Future<void>.delayed(const Duration(seconds: 5));
+      final sent = await _voiceSent(a, const Duration(seconds: 5));
+      final packets = sent.fold(0, (sum, now) => sum + now.packets);
+      expect(packets, greaterThan(200), reason: 'The microphone hears nothing');
+      expect({for (final now in sent) now.bytes / now.packets}, hasLength(1));
+    }
+
+    await bothJoin();
+    await expectOneSize();
+    await a.room!.sendSimulateScenario(fullReconnect: true);
+    await _until(
+      'a is reconnecting',
+      () => a.state.value.phase == CallPhase.reconnecting,
+    );
+    await _until('a is back', () => a.me?.isEncrypted ?? false);
+    await expectOneSize();
+  });
+
+  testWidgets('almost nothing is sent while muted', (tester) async {
+    await bothJoin();
+    await a.setMuted(true);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final sent = await _voiceSent(a, const Duration(seconds: 4));
+    // Talking takes 200 packets. Quiet still takes a few, all alike.
+    expect(sent.fold(0, (sum, now) => sum + now.packets), lessThan(40));
   });
 
   testWidgets('someone with another test key is never played', (tester) async {
