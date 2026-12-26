@@ -14,7 +14,6 @@ use crate::{
     error::{Error, Result, invalid, is_duplicate},
     events::{self, Event, Personal},
     extract::{Json, Path, Query},
-    files::{self, File},
     permissions::Permissions,
     text, threads,
 };
@@ -41,7 +40,6 @@ pub struct Message {
     #[serde(with = "time::serde::rfc3339::option")]
     pub edited_at: Option<OffsetDateTime>,
     pub deleted: bool,
-    pub files: sqlx::types::Json<Vec<File>>,
     pub reply_count: i64,
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
@@ -55,9 +53,6 @@ macro_rules! select_messages {
             "SELECT m.id, m.channel_id, m.seq, m.author_id, u.username AS author_username,
                  u.display_name AS author_name, m.thread_root_id, m.body, m.nonce, m.created_at,
                  m.edited_at, m.deleted_at IS NOT NULL AS deleted, replies.count AS reply_count,
-                 coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
-                         'size', f.size) ORDER BY f.position)
-                     FROM files f WHERE f.message_id = m.id), '[]') AS files,
                  replies.last AS last_reply_at, replies.last_by AS last_reply_by
              FROM messages m JOIN users u ON u.id = m.author_id
              CROSS JOIN LATERAL (
@@ -89,13 +84,9 @@ pub struct Messages {
 
 #[derive(Deserialize)]
 pub struct Create {
-    #[serde(default)]
     body: String,
     nonce: Uuid,
     thread_root_id: Option<Uuid>,
-    /// Files uploaded to this channel beforehand.
-    #[serde(default)]
-    file_ids: Vec<Uuid>,
 }
 
 #[derive(Deserialize)]
@@ -233,8 +224,7 @@ pub async fn create(
     Json(body): Json<Create>,
 ) -> Result<(StatusCode, Json<Message>)> {
     app.limits.message(caller.user_id)?;
-    text::message(&body.body, !body.file_ids.is_empty())?;
-    text::at_most("The number of files", body.file_ids.len(), files::FILES_PER_MESSAGE)?;
+    text::message(&body.body)?;
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES)?;
@@ -300,9 +290,6 @@ pub async fn create(
         other => other?,
     };
     set_mentions(&mut tx, access.server_id, id, &body.body).await?;
-    if !body.file_ids.is_empty() {
-        files::attach(&mut tx, &body.file_ids, id, channel_id, caller.user_id).await?;
-    }
     if let Some(root_id) = body.thread_root_id {
         threads::follow_after_reply(&mut tx, root_id, channel_id, &access, seq).await?;
     }
@@ -321,12 +308,12 @@ pub async fn update(
     Json(body): Json<Update>,
 ) -> Result<Json<Message>> {
     app.limits.message(caller.user_id)?;
+    text::message(&body.body)?;
     let mut tx = app.db.begin().await?;
     let (message, access) = lock_message(&mut tx, message_id, caller.user_id).await?;
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the author can edit a message."));
     }
-    text::message(&body.body, !message.files.is_empty())?;
     access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
     let changed = sqlx::query(
         "UPDATE messages SET body = $2, edited_at = now() WHERE id = $1 AND deleted_at IS NULL",
@@ -346,7 +333,7 @@ pub async fn update(
     Ok(Json(message))
 }
 
-/// Erases the text and files at once. An empty record stays so that threads hold together
+/// Erases the text at once. An empty record stays so that threads hold together
 /// and apps that were offline learn of it.
 pub async fn delete(
     app: State,
@@ -366,14 +353,9 @@ pub async fn delete(
     .await?;
     if deleted.rows_affected() > 0 {
         set_mentions(&mut tx, access.server_id, message_id, "").await?;
-        sqlx::query("DELETE FROM files WHERE message_id = $1")
-            .bind(message_id)
-            .execute(&mut *tx)
-            .await?;
         let event = Event::MessageUpdated { channel: message.channel_id, message: message_id };
         events::emit(&mut tx, access.server_id, event).await?;
         tx.commit().await?;
-        app.wake_file_removal();
     }
     Ok(StatusCode::NO_CONTENT)
 }

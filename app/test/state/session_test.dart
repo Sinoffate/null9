@@ -1,0 +1,308 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/state/session.dart';
+
+import '../fake_call_service.dart';
+import '../fake_live.dart';
+import '../fake_null9_api.dart';
+
+void main() {
+  late FakeNull9Api api;
+  late FakeLive live;
+  late FakeCallService calls;
+  late Session session;
+
+  setUp(() {
+    api = FakeNull9Api();
+    live = FakeLive();
+    calls = FakeCallService();
+    session = Session(
+      address: ServerAddress.parse('voice.example.org'),
+      api: api,
+      account: FakeNull9Api.ann,
+      connectLive: live.connect,
+      calls: calls,
+      onSignedOut: () {},
+    );
+    addTearDown(() => session.dispose());
+  });
+
+  Future<void> start() async {
+    session.start();
+    await pumpEventQueue();
+    live.ready({'s1': 100});
+    await pumpEventQueue();
+  }
+
+  Channel channel(String id) =>
+      session.server!.channels.firstWhere((c) => c.id == id);
+
+  test('opens the first server and its first text channel', () async {
+    await start();
+    expect(session.server!.name, 'nullHybrid');
+    expect(session.channel!.id, 'netcode');
+    expect(session.timeline!.isLoaded, isTrue);
+    expect((live.socket.sent.single! as Map)['cursors'], {'s1': 100});
+    expect(session.nameOf('ben'), 'Ben');
+  });
+
+  test('keeps trying when it starts offline', () async {
+    api.failure = ApiException.offline;
+    session.start();
+    await pumpEventQueue();
+    expect(session.problem, ApiException.offline);
+    api.failure = null;
+    session.tryNow();
+    await pumpEventQueue();
+    expect(session.problem, isNull);
+    expect(session.server, isNotNull);
+  });
+
+  group('unread', () {
+    test('counts live messages in other channels, and mentions', () async {
+      await start();
+      for (final body in ['a', 'hi <@ann>']) {
+        final message = api.post('releases', body);
+        live.event('message_created', message.seq, message: message);
+      }
+      await pumpEventQueue();
+      expect(channel('releases').unread, 2);
+      expect(channel('releases').mentions, 1);
+    });
+
+    test('leaves out your own messages, replies and repeats', () async {
+      await start();
+      final mine = api.post('releases', 'mine', by: 'ann');
+      final root = api.post('releases', 'root');
+      final reply = api.post('releases', 'reply', root: root.id);
+      for (final message in [mine, root, root, reply]) {
+        live.event('message_created', message.seq, message: message);
+      }
+      await pumpEventQueue();
+      expect(channel('releases').unread, 1);
+    });
+
+    test('keeps what arrives while the server is loading again', () async {
+      await start();
+      final hold = api.holdServers = Completer();
+      live.event('channels_changed', 101);
+      await pumpEventQueue();
+      final message = api.post('releases', 'hello');
+      live.event('message_created', message.seq + 1, message: message);
+      await pumpEventQueue();
+      hold.complete();
+      await pumpEventQueue();
+      expect(channel('releases').unread, 1);
+    });
+
+    test('stays clear when a message was read before its update', () async {
+      final message = api.post('netcode', 'hello');
+      await start();
+      session.markRead();
+      live.event('message_created', message.seq, message: message);
+      await pumpEventQueue();
+      expect(channel('netcode').unread, 0);
+    });
+
+    test('is loaded again after a lost connection', () async {
+      await start();
+      live.drop();
+      await pumpEventQueue();
+      api.log.clear();
+      session.tryNow();
+      await pumpEventQueue();
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      expect(api.log, contains('server s1'));
+    });
+
+    test('clears once read, here and on the server', () async {
+      await start();
+      final message = api.post('netcode', 'hello');
+      live.event('message_created', message.seq, message: message);
+      await pumpEventQueue();
+      expect(channel('netcode').unread, 1);
+      session.markRead();
+      expect(channel('netcode').unread, 0);
+      expect(api.log, contains('read netcode ${message.seq}'));
+      final requests = api.log.length;
+      session.markRead();
+      expect(api.log, hasLength(requests), reason: 'nothing new to mark');
+    });
+
+    test('loads the counts again when another device reads', () async {
+      await start();
+      api.log.clear();
+      live.push({'type': 'channel_read', 'channel_id': 'releases', 'seq': 99});
+      await pumpEventQueue();
+      expect(api.log, ['server s1']);
+    });
+  });
+
+  test('shows live messages in the open channel', () async {
+    await start();
+    final message = api.post('netcode', 'hello');
+    live.event('message_created', message.seq, message: message);
+    await pumpEventQueue();
+    expect(session.timeline!.messages.single.body, 'hello');
+  });
+
+  test('resumes after the last event it saw', () async {
+    await start();
+    live.event('member_joined', 140);
+    live.drop();
+    await pumpEventQueue();
+    session.tryNow();
+    await pumpEventQueue();
+    expect((live.socket.sent.single! as Map)['cursors'], {'s1': 140});
+  });
+
+  test('loads everything again when too much was missed', () async {
+    await start();
+    api.post('netcode', 'missed');
+    live.push({'type': 'resync', 'server_id': 's1', 'seq': 900});
+    await pumpEventQueue();
+    expect(session.timeline!.messages.single.body, 'missed');
+  });
+
+  test('sends waiting messages when the connection is back', () async {
+    await start();
+    api.failure = ApiException.offline;
+    await session.timeline!.send('Hi');
+    api.failure = null;
+    live.drop();
+    await pumpEventQueue();
+    session.tryNow();
+    await pumpEventQueue();
+    live.ready();
+    await pumpEventQueue();
+    expect(api.posted.single.body, 'Hi');
+    expect(session.timeline!.pending, isEmpty);
+  });
+
+  test('follows servers being joined and left', () async {
+    await start();
+    await session.acceptInvite('c0de');
+    expect(session.server!.name, 'Friday raids');
+    expect(session.channel, isNull);
+    live.push({'type': 'removed', 'server_id': 's2'});
+    await pumpEventQueue();
+    expect(session.server!.name, 'nullHybrid');
+    expect(session.servers, hasLength(1));
+  });
+
+  test('closes a channel that was deleted or hidden', () async {
+    await start();
+    session.selectChannel('releases');
+    final old = api.serverList.single;
+    api.serverList = [
+      ServerDetails(
+        id: old.id,
+        name: old.name,
+        seq: 105,
+        channels: old.channels.where((c) => c.id != 'releases').toList(),
+      ),
+    ];
+    live.event('channels_changed', 105);
+    await pumpEventQueue();
+    expect(session.channel!.id, 'netcode');
+  });
+
+  group('threads', () {
+    test('open beside the channel and take live replies', () async {
+      await start();
+      final root = api.post('netcode', 'root');
+      live.event('message_created', root.seq, message: root);
+      await pumpEventQueue();
+      session.openThread(session.timeline!.messages.single);
+      await pumpEventQueue();
+      final reply = api.post('netcode', 'reply', root: root.id);
+      live.event('message_created', reply.seq, message: reply);
+      await pumpEventQueue();
+      expect(session.thread!.messages.single.body, 'reply');
+      expect(session.thread!.root!.replyCount, 1);
+      expect(session.timeline!.messages.single.replyCount, 1);
+      session.selectChannel('releases');
+      expect(session.thread, isNull);
+    });
+
+    test('lower the count when a reply is deleted', () async {
+      final root = api.post('netcode', 'root');
+      final reply = api.post('netcode', 'reply', root: root.id);
+      await start();
+      expect(session.timeline!.messages.single.replyCount, 1);
+      await api.delete(reply.id);
+      final deleted = api.posted.last;
+      api.posted[0] = root;
+      live.event('message_updated', 110, message: deleted);
+      await pumpEventQueue();
+      expect(session.timeline!.messages.single.replyCount, 0);
+    });
+  });
+
+  group('calls', () {
+    const key = 'correct horse battery';
+
+    test('join with an access token from the server', () async {
+      await start();
+      await session.joinCall(channel('workshop'), testKey: key);
+      expect(api.log, contains('call workshop'));
+      expect(session.callChannel!.id, 'workshop');
+      expect(calls.state.value.phase, CallPhase.inCall);
+      await session.leaveCall();
+      expect(session.callChannel, isNull);
+    });
+
+    test('leave the old channel before joining a new one', () async {
+      await start();
+      await session.joinCall(channel('workshop'), testKey: key);
+      await session.joinCall(channel('workshop'), testKey: key);
+      expect(calls.leaveCount, 1);
+    });
+
+    test('are over when the call service says so', () async {
+      await start();
+      await session.joinCall(channel('workshop'), testKey: key);
+      calls.state.value = const CallState(notice: 'The call ended.');
+      expect(session.callChannel, isNull);
+    });
+
+    test('are left when you lose access to the channel', () async {
+      await start();
+      await session.joinCall(channel('workshop'), testKey: key);
+      live.push({'type': 'removed', 'server_id': 's1'});
+      await pumpEventQueue();
+      expect(calls.leaveCount, 1);
+    });
+
+    test('are left when signing out', () async {
+      await start();
+      await session.joinCall(channel('workshop'), testKey: key);
+      session.dispose();
+      expect(calls.leaveCount, 1);
+      session = Session(
+        address: ServerAddress.parse('voice.example.org'),
+        api: api,
+        account: FakeNull9Api.ann,
+        connectLive: live.connect,
+        calls: calls,
+        onSignedOut: () {},
+      );
+    });
+  });
+
+  test('says when it cannot load a server, then recovers', () async {
+    final hold = Completer<void>();
+    api.holdPages = hold;
+    await start();
+    expect(session.timeline!.isLoaded, isFalse);
+    hold.complete();
+    await pumpEventQueue();
+    expect(session.timeline!.isLoaded, isTrue);
+  });
+}

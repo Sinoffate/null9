@@ -141,7 +141,6 @@ fn explain(error: Error) -> String {
         Error::Unauthorized(m)
         | Error::Forbidden(m)
         | Error::Conflict(m)
-        | Error::Gone(m)
         | Error::Unavailable(m) => m.into(),
         Error::NotFound => "There is no such account.".into(),
         Error::TooManyRequests => "Too many requests.".into(),

@@ -11,6 +11,9 @@ use crate::error::{Error, Result};
 
 const CHANNEL: &str = "null9";
 
+/// How long an app can be away and still catch up without loading everything again.
+const KEEP: &str = "7 days";
+
 /// Tells live connections that there may be something to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Wake {
@@ -156,7 +159,7 @@ async fn listen_once(db: &PgPool, wakes: &broadcast::Sender<Wake>) -> sqlx::Resu
     }
 }
 
-/// Removes old events, sessions, invites and unsent files once an hour, for ever.
+/// Removes old events and sessions once an hour, for ever.
 pub async fn clean_up(db: PgPool) {
     let mut hourly = tokio::time::interval(Duration::from_secs(3600));
     loop {
@@ -168,21 +171,11 @@ pub async fn clean_up(db: PgPool) {
 }
 
 pub async fn clean_up_once(db: &PgPool) -> sqlx::Result<()> {
-    // A few at a time: a backlog must not run into the database's time limit, because
-    // then every later attempt would too.
-    for query in [
-        "DELETE FROM events WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM events WHERE created_at < now() - interval '7 days' LIMIT 5000))",
-        "DELETE FROM sessions WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM sessions WHERE expires_at < now() LIMIT 5000))",
-        "DELETE FROM invites WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM invites WHERE expires_at < now() LIMIT 5000))",
-        // Files that were announced or uploaded, but never sent.
-        "DELETE FROM files WHERE ctid = ANY(ARRAY(
-             SELECT ctid FROM files WHERE message_id IS NULL
-                 AND created_at < now() - interval '1 day' LIMIT 5000))",
-    ] {
-        while sqlx::query(query).execute(db).await?.rows_affected() > 0 {}
-    }
+    sqlx::query("DELETE FROM events WHERE created_at < now() - $1::text::interval")
+        .bind(KEEP)
+        .execute(db)
+        .await?;
+    sqlx::query("DELETE FROM sessions WHERE expires_at < now()").execute(db).await?;
+    sqlx::query("DELETE FROM invites WHERE expires_at < now()").execute(db).await?;
     Ok(())
 }

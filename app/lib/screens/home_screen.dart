@@ -1,0 +1,594 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../api/live_updates.dart';
+import '../api/models.dart';
+import '../state/app_model.dart';
+import '../state/session.dart';
+import '../theme/look.dart';
+import '../theme/palette.dart';
+import 'call_bar.dart';
+import 'channel_list.dart';
+import 'parts.dart';
+import 'server_dialogs.dart';
+import 'timeline_view.dart';
+import 'voice_view.dart';
+
+/// Servers, channels and what is open in them.
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key, required this.app, required this.session});
+
+  final AppModel app;
+  final Session session;
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  /// On a phone, whether a channel is open instead of the list.
+  bool _isChannelOpen = false;
+
+  Session get _session => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _session.tryNow();
+  }
+
+  void _open(Channel channel) {
+    _session.selectChannel(channel.id);
+    setState(() => _isChannelOpen = true);
+  }
+
+  void _openCall() {
+    _session.showCall();
+    setState(() => _isChannelOpen = true);
+  }
+
+  void _back() {
+    if (_session.thread != null) {
+      _session.closeThread();
+    } else {
+      setState(() => _isChannelOpen = false);
+    }
+  }
+
+  Widget _notices() => ListenableBuilder(
+    listenable: Listenable.merge([_session.liveStatus, widget.app]),
+    builder: (context, _) => Column(
+      children: [
+        if (widget.app.notice case final notice?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+            child: Note(
+              text: notice,
+              action: OutlinedButton(
+                onPressed: widget.app.dismissNotice,
+                child: const Text('OK'),
+              ),
+            ),
+          ),
+        if (_session.liveStatus.value
+            case LiveStatus(isConnected: false, :final retryAt?)
+            when _session.problem == null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+            child: _OfflineNote(session: _session, retryAt: retryAt),
+          ),
+      ],
+    ),
+  );
+
+  Widget _channelView({required bool isPhone}) {
+    final session = _session;
+    final server = session.server;
+    if (session.problem case final problem?) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Note(
+            text: problem.message,
+            action: OutlinedButton(
+              onPressed: session.tryNow,
+              child: const Text('Try again'),
+            ),
+          ),
+        ),
+      );
+    }
+    if (server == null) {
+      if (session.serverId != null || !session.isLoaded) {
+        return const Center(child: Text('Loading…'));
+      }
+      return _NoServers(session: session);
+    }
+    final channel = session.channel;
+    if (channel == null) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(28),
+          child: Text(
+            'There is no text channel here that you can see. Ask someone who '
+            'manages the server.',
+            style: TextStyle(fontSize: 16),
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Header(
+          title: channel.name,
+          detail: channel.topic,
+          onBack: isPhone ? _back : null,
+        ),
+        Expanded(
+          child: channel.kind == ChannelKind.voice
+              ? VoiceView(
+                  key: ValueKey(channel.id),
+                  session: session,
+                  channel: channel,
+                )
+              : TimelineView(
+                  key: ValueKey(channel.id),
+                  session: session,
+                  timeline: session.timeline!,
+                  channel: channel,
+                  whenEmpty:
+                      session.memberCount == 1 &&
+                          server.permissions.contains('create_invites')
+                      ? _NewServer(session: session)
+                      : null,
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _threadView({required bool isPhone}) {
+    final session = _session;
+    final thread = session.thread!;
+    final channel = session.channel!;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Header(
+          title: 'Thread',
+          detail: 'in ${channel.name}',
+          inset: 20,
+          onBack: isPhone ? _back : null,
+          onClose: isPhone ? null : session.closeThread,
+        ),
+        Expanded(
+          child: TimelineView(
+            key: ObjectKey(thread),
+            session: session,
+            timeline: thread,
+            channel: channel,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _phone(Palette palette) {
+    final hasThread = _session.thread != null;
+    final Widget page;
+    if (!_isChannelOpen) {
+      page = ColoredBox(
+        color: palette.list,
+        child: _session.server == null
+            ? ColoredBox(
+                color: palette.main,
+                child: _channelView(isPhone: true),
+              )
+            : ChannelList(
+                session: _session,
+                onSelected: _open,
+                showSelection: false,
+              ),
+      );
+    } else {
+      page = hasThread
+          ? _threadView(isPhone: true)
+          : _channelView(isPhone: true);
+    }
+    return PopScope(
+      canPop: !_isChannelOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _back();
+      },
+      child: Column(
+        children: [
+          if (!_isChannelOpen)
+            _TopBar(app: widget.app, session: _session, isPhone: true)
+          else
+            SizedBox(height: MediaQuery.paddingOf(context).top),
+          _notices(),
+          Expanded(child: page),
+          CallBar(session: _session, onOpen: _openCall, isPhone: true),
+          ColoredBox(
+            color: palette.main,
+            child: SizedBox(height: MediaQuery.paddingOf(context).bottom),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _desktop(Palette palette, double width) {
+    final hasThread = _session.thread != null;
+    final isThreadBeside = width >= 1040;
+    final list = SizedBox(
+      width: 300,
+      child: ColoredBox(
+        color: palette.list,
+        child: Column(
+          children: [
+            Expanded(
+              child: ChannelList(session: _session, onSelected: _open),
+            ),
+            CallBar(session: _session, onOpen: _openCall),
+          ],
+        ),
+      ),
+    );
+    final main = Expanded(
+      child: Column(
+        children: [
+          _notices(),
+          Expanded(
+            child: hasThread && !isThreadBeside
+                ? _threadView(isPhone: false)
+                : _channelView(isPhone: false),
+          ),
+        ],
+      ),
+    );
+    return Column(
+      children: [
+        _TopBar(app: widget.app, session: _session),
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (palette.look.side == ListSide.left) list,
+              main,
+              if (hasThread && isThreadBeside)
+                Container(
+                  width: 360,
+                  decoration: BoxDecoration(
+                    border: Border(left: BorderSide(color: palette.line)),
+                  ),
+                  child: _threadView(isPhone: false),
+                ),
+              if (palette.look.side == ListSide.right) list,
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Scaffold(
+      body: ListenableBuilder(
+        listenable: _session,
+        builder: (context, _) => LayoutBuilder(
+          builder: (context, box) => box.maxWidth < 760
+              ? _phone(palette)
+              : _desktop(palette, box.maxWidth),
+        ),
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.title,
+    required this.detail,
+    this.inset = 28,
+    this.onBack,
+    this.onClose,
+  });
+
+  final String title;
+  final String detail;
+
+  /// Lines the title up with the messages below it.
+  final double inset;
+  final VoidCallback? onBack;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minHeight: 64),
+    padding: EdgeInsets.fromLTRB(onBack == null ? inset : 8, 8, 12, 8),
+    child: Row(
+      children: [
+        if (onBack case final onBack?)
+          IconButton(
+            tooltip: 'Back',
+            onPressed: onBack,
+            icon: const Icon(Icons.arrow_back),
+          ),
+        Expanded(
+          child: Wrap(
+            spacing: 14,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              if (detail.isNotEmpty)
+                Text(
+                  detail,
+                  style: TextStyle(fontSize: 15, color: context.palette.muted),
+                ),
+            ],
+          ),
+        ),
+        if (onClose case final onClose?)
+          IconButton(
+            tooltip: 'Close thread',
+            onPressed: onClose,
+            icon: const Icon(Icons.close),
+          ),
+      ],
+    ),
+  );
+}
+
+/// The servers as tabs, and the person's own menu.
+class _TopBar extends StatelessWidget {
+  const _TopBar({
+    required this.app,
+    required this.session,
+    this.isPhone = false,
+  });
+
+  final AppModel app;
+  final Session session;
+  final bool isPhone;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Material(
+      color: palette.bar,
+      child: Padding(
+        padding: EdgeInsets.only(
+          top: 8 + MediaQuery.paddingOf(context).top,
+          left: 18,
+          right: 8,
+        ),
+        child: Row(
+          children: [
+            if (!isPhone) ...[const Mark(width: 44), const SizedBox(width: 20)],
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final server in session.servers)
+                      _ServerTab(session: session, server: server),
+                    IconButton(
+                      tooltip: 'Add a server',
+                      color: palette.listMuted,
+                      onPressed: () => showAddServerDialog(context, session),
+                      icon: const Icon(Icons.add),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            MenuAnchor(
+              menuChildren: [
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    '${session.account.displayName}\n'
+                    '${session.account.username} on ${session.address}',
+                  ),
+                ),
+                MenuItemButton(
+                  onPressed: app.signOut,
+                  child: const Text('Sign out'),
+                ),
+              ],
+              builder: (context, menu, _) => IconButton(
+                tooltip: 'You',
+                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+                icon: Avatar(
+                  id: session.account.id,
+                  name: session.account.displayName,
+                  size: 28,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ServerTab extends StatelessWidget {
+  const _ServerTab({required this.session, required this.server});
+
+  final Session session;
+  final ServerSummary server;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final isOpen = server.id == session.serverId;
+    final hasUnread = !isOpen && session.hasUnread(server.id);
+    const corner = Radius.circular(10);
+    const shape = BorderRadius.only(topLeft: corner, topRight: corner);
+    return Semantics(
+      button: true,
+      selected: isOpen,
+      label: '${server.name}, server${hasUnread ? ', unread' : ''}',
+      excludeSemantics: true,
+      onTap: () => session.selectServer(server.id),
+      child: Material(
+        color: isOpen ? palette.list : Colors.transparent,
+        borderRadius: shape,
+        child: InkWell(
+          borderRadius: shape,
+          onTap: () => session.selectServer(server.id),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44, maxWidth: 260),
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                Flexible(
+                  child: Text(
+                    server.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      color: isOpen || hasUnread
+                          ? palette.listText
+                          : palette.listMuted,
+                      fontWeight: isOpen || hasUnread ? FontWeight.bold : null,
+                    ),
+                  ),
+                ),
+                if (hasUnread)
+                  Icon(Icons.circle, size: 8, color: palette.listAccent),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NoServers extends StatelessWidget {
+  const _NoServers({required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(28),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 448),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 20,
+          children: [
+            const Text(
+              'You are not in a server yet',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+            ),
+            ServerAdder(session: session),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _NewServer extends StatelessWidget {
+  const _NewServer({required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.all(28),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 520),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 20,
+        children: [
+          const Text(
+            'Your server is ready',
+            style: TextStyle(fontSize: 34, fontWeight: FontWeight.bold),
+          ),
+          Text(
+            'All it needs now is people.',
+            style: TextStyle(fontSize: 17, color: context.palette.muted),
+          ),
+          InviteMaker(session: session),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Counts down to the next try.
+class _OfflineNote extends StatefulWidget {
+  const _OfflineNote({required this.session, required this.retryAt});
+
+  final Session session;
+  final DateTime retryAt;
+
+  @override
+  State<_OfflineNote> createState() => _OfflineNoteState();
+}
+
+class _OfflineNoteState extends State<_OfflineNote> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = widget.retryAt.difference(DateTime.now()).inSeconds;
+    return Note(
+      text: [
+        'Chat is offline.',
+        if (widget.session.callChannel != null) 'Your call is still going.',
+        left > 0 ? 'Trying again in $left seconds.' : 'Trying again now.',
+      ].join(' '),
+      action: OutlinedButton(
+        onPressed: widget.session.tryNow,
+        child: const Text('Try now'),
+      ),
+    );
+  }
+}

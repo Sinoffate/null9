@@ -251,7 +251,6 @@ modulo 100,000, with leading zeros.
 
 ## What the Null9 server must do
 
-The exact format is in [call-key-messages.md](call-key-messages.md).
 All messages travel over the app's signed-in connection. MLS messages are opaque bytes
 in the standard encoding.
 
@@ -290,7 +289,7 @@ The server must:
   disconnected the person
 - keep the commits of the current call, with their proposals, in memory, so that someone who reconnects can
   catch up, and delete them when the call ends
-- limit key packages to 512 bytes, other messages to 64 KB, calls to 100 devices, and how
+- limit key packages to 8 KB, other messages to 64 KB, calls to 100 devices, and how
   often a device may join, report being out of step or reject a commit
 - have one signing key per server, created on the machine and kept with its other secrets
 

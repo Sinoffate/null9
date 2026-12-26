@@ -20,12 +20,6 @@
 }
 
 {$NULL9_SITE} {
-	# With --proxy-port there is no HTTPS here, so refuse anyone who comes straight from
-	# the internet, in case the port was opened by mistake.
-	@stranger not remote_ip {$NULL9_VISITORS}
-	handle @stranger {
-		respond 403
-	}
 	# Only the paths the app needs. The media server's admin API stays private
 	# to this machine.
 	@calls path /rtc /rtc/*

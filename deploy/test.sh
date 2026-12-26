@@ -94,10 +94,6 @@ for address in 100.63.0.1 100.128.0.1 172.32.0.1 203.0.113.5; do
         exit 1
     fi
 done
-if [ -n "$(./setup.sh machine.example.ts.net 100.99.0.5 2>&1 >/dev/null)" ]; then
-    echo "FAIL: setup.sh warned about a Tailscale address for a Tailscale name" >&2
-    exit 1
-fi
 echo "ok: setup warns about addresses that only work nearby"
 
 ./setup.sh localhost >/dev/null

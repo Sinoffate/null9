@@ -54,7 +54,6 @@ pub struct Limits {
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     searches: Bucket<Uuid>,
-    files: Bucket<Uuid>,
 }
 
 impl Default for Limits {
@@ -67,7 +66,6 @@ impl Default for Limits {
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             searches: Bucket::new(10.0, 1.0),
-            files: Bucket::new(50.0, 1.0),
         }
     }
 }
@@ -106,10 +104,6 @@ impl Limits {
 
     pub fn search(&self, user: Uuid) -> Result<()> {
         self.searches.take(user)
-    }
-
-    pub fn file(&self, user: Uuid) -> Result<()> {
-        self.files.take(user)
     }
 }
 

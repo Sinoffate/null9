@@ -17,7 +17,6 @@ pub enum Error {
     /// Also used for things the caller may not know exist.
     NotFound,
     Conflict(&'static str),
-    Gone(&'static str),
     TooManyRequests,
     Unavailable(&'static str),
     Internal(String),
@@ -35,7 +34,6 @@ impl IntoResponse for Error {
             Error::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m.into()),
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into()),
             Error::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.into()),
-            Error::Gone(m) => (StatusCode::GONE, "gone", m.into()),
             Error::TooManyRequests => (
                 StatusCode::TOO_MANY_REQUESTS,
                 "too_many_requests",

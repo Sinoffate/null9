@@ -27,7 +27,6 @@ pub mod config;
 pub mod error;
 pub mod events;
 mod extract;
-mod files;
 mod invites;
 mod limits;
 mod live;
@@ -48,7 +47,6 @@ pub struct App(Arc<Shared>);
 pub struct Shared {
     pub db: PgPool,
     pub config: config::Config,
-    files: Option<Arc<files::Store>>,
     limits: limits::Limits,
     password_slots: Arc<Semaphore>,
     connections: live::Connections,
@@ -66,20 +64,12 @@ impl App {
     pub fn new(db: PgPool, config: config::Config) -> Self {
         Self(Arc::new(Shared {
             db,
-            files: config.files.clone().map(files::Store::new).map(Arc::new),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
             connections: live::Connections::default(),
             wakes: broadcast::Sender::new(1024),
         }))
-    }
-
-    /// Call after committing something that may have deleted files.
-    fn wake_file_removal(&self) {
-        if let Some(store) = &self.files {
-            store.removed.notify_one();
-        }
     }
 }
 
@@ -89,14 +79,10 @@ pub async fn serve(
     listener: TcpListener,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
-    let mut background = vec![
+    let background = [
         tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
         tokio::spawn(events::clean_up(app.db.clone())),
     ];
-    if let Some(store) = &app.files {
-        store.prepare().await?;
-        background.push(tokio::spawn(files::remove_deleted(app.db.clone(), Arc::clone(store))));
-    }
     let wakes = app.wakes.clone();
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();
     let result = axum::serve(listener, service)
@@ -157,8 +143,6 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
-        .route("/channels/{channel}/files", post(files::announce))
-        .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect));
     Router::new()
         .route("/healthz", get(health))
@@ -169,9 +153,6 @@ fn router(app: App) -> Router {
             StatusCode::SERVICE_UNAVAILABLE,
             Duration::from_secs(30),
         ))
-        // Below the two limits above, because a file can be large and take a while. It
-        // has its own checks.
-        .route("/api/v1/files/{file}/content", put(files::upload))
         .layer(SetResponseHeaderLayer::overriding(
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
