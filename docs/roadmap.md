@@ -28,7 +28,8 @@ agreed targets.
 
 Accounts, servers, channels, roles, text chat with threads and search, file
 sharing, and the real interface. The service behind accounts, channels and chat
-starts alongside step 2.
+starts alongside step 2. The app also recommends screen
+sharing settings when someone starts a share ([#29](https://github.com/Sinoffate/null9/issues/29)).
 
 **Done when:** the group uses it as its main voice app for two weeks.
 
