@@ -2,7 +2,7 @@
 
 This is the proposed design, and step 2 of the [roadmap](roadmap.md) tests it. A first
 version of the Null9 server is in `server/`, and its
-[interface](server-api.md) is documented.
+[interface](server-api.md) is documented. A [test client](../app/README.md) is in `app/`.
 
 | Part | Job | Proposed technology |
 | --- | --- | --- |
@@ -32,5 +32,7 @@ version of the Null9 server is in `server/`, and its
 
 ## Open questions
 
-- Does LiveKit's Flutter kit share screens properly on Linux?
+- How should people share screens under Wayland on Linux? LiveKit's Flutter kit asks for
+  permission twice and crashes when it lists windows
+  ([#7](https://github.com/Sinoffate/null9/issues/7)).
 - Can Opus 1.6 features be used through LiveKit's media library?
