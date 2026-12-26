@@ -131,7 +131,7 @@ pub async fn sign_in(
     Json(body): Json<SignIn>,
 ) -> Result<Json<SignedIn>> {
     const WRONG: Error = Error::Unauthorized("Wrong username or password.");
-    // A username that could not exist still counts as a failed attempt.
+    // A username that could not exist gets the same answer as a wrong one.
     let username = text::username(&body.username).map_err(|_| WRONG)?;
     let device_name = text::line("The device name", &body.device_name, 60)?;
     app.limits.sign_in(address, &username)?;
