@@ -1,6 +1,7 @@
 # Run your own server
 
-This runs the call server for the test client. There are no accounts or text
+Null9's server runs in Docker, so it works the same on a home machine, a rented
+server or a virtual machine. This runs the call server for the test client. There are no accounts or text
 chat yet, and it is not ready for daily use.
 
 ## What you need
@@ -42,12 +43,14 @@ docker compose up -d
 
 `setup.sh` creates the server's keys on your machine and looks up its public
 address from the domain. If that finds the wrong address, add the right one:
-`./setup.sh voice.example.org 203.0.113.7`. Run it again, then
-`docker compose up -d`, if your address changes. The keys are kept.
+`./setup.sh voice.example.org 203.0.113.7`. Do the same,
+then `docker compose up -d`, if your address changes. The keys are kept, but an
+address you gave by hand is not, so give it each time.
 
 The first start gets a free certificate from Let's Encrypt, which can take a
-minute. Opening `https://voice.example.org` should then show an empty page with
-no certificate warning.
+minute. Opening `https://voice.example.org` should then show "This is a Null9
+server." with no certificate warning. Joining a call needs the test client, which is
+not ready yet.
 
 ## Look after it
 
@@ -55,7 +58,7 @@ no certificate warning.
 | --- | --- |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
-| Update | `git pull && docker compose up -d` (this ends calls in progress) |
+| Update | `git pull && docker compose up -d --force-recreate` (this ends calls in progress) |
 | Stop it | `docker compose down` |
 
 The one thing to back up is `deploy/secrets/`. Anyone who has it can join any
@@ -74,9 +77,12 @@ To replace the keys, delete `deploy/secrets/`, then run `setup.sh` and
 Both use the machine's own network, because LiveKit has to know its real
 addresses. LiveKit's admin API is reachable only from the machine itself. Logs
 leave out access tokens, but they do contain the network addresses of callers.
+Callers can see the server's private network address as well as its public one, so
+that people on the same network can connect directly.
 
 ## Test a change to the packaging
 
 `deploy/test.sh` starts a throwaway server, places a short call through it with
 LiveKit's own test tool, and removes it again. It needs ports 80, 443, 7880, 7881
-and 7882 free, and refuses to run where a server is already set up.
+and 7882 free, and refuses to run while a Null9 server is set up in that folder or
+running on the machine.

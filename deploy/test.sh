@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts a throwaway server on this machine and checks that a call works through
-# it. It refuses to run where a server is already set up.
+# it. It refuses to run where a server is already set up or running.
 set -eu
 cd "$(dirname "$0")"
 
@@ -10,6 +10,12 @@ if [ -e .env ] || [ -e secrets ]; then
     echo "Error: a server is already set up here. This test would replace it." >&2
     exit 1
 fi
+if [ -n "$(docker ps -q --filter label=com.docker.compose.project=null9)" ]; then
+    echo "Error: a Null9 server is running on this machine. Stop it first." >&2
+    exit 1
+fi
+# A name of its own, so that cleaning up can never touch a real server.
+export COMPOSE_PROJECT_NAME=null9-test
 
 work=$(mktemp -d)
 passed=false
@@ -59,4 +65,10 @@ docker run --rm --network host --env-file "$work/lk.env" -e LIVEKIT_LEGACY_AUTH=
     perf load-test --yes --url wss://localhost --room test --duration 10s \
     --audio-publishers 2 --subscribers 2 > "$work/call.txt" 2>&1 || { cat "$work/call.txt" >&2; exit 1; }
 cat "$work/call.txt"
+# The load tester exits with 0 even when nobody could join, so read its totals.
+if ! grep -Eq 'Total +│ 4/4 +│ [1-9][0-9.]*[kmg]?bps .*│ 0 +│$' "$work/call.txt"; then
+    echo "FAIL: not every listener heard every speaker" >&2
+    exit 1
+fi
+echo "ok: two listeners hear two speakers"
 passed=true

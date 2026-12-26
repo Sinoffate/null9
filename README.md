@@ -23,6 +23,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How the pieces fit together | [Architecture](docs/architecture.md) |
 | What is protected, and from whom | [Security model](docs/security-model.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
+| What the screens show and need | [Main screens](docs/design/main-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |

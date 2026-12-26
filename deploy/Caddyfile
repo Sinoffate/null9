@@ -17,6 +17,9 @@
 	handle @calls {
 		reverse_proxy 127.0.0.1:7880
 	}
+	handle / {
+		respond "This is a Null9 server."
+	}
 	handle {
 		respond 404
 	}

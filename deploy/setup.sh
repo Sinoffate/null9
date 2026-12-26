@@ -27,7 +27,16 @@ if [ -z "$ip" ]; then
         *:127.*) fail "$domain points to this machine's loopback address. Give the public address as well: $0 $domain <address>" ;;
     esac
 fi
-echo "$ip" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || fail "'$ip' is not an IPv4 address"
+echo "$ip" | awk -F. '
+    !/^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ { exit 1 }
+    { for (i = 1; i <= 4; i++) if ($i > 255) exit 1 }
+' || fail "'$ip' is not an IPv4 address"
+case $ip in
+    10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].*)
+        echo "Warning: $ip is a private address, so only people on the same network can call." >&2
+        echo "For others, give the public address as well: $0 $domain <address>" >&2
+        ;;
+esac
 
 docker compose version >/dev/null 2>&1 || fail "Docker with the Compose plugin is not installed"
 
@@ -39,6 +48,11 @@ if [ ! -s secrets/livekit-keys.yaml ]; then
     echo "null9-$(random 6): $(random 32)" > secrets/livekit-keys.yaml
     echo "Created secrets/livekit-keys.yaml. Never share this file."
 fi
+
+# Started with sudo, the media server would otherwise run as root.
+[ "$(id -u)" -ne 0 ] || chown 65532:65532 secrets/livekit-keys.yaml
+# The containers run as other users, and some systems make new files private.
+chmod a+r Caddyfile livekit.yaml
 
 owner=$(stat -c '%u:%g' secrets/livekit-keys.yaml)
 cat > .env <<EOF
