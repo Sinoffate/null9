@@ -2,9 +2,9 @@
 
 How someone can watch a shared screen without joining the voice channel, and how everyone
 who watches is on a list that no server can keep someone off. This is the security design
-for [#269](https://github.com/Sinoffate/null9/issues/269). The library and the server's half
-are built, and the app's half is not. It builds on [call keys](call-keys.md) and
-[whisper keys](whisper-keys.md), so read those first.
+for [#269](https://github.com/Sinoffate/null9/issues/269). The library, the server's half and
+the app's agreement on the keys are built. The app does not use them for shares yet. This
+builds on [call keys](call-keys.md) and [whisper keys](whisper-keys.md), so read those first.
 
 ## What people get
 

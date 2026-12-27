@@ -162,11 +162,16 @@ class AppModel extends ChangeNotifier {
           'This system has no working key store, so you will have to sign in '
           'again next time.';
     }
-    _open(address, api, account);
+    _open(address, api, account, isNewSignIn: true);
     notifyListeners();
   }
 
-  void _open(ServerAddress address, Null9Api api, Account account) {
+  void _open(
+    ServerAddress address,
+    Null9Api api,
+    Account account, {
+    bool isNewSignIn = false,
+  }) {
     final token = api.token!;
     final opened = session = Session(
       address: address,
@@ -177,6 +182,7 @@ class AppModel extends ChangeNotifier {
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
       knownDevices: knownDevices,
+      asksAboutLists: isNewSignIn,
     );
     opened.start();
   }
