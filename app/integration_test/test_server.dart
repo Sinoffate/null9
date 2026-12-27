@@ -203,6 +203,21 @@ class TestPerson implements KeyChannel {
       server: (grant as Map)['url'] as String,
       token: grant['token'] as String,
       keys: this,
+      askToShare: () async {
+        try {
+          final place = await ask(
+            'POST',
+            '/channels/$channelId/share',
+            token: token,
+          );
+          return (
+            server: (place as Map)['url'] as String,
+            token: place['token'] as String,
+          );
+        } on StateError {
+          return null; // It has no keys right now.
+        }
+      },
     );
   }
 }

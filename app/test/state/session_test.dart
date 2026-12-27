@@ -683,6 +683,51 @@ void main() {
       expect(calls.joined!.keys!.nameOf(benId), 'Ben');
     });
 
+    test('get a place for a share from the server', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      final ask = calls.joined!.askToShare!;
+      expect(await ask(), (
+        server: 'wss://share.example',
+        token: 'share token',
+      ));
+      expect(api.log, contains('share workshop'));
+
+      for (final problem in ApiProblem.values) {
+        api.failure = ApiException(problem, 'Why.');
+        final isFinal = const {
+          ApiProblem.forbidden,
+          ApiProblem.notFound,
+          ApiProblem.signedOut,
+        }.contains(problem);
+        if (isFinal) {
+          await expectLater(ask(), throwsA(isA<CallException>()));
+        } else {
+          expect(await ask(), isNull, reason: '$problem');
+        }
+      }
+      api.failure = null;
+    });
+
+    test('say why a share ended by itself, once', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      void change(String? why, {bool isMuted = false}) =>
+          calls.state.value = CallState(
+            phase: CallPhase.inCall,
+            isMuted: isMuted,
+            shareNotice: why,
+          );
+      change('Your share ended.');
+      expect(session.callNotice, 'Your share ended.');
+      session.dismissCallNotice();
+      change('Your share ended.', isMuted: true);
+      expect(session.callNotice, isNull);
+      change(null);
+      change('Your share ended.');
+      expect(session.callNotice, 'Your share ended.');
+    });
+
     test('are refused with a token for someone else', () async {
       await start();
       api.grant = CallGrant(

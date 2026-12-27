@@ -1,0 +1,219 @@
+import 'dart:typed_data';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/share_part.dart';
+
+import 'fake_program.dart';
+
+const _limits = PartLimits(frameRate: 60, height: 1080, kbps: 8000);
+
+void main() {
+  late FakeProgram program;
+  late SharePart part;
+
+  void run(void Function(FakeAsync time) test) => fakeAsync((time) {
+    program = FakeProgram();
+    part = SharePart(program);
+    test(time);
+    program.end();
+    time.flushMicrotasks();
+    expect(time.pendingTimers, isEmpty);
+  });
+
+  test('tells the program what to do, in order and numbered', () {
+    run((time) {
+      final key = Uint8List.fromList(List.generate(32, (i) => i));
+      part
+        ..choose('a:b:share', _limits)
+        ..setKey(3, key)
+        ..connect(address: 'wss://a.example', token: 'token')
+        ..useSlot(3)
+        ..useSlot(null)
+        ..forget(3)
+        ..limit(const PartLimits(frameRate: 5, height: null, kbps: 500));
+      time.flushMicrotasks();
+      expect(program.commands, [
+        {
+          'start': {
+            'name': 'a:b:share',
+            'cursor': true,
+            'limits': {'frame_rate': 60, 'height': 1080, 'kbps': 8000},
+          },
+        },
+        {
+          'key': {
+            'slot': 3,
+            'key':
+                '000102030405060708090a0b0c0d0e0f'
+                '101112131415161718191a1b1c1d1e1f',
+          },
+        },
+        {
+          'connect': {'address': 'wss://a.example', 'token': 'token'},
+        },
+        {
+          'use': {'slot': 3},
+        },
+        {
+          'use': {'slot': null},
+        },
+        {
+          'forget': {'slot': 3},
+        },
+        {
+          'limit': {'frame_rate': 5, 'height': null, 'kbps': 500},
+        },
+      ]);
+      expect(program.heard.map((message) => message['n']), [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+      ]);
+    });
+  });
+
+  test('asks for nothing that the program would refuse', () {
+    expect(
+      PartLimits.within(frameRate: 5000, height: 1, kbps: 0),
+      const PartLimits(frameRate: 1000, height: 16, kbps: 1),
+    );
+    expect(
+      PartLimits.within(frameRate: 60, height: null, kbps: 8000),
+      const PartLimits(frameRate: 60, height: null, kbps: 8000),
+    );
+  });
+
+  test('says every second that the app is still there', () {
+    run((time) {
+      time.elapse(const Duration(seconds: 5));
+      expect(program.heard.map((message) => message['do']), [
+        for (var i = 0; i < 5; i++) 'alive',
+      ]);
+    });
+  });
+
+  test('waits until the program confirms', () {
+    run((time) {
+      program.answers = false;
+      var isDone = false;
+      part.useSlot(3).then((_) => isDone = true);
+      time.elapse(const Duration(milliseconds: 900));
+      expect(isDone, isFalse);
+      program.say({'is': 'done', 'n': 1});
+      time.flushMicrotasks();
+      expect(isDone, isTrue);
+      expect(program.wasKilled, isFalse);
+    });
+  });
+
+  test('ends a program that does not confirm in time', () {
+    run((time) {
+      program.answers = false;
+      var isDone = false;
+      ShareEnd? end;
+      part.useSlot(3).then((_) => isDone = true);
+      part.ended.then((why) => end = why);
+      time.elapse(const Duration(milliseconds: 1100));
+      expect(program.wasKilled, isTrue);
+      // Nothing is sent any more, so whoever waited can go on.
+      expect(isDone, isTrue);
+      expect(end, ShareEnd.crashed);
+    });
+  });
+
+  test('says what the program reports', () {
+    run((time) {
+      final reports = <ShareReport>[];
+      part.reports.listen(reports.add);
+      (int, int)? size;
+      part.choose('a:b:share', _limits).then((chosen) => size = chosen);
+      program.say({'is': 'chosen', 'width': 640, 'height': 360});
+      time.flushMicrotasks();
+      expect(size, (640, 360));
+      program
+        ..say({'is': 'connected'})
+        ..say({'is': 'encrypted'})
+        ..say({'is': 'lost'});
+      time.flushMicrotasks();
+      expect(reports, ShareReport.values);
+    });
+  });
+
+  test('nothing is chosen when the program ends first', () {
+    for (final why in ['nothing_chosen', 'cannot_capture']) {
+      run((time) {
+        (int, int)? size = (1, 1);
+        ShareEnd? end;
+        part.choose('a:b:share', _limits).then((chosen) => size = chosen);
+        part.ended.then((why) => end = why);
+        program
+          ..say({'is': 'ended', 'why': why})
+          ..end();
+        time.flushMicrotasks();
+        expect(size, isNull);
+        expect(end?.name, why == 'nothing_chosen' ? 'nothingChosen' : 'broken');
+      });
+    }
+  });
+
+  test('ends a program that says something unknown', () {
+    for (final text in [
+      'hello\n',
+      '{"is":"dancing"}\n',
+      '{"is":"done","n":9}\n',
+      '{"is":"ended","why":"boredom"}\n',
+      '{"is":"chosen","width":-1,"height":2}\n',
+      '[]\n',
+      '{' * 2000,
+    ]) {
+      run((time) {
+        ShareEnd? end;
+        part.ended.then((why) => end = why);
+        program.write(text);
+        time.flushMicrotasks();
+        expect(program.wasKilled, isTrue, reason: text);
+        expect(end, ShareEnd.crashed, reason: text);
+      });
+    }
+  });
+
+  test('stops, and ends the program if that takes too long', () {
+    for (final isSlow in [false, true]) {
+      run((time) {
+        var isStopped = false;
+        ShareEnd? end;
+        part.ended.then((why) => end = why);
+        part.stop().then((_) => isStopped = true);
+        time.flushMicrotasks();
+        expect(program.commands, ['stop']);
+        expect(isStopped, isFalse);
+        if (!isSlow) {
+          program
+            ..say({'is': 'ended', 'why': 'stopped'})
+            ..end();
+        }
+        time.elapse(const Duration(seconds: 3));
+        expect(isStopped, isTrue);
+        expect(end, ShareEnd.stopped);
+      });
+    }
+  });
+
+  test('says nothing more to a program that has ended', () {
+    run((time) {
+      program.end();
+      time.flushMicrotasks();
+      final count = program.heard.length;
+      var isDone = false;
+      part.useSlot(1).then((_) => isDone = true);
+      time.elapse(const Duration(seconds: 3));
+      expect(isDone, isTrue);
+      expect(program.heard, hasLength(count));
+    });
+  });
+}

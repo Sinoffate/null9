@@ -1,0 +1,290 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'media_keys.dart';
+
+/// The most that the program may send. Null [height] means as many lines as there are.
+class PartLimits {
+  const PartLimits({
+    required this.frameRate,
+    required this.height,
+    required this.kbps,
+  });
+
+  /// The nearest that the program accepts.
+  PartLimits.within({
+    required int frameRate,
+    required int? height,
+    required int kbps,
+  }) : this(
+         frameRate: frameRate.clamp(1, 1000),
+         height: height == null ? null : max(16, height),
+         kbps: max(1, kbps),
+       );
+
+  final int frameRate;
+  final int? height;
+  final int kbps;
+
+  Map<String, Object?> toJson() => {
+    'frame_rate': frameRate,
+    'height': height,
+    'kbps': kbps,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is PartLimits &&
+      other.frameRate == frameRate &&
+      other.height == height &&
+      other.kbps == kbps;
+
+  @override
+  int get hashCode => Object.hash(frameRate, height, kbps);
+}
+
+/// What the program says while it runs.
+enum ShareReport {
+  /// It is in the call, and sends nothing yet.
+  connected,
+
+  /// Pictures go out, encrypted with the key in use.
+  encrypted,
+
+  /// The connection broke, and nothing is sent. It needs a new token.
+  lost,
+}
+
+/// Why a share ended.
+enum ShareEnd {
+  /// We asked for it.
+  stopped,
+
+  /// The person closed the desktop's window to choose.
+  nothingChosen,
+
+  /// The shared window was closed, or the desktop ended the share.
+  captureEnded,
+
+  /// The encryption did not work, so nothing was sent.
+  notEncrypted,
+
+  /// It said that it can't go on.
+  broken,
+
+  /// It ended without a word, or we ended it because it did not answer.
+  crashed,
+}
+
+/// The program that shares a screen or window on Linux under Wayland, and what we say to
+/// it. See "Sharing from a separate part" in `docs/call-keys.md`.
+///
+/// Every command completes once the program has confirmed it, or has ended. Either way it
+/// is true from then on, because a program that has ended sends nothing.
+class SharePart implements KeyHolder {
+  /// Takes over a program that has just started.
+  SharePart(this._program) {
+    // It can end while we write.
+    _program.stdin.done.ignore();
+    _program.stderr.drain<void>().ignore();
+    final isSilent = Completer<void>();
+    _program.stdout.listen(_hear, onDone: isSilent.complete);
+    _alive = Timer.periodic(const Duration(seconds: 1), (_) => _say('alive'));
+    // Its last words can arrive after its end.
+    unawaited(
+      Future.wait([_program.exitCode, isSilent.future]).then((_) => _close()),
+    );
+  }
+
+  /// Where the program is, next to the app itself. We never look for it anywhere else.
+  /// Null where the app comes without it.
+  static String? installed() {
+    if (!Platform.isLinux) return null;
+    final program = File(
+      '${File(Platform.resolvedExecutable).parent.path}/null9-share',
+    );
+    return program.existsSync() ? program.path : null;
+  }
+
+  /// Starts [program], which belongs to the app. It gets only what the desktop needs from
+  /// our environment.
+  static Future<SharePart> start(String program) async => SharePart(
+    await Process.start(
+      program,
+      const [],
+      environment: {
+        for (final name in _passedOn) name: ?Platform.environment[name],
+      },
+      includeParentEnvironment: false,
+    ),
+  );
+
+  static const _passedOn = [
+    'DBUS_SESSION_BUS_ADDRESS',
+    'HOME',
+    'LANG',
+    'WAYLAND_DISPLAY',
+    'XDG_CURRENT_DESKTOP',
+    'XDG_RUNTIME_DIR',
+    'XDG_SESSION_TYPE',
+  ];
+
+  /// How long it may take to confirm.
+  static const _patience = Duration(seconds: 1);
+
+  /// How long it may take to leave the call. By then it sends nothing.
+  static const _goodbye = Duration(seconds: 2);
+
+  /// Longer than anything it says.
+  static const _longestLine = 1024;
+
+  final Process _program;
+  late final Timer _alive;
+  final _heard = <int>[];
+  final _waiting = <int, ({Completer<void> done, Timer timer})>{};
+  final _reports = StreamController<ShareReport>.broadcast();
+  final _chosen = Completer<(int, int)?>();
+  final _ended = Completer<ShareEnd>();
+  Timer? _leaving;
+  ShareEnd? _why;
+  int _count = 0;
+
+  Stream<ShareReport> get reports => _reports.stream;
+
+  /// Completes once the program has ended.
+  Future<ShareEnd> get ended => _ended.future;
+
+  /// Lets the desktop ask the person what to share. Gives its width and height, or null if
+  /// they chose nothing.
+  /// [name] is what the media server must call it.
+  Future<(int, int)?> choose(String name, PartLimits limits) {
+    _say({
+      'start': {'name': name, 'cursor': true, 'limits': limits},
+    });
+    return _chosen.future;
+  }
+
+  /// Connects to the media server, also again after the connection was lost.
+  Future<void> connect({required String address, required String token}) =>
+      _say({
+        'connect': {'address': address, 'token': token},
+      });
+
+  @override
+  Future<void> setKey(int slot, Uint8List key) => _say({
+    'key': {
+      'slot': slot,
+      'key': [for (final byte in key) byte.toRadixString(16).padLeft(2, '0')]
+          .join(),
+    },
+  });
+
+  @override
+  Future<void> forget(int slot) => _say({
+    'forget': {'slot': slot},
+  });
+
+  @override
+  Future<void> useSlot(int? slot) => _say({
+    'use': {'slot': slot},
+  });
+
+  Future<void> limit(PartLimits limits) => _say({'limit': limits});
+
+  /// Ends the share. Completes when the program has ended.
+  Future<void> stop() async {
+    _leaving ??= Timer(_goodbye, _end);
+    unawaited(_say('stop'));
+    await ended;
+  }
+
+  Future<void> _say(Object command) {
+    if (_ended.isCompleted || _why != null) {
+      return ended;
+    }
+    final n = ++_count;
+    final done = Completer<void>();
+    _waiting[n] = (done: done, timer: Timer(_patience, _end));
+    _program.stdin.writeln(jsonEncode({'n': n, 'do': command}));
+    return done.future;
+  }
+
+  void _hear(List<int> bytes) {
+    for (final byte in bytes) {
+      if (byte != 0x0a) {
+        _heard.add(byte);
+        if (_heard.length <= _longestLine) continue;
+        return _end();
+      }
+      final line = utf8.decode(_heard, allowMalformed: true);
+      _heard.clear();
+      try {
+        if (!_understand(jsonDecode(line))) return _end();
+      } on FormatException {
+        return _end();
+      }
+    }
+  }
+
+  /// Takes in one report. False if it makes no sense.
+  bool _understand(Object? report) {
+    switch (report) {
+      case {'is': 'done', 'n': final int n}:
+        final waiting = _waiting.remove(n);
+        waiting?.timer.cancel();
+        waiting?.done.complete();
+        return waiting != null;
+      case {
+            'is': 'chosen',
+            'width': final int width,
+            'height': final int height,
+          }
+          when width > 0 && height > 0 && !_chosen.isCompleted:
+        _chosen.complete((width, height));
+      case {'is': 'connected'}:
+        _reports.add(ShareReport.connected);
+      case {'is': 'encrypted'}:
+        _reports.add(ShareReport.encrypted);
+      case {'is': 'lost'}:
+        _reports.add(ShareReport.lost);
+      case {'is': 'ended', 'why': final String why}:
+        _why = switch (why) {
+          'stopped' => ShareEnd.stopped,
+          'nothing_chosen' => ShareEnd.nothingChosen,
+          'capture_ended' => ShareEnd.captureEnded,
+          'not_encrypted' => ShareEnd.notEncrypted,
+          'cannot_capture' ||
+          'wrong_codec' ||
+          'not_understood' => ShareEnd.broken,
+          _ => null,
+        };
+        if (_why == null) return false;
+        // It ends by itself now, but we make sure.
+        _leaving ??= Timer(_goodbye, _end);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  /// Ends the program at once, whatever it is doing. [_close] runs when it has ended.
+  void _end() => _program.kill(ProcessSignal.sigkill);
+
+  void _close() {
+    if (_ended.isCompleted) return;
+    _alive.cancel();
+    final isAsked = _leaving != null;
+    _leaving?.cancel();
+    _ended.complete(_why ?? (isAsked ? ShareEnd.stopped : ShareEnd.crashed));
+    if (!_chosen.isCompleted) _chosen.complete(null);
+    for (final waiting in _waiting.values) {
+      waiting.timer.cancel();
+      waiting.done.complete();
+    }
+    _waiting.clear();
+    unawaited(_reports.close());
+  }
+}

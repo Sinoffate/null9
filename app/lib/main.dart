@@ -8,6 +8,7 @@ import 'package:global_keys/global_keys.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
 import 'call/livekit_call_service.dart';
+import 'call/share_part.dart';
 import 'notifications/app_notifications.dart';
 import 'notifications/desktop_notices.dart';
 import 'notifications/phone.dart';
@@ -44,7 +45,7 @@ Future<void> main() async {
     nameOf: (action) => HotkeyAction.values.byName(action).title,
   );
   final voice = VoiceInput(
-    calls: LiveKitCallService(),
+    calls: LiveKitCallService(sharePart: SharePart.installed()),
     watcher: keys?.talk,
     test: LoopbackMicrophoneTest(),
     save: (choices) async => saveVoiceChoices(settings, choices),

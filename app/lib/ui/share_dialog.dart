@@ -77,7 +77,11 @@ class _ShareDialogState extends State<ShareDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (widget.calls.shareSupport.desktopAsks)
+            if (widget.calls.shareSupport.desktopOffers)
+              const Text(
+                'Your desktop will ask which screen or window to share.',
+              )
+            else if (widget.calls.shareSupport.desktopAsks)
               const Text(
                 'Your desktop will ask for permission, and may ask twice.',
               ),
