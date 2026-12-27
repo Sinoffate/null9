@@ -53,19 +53,13 @@ jobs:
           path: out/Release/share-sound-test.exe
           if-no-files-found: error
           retention-days: 90
-      # Only while this is being built. It goes before the merge.
-      - name: Install a virtual sound card
-        run: |
-          Set-Service Audiosrv -StartupType Automatic
-          Start-Service Audiosrv
-          git init --quiet $env:RUNNER_TEMP\sound
-          cd $env:RUNNER_TEMP\sound
-          git fetch --quiet --depth 1 https://github.com/LABSN/sound-ci-helpers.git 19599c3a177e6420c061a473b5aa63d1bc73c925
-          git checkout --quiet FETCH_HEAD
-          & windows\setup_sound.ps1
-          Start-Sleep 5
-          Get-CimInstance Win32_SoundDevice | Format-List Name,Status
-      - name: Test
+      # GitHub's Windows machines have no speaker, so this tests only what needs none. Before
+      # a change of the recording, run the program above on a computer that has one.
+      - name: Test without a speaker
         run: |
           out/Release/share-sound-test.exe
+          if ($LASTEXITCODE -eq 77) {
+            echo "::warning::There is no speaker here, so nothing was recorded. The leak test did not run on Windows."
+            exit 0
+          }
           exit $LASTEXITCODE
