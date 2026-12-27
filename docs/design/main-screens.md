@@ -29,6 +29,7 @@ interface: the service's own documentation decides the shape.
 | --- | --- |
 | Server address, username, password | Sign-in, and a clear reason when it is refused |
 | "I have an invite" | Invites that carry the server's address |
+| "Set up this server", when a new server has no accounts yet | A sign that nobody has an account, asked before the password is sent, and the setup code that its owner has |
 | What the person running the server can see | Text that stays in step with the [security model](../security-model.md) |
 
 ## Channel list
@@ -59,6 +60,63 @@ the first screen.
 it, but not who is talking. Speech activity says a lot about a conversation, and
 the server would have to collect it and pass it on. The project owner can overrule
 this.
+
+### Joining a voice channel
+
+**Decided by the project owner, 2026-12-27:** a click on a voice channel joins it.
+
+| A click, a tap or Enter on | Does | Tooltip and screen reader |
+| --- | --- | --- |
+| A voice channel | Joins the call and shows the channel | "Join Workshop" |
+| Another one during a call | Moves there at once | "Move to Lounge" |
+| The channel of the call, also while joining | Only shows it, so a double click is harmless | "Show Workshop" |
+| A channel this person may not join | Shows it with the reason | "Show Workshop" |
+
+- **Only looking:** a right click, a long press on a phone, or the menu key on the channel
+  offers "Open without joining". Screen readers have it as an action of the channel. The
+  hotkeys for the next and previous channel also join nothing, and neither does moving the
+  focus or scrolling.
+- **Muted and deafened** stay so after a move. Someone who was deafened is also muted after
+  undeafening, until they unmute. Nothing opens a microphone that the person closed.
+- **A share asks first,** and nothing else does: "Stop sharing and move to Lounge?", with
+  "Move" and "Stay here". Enter stands for "Stay here", and a click beside the question
+  does nothing, so that neither a double click nor a second Enter answers it.
+- **If the server refuses,** the person stays in the call they are in and reads why. If the
+  move fails after that call was left, the message offers "Go back to Workshop".
+- The page of a channel keeps its "Join call" button for people who only look, or who left
+  the call.
+
+![The question before a move ends a share](desktop-move-while-sharing.png)
+
+## People list
+
+![People who are online and offline, in a sidebar on the right](desktop-people.png)
+
+**Asked for by the project owner, 2026-12-27:** the people of the server stand in a
+sidebar on the right, which can be resized and closed, with names in the colour of
+people's roles.
+
+- It lists the people who can see the open channel, and says which channel that is. It
+  changes with the channel, and when someone's access changes. The server decides who that
+  is. Beside the lists of threads and search results, it has everyone on the server.
+- When the app cannot find out who can see a channel, it says so and lists nobody.
+- It stands across from the channel list, so it is on the left for someone who moved
+  that list to the right.
+- The People button at the top opens and closes it, and shows which it is.
+- It is 180 to 400 wide. Drag its edge, or move the edge with the arrow keys.
+  Double-click the edge for the usual 240.
+- The messages keep at least 400. In a narrow window, beside a thread that leaves no
+  room, and on Android, the People button opens the same list in a window. That does not
+  change what the person chose for when there is room.
+- "Offline" can be folded. Only the pictures of people who are offline are dimmed, so
+  that every name stays easy to read.
+- The app remembers the width, whether it is open and what is folded on the device.
+
+A name has the colour of the person's highest role that has one: here, beside messages,
+under voice channels and in the call. The role's name stands under the person's name
+here, so that the colour is never the only sign. The app changes the shade where it would
+be hard to read, and the look settings can turn the colours off. Screens about verifying
+people show no role colours, and warnings keep their icon and words.
 
 ## Text channel
 
@@ -195,6 +253,7 @@ People start from a ready-made theme and change it with a live preview. The
 | --- | --- |
 | Colours for the list, background, text and talking | Four chosen colours. The app works out the rest |
 | Side of the channel list, spacing, corners, text size | App only |
+| Whether names have the colour of a role | App only, and not part of a theme |
 | A warning when text would be hard to read | App only |
 | Save, share as a file, import | A small, versioned theme file |
 
@@ -230,7 +289,12 @@ People start from a ready-made theme and change it with a live preview. The
 
 - **New server:** opens on the text channel "general" beside the voice channel "Lounge",
   and offers to make an invite. It starts with one use and seven days.
-- **Making a channel:** the window says that voice or text cannot be changed later.
+- **Making a channel:** the window says that voice or text cannot be changed later. Whoever
+  may manage channels has a + beside every heading, also an empty one. It opens the window
+  with that kind or that group chosen, so a name is enough. A right click or a long press on
+  a heading, a channel or the empty part of the list offers both kinds for that place, and
+  so does the menu key on a channel. Someone who may only manage one group gets this there
+  and nowhere else.
 - **No channels left:** if all of them were deleted, the screen offers to make the first
   one. Someone who may not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay

@@ -33,6 +33,7 @@ class FakeCallService implements CallService {
   ShareSource? shared;
   int? sharedFrameRate;
   int? sharedHeight;
+  int? sharedKbps;
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
@@ -58,21 +59,28 @@ class FakeCallService implements CallService {
     CallAccess access, {
     bool microphoneOpen = true,
     bool isMuted = false,
+    bool isDeafened = false,
   }) async {
     if (joinError case final error?) throw error;
     joined = access;
-    state.value = CallState(phase: CallPhase.joining, isMuted: isMuted);
+    state.value = CallState(
+      phase: CallPhase.joining,
+      isMuted: isMuted || isDeafened,
+      isDeafened: isDeafened,
+    );
+    _wasMuted = isMuted;
     final leftBefore = leaveCount;
     await holdJoin?.future;
     if (leaveCount != leftBefore) return;
     isMicrophoneOpen = microphoneOpen;
     // The person can change these while joining.
-    final CallState(isMuted: muted, :isDeafened) = state.value;
+    final CallState(isMuted: muted, isDeafened: deafened) = state.value;
     state.value = CallState(
       phase: CallPhase.inCall,
-      isMuted: muted,
-      isDeafened: isDeafened,
-      isMicrophoneOpen: microphoneOpen && !muted,
+      isMuted: muted || microphoneProblem != null,
+      isDeafened: deafened,
+      microphoneProblem: microphoneProblem,
+      isMicrophoneOpen: microphoneOpen && !muted && microphoneProblem == null,
       people: const [me],
       notPrivate: null,
     );
@@ -83,6 +91,23 @@ class FakeCallService implements CallService {
     leaveCount++;
     await holdLeave?.future;
     state.value = const CallState();
+  }
+
+  /// Joins with this in the way.
+  MicrophoneProblem? microphoneProblem;
+  int fixCount = 0;
+  CallException? fixError;
+
+  /// Says that the microphone is blocked or missing, or works again.
+  void findMicrophone(MicrophoneProblem? problem) {
+    microphoneProblem = problem;
+    _change(isMuted: problem != null ? true : null);
+  }
+
+  @override
+  Future<void> fixMicrophone() async {
+    fixCount++;
+    if (fixError case final error?) throw error;
   }
 
   /// Changes the state as a call does, and leaves the rest of it as it is.
@@ -97,6 +122,7 @@ class FakeCallService implements CallService {
     state.value = CallState(
       phase: old.phase,
       isMuted: muted,
+      microphoneProblem: microphoneProblem,
       maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
@@ -109,7 +135,12 @@ class FakeCallService implements CallService {
   }
 
   @override
-  Future<void> setMuted(bool muted) async => _change(isMuted: muted);
+  Future<void> setMuted(bool muted) async {
+    if (microphoneProblem case final problem? when !muted) {
+      throw CallException(problem.message);
+    }
+    _change(isMuted: muted);
+  }
 
   bool _wasMuted = false;
 
@@ -166,6 +197,9 @@ class FakeCallService implements CallService {
   Future<List<AudioDevice>> microphones() async => microphoneList;
 
   @override
+  bool systemMovesMicrophone = false;
+
+  @override
   Future<List<AudioDevice>> speakers() async => const [
     AudioDevice(id: 's1', name: 'Desk speakers'),
     AudioDevice(id: 's2', name: 'Headset speakers'),
@@ -189,11 +223,13 @@ class FakeCallService implements CallService {
     ShareSource source, {
     required int frameRate,
     int? height,
+    int? maxKbps,
   }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
     sharedHeight = height;
+    sharedKbps = maxKbps;
     _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),

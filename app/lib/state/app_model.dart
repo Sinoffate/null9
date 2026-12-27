@@ -116,6 +116,23 @@ class AppModel extends ChangeNotifier {
     (api) => api.signIn(username: username, password: password),
   );
 
+  /// Makes the first account on the new server at [address].
+  Future<void> setUp(
+    ServerAddress address, {
+    required String code,
+    required String username,
+    required String password,
+    String? displayName,
+  }) => _enter(
+    address,
+    (api) => api.setUp(
+      code: code,
+      username: username,
+      password: password,
+      displayName: displayName,
+    ),
+  );
+
   Future<void> register(
     Invitation invite, {
     required String username,

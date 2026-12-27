@@ -268,7 +268,7 @@ void main() {
   run('offers the way back, still muted', (person) {
     person.wait(minutes: 21);
     expect(person.session.wayBack!.id, 'workshop');
-    person.session.goBack();
+    person.session.leaveAway();
     person.settle();
     expect(person.callId, 'workshop');
     expect(person.calls.state.value.isMuted, isTrue);

@@ -5,6 +5,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../updates/server_version.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -24,6 +25,14 @@ abstract interface class Null9Api {
   /// does not say gives [HostInfo.nothing].
   Future<HostInfo> about();
   Future<SignedIn> signIn({required String username, required String password});
+
+  /// Makes the first account on a new server, with the setup code that its owner has.
+  Future<SignedIn> setUp({
+    required String code,
+    required String username,
+    required String password,
+    String? displayName,
+  });
   Future<SignedIn> register({
     required String invite,
     required String username,
@@ -33,6 +42,9 @@ abstract interface class Null9Api {
   Future<void> signOut();
   Future<Account> me();
 
+  /// Only for an administrator. Null from a server that is too old to say.
+  Future<ServerVersion?> serverVersion();
+
   /// Deletes the person's account for good. The server may end the session before it
   /// answers.
   Future<void> deleteAccount(String password);
@@ -40,6 +52,9 @@ abstract interface class Null9Api {
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
   Future<List<Member>> members(String serverId);
+
+  /// The ids of everyone who can see a channel.
+  Future<Set<String>> viewers(String channelId);
   Future<ServerSummary> createServer(String name);
 
   /// Makes another member the owner.
@@ -58,13 +73,16 @@ abstract interface class Null9Api {
   Future<String> acceptInvite(String code);
 
   /// Answers with the new channel's id. A channel in a group follows it, unless
-  /// it gets [overrides] of its own.
+  /// it gets [overrides] of its own. Those take the place of all the group's, unless
+  /// it [addsToGroup]: then the channel starts with a copy of them, and [overrides]
+  /// replace what is set there for the same role or person.
   Future<String> createChannel(
     String serverId, {
     required String name,
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    bool addsToGroup = false,
   });
 
   /// Makes a voice channel that goes away by itself. Answers with its id.
@@ -148,6 +166,17 @@ abstract interface class Null9Api {
   });
 
   Future<CallGrant> joinCall(String channelId);
+
+  /// Asks for a second connection to the call, which only sends what this device shares.
+  Future<ShareGrant> shareInCall(String channelId);
+
+  /// Sends [size] bytes that the server throws away, to time how fast that goes. Gives up
+  /// as soon as [stopped] completes.
+  Future<void> testUpload(
+    int size,
+    Stream<List<int>> content, {
+    required Future<void> stopped,
+  });
 
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();

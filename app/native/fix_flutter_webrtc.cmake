@@ -1,6 +1,7 @@
-# Fixes a crash and a freeze in flutter_webrtc 1.8.0.
+# Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive, and
+# keeps the full range of voices on Windows.
 #
-# This compiles corrected copies of two files, and leaves the package as it is. With any
+# This compiles changed copies of three files, and leaves the package as it is. With any
 # other version of those files, the build stops here. Then check whether flutter_webrtc
 # has fixed this itself. If it has, remove this file and the lines that include it.
 
@@ -271,3 +272,43 @@ replace_code([[
     }
 ]])
 compile_instead(flutter_media_stream.cc)
+
+# How long to wait for lost voice that is sent again. For each percent of the packets that
+# waiting saves, WebRTC delays the sound by up to this many milliseconds. Its own choice is
+# 20, which leaves gaps when several packets in a row are lost. It only waits while packets
+# come late or in the wrong order, so a good network stays as fast. flutter_webrtc has no
+# option for this. docs/voice-settings.md has the measurements.
+set(MS_PER_LOST_PERCENT 60)
+read_original(flutter_webrtc_base.cc
+  2678d55640628316165e704a1ae8e954ea3ab31ed4c1c2ca1bdb4b127f66b6a9)
+
+replace_code([[
+  if (field_trials.empty()) {
+]] [[
+  field_trials.push_back(FieldTrial("WebRTC-Audio-NetEqDelayManagerConfig",
+                                    "ms_per_loss_percent:@MS_PER_LOST_PERCENT@"));
+  if (field_trials.empty()) {
+]])
+
+# Windows' own echo removal would record at 16 kHz. own_echo_removal.h explains it.
+if(WIN32)
+  replace_code([[
+#include "rtc_field_trials.h"
+]] [[
+#include "rtc_field_trials.h"
+
+#include "own_echo_removal.h"
+]])
+  replace_code([[
+  factory_ = LibWebRTC::CreateRTCPeerConnectionFactory();
+  factory_->Initialize();
+]] [[
+  {
+    null9::OwnEchoRemoval own_echo_removal;
+    factory_ = LibWebRTC::CreateRTCPeerConnectionFactory();
+    factory_->Initialize();
+  }
+]])
+  target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+endif()
+compile_instead(flutter_webrtc_base.cc)

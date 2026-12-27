@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/notifications/notification_settings.dart';
@@ -77,27 +78,35 @@ void main() {
     await server.close(force: true);
   });
 
+  /// Uploads are not JSON, so these tests have their own server.
+  Future<HttpNull9Api> serve(
+    Future<void> Function(HttpRequest request) handle,
+  ) async {
+    final uploads = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => uploads.close(force: true));
+    uploads.listen((request) async {
+      try {
+        await handle(request);
+      } on HttpException {
+        // The app stopped the upload.
+      }
+    });
+    final uploader = HttpNull9Api(
+      ServerAddress.parse('http://127.0.0.1:${uploads.port}'),
+      timeout: const Duration(milliseconds: 500),
+    )..token = 'secret';
+    addTearDown(uploader.close);
+    return uploader;
+  }
+
   group('uploading', () {
-    /// Uploads are not JSON, so these tests have their own server.
-    Future<HttpNull9Api> serve(
-      Future<void> Function(HttpRequest request) handle,
-    ) async {
-      final uploads = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(() => uploads.close(force: true));
-      uploads.listen((request) async {
-        try {
-          await handle(request);
-        } on HttpException {
-          // The app stopped the upload.
-        }
-      });
-      final uploader = HttpNull9Api(
-        ServerAddress.parse('http://127.0.0.1:${uploads.port}'),
-        timeout: const Duration(milliseconds: 500),
-      )..token = 'secret';
-      addTearDown(uploader.close);
-      return uploader;
-    }
+    test('reads who can see a channel', () async {
+      answer = (request, _) => reply(request, 200, ['u1', 'u2']);
+      expect(await api.viewers('c1'), {'u1', 'u2'});
+      expect(requests.single.$2, contains('/channels/c1/people'));
+      answer = (request, _) => reply(request, 200, {'ids': 1});
+      await expectLater(api.viewers('c1'), throwsA(ApiException.notNull9));
+    });
 
     test('announces a file, sends it, and can take it back', () async {
       answer = (request, _) => reply(request, 201, {'id': 'f1'});
@@ -199,6 +208,56 @@ void main() {
           reason: 'the file changed since it was picked',
         );
       }
+    });
+  });
+
+  group('testing the upload', () {
+    test('sends the filler to the own server, and nothing else', () async {
+      final got = <int>[];
+      final headers = <String>{};
+      final tested = await serve((request) async {
+        expect(request.method, 'POST');
+        expect('${request.uri}', '/api/v1/me/upload-test');
+        request.headers.forEach((name, _) => headers.add(name));
+        got.addAll(await request.expand((part) => part).toList());
+        await reply(request, 204);
+      });
+      final never = Completer<void>().future;
+      await tested.testUpload(3, Stream.value([9, 0, 7]), stopped: never);
+      expect(got, [9, 0, 7]);
+      expect(headers, {
+        'user-agent',
+        'accept-encoding',
+        'authorization',
+        'content-type',
+        'content-length',
+        'host',
+      });
+    });
+
+    test('ends the request when it is stopped', () async {
+      final isCutOff = Completer<void>();
+      final started = Completer<void>();
+      final tested = await serve((request) async {
+        try {
+          await for (final _ in request) {
+            if (!started.isCompleted) started.complete();
+          }
+        } on HttpException {
+          isCutOff.complete();
+        }
+      });
+      final content = StreamController<List<int>>();
+      content.add(List.filled(20000, 1));
+      final stop = Completer<void>();
+      final sending = expectLater(
+        tested.testUpload(100000, content.stream, stopped: stop.future),
+        throwsA(ApiException.offline),
+      );
+      await started.future;
+      stop.complete();
+      await sending;
+      await isCutOff.future;
     });
   });
 
@@ -414,6 +473,33 @@ void main() {
     );
   });
 
+  test('starts a new channel from its group', () async {
+    answer = (request, _) => reply(request, 201, {'id': 'c9'});
+    await api.createChannel(
+      's1',
+      name: 'News',
+      kind: ChannelKind.text,
+      groupId: 'g1',
+      overrides: const [
+        PermissionOverride(Subject.role('r1'), deny: {'send_messages'}),
+      ],
+      addsToGroup: true,
+    );
+    expect(requests.single.$3, {
+      'name': 'News',
+      'kind': 'text',
+      'group_id': 'g1',
+      'overrides': [
+        {
+          'role_id': 'r1',
+          'allow': <String>[],
+          'deny': ['send_messages'],
+        },
+      ],
+      'follows_group': true,
+    });
+  });
+
   test('reads and changes the notification settings', () async {
     answer = (request, _) => request.method == 'GET'
         ? reply(request, 200, {
@@ -555,6 +641,60 @@ void main() {
         'error': {'code': 'too_many_requests', 'message': 'Slow down.'},
       });
       await expectLater(api.about(), throwsA(isA<ApiException>()));
+    });
+  });
+
+  test('reads the version of a server, unless it is too old to tell', () async {
+    api.token = 'secret';
+    answer = (request, _) =>
+        reply(request, 200, {'version': '0.3.0', 'released': false});
+    final version = (await api.serverVersion())!;
+    expect(requests.single, ('GET', '/api/v1/version', null, 'Bearer secret'));
+    expect(('${version.number}', version.isReleased), ('0.3.0', false));
+
+    answer = (request, _) => reply(request, 404, {
+      'error': {'code': 'not_found', 'message': 'Not found.'},
+    });
+    expect(await api.serverVersion(), isNull);
+
+    // Whatever else it says must not reach the screen.
+    answer = (request, _) =>
+        reply(request, 200, {'version': 'Call this number', 'released': true});
+    await expectLater(api.serverVersion(), throwsA(isA<ApiException>()));
+  });
+
+  test('makes the first account with the setup code', () async {
+    answer = (request, _) => reply(request, 200, {'needs_setup': true});
+    expect((await api.about()).needsSetup, isTrue);
+    for (final said in [
+      <String, Object?>{},
+      {'needs_setup': 'yes'},
+    ]) {
+      answer = (request, _) => reply(request, 200, said);
+      expect((await api.about()).needsSetup, isFalse);
+    }
+    requests.clear();
+    answer = (request, _) => reply(request, 201, {
+      'token': 't',
+      'account': {
+        'id': 'u1',
+        'username': 'ann',
+        'display_name': 'ann',
+        'is_admin': true,
+      },
+    });
+    final made = await api.setUp(
+      code: 'c0de',
+      username: 'ann',
+      password: 'long enough',
+    );
+    expect(made.account.isAdmin, isTrue);
+    final (method, path, body, _) = requests.single;
+    expect((method, path), ('POST', '/api/v1/setup'));
+    expect((body! as Map)..remove('device_name'), {
+      'code': 'c0de',
+      'username': 'ann',
+      'password': 'long enough',
     });
   });
 

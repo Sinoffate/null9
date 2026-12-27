@@ -39,6 +39,7 @@ object AppEngine {
         engine = made
         notices = madeNotices
         background = BackgroundChannel(context, messenger)
+        MicrophoneChannel(context, messenger)
         made.addEngineLifecycleListener(
             object : FlutterEngine.EngineLifecycleListener {
                 override fun onPreEngineRestart() {}

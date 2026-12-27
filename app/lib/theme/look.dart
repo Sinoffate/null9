@@ -34,6 +34,14 @@ class Look {
     accent: Color(0xFFFFD24D),
   );
 
+  static const light = Look(
+    name: 'Daylight',
+    list: Color(0xFF123B40),
+    background: Color(0xFFFFFFFF),
+    text: Color(0xFF10272A),
+    accent: Color(0xFFFFD24D),
+  );
+
   static const readyMade = [
     standard,
     Look(
@@ -64,13 +72,7 @@ class Look {
       text: Color(0xFFFFFFFF),
       accent: Color(0xFFFFE600),
     ),
-    Look(
-      name: 'Daylight',
-      list: Color(0xFF123B40),
-      background: Color(0xFFFFFFFF),
-      text: Color(0xFF10272A),
-      accent: Color(0xFFFFD24D),
-    ),
+    light,
   ];
 
   final String name;

@@ -26,7 +26,8 @@ decrypt the call is therefore on screen, even if the server hides them.
 - Each device makes its own Ed25519 **device key** and keeps the private half in the
   system's key store.
 - The name inside the group is the LiveKit identity, `<user id>:<session id>`. The app
-  refuses media from any identity that is not in the group.
+  refuses media from any identity that is not in the group. The one exception is the
+  [share part](#sharing-from-a-separate-part) of a device that is.
 - One device is in a group once. When it comes back after a crash, the old entry is
   removed in the same change that adds the new one.
 
@@ -225,8 +226,8 @@ Set LiveKit up like this:
 
 ## Sharing from a separate part
 
-Not built yet. This is the design for
-[#216](https://github.com/Sinoffate/null9/issues/216). On Linux under Wayland, a small
+This is the design for [#216](https://github.com/Sinoffate/null9/issues/216). The program is
+in [app/share_part](../app/share_part/README.md). On Linux under Wayland, a small
 program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
 kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
 device that is in the call already.
@@ -239,7 +240,7 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
 
 - For each epoch, the app works out one more 32-byte key for each device: MLS exporter label
   `null9 share v1`, context the device's identity. Everyone in the group can work it out,
-  as with the voice keys.
+  as with the voice keys. This is built: `share_key` in `call-keys/`.
 - The share part never encrypts with the voice key. Two connections that encrypt with one
   key could use the same nonce twice, which breaks AES-GCM. It also means that a share can
   never pass for a voice, or a voice for a share.
@@ -261,9 +262,13 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
 - A share from the Flutter kit, as on Windows, stays on the device's own connection and
   uses its voice key as today.
 
+[Watch keys](watch-keys.md) is the design for watching a share without joining the call. Once
+it is built, every share uses the key described there, and not one of the call's.
+
 ### Its token
 
-The app asks the Null9 server for it when the person starts to share, and not before.
+The app asks the Null9 server for it once the person has chosen what to share, and not
+before. The request is in [server-api.md](server-api.md#calls).
 
 - The server gives one only to a signed-in device that is in the group of that call now
   and has `share_screen`. There is one share part for each device.
@@ -302,29 +307,40 @@ delay and losses of the voice, and lowers the limit during the share when those 
 - They talk only through the pipes that the app gives it when it starts. The key and the
   token never go in its arguments, in environment variables, in a file or over a socket that
   others can open.
-- The share part writes no log of its own and leaves no memory dump. What it reports has
+- The share part writes no log of its own and leaves no memory dump. Once the
+  person has chosen, it also stops other programs of the same person from reading its
+  memory. It takes no key or token before that. What it reports has
   states and error types only. The Rust kit's own messages can hold tokens and addresses, so
   they are dropped.
 - **When the pipe closes, it stops at once and ends.** So a share never outlives the app,
   also after a crash.
 - **Every command is numbered, and the share part confirms each one.** If the app gets no
-  answer within a short fixed time, such as one second, it ends the process. Before it sends
+  answer within a short fixed time, such as one second, it ends the process. Only the first
+  answer may take up to 10 seconds, because loading the program can be slow. It has no key
+  before that. Before it sends
   `call_rejected` or `call_out_of_step` to the Null9 server, it waits for the confirmation
   of the slot change, or for that end, so that a frozen share part can't keep sending with an
   old key after someone was removed. The closed pipe covers a crashed app; this covers a
   frozen one.
-- **The share part stops by itself** if it hears nothing from the app for a few seconds.
+- **The share part stops by itself** if it hears nothing from the app for 4 seconds. So the
+  app says that it is still there every second.
 - Each side checks the length and form of every message, and takes anything unknown as a
   reason to stop.
 
 | From | Message |
 | --- | --- |
-| App | Start: address, token, size and speed limits |
-| App | A key for a slot. Use this slot. Overwrite this slot |
-| App | A new data limit. A new token, to connect again |
-| App | Stop |
-| Share part | The person chose something, or closed the window to choose |
-| Share part | Connected. Encrypted and sending. Not encrypted. Ended, and why |
+| App | Start: its name in the call, size and speed limits. The desktop then asks the person |
+| App | Connect: address and token. The first time, and again after the connection broke |
+| App | A key for a slot. Use this slot, or the one without a key. Overwrite this slot |
+| App | New size and speed limits. Still here. Stop |
+| Share part | Did what the message with this number asked |
+| Share part | The person chose something, and its size |
+| Share part | Connected. Encrypted and sending. The connection broke |
+| Share part | Ended, and why, such as nothing chosen, or not encrypted |
+
+The app asks for the token only after the person chose something, because choosing can take
+longer than the token lasts. The share part also stops if the media server gives it another
+name than the app did.
 
 ### Failing safely in the share part
 
@@ -665,7 +681,8 @@ The server must:
   detection would not hide this. The app sends voice at a constant bitrate, which hides
   what packet sizes reveal. See [voice settings](voice-settings.md).
 - **A member faking another member.** Everyone in a call can work out every sender's
-  key, so someone who also controls the media server could fake another member's audio.
+  key, so someone who also controls the media server could fake another member's audio
+  or share.
 - **A member disrupting a call.** Someone allowed into a call can interrupt it, with
   broken commits or false reports, until a moderator removes them. They cannot use this
   to listen after they are removed, or to hide.

@@ -43,6 +43,26 @@ void main() {
     });
   }
 
+  test('with the share part, the desktop offers screens and windows', () {
+    final support = ShareSupport.detect(
+      operatingSystem: 'linux',
+      environment: {'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0'},
+      hasSharePart: true,
+    );
+    expect(support.windows, isTrue);
+    expect(support.desktopOffers, isTrue);
+  });
+
+  test('the share part changes nothing under X11', () {
+    final support = ShareSupport.detect(
+      operatingSystem: 'linux',
+      environment: {'DISPLAY': ':0'},
+      hasSharePart: true,
+    );
+    expect(support.windows, isTrue);
+    expect(support.desktopOffers, isFalse);
+  });
+
   test('Linux without any display shares nothing', () {
     final support = ShareSupport.detect(
       operatingSystem: 'linux',
@@ -110,6 +130,17 @@ void main() {
     for (final text in ['0', '-5', '720p', '10.5']) {
       expect(parseHeight(text), (null, false), reason: text);
     }
+  });
+
+  test('a share sends no more than the connection or the server allows', () {
+    int at({int? own, int? server}) =>
+        ShareLimits(maxKbps: server)
+            .apply(frameRate: 30, sourceHeight: 1080, mostKbps: own)
+            .bitrate;
+    expect(at(own: 3000), 3000000);
+    expect(at(own: 3000, server: 2000), 2000000);
+    expect(at(own: 3000, server: 5000), 3000000);
+    expect(at(own: 50000), 8000000);
   });
 
   test('limits lower the rate, the data and the size', () {

@@ -21,6 +21,11 @@ impl<K: Hash + Eq> Bucket<K> {
     }
 
     fn take(&self, key: K) -> Result<()> {
+        self.take_many(key, 1.0)
+    }
+
+    /// Takes nothing at all when there is not enough left.
+    fn take_many(&self, key: K, amount: f64) -> Result<()> {
         let now = Instant::now();
         let level = |(left, at): (f64, Instant)| {
             (left + now.duration_since(at).as_secs_f64() * self.per_second).min(self.burst)
@@ -31,10 +36,10 @@ impl<K: Hash + Eq> Bucket<K> {
         }
         let entry = uses.entry(key).or_insert((self.burst, now));
         let left = level(*entry);
-        if left < 1.0 {
+        if left < amount {
             return Err(Error::TooManyRequests);
         }
-        *entry = (left - 1.0, now);
+        *entry = (left - amount, now);
         Ok(())
     }
 
@@ -58,10 +63,16 @@ pub struct Limits {
     reactions: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
+    temporary_channels: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
     call_changes: Bucket<Uuid>,
     whisper_messages: Bucket<Uuid>,
     whisper_changes: Bucket<Uuid>,
+    watch_messages: Bucket<Uuid>,
+    watch_changes: Bucket<Uuid>,
+    /// These two count bytes.
+    upload_tests: Bucket<Uuid>,
+    all_upload_tests: Bucket<()>,
 }
 
 impl Default for Limits {
@@ -78,11 +89,18 @@ impl Default for Limits {
             reactions: Bucket::new(20.0, 1.0),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
+            temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
             call_messages: Bucket::new(60.0, 5.0),
             call_changes: Bucket::new(10.0, 0.1),
             // Someone may have to set up 10 groups at once, or answer 50 invites.
             whisper_messages: Bucket::new(200.0, 5.0),
             whisper_changes: Bucket::new(30.0, 0.2),
+            // A sharer may have to let in 99 people at once, one by one.
+            watch_messages: Bucket::new(200.0, 5.0),
+            watch_changes: Bucket::new(30.0, 0.2),
+            // One check by the app sends about 3 MB, and at most twice that.
+            upload_tests: Bucket::new(12_000_000.0, 50_000.0),
+            all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
         }
     }
 }
@@ -141,6 +159,11 @@ impl Limits {
         self.files.take(user)
     }
 
+    /// For making or changing one. Every app in the server then loads its channels again.
+    pub fn temporary_channel(&self, user: Uuid) -> Result<()> {
+        self.temporary_channels.take(user)
+    }
+
     pub fn call_message(&self, session: Uuid) -> Result<()> {
         self.call_messages.take(session)
     }
@@ -154,9 +177,24 @@ impl Limits {
         self.whisper_messages.take(session)
     }
 
+    pub fn watch_message(&self, session: Uuid) -> Result<()> {
+        self.watch_messages.take(session)
+    }
+
+    /// For messages that make others in a watch group do work.
+    pub fn watch_change(&self, session: Uuid) -> Result<()> {
+        self.watch_changes.take(session)
+    }
+
     /// For messages that make others in a whisper group do work.
     pub fn whisper_change(&self, session: Uuid) -> Result<()> {
         self.whisper_changes.take(session)
+    }
+
+    /// Counts the bytes before they arrive, for the person and for the whole server.
+    pub fn upload_test(&self, user: Uuid, bytes: u32) -> Result<()> {
+        self.upload_tests.take_many(user, bytes.into())?;
+        self.all_upload_tests.take_many((), bytes.into())
     }
 }
 
@@ -181,6 +219,23 @@ mod tests {
         assert!(bucket.take("b").is_ok());
         bucket.give_back(&"a");
         assert!(bucket.take("a").is_ok());
+    }
+
+    #[test]
+    fn upload_tests_are_limited_for_each_person_and_for_everyone() {
+        let limits = &Limits::default();
+        let full_uses =
+            |user| (0..100).take_while(move |_| limits.upload_test(user, 1_000_000).is_ok());
+        let mut people = 0;
+        let mut total = 0;
+        while total < 40 {
+            let uses = full_uses(Uuid::new_v4()).count();
+            assert!(uses > 0 && uses <= 12, "{uses}");
+            total += uses;
+            people += 1;
+        }
+        assert_eq!((people, total), (4, 40));
+        assert!(limits.upload_test(Uuid::new_v4(), 1_000_000).is_err());
     }
 
     #[test]

@@ -20,6 +20,13 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 - An outsider flooding or probing a public server.
 - A harmful or vulnerable third-party library.
 
+## The first account
+
+Strangers can reach a new server before its owner opens the app, and anyone can see that it
+has no accounts yet. So the first account, which can create servers, needs a random setup
+code that `setup.sh` makes. The code stays in a private file on the machine, is never logged,
+and does nothing once there is an account. Tries are limited for each address.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
@@ -43,9 +50,22 @@ answer, and has a switch in its settings. GitHub then sees their internet addres
 website does. The request does not say which version they have or anything about them or
 their server.
 
+People who run a server can see its version in the server's settings, and press "Check for
+updates" there. That is the same request, from their app, and says nothing about the server.
+The server itself never asks. It tells its version only to accounts that can create servers,
+so that strangers can't look for old ones.
+
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
+
+## Choosing what to share
+
+While the window for sharing a screen is open, and at no other time, the app tests how fast
+it can send to the Null9 server. The person who runs the server can see that person's upload
+speed and that they opened the window. The test holds only random filler, which the server
+throws away, and nothing from the screen. The result stays in the app's memory until the
+window closes. It is not saved, logged or sent anywhere.
 
 ## Notifications
 

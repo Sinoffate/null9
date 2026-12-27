@@ -184,6 +184,8 @@ String _roleChange(Session session, LogEntry entry) {
     if (_change(details, 'name') case (final from, final to))
       'renamed it from $from to $to',
     if (_change(details, 'position') != null) 'moved it',
+    if (_change(details, 'color') case (_, final to))
+      to == null ? 'took its color away' : 'gave it the color $to',
   ];
   if (_change(details, 'permissions') case (final from, final to)) {
     final old = _names(from), now = _names(to);

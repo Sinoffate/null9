@@ -132,7 +132,7 @@ class MovedAwayNote extends StatelessWidget {
           children: [
             if (back != null)
               FilledButton(
-                onPressed: session.goBack,
+                onPressed: session.leaveAway,
                 child: Text('Go back to ${back.name}'),
               ),
             OutlinedButton(

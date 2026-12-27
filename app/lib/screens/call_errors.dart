@@ -124,21 +124,34 @@ class CallMessage extends StatelessWidget {
 
 /// Says why the last call ended or could not be joined.
 class CallEnded extends StatelessWidget {
-  const CallEnded({super.key, required this.session});
+  const CallEnded({super.key, required this.session, required this.onGoBack});
 
   final Session session;
+
+  /// Joins the call again that the person left for this one, and shows it.
+  final VoidCallback onGoBack;
 
   @override
   Widget build(BuildContext context) {
     final notice = session.callNotice;
     if (notice == null) return const SizedBox.shrink();
     final failed = session.failedCall;
-    final again = session.callToRetry == null
+    final isNarrow = MediaQuery.sizeOf(context).width < phoneWidth;
+    final buttons = [
+      if (session.callToRetry != null)
+        FilledButton(
+          onPressed: session.retryCall,
+          child: Text(failed!.wasIn ? 'Join again' : 'Try again'),
+        ),
+      if (session.channelBefore case final before?)
+        OutlinedButton(
+          onPressed: onGoBack,
+          child: Text('Go back to ${before.name}'),
+        ),
+    ];
+    final action = buttons.isEmpty
         ? null
-        : FilledButton(
-            onPressed: session.retryCall,
-            child: Text(failed!.wasIn ? 'Join again' : 'Try again'),
-          );
+        : Wrap(spacing: 8, runSpacing: 8, children: buttons);
     return switch (failed) {
       FailedCall(trouble: CallTrouble.encryption, wasIn: false) => CallMessage(
         title: 'You did not join the call',
@@ -146,7 +159,7 @@ class CallEnded extends StatelessWidget {
             'Null9 could not set up encryption with the others, so nothing was '
             'sent and nothing was played. Try again. If it keeps happening, tell '
             'the person who runs this server.',
-        action: again,
+        action: action,
         onClose: session.dismissCallNotice,
       ),
       FailedCall(:final trouble?) => CallMessage(
@@ -160,17 +173,19 @@ class CallEnded extends StatelessWidget {
             'The server broke a rule that keeps calls private. Nobody can hear '
                 'or see you. Tell the person who runs it before you join again.',
         },
-        action: again,
+        action: action,
         onClose: session.dismissCallNotice,
       ),
       _ => Note(
         isError: failed != null,
         text: notice,
+        isBelow: isNarrow,
         action: Wrap(
+          alignment: WrapAlignment.end,
           spacing: 8,
           runSpacing: 8,
           children: [
-            ?again,
+            ...buttons,
             OutlinedButton(
               onPressed: session.dismissCallNotice,
               child: const Text('OK'),
