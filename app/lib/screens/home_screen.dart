@@ -733,7 +733,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// Lays the soundboard over [below], beside the call.
   Widget _withBoard(Palette palette, double width, Widget below) {
     final card = _boardCard();
-    const beside = 286.0;
+    const beside = 312.0;
     final isLeft = palette.look.side == ListSide.left;
     return Stack(
       fit: StackFit.expand,

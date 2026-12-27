@@ -40,6 +40,7 @@ would warn us.
 | apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | Only on the owner's computer. Signs the Android app |
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
+| symphonia | 0.6.1 | MPL 2.0 | None found | Reads the WAV, OGG Vorbis and MP3 files that people add to their soundboard. All of its parts forbid unsafe Rust, so a damaged file can't break memory. Used unchanged, with only these formats. The "Soundboard" workflow checks it |
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
 | flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |

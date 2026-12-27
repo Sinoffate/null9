@@ -396,6 +396,11 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   to send anything. It starts on a slot that never holds a key, so nothing leaves. It
   moves to the real key once the first moment of sound or picture has been dropped,
   because the library starts a closed microphone with a click of what it hears.
+- **Sounds from a soundboard** go on a second sound track of the same connection, with the
+  same key for that person. The same rules hold for it. It opens only after a press, and
+  sends silence until encryption works. The server can't start a sound by unmuting it. The
+  track has a name that marks it as a soundboard. The media server could change that name,
+  so only the "playing a sound" sign and the volume for soundboards depend on it.
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 and anything marked unencrypted.
   LiveKit reports only when decryption starts or stops working. So when a receiver had

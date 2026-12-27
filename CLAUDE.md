@@ -59,6 +59,9 @@ to update the licence notices.
 For changes in `app/packages/voice_cleaner/rust/`, run the same four there, with
 `--release` for clippy and the tests. They need no database, and download the noise model.
 
+For changes in `app/packages/soundboard/rust/`, run the same four there, also with
+`--release`. They need no database.
+
 For changes in `app/`, run these there:
 
 ```sh
@@ -67,4 +70,6 @@ flutter analyze
 flutter test
 # After a change in packages/voice_cleaner/.
 (cd packages/voice_cleaner && flutter test)
+# After a change in packages/soundboard/.
+(cd packages/soundboard && flutter test)
 ```

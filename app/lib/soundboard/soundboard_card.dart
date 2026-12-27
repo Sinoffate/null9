@@ -184,6 +184,7 @@ class _SoundButton extends StatelessWidget {
       child: OutlinedButton(
         style: OutlinedButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          visualDensity: VisualDensity.standard,
           shape: RoundedRectangleBorder(borderRadius: palette.corners),
           side: BorderSide(
             color: isPlaying ? palette.warning : palette.line,

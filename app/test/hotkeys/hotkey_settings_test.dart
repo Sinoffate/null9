@@ -326,7 +326,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.text(
-        'Mute, deafen, leave and share will have no key. Next channel, '
+        'Everything in a call and your sounds will have no key. Next channel, '
         'previous channel and search go back to Alt + Down, Alt + Up and '
         'Ctrl + K. Push to talk stays as it is.',
       ),

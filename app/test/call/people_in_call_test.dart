@@ -98,6 +98,26 @@ void main() {
     expect((ann.isTalking, ann.isEncrypted), (false, false));
   });
 
+  test('a soundboard is not a voice', () {
+    final ann = people([
+      me,
+      _sender('2:b', isTalking: true, isSoundboard: true),
+    ])[1];
+    expect(
+      (ann.isPlayingSound, ann.isTalking, ann.isEncrypted),
+      (true, false, false),
+    );
+  });
+
+  test('a soundboard belongs to the person whose keys it uses', () {
+    final all = people([
+      me,
+      _sender('2:b'),
+      _sender('3:c', keys: '2:b', isTalking: true, isSoundboard: true),
+    ]);
+    expect([for (final one in all) one.isPlayingSound], [false, true, false]);
+  });
+
   test('shows those who only have keys, and those who have none', () {
     final all = people(
       [me, _sender('3:c', isOpen: false)],

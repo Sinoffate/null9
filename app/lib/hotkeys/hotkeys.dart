@@ -139,7 +139,8 @@ class Hotkeys extends ChangeNotifier {
   }
 
   void _onPress(String id) {
-    final action = _choices.uses.where((use) => use.id == id).firstOrNull;
+    final action =
+        HotkeyAction.values.asNameMap()[id] ?? SoundHotkey.fromId(id);
     if (action == null) return;
     if (_isQuiet) {
       _onTaken?.call(action);
