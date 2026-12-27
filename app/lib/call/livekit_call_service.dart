@@ -13,6 +13,7 @@ import 'call_room.dart';
 import 'call_service.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
+import 'join_problem.dart';
 import 'key_agreement.dart';
 import 'microphone_access.dart';
 import 'system_microphone.dart';
@@ -205,12 +206,16 @@ class LiveKitCallService implements CallService {
       if (isCancelled()) return;
       _listen(room);
 
-      problem = 'Could not join. Check the address and the token.';
-      await room.connect(
-        access.server,
-        access.token,
-        connectOptions: callConnection,
-      );
+      try {
+        await room.connect(
+          access.server,
+          access.token,
+          connectOptions: callConnection,
+        );
+      } catch (error) {
+        problem = joinProblem(error);
+        rethrow;
+      }
       if (isCancelled()) return await room.disconnect();
       _receiveAll(room);
 

@@ -44,6 +44,8 @@ The first version of the app, for testing calls between a few people.
   talk and again to stop. The call bar always says whether others hear you.
 - Join a call to listen when the system blocks your microphone or none is connected. Null9
   says so and helps you allow it, without leaving the call.
+- When you can't join a call, see whether the server's calls are down, it refused you, or a
+  firewall may be in the way.
 - Set your own hotkeys to mute, deafen, leave a call and share your screen on Windows and
   Linux, also when a game is in front. Others change the channel and open the search.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows
