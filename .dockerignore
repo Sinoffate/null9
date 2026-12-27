@@ -1,5 +1,6 @@
 # Only what server/Dockerfile needs, so that nothing else ends up in an image.
 *
+!app/CHANGELOG.md
 !call-keys/Cargo.toml
 !call-keys/src
 !server/Cargo.lock

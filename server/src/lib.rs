@@ -59,6 +59,7 @@ pub mod text;
 mod threads;
 mod timeouts;
 mod upload_test;
+mod version;
 mod voice;
 mod whispers;
 
@@ -159,6 +160,7 @@ pub async fn serve(
 fn router(app: App) -> Router {
     let api = Router::new()
         .route("/about", get(about::show))
+        .route("/version", get(version::show))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))

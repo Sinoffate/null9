@@ -24,6 +24,7 @@ mod spacers;
 mod temporary;
 mod timeouts;
 mod upload_test;
+mod version;
 mod voice;
 mod watch;
 mod whispers;
