@@ -265,8 +265,7 @@ People start from a ready-made theme and change it with a live preview. The
 - **Making a channel:** the window says that voice or text cannot be changed later.
 - **Sound of a voice channel:** the last part of the closed "Advanced settings" has two
   menus, for the codec and the bitrate. The closed line says what is set, such as "Opus for
-  voice, 96 kbps". A line under each menu says what the choice does and what it costs. Music
-  starts at 128 kbps, unless the person picked a bitrate. The same menus are under "Change
+  voice, 96 kbps". A line under each menu says what the choice does and what it costs. The same menus are under "Change
   sound" in the channel's menu, for whoever manages it, and people in the call switch at once.
   "Music channel. Noise removal is off here." stands at the top of the channel, and the
   settings for noise removal say so during the call.

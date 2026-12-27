@@ -216,8 +216,6 @@ class _SoundDialogState extends State<_SoundDialog> {
     children: [
       SoundPicker(
         value: _sound,
-        // The channel has a bitrate already, so none is suggested.
-        isPicked: true,
         onChanged: (sound) => setState(() => _sound = sound),
       ),
       const Muted('People in the call switch at once.'),

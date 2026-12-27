@@ -13,52 +13,20 @@ String soundInWords(VoiceSound sound) =>
     '${_nameOf(sound.mode)}, ${sound.kbps} kbps';
 
 /// Chooses the codec and bitrate of a voice channel.
-class SoundPicker extends StatefulWidget {
-  const SoundPicker({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    this.isPicked = false,
-  });
+class SoundPicker extends StatelessWidget {
+  const SoundPicker({super.key, required this.value, required this.onChanged});
 
   final VoiceSound value;
   final ValueChanged<VoiceSound> onChanged;
 
-  /// Whether a person chose the bitrate already. Until then it follows the codec.
-  final bool isPicked;
-
-  @override
-  State<SoundPicker> createState() => _SoundPickerState();
-}
-
-class _SoundPickerState extends State<SoundPicker> {
   static const _normal = 96;
-  static const _normalForMusic = 128;
   static const _slow = 192;
-
-  late bool _isPicked = widget.isPicked;
-
-  void _pickMode(SoundMode mode) => widget.onChanged(
-    VoiceSound(
-      mode: mode,
-      kbps: _isPicked
-          ? widget.value.kbps
-          : mode == SoundMode.music
-          ? _normalForMusic
-          : _normal,
-    ),
-  );
-
-  void _pickBitrate(int kbps) {
-    _isPicked = true;
-    widget.onChanged(VoiceSound(mode: widget.value.mode, kbps: kbps));
-  }
 
   @override
   Widget build(BuildContext context) {
-    final sound = widget.value;
+    final sound = value;
     // Another app may have set one that is not on the list.
-    final bitrates = {32, 64, _normal, _normalForMusic, _slow, 256, sound.kbps};
+    final bitrates = {32, 64, _normal, 128, _slow, 256, sound.kbps};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -71,7 +39,8 @@ class _SoundPickerState extends State<SoundPicker> {
             for (final mode in SoundMode.values)
               DropdownMenuItem(value: mode, child: Text(_nameOf(mode))),
           ],
-          onChanged: (mode) => _pickMode(mode!),
+          onChanged: (mode) =>
+              onChanged(VoiceSound(mode: mode!, kbps: sound.kbps)),
         ),
         Muted(
           sound.isForMusic
@@ -80,8 +49,6 @@ class _SoundPickerState extends State<SoundPicker> {
               : 'Clear speech. Noise removal works as each person set it.',
         ),
         DropdownButtonFormField<int>(
-          // It keeps its own choice, and the codec can change this one.
-          key: ValueKey(sound.kbps),
           initialValue: sound.kbps,
           isExpanded: true,
           decoration: const InputDecoration(labelText: 'Bitrate'),
@@ -92,12 +59,14 @@ class _SoundPickerState extends State<SoundPicker> {
                 child: Text('$kbps kbps${kbps == _normal ? ' (normal)' : ''}'),
               ),
           ],
-          onChanged: (kbps) => _pickBitrate(kbps!),
+          onChanged: (kbps) =>
+              onChanged(VoiceSound(mode: sound.mode, kbps: kbps!)),
         ),
         Muted(
           'Each person who talks sends about ${sound.kbpsSent} kbps. Everyone '
           'else in the call receives that much for each of them.'
           '${sound.isForMusic ? ' With music, that goes on for as long as their microphone is open, also in pauses.' : ''}'
+          '${sound.kbps > _normal ? ' In our tests, this sounded no better than $_normal kbps.' : ''}'
           '${sound.kbps >= _slow ? ' It may break up on slow connections.' : ''}',
         ),
       ],

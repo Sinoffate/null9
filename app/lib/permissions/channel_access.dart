@@ -253,8 +253,6 @@ class AdvancedChannelSettings extends StatelessWidget {
         shape: const Border(),
         title: const Text('Advanced settings'),
         subtitle: Muted(_summary),
-        // Or closing it would forget that the person picked a bitrate.
-        maintainState: true,
         children: [
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

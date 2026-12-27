@@ -182,7 +182,8 @@ class FakeCallService implements CallService {
   @override
   Future<void> setSound(VoiceSound sound) async {
     this.sound = sound;
-    _change();
+    // As in a real call, nothing changes on screen before there is one.
+    if (joined != null) _change();
   }
 
   @override
