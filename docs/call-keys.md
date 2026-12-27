@@ -221,6 +221,168 @@ Set LiveKit up like this:
 | Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded |
 | Video codec | VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row |
 | Dynacast and backup codecs | Off | They start extra streams that the app does not control |
+| Drop frames while encryption is not ready | On | Otherwise they could pass unencrypted |
+| Marker for frames that skip decryption | Random bytes, never the server's | Otherwise the server could send frames that are played without decryption |
+
+## Sharing from a separate part
+
+Not built yet. This is the design for
+[#216](https://github.com/Sinoffate/null9/issues/216). On Linux under Wayland, a small
+program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
+kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
+device that is in the call already.
+
+**The share part gets the least it needs:** the key for its own pictures and a token that
+only sends. It never gets the device key, the group, the key of the person's voice or
+anyone else's key. So it can't listen to the call, even if something in it goes wrong.
+
+### Its key
+
+- For each epoch, the app works out one more 32-byte key for each device: MLS exporter label
+  `null9 share v1`, context the device's identity. Everyone in the group can work it out,
+  as with the voice keys.
+- The share part never encrypts with the voice key. Two connections that encrypt with one
+  key could use the same nonce twice, which breaks AES-GCM. It also means that a share can
+  never pass for a voice, or a voice for a share.
+- Slots, the slot without a key, changing to a new epoch and overwriting old keys work as
+  under "Media keys". The app decides when, and the share part follows.
+- The key provider has the same settings as in the table above, also the 17 slots and
+  HKDF. The encryption is AES-GCM.
+
+### Its place in the call
+
+- Its LiveKit identity is `<user id>:<session id>:share`. LiveKit would drop the
+  device's first connection if both had one name.
+- **It is not a member of the group.** Other apps accept media from it only if the group has
+  the device `<user id>:<session id>`. They accept pictures only, and decrypt them only with
+  that device's share key. They never try a voice key on them, or a share key on anything
+  from another connection.
+- Apps show the share under the device it belongs to, and never list the connection as
+  someone in the call. If its device is not in the group, they play nothing from it.
+- A share from the Flutter kit, as on Windows, stays on the device's own connection and
+  uses its voice key as today.
+
+### Its token
+
+The app asks the Null9 server for it when the person starts to share, and not before.
+
+- The server gives one only to a signed-in device that is in the group of that call now
+  and has `share_screen`. There is one share part for each device.
+- It allows sending `screen_share` in that room. It does not allow receiving, sending
+  data, or changing its own name or details. It is valid for 5 minutes, which only
+  limits connecting. The app asks for a new one for each new connection.
+- **Whatever ends or limits the device's place in the call does the same to its share
+  part.** Leaving, a removal, a kick, a ban, a timeout, moving to another channel and signing
+  out disconnect both, and
+  neither gets a new token. Losing `share_screen` disconnects the share part only. The
+  server also disconnects a share part whose device is no longer in the group or on the
+  media server, within the same second-by-second check. "Not yet removed" stays until both
+  are gone.
+- In `presence`, the server counts it as its device sharing, and never as another device.
+- The server's limits for shares apply to it.
+- The part also tells the kit to subscribe to nothing, although its token doesn't allow it.
+- **One fixed set of rights, not the device's.** The token allows `screen_share` only, no
+  receiving and no data. The server's per-second check that corrects a member's rights uses
+  this same fixed set for a share part, and never works it out from the person's
+  permissions. So the check can never widen the share part to its device's rights, such as
+  the microphone or receiving. A share part that loses `share_screen` is disconnected
+  instead.
+
+### Leaving room for the voice
+
+With one connection, WebRTC shares out the upload between voice and picture. With two, each
+works out by itself how much it can send, and the picture could delay the voice or make it
+drop out. So the app gives the share part a data limit from the start. It watches the
+delay and losses of the voice, and lowers the limit during the share when those get worse.
+
+### How the app and the share part talk
+
+- **The app starts it as a process of its own,** from the folder it was installed in and
+  never by searching for it. Two copies of WebRTC in one process could clash, and a crash
+  while capturing should not end the call.
+- They talk only through the pipes that the app gives it when it starts. The key and the
+  token never go in its arguments, in environment variables, in a file or over a socket that
+  others can open.
+- The share part writes no log of its own and leaves no memory dump. What it reports has
+  states and error types only. The Rust kit's own messages can hold tokens and addresses, so
+  they are dropped.
+- **When the pipe closes, it stops at once and ends.** So a share never outlives the app,
+  also after a crash.
+- **Every command is numbered, and the share part confirms each one.** If the app gets no
+  answer within a short fixed time, such as one second, it ends the process. Before it sends
+  `call_rejected` or `call_out_of_step` to the Null9 server, it waits for the confirmation
+  of the slot change, or for that end, so that a frozen share part can't keep sending with an
+  old key after someone was removed. The closed pipe covers a crashed app; this covers a
+  frozen one.
+- **The share part stops by itself** if it hears nothing from the app for a few seconds.
+- Each side checks the length and form of every message, and takes anything unknown as a
+  reason to stop.
+
+| From | Message |
+| --- | --- |
+| App | Start: address, token, size and speed limits |
+| App | A key for a slot. Use this slot. Overwrite this slot |
+| App | A new data limit. A new token, to connect again |
+| App | Stop |
+| Share part | The person chose something, or closed the window to choose |
+| Share part | Connected. Encrypted and sending. Not encrypted. Ended, and why |
+
+### Failing safely in the share part
+
+The checks in the app do not cover this connection, so the share part does its own. All of
+"Failing safely", below, applies to it. In particular:
+
+- **The share part attaches encryption itself,** on the slot without a key, before it agrees
+  with the media server to send anything. The Rust kit does not guarantee this on its own, so
+  the share part needs the same kind of small patch that the Flutter kit carries (see
+  "Failing safely"). Nothing else is built until a trial with real packets has passed.
+- Until the first picture was encrypted with the real key, it sends nothing else. It drops
+  every frame while encryption is not ready. No frame ever leaves unencrypted, marked or
+  not.
+- It checks which codec is really in use, and allows VP8 and H.264 only. It has no
+  backup codecs, no dynacast, and no more than one version of the picture.
+- Whatever the server says about encryption, codecs or tracks changes none of this.
+- It checks the server's certificate as the app does.
+- If its connection breaks, it stops sending. After connecting again, all checks start from
+  the beginning.
+- If a check fails, it stops, and the app says why. The app never falls back to sharing
+  in another way by itself.
+- **One share part has a key at a time.** When a share stops and starts again within one
+  epoch, the app lets the old process end before a new one gets the key, so that two
+  connections never encrypt with the same key.
+- **When the app stops trusting the group,** such as while it reconnects or waits for a new
+  group, it tells the share part to use the slot without a key. The picture stops
+  for everyone until the app has a key again.
+- The app shows its own share as encrypted only after the share part has said so. Everyone
+  else's app judges for itself, by what it can decrypt.
+- The desktop's own window decides what is captured. The share part captures nothing before
+  the person chose, and when the desktop ends the capture, the share ends.
+
+### How it is tested
+
+With real media, next to the tests for the Flutter kit:
+
+1. Without a key, no packet leaves the share part: at the start, after a reconnect, and
+   while the app waits for a new group.
+2. Someone outside the group gets every packet from a changed media server and can
+   decrypt nothing, also with the voice key of the person who shares.
+3. A changed server sends a voice track under a share identity, a share under a voice
+   identity, and a share for a device that is not in the group. None of them is played.
+4. A removal, a timeout, losing `share_screen`, leaving, and moving to another channel end
+   the share, also with a changed app that keeps the old token. After several rounds of the
+   server's per-second check, and after a permission change, the share part never gains any
+   right beyond `screen_share`.
+5. The app is killed during a share, and, separately, the app and the share part are each
+   frozen. In every case the share part ends or stops sending, and others see the share go.
+   The app waits for a command to be confirmed, or for the process to end, before it reports
+   a rejected or out-of-step commit.
+6. A new epoch every few seconds during a share. The picture goes on, and someone who was
+   removed can't decrypt what comes after the switch.
+7. The arguments, environment, open files and output of the share part hold no key and
+   no token.
+8. The member list and `presence` show the person once.
+9. On an upload just large enough for both, the voice keeps its targets for delay and gaps
+   while a share starts and runs.
 
 ## Failing safely
 
@@ -265,6 +427,8 @@ compared", because an impostor's call is encrypted too. No single sign may stand
   - It changes when anyone joins or leaves, and at the hourly key change.
   - Show and compare all 30 digits. With fewer, an attacker in two groups could search for
     a pair of codes that match.
+  - It does not say which entry in the list is whom. The names come from the Null9 server,
+    which could show each person different ones. Verifying a person, below, covers that.
 - **Someone swapped later:** for the length of a call, the app remembers the device keys
   it has seen for each person. The same key coming back is shown as "back". A different
   key is announced as a new device.
@@ -276,11 +440,163 @@ compared", because an impostor's call is encrypted too. No single sign may stand
   person whose keys they use, whatever the media server calls the sender. The app also
   works out who is talking from the sound it decrypted, so the media server can't light up
   the wrong person.
-- **From step 3:** the app remembers device keys between calls too, and lets two people
-  verify each other once instead of in every call.
+- **Between calls:** two people can verify each other once instead of in every call, as
+  the next section says. This is designed, but not built yet.
 
 Each code group is five bytes of the exported secret, read as a big-endian number,
 modulo 100,000, with leading zeros.
+
+## Verifying a person once
+
+Not built yet. This is the design for
+[#214](https://github.com/Sinoffate/null9/issues/214).
+
+### How long a device key lives
+
+Each sign-in has a device key of its own, made for its first call. The app never uses one
+key on two Null9 servers or for two accounts, so that nobody can link them.
+
+| What happens | The device key | Who this person verified |
+| --- | --- | --- |
+| The app closes, or the device restarts | Stays | Stays |
+| The person signs out, or deletes the account | Deleted | Deleted |
+| The server ends the sign-in, also from another device or after 30 days without use | Deleted | Stays, kept for this account alone |
+| The app is installed again without its key store | Gone | Gone |
+
+After signing in again, the device has a new key, so others see a new device and verify it
+again. That is on purpose: a key that outlives its sign-in could be used by whoever has the
+device next. A server cannot make the app forget whom the person verified.
+
+The list of verified and seen devices is deleted only when the person signs out, deletes
+the account in this app, or clears it by hand. A message from the server is never enough: if
+the account id changes, or the server reports that the account was deleted elsewhere
+(`SessionEnd.deletedElsewhere`), the app keeps the old list, says that it could not confirm
+the change, and asks the person. It never shows one account's list to another.
+
+- **Where:** the system's key store, next to the sign-in token but as an entry of its own.
+  Never in a backup or a log, and never sent anywhere. It is in no file, except where the
+  system's own store is a file that it encrypts for this person, as on Windows. The app
+  does not copy it to another device.
+- **Without a key store,** or if it refuses to save, the key stays in memory until the app
+  closes, as today. The app says that others will have to verify this device again.
+- **If the key store has lost the key,** the app says so before it makes a new one. Others
+  would otherwise see a new device, and nobody would know why. A damaged store can look
+  empty, because the plugin we use may erase what it can't read. So the app's normal
+  settings note that this sign-in has a device key, and that there are verified devices.
+  The note holds no key, name or number of people. If the note is there and the entry is
+  not, it was lost. The app removes the note when it deletes the entry on purpose. On
+  Android, the plugin's setting that erases everything after an error is off.
+- The key only signs what MLS needs. Key packages are still used once, and nothing else
+  about a group is saved.
+- The Rust library checks that a loaded key belongs to its public half. The private half
+  passes through Dart, which overwrites its copy as well as it can.
+
+### The person code
+
+The call code shows that two people are in one group. It does not show which entry is
+whom. For one call, the voices help. A mark that lasts needs more, or a dishonest server
+could swap two names while people compare, and have the wrong device verified for good.
+
+So each pair of devices has a **person code**. Both apps show the same one, next to the
+other person's name:
+
+- It comes from the MLS exporter, with the label `null9 person code v1`. The context is the
+  entries of both devices, the smaller one first when compared byte by byte. An entry is
+  64 bytes: the user id and the session id as 16 raw bytes each, not as the text used in
+  the group, and then the device key, 32 bytes.
+- Each app takes its own entry from the key it holds, never from the server.
+- It has twelve groups of five digits, made as for the call code, and changes with every
+  epoch. A code that changed since it was shown does not count. It is twice the length of
+  the call code because this mark lasts: someone in between, with a group on each side, has
+  far longer to search for a pair of codes that match, so the call code's length is not
+  enough here.
+
+If the server showed either person the wrong entry, the two codes differ. People compare it
+like the call code: by voice with someone they know, or better, somewhere other than Null9.
+Both must do it, because each app remembers only what its own person confirmed.
+
+Confirming is tied to exactly what was on screen with the code: the two device entries, the
+user id, the names shown, and the code itself. If any of them changes before the person
+confirms, the app starts the comparison again, so a name swapped at the last moment cannot
+save a key under the wrong person. The app saves the name that was on screen.
+
+The call code stays, for a quick look at whether everyone is in one group. Comparing it
+marks devices for that call only, and never as verified.
+
+### What the app remembers
+
+All of it is in the key store, for one account on one server, and is never sent anywhere:
+
+- **Verified devices:** the user id, the device key, the day, and both the display name and
+  the username the person had then. They stay until the person removes them.
+- **Seen devices:** the user id, the device key and the day it was last seen in a call. The
+  app forgets one after 90 days. This list only serves to notice a new device. Being on it
+  is never shown as a sign of trust. The app keeps the newest 1,000, so that a server
+  can't fill the key store. It saves this list once for each call, because some key stores
+  write everything again each time.
+- **Removed devices:** the user id and the device key of each device whose verification the
+  person removed. The app warns if one comes back, so that removing is not silently undone.
+
+### What the app shows
+
+| The device in the call | What the app says |
+| --- | --- |
+| Same user id and same key as a verified device | "Verified" |
+| Same user id, another key, for someone with a verified device | A warning that this is not the device that was verified |
+| A verified device's key, under another user id | The same warning, and never "verified" |
+| The name matches a verified person, but no verified key does | A warning that this may not be that person |
+| A key whose verification was removed, coming back | A warning that a removed device is back |
+| Same user id and same key as seen before, never verified | "Not verified" |
+| Same user id, another key, for someone seen before but never verified | "On a new device", and "Not verified" |
+| Never seen, neither the person nor the key | "Not verified" |
+
+- When more than one row fits, the most serious warning wins. "Verified" shows only when no
+  row warns.
+- "Seen before" means before this call. Otherwise the sign goes away as soon as the device
+  is saved.
+- Verifying a removed device again takes it off the removed list, so that "Verified" (which
+  shows only when no row warns) is not shut off from it for good.
+- The rule goes by user id and key together. A verified key under another user id is not
+  verified, and gets the same warning.
+- **The name match** compares the device's display name and username, ignoring case, spaces
+  and look-alike letters, against both the name saved at verifying and the one shown now. A
+  server can hand a new user id the name of someone verified, so a bare "not verified" is
+  not enough. The warning never turns into "verified"; only comparing a code does that.
+- If the server now gives a verified person another name, the app shows the name they were
+  verified under as well.
+- One person's devices are verified one by one. A sign for the whole call says "verified"
+  only when every other device in the group is.
+- Only the person can make something verified. The app never does that by itself, and
+  nothing that a server sends can.
+- The person can see everyone they verified, and remove each one. If someone says that they
+  lost a device, removing it is what protects against that device together with a dishonest
+  server. An honest server already refuses it once it is signed out.
+
+[Whisper keys](whisper-keys.md) uses the same list for people in other channels. A whisper
+group has person codes too, with the label `null9 whisper person code v1`.
+
+### What this does not do
+
+- The Null9 server keeps no list of device keys. It has no use for one, and apps would not
+  believe it.
+- Someone who can read the unlocked key store has the device key and can pretend to be this
+  device.
+- Approving a new device from an old one, and backing up keys, come later.
+
+### How verifying is tested
+
+1. Two people verify each other, both apps restart, and the next call shows both as
+   verified. After one signs out and in again, the other app gives the warning.
+2. A changed server gives another key under a verified name, a verified key under another
+   user id, and a new name for a verified person. None is shown as plainly verified.
+3. A changed server adds a device of its own and swaps the names of two people for one
+   of the apps. Their call codes match, and their person codes do not.
+4. All platforms work out the same person code, whoever is first in the group.
+5. The key store is missing, refuses to save, holds a damaged entry, or comes back empty.
+   The app says each time what was lost.
+6. Signing out, deleting the account, and a sign-in that the server ended leave exactly what
+   the table says.
+7. The key is in no log, no file of the app outside the key store, and no message.
 
 ## What the Null9 server must do
 
@@ -327,8 +643,6 @@ The server must:
   often a device may join, report being out of step or reject a commit
 - have one signing key per server, created on the machine and kept with its other secrets
 
-From step 3 it also stores each device's public key, next to the session.
-
 ## What this does not stop
 
 - **Whoever runs the server** can see who is in a call, who speaks and when, and packet
@@ -369,7 +683,7 @@ From step 3 it also stores each device's public key, next to the session.
 | The group, commits, welcomes and recovery | Device keys remembered between calls | Outside security review |
 | Keys for each sender, changed on every join and leave | Verifying a person once | Protection against future quantum computers, if the standard is ready |
 | Member list from the group, call code, new-device warnings within a call, safe failure | Approving a new device from an old one | |
-| The server messages above | Stored device keys | |
+| The server messages above | | |
 
 ## How step 2 is tested
 

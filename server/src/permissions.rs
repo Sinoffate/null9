@@ -38,6 +38,8 @@ permissions! {
     TIME_OUT_MEMBERS = 16, "time_out_members";
     VIEW_LOG = 17, "view_log";
     ADD_REACTIONS = 18, "add_reactions";
+    // 19 belongs to temporary channels.
+    WHISPER = 20, "whisper";
 }
 
 impl Permissions {
@@ -51,6 +53,7 @@ impl Permissions {
             | Self::ATTACH_FILES.0
             | Self::CONNECT.0
             | Self::SPEAK.0
+            | Self::WHISPER.0
             | Self::SHARE_SCREEN.0,
     );
 

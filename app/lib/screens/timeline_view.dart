@@ -118,7 +118,7 @@ class _TimelineViewState extends State<TimelineView>
     if (!mounted) return;
     if (_isAtNewest) {
       _session.inView.add(_timeline);
-      _session.markRead();
+      _session.markRead(_timeline);
     } else {
       _session.inView.remove(_timeline);
     }

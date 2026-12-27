@@ -68,6 +68,7 @@ ServerDetails serverWith({
   Set<String> held = all,
   int seq = 100,
   String name = 'nullHybrid',
+  List<Role> roles = roles,
   ScreenLimits screenLimits = const ScreenLimits(),
   DateTime? timedOutUntil,
 }) => ServerDetails(
