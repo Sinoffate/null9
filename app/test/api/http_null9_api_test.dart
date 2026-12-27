@@ -136,6 +136,15 @@ void main() {
     expect(requests.last.$2, endsWith('/streams/m1/end'));
   });
 
+  test('asks for sound beside a share only when it is wanted', () async {
+    answer = (request, _) =>
+        reply(request, 200, {'url': 'wss://call.example', 'token': 't'});
+    await api.shareInCall('c1');
+    expect(requests.last.$2, endsWith('/channels/c1/share'));
+    await api.shareInCall('c1', withSound: true);
+    expect(requests.last.$2, endsWith('/channels/c1/share?sound=true'));
+  });
+
   group('uploading', () {
     test('reads who can see a channel', () async {
       answer = (request, _) => reply(request, 200, ['u1', 'u2']);

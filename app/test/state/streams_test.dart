@@ -42,7 +42,7 @@ void main() {
     streams = Streams(
       api,
       streaming,
-      askForPlace: (_) async => null,
+      askForPlace: (_, {required withSound}) async => null,
       onNotice: notices.add,
     );
   });

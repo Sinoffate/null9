@@ -68,6 +68,7 @@ class FakeStreaming implements Streaming {
   bool choosesNothing = false;
   ShareLimits? limits;
   final started = <(ShareSource, int, int?, int?)>[];
+  bool? withSound;
   int stops = 0;
 
   @override
@@ -77,7 +78,9 @@ class FakeStreaming implements Streaming {
     required int frameRate,
     int? height,
     int? maxKbps,
+    bool withSound = false,
   }) async {
+    this.withSound = withSound;
     started.add((source, frameRate, height, maxKbps));
     if (choosesNothing) return;
     state.value = StreamState(
@@ -96,6 +99,7 @@ class FakeStreaming implements Streaming {
       channelId: server.channelId,
       streamId: place.id,
       isEncrypted: true,
+      hasSound: withSound,
     );
   }
 

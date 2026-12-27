@@ -45,6 +45,7 @@ void main() {
     WidgetTester tester, {
     SendTest? sendTest,
     bool? startsWithSound,
+    bool? maySpeak,
     bool offersStream = false,
   }) async {
     hold = Completer<void>();
@@ -62,6 +63,7 @@ void main() {
               builder: (_) => ShareDialog(
                 calls: calls,
                 startsWithSound: startsWithSound,
+                maySpeak: maySpeak,
                 offersStream: offersStream,
                 sendTest: sendTest,
               ),
@@ -242,6 +244,22 @@ void main() {
       expect(find.text(title), findsNothing);
       await share(tester);
       expect(choice?.withSound, isNull);
+    });
+
+    testWidgets('of a stream goes by its channel, not by the call', (
+      tester,
+    ) async {
+      await open(tester, startsWithSound: true, maySpeak: false);
+      expect(find.text(title), findsNothing);
+      await share(tester);
+      expect(choice?.withSound, isNull);
+
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        maySpeak: false,
+      );
+      await open(tester, startsWithSound: true, maySpeak: true);
+      expect(find.text(title), findsOneWidget);
     });
   });
 
