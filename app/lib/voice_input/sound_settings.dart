@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_service.dart';
 import '../call/microphone_test.dart';
 import '../call/noise_removal.dart';
+import '../sounds/tone_player.dart';
+import '../sounds/tone_settings.dart';
 import '../ui/device_watch.dart';
 import 'voice_settings.dart';
 
@@ -19,7 +21,7 @@ class SoundSettings extends StatefulWidget {
     required this.test,
     this.callLevel,
     this.isForMusic = false,
-    this.hasSounds = true,
+    this.sounds,
     this.usesButton = false,
   });
 
@@ -36,8 +38,8 @@ class SoundSettings extends StatefulWidget {
   /// Whether the channel of the current call is for music, so that no noise is taken out.
   final bool isForMusic;
 
-  /// Whether this system can play the sounds for muting and deafening.
-  final bool hasSounds;
+  /// Plays the sounds for muting and deafening. Null where the system can't.
+  final TonePlayer? sounds;
 
   /// Whether push to talk uses a button on the screen. A phone has no key to hold.
   final bool usesButton;
@@ -242,17 +244,6 @@ class _SoundSettingsState extends State<SoundSettings> {
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
-        if (widget.hasSounds)
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Play a sound when I mute or deafen'),
-            subtitle: const Text(
-              'Only you hear it, unless your microphone picks up your '
-              'speakers. It also plays while another app is in front.',
-            ),
-            value: settings.sounds,
-            onChanged: (sounds) => _change(settings.withSounds(sounds)),
-          ),
         Text('Open my microphone', style: text.titleSmall),
         SegmentedButton<VoiceMode>(
           segments: [
@@ -322,6 +313,25 @@ class _SoundSettingsState extends State<SoundSettings> {
               style: text.bodySmall,
             ),
           ),
+        ],
+        if (widget.sounds case final player?) ...[
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Play a sound when I mute or deafen'),
+            subtitle: const Text(
+              'Only you hear it, unless your microphone picks up your '
+              'speakers. It also plays while another app is in front.',
+            ),
+            value: settings.sounds,
+            onChanged: (sounds) => _change(settings.withSounds(sounds)),
+          ),
+          if (settings.sounds)
+            ToneSettings(
+              choices: settings.tones,
+              onChanged: (tones) => _change(widget.settings.withTones(tones)),
+              player: player,
+              speakerId: settings.speakerId,
+            ),
         ],
       ],
     );

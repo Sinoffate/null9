@@ -9,6 +9,7 @@ import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../updates/server_version.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -279,6 +280,16 @@ class HttpNull9Api implements Null9Api {
 
   @override
   Future<Account> me() => readAnswer(_ask('GET', '/me'), Account.fromJson);
+
+  @override
+  Future<ServerVersion?> serverVersion() async {
+    try {
+      return await readAnswer(_ask('GET', '/version'), ServerVersion.fromJson);
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
 
   @override
   Future<void> deleteAccount(String password) =>

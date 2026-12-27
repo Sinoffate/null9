@@ -9,6 +9,8 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/updates/release.dart';
+import 'package:null9/updates/server_version.dart';
 
 import 'permissions/fake_permission_api.dart';
 
@@ -78,6 +80,23 @@ class FakeNull9Api implements Null9Api {
       ],
     ),
   ];
+
+  /// A second voice channel beside Workshop.
+  void addLounge({Set<String> permissions = everything}) {
+    final server = serverList.first;
+    serverList = [
+      server.withChannels([
+        ...server.channels,
+        Channel(
+          id: 'lounge',
+          name: 'Lounge',
+          kind: ChannelKind.voice,
+          permissions: permissions,
+        ),
+      ]),
+    ];
+  }
+
   List<Member> memberList = const [
     Member(id: 'ann', username: 'ann', displayName: 'Ann'),
     Member(id: benId, username: 'ben', displayName: 'Ben'),
@@ -251,6 +270,18 @@ class FakeNull9Api implements Null9Api {
     final server = ServerDetails(id: 's-$name', name: name, seq: seq);
     serverList = [...serverList, server];
     return server;
+  }
+
+  /// Null as from an old server.
+  ServerVersion? version = const ServerVersion(
+    AppVersion(0, 3, 0),
+    isReleased: true,
+  );
+
+  @override
+  Future<ServerVersion?> serverVersion() async {
+    _check('version');
+    return version;
   }
 
   @override

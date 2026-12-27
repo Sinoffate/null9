@@ -42,6 +42,13 @@ void main() {
     it.api.serverList = [
       serverWith(ownerId: 'mako', held: {'view_channel', 'send_messages'}),
     ];
+    // Those who run the installation may always see its version.
+    it.api.account = const Account(
+      id: 'ann',
+      username: 'ann',
+      displayName: 'Ann',
+      isAdmin: false,
+    );
     await it.open(tester);
     expect(find.text('Server settings'), findsNothing);
   });

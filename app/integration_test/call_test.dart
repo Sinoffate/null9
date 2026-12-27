@@ -1656,6 +1656,29 @@ void main() {
     expect(a.microphone!.mediaStreamTrack.enabled, isFalse);
   }, skip: _admin.isEmpty);
 
+  testWidgets('someone who joins deafened hears nothing until they undeafen', (
+    tester,
+  ) async {
+    await b.join(_access(1));
+    await a.join(_access(0), isMuted: true, isDeafened: true);
+    expect(a.state.value.isDeafened, isTrue);
+    await _until('a gets the sound of b', () => a.other?.isEncrypted ?? false);
+    bool isPlaying() => a
+        .room!
+        .remoteParticipants
+        .values
+        .single
+        .audioTrackPublications
+        .single
+        .track!
+        .mediaStreamTrack
+        .enabled;
+    expect(isPlaying(), isFalse);
+    await a.setDeafened(false);
+    expect(isPlaying(), isTrue);
+    expect(a.state.value.isMuted, isTrue);
+  });
+
   testWidgets('someone who joins muted is silent until they unmute', (
     tester,
   ) async {

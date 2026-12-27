@@ -58,6 +58,7 @@ wording:
 | `POST /sign-out` | | `204` |
 | `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin` |
 | `PATCH /me` | `display_name` | The account |
+| `GET /version` | | `version`, such as `0.3.0`, and `released`. Needs `is_admin` |
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
 | `GET /me/sessions` | | Signed-in devices. `current` marks this one |
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
@@ -74,6 +75,8 @@ wording:
   so it cannot be shown again.
 - `is_admin` means the account may create servers. It gives no access to servers
   that belong to someone else.
+- `released` is false for a build from before the release of `version`, such as a test
+  build. A server from before `GET /version` answers `404`.
 
 ### Deleting an account
 

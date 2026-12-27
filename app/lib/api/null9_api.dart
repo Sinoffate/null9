@@ -6,6 +6,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../updates/server_version.dart';
 import 'models.dart';
 
 /// Everything the app asks of a Null9 server.
@@ -41,6 +42,9 @@ abstract interface class Null9Api {
   });
   Future<void> signOut();
   Future<Account> me();
+
+  /// Only for an administrator. Null from a server that is too old to say.
+  Future<ServerVersion?> serverVersion();
 
   /// Deletes the person's account for good. The server may end the session before it
   /// answers.
