@@ -1,0 +1,20 @@
+[package]
+name = "null9-call-recorder"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib"]
+
+[dependencies]
+flacenc = { version = "0.5.1", default-features = false }
+fs4 = { version = "1.1.1", default-features = false, features = ["sync"] }
+
+[dev-dependencies]
+# Reads files back in the tests.
+flacenc = { version = "0.5.1", default-features = false, features = ["decode"] }
+
+[profile.release]
+lto = "thin"
+strip = true

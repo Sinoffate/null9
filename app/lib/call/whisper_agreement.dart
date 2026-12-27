@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../random_id.dart';
 import 'key_messages.dart';
 import 'keys/api.dart';
 import 'keys/whispers.dart';
@@ -515,7 +515,7 @@ class WhisperAgreement {
     // Entering the call starts it.
     if (serverKey == null || _isClosed) return;
     plan._problem = null;
-    final id = _newId();
+    final id = randomId();
     final device = _host.newDevice();
     final SpeakerGroup group;
     try {
@@ -1046,22 +1046,4 @@ class WhisperAgreement {
     String type, [
     Map<String, Object?> more = const {},
   ]) => _host.send({'type': type, 'group_id': whisper.groupId, ...more});
-
-  /// A random UUID, version 4.
-  static String _newId() {
-    final random = Random.secure();
-    final bytes = [for (var i = 0; i < 16; i++) random.nextInt(256)];
-    bytes[6] = bytes[6] & 0x0f | 0x40;
-    bytes[8] = bytes[8] & 0x3f | 0x80;
-    final text = [
-      for (final byte in bytes) byte.toRadixString(16).padLeft(2, '0'),
-    ].join();
-    return [
-      text.substring(0, 8),
-      text.substring(8, 12),
-      text.substring(12, 16),
-      text.substring(16, 20),
-      text.substring(20),
-    ].join('-');
-  }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:call_recorder/call_recorder.dart';
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
@@ -21,6 +22,8 @@ import 'noise_removal.dart';
 import 'people_in_call.dart';
 import 'retry.dart';
 import 'priority_volume.dart';
+import 'recorded_tracks.dart';
+import 'recording_agreement.dart';
 import 'share_support.dart';
 import 'sound_sender.dart';
 import 'talking.dart';
@@ -73,6 +76,17 @@ class LiveKitCallService implements CallService {
   WhisperSound? _whispers;
   SoundSender? _sounds;
   bool _wasPlayingSound = false;
+
+  final _recorder = const CallRecorder();
+  late final _recorded = RecordedTracks(_recorder);
+
+  /// The file that this call is recorded to, from asking for it until it is closed.
+  String? _recordingPath;
+
+  /// Whether sound may get into it.
+  bool _isRecording = false;
+  FinishedRecording? _lastRecording;
+  Future<void> _finishing = Future.value();
 
   /// How loud the sounds of others are.
   double _soundboardVolume = 1;
@@ -170,6 +184,7 @@ class LiveKitCallService implements CallService {
     _delay = null;
     _talking = Talking();
     _isLooking = false;
+    _lastRecording = null;
     _played.clear();
     _priority.reset();
     _connection = CallPhase.joining;
@@ -208,6 +223,11 @@ class LiveKitCallService implements CallService {
           onWhispersChanged: () {
             if (_encryption == encryption) _onWhispersChanged();
           },
+          onRecordingEnded: (why) {
+            if (_encryption == encryption) {
+              unawaited(_finishRecording(_whyEnded(why)));
+            }
+          },
         );
         if (isCancelled()) return keys.close();
         _keys = keys;
@@ -217,6 +237,8 @@ class LiveKitCallService implements CallService {
           problem = _keyProblem(keys) ?? problem;
           throw CallException(problem);
         }
+        // Nobody may be recorded before they saw the sign.
+        if (keys.recordings.signs.isNotEmpty) _isMuted = true;
       }
 
       problem = 'Could not set up encryption.';
@@ -276,6 +298,7 @@ class LiveKitCallService implements CallService {
       _applyShareLimits();
       _applyNoiseRemoval();
       _lookAtMicrophone();
+      _lookAtRecording();
       final room = _room;
       if (room != null) _encryption?.checkReadable(_publications(room));
     });
@@ -360,6 +383,7 @@ class LiveKitCallService implements CallService {
     for (final device in devices) {
       device?.mediaStreamTrack.enabled = false;
     }
+    final recording = _finishRecording();
     final whispers = _whispers?.close();
     _whispers = null;
     final sounds = _sounds?.close();
@@ -383,6 +407,7 @@ class LiveKitCallService implements CallService {
     }
     await _briefly(whispers);
     await _briefly(sounds);
+    await _briefly(recording);
     // A new call may be using it by now.
     if (attempt == _attempt) noiseRemoval.stop();
     await _briefly(events?.dispose());
@@ -828,6 +853,146 @@ class LiveKitCallService implements CallService {
     await _applyVolumes();
   }
 
+  // Recording
+
+  @override
+  bool get canRecord => CallRecorder.isSupported;
+
+  @override
+  Duration get recordingLength =>
+      _isRecording ? _recorder.length : Duration.zero;
+
+  @override
+  void confirmRecording(String recordingId) =>
+      _keys?.recordings.confirm(recordingId);
+
+  @override
+  Future<void> startRecording(String path) async {
+    final keys = _keys;
+    if (keys == null || _room == null) {
+      throw const CallException('You are not in a call.');
+    }
+    // The sign of the last one is still there until its file is closed.
+    await _finishing;
+    if (_keys != keys || _recordingPath != null) return;
+    _recordingPath = path;
+    _lastRecording = null;
+    _refresh();
+    bool isOver() => _keys != keys || _recordingPath != path;
+    final why = await keys.recordings.start();
+    if (isOver()) return;
+    if (why != null) {
+      _recordingPath = null;
+      _refresh();
+      throw CallException(_whyEnded(why));
+    }
+    await Future<void>.delayed(recordingLead);
+    // The person or the server can have ended it meanwhile.
+    if (isOver()) return;
+    try {
+      _recorder.start(path);
+    } on RecorderException catch (error) {
+      _recordingPath = null;
+      keys.recordings.stop();
+      _refresh();
+      throw CallException(switch (error.problem) {
+        RecorderProblem.diskFull => 'The disk is full.',
+        RecorderProblem.alreadyThere => 'There is a file with that name.',
+        RecorderProblem.failed => 'Could not write to that folder.',
+      });
+    }
+    _isRecording = true;
+    _refresh();
+  }
+
+  @override
+  Future<void> stopRecording() => _finishRecording();
+
+  static String _whyEnded(RecordingEnd why) => switch (why) {
+    RecordingEnd.notAllowed =>
+      'The owner of this server asks people not to record calls.',
+    RecordingEnd.noServer =>
+      'The Null9 server can\'t be reached, so the others can\'t be told '
+          'about a recording.',
+    RecordingEnd.endedByServer =>
+      'The server ended it. Its owner may ask people not to record calls.',
+  };
+
+  /// Nothing gets into the file any more when this returns, and it is closed when the
+  /// future completes. The sign stays until then. [problem] is why, if the person did not
+  /// ask for it.
+  Future<void> _finishRecording([String? problem]) {
+    final done = _closeRecording(problem);
+    return _finishing = Future.wait([_finishing, done]);
+  }
+
+  Future<void> _closeRecording(String? problem) async {
+    final path = _recordingPath;
+    if (path == null) return;
+    final recordings = _keys?.recordings;
+    final wasRecording = _isRecording;
+    _recordingPath = null;
+    _isRecording = false;
+    _recorded.take(const {});
+    if (wasRecording) await _recorder.stop();
+    if (wasRecording || problem != null) {
+      _lastRecording = FinishedRecording(
+        path: wasRecording ? path : null,
+        problem: problem,
+      );
+    }
+    recordings?.stop();
+    _refresh();
+  }
+
+  /// Notices when nothing more can be written.
+  void _lookAtRecording() {
+    if (!_isRecording) return;
+    final problem = switch (_recorder.problem) {
+      null => null,
+      RecorderProblem.diskFull => 'The disk is full.',
+      _ => 'The file could not be written.',
+    };
+    if (problem != null) unawaited(_finishRecording(problem));
+  }
+
+  /// Lets into the file what this person hears, and what the others hear of them.
+  void _record() {
+    final room = _room;
+    final recordings = _keys?.recordings;
+    if (!_isRecording || room == null || recordings?.mine == null) return;
+    _recorded.take({
+      // These are switched off while nobody may hear them.
+      for (final publication
+          in room.localParticipant?.audioTrackPublications ??
+              const <LocalTrackPublication<LocalAudioTrack>>[])
+        if (publication.track case final track?
+            when track == _microphone || track is GatedSound)
+          ?track.mediaStreamTrack.id: 1,
+      for (final person in room.remoteParticipants.values)
+        for (final publication in person.audioTrackPublications)
+          ?publication.track?.mediaStreamTrack.id: _recordedVolume(
+            person,
+            publication,
+            recordings!.seen,
+          ),
+    });
+  }
+
+  /// Whose sound it is, and whether it is a whisper, both depend on the keys that it was
+  /// decrypted with. So the media server has no say in who is recorded.
+  double _recordedVolume(
+    RemoteParticipant person,
+    TrackPublication publication,
+    Set<String> seen,
+  ) =>
+      _isDeafened ||
+          !_isOpen(publication) ||
+          _isWhisper(publication) ||
+          !seen.contains(_encryption?.ownerOf(publication))
+      ? 0
+      : _volumeOf(person, publication, others: _priority.now);
+
   /// Whether a track carries sounds. The media server could say this of any track, so it
   /// only decides how the app shows a track and how loud it is, never whether it is played.
   static bool _isSoundboard(TrackPublication publication) =>
@@ -1226,6 +1391,7 @@ class LiveKitCallService implements CallService {
       }
     }
     _played.removeWhere((id, _) => !tracks.contains(id));
+    _record();
     await changes.wait;
   }
 
@@ -1384,6 +1550,7 @@ class LiveKitCallService implements CallService {
     }
     _whispers?.open();
     _sounds?.check();
+    _record();
     state.value = CallState(
       phase: _connection == CallPhase.inCall && !(_encryption?.hasKeys ?? false)
           ? CallPhase.reconnecting
@@ -1397,6 +1564,20 @@ class LiveKitCallService implements CallService {
       code: keys?.code,
       whispers: _describeWhispers(),
       isPriorityHeard: _priority.isOn,
+      recordings: keys?.recordings.signs ?? const [],
+      ownRecording: switch (_recordingPath) {
+        null => null,
+        final path => OwnRecording(
+          path: path,
+          hasBegun: _isRecording,
+          missing: {
+            for (final id in keys?.people ?? const <String>[])
+              if (id != _me && !(keys?.recordings.seen.contains(id) ?? false))
+                id,
+          },
+        ),
+      },
+      lastRecording: _lastRecording,
       notPrivate: switch (keys) {
         null => NotPrivate.typedKey,
         _ when keys.phase == KeyPhase.ready => null,

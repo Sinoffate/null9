@@ -1,17 +1,17 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../random_id.dart';
 import '../files/outgoing_file.dart';
 
 /// A message on its way to the server.
 class PendingMessage {
   PendingMessage(this.body, {this.files = const []})
-    : nonce = _uuid(),
+    : nonce = randomId(),
       createdAt = DateTime.now();
 
   final String body;
@@ -34,25 +34,6 @@ class PendingMessage {
 
   /// The person took it back.
   bool _isDiscarded = false;
-
-  static final _random = Random.secure();
-
-  static String _uuid() {
-    final bytes = List.generate(16, (_) => _random.nextInt(256));
-    bytes[6] = bytes[6] & 0x0f | 0x40;
-    bytes[8] = bytes[8] & 0x3f | 0x80;
-    final hex = [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')];
-    return [
-      for (final (from, to) in const [
-        (0, 4),
-        (4, 6),
-        (6, 8),
-        (8, 10),
-        (10, 16),
-      ])
-        hex.sublist(from, to).join(),
-    ].join('-');
-  }
 }
 
 class _Discarded implements Exception {

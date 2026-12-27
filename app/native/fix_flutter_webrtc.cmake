@@ -1,6 +1,7 @@
-# Fixes a crash and a freeze in flutter_webrtc 1.8.0.
+# Fixes a crash and a freeze in flutter_webrtc 1.8.0, and adds what the soundboard and
+# recording need.
 #
-# This compiles corrected copies of two files, and leaves the package as it is. With any
+# This compiles changed copies of three files, and leaves the package as it is. With any
 # other version of those files, the build stops here. Then check whether flutter_webrtc
 # has fixed this itself. If it has, remove this file and the lines that include it.
 
@@ -312,3 +313,124 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
 ]])
 
 compile_instead(flutter_media_stream.cc)
+
+# Recording. The app asks WebRTC to hand the sound of a track to packages/call_recorder. The
+# sound of a microphone comes here before the switch that mute and push to talk use, and
+# that of others also while they are not heard. So this looks at the same switch, and
+# passes on nothing while a track is off.
+read_original(flutter_webrtc.cc
+  50f85e53dc03cf94060c973f1919990fb4ffa12f98ee7daea1d1e2b1ef28ead8)
+
+replace_code([[
+static EventChannelProxy* eventChannelProxy = nullptr;
+]] [[
+static EventChannelProxy* eventChannelProxy = nullptr;
+
+namespace {
+
+// recorder_take in packages/call_recorder.
+using TakeSound = void (*)(uint64_t source,
+                           const void* sound,
+                           int rate,
+                           size_t channels,
+                           size_t frames);
+
+class RecordedTrack : public AudioTrackSink {
+ public:
+  RecordedTrack(TakeSound take, uint64_t source, bool is_on)
+      : take_(take), source_(source), is_on_(is_on) {}
+
+  // Runs on WebRTC's threads.
+  void OnData(const void* audio_data,
+              int bits_per_sample,
+              int sample_rate,
+              size_t number_of_channels,
+              size_t number_of_frames) override {
+    if (is_on_ && bits_per_sample == 16)
+      take_(source_, audio_data, sample_rate, number_of_channels,
+            number_of_frames);
+  }
+
+  const TakeSound take_;
+  const uint64_t source_;
+
+  // Asking the track itself would wait for another thread.
+  std::atomic<bool> is_on_;
+};
+
+struct Recorded {
+  scoped_refptr<RTCMediaTrack> track;
+  RecordedTrack* sink;
+};
+
+// By track id. Only the main thread uses this.
+auto& recorded_tracks = *new std::map<std::string, Recorded>();
+
+void SwitchRecorded(const std::string& track_id, bool is_on) {
+  auto it = recorded_tracks.find(track_id);
+  if (it != recorded_tracks.end())
+    it->second.sink->is_on_ = is_on;
+}
+
+void StopRecording(const std::string& track_id) {
+  auto it = recorded_tracks.find(track_id);
+  if (it == recorded_tracks.end())
+    return;
+  // Never freed, because WebRTC could still be using it. It is tiny.
+  it->second.sink->is_on_ = false;
+  static_cast<RTCAudioTrack*>(it->second.track.get())
+      ->RemoveSink(it->second.sink);
+  recorded_tracks.erase(it);
+}
+
+}  // namespace
+]])
+
+replace_code([[
+namespace flutter_webrtc_plugin {
+]] [[
+#include <atomic>
+
+namespace flutter_webrtc_plugin {
+]])
+
+replace_code([[
+  if (method_call.method_name().compare("createPeerConnection") == 0) {
+]] [[
+  if (method_call.method_name().compare("null9RecordTrack") == 0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    const std::string track_id = findString(params, "trackId");
+    StopRecording(track_id);
+    scoped_refptr<RTCMediaTrack> track = MediaTrackForId(track_id);
+    if (track.get() == nullptr || track->kind().std_string() != "audio") {
+      result->Error("No such track");
+      return;
+    }
+    auto sink = new RecordedTrack(
+        reinterpret_cast<TakeSound>(
+            static_cast<intptr_t>(findLongInt(params, "take"))),
+        static_cast<uint64_t>(findLongInt(params, "source")), track->enabled());
+    recorded_tracks[track_id] = {track, sink};
+    static_cast<RTCAudioTrack*>(track.get())->AddSink(sink);
+    result->Success();
+  } else if (method_call.method_name().compare("null9StopRecordingTrack") ==
+             0) {
+    const EncodableMap params =
+        GetValue<EncodableMap>(*method_call.arguments());
+    StopRecording(findString(params, "trackId"));
+    result->Success();
+  } else if (method_call.method_name().compare("createPeerConnection") == 0) {
+]])
+
+replace_code([[
+      track->set_enabled(GetValue<bool>(enable));
+]] [[
+      const bool is_on = GetValue<bool>(enable);
+      if (!is_on)
+        SwitchRecorded(track_id, false);
+      track->set_enabled(is_on);
+      SwitchRecorded(track_id, is_on);
+]])
+
+compile_instead(flutter_webrtc.cc)
