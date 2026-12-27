@@ -34,6 +34,8 @@ using Clock = std::chrono::steady_clock;
 constexpr auto kFormat = directx::DirectXPixelFormat::R16G16B16A16Float;
 // How often to look whether HDR was turned on or off, or the window moved.
 constexpr auto kLookEvery = std::chrono::seconds(1);
+// After a window changed size, how long to wait for a picture of the new size.
+constexpr auto kResizePatience = std::chrono::milliseconds(200);
 constexpr auto kPatience = std::chrono::seconds(2);
 // How long to leave it to flutter_webrtc after this failed.
 constexpr auto kPause = std::chrono::seconds(10);
@@ -79,7 +81,8 @@ class Session {
                                           L"IsCursorCaptureEnabled")) {
       session_.IsCursorCaptureEnabled(with_cursor);
     }
-    if (MayHideFrame()) session_.IsBorderRequired(false);
+    static const bool may_hide_frame = MayHideFrame();
+    if (may_hide_frame) session_.IsBorderRequired(false);
     session_.StartCapture();
   }
 
@@ -125,14 +128,24 @@ class Session {
     if (size != size_ && size.Width > 0 && size.Height > 0) {
       size_ = size;
       pool_.Recreate(winrt_device_, kFormat, 2, size_);
+      cut_off_since_ = Clock::now();
+    } else {
+      cut_off_since_.reset();
     }
     return width > 0 && height > 0 ? Answer::kNew : Answer::kWait;
+  }
+
+  // Windows sends no other picture of a window that changed size and then stays still. The
+  // last one is cut off at the old size, and only a new capture gives a whole one.
+  bool IsStuck() const {
+    return cut_off_since_ && Clock::now() - *cut_off_since_ > kResizePatience;
   }
 
  private:
   winrt::Windows::Graphics::SizeInt32 size_;
   Clock::time_point started_;
   bool has_picture_ = false;
+  std::optional<Clock::time_point> cut_off_since_;
   ComPtr<ID3D11Device> device_;
   std::optional<ToSdr> to_sdr_;
   directx::Direct3D11::IDirect3DDevice winrt_device_{nullptr};
@@ -155,6 +168,7 @@ class HdrShareImpl : public HdrShare {
         look_at_ = now + kLookEvery;
       }
       if (!display_) return Answer::kUseOrdinary;
+      if (session_ && session_->IsStuck()) session_.reset();
       if (!session_) session_ = Start();
       return session_->Next(brightness_, [&](const Planes& planes) {
         try {
