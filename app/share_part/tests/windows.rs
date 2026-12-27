@@ -85,8 +85,15 @@ impl Window {
     }
 }
 
+/// Runs the share part as the app does, which passes on nothing else of its environment.
+fn run() -> App {
+    let root = std::env::var_os("SystemRoot").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_null9-share"));
+    App::run(command.env_clear().env("SystemRoot", root))
+}
+
 fn start(window: &Window, encoder: &str) -> App {
-    let mut app = App::run(&mut Command::new(env!("CARGO_BIN_EXE_null9-share")));
+    let mut app = run();
     app.say(start_with(json!({ "window": window.0 }), encoder));
     app
 }
@@ -98,7 +105,7 @@ fn start_with(what: Value, encoder: &str) -> Value {
 
 #[test]
 fn knows_which_encoders_work() {
-    let mut app = App::run(&mut Command::new(env!("CARGO_BIN_EXE_null9-share")));
+    let mut app = run();
     app.write(json!("encoders"));
     app.expect(json!({ "is": "encoders", "work": ["card"] }));
     app.expect(json!({ "is": "done", "n": 1 }));
@@ -164,7 +171,7 @@ async fn shares_a_window_without_a_card() {
 
 #[test]
 fn shares_a_screen() {
-    let mut app = App::run(&mut Command::new(env!("CARGO_BIN_EXE_null9-share")));
+    let mut app = run();
     app.say(start_with(json!({ "screen": 0 }), "automatic"));
     app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
     assert!(app.read(std::time::Instant::now() + Duration::from_secs(5)));
@@ -173,7 +180,7 @@ fn shares_a_screen() {
 
 #[test]
 fn says_when_it_can_not_capture() {
-    let mut app = App::run(&mut Command::new(env!("CARGO_BIN_EXE_null9-share")));
+    let mut app = run();
     app.say(start_with(json!({ "window": 1 }), "automatic"));
     app.expect(json!({ "is": "ended", "why": "cannot_capture" }));
 }
