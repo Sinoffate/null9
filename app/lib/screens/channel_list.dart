@@ -468,11 +468,15 @@ class _CallerRow extends StatelessWidget {
                   if (this.sign
                       case (:final trust, :final isBlocked, :final words)?)
                     if (trust == null && !isBlocked)
-                      Text(
-                        words,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: palette.listMuted,
+                      // It gives way to what stands at the end of the row.
+                      Flexible(
+                        child: Text(
+                          words,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: palette.listMuted,
+                          ),
                         ),
                       )
                     else
