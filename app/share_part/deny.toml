@@ -1,7 +1,7 @@
 # Checked by cargo-deny: known vulnerabilities, licences and where crates come from.
 [graph]
 all-features = false
-targets = ["x86_64-unknown-linux-gnu"]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 
 [licenses]
 # Permissive licences only. Adding one needs a security engineer's review.
