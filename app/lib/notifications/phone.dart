@@ -46,12 +46,17 @@ abstract interface class Phone {
 
   /// Whether notifications leave out names and text while the phone is locked.
   Future<void> hideWhenLocked(bool hide);
+
+  /// How long the screen has been off. Null while it is on, or when the app does not know.
+  /// The answer stays on this device: never send, log or keep it.
+  Future<Duration?> screenOffTime();
 }
 
 /// The other half is in `android/app/src/main/kotlin`.
 class AndroidPhone implements Phone, SystemNotices {
   static const _background = MethodChannel('null9/background');
   static const _notices = MethodChannel('null9/notices');
+  static const _screen = MethodChannel('null9/screen');
 
   @override
   void listen({
@@ -106,6 +111,12 @@ class AndroidPhone implements Phone, SystemNotices {
       _notices.invokeMethod('hideWhenLocked', hide);
 
   @override
+  Future<Duration?> screenOffTime() async {
+    final millis = await _screen.invokeMethod<int>('offTime');
+    return millis == null ? null : Duration(milliseconds: millis);
+  }
+
+  @override
   Future<void> start({required void Function(int id) onOpened}) async {
     _notices.setMethodCallHandler((call) async {
       if (call.method == 'opened') onOpened(call.arguments as int);
@@ -120,6 +131,7 @@ class AndroidPhone implements Phone, SystemNotices {
       'title': notice.title,
       'body': notice.body,
       'alerts': notice.alerts,
+      'isPrivate': notice.isPrivate,
     });
     if (!isAllowed!) throw StateError('The person turned notifications off.');
   }

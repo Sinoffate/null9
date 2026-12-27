@@ -21,6 +21,7 @@ import '../fake_null9_api.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../notifications/fake_notices.dart';
+import '../notifications/fake_phone.dart';
 import 'fake_permission_api.dart';
 
 const desktop = Size(1440, 900);
@@ -144,6 +145,10 @@ class OpenApp {
   Hotkeys? hotkeys;
   Future<Duration?> Function()? idleTime;
   void Function()? askStillThere;
+
+  /// Null as on a computer, unless a test sets it before it opens the app.
+  FakePhone? phone;
+  final notices = FakeNotices();
   late AppModel app;
 
   FakePermissionApi get permissions => api.permissions;
@@ -158,7 +163,8 @@ class OpenApp {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final settings = Settings(FakeSettingsStore());
+    final settings = Settings(FakeSettingsStore())
+      ..setChoice('phone_notifications', phone != null);
     app = AppModel(
       store: FakeSessionStore()
         ..saved = SavedSession(
@@ -177,7 +183,9 @@ class OpenApp {
     final notifications = AppNotifications(
       app: app,
       device: settings,
-      system: FakeNotices(),
+      system: notices,
+      phone: phone,
+      connectQuiet: (_, _) => FakeLive().connect(),
     );
     addTearDown(notifications.dispose);
     await tester.pumpWidget(

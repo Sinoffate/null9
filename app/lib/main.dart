@@ -56,6 +56,10 @@ Future<void> main() async {
   final sounds = player == null
       ? null
       : CallSounds(voice: voice, player: player);
+  final phone = defaultTargetPlatform == TargetPlatform.android
+      ? AndroidPhone()
+      : null;
+  late final AppNotifications notifications;
   final app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
@@ -64,8 +68,9 @@ Future<void> main() async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
-    // A phone never says how long nobody has used it.
-    idleTime: keys == null ? null : KeySystem.current.idleTime,
+    idleTime: phone == null
+        ? KeySystem.current.idleTime
+        : () => notifications.screenOffTime(),
     askStillThere: sounds?.askStillThere,
     hotkeys: keys == null
         ? null
@@ -77,10 +82,7 @@ Future<void> main() async {
           ),
   );
   final updates = UpdateChecks(settings);
-  final phone = defaultTargetPlatform == TargetPlatform.android
-      ? AndroidPhone()
-      : null;
-  final notifications = AppNotifications(
+  notifications = AppNotifications(
     app: app,
     device: settings,
     system: phone ?? desktopNotices(),

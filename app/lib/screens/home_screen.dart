@@ -111,7 +111,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _onAway() {
-    if (_isAsking || _away!.secondsLeft == null) return;
+    final isAsking = _away!.secondsLeft != null;
+    widget.notifications.stillThere(isAsking: isAsking);
+    if (_isAsking || !isAsking) return;
     _isAsking = true;
     unawaited(
       showAwayQuestion(

@@ -226,8 +226,8 @@ class _ServerPageState extends State<ServerPage> {
                 'first. The server only sees that they moved. People who share '
                 'a screen, or may not join '
                 '${awayChannel?.name ?? 'that channel'}, stay where they are. So '
-                'does anyone whose device does not say how long nobody used it, '
-                'such as a phone.',
+                'does anyone whose device does not say how long nobody used it. '
+                'A phone needs its screen off and notifications turned on.',
               ),
             ],
             FilledButton(

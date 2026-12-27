@@ -33,6 +33,10 @@ class _AwayQuestionState extends State<_AwayQuestion> {
   void initState() {
     super.initState();
     widget.watch.addListener(_onChange);
+    // It may be over by the time that a minimized window or a dark screen draws this.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _onChange();
+    });
   }
 
   @override

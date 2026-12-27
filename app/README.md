@@ -113,18 +113,24 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 
 `lib/away/` asks someone who was away from a call whether they are still there, and then
 moves this device to the server's away channel, muted. Away means that they did not talk and
-that nobody used the computer, in any app. `packages/global_keys` reads how long that was:
+that nobody used the computer, in any app. `packages/global_keys` reads how long that was,
+except on Android:
 
 | System | Where it comes from |
 | --- | --- |
 | Windows | `GetLastInputInfo`. A game controller does not count |
 | Linux, X11 | The screen saver extension, through `libXss` |
 | Linux, Wayland with GNOME | The desktop's idle monitor |
-| Other Wayland desktops, Android | Nothing says it, so nobody is moved |
+| Other Wayland desktops | Nothing says it, so nobody is moved |
+| Android | `ScreenOffTime.kt`: how long the screen has been off. Nothing while it is on |
 
 It is only a length of time. It is read once someone has been quiet for long enough, compared,
 and dropped. **Never send, log or keep it**, or anything that follows from it. When nothing
 answers, the person counts as there.
+
+On Android the question is a notification while Null9 is not on screen. Turning on the screen
+answers it. While notifications are off nobody is moved, because nothing could ask them
+first.
 
 ## Where things are
 

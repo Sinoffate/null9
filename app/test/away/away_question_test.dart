@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
 
+import '../notifications/fake_phone.dart';
 import '../permissions/open_app.dart';
 
 const _held = {'view_channel', 'connect', 'speak'};
@@ -84,6 +85,41 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(question, findsNothing);
+  });
+
+  testDesktop('leaves no question behind when nothing was drawn', (
+    tester,
+  ) async {
+    // As while the window is minimized, or a phone's screen is off.
+    await it.open(tester);
+    await it.session.joinCall(it.session.server!.channels.first);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await beQuiet(tester, minutes: 6);
+    expect(it.session.callChannel!.name, 'Away');
+    expect(sounds, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(question, findsNothing);
+    expect(find.text('You were moved to Away'), findsOneWidget);
+  });
+
+  testWidgets('asks with a notification while a phone is dark', (tester) async {
+    it.phone = FakePhone();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await it.open(tester, size: phone);
+    await it.session.joinCall(it.session.server!.channels.first);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await beQuiet(tester);
+    expect(it.notices.visible.values.single.title, 'Are you still there?');
+    await beQuiet(tester, minutes: 1);
+    expect(it.session.callChannel!.name, 'Away');
+    expect(it.notices.visible, isEmpty);
+    // Between the two calls, the phone looked for messages on its other connection.
+    it.live.ready({'s1': 100});
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
   });
 
   testDesktop('closes only itself when another window is on top', (

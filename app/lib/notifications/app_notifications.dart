@@ -26,7 +26,7 @@ class AppNotifications {
     required this._app,
     required Settings device,
     SystemNotices? system,
-    Phone? phone,
+    this._phone,
     Future<LiveSocket> Function(ServerAddress address, String token)
         connectQuiet =
         connectQuiet,
@@ -44,7 +44,7 @@ class AppNotifications {
         ),
       );
       unawaited(_notifier!.start());
-      if (phone != null) {
+      if (_phone case final phone?) {
         this.phone = PhoneNotifications(
           phone: phone,
           device: device,
@@ -64,6 +64,9 @@ class AppNotifications {
 
   static bool _isAppInFront() =>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  final Phone? _phone;
+  bool _asksStillThere = false;
 
   /// The end of a call that has a notification.
   FailedCall? _toldOf;
@@ -109,6 +112,7 @@ class AppNotifications {
     _listening = const [];
     _session?.removeListener(_onCall);
     _toldOf = null;
+    _asksStillThere = false;
     _waiting.clear();
     _unopened = null;
     if (_session != null) unawaited(_notifier?.clearAll());
@@ -144,6 +148,27 @@ class AppNotifications {
     if (_isInFront() || phone?.isOn == false) return;
     _toldOf = failed;
     unawaited(_notifier?.tookOutOfCall());
+  }
+
+  /// How long a phone's screen has been off, for the away channel. Null too where a
+  /// notification could not ask the person first, so that nobody is moved unasked.
+  Future<Duration?> screenOffTime() async {
+    final phone = this.phone;
+    if (phone == null || !phone.isOn || phone.state?.mayNotify != true) {
+      return null;
+    }
+    return _phone!.screenOffTime();
+  }
+
+  /// Follows whether the app asks someone if they are still there. A phone needs a
+  /// notification for that while Null9 is not on screen.
+  void stillThere({required bool isAsking}) {
+    if (phone == null || isAsking == _asksStillThere) return;
+    if (isAsking && _isInFront()) return;
+    _asksStillThere = isAsking;
+    unawaited(
+      isAsking ? _notifier!.askStillThere() : _notifier!.clearStillThere(),
+    );
   }
 
   /// Once nothing runs in the background, nothing would hide them on a locked phone.

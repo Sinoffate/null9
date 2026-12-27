@@ -222,14 +222,17 @@ overlay, and a short sound plays, because the person is looking at a game.
 | "Go back to Workshop" | The channel before, if the person may still join it |
 
 - The warning also plays a short sound and shows in the overlay. On Android it is a
-  notification with "I'm here", unless Null9 is on screen.
+  notification, unless Null9 is on screen. Turning on the screen answers it, so it has no
+  button. It names no channel, so that a locked phone can show it.
 - The person arrives muted. Going back leaves them muted too, as after any move.
 - If the away channel is deleted, the setting turns off and its page says why.
 - Someone who plays without talking uses neither Null9 nor their microphone, so the app also
   counts how long the whole computer has been idle. It reads only a length of time, which
   stays on the device. `security-engineer` agreed in
-  [#225](https://github.com/Sinoffate/null9/issues/225). Where the system does not say, as on
-  Android, nobody is moved.
+  [#225](https://github.com/Sinoffate/null9/issues/225). Where the system does not say,
+  nobody is moved.
+- On Android the app counts how long the screen has been off instead. Nobody is moved while it
+  is on, or if Null9 may not show the notification that asks them first.
 
 ## Recording
 
