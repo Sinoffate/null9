@@ -226,7 +226,8 @@ Set LiveKit up like this:
 ## Sharing from a separate part
 
 This is the design for [#216](https://github.com/Sinoffate/null9/issues/216). The program is
-in [app/share_part](../app/share_part/README.md). The app and the server don't use it yet. On Linux under Wayland, a small
+in [app/share_part](../app/share_part/README.md), and the server lets it in. The app doesn't
+use it yet. On Linux under Wayland, a small
 program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
 kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
 device that is in the call already.
@@ -264,7 +265,7 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
 ### Its token
 
 The app asks the Null9 server for it once the person has chosen what to share, and not
-before.
+before. The request is in [server-api.md](server-api.md#calls).
 
 - The server gives one only to a signed-in device that is in the group of that call now
   and has `share_screen`. There is one share part for each device.
