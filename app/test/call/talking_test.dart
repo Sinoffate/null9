@@ -129,8 +129,18 @@ void main() {
       expect(talking.isSilent('t'), isTrue);
       expect(hears('inbound-rtp', {'packetsReceived': 1}), isTrue);
       expect(talking.isSilent('t'), isFalse);
-      expect(hears('inbound-rtp', {'packetsReceived': 1}), isFalse);
-      expect(talking.isSilent('t'), isFalse, reason: 'a pause is not that');
+    });
+
+    test('is someone from whom nothing arrives for 2 seconds', () {
+      hears('inbound-rtp', {'packetsReceived': 6});
+      for (var i = 0; i < 13; i++) {
+        expect(hears('inbound-rtp', {'packetsReceived': 6}), isFalse);
+      }
+      expect(talking.isSilent('t'), isFalse);
+      expect(hears('inbound-rtp', {'packetsReceived': 6}), isTrue);
+      expect(talking.isSilent('t'), isTrue);
+      expect(hears('inbound-rtp', {'packetsReceived': 7}), isTrue);
+      expect(talking.isSilent('t'), isFalse);
     });
 
     test('is a received track that the library does not report yet', () {

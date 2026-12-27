@@ -241,9 +241,10 @@ class CallPerson {
   /// shown for the person whose keys the sound uses.
   final bool isTalking;
 
-  /// Whether nothing has arrived from them yet, or this device's own microphone gives no
-  /// sound. There is nothing to check the encryption with then, so this never means that
-  /// they are encrypted. It is no sign of a problem with the encryption either.
+  /// Whether their encryption can't be checked yet because nothing arrives from them, or
+  /// this device's own microphone gives no sound. This never means that they are encrypted.
+  /// It is no sign of a problem with the encryption either: with voice activation, nothing
+  /// is sent until someone talks.
   final bool isSilent;
 
   /// How loud they are on this device. 1 is normal.

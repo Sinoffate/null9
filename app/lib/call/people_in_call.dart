@@ -97,7 +97,8 @@ CallPerson _describe(
     ),
     isSilent:
         sound.isNotEmpty &&
-        sound.every((track) => track.isSilent) &&
+        // Others only send while they talk. That says nothing once they were checked.
+        sound.every((track) => track.isSilent && (isMe || !track.isOpen)) &&
         tracks.every((track) => track.isAudio || track.isOpen),
     volume: volume,
     deviceKey: deviceKey,

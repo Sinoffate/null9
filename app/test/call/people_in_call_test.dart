@@ -61,6 +61,16 @@ void main() {
     expect(all.map((one) => one.isEncrypted), [true, false, false]);
   });
 
+  test('someone who was checked may be quiet', () {
+    final all = people([
+      _sender('1:a', isMe: true, isSilent: true),
+      _sender('2:b', isSilent: true),
+    ]);
+    // Our own microphone always gives sound when it works.
+    expect(all.map((one) => one.isSilent), [true, false, false]);
+    expect(all[1].isEncrypted, isTrue);
+  });
+
   test('a share part is never someone in the call', () {
     final all = people([me, _sender('2:b'), _sender('2:b:share')]);
     expect(all.map((one) => one.id), ['1:a', '2:b', '3:c']);

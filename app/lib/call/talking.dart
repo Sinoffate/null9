@@ -22,8 +22,9 @@ class Talking {
   /// between words do not flicker.
   static const _pause = 3;
 
-  /// Looks without anything from our own microphone before it counts as silent, 2 seconds.
-  /// One that works always gives something, even in a quiet room.
+  /// Looks without anything new on a track before it counts as silent, 2 seconds. Our own
+  /// microphone always gives something when it works, even in a quiet room. Others send
+  /// nothing until they talk.
   static const _stalled = 14;
 
   var _tracks = <String, _Heard>{};
@@ -31,8 +32,8 @@ class Talking {
   /// The [track] is the name that the media library knows it by.
   bool isTalking(String? track) => _tracks[track]?.isTalking ?? false;
 
-  /// Whether nothing has arrived on a received track yet, or our own microphone has
-  /// stopped giving sound. False for a track that was not looked at yet.
+  /// Whether nothing arrives on a received track, or our own microphone gives no sound.
+  /// False for a track that was not looked at yet.
   bool isSilent(String? track) => _tracks[track]?.isSilent ?? false;
 
   /// Takes the newest statistics of all connections together, and says whether anyone
@@ -59,22 +60,18 @@ class Talking {
         // The level is measured after the volume. Without any, there is none.
         final volume = volumeOf(track);
         final isLoud = volume <= 0 || level / volume >= _loudEnough;
+        final given = values['packetsReceived'] as num?;
         heard = _Heard(
           all: all,
           decoded: decoded,
-          isSilent: values['packetsReceived'] == 0,
+          given: given,
+          stalledFor: _stalledFor(last, given),
         );
         heard.update(last, isSound: isLoud && _wasDecoded(last, heard));
       } else if (type == 'media-source') {
         final given = values['totalSamplesDuration'] as num?;
-        final stalledFor = given != null && given == last?.given
-            ? last!.stalledFor + 1
-            : 0;
-        heard = _Heard(
-          given: given,
-          stalledFor: stalledFor,
-          isSilent: stalledFor >= _stalled,
-        )..update(last, isSound: level >= _loudEnough);
+        heard = _Heard(given: given, stalledFor: _stalledFor(last, given))
+          ..update(last, isSound: level >= _loudEnough);
       } else {
         continue;
       }
@@ -85,7 +82,7 @@ class Talking {
     }
     for (final track in received) {
       if (track == null || now.containsKey(track)) continue;
-      now[track] = _Heard(isSilent: true);
+      now[track] = _Heard(stalledFor: _stalled);
       isChanged |= !isSilent(track);
     }
     isChanged |= before.entries.any(
@@ -96,6 +93,12 @@ class Talking {
     _tracks = now;
     return isChanged;
   }
+
+  static int _stalledFor(_Heard? last, num? given) => switch (given) {
+    null => 0,
+    0 when last == null => _stalled,
+    _ => given == last?.given ? last!.stalledFor + 1 : 0,
+  };
 
   /// The library makes up sound for whatever is missing or can't be decrypted. That
   /// does not count, and neither does the silence that it fills pauses with.
@@ -108,22 +111,17 @@ class Talking {
 }
 
 class _Heard {
-  _Heard({
-    this.all = 0,
-    this.decoded = 0,
-    this.given,
-    this.stalledFor = 0,
-    this.isSilent = false,
-  });
+  _Heard({this.all = 0, this.decoded = 0, this.given, this.stalledFor = 0});
 
   /// The samples so far, and how many of them were decoded.
   final num all;
   final num decoded;
 
-  /// The seconds of sound from our own microphone so far, and looks since the last of it.
+  /// The packets that arrived so far, or the seconds of sound from our own microphone. And
+  /// how many looks found nothing new.
   final num? given;
   final int stalledFor;
-  final bool isSilent;
+  bool get isSilent => stalledFor >= Talking._stalled;
 
   /// Looks since the last sound.
   int quietFor = Talking._pause;
