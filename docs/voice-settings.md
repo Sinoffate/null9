@@ -80,6 +80,31 @@ How much louder or quieter each range came out, compared with 600 to 1200 Hz:
 - GitHub's machines check on every build that WebRTC picks its own echo removal on
   Windows. The sound of a call there is not measured yet, nor with a real microphone.
 
+## Opening by voice
+
+The app opens the microphone when it is louder than 2% of the loudest sound possible. The
+person can move that. It was 5% at first, which cut words of people with a quiet
+microphone. The table shows how much of 9 seconds of speech or noise was above each level,
+in calls on Linux on 2026-12-27, with noise at -70 dB behind the speech:
+
+| Into the microphone | Filter | Above 5% | Above 2% | Above 1% |
+| --- | --- | --- | --- | --- |
+| Speech at -26 dB | None | 71% | 77% | 81% |
+| Speech at -26 dB | WebRTC | 48% | 54% | 56% |
+| Speech at -26 dB | Strong | 58% | 66% | 69% |
+| Speech at -46 dB | None | 35% | 59% | 71% |
+| Speech at -46 dB | WebRTC | 34% | 53% | 62% |
+| Speech at -46 dB | Strong | 31% | 55% | 67% |
+| Speech at -56 dB | None | 2% | 32% | 52% |
+| Speech at -56 dB | WebRTC | 1% | 27% | 42% |
+| Speech at -56 dB | Strong | 0% | 29% | 48% |
+| Only noise at -50 dB | None | 0% | 0% | 0% |
+| Only noise at -50 dB | WebRTC | 0% | 0% | 0% |
+| Only noise at -50 dB | Strong | 0% | 0% | 0% |
+
+Only even noise was tried, no typing or fans, and no real microphone. The level is measured
+after the filters.
+
 ## Who is talking
 
 The app measures this itself, in `app/lib/call/talking.dart`. The media server's word does

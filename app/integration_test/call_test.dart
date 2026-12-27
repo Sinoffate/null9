@@ -22,6 +22,7 @@ import 'package:null9/call/microphone_access.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/overdue.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/steady_recording.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
 import 'two_microphones.dart';
@@ -761,6 +762,59 @@ void main() {
     );
     await a.setMicrophoneOpen(true);
     await _until('b sees a talking again', () => b.other!.isTalking);
+  });
+
+  // Everyone in one program shares its recording, so with b here, b's microphone would hide
+  // a missing level.
+  testWidgets('the level goes on with every microphone here closed or muted', (
+    tester,
+  ) async {
+    final devices = await addTwoMicrophones();
+    await a.join(_access(0));
+    await a.useMicrophone(devices.first);
+    var levels = 0;
+    final listening = a.microphoneLevel.listen((_) => levels++);
+    Future<void> expectLevels(String when) async {
+      // What was on its way still arrives.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      levels = 0;
+      await _until('the level goes on, $when', () => levels > 50);
+    }
+
+    await expectLevels('open');
+    for (var i = 0; i < 2; i++) {
+      await a.setMicrophoneOpen(false);
+      await expectLevels('closed');
+      expect(a.state.value.isMicrophoneOpen, isFalse);
+      await a.setMicrophoneOpen(true);
+      await expectLevels('open again');
+    }
+    await a.setMuted(true);
+    await expectLevels('muted');
+    await a.useMicrophone(devices.last);
+    await expectLevels('muted, with another microphone');
+    expect(await microphonesInUse(), {devices.last.name});
+    await a.setNoiseSuppression(NoiseSuppression.builtIn);
+    await expectLevels('muted, with another noise suppression');
+    await listening.cancel();
+    await a.leave();
+    expect(await microphonesInUse(), isEmpty);
+  });
+
+  testWidgets('what keeps the recording going sends nothing', (tester) async {
+    final stream = await rtc.navigator.mediaDevices.getUserMedia({
+      'audio': true,
+    });
+    final recording = await SteadyRecording.start(stream);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    final reports = await recording.connection.getStats();
+    expect(reports, isNotEmpty);
+    for (final report in reports) {
+      expect(report.type, isNot(contains('candidate')));
+      expect(report.values['packetsSent'] ?? 0, 0);
+      expect(report.values['bytesSent'] ?? 0, 0);
+    }
+    await recording.stop();
   });
 
   testWidgets('joining for push to talk never opens the microphone', (
