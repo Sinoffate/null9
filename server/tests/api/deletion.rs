@@ -89,6 +89,7 @@ const OTHERS: &str = "
         screen_max_kbps away_channel_id away_minutes max_viewers
     sessions: id token_hash created_at last_used_at expires_at
     spacers: id server_id group_id position kind style text align
+    streams: message_id channel_id session_id ended_at
     temporary_channels: channel_id max_people last_joined_at
     thread_follows: root_id seq
     timeouts: server_id created_at until
