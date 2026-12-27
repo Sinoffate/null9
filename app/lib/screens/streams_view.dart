@@ -53,6 +53,12 @@ Future<Message?> startStream(
           limitsInWords: limitsInWords(server.screenLimits),
           sendTest: session.api.testUpload,
           startsWithEncoder: encoderIn(settings),
+          encodesWithSound: false,
+          // The program that shares under Wayland sends no sound outside a call yet.
+          startsWithSound: session.calls.shareSupport.desktopOffers
+              ? null
+              : sharesSound(settings),
+          maySpeak: channel.may('speak'),
           title: 'Start a stream',
           button: 'Start streaming',
           header: _About(
@@ -69,6 +75,7 @@ Future<Message?> startStream(
     );
     if (choice == null || !context.mounted) return null;
     keepEncoder(settings, choice.encoder);
+    rememberSound(settings, withSound: choice.withSound);
     Message? made;
     await attemptCall(context, () async {
       made = await session.startStream(
@@ -79,6 +86,7 @@ Future<Message?> startStream(
         height: choice.height,
         maxKbps: choice.maxKbps,
         encoder: choice.encoder ?? const EncoderChoice(),
+        withSound: choice.withSound ?? false,
       );
     });
     return made;

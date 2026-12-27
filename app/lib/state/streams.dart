@@ -28,7 +28,11 @@ class Streams extends ChangeNotifier {
 
   final Null9Api _api;
   final Streaming _streaming;
-  final Future<SharePlace?> Function(String channelId) _askForPlace;
+  final Future<SharePlace?> Function(
+    String channelId, {
+    required bool withSound,
+  })
+  _askForPlace;
 
   /// Says why this device's stream ended by itself.
   final void Function(String notice) _onNotice;
@@ -139,6 +143,7 @@ class Streams extends ChangeNotifier {
     int? height,
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
+    bool withSound = false,
   }) async {
     final server = _StreamServer(this, serverId, channelId, title);
     await _streaming.start(
@@ -148,6 +153,7 @@ class Streams extends ChangeNotifier {
       height: height,
       maxKbps: maxKbps,
       encoder: encoder,
+      withSound: withSound,
     );
     return _ownId == server.stream?.id ? server.stream : null;
   }
@@ -236,5 +242,6 @@ class _StreamServer implements StreamServer {
   }
 
   @override
-  Future<SharePlace?> askForPlace() => _streams._askForPlace(channelId);
+  Future<SharePlace?> askForPlace({required bool withSound}) =>
+      _streams._askForPlace(channelId, withSound: withSound);
 }

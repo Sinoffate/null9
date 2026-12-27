@@ -105,6 +105,7 @@ class StreamingPanel extends StatelessWidget {
                 if (stream != null) streamTitle(stream),
                 if (channel != null) 'in ${channel.name}',
               ].join(', '),
+              if (state.hasSound) 'Viewers hear your sound',
               if (!isInCall) 'You are not in voice, and your microphone is off',
             ].where((one) => one.isNotEmpty).map((one) => '$one.').join(' '),
             style: TextStyle(fontSize: 14, color: palette.listMuted),
@@ -113,6 +114,14 @@ class StreamingPanel extends StatelessWidget {
             Text(
               'Encoder: ${encoderName(encoder)}',
               style: TextStyle(fontSize: 14, color: palette.listMuted),
+            ),
+          if (state.soundNotice case final notice?)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                notice,
+                style: TextStyle(fontSize: 14, color: palette.listText),
+              ),
             ),
           Row(
             spacing: 8,

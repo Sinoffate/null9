@@ -85,7 +85,8 @@ The first version of the app, for testing calls between a few people.
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows
   who streams and starts a stream of your own. You hear nobody, and your microphone stays off.
-  You can join and leave voice meanwhile. A stream has no sound yet.
+  You can join and leave voice meanwhile. "Share sound too" sends what your computer plays
+  along, without the call. On Linux with Wayland, a stream has no sound yet.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
@@ -95,7 +96,8 @@ The first version of the app, for testing calls between a few people.
   enter the address and token from there in OBS once. Your stream is encrypted on your
   computer, and OBS's picture goes out as it is.
 - On Windows, your graphics card can encode what you share, with NVIDIA NVENC or on AMD and
-  Intel graphics. Choose the encoder and the NVENC preset in the share window.
+  Intel graphics. Choose the encoder and the NVENC preset in the share window. A stream
+  outside your call that has sound still uses the processor.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud a share is for them. Windows needs version 2004 or newer.

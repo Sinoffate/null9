@@ -68,6 +68,7 @@ class FakeStreaming implements Streaming {
   bool choosesNothing = false;
   ShareLimits? limits;
   final started = <(ShareSource, int, int?, int?)>[];
+  bool? withSound;
   int stops = 0;
   EncoderChoice? encoder;
 
@@ -79,8 +80,10 @@ class FakeStreaming implements Streaming {
     int? height,
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
+    bool withSound = false,
   }) async {
     this.encoder = encoder;
+    this.withSound = withSound;
     started.add((source, frameRate, height, maxKbps));
     if (choosesNothing) return;
     state.value = StreamState(
@@ -102,6 +105,7 @@ class FakeStreaming implements Streaming {
       encoder: encoder.encoder == ShareEncoder.automatic
           ? null
           : encoder.encoder,
+      hasSound: withSound,
     );
   }
 

@@ -46,6 +46,8 @@ void main() {
     SendTest? sendTest,
     bool? startsWithSound,
     EncoderChoice? startsWithEncoder,
+    bool encodesWithSound = true,
+    bool? maySpeak,
     bool offersStream = false,
   }) async {
     hold = Completer<void>();
@@ -64,6 +66,8 @@ void main() {
                 calls: calls,
                 startsWithSound: startsWithSound,
                 startsWithEncoder: startsWithEncoder,
+                encodesWithSound: encodesWithSound,
+                maySpeak: maySpeak,
                 offersStream: offersStream,
                 sendTest: sendTest,
               ),
@@ -245,6 +249,22 @@ void main() {
       await share(tester);
       expect(choice?.withSound, isNull);
     });
+
+    testWidgets('of a stream goes by its channel, not by the call', (
+      tester,
+    ) async {
+      await open(tester, startsWithSound: true, maySpeak: false);
+      expect(find.text(title), findsNothing);
+      await share(tester);
+      expect(choice?.withSound, isNull);
+
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        maySpeak: false,
+      );
+      await open(tester, startsWithSound: true, maySpeak: true);
+      expect(find.text(title), findsOneWidget);
+    });
   });
 
   group('encoder', () {
@@ -316,6 +336,32 @@ void main() {
       expect(encoders, findsNothing);
       await share(tester);
       expect(choice?.encoder, isNull);
+    });
+
+    testWidgets('is the processor where sound goes along without the card', (
+      tester,
+    ) async {
+      calls.encoders = [ShareEncoder.nvenc];
+      await open(
+        tester,
+        startsWithSound: false,
+        startsWithEncoder: const EncoderChoice(ShareEncoder.nvenc, 3),
+        encodesWithSound: false,
+      );
+      expect(encoders, findsOneWidget);
+      final sound = find.widgetWithText(SwitchListTile, 'Share sound too');
+      await tester.tap(sound);
+      await tester.pumpAndSettle();
+      expect(encoders, findsNothing);
+      expect(
+        find.textContaining('With sound, the processor encodes a stream.'),
+        findsOneWidget,
+      );
+      expect(textOf(tester, 'Frames per second'), '30');
+      await tester.tap(sound);
+      await tester.pumpAndSettle();
+      expect(find.text('P3'), findsOneWidget);
+      expect(textOf(tester, 'Frames per second'), '60');
     });
 
     testWidgets('is not offered in a test call', (tester) async {

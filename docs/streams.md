@@ -3,8 +3,7 @@
 How someone can stream their screen without joining the voice channel, where people find
 streams, and how a stream gets a chat. This is the design for
 [#322](https://github.com/Sinoffate/null9/issues/322). It is
-built, apart from the sound of a stream. It builds on
-[watch keys](watch-keys.md), so read that first.
+built. It builds on [watch keys](watch-keys.md), so read that first.
 
 ## What people get
 
@@ -45,6 +44,12 @@ permissions that are there already:
 | Write in the chat | `send_messages`, and `attach_files` for files |
 | Delete what others wrote | `manage_messages` |
 
+- **Sound** is off until the person switches it on in the start window. It works like
+  [the sound of a share](watch-keys.md#the-sound-of-a-share), with the same keys and
+  recorder. Who loses `speak` streams on without sound, and the app says so. The sound does
+  not come back by itself. Under Wayland a stream has no sound yet.
+  On Windows a stream with sound uses the Flutter kit and the processor, also with an encoder
+  on the graphics card, because the share part sends no sound outside a call.
 - **The server's limits** on shares hold: resolution, frame rate, bitrate, and how many
   devices outside the call may watch. While the voice channel is empty, that last one counts
   every viewer. The default is 25.
@@ -157,10 +162,11 @@ With real media, and with a changed app for 2 and 3:
 5. A moderator takes out a streamer while nobody is in voice.
 6. The Null9 server restarts during a stream. The picture comes back, and it is the same
    stream with the same chat.
-7. An app that ends without saying so leaves a stream that ends by itself.
-8. Someone without `view_channel` finds neither the stream nor its chat, not by searching,
+7. The sound comes back with a new connection, but not after a moderator's mute.
+8. An app that ends without saying so leaves a stream that ends by itself.
+9. Someone without `view_channel` finds neither the stream nor its chat, not by searching,
    in presence, among threads, or live.
-9. Nothing but a stream's chat can be written in a voice channel.
+10. Nothing but a stream's chat can be written in a voice channel.
 
 ## In which order it is built
 

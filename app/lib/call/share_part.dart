@@ -107,8 +107,8 @@ enum ShareEnd {
 }
 
 /// The program that shares a screen or window on Linux under Wayland, or on Windows with the
-/// encoder of the graphics card, or passes on a stream from OBS, and what we say to it. See "Sharing from a separate part" in
-/// `docs/call-keys.md`, and `docs/obs-streams.md`.
+/// encoder of the graphics card, or passes on a stream from OBS, and what we say to it. See
+/// "Sharing from a separate part" in `docs/call-keys.md`, and `docs/obs-streams.md`.
 ///
 /// Every command completes once the program has confirmed it, or has ended. Either way it
 /// is true from then on, because a program that has ended sends nothing.

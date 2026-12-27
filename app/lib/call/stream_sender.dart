@@ -18,18 +18,20 @@ import 'separate_share.dart';
 import 'share_allowance.dart';
 import 'share_connection.dart';
 import 'share_part.dart';
+import 'share_sound_sender.dart';
 import 'share_support.dart';
 import 'streaming.dart';
 import 'watch_agreement.dart';
 import 'watching_shares.dart';
 
-/// Sends a stream over a connection of its own. The token for it allows a picture and
-/// nothing else, and no key of a call ever gets near it: the picture has those of its
-/// watch group.
+/// Sends a stream over a connection of its own. The token for it allows a picture, its
+/// sound if the person wants that, and nothing else. No key of a call ever gets near it:
+/// both have those of its watch group.
 class StreamSender implements Streaming {
   StreamSender({
     required this._watching,
     required this._support,
+    required this._hasBuiltInNoiseRemoval,
     this._sharePart,
     CardEncoders? encoders,
     this.openScreen = GatedScreen.open,
@@ -42,6 +44,9 @@ class StreamSender implements Streaming {
 
   final WatchingShares _watching;
   final ShareSupport _support;
+
+  /// Whether the microphone uses the noise removal that is part of WebRTC, or would.
+  final bool Function() _hasBuiltInNoiseRemoval;
 
   /// The program that captures under Wayland and for a graphics card, if the app comes with
   /// it.
@@ -75,6 +80,7 @@ class StreamSender implements Streaming {
     int? height,
     int? maxKbps,
     EncoderChoice encoder = const EncoderChoice(),
+    bool withSound = false,
   }) async {
     if (_now != null) {
       throw const CallException('You are streaming already. Stop that first.');
@@ -88,14 +94,14 @@ class StreamSender implements Streaming {
       frameRate: frameRate,
       height: height,
       maxKbps: maxKbps,
-    ));
+    ))..wantsSound = withSound;
     _refresh();
     try {
       await _watching.prepare();
       if (stream.isOver) return;
       final hasChosen = _support.desktopOffers
           ? await _choose(stream)
-          : await _chooseOnCard(stream, source, encoder) ??
+          : (withSound ? null : await _chooseOnCard(stream, source, encoder)) ??
                 await _capture(stream, source);
       if (stream.isOver) return;
       if (!hasChosen) return await _end(stream, null);
@@ -188,6 +194,7 @@ class StreamSender implements Streaming {
   }
 
   Future<bool> _capture(_Stream stream, ShareSource source) async {
+    stream.window = source.kind == ShareKind.window ? source.id : null;
     final track = await openScreen(
       ScreenShareCaptureOptions(
         sourceId: source.id,
@@ -247,10 +254,11 @@ class StreamSender implements Streaming {
     final share = stream.part = SeparateShare(
       name: shareConnectionOf(_watching.identity!),
       part: part,
-      askForPlace: () async => switch (await stream.server.askForPlace()) {
-        final place? => CallAccess.checked(place),
-        null => null,
-      },
+      askForPlace: () async =>
+          switch (await stream.server.askForPlace(withSound: false)) {
+            final place? => CallAccess.checked(place),
+            null => null,
+          },
       onChanged: () {
         if (stream.isOver) return;
         _limitPart();
@@ -329,7 +337,8 @@ class StreamSender implements Streaming {
       }
       SharePlace? place;
       try {
-        if (await stream.server.askForPlace() case final given?) {
+        if (await stream.server.askForPlace(withSound: stream.wantsSound)
+            case final given?) {
           place = CallAccess.checked(given);
         }
       } on CallException catch (error) {
@@ -352,13 +361,17 @@ class StreamSender implements Streaming {
   Future<void> _connect(_Stream stream, SharePlace place) async {
     final track = stream.track!;
     final encryption = await CallEncryption.withKeyForEach('');
+    final connections = CallConnections(
+      decrypt: encryption.decrypt,
+      encrypt: encryption.encrypt,
+    );
     final room = callRoom(
       RoomOptions(
         encryption: E2EEOptions(keyProvider: encryption.keyProvider),
         // The same picture goes out again after a new name or a new connection.
         stopLocalTrackOnUnpublish: false,
       ),
-      CallConnections(decrypt: encryption.decrypt, encrypt: encryption.encrypt),
+      connections,
     );
     final ended = Completer<void>();
     void end() {
@@ -390,8 +403,14 @@ class StreamSender implements Streaming {
       events
         ..on<LocalTrackPublishedEvent>((_) => look())
         ..on<LocalTrackUnpublishedEvent>((event) {
+          final track = event.publication.track;
+          if (track is GatedShareSound) return stream.sound?.lost(track);
           // The server let go of it.
           if (picture?.didEnd(event.publication) != true) end();
+        })
+        ..on<TrackMutedEvent>((event) {
+          // Whoever runs the server can mute it.
+          stream.sound?.lost(event.publication.track);
         })
         ..on<RoomReconnectingEvent>((_) {
           // Every track is sent again on a new connection, so check them again.
@@ -417,8 +436,11 @@ class StreamSender implements Streaming {
         isOver: () => stream.isOver || ended.isCompleted,
         onFailed: end,
       );
-      stream.own = _ownShare(stream, encryption, sent);
+      final own = stream.own = _ownShare(stream, encryption, sent);
       _refresh();
+      if (stream.wantsSound) {
+        unawaited(_startSound(stream, own, room, connections, encryption));
+      }
       checks = Timer.periodic(
         const Duration(seconds: 2),
         (_) => sent.applyLimits(),
@@ -430,15 +452,84 @@ class StreamSender implements Streaming {
       checks?.cancel();
       track.mediaStreamTrack.enabled = false;
       end();
+      final sound = stream.sound?.close();
       stream
+        ..sound = null
         ..own = null
         ..picture = null
         ..room = null;
       encryption.stopAttaching();
+      await _briefly(sound);
       await _briefly(events.dispose());
       await _briefly(_takeApart(room, encryption));
     }
   }
+
+  /// Sends sound beside the picture. If that does not work, the stream goes on without it,
+  /// and the person sees why.
+  Future<void> _startSound(
+    _Stream stream,
+    OwnShare own,
+    Room room,
+    CallConnections connections,
+    CallEncryption encryption,
+  ) async {
+    const stopped =
+        'You stream without sound now, because sending it stopped working.';
+    bool maySend() => _maySendSound(room);
+    if (!maySend()) {
+      // Not even once they may speak again: they were told that nobody hears it.
+      stream
+        ..wantsSound = false
+        ..soundNotice =
+            'You stream without sound now, because you may not speak there.';
+      return _refresh();
+    }
+    late final ShareSoundSender sound;
+    void fail(String why) {
+      // With a new connection it starts again.
+      if (stream.sound != sound || hasEnded(room)) return;
+      stream
+        ..sound = null
+        ..wantsSound = false
+        ..soundNotice = why;
+      unawaited(sound.close());
+      own.removeSound();
+      _refresh();
+    }
+
+    sound = stream.sound = ShareSoundSender(
+      room: room,
+      connections: connections,
+      encryption: encryption,
+      maySend: () =>
+          !stream.isOver && stream.own == own && own.maySendSound && maySend(),
+      hasBuiltInNoiseRemoval: _hasBuiltInNoiseRemoval,
+      onChanged: _refresh,
+      onFailed: () => fail(stopped),
+    );
+    try {
+      await sound.start(window: stream.window);
+    } on CallException catch (error) {
+      return fail(error.message);
+    }
+    if (stream.sound != sound) return;
+    stream.soundNotice = null;
+    own.addSound(sound, onFailed: () => fail(stopped));
+    _refresh();
+  }
+
+  static bool _maySendSound(Room room) =>
+      room.localParticipant?.permissions.canPublishSources.any(
+        (source) => source.name == 'SCREEN_SHARE_AUDIO',
+      ) ??
+      false;
+
+  /// Call this before the microphone is opened again with other options, and then
+  /// [followNoiseRemoval]. See [ShareSoundSender.pause].
+  Future<void> pauseSound() async => _now?.sound?.pause();
+
+  Future<void> followNoiseRemoval() async => _now?.sound?.followNoiseRemoval();
 
   /// Never takes the encryption away from a connection that is still open.
   static Future<void> _takeApart(Room room, CallEncryption encryption) async {
@@ -460,6 +551,8 @@ class StreamSender implements Streaming {
     if (stream.isOver) return;
     final track = stream.track;
     track?.mediaStreamTrack.enabled = false;
+    // The connection waits for it. Nothing goes out any more once this returns.
+    unawaited(stream.sound?.close());
     stream.giveUp?.cancel();
     stream.over.complete();
     stream.wake();
@@ -481,6 +574,7 @@ class StreamSender implements Streaming {
     if (stream == null) return;
     final isOut = stream.part?.isEncrypted ?? stream.mayShow;
     stream.track?.mediaStreamTrack.enabled = isOut;
+    stream.sound?.check();
     final keys = stream.keys;
     final isConnected = stream.part != null || stream.room != null;
     final isLive = keys != null && keys.isStarted && isConnected;
@@ -497,6 +591,8 @@ class StreamSender implements Streaming {
       encoder: _support.encodesOnCard
           ? stream.part?.encoder ?? ShareEncoder.processor
           : null,
+      hasSound: stream.sound != null,
+      soundNotice: stream.soundNotice,
     );
   }
 }
@@ -516,6 +612,13 @@ class _Stream {
   /// How many lines the screen or window has, once known.
   int? height;
   bool wasLive = false;
+
+  /// The window whose sound goes along, or null for that of the whole computer.
+  String? window;
+
+  /// Whether the next connection should have sound.
+  bool wantsSound = false;
+  String? soundNotice;
   Timer? giveUp;
 
   // One of these two captures the screen.
@@ -529,6 +632,7 @@ class _Stream {
   Room? room;
   KitShare? picture;
   OwnShare? own;
+  ShareSoundSender? sound;
 
   /// Whether the picture may leave this device now.
   bool get mayShow =>
