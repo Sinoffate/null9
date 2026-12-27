@@ -692,6 +692,7 @@ class Session extends ChangeNotifier {
     ChannelKind kind, {
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    bool addsToGroup = false,
   }) async {
     final serverId = _serverId!;
     final id = await api.createChannel(
@@ -700,6 +701,7 @@ class Session extends ChangeNotifier {
       kind: kind,
       groupId: groupId,
       overrides: overrides,
+      addsToGroup: addsToGroup,
     );
     await _load(serverId);
     if (_isDisposed || _serverId != serverId) return;
@@ -1247,6 +1249,7 @@ class Session extends ChangeNotifier {
       server: grant.url,
       token: grant.token,
       keys: _CallKeyChannel(this, serverId!, channel.id),
+      askToShare: () => _askToShare(channel.id),
     );
     // Everyone would see us under the name that it holds.
     if (access.identity.split(':').first != account.id) {
@@ -1294,6 +1297,23 @@ class Session extends ChangeNotifier {
     _onCallState();
   }
 
+  /// Null if a later try may work out.
+  Future<SharePlace?> _askToShare(String channelId) async {
+    try {
+      final grant = await api.shareInCall(channelId);
+      return (server: grant.url, token: grant.token);
+    } on ApiException catch (error) {
+      switch (error.problem) {
+        case ApiProblem.forbidden ||
+            ApiProblem.notFound ||
+            ApiProblem.signedOut:
+          throw CallException(error.message);
+        default:
+          return null;
+      }
+    }
+  }
+
   /// Brings the call's channel on screen.
   void showCall() {
     final channelId = _callChannelId;
@@ -1325,6 +1345,9 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// What [CallState.shareNotice] was when we last looked.
+  String? _shareNotice;
+
   void _onCallState() {
     _onMicrophone();
     final state = calls.state.value;
@@ -1333,6 +1356,10 @@ class Session extends ChangeNotifier {
     }
     // An older call can report its end while the next one is being joined.
     if (_runningJoin != null) return;
+    if (state.shareNotice != _shareNotice) {
+      _shareNotice = state.shareNotice;
+      if (_shareNotice case final notice?) _sayOfCall(notice);
+    }
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
     if (state.notice case final notice?) {
       callNotice = notice;

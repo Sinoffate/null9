@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/media_keys.dart';
 
+import 'fake_key_holder.dart';
+
 /// A key that is easy to recognise: 32 times the same number.
 Uint8List _key(int number) => Uint8List(32)..fillRange(0, 32, number);
 
@@ -261,5 +263,98 @@ void main() {
     keys.clear();
     await tester.pump();
     expect(mine, everyElement(0));
+  });
+
+  group('lent to a program', () {
+    late FakeKeyHolder part;
+
+    /// Lends it the key called "share", whose first byte is 200 and up.
+    void testLending(String name, Future<void> Function(WidgetTester) body) =>
+        testKeys(name, (tester) async {
+          part = FakeKeyHolder();
+          await body(tester);
+        });
+
+    void loadAll(int epoch) =>
+        keys.load(epoch, {'me': _key(epoch + 1), 'share': _key(epoch + 201)});
+
+    testLending('gets its key, and then the slot to use', (tester) async {
+      loadAll(5);
+      await keys.lend(part, 'share');
+      expect(part.said, ['key 5 206', 'use 5']);
+      expect(library.keys, {('me', 5): 6});
+    });
+
+    testLending('follows every change of keys', (tester) async {
+      unawaited(keys.lend(part, 'share'));
+      await tester.pump();
+      expect(part.said, isEmpty);
+      loadAll(0);
+      loadAll(1);
+      await tester.pump();
+      expect(part.said, ['key 0 201', 'use 0', 'key 1 202']);
+      keys.everyoneHas(1);
+      await tester.pump();
+      expect(part.said.last, 'use 1');
+      await tester.pump(const Duration(seconds: 10));
+      expect(part.said.last, 'forget 0');
+    });
+
+    testLending('stops at once when the group ends, and goes on in the next', (
+      tester,
+    ) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      part.said.clear();
+      unawaited(keys.clear());
+      expect(part.said, ['use null']);
+      await tester.pump();
+      expect(part.said, ['use null', 'forget 0']);
+      loadAll(0);
+      await tester.pump();
+      expect(part.said.skip(2), ['key 0 201', 'use 0']);
+    });
+
+    testLending('never goes on after the group ended during a change', (
+      tester,
+    ) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      library.delay = const Duration(seconds: 1);
+      loadAll(1);
+      keys.everyoneHas(1);
+      await tester.pump(const Duration(milliseconds: 500));
+      unawaited(keys.clear());
+      await tester.pump(const Duration(seconds: 20));
+      expect(part.said.where((one) => one.startsWith('use')), [
+        'use 0',
+        'use null',
+      ]);
+    });
+
+    testLending('says when it has stopped', (tester) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      part.isFrozen = true;
+      unawaited(keys.clear());
+      var hasStopped = false;
+      unawaited(keys.lendingStopped!.then((_) => hasStopped = true));
+      await tester.pump();
+      expect(hasStopped, isFalse);
+      part.thaw();
+      await tester.pump();
+      expect(hasStopped, isTrue);
+    });
+
+    testLending('goes to one program at a time', (tester) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      expect(() => keys.lend(FakeKeyHolder(), 'share'), throwsStateError);
+      keys.takeBack(part);
+      unawaited(keys.clear());
+      expect(keys.lendingStopped, isNull);
+      expect(part.said, ['key 0 201', 'use 0']);
+      await keys.lend(FakeKeyHolder(), 'share');
+    });
   });
 }

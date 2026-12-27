@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:connectivity_plus_platform_interface/connectivity_plus_platform_interface.dart';
 import 'package:flutter/widgets.dart';
@@ -21,6 +22,10 @@ import 'noise_removal.dart';
 import 'overdue.dart';
 import 'people_in_call.dart';
 import 'retry.dart';
+import 'separate_share.dart';
+import 'share_allowance.dart';
+import 'share_connection.dart';
+import 'share_part.dart';
 import 'share_support.dart';
 import 'talking.dart';
 import 'tolerant_connectivity.dart';
@@ -34,9 +39,18 @@ class LiveKitCallService implements CallService {
     this.openMicrophone = GatedMicrophone.open,
     this.prepareEncryption = _prepareEncryption,
     VoiceCleaner? cleaner,
+    this._sharePart,
+    ShareSupport? shareSupport,
     MicrophoneAccess? microphoneAccess,
     SystemMicrophone? systemMicrophone,
-  }) : noiseRemoval = NoiseRemoval(cleaner ?? VoiceCleaner()),
+  }) : shareSupport =
+           shareSupport ??
+           ShareSupport.detect(
+             operatingSystem: Platform.operatingSystem,
+             environment: Platform.environment,
+             hasSharePart: _sharePart != null,
+           ),
+       noiseRemoval = NoiseRemoval(cleaner ?? VoiceCleaner()),
        systemMicrophone = systemMicrophone ?? SystemMicrophone.ofThisSystem() {
     this.microphoneAccess =
         microphoneAccess ?? MicrophoneAccess.ofThisSystem(microphones);
@@ -54,10 +68,10 @@ class LiveKitCallService implements CallService {
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());
 
   @override
-  final ShareSupport shareSupport = ShareSupport.detect(
-    operatingSystem: Platform.operatingSystem,
-    environment: Platform.environment,
-  );
+  final ShareSupport shareSupport;
+
+  /// The program that shares under Wayland, if the app comes with it.
+  final String? _sharePart;
 
   CallEncryption? _encryption;
   CallKeyLink? _keys;
@@ -98,6 +112,13 @@ class LiveKitCallService implements CallService {
   num _shareSettledAt = 0;
   ShareEncoding? _shareEncoding;
   ShareLimits _shareLimits = const ShareLimits();
+
+  /// A share by [_sharePart], from choosing to the end of the program.
+  SeparateShare? _separateShare;
+  Future<SharePlace?> Function()? _askToShare;
+  ShareAllowance _allowance = ShareAllowance();
+  num _voiceReports = 0;
+  String? _shareNotice;
 
   @visibleForTesting
   final Future<GatedMicrophone> Function(
@@ -153,6 +174,9 @@ class LiveKitCallService implements CallService {
     _problem = null;
     _delay = null;
     _talking = Talking();
+    _allowance = ShareAllowance();
+    _shareNotice = null;
+    _askToShare = access.askToShare;
     _isLooking = false;
     _connection = CallPhase.joining;
     _overdue.clear();
@@ -352,11 +376,16 @@ class LiveKitCallService implements CallService {
     _microphone = null;
     _stopLevel = null;
     _share = null;
+    final separateShare = _separateShare;
+    _separateShare = null;
+    unawaited(separateShare?.stop());
     keys?.close();
     // Stop these first. The room only knows the ones it already sends.
     for (final device in devices) {
       await _briefly(device?.stop());
     }
+    // It has a key of this call until then.
+    await _briefly(separateShare?.ended);
     // A new call may be using it by now.
     if (attempt == _attempt) noiseRemoval.stop();
     await _briefly(events?.dispose());
@@ -455,6 +484,7 @@ class LiveKitCallService implements CallService {
       .forEach(_receive);
 
   void _receive(RemoteTrackPublication publication) {
+    if (_isOwnShare(publication.participant)) return;
     final isWanted =
         publication.source == TrackSource.microphone ||
         publication.source == TrackSource.screenShareVideo;
@@ -745,6 +775,15 @@ class LiveKitCallService implements CallService {
 
   @override
   Future<List<ShareSource>> shareSources() async {
+    if (shareSupport.desktopOffers) {
+      return const [
+        ShareSource(
+          id: '',
+          name: 'Choose a screen or window',
+          kind: ShareKind.screen,
+        ),
+      ];
+    }
     try {
       final sources = await rtc.desktopCapturer.getSources(
         types: [
@@ -775,12 +814,14 @@ class LiveKitCallService implements CallService {
     int? maxKbps,
   }) async {
     final room = _room;
-    if (room == null || _share != null) return;
+    if (room == null || _share != null || _separateShare != null) return;
     _shareFrameRate = frameRate;
     _shareHeight = height;
     _shareKbps = maxKbps;
     _shareSourceHeight = null;
     _shareSettledAt = 0;
+    _shareNotice = null;
+    if (shareSupport.desktopOffers) return _startSeparateShare(room);
     final encoding = _shareEncoding = _shareLimits.apply(
       frameRate: frameRate,
       sourceHeight: null,
@@ -821,8 +862,71 @@ class LiveKitCallService implements CallService {
     _refresh();
   }
 
+  /// Has a program of its own capture and send it.
+  Future<void> _startSeparateShare(Room room) async {
+    final ask = _askToShare;
+    final keys = _encryption?.keys;
+    const problem = CallException('Could not share that.');
+    if (ask == null || keys == null) throw problem;
+    final SharePart part;
+    try {
+      part = await SharePart.start(_sharePart!);
+    } on ProcessException {
+      throw problem;
+    }
+    if (_room != room || _separateShare != null) return part.stop();
+    final share = _separateShare = SeparateShare(
+      name: shareConnectionOf(_me),
+      part: part,
+      keys: keys,
+      askForPlace: ask,
+      onChanged: () {
+        if (_room != room) return;
+        _limitSeparateShare();
+        _refresh();
+      },
+    );
+    unawaited(
+      share.ended.then((why) {
+        if (_separateShare != share) return;
+        _separateShare = null;
+        _shareNotice = why;
+        _refresh();
+      }),
+    );
+    await share.start(_partLimits(share));
+  }
+
+  /// Whether this is the second connection of our own device.
+  bool _isOwnShare(Participant person) =>
+      person.identity == shareConnectionOf(_me);
+
+  /// What a separate share would use if the voice needed nothing.
+  ShareEncoding _wantedFor(SeparateShare share) => _shareLimits.apply(
+    frameRate: _shareFrameRate,
+    sourceHeight: share.height,
+    height: _shareHeight,
+    mostKbps: _shareKbps,
+  );
+
+  PartLimits _partLimits(SeparateShare share) {
+    final all = _wantedFor(share);
+    final heights = [?_shareHeight, ?_shareLimits.maxHeight];
+    return PartLimits.within(
+      frameRate: all.frameRate,
+      height: heights.isEmpty ? null : heights.reduce(min),
+      kbps: _allowance.apply(all.bitrate ~/ 1000),
+    );
+  }
+
+  void _limitSeparateShare() {
+    final share = _separateShare;
+    if (share != null && share.height != null) share.limit(_partLimits(share));
+  }
+
   @override
   Future<void> stopShare() async {
+    if (_separateShare case final share?) return share.stop();
     final sid = _shareSid;
     if (sid != null) await _room?.localParticipant?.removePublishedTrack(sid);
   }
@@ -830,6 +934,7 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> limitShare(ShareLimits limits) async {
     _shareLimits = limits;
+    _limitSeparateShare();
     await _applyShareLimits();
   }
 
@@ -946,8 +1051,26 @@ class LiveKitCallService implements CallService {
     final pair = await _report(_microphone, 'candidate-pair');
     final seconds = pair?['currentRoundTripTime'] as num?;
     if (seconds == null) return;
-    _delay = Duration(microseconds: (seconds * 1000000).round());
+    final delay = _delay = Duration(microseconds: (seconds * 1000000).round());
+    final loss = await _voiceLost();
+    if (_separateShare case final share?) {
+      final wanted = _wantedFor(share);
+      _allowance.look(delay: delay, loss: loss, wanted: wanted.bitrate ~/ 1000);
+      _limitSeparateShare();
+    } else {
+      _allowance.rest(delay: delay, loss: loss);
+    }
     _refresh();
+  }
+
+  /// How much of our voice got lost lately, from 0 to 1, as the server sees it.
+  Future<double> _voiceLost() async {
+    final report = await _report(_microphone, 'remote-inbound-rtp');
+    final count = report?['roundTripTimeMeasurements'] as num? ?? 0;
+    // While we are muted, the last report stays.
+    final isNew = count != _voiceReports;
+    _voiceReports = count;
+    return isNew ? (report?['fractionLost'] as num? ?? 0).toDouble() : 0;
   }
 
   Future<void> _lookWhoIsTalking() async {
@@ -1061,10 +1184,20 @@ class LiveKitCallService implements CallService {
       volumes: _volumes,
       isMuted: _isMuted,
     );
+    final separateShare = switch (_separateShare) {
+      final share? when share.height != null => CallShare(
+        id: share.name,
+        name: keys?.channel.nameOf(_me.split(':').first) ?? _me,
+        isMine: true,
+        isEncrypted: share.isEncrypted && (_encryption?.hasKeys ?? false),
+      ),
+      _ => null,
+    };
     final shares = [
       for (final person in people)
         for (final publication in person.videoTrackPublications)
-          if (publication.source == TrackSource.screenShareVideo)
+          if (publication.source == TrackSource.screenShareVideo &&
+              !_isOwnShare(person))
             CallShare(
               id: publication.sid,
               name: _nameOf(_ownerOf(person, publication), person),
@@ -1081,6 +1214,8 @@ class LiveKitCallService implements CallService {
               // Without a microphone there is nothing to check.
               (!person.isMe || _microphone != null))
             person.id,
+        // A separate share is not here. It ends by itself if something is wrong, and
+        // says why.
         for (final share in shares)
           if (!share.isEncrypted) share.id,
       ],
@@ -1100,8 +1235,9 @@ class LiveKitCallService implements CallService {
         _ => NotPrivate.agreeing,
       },
       people: inCall,
-      shares: shares,
+      shares: [?separateShare, ...shares],
       overdue: overdue,
+      shareNotice: _shareNotice,
     );
   }
 

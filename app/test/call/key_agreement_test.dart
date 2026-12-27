@@ -11,6 +11,8 @@ import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/frb_generated.dart';
 import 'package:null9/call/media_keys.dart';
 
+import 'fake_key_holder.dart';
+
 const _me =
     '2f1d3b5a-0000-4000-8000-000000000001:2f1d3b5a-0000-4000-8000-000000000002';
 const _groupId = '2f1d3b5a-0000-4000-8000-000000000003';
@@ -479,6 +481,44 @@ void main() {
     enter();
     await tester.pump();
     expect(placed, {_me: 1, 'voice': 1, 'picture': 2});
+  });
+
+  for (final (what, answer) in [
+    (CallKeyError.unusable, 'call_rejected'),
+    (CallKeyError.missingProposal, 'call_out_of_step'),
+  ]) {
+    testKeys('sends $answer once the share part has stopped', (tester) async {
+      final part = FakeKeyHolder();
+      unawaited(mediaKeys.lend(part, '$_me:share'));
+      enter();
+      await tester.pump();
+      part.isFrozen = true;
+      group.refusesCommit = what;
+      receive('call_commit', {'epoch': 4, 'commit': _bytes});
+      expect(keys.phase, KeyPhase.joining);
+      expect(part.said.last, 'use null');
+      await tester.pump();
+      expect(sent, isEmpty);
+      part.thaw();
+      await tester.pump();
+      expect(sent.single['type'], answer);
+    });
+  }
+
+  testKeys('says nothing about a group after leaving meanwhile', (
+    tester,
+  ) async {
+    final part = FakeKeyHolder();
+    unawaited(mediaKeys.lend(part, '$_me:share'));
+    enter();
+    await tester.pump();
+    part.isFrozen = true;
+    group.refusesCommit = CallKeyError.unusable;
+    receive('call_commit', {'epoch': 4, 'commit': _bytes});
+    keys.leave();
+    part.thaw();
+    await tester.pump();
+    expect(sent.map((one) => one['type']), ['call_leave']);
   });
 
   test('works with the real library', () async {
