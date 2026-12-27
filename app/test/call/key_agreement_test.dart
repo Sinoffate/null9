@@ -47,6 +47,8 @@ class _Group extends Fake implements CallGroup {
   @override
   Uint8List shareKey({required String sender}) => Uint8List(32)..[0] = 2;
   @override
+  Uint8List shareKey({required String sender}) => Uint8List(32);
+  @override
   void stop() => isStopped = true;
   @override
   NewCommit commit() => NewCommit(commit: Uint8List(5));
