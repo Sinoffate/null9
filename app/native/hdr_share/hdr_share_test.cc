@@ -62,8 +62,8 @@ struct Picture {
   }
 
   Yuv At(int x, int row) const {
-    const size_t small = static_cast<size_t>(row / 2) * ((width + 1) / 2) + x / 2;
-    return {y[static_cast<size_t>(row) * width + x], u[small], v[small]};
+    const size_t quarter = static_cast<size_t>(row / 2) * ((width + 1) / 2) + x / 2;
+    return {y[static_cast<size_t>(row) * width + x], u[quarter], v[quarter]};
   }
 };
 
