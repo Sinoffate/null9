@@ -1,0 +1,32 @@
+# Checked by cargo-deny: known vulnerabilities, licences and where crates come from.
+[graph]
+all-features = false
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+
+[licenses]
+# Permissive licences only. Adding one needs a security engineer's review.
+allow = [
+    "Apache-2.0",
+    "MIT",
+]
+exceptions = [
+    # Reads sound files. MPL-2.0 asks for the source of these files only, and they are
+    # used unchanged.
+    { crate = "symphonia", allow = ["MPL-2.0"] },
+    { crate = "symphonia-bundle-mp3", allow = ["MPL-2.0"] },
+    { crate = "symphonia-codec-pcm", allow = ["MPL-2.0"] },
+    { crate = "symphonia-codec-vorbis", allow = ["MPL-2.0"] },
+    { crate = "symphonia-common", allow = ["MPL-2.0"] },
+    { crate = "symphonia-core", allow = ["MPL-2.0"] },
+    { crate = "symphonia-format-ogg", allow = ["MPL-2.0"] },
+    { crate = "symphonia-format-riff", allow = ["MPL-2.0"] },
+    { crate = "symphonia-metadata", allow = ["MPL-2.0"] },
+]
+private = { ignore = true }
+
+[bans]
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

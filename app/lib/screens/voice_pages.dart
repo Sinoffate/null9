@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_service.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
+import '../soundboard/soundboard_page.dart';
+import '../soundboard/soundboard_scope.dart';
 import '../sounds/sound_player.dart';
 import '../state/settings.dart';
 import '../voice_input/sound_settings.dart';
@@ -88,6 +90,7 @@ class _SoundPageState extends State<SoundPage> {
             usesButton: voice.usesButton,
           ),
           PrioritySettings(settings: widget.settings),
+          SoundboardHearing(settings: widget.settings),
         ],
       ),
     );
@@ -103,6 +106,7 @@ class HotkeysPage extends StatelessWidget {
     child: HotkeySettings(
       hotkeys: VoiceScope.hotkeysOf(context)!,
       system: KeySystem.current,
+      sounds: hotkeysOn(SoundboardScope.of(context)),
     ),
   );
 }

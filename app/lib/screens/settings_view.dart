@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
+import '../soundboard/soundboard_page.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
@@ -45,6 +46,13 @@ final soundPage = SettingsPage(
   (settings, _, _) => SoundPage(settings: settings),
 );
 
+/// Only where the app can play sounds into a call.
+final soundboardPage = SettingsPage(
+  'Soundboard',
+  Icons.play_circle_outline,
+  (_, _, _) => const SoundboardPage(),
+);
+
 /// Every page of the settings. Add one here to show it.
 final settingsPages = [
   SettingsPage(
@@ -73,6 +81,7 @@ final settingsPages = [
     (settings, _, _) => FilesPage(settings: settings),
   ),
   soundPage,
+  soundboardPage,
   hotkeysPage,
   updatesPage,
 ];
@@ -83,10 +92,12 @@ class SettingsList extends StatelessWidget {
     super.key,
     required this.onSelected,
     required this.hasHotkeys,
+    required this.hasSoundboard,
     this.selected,
   });
 
   final bool hasHotkeys;
+  final bool hasSoundboard;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -111,7 +122,8 @@ class SettingsList extends StatelessWidget {
           ),
         ),
         for (final page in settingsPages)
-          if (page != hotkeysPage || hasHotkeys)
+          if ((page != hotkeysPage || hasHotkeys) &&
+              (page != soundboardPage || hasSoundboard))
             ListButton(
               icon: page.icon,
               text: page.title,

@@ -19,7 +19,7 @@ void main() {
   late VoiceInput voice;
   late Hotkeys hotkeys;
   late List<HotkeyChoices> saved;
-  late List<HotkeyAction> pressed;
+  late List<HotkeyUse> pressed;
   late List<(HoldTrigger?, String)> told;
 
   const ctrlM = Hotkey(HoldKey.m, ctrl: true);
@@ -156,7 +156,7 @@ void main() {
   test('sets off nothing while a key is being chosen, or just after', () {
     run((time) {
       join(time);
-      final taken = <HotkeyAction>[];
+      final taken = <HotkeyUse>[];
       hotkeys.beginChoosing(taken.add);
       watcher.press('mute');
       expect(taken, [HotkeyAction.mute]);

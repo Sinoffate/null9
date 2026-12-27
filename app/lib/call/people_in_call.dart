@@ -1,6 +1,14 @@
 import 'call_service.dart';
 
-typedef SentTrack = ({String owner, bool isAudio, bool isOpen, bool isTalking});
+/// What someone sends. A soundboard is marked by the media server, so nothing but the sign
+/// and the volume may depend on [isSoundboard].
+typedef SentTrack = ({
+  String owner,
+  bool isAudio,
+  bool isSoundboard,
+  bool isOpen,
+  bool isTalking,
+});
 
 /// Someone on the media server, and what that server says about them. It can say anything,
 /// so [identity] and [name] only count for someone who sends nothing.
@@ -74,17 +82,26 @@ CallPerson _describe(
   final tracks = [
     for (final sender in senders) ...sender.tracks.where(isTheirs),
   ];
+  // A soundboard sends nothing between sounds, so there may be nothing to check for long. It
+  // is not played before that.
+  final checked = tracks.where((track) => !track.isSoundboard);
+  bool isHeard({required bool onSoundboard}) => tracks.any(
+    (track) =>
+        track.isAudio &&
+        track.isSoundboard == onSoundboard &&
+        track.isOpen &&
+        track.isTalking,
+  );
   final given = senders.firstOrNull?.name ?? '';
   return CallPerson(
     id: id,
     name: name ?? (given.isEmpty ? id : given),
     isMe: isMe,
     isMuted: isMuted ?? senders.every((sender) => sender.isMuted),
-    isEncrypted: tracks.isNotEmpty && tracks.every((track) => track.isOpen),
+    isEncrypted: checked.isNotEmpty && checked.every((track) => track.isOpen),
     isConnected: senders.isNotEmpty,
-    isTalking: tracks.any(
-      (track) => track.isAudio && track.isOpen && track.isTalking,
-    ),
+    isTalking: isHeard(onSoundboard: false),
+    isPlayingSound: isHeard(onSoundboard: true),
     volume: volume,
     deviceKey: deviceKey,
   );

@@ -7,6 +7,7 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
+import '../soundboard/soundboard_scope.dart';
 import 'people_dialog.dart';
 import 'server_dialogs.dart';
 
@@ -96,7 +97,7 @@ class ChannelList extends StatelessWidget {
           onTap: () => onSelected(channel),
         ),
         for (final (id, name, caller) in _callersOf(channel))
-          if (channel.id == session.callChannel?.id && id != session.account.id)
+          if (channel.id == session.callChannel?.id)
             ValueListenableBuilder(
               valueListenable: session.calls.state,
               builder: (_, state, _) => _CallerRow(
@@ -104,7 +105,22 @@ class ChannelList extends StatelessWidget {
                 name: name,
                 caller: caller,
                 channel: channel,
-                isQuieter: state.isPriorityHeard && !caller.isPriority,
+                isQuieter:
+                    id != session.account.id &&
+                    state.isPriorityHeard &&
+                    !caller.isPriority,
+                sound:
+                    state.people.any(
+                      (person) =>
+                          person.userId == id &&
+                          person.isPlayingSound &&
+                          person.volume > 0,
+                    )
+                    ? (id == session.account.id
+                              ? SoundboardScope.of(context)?.playing?.name
+                              : null) ??
+                          'Playing a sound'
+                    : null,
               ),
             )
           else
@@ -242,6 +258,7 @@ class _CallerRow extends StatelessWidget {
     required this.caller,
     required this.channel,
     this.isQuieter = false,
+    this.sound,
   });
 
   final String id;
@@ -251,6 +268,9 @@ class _CallerRow extends StatelessWidget {
 
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
+
+  /// What to say while their soundboard plays.
+  final String? sound;
 
   @override
   Widget build(BuildContext context) {
@@ -265,6 +285,7 @@ class _CallerRow extends StatelessWidget {
         'in ${channel.name}',
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
+        if (sound != null) 'playing a sound',
         if (caller.isSharing) 'sharing a screen',
         if (caller.isMuted) 'muted by a moderator',
         if (isLeaving) 'not yet removed',
@@ -283,7 +304,9 @@ class _CallerRow extends StatelessWidget {
                 style: TextStyle(fontSize: 15, color: palette.listMuted),
               ),
             ),
-            if (caller.isPriority)
+            if (sound case final sound?)
+              SoundSign(sound, colour: palette.listAccent, fontSize: 13)
+            else if (caller.isPriority)
               PrioritySign('Priority', colour: palette.listAccent, fontSize: 13)
             else if (isQuieter)
               Text(

@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../soundboard/board_sound.dart';
+import '../soundboard/soundboard.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -121,6 +123,12 @@ class CallActions {
     }
   }
 
+  /// Plays one of this person's sounds, or stops it if it plays already.
+  Future<void> Function(BoardSound sound)? playOn(Soundboard board) =>
+      _state.phase == CallPhase.inCall && maySpeak
+      ? (sound) => attemptCall(_context, () => board.press(sound))
+      : null;
+
   Future<void> leave() => attemptCall(_context, _session.leaveCall);
 }
 
@@ -131,6 +139,8 @@ class CallBar extends StatelessWidget {
     required this.session,
     required this.priority,
     required this.onOpen,
+    this.onSoundboard,
+    this.soundboardKey,
     this.isPhone = false,
     this.isCallOpen = true,
   });
@@ -140,6 +150,12 @@ class CallBar extends StatelessWidget {
 
   /// Opens the voice channel.
   final VoidCallback onOpen;
+
+  /// Opens or closes the soundboard. Null where there is none.
+  final VoidCallback? onSoundboard;
+
+  /// The key that does the same.
+  final String? soundboardKey;
   final bool isPhone;
 
   /// Whether the call itself is on screen, with the button to talk.
@@ -255,13 +271,16 @@ class CallBar extends StatelessWidget {
             ],
           ),
         );
-        final more = switch (actions.priority) {
-          null => null,
-          final toggle => _MoreButton(
-            isPriority: priority.isOn,
-            toggle: toggle,
-          ),
-        };
+        final togglePriority = actions.priority;
+        final openSoundboard = isIn ? onSoundboard : null;
+        final more = togglePriority == null && openSoundboard == null
+            ? null
+            : _MoreButton(
+                isPriority: priority.isOn,
+                togglePriority: togglePriority,
+                openSoundboard: openSoundboard,
+                soundboardKey: soundboardKey,
+              );
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -331,10 +350,17 @@ class CallBar extends StatelessWidget {
 
 /// Everything else to do in a call. What this person can't use is left out.
 class _MoreButton extends StatelessWidget {
-  const _MoreButton({required this.isPriority, required this.toggle});
+  const _MoreButton({
+    required this.isPriority,
+    required this.togglePriority,
+    required this.openSoundboard,
+    required this.soundboardKey,
+  });
 
   final bool isPriority;
-  final VoidCallback toggle;
+  final VoidCallback? togglePriority;
+  final VoidCallback? openSoundboard;
+  final String? soundboardKey;
 
   @override
   Widget build(BuildContext context) {
@@ -343,15 +369,26 @@ class _MoreButton extends StatelessWidget {
       // Beside the button, so that it does not cover the one to leave.
       style: const MenuStyle(alignment: AlignmentDirectional.topEnd),
       menuChildren: [
-        Semantics(
-          toggled: isPriority,
-          child: MenuItemButton(
-            leadingIcon: const Icon(Icons.star_outline),
-            trailingIcon: Text(isPriority ? 'On' : 'Off'),
-            onPressed: toggle,
-            child: const Text('Priority speaker'),
+        if (openSoundboard case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.play_circle_outline),
+            trailingIcon: switch (soundboardKey) {
+              final key? => Text(key),
+              null => null,
+            },
+            onPressed: open,
+            child: const Text('Soundboard'),
           ),
-        ),
+        if (togglePriority case final toggle?)
+          Semantics(
+            toggled: isPriority,
+            child: MenuItemButton(
+              leadingIcon: const Icon(Icons.star_outline),
+              trailingIcon: Text(isPriority ? 'On' : 'Off'),
+              onPressed: toggle,
+              child: const Text('Priority speaker'),
+            ),
+          ),
       ],
       builder: (context, menu, _) => FilledButton.icon(
         style: FilledButton.styleFrom(

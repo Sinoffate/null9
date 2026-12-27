@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:null9/call/call_access.dart';
@@ -124,6 +125,35 @@ class FakeCallService implements CallService {
   }) async {}
   @override
   Future<void> askAboutWhispersAgain() async {}
+
+  @override
+  bool canPlaySounds = true;
+  Int16List? sound;
+  double? soundVolume;
+  double soundboardVolume = 1;
+  CallException? soundError;
+
+  @override
+  Future<void> playSound(Int16List sound, {double volume = 1}) async {
+    if (soundError case final error?) throw error;
+    this.sound = sound;
+    soundVolume = volume;
+    soundPosition = Duration.zero;
+    _change();
+  }
+
+  @override
+  Future<void> stopSound() async {
+    soundPosition = null;
+    _change();
+  }
+
+  @override
+  Duration? soundPosition;
+
+  @override
+  Future<void> setSoundboardVolume(double volume) async =>
+      soundboardVolume = volume;
 
   bool _wasMuted = false;
 

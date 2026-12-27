@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,9 @@ import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
+import '../soundboard/soundboard.dart';
+import '../soundboard/soundboard_card.dart';
+import '../soundboard/soundboard_scope.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
@@ -74,9 +78,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Hotkeys? get _hotkeys => widget.app.hotkeys;
 
   late final StreamSubscription<Message> _fromNotifications;
-  late final StreamSubscription<HotkeyAction>? _fromHotkeys;
+  late final StreamSubscription<HotkeyUse>? _fromHotkeys;
   late final CallVolumes _volumes;
   late final PrioritySpeakers _priority;
+
+  /// Null where Null9 can't play sounds into a call.
+  Soundboard? _board;
+  bool _isBoardOpen = false;
 
   /// Whether the window to pick a share is open.
   var _isPicking = false;
@@ -95,6 +103,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _volumes = CallVolumes(_session.calls, widget.settings);
     _priority = PrioritySpeakers(_session, widget.settings);
+    if (_session.calls.canPlaySounds) {
+      _board = Soundboard(
+        calls: _session.calls,
+        settings: widget.settings,
+        player: widget.app.soundPlayer,
+        speakerId: () => _session.voice.settings.speakerId,
+        files: widget.app.soundFiles,
+      );
+    }
   }
 
   @override
@@ -105,6 +122,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromNotifications.cancel());
     _volumes.dispose();
     _priority.dispose();
+    _board?.dispose();
     super.dispose();
   }
 
@@ -122,9 +140,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Does what the button for [action] does, with the same limits.
-  void _onHotkey(HotkeyAction action) {
+  void _onHotkey(HotkeyUse use) {
     final call = CallActions(context, _session, _priority);
-    switch (action) {
+    if (use case SoundHotkey(:final soundId)) {
+      final sound = _board?.find(soundId);
+      if (sound != null) unawaited(call.playOn(_board!)?.call(sound));
+      return;
+    }
+    switch (use as HotkeyAction) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
         break;
@@ -142,6 +165,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         }
       case HotkeyAction.priority:
         unawaited(call.priority?.call());
+      case HotkeyAction.stopSound:
+        unawaited(_board?.stop());
+      case HotkeyAction.soundboard:
+        if (_isInFront) _toggleBoard();
       case HotkeyAction.nextChannel:
         _openNeighbour(1);
       case HotkeyAction.previousChannel:
@@ -222,6 +249,49 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   });
 
   void _closePane() => _show(_Pane.channel);
+
+  void _toggleBoard() => setState(() => _isBoardOpen = !_isBoardOpen);
+
+  /// The soundboard, while it is open during a call.
+  Widget? _boardCard() {
+    final board = _board;
+    final channel = _session.callChannel;
+    if (!_isBoardOpen || board == null || channel == null) return null;
+    return ValueListenableBuilder(
+      valueListenable: _session.calls.state,
+      builder: (context, _, _) {
+        final call = CallActions(context, _session, _priority);
+        final play = call.playOn(board);
+        return SoundboardCard(
+          board: board,
+          hotkeys: _hotkeys,
+          channelName: channel.name,
+          whyNot: play != null
+              ? null
+              : call.maySpeak
+              ? 'You can play sounds once the call is connected.'
+              : _session.muteReason(channel),
+          onPress: (sound) => unawaited(play?.call(sound)),
+          onSettings: () {
+            _isBoardOpen = false;
+            _showSettings(soundboardPage);
+          },
+          onClose: _toggleBoard,
+        );
+      },
+    );
+  }
+
+  /// The call at the bottom of the screen.
+  Widget _callBar({bool isPhone = false, bool isCallOpen = true}) => CallBar(
+    session: _session,
+    priority: _priority,
+    onOpen: _openCall,
+    onSoundboard: _board == null ? null : _toggleBoard,
+    soundboardKey: _hotkeys?.choices[HotkeyAction.soundboard]?.label,
+    isPhone: isPhone,
+    isCallOpen: isCallOpen,
+  );
 
   Future<void> _openMessage(Message message) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -499,6 +569,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ? ServerSettingsList(session: _session)
                       : SettingsList(
                           hasHotkeys: _hotkeys != null,
+                          hasSoundboard: _board != null,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -552,10 +623,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: SingleChildScrollView(child: _notices()),
           ),
           Expanded(child: page),
-          CallBar(
-            session: _session,
-            priority: _priority,
-            onOpen: _openCall,
+          if (_boardCard() case final card?)
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.45,
+              ),
+              child: Padding(padding: const EdgeInsets.all(8), child: card),
+            ),
+          _callBar(
             isPhone: true,
             isCallOpen:
                 !isList &&
@@ -588,6 +663,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : _pane == _Pane.settings
                   ? SettingsList(
                       hasHotkeys: _hotkeys != null,
+                      hasSoundboard: _board != null,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
@@ -600,7 +676,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       onSettings: () => _openServerSettings(isPhone: false),
                     ),
             ),
-            CallBar(session: _session, priority: _priority, onOpen: _openCall),
+            _callBar(),
           ],
         ),
       ),
@@ -629,23 +705,49 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onServer: _closePane,
         ),
         Expanded(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (palette.look.side == ListSide.left) list,
-              main,
-              if (hasThread && isThreadBeside)
-                Container(
-                  width: 360,
-                  decoration: BoxDecoration(
-                    border: Border(left: BorderSide(color: palette.line)),
+          child: _withBoard(
+            palette,
+            width,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (palette.look.side == ListSide.left) list,
+                main,
+                if (hasThread && isThreadBeside)
+                  Container(
+                    width: 360,
+                    decoration: BoxDecoration(
+                      border: Border(left: BorderSide(color: palette.line)),
+                    ),
+                    child: _threadView(isPhone: false),
                   ),
-                  child: _threadView(isPhone: false),
-                ),
-              if (palette.look.side == ListSide.right) list,
-            ],
+                if (palette.look.side == ListSide.right) list,
+              ],
+            ),
           ),
         ),
+      ],
+    );
+  }
+
+  /// Lays the soundboard over [below], beside the call.
+  Widget _withBoard(Palette palette, double width, Widget below) {
+    final card = _boardCard();
+    const beside = 286.0;
+    final isLeft = palette.look.side == ListSide.left;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        below,
+        if (card != null)
+          Positioned(
+            top: 12,
+            bottom: 96,
+            left: isLeft ? beside : null,
+            right: isLeft ? null : beside,
+            width: min(560, width - beside - 12),
+            child: Align(alignment: Alignment.bottomCenter, child: card),
+          ),
       ],
     );
   }
@@ -658,10 +760,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         listenable: _session,
         builder: (context, _) => ServerNavigation(
           open: _openServer,
-          child: LayoutBuilder(
-            builder: (context, box) => box.maxWidth < 760
-                ? _phone(palette)
-                : _desktop(palette, box.maxWidth),
+          child: SoundboardScope(
+            board: _board,
+            hotkeys: _hotkeys,
+            child: LayoutBuilder(
+              builder: (context, box) => box.maxWidth < 760
+                  ? _phone(palette)
+                  : _desktop(palette, box.maxWidth),
+            ),
           ),
         ),
       ),

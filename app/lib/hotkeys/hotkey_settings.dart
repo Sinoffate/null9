@@ -8,7 +8,7 @@ import 'hotkey_choices.dart';
 import 'hotkeys.dart';
 
 /// A key that is used for something else already.
-typedef _Clash = ({HotkeyAction action, Hotkey key, List<HotkeyAction> users});
+typedef _Clash = ({HotkeyUse action, Hotkey key, List<HotkeyUse> users});
 
 /// Lets a person set, change, clear and reset the key for each action, and says what will
 /// not work on their system.
@@ -17,10 +17,18 @@ class HotkeySettings extends StatefulWidget {
     super.key,
     required this.hotkeys,
     required this.system,
+    this.sounds = const [],
+    this.only,
   });
 
   final Hotkeys hotkeys;
   final KeySystem system;
+
+  /// The person's sounds, which can have keys too.
+  final List<SoundHotkey> sounds;
+
+  /// Shows just the key for this, for a place that is about nothing else.
+  final HotkeyUse? only;
 
   @override
   State<HotkeySettings> createState() => _HotkeySettingsState();
@@ -29,20 +37,19 @@ class HotkeySettings extends StatefulWidget {
 class _HotkeySettingsState extends State<HotkeySettings> {
   /// Takes the keys while the person chooses one.
   final _keys = FocusNode(debugLabel: 'key choice');
-  final _buttons = {
-    for (final action in HotkeyAction.values)
-      action: FocusNode(debugLabel: action.name),
-  };
+  final _buttons = <HotkeyUse, FocusNode>{};
+  FocusNode _buttonOf(HotkeyUse action) =>
+      _buttons[action] ??= FocusNode(debugLabel: action.id);
 
   /// The action that waits for a key.
-  HotkeyAction? _waiting;
+  HotkeyUse? _waiting;
   _Clash? _clash;
 
   /// Why the key that was just pressed can't be used.
   String? _problem;
 
   /// What happened to other actions, below the one that it came from.
-  (HotkeyAction, String)? _news;
+  (HotkeyUse, String)? _news;
 
   Hotkeys get _hotkeys => widget.hotkeys;
   bool get _onWayland => widget.system == KeySystem.wayland;
@@ -70,7 +77,11 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     return false;
   }
 
-  void _wait(HotkeyAction action) {
+  /// The saved keys don't know what a sound is called.
+  String _titleOf(HotkeyUse use) =>
+      [...widget.sounds, use].firstWhere((one) => one == use).title;
+
+  void _wait(HotkeyUse action) {
     _hotkeys.beginChoosing(_onTaken);
     setState(() {
       _waiting = action;
@@ -89,7 +100,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       _waiting = null;
       _problem = null;
     });
-    _buttons[action]!.requestFocus();
+    _buttonOf(action).requestFocus();
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
@@ -134,7 +145,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
   }
 
   /// The desktop kept the key from this window, because [taken] uses it.
-  void _onTaken(HotkeyAction taken) {
+  void _onTaken(HotkeyUse taken) {
     final hotkey = _hotkeys.choices[taken];
     if (_waiting == null || hotkey == null) return;
     if (taken == _waiting) return _stopWaiting();
@@ -207,9 +218,9 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   /// Gives [hotkey] to [action], and takes it from [users].
   void _keep(
-    HotkeyAction action,
+    HotkeyUse action,
     Hotkey? hotkey, {
-    List<HotkeyAction> users = const [],
+    List<HotkeyUse> users = const [],
   }) {
     var choices = _hotkeys.choices;
     var talkKey = _hotkeys.voice.settings.talkKey;
@@ -229,7 +240,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
           ? null
           : (
               action,
-              [for (final user in users) '${user.title} has no key now.']
+              [for (final user in users) '${_titleOf(user)} has no key now.']
                   .join(' '),
             );
     });
@@ -238,7 +249,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       voice.change(voice.settings.withTalkKey(talkKey));
     }
     if (choices != _hotkeys.choices) _hotkeys.change(choices);
-    _buttons[action]!.requestFocus();
+    _buttonOf(action).requestFocus();
   }
 
   Future<void> _reset() async {
@@ -247,7 +258,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       builder: (context) => AlertDialog(
         title: const Text('Reset hotkeys?'),
         content: const Text(
-          'Mute, deafen, leave and share will have no key. Next channel, '
+          'Everything in a call and your sounds will have no key. Next channel, '
           'previous channel and search go back to Alt + Down, Alt + Up and '
           'Ctrl + K. Push to talk stays as it is.',
         ),
@@ -284,39 +295,47 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       return Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: _onPointer,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 8,
-          children: [
-            _heading('In a call'),
-            Text(
-              hasNoService
-                  ? 'These work during a call.'
-                  : 'These work during a call, also while another app is in '
-                        'front.',
-            ),
-            Text(
-              hasNoService
-                  ? "Your desktop can't pass keys on, so they work only while "
-                        'Null9 is in front, and push to talk does not work at '
-                        'all.'
-                  : _limits,
-              style: text.bodySmall,
-            ),
-            for (final action in HotkeyAction.values)
-              if (action.reach == HotkeyReach.call) _row(action),
-            const SizedBox(height: 16),
-            _heading('In Null9'),
-            const Text('These work while Null9 is in front.'),
-            for (final action in HotkeyAction.values)
-              if (action.reach == HotkeyReach.app) _row(action),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              onPressed: _reset,
-              child: const Text('Reset hotkeys'),
-            ),
-          ],
-        ),
+        child: widget.only != null
+            ? _row(widget.only!)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  _heading('In a call'),
+                  Text(
+                    hasNoService
+                        ? 'These work during a call.'
+                        : 'These work during a call, also while another app is in '
+                              'front.',
+                  ),
+                  Text(
+                    hasNoService
+                        ? "Your desktop can't pass keys on, so they work only while "
+                              'Null9 is in front, and push to talk does not work at '
+                              'all.'
+                        : _limits,
+                    style: text.bodySmall,
+                  ),
+                  for (final action in HotkeyAction.values)
+                    if (action.reach == HotkeyReach.call) _row(action),
+                  if (widget.sounds.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    _heading('Your sounds'),
+                    const Text('These play a sound into the call.'),
+                    for (final sound in widget.sounds) _row(sound),
+                  ],
+                  const SizedBox(height: 16),
+                  _heading('In Null9'),
+                  const Text('These work while Null9 is in front.'),
+                  for (final action in HotkeyAction.values)
+                    if (action.reach == HotkeyReach.app) _row(action),
+                  const SizedBox(height: 16),
+                  OutlinedButton(
+                    onPressed: _reset,
+                    child: const Text('Reset hotkeys'),
+                  ),
+                ],
+              ),
       );
     },
   );
@@ -344,13 +363,13 @@ class _HotkeySettingsState extends State<HotkeySettings> {
     _ => false,
   };
 
-  Hotkey? _keyOf(HotkeyAction action) {
+  Hotkey? _keyOf(HotkeyUse action) {
     if (action != HotkeyAction.talk) return _hotkeys.choices[action];
     final key = _hotkeys.voice.settings.talkKey;
     return key == null ? null : Hotkey(key);
   }
 
-  Widget _row(HotkeyAction action) {
+  Widget _row(HotkeyUse action) {
     final key = _keyOf(action);
     final shown = switch (_hotkeys.resultOf(action)) {
       Watching(:final chosenByDesktop?) when key != null => chosenByDesktop,
@@ -373,7 +392,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
                     ? 'Set a key for ${action.title}'
                     : 'Change the key for ${action.title}',
                 (name) => TextButton(
-                  focusNode: _buttons[action],
+                  focusNode: _buttonOf(action),
                   onPressed: () => _wait(action),
                   child: Text(
                     key == null ? 'Set' : 'Change',
@@ -410,7 +429,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
       Tooltip(message: name, excludeFromSemantics: true, child: build(name));
 
   /// What there is to know about [action] right now.
-  Iterable<String> _lines(HotkeyAction action, Hotkey? key) sync* {
+  Iterable<String> _lines(HotkeyUse action, Hotkey? key) sync* {
     if (_news case (final about, final news) when about == action) yield news;
     if (_hotkeys.refused case (final about, final refused)
         when about == action) {
@@ -460,7 +479,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
   }
 
   /// The window hears about keys only, and so do Wayland's desktops.
-  bool _takesButtons(HotkeyAction action) =>
+  bool _takesButtons(HotkeyUse action) =>
       action.reach == HotkeyReach.call && !_onWayland;
 
   Widget _choice() {
@@ -509,7 +528,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
 
   Widget _question(_Clash clash) {
     final (:action, :key, :users) = clash;
-    final names = users.map((user) => user.title).join(' and ');
+    final names = users.map(_titleOf).join(' and ');
     final losesTalkKey =
         users.contains(HotkeyAction.talk) &&
         _hotkeys.voice.settings.mode == VoiceMode.pushToTalk;
@@ -537,7 +556,7 @@ class _HotkeySettingsState extends State<HotkeySettings> {
             TextButton(
               onPressed: () {
                 setState(() => _clash = null);
-                _buttons[action]!.requestFocus();
+                _buttonOf(action).requestFocus();
               },
               child: const Text('Keep it there'),
             ),

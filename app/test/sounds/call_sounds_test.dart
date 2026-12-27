@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_access.dart';
@@ -15,6 +17,13 @@ class FakePlayer implements SoundPlayer {
   @override
   Future<void> play(Tone tone, {String? speakerId}) async =>
       played.add((tone, speakerId));
+
+  @override
+  SoundPlayback start(
+    Int16List samples, {
+    required String name,
+    String? speakerId,
+  }) => throw UnimplementedError();
 }
 
 void main() {

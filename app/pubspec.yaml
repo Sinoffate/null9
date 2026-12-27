@@ -9,6 +9,7 @@ environment:
 
 workspace:
   - packages/global_keys
+  - packages/soundboard
   - packages/voice_cleaner
 
 dependencies:
@@ -27,6 +28,8 @@ dependencies:
   flutter_rust_bridge_hooks: 2.13.0
   livekit_client: 2.16.0
   flutter_webrtc: 1.8.0
+  soundboard:
+    path: packages/soundboard
   voice_cleaner:
     path: packages/voice_cleaner
   connectivity_plus_platform_interface: 2.1.0

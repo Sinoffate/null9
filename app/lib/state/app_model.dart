@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../soundboard/sound_files.dart';
+import '../sounds/sound_player.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
@@ -27,6 +29,8 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.soundFiles = const SystemSoundFiles(),
+    this.soundPlayer,
   });
 
   final SessionStore store;
@@ -36,6 +40,12 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which has no keys to press.
   final Hotkeys? hotkeys;
+
+  /// The sounds that this person can play into a call.
+  final SoundFiles soundFiles;
+
+  /// Null where Null9 can't play sounds to the person alone.
+  final SoundPlayer? soundPlayer;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;

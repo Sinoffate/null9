@@ -10,6 +10,7 @@ Sender _sender(
   bool isOpen = true,
   bool isTalking = false,
   bool isMuted = false,
+  bool isSoundboard = false,
 }) => Sender(
   identity: identity,
   name: 'Name from the media server',
@@ -19,6 +20,7 @@ Sender _sender(
     (
       owner: keys ?? identity,
       isAudio: true,
+      isSoundboard: isSoundboard,
       isOpen: isOpen,
       isTalking: isTalking,
     ),

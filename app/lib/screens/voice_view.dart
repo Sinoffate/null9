@@ -16,6 +16,7 @@ import 'call_bar.dart' show canShare;
 import 'hold_to_talk.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
+import '../soundboard/soundboard_scope.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
 class VoiceView extends StatelessWidget {
@@ -343,6 +344,8 @@ class _Person extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (person.isPlayingSound && person.volume > 0)
+                  SoundSign('Playing a sound', colour: palette.warning),
                 if (isPriority)
                   PrioritySign('Priority speaker', colour: palette.warning),
                 Text(
