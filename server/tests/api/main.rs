@@ -18,6 +18,7 @@ mod phones;
 mod presence;
 mod previews;
 mod priority;
+mod profiles;
 mod reactions;
 mod setup;
 mod shares;

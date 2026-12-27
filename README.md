@@ -28,6 +28,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How voice is sent, and what we measured | [Voice settings](docs/voice-settings.md) |
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
 | How people will watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
+| How streaming from OBS will work | [Streaming from OBS](docs/obs-streams.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
 | How to install the app, once there is a release | [Installing](docs/installing.md) |
