@@ -4,8 +4,7 @@ How the people in a call agree on keys that no server sees. The choice of MLS an
 OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
 for groups and commits, and the app's side of a group, are in `call-keys/`. The app and
 the Null9 server use them for every call. The app keeps its device key until the person
-signs out or the app closes. Whoever comes back with a new one is announced as being on a
-new device.
+signs out. Whoever comes back with a new one is announced as being on a new device.
 
 ## The idea
 
@@ -454,19 +453,31 @@ Not built yet. This is the design for
 
 ### How long a device key lives
 
-Each sign-in has a device key of its own, made for its first call. The app never uses one
-key on two Null9 servers or for two accounts, so that nobody can link them.
+Each account on a device has a device key of its own, made for its first call. The app never
+uses one key on two Null9 servers or for two accounts, so that nobody can link them.
 
 | What happens | The device key | Who this person verified |
 | --- | --- | --- |
 | The app closes, or the device restarts | Stays | Stays |
 | The person signs out, or deletes the account | Deleted | Deleted |
-| The server ends the sign-in, also from another device or after 30 days without use | Deleted | Stays, kept for this account alone |
+| The server ends the sign-in, also from another device or after 30 days without use | Stays, kept for this account alone | Stays, kept for this account alone |
 | The app is installed again without its key store | Gone | Gone |
 
-After signing in again, the device has a new key, so others see a new device and verify it
-again. That is on purpose: a key that outlives its sign-in could be used by whoever has the
-device next. A server cannot make the app forget whom the person verified.
+After signing out and in again, the device has a new key, so others see a new device and
+verify it again. That is on purpose: whoever has the device next should not be able to use
+the old one.
+
+**A server can end a sign-in, but it can't make the app forget its key or whom the person
+verified.** It could otherwise make everyone verify this device again and again, until they
+stop looking closely, and then put its own device there. So when the same account signs in
+again on this device, others see the device that they know. The name that the server gives
+the app for a call does not matter either: if it is not the account that signed in, the app
+uses a key for that call only, and leaves the saved one alone.
+
+That has a price. Ending the sign-in of a lost device from another one does not delete the key
+on it. The key is of no use without signing in to the account again, but someone who can do
+that would look like the verified device. So people should also tell others to remove a lost
+device from their lists.
 
 The list of verified and seen devices is deleted only when the person signs out, deletes
 the account in this app, or clears it by hand. A message from the server is never enough: if
