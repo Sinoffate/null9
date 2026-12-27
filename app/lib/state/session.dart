@@ -1198,6 +1198,7 @@ class Session extends ChangeNotifier {
       server: grant.url,
       token: grant.token,
       keys: _CallKeyChannel(this, serverId!, channel.id),
+      askToShare: () => _askToShare(channel.id),
     );
     // Everyone would see us under the name that it holds.
     if (access.identity.split(':').first != account.id) {
@@ -1248,6 +1249,23 @@ class Session extends ChangeNotifier {
     _onCallState();
   }
 
+  /// Null if a later try may work out.
+  Future<SharePlace?> _askToShare(String channelId) async {
+    try {
+      final grant = await api.shareInCall(channelId);
+      return (server: grant.url, token: grant.token);
+    } on ApiException catch (error) {
+      switch (error.problem) {
+        case ApiProblem.forbidden ||
+            ApiProblem.notFound ||
+            ApiProblem.signedOut:
+          throw CallException(error.message);
+        default:
+          return null;
+      }
+    }
+  }
+
   /// Brings the call's channel on screen.
   void showCall() {
     final channelId = _callChannelId;
@@ -1278,11 +1296,21 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// What [CallState.shareNotice] was when we last looked.
+  String? _shareNotice;
+
   void _onCallState() {
     _onMicrophone();
     // An older call can report its end while the next one is being joined.
     if (_runningJoin != null) return;
     final state = calls.state.value;
+    if (state.shareNotice != _shareNotice) {
+      _shareNotice = state.shareNotice;
+      if (_shareNotice case final notice?) {
+        callNotice = notice;
+        notifyListeners();
+      }
+    }
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
     callNotice = state.notice ?? callNotice;
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);

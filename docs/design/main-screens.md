@@ -289,7 +289,12 @@ People start from a ready-made theme and change it with a live preview. The
 
 - **New server:** opens on the text channel "general" beside the voice channel "Lounge",
   and offers to make an invite. It starts with one use and seven days.
-- **Making a channel:** the window says that voice or text cannot be changed later.
+- **Making a channel:** the window says that voice or text cannot be changed later. Whoever
+  may manage channels has a + beside every heading, also an empty one. It opens the window
+  with that kind or that group chosen, so a name is enough. A right click or a long press on
+  a heading, a channel or the empty part of the list offers both kinds for that place, and
+  so does the menu key on a channel. Someone who may only manage one group gets this there
+  and nowhere else.
 - **Sound of a voice channel:** the last part of the closed "Advanced settings" has two
   menus, for the codec and the bitrate. The closed line says what is set, such as "Opus for
   voice, 96 kbps". A line under each menu says what the choice does and what it costs. The same menus are under "Change

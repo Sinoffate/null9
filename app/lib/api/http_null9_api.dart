@@ -639,6 +639,12 @@ class HttpNull9Api implements Null9Api {
       readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
 
   @override
+  Future<ShareGrant> shareInCall(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/share'),
+    ShareGrant.fromJson,
+  );
+
+  @override
   Future<void> testUpload(
     int size,
     Stream<List<int>> content, {

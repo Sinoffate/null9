@@ -519,6 +519,18 @@ class ThreadPage {
   final bool hasMore;
 }
 
+/// Where a separate program sends what this device shares, and the token for it.
+class ShareGrant {
+  const ShareGrant({required this.url, required this.token});
+
+  ShareGrant.fromJson(Json json)
+    : url = json['url'] as String,
+      token = json['token'] as String;
+
+  final String url;
+  final String token;
+}
+
 /// What it takes to connect to the call in one voice channel.
 class CallGrant {
   const CallGrant({

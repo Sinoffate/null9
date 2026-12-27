@@ -72,7 +72,7 @@ void main() {
   test('edits an answer before the kit sees it', () async {
     final signals = callRoom(
       const RoomOptions(),
-      CallConnections(decrypt: (_) async {}, encrypt: (_) async {}),
+      CallConnections(decrypt: (_) async {}, encrypt: (_, _) async {}),
     ).engine.signalClient;
     final sent = RTCSessionDescription(answer, 'answer');
     signals.events.emit(SignalAnswerEvent(sd: sent, offerId: 1));

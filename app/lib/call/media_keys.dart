@@ -2,6 +2,18 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+/// A program of its own that encrypts with one of the keys. Each command completes once it
+/// has been done, or once the program has ended.
+abstract interface class KeyHolder {
+  Future<void> setKey(int slot, Uint8List key);
+
+  /// Overwrites a key.
+  Future<void> forget(int slot);
+
+  /// Encrypts with this slot from now on. Without one, it sends nothing.
+  Future<void> useSlot(int? slot);
+}
+
 /// Gives the media library the keys of a call at the right moments, and overwrites them
 /// when they are no longer needed. See "Media keys" in `docs/call-keys.md`.
 ///
@@ -16,6 +28,7 @@ class MediaKeys {
   });
 
   static const _slots = 16;
+  static int slotOf(int epoch) => epoch % _slots;
 
   /// How long we keep sending with the old key while others get the new one.
   static const _switchAfter = Duration(seconds: 2);
@@ -86,6 +99,41 @@ class MediaKeys {
     return _work;
   }
 
+  KeyHolder? _holder;
+  bool _holderHasKeys = false;
+
+  /// The place of [_holder], which the library does not know.
+  static const _holderPlace = 'another program';
+
+  /// Gives the key of [person] to a program, and every later one too. It says which of
+  /// them to use. Only one program may have a key at a time, so that no two ever encrypt
+  /// with the same one.
+  Future<void> lend(KeyHolder holder, String person) {
+    if (_holder != null) throw StateError('Another program has a key.');
+    _holder = holder;
+    _holderHasKeys = false;
+    unawaited(place(_holderPlace, person));
+    _run(() async {
+      if (_holder != holder) return;
+      _holderHasKeys = true;
+      if (_slot case final slot?) await holder.useSlot(slot);
+    }, always: true);
+    return _work;
+  }
+
+  /// Call this once the program has ended.
+  void takeBack(KeyHolder holder) {
+    if (_holder != holder) return;
+    _holder = null;
+    _places.remove(_holderPlace);
+    _filled.remove(_holderPlace);
+  }
+
+  /// Completes when the program that had a key at the last [clear] sends nothing any
+  /// more. Null if there was none.
+  Future<void>? get lendingStopped => _lendingStopped;
+  Future<void>? _lendingStopped;
+
   /// Overwrites every key at once, because the group has ended. Completes when the
   /// library has none of them left.
   Future<void> clear() {
@@ -96,6 +144,8 @@ class MediaKeys {
     _timers.clear();
     _sending = null;
     _slot = null;
+    // It can't see for itself that the group has ended.
+    _lendingStopped = _holder?.useSlot(null);
     _epochs.keys.toList().forEach(_forget);
     return _work;
   }
@@ -107,8 +157,11 @@ class MediaKeys {
     _rewriteCurrent();
     _run(() async {
       if (_sending != epoch) return;
-      _slot = epoch % _slots;
-      await _use(epoch % _slots);
+      final slot = _slot = epoch % _slots;
+      await Future.wait([
+        if (_holderHasKeys) ?_holder?.useSlot(slot),
+        _use(slot),
+      ]);
     });
     final done = _epochs.keys.where((other) => other < epoch).toList();
     _after(_forgetAfter, () {
@@ -159,11 +212,17 @@ class MediaKeys {
   ];
 
   Future<void> _fill(String place, int slot, Uint8List key) {
+    final isLent = place == _holderPlace;
+    if (isLent && _holder == null) return Future.value();
     (_filled[place] ??= {}).add(slot);
-    return _write(place, slot, key);
+    return isLent ? _holder!.setKey(slot, key) : _write(place, slot, key);
   }
 
   Future<void> _empty(String place, int slot) async {
+    if (place == _holderPlace) {
+      _filled[place]?.remove(slot);
+      return _holder?.forget(slot);
+    }
     final random = Random.secure();
     final junk = [for (var i = 0; i < 32; i++) random.nextInt(256)];
     await _write(place, slot, Uint8List.fromList(junk));

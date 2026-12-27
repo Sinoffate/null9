@@ -1,0 +1,268 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/separate_share.dart';
+import 'package:null9/call/share_part.dart';
+
+import 'fake_program.dart';
+
+const _limits = PartLimits(frameRate: 30, height: null, kbps: 8000);
+const _place = (server: 'wss://a.example', token: 'token');
+
+void main() {
+  late FakeProgram program;
+  late MediaKeys keys;
+  late SeparateShare share;
+  late Future<SharePlace?> Function() askForPlace;
+  late int asked;
+  late int changes;
+
+  /// How it ended: what to tell the person, or 'nothing'. Null while it runs.
+  String? end;
+
+  void run(void Function(FakeAsync time) test) => fakeAsync((time) {
+    program = FakeProgram();
+    asked = changes = 0;
+    end = null;
+    askForPlace = () async => _place;
+    keys = MediaKeys(
+      me: 'me',
+      write: (_, _, _) async {},
+      use: (_) async {},
+      onFailed: () => fail('A key was refused.'),
+    )..load(0, {'me': Uint8List(32), 'me:share': Uint8List(32)..[0] = 7});
+    share = SeparateShare(
+      name: 'me:share',
+      part: SharePart(program),
+      keys: keys,
+      askForPlace: () {
+        asked++;
+        return askForPlace();
+      },
+      onChanged: () => changes++,
+    );
+    share.ended.then((why) => end = why ?? 'nothing');
+    time.flushMicrotasks();
+    test(time);
+    keys.clear();
+    program.end();
+    time.elapse(const Duration(seconds: 1));
+    expect(time.pendingTimers, isEmpty);
+  });
+
+  void choose(FakeAsync time) {
+    share.start(_limits).ignore();
+    program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
+    time.flushMicrotasks();
+  }
+
+  void connect(FakeAsync time) {
+    choose(time);
+    program
+      ..say({'is': 'connected'})
+      ..say({'is': 'encrypted'});
+    time.flushMicrotasks();
+  }
+
+  String nameOf(Object? command) =>
+      command is Map ? command.keys.single as String : '$command';
+
+  test('asks the server for a place only once something is chosen', () {
+    run((time) {
+      var hasStarted = false;
+      share.start(_limits).then((_) => hasStarted = true);
+      time.flushMicrotasks();
+      expect(program.commands.map(nameOf), ['start']);
+      expect(asked, 0);
+      expect(share.height, isNull);
+      program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
+      time.flushMicrotasks();
+      expect(asked, 1);
+      expect(share.height, 1440);
+      expect(hasStarted, isTrue);
+      final commands = program.commands.map(nameOf).toList();
+      expect(commands, unorderedEquals(['start', 'key', 'use', 'connect']));
+      expect(commands.indexOf('use'), greaterThan(commands.indexOf('key')));
+      expect(
+        program.commands,
+        contains(
+          equals({
+            'connect': {'address': 'wss://a.example', 'token': 'token'},
+          }),
+        ),
+      );
+    });
+  });
+
+  test('is encrypted only while the program says so', () {
+    run((time) {
+      connect(time);
+      expect(share.isEncrypted, isTrue);
+      expect(changes, greaterThan(0));
+      changes = 0;
+      program.say({'is': 'lost'});
+      time.flushMicrotasks();
+      expect(share.isEncrypted, isFalse);
+      expect(changes, 1);
+    });
+  });
+
+  test('is not encrypted while the app has no keys', () {
+    run((time) {
+      connect(time);
+      keys.clear();
+      expect(share.isEncrypted, isFalse);
+      keys.load(0, {'me': Uint8List(32), 'me:share': Uint8List(32)});
+      time.flushMicrotasks();
+      expect(share.isEncrypted, isTrue);
+    });
+  });
+
+  test('gets a new place when the connection is lost', () {
+    run((time) {
+      connect(time);
+      program.say({'is': 'lost'});
+      time.elapse(const Duration(seconds: 2));
+      expect(asked, 2);
+      expect(nameOf(program.commands.last), 'connect');
+    });
+  });
+
+  test('keeps asking while the server has no place for it now', () {
+    run((time) {
+      askForPlace = () async => asked < 3 ? null : _place;
+      choose(time);
+      expect(program.commands.map(nameOf), isNot(contains('connect')));
+      time.elapse(const Duration(seconds: 5));
+      expect(asked, 3);
+      expect(nameOf(program.commands.last), 'connect');
+      expect(end, isNull);
+    });
+  });
+
+  test('gives up when it can not connect for long', () {
+    run((time) {
+      connect(time);
+      askForPlace = () async => null;
+      program.say({'is': 'lost'});
+      time.elapse(const Duration(seconds: 29));
+      expect(program.commands, isNot(contains('stop')));
+      time.elapse(const Duration(seconds: 2));
+      expect(program.commands, contains('stop'));
+      program.end();
+      time.flushMicrotasks();
+      expect(end, contains('connection'));
+    });
+  });
+
+  test('never connects to an address that is not protected', () {
+    run((time) {
+      askForPlace = () async => throw const CallAccessException('No.');
+      choose(time);
+      expect(program.commands, contains('stop'));
+      program.end();
+      time.flushMicrotasks();
+      expect(end, 'No.');
+    });
+  });
+
+  test('ends when the person may not share any more', () {
+    run((time) {
+      connect(time);
+      askForPlace = () async => throw const CallException('You may not.');
+      program.say({'is': 'lost'});
+      time.elapse(const Duration(seconds: 2));
+      expect(program.commands, contains('stop'));
+      program.end();
+      time.flushMicrotasks();
+      expect(end, 'You may not.');
+      final before = asked;
+      time.elapse(const Duration(minutes: 1));
+      expect(asked, before);
+    });
+  });
+
+  test('says nothing when the person chose nothing or closed the window', () {
+    for (final why in ['nothing_chosen', 'capture_ended', 'stopped']) {
+      run((time) {
+        if (why == 'nothing_chosen') {
+          share.start(_limits).ignore();
+        } else {
+          connect(time);
+        }
+        program
+          ..say({'is': 'ended', 'why': why})
+          ..end();
+        time.flushMicrotasks();
+        expect(end, 'nothing', reason: why);
+      });
+    }
+  });
+
+  test('says why a share ended by itself', () {
+    for (final (why, words) in [
+      ('not_encrypted', 'encryption'),
+      ('cannot_capture', 'stopped working'),
+    ]) {
+      run((time) {
+        connect(time);
+        program
+          ..say({'is': 'ended', 'why': why})
+          ..end();
+        time.flushMicrotasks();
+        expect(end, contains(words));
+        expect(share.isEncrypted, isFalse);
+      });
+    }
+  });
+
+  test('gives the key back only once the program has ended', () {
+    run((time) {
+      connect(time);
+      final next = SharePart(FakeProgram());
+      share.stop();
+      time.flushMicrotasks();
+      expect(() => keys.lend(next, 'me:share'), throwsStateError);
+      program.end();
+      time.flushMicrotasks();
+      expect(end, 'nothing');
+      keys
+        ..lend(next, 'me:share')
+        ..takeBack(next);
+      next.stop();
+      time.elapse(const Duration(seconds: 3));
+    });
+  });
+
+  test('takes no key when it is stopped while the person chooses', () {
+    run((time) {
+      share.start(_limits).ignore();
+      time.flushMicrotasks();
+      share.stop();
+      program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
+      time.flushMicrotasks();
+      expect(program.commands.map(nameOf), ['start', 'stop']);
+      expect(asked, 0);
+    });
+  });
+
+  test('says new limits to the program only when they change', () {
+    run((time) {
+      connect(time);
+      const less = PartLimits(frameRate: 30, height: 720, kbps: 4000);
+      share
+        ..limit(_limits)
+        ..limit(less)
+        ..limit(less);
+      time.flushMicrotasks();
+      expect(program.commands.map(nameOf).where((one) => one == 'limit'), [
+        'limit',
+      ]);
+    });
+  });
+}

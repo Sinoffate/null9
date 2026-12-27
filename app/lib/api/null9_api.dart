@@ -156,6 +156,9 @@ abstract interface class Null9Api {
 
   Future<CallGrant> joinCall(String channelId);
 
+  /// Asks for a second connection to the call, which only sends what this device shares.
+  Future<ShareGrant> shareInCall(String channelId);
+
   /// Sends [size] bytes that the server throws away, to time how fast that goes. Gives up
   /// as soon as [stopped] completes.
   Future<void> testUpload(

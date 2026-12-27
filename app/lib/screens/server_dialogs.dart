@@ -268,13 +268,24 @@ class _ServerAdderState extends State<ServerAdder> {
   );
 }
 
-Future<void> showChannelDialog(BuildContext context, Session session) =>
-    showDialog<void>(context: context, builder: (_) => _ChannelDialog(session));
+/// Starts with [kind], and in the group [groupId] or else where this person may make
+/// channels.
+Future<void> showChannelDialog(
+  BuildContext context,
+  Session session, {
+  ChannelKind kind = ChannelKind.voice,
+  String? groupId,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _ChannelDialog(session, kind: kind, groupId: groupId),
+);
 
 class _ChannelDialog extends StatefulWidget {
-  const _ChannelDialog(this.session);
+  const _ChannelDialog(this.session, {required this.kind, this.groupId});
 
   final Session session;
+  final ChannelKind kind;
+  final String? groupId;
 
   @override
   State<_ChannelDialog> createState() => _ChannelDialogState();
@@ -282,9 +293,11 @@ class _ChannelDialog extends StatefulWidget {
 
 class _ChannelDialogState extends State<_ChannelDialog> {
   final _name = TextEditingController();
-  ChannelKind _kind = ChannelKind.voice;
+  late ChannelKind _kind = widget.kind;
   VoiceSound _sound = const VoiceSound();
-  late ChannelAccess _access = ChannelAccess.first(widget.session);
+  late ChannelAccess _access = widget.groupId == null
+      ? ChannelAccess.first(widget.session)
+      : ChannelAccess(groupId: widget.groupId);
   bool _isBusy = false;
   String? _problem;
 
