@@ -298,7 +298,9 @@ mod tests {
     #[test]
     fn refuses_an_endless_line() {
         let (mut lines, mut to) = pipe();
-        to.write_all(&[b'a'; LONGEST_LINE + 1]).unwrap();
-        assert!(matches!(lines.next(SHORT), Some(Err(TooLong))));
+        // Not every system takes all of it before we read.
+        let writing = thread::spawn(move || to.write_all(&[b'a'; LONGEST_LINE + 1]));
+        assert!(matches!(lines.next(Duration::from_secs(5)), Some(Err(TooLong))));
+        writing.join().unwrap().unwrap();
     }
 }
