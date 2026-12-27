@@ -1,0 +1,729 @@
+//! Runs the watch groups: who may see a shared screen, when a viewer has to go, and when a
+//! group ends. The rules are in `docs/watch-keys.md`. Like `call`, this only decides.
+//! Nothing here is stored, so a restart ends every watch group.
+
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+    time::Instant,
+};
+
+use uuid::Uuid;
+
+use super::{
+    call::{Device, GATHER, LOST, NEW_KEYS, PATIENCE, code},
+    group::{DEVICES, Group, Refusal, ServerKey},
+    whisper::Place,
+    wire::{Bytes, Code, WatchEnd, WatchSay},
+};
+
+/// How many shares one device can watch.
+const WATCHED: usize = 4;
+/// How many people a sharer can take out of one share.
+const TAKEN_OUT: usize = 1000;
+
+pub struct Watching {
+    server: Arc<ServerKey>,
+    groups: BTreeMap<Uuid, Share>,
+    /// The devices in each voice channel's call.
+    calls: HashMap<Uuid, HashMap<Device, Place>>,
+    outbox: Vec<(u64, Uuid, WatchSay)>,
+}
+
+struct Share {
+    channel_id: Uuid,
+    sharer: Device,
+    line: Option<u64>,
+    lost: Option<Instant>,
+    group: Group,
+    /// Everyone who watches or asks to. A member of the group without a seat, or who asks
+    /// again, has to go.
+    seats: BTreeMap<Device, Seat>,
+    /// How many devices outside the call may have a seat.
+    limit: usize,
+    /// The people whom the sharer does not want.
+    taken_out: HashSet<Uuid>,
+    /// The members who have to go because they may not watch any more.
+    urgent: HashSet<Device>,
+    last: Option<Past>,
+    /// The changes that the sharer was last asked for, and whether they were urgent.
+    asked: (Vec<Bytes>, bool),
+    /// Since when a change has been waiting for the sharer's commit.
+    waiting: Option<Instant>,
+    keys_due: bool,
+    keys_since: Instant,
+    /// Those who watched before the last commit, and can't use it yet as far as we know.
+    unready: HashSet<Device>,
+    /// The sharer knows that nobody is left in `unready`.
+    told_ready: bool,
+}
+
+struct Seat {
+    line: Option<u64>,
+    lost: Option<Instant>,
+    /// Counts for the limit, because the device is not in the call.
+    outside: bool,
+    step: Step,
+}
+
+enum Step {
+    /// The sharer's app has to check this key package. The first part is its reference.
+    Offered(Bytes, Bytes),
+    /// The sharer's app did, so it can be proposed.
+    LetIn(Bytes),
+    /// In the group. Holds the epoch it began with, until the picture uses it.
+    Watching(Option<u64>),
+}
+
+/// The newest commit that was accepted.
+struct Past {
+    /// The epoch that it ended, and the tag of that epoch.
+    epoch: u64,
+    tag: Bytes,
+    commit: Bytes,
+    proposals: Vec<Bytes>,
+}
+
+/// A group whose rights have to be looked up.
+pub struct Question {
+    pub group_id: Uuid,
+    pub channel_id: Uuid,
+    pub sharer: Device,
+    pub viewers: Vec<Device>,
+}
+
+/// What was found out about one.
+pub struct Answer {
+    /// How many devices outside the call may watch.
+    pub limit: usize,
+    /// Those who may not watch, or not share.
+    pub refused: HashSet<Device>,
+}
+
+impl Share {
+    fn has_part(&self, device: Device) -> bool {
+        self.sharer == device || self.is_watching(device)
+    }
+
+    fn is_watching(&self, device: Device) -> bool {
+        self.seats.get(&device).is_some_and(|seat| matches!(seat.step, Step::Watching(_)))
+    }
+
+    /// The changes that the group needs, and whether they are urgent.
+    fn wanted(&self) -> (Vec<Bytes>, bool) {
+        let list: Vec<Bytes> = self.group.proposals().map(|p| p.to_vec().into()).collect();
+        let urgent = self.group.members().iter().any(|m| self.has_to_go(*m));
+        (list, urgent)
+    }
+
+    fn has_to_go(&self, member: Device) -> bool {
+        self.urgent.contains(&member) && !self.has_part(member)
+    }
+
+    fn say_proposals(&self) -> WatchSay {
+        let (epoch, (proposals, taken_out)) = (self.group.epoch(), self.wanted());
+        let commit_now = self.waiting.is_some();
+        WatchSay::WatchProposals { epoch, proposals, commit_now, taken_out }
+    }
+
+    fn has_place(&self) -> bool {
+        self.seats.values().filter(|seat| seat.outside).count() < self.limit
+    }
+}
+
+impl Watching {
+    pub fn new(server: Arc<ServerKey>) -> Self {
+        Self { server, groups: BTreeMap::new(), calls: HashMap::new(), outbox: Vec::new() }
+    }
+
+    /// Messages to send, each to one connection and about one group.
+    pub fn take_outbox(&mut self) -> Vec<(u64, Uuid, WatchSay)> {
+        std::mem::take(&mut self.outbox)
+    }
+
+    /// True while this device is in the group of a share in this channel, as a viewer.
+    pub fn is_viewer(&self, device: Device, channel_id: Uuid) -> bool {
+        self.groups.values().any(|s| s.channel_id == channel_id && s.is_watching(device))
+    }
+
+    /// The channel, user and group of everyone who shares.
+    pub fn shares(&self) -> Vec<(Uuid, Uuid, Uuid)> {
+        self.groups.iter().map(|(id, s)| (s.channel_id, s.sharer.user, *id)).collect()
+    }
+
+    pub fn channel_of(&self, group_id: Uuid) -> Option<Uuid> {
+        self.groups.get(&group_id).map(|share| share.channel_id)
+    }
+
+    /// What has to be looked up about each group.
+    pub fn questions(&self) -> Vec<Question> {
+        let question = |(id, s): (&Uuid, &Share)| Question {
+            group_id: *id,
+            channel_id: s.channel_id,
+            sharer: s.sharer,
+            viewers: s.seats.keys().copied().collect(),
+        };
+        self.groups.iter().map(question).collect()
+    }
+
+    // What apps ask for. The caller has checked who they are, for `start` that they may
+    // share there, and for `ask` that they may watch there.
+
+    /// Also ends the group that this device had before.
+    pub fn start(
+        &mut self,
+        line: u64,
+        sharer: Device,
+        (group_id, channel_id): (Uuid, Uuid),
+        info: &Bytes,
+        taken_out: HashSet<Uuid>,
+        now: Instant,
+    ) -> Result<(), Code> {
+        let place = self.calls.get(&channel_id).and_then(|call| call.get(&sharer));
+        if place.is_none_or(|place| !place.member || place.line != Some(line)) {
+            return Err(Code::NotInCall);
+        }
+        if self.groups.contains_key(&group_id) {
+            return Err(Code::Invalid);
+        }
+        if taken_out.len() > TAKEN_OUT {
+            return Err(Code::TooLarge);
+        }
+        let group = Group::start(&self.server, group_id, sharer, &info.0).map_err(code)?;
+        let old = self.groups.iter().find(|(_, s)| s.sharer == sharer).map(|(id, _)| *id);
+        if let Some(old) = old {
+            self.end_for_viewers(old, WatchEnd::Gone);
+        }
+        let share = Share {
+            channel_id,
+            sharer,
+            line: Some(line),
+            lost: None,
+            group,
+            seats: BTreeMap::new(),
+            limit: 0,
+            taken_out,
+            urgent: HashSet::new(),
+            last: None,
+            asked: (Vec::new(), false),
+            waiting: None,
+            keys_due: false,
+            keys_since: now,
+            unready: HashSet::new(),
+            told_ready: true,
+        };
+        self.groups.insert(group_id, share);
+        self.outbox.push((line, group_id, WatchSay::WatchStarted));
+        Ok(())
+    }
+
+    /// Someone wants to watch, or can't follow the group any more and begins again.
+    pub fn ask(
+        &mut self,
+        line: u64,
+        device: Device,
+        group_id: Uuid,
+        key_package: Bytes,
+        limit: usize,
+        now: Instant,
+    ) -> Result<(), Code> {
+        let others = self.groups.iter().filter(|(id, _)| **id != group_id);
+        let watched = others.filter(|(_, s)| s.seats.contains_key(&device)).count();
+        let share = self.groups.get_mut(&group_id).ok_or(Code::Stale)?;
+        if share.sharer == device {
+            return Err(Code::Invalid);
+        }
+        if watched >= WATCHED {
+            return Err(Code::Full);
+        }
+        let reference = share.group.reference(device, &key_package.0).map_err(code)?;
+        share.limit = limit;
+        self.unseat(group_id, device, None);
+        let in_call = self.is_in_call(device, group_id);
+        let Some(share) = self.groups.get_mut(&group_id) else { return Err(Code::Stale) };
+        let refused = if share.taken_out.contains(&device.user) {
+            Some(WatchEnd::TakenOut)
+        } else if share.seats.len() + 1 >= DEVICES || !(in_call || share.has_place()) {
+            Some(WatchEnd::Full)
+        } else {
+            None
+        };
+        if let Some(reason) = refused {
+            self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
+        } else {
+            let step = Step::Offered(reference.into(), key_package.clone());
+            let seat = Seat { line: Some(line), lost: None, outside: !in_call, step };
+            share.seats.insert(device, seat);
+            if let Some(line) = share.line {
+                let offer = WatchSay::WatchOffer { device: device.to_string(), key_package };
+                self.outbox.push((line, group_id, offer));
+            }
+        }
+        self.refresh(group_id, now);
+        Ok(())
+    }
+
+    pub fn let_in(
+        &mut self,
+        line: u64,
+        device: Device,
+        group_id: Uuid,
+        packages: &[Bytes],
+        now: Instant,
+    ) -> Result<(), Code> {
+        let share = self.shared(line, device, group_id)?;
+        for seat in share.seats.values_mut() {
+            if let Step::Offered(reference, package) = &seat.step
+                && packages.contains(reference)
+            {
+                seat.step = Step::LetIn(package.clone());
+            }
+        }
+        self.refresh(group_id, now);
+        Ok(())
+    }
+
+    /// Someone may not watch this share any more, with any of their devices.
+    pub fn take_out(
+        &mut self,
+        line: u64,
+        device: Device,
+        group_id: Uuid,
+        user: Uuid,
+        now: Instant,
+    ) -> Result<(), Code> {
+        let share = self.shared(line, device, group_id)?;
+        if share.taken_out.len() >= TAKEN_OUT {
+            return Err(Code::Full);
+        }
+        share.taken_out.insert(user);
+        // Also those who left by themselves and are not out yet.
+        let members = share.group.members().into_iter().chain(share.seats.keys().copied());
+        let devices = members.filter(|member| member.user == user && *member != device);
+        for member in devices.collect::<Vec<_>>() {
+            self.throw_out(group_id, member, WatchEnd::TakenOut);
+        }
+        self.refresh(group_id, now);
+        Ok(())
+    }
+
+    pub fn commit(
+        &mut self,
+        line: u64,
+        device: Device,
+        (group_id, epoch): (Uuid, u64),
+        commit: Bytes,
+        welcome: Option<Bytes>,
+        now: Instant,
+    ) -> Result<(), Code> {
+        let server_key: Bytes = self.server.public().to_vec().into();
+        let share = self.shared(line, device, group_id)?;
+        if share.waiting.is_none() {
+            return Err(Code::Stale);
+        }
+        let welcome_bytes = welcome.as_ref().map(|welcome| &*welcome.0);
+        let checked =
+            share.group.check(epoch, &commit.0, welcome_bytes, share.keys_due).map_err(code)?;
+        if checked.sender != device {
+            return Err(Code::Invalid);
+        }
+        let before: HashSet<Device> = share.group.members().into_iter().collect();
+        let (tag, (proposals, _)) = (share.group.confirmation_tag().into(), share.wanted());
+        if let Err(refusal) = share.group.accept(checked) {
+            // This server has no way back.
+            self.end(group_id, WatchEnd::Gone, WatchEnd::Gone);
+            return Err(code(refusal));
+        }
+        let after: HashSet<Device> = share.group.members().into_iter().collect();
+        share.last =
+            Some(Past { epoch, tag, commit: commit.clone(), proposals: proposals.clone() });
+        (share.waiting, share.keys_due, share.keys_since) = (None, false, now);
+        share.asked = (Vec::new(), false);
+        share.urgent.retain(|member| after.contains(member));
+        share.unready.clear();
+        share.told_ready = false;
+
+        let accepted = WatchSay::WatchCommit { epoch, commit, proposals };
+        let mut says = vec![(line, accepted.clone())];
+        let epoch = share.group.epoch();
+        let confirmation_tag: Bytes = share.group.confirmation_tag().into();
+        for (viewer, seat) in &mut share.seats {
+            let is_new = after.contains(viewer) && !before.contains(viewer);
+            let say = if let (true, Some(welcome)) = (is_new, &welcome) {
+                seat.step = Step::Watching(Some(epoch));
+                WatchSay::WatchWelcome {
+                    epoch,
+                    confirmation_tag: confirmation_tag.clone(),
+                    welcome: welcome.clone(),
+                    sharer: device.to_string(),
+                    server_key: server_key.clone(),
+                }
+            } else if matches!(seat.step, Step::Watching(_)) {
+                share.unready.insert(*viewer);
+                accepted.clone()
+            } else {
+                continue;
+            };
+            says.extend(seat.line.map(|line| (line, say)));
+        }
+        self.outbox.extend(says.into_iter().map(|(line, say)| (line, group_id, say)));
+        self.refresh(group_id, now);
+        Ok(())
+    }
+
+    pub fn ready(
+        &mut self,
+        line: u64,
+        device: Device,
+        (group_id, epoch): (Uuid, u64),
+    ) -> Result<(), Code> {
+        let share = self.watched(line, device, group_id)?;
+        if share.group.epoch() != epoch {
+            return Err(Code::Stale);
+        }
+        share.unready.remove(&device);
+        self.tell_ready(group_id);
+        Ok(())
+    }
+
+    /// The sharer's picture uses the key of this epoch from now on.
+    pub fn sending(
+        &mut self,
+        line: u64,
+        device: Device,
+        (group_id, epoch): (Uuid, u64),
+    ) -> Result<(), Code> {
+        let share = self.shared(line, device, group_id)?;
+        if epoch > share.group.epoch() {
+            return Err(Code::Stale);
+        }
+        let mut lines = Vec::new();
+        for seat in share.seats.values_mut() {
+            if let Step::Watching(since) = &mut seat.step
+                && since.is_some_and(|since| since <= epoch)
+            {
+                *since = None;
+                lines.extend(seat.line);
+            }
+        }
+        let say = WatchSay::WatchSending { epoch };
+        self.outbox.extend(lines.into_iter().map(|line| (line, group_id, say.clone())));
+        Ok(())
+    }
+
+    pub fn leave(
+        &mut self,
+        line: u64,
+        device: Device,
+        group_id: Uuid,
+        now: Instant,
+    ) -> Result<(), Code> {
+        if self.shared(line, device, group_id).is_ok() {
+            self.end_for_viewers(group_id, WatchEnd::Over);
+            return Ok(());
+        }
+        self.watched(line, device, group_id)?;
+        self.unseat(group_id, device, None);
+        self.refresh(group_id, now);
+        Ok(())
+    }
+
+    /// An app that lost its connection.
+    pub fn resume(
+        &mut self,
+        line: u64,
+        device: Device,
+        (group_id, epoch): (Uuid, u64),
+        tag: &Bytes,
+        now: Instant,
+    ) {
+        let gone = WatchSay::WatchEnded { reason: WatchEnd::Gone };
+        let share = self.groups.get_mut(&group_id).filter(|share| share.has_part(device));
+        let Some(share) = share else {
+            self.outbox.push((line, group_id, gone));
+            return;
+        };
+        let group_tag: Bytes = share.group.confirmation_tag().into();
+        let missed = if (epoch, tag) == (share.group.epoch(), &group_tag) {
+            None
+        } else if let Some(last) = &share.last
+            && (last.epoch, &last.tag) == (epoch, tag)
+        {
+            let (commit, proposals) = (last.commit.clone(), last.proposals.clone());
+            Some(WatchSay::WatchCommit { epoch, commit, proposals })
+        } else {
+            // It cannot catch up.
+            self.outbox.push((line, group_id, gone));
+            if share.sharer == device {
+                self.end_for_viewers(group_id, WatchEnd::Gone);
+            } else {
+                self.unseat(group_id, device, None);
+                self.refresh(group_id, now);
+            }
+            return;
+        };
+        let mut says = vec![WatchSay::WatchResumed { epoch: share.group.epoch() }];
+        says.extend(missed);
+        if share.sharer == device {
+            (share.line, share.lost) = (Some(line), None);
+            share.waiting = share.waiting.map(|_| now);
+            // It may have missed this.
+            share.told_ready = false;
+            for (device, seat) in &share.seats {
+                if let Step::Offered(_, key_package) = &seat.step {
+                    let (device, key_package) = (device.to_string(), key_package.clone());
+                    says.push(WatchSay::WatchOffer { device, key_package });
+                }
+            }
+            // Always, because the app sends nothing before it knows of every removal.
+            says.push(share.say_proposals());
+        } else if let Some(seat) = share.seats.get_mut(&device) {
+            (seat.line, seat.lost) = (Some(line), None);
+        }
+        self.outbox.extend(says.into_iter().map(|say| (line, group_id, say)));
+        self.refresh(group_id, now);
+    }
+
+    // What happens to them.
+
+    /// Takes over who is in a call. A share ends when its sharer leaves.
+    pub fn set_call(&mut self, channel_id: Uuid, call: HashMap<Device, Place>, now: Instant) {
+        if call.is_empty() {
+            self.calls.remove(&channel_id);
+        } else {
+            self.calls.insert(channel_id, call);
+        }
+        let here = self.groups.iter().filter(|(_, share)| share.channel_id == channel_id);
+        for group_id in here.map(|(id, _)| *id).collect::<Vec<_>>() {
+            self.refresh(group_id, now);
+        }
+    }
+
+    pub fn disconnected(&mut self, line: u64, now: Instant) {
+        for group_id in self.groups.keys().copied().collect::<Vec<_>>() {
+            let Some(share) = self.groups.get_mut(&group_id) else { continue };
+            if share.line == Some(line) {
+                (share.line, share.lost) = (None, Some(now));
+            }
+            let seats = share.seats.iter_mut().filter(|(_, seat)| seat.line == Some(line));
+            let mut asking = Vec::new();
+            for (device, seat) in seats {
+                (seat.line, seat.lost) = (None, Some(now));
+                if !matches!(seat.step, Step::Watching(_)) {
+                    asking.push(*device);
+                }
+            }
+            for device in &asking {
+                self.unseat(group_id, *device, None);
+            }
+            if !asking.is_empty() {
+                self.refresh(group_id, now);
+            }
+        }
+    }
+
+    /// Brings a group in line with what people may do at this moment. Without an answer the
+    /// channel is gone.
+    pub fn apply(&mut self, group_id: Uuid, answer: Option<&Answer>, now: Instant) {
+        let Some(share) = self.groups.get_mut(&group_id) else { return };
+        let Some(answer) = answer.filter(|answer| !answer.refused.contains(&share.sharer)) else {
+            return self.end(group_id, WatchEnd::Removed, WatchEnd::Over);
+        };
+        share.limit = answer.limit;
+        for device in &answer.refused {
+            self.throw_out(group_id, *device, WatchEnd::Removed);
+        }
+        self.refresh(group_id, now);
+    }
+
+    /// Does whatever is due. Runs once a second.
+    pub fn tick(&mut self, now: Instant) {
+        for group_id in self.groups.keys().copied().collect::<Vec<_>>() {
+            self.refresh(group_id, now);
+        }
+    }
+
+    /// Takes away the seats of those who are gone, and asks the sharer for the changes that
+    /// are needed.
+    fn refresh(&mut self, group_id: Uuid, now: Instant) {
+        let Some(share) = self.groups.get_mut(&group_id) else { return };
+        let nobody = HashMap::new();
+        let call = self.calls.get(&share.channel_id).unwrap_or(&nobody);
+        if !call.contains_key(&share.sharer) {
+            return self.end(group_id, WatchEnd::NotInCall, WatchEnd::Over);
+        }
+        let is_late = |lost: Option<Instant>| lost.is_some_and(|lost| now >= lost + LOST);
+        if is_late(share.lost) {
+            return self.end(group_id, WatchEnd::Gone, WatchEnd::Gone);
+        }
+        let mut leaving = Vec::new();
+        let mut outside = share.seats.values().filter(|seat| seat.outside).count();
+        for (device, seat) in &mut share.seats {
+            if is_late(seat.lost) {
+                leaving.push((*device, WatchEnd::Gone));
+            } else if call.contains_key(device) {
+                outside -= usize::from(seat.outside);
+                seat.outside = false;
+            } else if !seat.outside && outside < share.limit {
+                outside += 1;
+                seat.outside = true;
+            } else if !seat.outside {
+                leaving.push((*device, WatchEnd::Full));
+            }
+        }
+        for (device, reason) in leaving {
+            self.unseat(group_id, device, Some(reason));
+        }
+
+        self.tell_ready(group_id);
+        let failed = self.propose(group_id, now);
+        let Some(share) = self.groups.get(&group_id) else { return };
+        if failed || share.waiting.is_some_and(|since| now >= since + PATIENCE) {
+            self.end(group_id, WatchEnd::Gone, WatchEnd::Gone);
+        }
+    }
+
+    /// True if the group can't go on.
+    fn propose(&mut self, group_id: Uuid, now: Instant) -> bool {
+        let Some(share) = self.groups.get_mut(&group_id) else { return false };
+        let members = share.group.members();
+        share.urgent.retain(|device| members.contains(device));
+        let mut failed = false;
+        for joining in share.group.joining() {
+            let seat = share.seats.get(&joining);
+            if seat.is_none_or(|seat| !matches!(seat.step, Step::LetIn(_))) {
+                // It is not wanted any more, or not with this key package.
+                failed |= share.group.propose_remove(&self.server, joining).is_err();
+            }
+        }
+        for &member in &members {
+            if share.has_to_go(member) {
+                failed |= share.group.propose_remove(&self.server, member).is_err();
+            }
+        }
+        // Everything else waits, so that people who come and go can't make the keys change
+        // all the time. It goes along with a removal, because that changes them anyway.
+        let list = share.wanted().0;
+        let gathered = share.last.is_none() || now >= share.keys_since + GATHER;
+        let mut unusable = Vec::new();
+        if (share.asked.0.is_empty() && gathered) || (list != share.asked.0 && !list.is_empty()) {
+            for &member in &members {
+                if !share.has_part(member) {
+                    failed |= share.group.propose_remove(&self.server, member).is_err();
+                }
+            }
+            let joining = share.group.joining();
+            for (&device, seat) in &share.seats {
+                let Step::LetIn(package) = &seat.step else { continue };
+                if joining.contains(&device) || members.contains(&device) {
+                    continue;
+                }
+                match share.group.propose_add(&self.server, device, &package.0) {
+                    Ok(()) => {}
+                    Err(Refusal::Full) => break,
+                    // It clashes with a device that came in between.
+                    Err(_) => unusable.push(device),
+                }
+            }
+        }
+        share.keys_due |= now >= share.keys_since + NEW_KEYS;
+        let wanted = share.wanted();
+        let due = share.keys_due || !wanted.0.is_empty();
+        let news = wanted != share.asked || (due && share.waiting.is_none());
+        share.asked = wanted;
+        share.waiting = if due { share.waiting.or(Some(now)) } else { None };
+        if share.line.is_none() {
+            // The sharer has some time to be back.
+            share.waiting = share.waiting.map(|_| now);
+        }
+        if news && let Some(line) = share.line {
+            self.outbox.push((line, group_id, share.say_proposals()));
+        }
+        for device in unusable {
+            self.unseat(group_id, device, Some(WatchEnd::Gone));
+        }
+        failed
+    }
+
+    /// Tells the sharer, once, that everyone who watched before can use the newest key.
+    fn tell_ready(&mut self, group_id: Uuid) {
+        let Some(share) = self.groups.get_mut(&group_id) else { return };
+        if let (false, true, Some(line)) = (share.told_ready, share.unready.is_empty(), share.line)
+        {
+            share.told_ready = true;
+            let say = WatchSay::WatchEveryoneReady { epoch: share.group.epoch() };
+            self.outbox.push((line, group_id, say));
+        }
+    }
+
+    /// Takes away the seat of someone who may not watch any more. They have to be out of the
+    /// group at once.
+    fn throw_out(&mut self, group_id: Uuid, device: Device, reason: WatchEnd) {
+        self.unseat(group_id, device, Some(reason));
+        if let Some(share) = self.groups.get_mut(&group_id)
+            && share.group.members().contains(&device)
+        {
+            share.urgent.insert(device);
+        }
+    }
+
+    /// Takes away a viewer's seat. If it was in the group, `refresh` has it removed.
+    fn unseat(&mut self, group_id: Uuid, device: Device, reason: Option<WatchEnd>) {
+        let Some(share) = self.groups.get_mut(&group_id) else { return };
+        let Some(seat) = share.seats.remove(&device) else { return };
+        share.unready.remove(&device);
+        if let (Some(reason), Some(line)) = (reason, seat.line) {
+            self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
+        }
+        if let (Step::Offered(..), Some(line)) = (seat.step, share.line) {
+            let ended = WatchSay::WatchOfferEnded { device: device.to_string() };
+            self.outbox.push((line, group_id, ended));
+        }
+    }
+
+    fn end(&mut self, group_id: Uuid, for_sharer: WatchEnd, for_viewers: WatchEnd) {
+        if let Some(line) = self.groups.get(&group_id).and_then(|share| share.line) {
+            self.outbox.push((line, group_id, WatchSay::WatchEnded { reason: for_sharer }));
+        }
+        self.end_for_viewers(group_id, for_viewers);
+    }
+
+    /// Ends a group without telling the sharer.
+    fn end_for_viewers(&mut self, group_id: Uuid, reason: WatchEnd) {
+        let Some(share) = self.groups.remove(&group_id) else { return };
+        for line in share.seats.values().filter_map(|seat| seat.line) {
+            self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
+        }
+    }
+
+    // Small things.
+
+    fn is_in_call(&self, device: Device, group_id: Uuid) -> bool {
+        let channel_id = self.channel_of(group_id);
+        let call = channel_id.and_then(|channel_id| self.calls.get(&channel_id));
+        call.is_some_and(|call| call.contains_key(&device))
+    }
+
+    /// The group, if this connection speaks for its sharer.
+    fn shared(&mut self, line: u64, device: Device, id: Uuid) -> Result<&mut Share, Code> {
+        let share = self.groups.get_mut(&id).ok_or(Code::Stale)?;
+        if share.sharer == device && share.line == Some(line) {
+            Ok(share)
+        } else {
+            Err(Code::Stale)
+        }
+    }
+
+    /// The group, if this connection speaks for a device that watches or asks to.
+    fn watched(&mut self, line: u64, device: Device, id: Uuid) -> Result<&mut Share, Code> {
+        let share = self.groups.get_mut(&id).ok_or(Code::Stale)?;
+        if share.seats.get(&device).is_some_and(|seat| seat.line == Some(line)) {
+            Ok(share)
+        } else {
+            Err(Code::Stale)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -148,7 +148,7 @@ cd deploy
 
 `docker build` is a step of its own because the builder in some Unraid versions is too
 old for `docker compose` to use. To update, run everything from `cd` on again, with
-`--force-recreate` added at the end.
+`--force-recreate` added at the end. Then [check that it keeps running](#check-that-it-keeps-running).
 
 In Nginx Proxy Manager, add a proxy host:
 
@@ -174,7 +174,7 @@ docker exec NginxProxyManager curl -m 5 http://192.168.1.10:8480
 | --- | --- |
 | "This is a Null9 server." twice | Correct the proxy host. The scheme is `http`, not `https`, and the address is Unraid's own, not `127.0.0.1` |
 | The first one fails | Null9 isn't running. See `docker compose ps -a` and `docker compose logs caddy` |
-| Only the second one fails | The proxy may have an address of its own on your network. Turn on "Host access to custom networks" in Unraid's Docker settings |
+| Only the second one fails | The proxy may have an address of its own on your network. Put it on the bridge network instead, or turn on "Host access to custom networks" in Unraid's Docker settings |
 
 The proxy's own reason is at the end of its `/data/logs/proxy-host-<number>_error.log`.
 "Wrong version number" there means that the scheme is `https`.
@@ -217,6 +217,16 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 
 Run `setup.sh` at every update, as above. It keeps the keys you have and adds any that a
 newer version needs, such as the one that apps need to agree on call keys.
+
+### Check that it keeps running
+
+About a minute after installing or updating, run `docker compose ps -a`. All four, `server`,
+`database`, `livekit` and `caddy`, should be "Up" for about a minute.
+
+If `livekit` says "Restarting" or only a few seconds, people can sign in and chat, but not
+join calls. `docker compose logs --tail 5 livekit` says why. "Address already in use" means
+that another program has the port in that line. In versions from before 27 December 2026, it
+can also mean that "Host access to custom networks" is on in Unraid. Update, or turn it off.
 
 ### Say who runs it
 

@@ -43,6 +43,7 @@ mod media;
 mod members;
 mod messages;
 mod notifications;
+mod order;
 mod overrides;
 mod permissions;
 mod phones;
@@ -52,6 +53,7 @@ mod reactions;
 mod roles;
 mod servers;
 pub mod setup;
+mod spacers;
 mod temporary;
 pub mod text;
 mod threads;
@@ -201,6 +203,8 @@ fn router(app: App) -> Router {
             "/servers/{server}/groups/{group}",
             patch(channels::update_group).delete(channels::delete_group),
         )
+        .route("/servers/{server}/spacers", post(spacers::create))
+        .route("/servers/{server}/spacers/{spacer}", patch(spacers::update).delete(spacers::delete))
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
@@ -222,6 +226,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/call", post(calls::join))
         .route("/channels/{channel}/whisper", post(calls::whisper))
         .route("/channels/{channel}/share", post(calls::share))
+        .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route(
             "/channels/{channel}/call/members/{user}/mute",
