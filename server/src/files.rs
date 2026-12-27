@@ -12,7 +12,7 @@ use axum::{
     body::Body,
     extract::Request,
     http::{
-        HeaderValue, StatusCode,
+        HeaderMap, HeaderValue, StatusCode,
         header::{
             CONTENT_DISPOSITION, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS,
         },
@@ -343,19 +343,27 @@ pub async fn download(
             Error::Gone("The server no longer has this file.")
         })?
         .into_response();
-    // A stranger chose the contents, so a browser must save them and never open them as
-    // a page from this server.
     let headers = response.headers_mut();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/octet-stream"));
-    headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    headers
-        .insert(CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox"));
+    only_save(headers);
     let disposition = format!("attachment; filename*=UTF-8''{}", percent_encode(&name));
     headers.insert(
         CONTENT_DISPOSITION,
         HeaderValue::from_str(&disposition).map_err(|e| Error::Internal(e.to_string()))?,
     );
     Ok(response)
+}
+
+/// For contents that a stranger chose: a browser must save them and never open them as a
+/// page from this server.
+pub fn only_save(headers: &mut HeaderMap) {
+    for (name, value) in [
+        (CONTENT_TYPE, "application/octet-stream"),
+        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (CONTENT_SECURITY_POLICY, "default-src 'none'; sandbox"),
+        (CONTENT_DISPOSITION, "attachment"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
 }
 
 /// Cancels a file that has not been sent. Deleting a message removes the files in it.

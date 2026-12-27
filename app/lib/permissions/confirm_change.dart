@@ -51,6 +51,31 @@ Future<bool> confirmChange(
       false;
 }
 
+/// [effect] on one channel in a few words, for beside a choice.
+String effectText(Session session, Effect effect, Channel channel) {
+  bool loses(AffectedPerson person) => person.lost.contains('view_channel');
+  bool gains(AffectedPerson person) => person.gained.contains('view_channel');
+  final lose = [...effect.people.where(loses)];
+  final gain = [...effect.people.where(gains)];
+  final others = effect.people.length - lose.length - gain.length;
+  String who(List<AffectedPerson> people) => people.length > 3
+      ? peopleText(people.length)
+      : listed([for (final person in people) session.nameOf(person.userId)]);
+  String line(List<AffectedPerson> people, String verb) =>
+      '${who(people)} ${people.length == 1 ? '${verb}s' : verb} access.';
+  return [
+    if (lose.isEmpty && gain.isEmpty) 'Nobody gains or loses access.',
+    if (lose.isNotEmpty) line(lose, 'lose'),
+    if (gain.isNotEmpty) line(gain, 'gain'),
+    if (others > 0) 'What ${peopleText(others)} can do there changes.',
+    if (effect.hasMorePeople) 'More people are affected.',
+    if (channel.kind == ChannelKind.voice &&
+        effect.people.any((person) => person.lost.contains('connect')))
+      'Anyone who may no longer join is taken out of the call.',
+    'Its own permissions are dropped.',
+  ].join(' ');
+}
+
 class _ChangeDialog extends StatefulWidget {
   const _ChangeDialog({
     required this.session,
