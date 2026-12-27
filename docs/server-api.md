@@ -10,7 +10,7 @@ How apps talk to the Null9 server. The code is in `server/`.
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
-  [picture](#profiles), or [testing the upload](#testing-the-upload).
+  [picture](#profiles) or a [theme](#themes), or [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -200,6 +200,31 @@ leave, and delete their own messages.
 - `GET /servers/{server}` has `timed_out_until` for the caller, or `null`. No live event
   announces that the time is up, so the app loads the server again at that moment.
 
+### Themes
+
+People share looks for the app with everyone on a server.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /servers/{server}/themes` | | The themes, the newest first: `id`, `name`, `size` in bytes, `shared_by`, `created_at` |
+| `POST /servers/{server}/themes` | The [theme file](../app/README.md#theme-files) itself | The theme, as in the list |
+| `GET /servers/{server}/themes/{theme}` | | The file, as it was sent |
+| `DELETE /servers/{server}/themes/{theme}` | | |
+
+- Every member can load them. Sharing takes `send_messages` and `attach_files` for the whole
+  server. Whoever shared a theme can take it out, and so can anyone with `manage_messages`.
+- A file can have up to 1,000,000 bytes with a picture, and 65,536 without. Send
+  `Content-Length`.
+- The server refuses a file with any part it does not know. Colors are codes such as
+  `#0d2b2f`, and choices are single words of lower-case letters. A theme can't hold an address.
+- A picture is part of the file, in base64, and only in version 3. It is a PNG with 8 bits
+  each of red, green and blue, not interlaced, with 1 to 1600 pixels on each side. Its parts
+  are `IHDR`, one or more `IDAT`, and `IEND`. The server checks that and never decodes it.
+- An app must check a theme in the same way before it uses it, because a server may not have.
+- There can be 100 themes in a server, and 10 from one person. Someone can share 10 at once,
+  then one a minute.
+- No live event announces a change. Load the list when someone opens it.
+
 ### The log
 
 The log says who did what, to whom and when. It covers moderation, and changes to roles,
@@ -222,6 +247,7 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | None. Only when someone deletes another person's message |
 | `reaction_removed` | None. Only when someone removes another person's reaction |
+| `theme_removed` | None. Only when someone takes out another person's theme |
 | `role_created`, `role_deleted` | `name`, `permissions` |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `color` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |

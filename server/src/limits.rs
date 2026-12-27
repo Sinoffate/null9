@@ -58,6 +58,7 @@ pub struct Limits {
     strangers: Bucket<IpAddr>,
     password: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
+    themes: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
@@ -86,6 +87,7 @@ impl Default for Limits {
             strangers: Bucket::new(60.0, 1.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
+            themes: Bucket::new(10.0, 1.0 / 60.0),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
@@ -143,6 +145,10 @@ impl Limits {
     /// picture.
     pub fn profile_change(&self, user: Uuid) -> Result<()> {
         self.profiles.take(user)
+    }
+
+    pub fn theme(&self, user: Uuid) -> Result<()> {
+        self.themes.take(user)
     }
 
     pub fn request(&self, user: Uuid) -> Result<()> {

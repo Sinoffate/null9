@@ -11,6 +11,7 @@ use crate::{
     common::{Client, PASSWORD, TestServer, text},
     files::wait_until_empty,
     profiles::picture,
+    themes::{share, theme},
 };
 
 /// The username of the person who goes, and a word in everything that they write or that
@@ -47,6 +48,9 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
     ("temporary_channels.made_by", "emptied"),
+    ("themes.file", "goes with the row"),
+    ("themes.name", "goes with the row"),
+    ("themes.shared_by", "goes with the row"),
     ("thread_follows.user_id", "goes with the row"),
     ("timeouts.given_by", "emptied"),
     ("timeouts.reason", "goes with the timeout on them"),
@@ -91,6 +95,7 @@ const OTHERS: &str = "
     spacers: id server_id group_id position kind style text align
     streams: message_id channel_id session_id ended_at
     temporary_channels: channel_id max_people last_joined_at
+    themes: id server_id created_at
     thread_follows: root_id seq
     timeouts: server_id created_at until
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
@@ -165,6 +170,7 @@ async fn every_column_is_on_a_list(db: PgPool) {
 async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
+    share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
     let voice = ann.voice_channel(id).await;

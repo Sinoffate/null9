@@ -61,6 +61,7 @@ mod streams;
 mod talking;
 mod temporary;
 pub mod text;
+mod themes;
 mod threads;
 mod timeouts;
 mod typing;
@@ -211,6 +212,7 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))
@@ -284,6 +286,7 @@ fn router(app: App) -> Router {
         // Below the two limits above, because these take larger bodies, and a file can take a
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
+        .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .layer(SetResponseHeaderLayer::overriding(

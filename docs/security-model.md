@@ -43,6 +43,18 @@ everyone. That is why there is only one narrow kind.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
 
+## Shared themes
+
+People use themes from others, in a chat or from a server's list. A theme must not be able to
+run anything or contact anyone.
+
+- A theme file holds a few named values, and nothing that could be an address. The server and
+  the app both refuse a file with any part they do not know.
+- The server takes a picture in a theme only as one narrow kind of still PNG inside the file.
+  It checks which parts the picture has, their order and the size in pixels, and never
+  decodes it.
+- Only members of a server can load its themes, and a browser would save one and not open it.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
