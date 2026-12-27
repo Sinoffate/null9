@@ -23,9 +23,11 @@ import 'package:null9/call/microphone_access.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/overdue.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/steady_recording.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
+import 'plain_connection.dart';
 import 'two_microphones.dart';
 
 final _server = Platform.environment['NULL9_TEST_SERVER'] ?? '';
@@ -149,7 +151,7 @@ Future<Room> _joinWithoutEncrypting(String token) async {
   );
   // ignore: invalid_use_of_internal_member
   room.engine.setE2eeManager(_NoEncryption(encryption.keyProvider));
-  await room.connect(_server, token);
+  await room.connect(_server, token, connectOptions: plainConnection);
   await room.localParticipant!.publishAudioTrack(
     await LocalAudioTrack.create(),
   );
@@ -896,6 +898,90 @@ void main() {
     );
     await a.setMicrophoneOpen(true);
     await _until('b sees a talking again', () => b.other!.isTalking);
+  });
+
+  // Everyone in one program shares its recording, so with b here, b's microphone would hide
+  // a missing level.
+  testWidgets('the level goes on with every microphone here closed or muted', (
+    tester,
+  ) async {
+    final devices = await addTwoMicrophones();
+    await a.join(_access(0));
+    await a.useMicrophone(devices.first);
+    var levels = 0;
+    final listening = a.microphoneLevel.listen((_) => levels++);
+    Future<void> expectLevels(String when) async {
+      // What was on its way still arrives.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      levels = 0;
+      await _until('the level goes on, $when', () => levels > 50);
+    }
+
+    await expectLevels('open');
+    for (var i = 0; i < 2; i++) {
+      await a.setMicrophoneOpen(false);
+      await expectLevels('closed');
+      expect(a.state.value.isMicrophoneOpen, isFalse);
+      await a.setMicrophoneOpen(true);
+      await expectLevels('open again');
+    }
+    await a.setMuted(true);
+    await expectLevels('muted');
+    await a.useMicrophone(devices.last);
+    await expectLevels('muted, with another microphone');
+    expect(await microphonesInUse(), {devices.last.name});
+    await a.setNoiseSuppression(NoiseSuppression.builtIn);
+    await expectLevels('muted, with another noise suppression');
+    await listening.cancel();
+    await a.leave();
+    expect(await microphonesInUse(), isEmpty);
+  });
+
+  // The kit's own numbers. The app takes a sound that stands still for a broken one.
+  testWidgets('a closed microphone still counts as giving sound', (_) async {
+    await a.join(_access(0));
+    // ignore: invalid_use_of_internal_member
+    final sending = a.room!.engine.publisher!.pc;
+    Future<num> given() async => [
+      for (final report in await sending.getStats())
+        if (report.type == 'media-source' && report.values['kind'] == 'audio')
+          report.values['totalSamplesDuration'] as num? ?? 0,
+    ].single;
+    // PulseAudio can take a moment before it gives the first sound.
+    for (var i = 0; i < 200 && await given() == 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    await a.setMicrophoneOpen(false);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    for (var i = 0; i < 3; i++) {
+      final before = await given();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(await given(), greaterThan(before + 0.5));
+    }
+  });
+
+  testWidgets('leaving and joining again connects', (_) async {
+    for (var i = 0; i < 3; i++) {
+      await bothJoin();
+      await a.leave();
+      await b.leave();
+    }
+  });
+
+  testWidgets('what keeps the recording going sends nothing', (tester) async {
+    final stream = await rtc.navigator.mediaDevices.getUserMedia({
+      'audio': true,
+    });
+    final recording = await SteadyRecording.start(stream);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    final reports = await recording.connection.getStats();
+    expect(reports, isNotEmpty);
+    for (final report in reports) {
+      expect(report.type, isNot(contains('candidate')));
+      expect(report.values['packetsSent'] ?? 0, 0);
+      expect(report.values['bytesSent'] ?? 0, 0);
+    }
+    await recording.stop();
   });
 
   testWidgets('joining for push to talk never opens the microphone', (
