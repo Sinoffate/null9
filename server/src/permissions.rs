@@ -40,6 +40,7 @@ permissions! {
     ADD_REACTIONS = 18, "add_reactions";
     // 19 belongs to temporary channels.
     WHISPER = 20, "whisper";
+    PRIORITY_SPEAKER = 21, "priority_speaker";
 }
 
 impl Permissions {
@@ -75,7 +76,8 @@ impl Permissions {
             | Self::MANAGE_CHANNELS.0
             | Self::MANAGE_MESSAGES.0
             | Self::MUTE_MEMBERS.0
-            | Self::MOVE_MEMBERS.0,
+            | Self::MOVE_MEMBERS.0
+            | Self::PRIORITY_SPEAKER.0,
     );
 
     /// All that is left to someone during a timeout.

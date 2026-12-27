@@ -46,6 +46,7 @@ mod permissions;
 mod phones;
 mod presence;
 mod previews;
+mod priority;
 mod reactions;
 mod roles;
 mod servers;
@@ -76,6 +77,7 @@ pub struct Shared {
     erase: Notify,
     media: Option<media::Media>,
     old_whispers: calls::OldWhispers,
+    priority: priority::Speakers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
 }
 
@@ -93,6 +95,7 @@ impl App {
             files: config.files.clone().map(files::Store::new).map(Arc::new),
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
+            priority: priority::Speakers::default(),
             presence: watch::Sender::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             config,
@@ -210,6 +213,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/call", post(calls::join))
         .route("/channels/{channel}/whisper", post(calls::whisper))
         .route("/channels/{channel}/call/limits", get(voice::list))
+        .route("/channels/{channel}/call/priority", put(priority::start).delete(priority::stop))
         .route(
             "/channels/{channel}/call/members/{user}/mute",
             put(voice::mute).delete(voice::unmute),

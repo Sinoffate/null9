@@ -18,6 +18,7 @@ use crate::{
     calls,
     error::Result,
     media::{Device, Media, Rooms},
+    priority,
 };
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -37,6 +38,8 @@ pub struct InCall {
     muted: bool,
     /// They may not be in the call any more, but may still hear it.
     being_removed: bool,
+    /// They turned on "priority speaker", and may.
+    priority: bool,
 }
 
 /// Who is present in one server.
@@ -198,10 +201,12 @@ async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid,
         .await?
         .into_iter()
         .collect();
+        let priority = priority::find(app).await?;
         for (server, channel) in channels {
             let mut people = calls[&channel].clone();
             for (user, in_call) in &mut people {
                 in_call.muted = muted.contains(&(channel, *user));
+                in_call.priority = priority.contains(&(channel, *user));
             }
             found.entry(server).or_default().calls.insert(channel, people);
         }
