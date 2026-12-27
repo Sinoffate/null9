@@ -53,8 +53,12 @@ differences:
 
 - Each share has a new group. It ends with the share. One device has at most one share.
 - The media server sends the picture to each viewer separately, so many viewers need a lot of
-  its upload. The host sets how many devices may watch one share, next to the other limits
-  for shares. The default is 25, and the most is 99. One device watches at most 4 shares.
+  its upload. The host sets how many devices outside the call may watch one share, next to the
+  other limits for shares. The default is 25.
+- **People in the call are never kept out by that limit,** and don't count towards it. They
+  can see every share today, and viewers from outside must not take that away. Someone who
+  leaves the call and wants to watch on needs a free place.
+- At most 100 devices are in a group, with the sharer. One device watches at most 4 shares.
 - Until the server has accepted the group, and while nobody else is in it, the sharer sends
   nothing. The share still counts as going on, and stays in the channel list with "Watch".
 - A lost group is never a reason to use the key of the call.
@@ -84,6 +88,10 @@ compare codes.
   key must match.
 - Whenever the call's group changes, both sides compare the watch group with it again.
 - "Asks once" counts for one device key and one share.
+- **The sharer can take a viewer out** of a share. The app tells the server, which proposes
+  the removal of all of that person's devices, and lets none of them in again during this
+  share. It sends nothing until they are out. If that takes 10 seconds, it starts a new group
+  without them, so a server can't keep them in.
 
 ### When someone stops watching
 
@@ -91,15 +99,16 @@ compare codes.
 | --- | --- |
 | They close the share, or lose their connection for 30 seconds | The server proposes the removal, and the sharer commits it |
 | They are kicked, banned, timed out, signed out, taken out by a moderator, or lose `connect` | The same, and the server disconnects them from the media server at once |
+| The sharer takes them out | As in the row above, for this share only |
 | They move from watching to being in the call, or back | They stay in the group. It is the same device |
 
 The server gathers those who come and those who leave by themselves, for up to 2 seconds
 each time. So quick changes can't use up the 16 slots for keys. It never gathers the second
-row of the table.
+and third row of the table.
 
 ### When the sharer uses a new key
 
-- **After a commit that takes someone out,** as in the second row: at once. The server marks
+- **After a commit that takes someone out,** as in the second and third row: at once. The server marks
   these, because the commits look the same. Only an honest one does, which is the limit on
   removals that a call has too.
 - **After any other:** as soon as everyone who watched before reports that they are ready,
@@ -176,7 +185,8 @@ then neither watch nor join until they are let back in, or the call is over.
   can also watch without joining.
 - While a viewer waits for the key, the app says that it is checking encryption. If the
   sharer's app does not let them in within 10 seconds, it says that the share is not
-  available. That a share ended, or that the person lost access, has a message of its own.
+  available. There are messages of their own for a share that ended, one that is full, being
+  taken out by the sharer, and losing access.
 
 [Watching a share](https://github.com/Sinoffate/null9/pull/271) shows how this looks.
 
@@ -193,7 +203,8 @@ with the exact fields before the server's half is reviewed. In short:
 | Server | `watch_offer_ended` | To the sharer: this device stopped asking, so a question about it goes away |
 | Sharer | `watch_let_in` | These key packages passed the checks |
 | Server | `watch_proposals`, `watch_commit`, `watch_welcome` | As for whispers |
-| Server | `watch_ended` | The share ended, or the person may not watch any more, with which of the two |
+| Sharer | `watch_take_out` | This person may not watch this share any more |
+| Server | `watch_ended` | To a viewer, with the reason: the share ended, it is full, the sharer took them out, or they may not watch any more |
 | Viewer | `watch_ready` | They can use the new key |
 | Server | `watch_everyone_ready` | To the sharer: everyone who watched before is ready |
 | Anyone in it | `watch_leave`, `watch_rejected`, `watch_out_of_step`, `watch_resume` | As for whispers |
@@ -251,5 +262,6 @@ With real media, and with a changed server for the first four:
 2. The label and the code for viewers in `call-keys/`.
 3. The server's half: messages, the token and the check every second.
 4. The app's keys and connection, for all shares at once. It builds on the code for
-   whispers in the app, which gives a track a key name of its own.
+   whispers in the app that gives a track a key name of its own. That code goes into a pull
+   request of its own first, because whispers come only after 0.3.0.
 5. The screens.
