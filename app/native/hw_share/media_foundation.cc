@@ -16,6 +16,7 @@
 #include <cwchar>
 #include <deque>
 #include <mutex>
+#include <new>
 #include <utility>
 
 namespace hw_share {
@@ -121,8 +122,9 @@ class Work : public IMFAsyncCallback {
     }
   }
 
-  bool Take(Frame* frame) {
-    const std::lock_guard lock(mutex_);
+  bool Take(Frame* frame, std::chrono::microseconds patience) {
+    std::unique_lock lock(mutex_);
+    changed_.wait_for(lock, patience, [this] { return !done_.empty() || failure_.code; });
     if (done_.empty()) {
       ThrowFailure();
       return false;
@@ -156,9 +158,9 @@ class Work : public IMFAsyncCallback {
       }
       Check(events_->BeginGetEvent(this, nullptr), "BeginGetEvent");
     } catch (const Failure& failure) {
-      const std::lock_guard lock(mutex_);
-      if (!is_closed_ && !failure_.code) failure_ = failure;
-      changed_.notify_all();
+      Fail(failure);
+    } catch (const std::bad_alloc&) {
+      Fail({E_OUTOFMEMORY, "copying a frame"});
     }
     return S_OK;
   }
@@ -185,6 +187,12 @@ class Work : public IMFAsyncCallback {
   bool IsClosed() {
     const std::lock_guard lock(mutex_);
     return is_closed_;
+  }
+
+  void Fail(const Failure& failure) {
+    const std::lock_guard lock(mutex_);
+    if (!is_closed_ && !failure_.code) failure_ = failure;
+    changed_.notify_all();
   }
 
   // The caller holds the lock.
@@ -247,6 +255,7 @@ class Work : public IMFAsyncCallback {
       sent_.pop_front();
     }
     done_.push_back(std::move(frame));
+    changed_.notify_all();
     return true;
   }
 
@@ -348,7 +357,9 @@ class EncoderImpl : public Encoder {
     texture_.Reset();
   }
 
-  bool Take(Frame* frame) override { return work_->Take(frame); }
+  bool Take(Frame* frame, std::chrono::microseconds patience) override {
+    return work_->Take(frame, patience);
+  }
 
   bool SetBitrate(int kbps) override {
     return SUCCEEDED(Set(CODECAPI_AVEncCommonMeanBitRate, static_cast<ULONG>(kbps) * 1000));

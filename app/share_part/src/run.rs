@@ -12,7 +12,7 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::capture::Source;
+use crate::capture::{self, Source};
 use crate::obs::receiver::{self, News};
 use crate::process;
 use crate::protocol::{
@@ -82,6 +82,11 @@ impl Session {
                     if let Some(share) = share {
                         share.use_slot(None);
                     }
+                    self.tell(&Report::Done { n });
+                    return Some(Why::Stopped);
+                }
+                (Command::Encoders, None) => {
+                    self.tell(&Report::Encoders { work: capture::encoders() });
                     self.tell(&Report::Done { n });
                     return Some(Why::Stopped);
                 }
@@ -161,9 +166,9 @@ impl Session {
         let session = self.clone();
         thread::spawn(move || {
             let shown = session.clone();
-            let show = Box::new(move |picture| match shown.share.get() {
-                Some(share) => share.show(picture),
-                None => 1, // It is set before this thread starts.
+            let show = Box::new(move |picture| {
+                let share = shown.share.get().expect("it is set before this thread starts");
+                share.show(picture)
             });
             let why = source.run(&settings, show);
             session.finish(Some(why));

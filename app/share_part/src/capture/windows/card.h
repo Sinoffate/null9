@@ -1,0 +1,65 @@
+// Captures a screen or window on Windows, and encodes it on the graphics card if there is an
+// encoder that works. What mod.rs next to it calls.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+extern "C" {
+
+// The numbers are the same in mod.rs.
+enum Null9Encoder : int32_t { kProcessor = 0, kNvenc = 1, kOtherCard = 2, kAutomatic = 3 };
+
+struct Null9Source {
+  // An HWND, or 0 for a screen.
+  intptr_t window;
+  // Its number in the app's list.
+  int32_t screen;
+  bool with_cursor;
+  Null9Encoder encoder;
+  // From 1 to 5, only for NVENC.
+  int32_t preset;
+};
+
+struct Null9Wanted {
+  int32_t frame_rate;
+  // The most lines, or 0 for all.
+  int32_t height;
+  int32_t kbps;
+  bool key_frame;
+};
+
+struct Null9Picture {
+  // What encoded it. With kProcessor, nothing did yet, and it is in the three planes.
+  Null9Encoder encoder;
+  // What was captured.
+  int32_t width;
+  int32_t height;
+  // In microseconds. Only the difference between two of them means something.
+  int64_t time;
+  const uint8_t* data;
+  size_t length;
+  const uint8_t* planes[3];
+  int32_t strides[3];
+};
+
+enum Null9State : int32_t {
+  // It goes on, whether there was a picture or not.
+  kGoesOn = 0,
+  // The window was closed, or Windows does not let us capture this.
+  kEnded = 1,
+};
+
+struct Null9Capture;
+// Gets a picture that is only there until it returns.
+using Null9Take = void (*)(void* context, const Null9Picture* picture);
+
+// Null if there is not enough memory. Use a capture from one thread only.
+Null9Capture* null9_capture_open(const Null9Source* source);
+Null9State null9_capture_next(Null9Capture* capture, const Null9Wanted* wanted, Null9Take take,
+                              void* context);
+void null9_capture_close(Null9Capture* capture);
+
+// Whether an encoder works on any graphics card of this computer.
+bool null9_encoder_works(Null9Encoder encoder);
+}

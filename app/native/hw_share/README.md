@@ -1,8 +1,9 @@
 # Encoding shares on the graphics card
 
 Encodes H.264 on Windows with the graphics card, so that a share leaves the processor to the
-game or work that is shown ([#27](https://github.com/Sinoffate/null9/issues/27)). **The app
-does not use it yet.** Until it does, shares are encoded as VP8 on the processor.
+game or work that is shown ([#27](https://github.com/Sinoffate/null9/issues/27)). The
+[share part](../../share_part/README.md) uses it on Windows. **The app does not share with that
+yet.** Until it does, shares are encoded as VP8 on the processor.
 
 There are two ways to the card. Both find the encoder in the card's driver, so nothing of the
 makers ships with Null9, and the picture stays on the card until it is encoded.

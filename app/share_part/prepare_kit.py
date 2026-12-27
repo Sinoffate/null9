@@ -3,6 +3,7 @@
 
 - LiveKit's Rust kit, and the encryption for the connection from OBS, each with our small
   patch from patches/.
+- For Windows, NVIDIA's description of its driver's functions.
 - The WebRTC library. Without this, the kit's own build downloads it unchecked.
 
 Run it before the first build, and after a change here or in patches/.
@@ -43,6 +44,15 @@ WEBRTC = {
         "464c2aff2ff84f78e08c205a21cff82ef093a2532cf0bd800bb34347a0f0360c",
     ),
 }
+
+
+# NVIDIA's header, under the MIT licence, as FFmpeg keeps it. The same as in
+# ../native/hw_share/CMakeLists.txt, where a comment says more.
+NVENC_URL = (
+    "https://raw.githubusercontent.com/FFmpeg/nv-codec-headers/n12.0.16.1/"
+    "include/ffnvcodec/nvEncodeAPI.h"
+)
+NVENC_SHA256 = "808db2a21232839ee8a6057601f1964e90b20385f6dbf080f3cd33f6470c66c4"
 
 
 def download(url: str, sha256: str) -> bytes:
@@ -101,6 +111,15 @@ def main() -> None:
     for name, (version, sha256) in CRATES.items():
         get_crate(name, version, sha256)
     replace("webrtc", webrtc_sha256, fill_webrtc)
+
+    def fill_nvenc(folder: Path) -> Path:
+        target = folder / "nvenc"
+        target.mkdir()
+        (target / "nvEncodeAPI.h").write_bytes(download(NVENC_URL, NVENC_SHA256))
+        return target
+
+    if platform.system() == "Windows":
+        replace("nvenc", NVENC_SHA256, fill_nvenc)
 
 
 if __name__ == "__main__":

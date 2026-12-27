@@ -134,8 +134,9 @@ class Nvenc : public Encoder {
     changed_.notify_all();
   }
 
-  bool Take(Frame* frame) override {
-    const std::lock_guard lock(mutex_);
+  bool Take(Frame* frame, std::chrono::microseconds patience) override {
+    std::unique_lock lock(mutex_);
+    changed_.wait_for(lock, patience, [this] { return !done_.empty() || failure_.code; });
     if (done_.empty()) {
       ThrowFailure();
       return false;
@@ -276,13 +277,16 @@ class Nvenc : public Encoder {
         const std::lock_guard lock(mutex_);
         done_.push_back(std::move(frame));
         --busy_;
+        changed_.notify_all();
       }
     } catch (const Failure& failure) {
       const std::lock_guard lock(mutex_);
       failure_ = failure;
+      changed_.notify_all();
     } catch (const std::bad_alloc&) {
       const std::lock_guard lock(mutex_);
       failure_ = {E_OUTOFMEMORY, "copying a frame"};
+      changed_.notify_all();
     }
   }
 

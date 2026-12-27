@@ -3,6 +3,8 @@ name: Share part
 on:
   pull_request:
     paths: &paths
+      - "app/native/hdr_share/**"
+      - "app/native/hw_share/**"
       - "app/share_part/**"
       - ".github/workflows/share-part.yml"
   push:
@@ -86,7 +88,7 @@ jobs:
       # A test that hangs would otherwise use up all of the time above.
       - name: Test
         timeout-minutes: 20
-        run: cargo test --locked --no-fail-fast
+        run: cargo test --locked --no-fail-fast --features test_encoder
 
   dependencies:
     name: Share part dependencies

@@ -37,8 +37,10 @@ constexpr auto kLookEvery = std::chrono::seconds(1);
 // After a window changed size, how long to wait for a picture of the new size.
 constexpr auto kResizePatience = std::chrono::milliseconds(200);
 constexpr auto kPatience = std::chrono::seconds(2);
-// How long to leave it to flutter_webrtc after this failed.
+// How long to leave it to flutter_webrtc after this failed. Without flutter_webrtc, there is
+// no picture at all meanwhile.
 constexpr auto kPause = std::chrono::seconds(10);
+constexpr auto kShortPause = std::chrono::milliseconds(500);
 
 // Whether Windows lets us leave out the yellow frame that it draws around what is captured.
 bool MayHideFrame() {
@@ -97,7 +99,8 @@ class Session {
   Session(const Session&) = delete;
   Session& operator=(const Session&) = delete;
 
-  Answer Next(Brightness brightness, const std::function<void(const Planes&)>& take) {
+  // `take` gets what the picture was drawn with.
+  Answer Next(Brightness brightness, const std::function<void(ToSdr&, const OnCard&)>& take) {
     capture::Direct3D11CaptureFrame frame{nullptr};
     while (auto newer = pool_.TryGetNextFrame()) {
       if (frame) frame.Close();
@@ -121,7 +124,7 @@ class Session {
     const int width = std::min(size.Width, static_cast<int32_t>(about.Width));
     const int height = std::min(size.Height, static_cast<int32_t>(about.Height));
     if (width > 0 && height > 0) {
-      to_sdr_->Convert(texture.Get(), width, height, brightness, take);
+      take(*to_sdr_, to_sdr_->Draw(texture.Get(), width, height, brightness));
       has_picture_ = true;
     }
     frame.Close();
@@ -134,6 +137,9 @@ class Session {
     }
     return width > 0 && height > 0 ? Answer::kNew : Answer::kWait;
   }
+
+  bool has_picture() const { return has_picture_; }
+  ToSdr& to_sdr() { return *to_sdr_; }
 
   // Windows sends no other picture of a window that changed size and then stays still. The
   // last one is cut off at the old size, and only a new capture gives a whole one.
@@ -159,7 +165,41 @@ class HdrShareImpl : public HdrShare {
       : window_(window), screen_(std::move(screen)), options_(options) {}
 
   Answer Next(const std::function<void(const Planes&)>& take) override {
+    return Give([](ToSdr& to_sdr, const OnCard&, const auto& take_it) { to_sdr.Read(take_it); },
+                take);
+  }
+
+  Answer NextOnCard(const std::function<void(const OnCard&)>& take) override {
+    return Give([](ToSdr&, const OnCard& picture, const auto& take_it) { take_it(picture); },
+                take);
+  }
+
+  bool Again(const std::function<void(const Planes&)>& take) override {
+    if (!session_ || !session_->has_picture()) return false;
+    try {
+      session_->to_sdr().Read(take);
+      return true;
+    } catch (const winrt::hresult_error&) {
+      // Next() finds out why, and starts again.
+      return false;
+    }
+  }
+
+  int32_t failure() const override { return failure_; }
+
+ private:
+  // Gives the newest picture to `take` by way of `give`.
+  template <typename Picture, typename Way>
+  Answer Give(Way give, const std::function<void(const Picture&)>& take) {
     std::exception_ptr from_take;
+    const std::function<void(const Picture&)> careful = [&](const Picture& picture) {
+      try {
+        take(picture);
+      } catch (...) {
+        from_take = std::current_exception();
+        throw;
+      }
+    };
     try {
       const auto now = Clock::now();
       if (now < paused_until_) return Answer::kUseOrdinary;
@@ -170,13 +210,8 @@ class HdrShareImpl : public HdrShare {
       if (!display_) return Answer::kUseOrdinary;
       if (session_ && session_->IsStuck()) session_.reset();
       if (!session_) session_ = Start();
-      return session_->Next(brightness_, [&](const Planes& planes) {
-        try {
-          take(planes);
-        } catch (...) {
-          from_take = std::current_exception();
-          throw;
-        }
+      return session_->Next(brightness_, [&](ToSdr& to_sdr, const OnCard& picture) {
+        give(to_sdr, picture, careful);
       });
     } catch (...) {
       session_.reset();
@@ -185,19 +220,18 @@ class HdrShareImpl : public HdrShare {
       if (from_take) std::rethrow_exception(from_take);
       // For example, the graphics card was reset, or this Windows can't capture this.
       failure_ = winrt::to_hresult();
-      paused_until_ = Clock::now() + kPause;
+      paused_until_ = Clock::now();
+      paused_until_ += options_.on_every_screen ? Clock::duration(kShortPause) : kPause;
       return Answer::kUseOrdinary;
     }
   }
 
-  int32_t failure() const override { return failure_; }
-
- private:
   void Look() {
     displays_.Refresh();
     auto display = window_ ? displays_.Find(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST))
                            : displays_.Find(screen_);
-    if (!display || (!display->is_hdr && options_.test_peak == 0)) {
+    if (!display ||
+        (!display->is_hdr && options_.test_peak == 0 && !options_.on_every_screen)) {
       session_.reset();
       display_.reset();
       return;
@@ -210,7 +244,7 @@ class HdrShareImpl : public HdrShare {
     display_ = display;
     if (!display->is_hdr) {
       // Windows then gives ordinary white as 1, and nothing brighter.
-      brightness_ = {80, options_.test_peak};
+      brightness_ = {80, std::max(options_.test_peak, 80.0f)};
       return;
     }
     // Windows does not always know it. 200 nits is a typical setting.

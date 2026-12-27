@@ -25,7 +25,9 @@ pub struct Message {
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
-    /// Let the person choose what to share.
+    /// Say which encoders work on this computer, and end.
+    Encoders,
+    /// Share something. On Linux, the desktop lets the person choose what.
     Start(Settings),
     /// Get ready to take a stream from OBS instead.
     Receive(Stream),
@@ -68,7 +70,11 @@ pub enum Command {
 impl Command {
     fn makes_sense(&self) -> bool {
         match self {
-            Command::Start(settings) => !settings.name.is_empty() && settings.limits.make_sense(),
+            Command::Start(settings) => {
+                !settings.name.is_empty()
+                    && settings.limits.make_sense()
+                    && (1..=5).contains(&settings.preset)
+            }
             Command::Receive(stream) => !stream.name.is_empty() && stream.limits.make_sense(),
             Command::Open { port, password } => *port != 0 && password.0.len() >= 32,
             // One key must never encrypt two things.
@@ -79,7 +85,7 @@ impl Command {
             Command::Connect { track, sound, .. } => {
                 !track.is_empty() && sound.as_ref().is_none_or(|name| !name.is_empty())
             }
-            Command::Hold(_) | Command::Alive | Command::Stop => true,
+            Command::Encoders | Command::Hold(_) | Command::Alive | Command::Stop => true,
         }
     }
 }
@@ -91,6 +97,40 @@ pub struct Settings {
     pub name: String,
     pub cursor: bool,
     pub limits: Limits,
+    /// What the person chose in the app, on Windows.
+    #[serde(default)]
+    pub what: Option<What>,
+    #[serde(default)]
+    pub encoder: Encoder,
+    /// NVIDIA's name for how much work goes into each picture, from P1 to P5.
+    #[serde(default = "best_preset")]
+    pub preset: u8,
+}
+
+fn best_preset() -> u8 {
+    5
+}
+
+/// Something to share on Windows, as the app's list names it.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum What {
+    Screen(i32),
+    Window(i64),
+}
+
+/// What encodes the pictures. If the chosen one does not work, the next best does it, and in
+/// the end the processor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Encoder {
+    #[default]
+    Automatic,
+    /// NVIDIA's own.
+    Nvenc,
+    /// The one that the card's maker added to Windows.
+    Card,
+    Processor,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -204,6 +244,10 @@ pub enum Report {
     Done { n: u64 },
     /// Something is wrong with what OBS sends. The share goes on, or keeps waiting.
     Problem { what: Problem },
+    /// These encoders work, best first.
+    Encoders { work: Vec<Encoder> },
+    /// This encodes the pictures from now on. Before the first of these, it is the processor.
+    EncodedBy { encoder: Encoder },
     /// The person chose something, or a stream has begun, and this is its size.
     Chosen { width: u32, height: u32 },
     /// Connected to the media server, and not sending yet.
@@ -279,8 +323,27 @@ mod tests {
         let limits = Limits { frame_rate: 60, height: Some(1080), kbps: 8000 };
         let [limit, start] = with_limits(r#"{"frame_rate":60,"height":1080,"kbps":8000}"#);
         assert_eq!(read(&limit), Ok(Command::Limit(limits)));
-        let settings = Settings { name: "a:b:share".into(), cursor: true, limits };
-        assert_eq!(read(&start), Ok(Command::Start(settings)));
+        let settings = Settings {
+            name: "a:b:share".into(),
+            cursor: true,
+            limits,
+            what: None,
+            encoder: Encoder::Automatic,
+            preset: 5,
+        };
+        assert_eq!(read(&start), Ok(Command::Start(settings.clone())));
+        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3"#;
+        let settings = Settings {
+            what: Some(What::Window(197412)),
+            encoder: Encoder::Nvenc,
+            preset: 3,
+            ..settings
+        };
+        assert_eq!(
+            read(&start.replace(r#""name":"a:b:share""#, more)),
+            Ok(Command::Start(settings))
+        );
+        assert_eq!(read(r#"{"n":1,"do":"encoders"}"#), Ok(Command::Encoders));
         assert_eq!(
             read(
                 r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w"}}}"#
@@ -389,6 +452,10 @@ mod tests {
         let [_, start] = with_limits(r#"{"frame_rate":30,"height":null,"kbps":1}"#);
         assert!(read(&start).is_ok());
         assert_eq!(read(&start.replace("a:b:share", "")), Err(Refused));
+        for more in [r#""preset":0"#, r#""preset":6"#, r#""encoder":"best""#, r#""what":{}"#] {
+            let start = start.replace(r#""cursor":true"#, &format!(r#""cursor":true,{more}"#));
+            assert_eq!(read(&start), Err(Refused), "{more}");
+        }
     }
 
     #[test]
@@ -434,6 +501,14 @@ mod tests {
             r#"{"is":"chosen","width":640,"height":360}"#
         );
         assert_eq!(text(Report::Encrypted), r#"{"is":"encrypted"}"#);
+        assert_eq!(
+            text(Report::Encoders { work: vec![Encoder::Nvenc, Encoder::Card] }),
+            r#"{"is":"encoders","work":["nvenc","card"]}"#
+        );
+        assert_eq!(
+            text(Report::EncodedBy { encoder: Encoder::Processor }),
+            r#"{"is":"encoded_by","encoder":"processor"}"#
+        );
         assert_eq!(
             text(Report::Ended { why: Why::NothingChosen }),
             r#"{"is":"ended","why":"nothing_chosen"}"#
