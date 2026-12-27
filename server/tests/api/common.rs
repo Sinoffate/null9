@@ -316,6 +316,15 @@ impl Live {
         assert!(done.is_ok(), "wanted {wanted}, last was {last}");
     }
 
+    pub async fn next_presence(&mut self) -> Value {
+        loop {
+            let message = self.next_of_any().await;
+            if message["type"] == "presence" {
+                return message;
+            }
+        }
+    }
+
     /// Waits for the next news about who is talking.
     pub async fn next_talking(&mut self) -> Value {
         loop {

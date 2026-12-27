@@ -7,6 +7,7 @@ import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'encryption_sign.dart';
 import 'join_call.dart';
+import 'share_volume.dart';
 import 'trust_words.dart';
 import 'watch_parts.dart';
 
@@ -133,7 +134,13 @@ class WatchingView extends StatelessWidget {
         builder: (context, box) {
           final isShown = areViewersShown(settings);
           final hasRoomBeside = box.maxWidth >= 640;
-          final viewers = _Viewers(session: session, share: share);
+          final isBelow = !isEnded && (isPhone || isShown) && !hasRoomBeside;
+          final viewers = _Viewers(
+            session: session,
+            share: share,
+            // Large text leaves no other room for it there.
+            hasVolume: isBelow && share.hasSound,
+          );
           final place = _channel == null ? '' : 'in ${_channel!.name}';
           final heading = Container(
             constraints: const BoxConstraints(minHeight: 64),
@@ -226,8 +233,9 @@ class WatchingView extends StatelessWidget {
               heading,
               ?tabs,
               Expanded(flex: 3, child: picture),
-              if (!isEnded && (isPhone || isShown) && !hasRoomBeside)
-                Expanded(flex: 2, child: viewers),
+              if (share.hasSound && !isBelow)
+                ShareVolume(session: session, share: share),
+              if (isBelow) Expanded(flex: 2, child: viewers),
             ],
           );
           return Row(
@@ -251,15 +259,21 @@ class WatchingView extends StatelessWidget {
 }
 
 class _Viewers extends StatelessWidget {
-  const _Viewers({required this.session, required this.share});
+  const _Viewers({
+    required this.session,
+    required this.share,
+    required this.hasVolume,
+  });
 
   final Session session;
   final WatchedShare share;
+  final bool hasVolume;
 
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(20),
     children: [
+      if (hasVolume) ShareVolume(session: session, share: share),
       Semantics(
         header: true,
         child: Text(
@@ -586,8 +600,11 @@ class WatchPanel extends StatelessWidget {
                     ],
                   ),
                   Text(
-                    'You are not in voice. You hear nobody, and nobody hears '
-                    'you.',
+                    now.any((one) => one.hasSound)
+                        ? 'You are not in voice. You hear only what is shared, '
+                              'and nobody hears you.'
+                        : 'You are not in voice. You hear nobody, and nobody '
+                              'hears you.',
                     style: TextStyle(fontSize: 14, color: palette.listMuted),
                   ),
                   Row(

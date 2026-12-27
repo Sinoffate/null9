@@ -25,8 +25,16 @@ import 'package:null9/call/overdue.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/steady_recording.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/sounds/arrivals.dart';
+import 'package:null9/sounds/call_sounds.dart';
+import 'package:null9/sounds/own_sounds.dart';
+import 'package:null9/sounds/tone_choice.dart';
+import 'package:null9/sounds/tone_player.dart';
+import 'package:null9/sounds/tones.dart';
+import 'package:null9/voice_input/voice_input.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
+import '../test/voice_input/fake_microphone.dart';
 import 'plain_connection.dart';
 import 'two_microphones.dart';
 
@@ -237,6 +245,20 @@ Future<List<({int packets, int bytes})>> _voiceSent(
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
   return sent;
+}
+
+/// Writes down which sounds would play.
+class _SilentPlayer implements TonePlayer {
+  final played = <Tone>[];
+
+  @override
+  Future<bool> play(Tone tone, ToneChoice choice, {String? speakerId}) async {
+    played.add(tone);
+    return true;
+  }
+
+  @override
+  OwnSounds get own => throw UnimplementedError();
 }
 
 class _FakeAccess implements MicrophoneAccess {
@@ -881,6 +903,53 @@ void main() {
     );
   });
 
+  testWidgets('a lost connection does not sound like someone joining', (
+    tester,
+  ) async {
+    final voice = VoiceInput(
+      calls: a,
+      watcher: null,
+      test: FakeTest(),
+      save: (_) async {},
+    );
+    final player = _SilentPlayer();
+    final sounds = CallSounds(voice: voice, player: player);
+    addTearDown(() {
+      sounds.dispose();
+      voice.dispose();
+    });
+    Future<void> settle() => Future<void>.delayed(
+      Arrivals.pause + const Duration(milliseconds: 500),
+    );
+
+    await b.join(_access(1));
+    await a.join(_access(0));
+    await _until('a sees b', () => a.other != null);
+    await settle();
+    expect(player.played, [Tone.join], reason: 'b was there already');
+
+    for (final person in [a, b]) {
+      await person.room!.sendSimulateScenario(fullReconnect: true);
+      await _until(
+        'the connection is lost',
+        () => person.state.value.phase == CallPhase.reconnecting,
+      );
+      await _until(
+        'it is back',
+        () => person.state.value.phase == CallPhase.inCall && a.other != null,
+      );
+      await settle();
+    }
+    expect(player.played, [Tone.join]);
+
+    await b.leave();
+    await _until('b is gone', () => a.other == null);
+    await Future<void>.delayed(Arrivals.grace + const Duration(seconds: 1));
+    await b.join(_access(1));
+    await _until('a sees b again', () => a.other != null);
+    expect(player.played, [Tone.join, Tone.arrive]);
+  });
+
   testWidgets('levels and limits survive a rebuilt connection', (tester) async {
     await bothJoin();
     final sources = await a.shareSources();
@@ -1014,6 +1083,30 @@ void main() {
       expect(report.values['bytesSent'] ?? 0, 0);
     }
     await recording.stop();
+  });
+
+  testWidgets('no program records once a call is over, or never began', (
+    tester,
+  ) async {
+    await addTwoMicrophones();
+    await chooseForSystem('Null9TestSecond');
+    Future<void> isClosed(String when) async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(await microphonesInUse(), isEmpty, reason: when);
+    }
+
+    final microphone = await GatedMicrophone.open(() => false);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(await microphonesInUse(), {'Null9TestSecond'});
+    await microphone.stop();
+    await isClosed('after one that was never sent');
+    for (final wait in [0, 100, 1000]) {
+      a = LiveKitCallService();
+      await a.join(_access(0));
+      await Future<void>.delayed(Duration(milliseconds: wait));
+      await a.leave();
+      await isClosed('$wait ms after joining');
+    }
   });
 
   testWidgets('joining for push to talk never opens the microphone', (

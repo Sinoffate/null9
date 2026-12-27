@@ -330,8 +330,8 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | --- | --- |
 | App | Start: its name in the call, size and speed limits. The desktop then asks the person |
 | App | Or, for [a stream from OBS](obs-streams.md): the same, then the port and the password to wait with |
-| App | Connect: address and token. The first time, and again after the connection broke |
-| App | A key for a slot. Use this slot, or the one without a key. Overwrite this slot |
+| App | Connect: address and token, and for a stream with sound the name of its track. The first time, and again after the connection broke |
+| App | A key for a slot, and for a stream with sound another one for that. Use this slot, or the one without a key. Overwrite this slot |
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
 | Share part | Did what the message with this number asked |

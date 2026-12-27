@@ -95,8 +95,10 @@ void main() {
     folder: () async => home,
     downloads: from ?? Uri.parse('http://127.0.0.1:${server.port}/'),
     stall: const Duration(milliseconds: 400),
-    isSigned: ({required list, required signature}) async =>
-        knownKeys.any((key) => signature == '$key ${sha256.convert(list)}'),
+    isSigned: ({required list, required signature, required isTest}) async =>
+        (isTest ? {'test'} : knownKeys).any(
+          (key) => signature == '$key ${sha256.convert(list)}',
+        ),
   );
 
   Future<CheckedUpdate> fetch(
@@ -157,6 +159,48 @@ void main() {
     pages['/0.5.0/null9-update.json'] = utf8.encode('{}');
     await expectRefused(fetch(['0.5.0', '0.4.0', '0.3.0']), 'signature');
     expect(asked.where((path) => path.endsWith(_file)), isEmpty);
+  });
+
+  test('takes each kind of version only with the key for its kind', () async {
+    publish('0.3.0-test.2', key: 'test');
+    final update = await fetch(['0.3.0-test.2']);
+    expect(update.version, _v('0.3.0-test.2'));
+    await update.delete();
+    // Whoever has the test key, which GitHub holds, can't make a stable version.
+    publish('0.3.0', key: 'test');
+    await expectRefused(fetch(['0.3.0']), 'signature');
+    for (final key in ['main', 'backup']) {
+      publish('0.3.0-test.3', key: key);
+      await expectRefused(fetch(['0.3.0-test.3']), 'signature');
+    }
+    // Nor pass one kind off as the other.
+    publish('0.3.0', key: 'test', listed: '0.3.0-test.2');
+    await expectRefused(fetch(['0.3.0']), 'signature');
+    publish('0.3.0-test.4', key: 'test', listed: '0.3.0');
+    await expectRefused(fetch(['0.3.0-test.4']), 'signature');
+  });
+
+  test('goes back only from a test version, and only so far', () async {
+    for (final version in ['0.2.0', '0.3.0', '0.3.1']) {
+      publish(version);
+    }
+    publish('0.4.0-test.1', key: 'test');
+    Future<CheckedUpdate> goBack(
+      List<String> releases, {
+      String installed = '0.4.0-test.2',
+    }) => download().fetch(
+      [for (final version in releases) _v(version)],
+      installed: _v(installed),
+      backTo: _v('0.3.0'),
+    );
+    final update = await goBack(['0.4.0-test.1', '0.3.1', '0.3.0', '0.2.0']);
+    expect(update.version, _v('0.3.1'));
+    await update.delete();
+    await expectRefused(goBack(['0.4.0-test.1', '0.2.0']), 'No newer version');
+    await expectRefused(
+      goBack(['0.3.1', '0.3.0'], installed: '0.4.0'),
+      'No newer version',
+    );
   });
 
   test('gets past a replaced key, even after skipping a release', () async {

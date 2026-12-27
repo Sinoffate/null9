@@ -18,6 +18,7 @@ import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/raise_window.dart';
@@ -26,6 +27,7 @@ import 'call_bar.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
+import 'channel_settings.dart';
 import 'join_call.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
@@ -142,7 +144,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Does what the button for [action] does, with the same limits.
   void _onHotkey(HotkeyAction action) {
-    final call = CallActions(context, _session);
+    final call = CallActions(context, _session, widget.settings);
     switch (action) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
@@ -475,6 +477,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 serverId: server.id,
                 channelId: channel.id,
               ),
+            if (channel.may('manage_channels'))
+              IconButton(
+                tooltip: 'Channel settings',
+                onPressed: () => unawaited(
+                  showChannelSettings(
+                    context,
+                    session,
+                    channel,
+                    open: _openServer,
+                  ),
+                ),
+                icon: const Icon(Icons.settings_outlined),
+              ),
           ],
         ),
         Expanded(
@@ -663,9 +678,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
           _notices(),
-          Expanded(child: page),
+          Expanded(child: Backdrop(child: page)),
           CallBar(
             session: _session,
+            settings: widget.settings,
             onOpen: _openCall,
             onWatch: _openWatched,
             isPhone: true,
@@ -735,6 +751,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             CallBar(
               session: _session,
+              settings: widget.settings,
               onOpen: _openCall,
               onWatch: _openWatched,
             ),
@@ -747,11 +764,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         children: [
           _notices(),
           Expanded(
-            child:
-                pane ??
-                (hasThread && !isThreadBeside
-                    ? _threadView(isPhone: false)
-                    : _channelView(isPhone: false)),
+            child: Backdrop(
+              child:
+                  pane ??
+                  (hasThread && !isThreadBeside
+                      ? _threadView(isPhone: false)
+                      : _channelView(isPhone: false)),
+            ),
           ),
         ],
       ),
@@ -810,6 +829,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           open: _openServer,
           child: CallPlaces(
             session: _session,
+            settings: widget.settings,
             openCall: _openCall,
             openVerified: _openVerified,
             watch: _watch,
@@ -1084,8 +1104,8 @@ class _ServerTab extends StatelessWidget {
     final palette = context.palette;
     final isOpen = server.id == session.serverId;
     final hasUnread = !isOpen && session.hasUnread(server.id);
-    const corner = Radius.circular(10);
-    const shape = BorderRadius.only(topLeft: corner, topRight: corner);
+    final corner = palette.corners.topLeft;
+    final shape = BorderRadius.only(topLeft: corner, topRight: corner);
     return Semantics(
       button: true,
       selected: isOpen,

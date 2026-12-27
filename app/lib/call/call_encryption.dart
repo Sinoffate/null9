@@ -72,7 +72,7 @@ class CallEncryption extends E2EEManager {
   // track is published under the name of its keys.
 
   /// How the names of such tracks begin. They are never opened with a key of the call.
-  static const _ownKeys = ['watch:', 'whisper:'];
+  static const _ownKeys = ['watch:', 'watch-sound:', 'whisper:'];
 
   final _sentWith = <LocalTrack, SentKeys>{};
   final _receivedWith =
@@ -156,10 +156,13 @@ class CallEncryption extends E2EEManager {
         own.sender == sender &&
         own.source == event.publication.source &&
         // The server says what the source is, but not what kind of track this is.
-        (own.source == TrackSource.microphone) ==
-            (event.track is RemoteAudioTrack);
+        _isSound(own.source) == (event.track is RemoteAudioTrack);
     return isIt ? (name: name, keys: own.keys) : null;
   }
+
+  static bool _isSound(TrackSource source) =>
+      source == TrackSource.microphone ||
+      source == TrackSource.screenShareAudio;
 
   /// Whether what we send on [track] has the keys that it should have.
   bool _hasRightKeys(Track track) =>
@@ -167,9 +170,11 @@ class CallEncryption extends E2EEManager {
       keys == null ||
       _own[track]?.keys == (_sentWith[track]?.keys ?? _voiceKeys(track));
 
-  /// The keys of the call, unless [track] is a picture. Those always have their own.
+  /// The keys of the call, if [track] is a microphone. A share always has its own.
   MediaKeys? _voiceKeys(LocalTrack track) =>
-      track is LocalAudioTrack ? keys : null;
+      track is LocalAudioTrack && track.source == TrackSource.microphone
+      ? keys
+      : null;
 
   Future<void> _sendWith(MediaKeys keys, int slot) async {
     for (final sender in _senders.values.toList()) {

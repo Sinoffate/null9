@@ -44,6 +44,37 @@ Future<Future<void> Function()> plugIn(String name) async {
   return unplug;
 }
 
+/// Adds a microphone that hears only what is played on the speaker `<name>Room`, until the
+/// test ends.
+Future<void> addMicrophoneInRoom(String name) async {
+  await addSpeaker('${name}Room');
+  final module = await _pactl([
+    'load-module',
+    'module-remap-source',
+    'master=${name}Room.monitor',
+    'source_name=$name',
+    'source_properties=device.description=$name',
+  ]);
+  addTearDown(() => _pactl(['unload-module', module]));
+}
+
+/// Makes this the speaker that the system chooses, until the test ends.
+Future<void> chooseSpeaker(String name) async {
+  final before = await _pactl(['get-default-sink']);
+  addTearDown(() => _pactl(['set-default-sink', before]));
+  await _pactl(['set-default-sink', name]);
+}
+
+/// Adds a speaker that no microphone hears, until the test ends.
+Future<void> addSpeaker(String name) async {
+  final module = await _pactl([
+    'load-module',
+    'module-null-sink',
+    'sink_name=$name',
+  ]);
+  addTearDown(() => _pactl(['unload-module', module]));
+}
+
 /// Makes this the microphone that the system chooses, until the test ends.
 Future<void> chooseForSystem(String name) async {
   final before = await _pactl(['get-default-source']);
