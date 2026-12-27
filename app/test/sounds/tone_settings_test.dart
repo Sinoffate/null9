@@ -55,6 +55,7 @@ void main() {
     WidgetTester tester, {
     Map<Tone, ToneChoice> initial = const {},
     double width = 700,
+    List<(Tone, Tone)> pairs = ToneSettings.microphone,
   }) async {
     player = _FakePlayer();
     choices = initial;
@@ -69,6 +70,7 @@ void main() {
               child: SingleChildScrollView(
                 child: StatefulBuilder(
                   builder: (context, setState) => ToneSettings(
+                    pairs: pairs,
                     choices: choices,
                     onChanged: (changed) => setState(() => choices = changed),
                     player: player,
@@ -146,7 +148,7 @@ void main() {
     await choose(tester, Tone.unmute, 'Choose a file…');
     expect(
       find.text(
-        "Mute and Unmute sound the same, so you can't tell them apart.",
+        '"Mute" and "Unmute" sound the same, so you can\'t tell them apart.',
       ),
       findsOneWidget,
     );
@@ -218,5 +220,34 @@ void main() {
     expect(find.byTooltip('Play Unmute'), findsOneWidget);
     expect(find.semantics.byValue('Volume for Unmute, 50%'), findsOne);
     handle.dispose();
+  });
+
+  testWidgets('each sound for joining can be turned off by its volume', (
+    tester,
+  ) async {
+    await show(tester, pairs: ToneSettings.joining);
+    expect(find.text('You join'), findsOneWidget);
+    await tester.drag(find.byType(Slider).last, const Offset(-600, 0));
+    await tester.pumpAndSettle(const Duration(milliseconds: 10));
+    expect(choices.keys, [Tone.arrive]);
+    expect(choices[Tone.arrive]!.volume, 0);
+    expect(find.text('Off'), findsOneWidget);
+    final play = find.widgetWithIcon(IconButton, Icons.play_arrow);
+    expect(tester.widget<IconButton>(play.last).onPressed, isNull);
+    expect(tester.widget<IconButton>(play.first).onPressed, isNotNull);
+  });
+
+  testWidgets('going back to the original leaves other sounds alone', (
+    tester,
+  ) async {
+    const soft = ToneChoice(style: ToneStyle.soft);
+    const all = {Tone.mute: soft, Tone.join: soft};
+    await show(tester, initial: all, pairs: ToneSettings.joining);
+    await tester.tap(reset);
+    await tester.pumpAndSettle();
+    expect(choices, {Tone.mute: soft});
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(choices, all);
   });
 }

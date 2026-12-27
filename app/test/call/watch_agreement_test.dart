@@ -48,6 +48,8 @@ class _Sharer extends Fake implements SpeakerGroup {
   @override
   Uint8List mediaKey() => Uint8List(32)..[0] = 100 + now;
   @override
+  Uint8List soundKey() => Uint8List(32)..[0] = 200 + now;
+  @override
   List<CallMember> members() => [
     CallMember(identity: _me, deviceKey: Uint8List(1)),
     ...others,
@@ -96,6 +98,8 @@ class _Viewer extends Fake implements ListenerGroup {
   Uint8List confirmationTag() => Uint8List(2);
   @override
   Uint8List mediaKey() => Uint8List(32)..[0] = 100 + now;
+  @override
+  Uint8List soundKey() => Uint8List(32)..[0] = 200 + now;
   @override
   List<CallMember> members() => [
     CallMember(identity: _ben, deviceKey: Uint8List.fromList([sharerKey])),
@@ -257,7 +261,7 @@ void main() {
         'group_info': base64Encode(Uint8List(4)),
       });
       expect(host.devices.single.isDisposed, isTrue);
-      expect(share.group!.keyName, 'watch:${id()}');
+      expect(share.group!.nameOf(WatchTrack.picture), 'watch:${id()}');
       receive(id(), 'watch_started');
       offer(_ben, 1, 2);
       expect(groups.single.letInNow, [1]);
@@ -500,11 +504,12 @@ void main() {
         used = [];
         share.group!.giveKeysTo(
           MediaKeys(
-            me: share.group!.keyName,
+            me: share.group!.nameOf(WatchTrack.picture),
             write: (_, _, _) async {},
             use: (slot) async => used.add(slot),
             onFailed: () {},
           ),
+          WatchTrack.picture,
         );
       }
 
@@ -544,12 +549,12 @@ void main() {
         startWithBen();
         part = FakeKeyHolder();
         final keys = MediaKeys(
-          me: share.group!.keyName,
+          me: share.group!.nameOf(WatchTrack.picture),
           write: (_, _, _) async {},
           use: (_) async {},
           onFailed: () {},
         );
-        share.group!.giveKeysTo(keys);
+        share.group!.giveKeysTo(keys, WatchTrack.picture);
         unawaited(keys.lend(part, keys.me));
         await tester.pump();
         host.sent.clear();

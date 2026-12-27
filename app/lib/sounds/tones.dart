@@ -4,7 +4,7 @@ import 'dart:typed_data';
 /// Samples a second.
 const toneRate = 48000;
 
-/// The sounds that say what just happened to the person's own microphone or sound.
+/// The sounds that say what just happened in the person's call.
 ///
 /// They are worked out here, so there are no sound files with a licence of their own.
 /// Closing falls in pitch and opening rises, and deafening has a note more. None is lower
@@ -13,14 +13,25 @@ enum Tone {
   mute('Mute', [660, 440]),
   unmute('Unmute', [440, 660]),
   deafen('Deafen', [587, 440, 330]),
-  undeafen('Undeafen', [330, 440, 587]);
+  undeafen('Undeafen', [330, 440, 587]),
 
-  const Tone(this.title, this._notes);
+  /// This person is in the call now. A note more than any other, so that nobody takes it
+  /// for being heard again.
+  join('You join', [392, 523, 659, 784], minVolume: 0),
+
+  /// Someone else is. It falls and rises again, unlike the sounds about the microphone.
+  arrive('Someone joins', [784, 587, 784], minVolume: 0);
+
+  const Tone(this.title, this._notes, {this.minVolume = 0.1});
 
   final String title;
 
   /// In hertz.
   final List<double> _notes;
+
+  /// Muting and deafening are never silent by themselves. Someone who hears "mute" but not
+  /// "unmute" would believe that they are muted. Those can only be turned off together.
+  final double minVolume;
 
   /// Of the loudest possible sound, so that the usual volume of a half is a quiet one.
   static const _loudness = 0.4;

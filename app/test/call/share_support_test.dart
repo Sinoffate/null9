@@ -12,6 +12,22 @@ void main() {
     expect(support.desktopAsks, isFalse);
   });
 
+  for (final (version, isThere) in [
+    ('"Windows 11 Pro" 10.0 (Build 26100)', true),
+    ('"Windows 10 Home" 10.0 (Build 19041)', true),
+    ('"Windows 10 Home" 10.0 (Build 18363)', false),
+    ('', false),
+  ]) {
+    test('Windows shares sound if it can leave out the call: $version', () {
+      final support = ShareSupport.detect(
+        operatingSystem: 'windows',
+        environment: {},
+        systemVersion: version,
+      );
+      expect(support.sound, isThere);
+    });
+  }
+
   test('Linux with X11 shares screens and windows', () {
     final support = ShareSupport.detect(
       operatingSystem: 'linux',

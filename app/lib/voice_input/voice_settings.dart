@@ -50,7 +50,7 @@ class VoiceSettings {
         if (tones is Map)
           for (final tone in Tone.values)
             if (tones[tone.name] case final choice?)
-              tone: ToneChoice.fromJson(choice),
+              tone: ToneChoice.fromJson(tone, choice),
       },
     );
   }
@@ -75,10 +75,11 @@ class VoiceSettings {
   /// How to take background noise out of the microphone.
   final NoiseSuppression noise;
 
-  /// Whether muting and deafening make a sound that only this person hears.
+  /// Whether muting and deafening make a sound that only this person hears. The sounds for
+  /// joining are turned off by their volume.
   final bool sounds;
 
-  /// The person's own choices among those sounds. The others are as they came.
+  /// The person's own choices among the sounds of a call. The others are as they came.
   final Map<Tone, ToneChoice> tones;
 
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);

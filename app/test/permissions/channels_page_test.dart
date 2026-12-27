@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
@@ -302,12 +301,12 @@ void main() {
     ];
     await it.openSettings(tester, 'Channel permissions');
     await tapOn(tester, find.byTooltip('More for netcode'));
-    expect(find.text('Change sound'), findsNothing);
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Channel settings'));
+    expect(find.byType(DropdownButtonFormField<SoundMode>), findsNothing);
+    await tapOn(tester, button('Cancel'));
     await choosePlace(tester, 'Staff room');
     await tapOn(tester, find.byTooltip('More for Staff room'));
-    await tapOn(tester, find.text('Change sound'));
+    await tapOn(tester, find.text('Channel settings'));
     expect(find.text('80 kbps'), findsOneWidget);
     expect(find.text('People in the call switch at once.'), findsOneWidget);
     await choose(tester, SoundMode, 'Opus for voice');

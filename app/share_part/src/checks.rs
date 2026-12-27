@@ -10,6 +10,12 @@ pub fn is_allowed(mime_type: &str) -> bool {
     ["video/VP8", "video/H264"].iter().any(|codec| codec.eq_ignore_ascii_case(mime_type))
 }
 
+/// Whether a codec keeps what is heard out of the sizes of its packets. Our patch to the kit
+/// asks for a constant bitrate for this one alone.
+pub fn is_allowed_for_sound(mime_type: &str) -> bool {
+    mime_type.eq_ignore_ascii_case("audio/opus")
+}
+
 /// Follows whether the encryption of one connection works.
 ///
 /// The media library drops every picture that it can't encrypt. This decides which pictures
@@ -126,6 +132,14 @@ mod tests {
         assert!(is_allowed("video/VP8") && is_allowed("video/h264"));
         for codec in ["video/VP9", "video/AV1", "video/H265", "video/VP80", "audio/opus", ""] {
             assert!(!is_allowed(codec), "{codec}");
+        }
+    }
+
+    #[test]
+    fn allows_one_codec_for_sound() {
+        assert!(is_allowed_for_sound("audio/opus") && is_allowed_for_sound("audio/OPUS"));
+        for codec in ["audio/PCMU", "audio/CN", "audio/red", "audio/opus2", "video/VP8", ""] {
+            assert!(!is_allowed_for_sound(codec), "{codec}");
         }
     }
 

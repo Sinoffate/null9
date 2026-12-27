@@ -1,5 +1,3 @@
-//! Captures what the person chose in the desktop's own window.
-
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -10,19 +8,8 @@ use livekit::webrtc::desktop_capturer::{
 use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::prelude::I420Buffer;
 
+use super::Show;
 use crate::protocol::{Settings, Why};
-
-/// Gets each captured picture, and says how many to capture in a second from now on.
-pub type Show = Box<dyn FnMut(I420Buffer) -> u32 + Send>;
-
-/// Where the pictures come from. The tests use a made-up source.
-pub trait Source: Send + 'static {
-    /// Gives each picture to `show` until the capture ends, and returns why it ended.
-    fn run(self, settings: &Settings, show: Show) -> Why;
-}
-
-/// Linux under Wayland: the desktop asks the person what to share.
-pub struct Desktop;
 
 /// How long the capture may give no picture before we take it as ended. The media library
 /// repeats the last picture of a window that does not change.
@@ -39,7 +26,7 @@ enum State {
     Failed,
 }
 
-impl Source for Desktop {
+impl super::Source for super::Desktop {
     fn run(self, settings: &Settings, mut show: Show) -> Why {
         // This kind lets the desktop offer both screens and windows.
         let mut options = DesktopCapturerOptions::new(DesktopCaptureSourceType::Generic);

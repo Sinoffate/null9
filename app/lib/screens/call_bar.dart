@@ -6,6 +6,7 @@ import '../call/call_service.dart';
 import '../call/watching.dart' hide Watching;
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
+import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
 import '../voice_input/voice_input.dart';
@@ -33,7 +34,13 @@ Future<void> attemptCall(
   }
 }
 
-Future<void> pickShare(BuildContext context, Session session) async {
+const _shareSound = 'share.sound';
+
+Future<void> pickShare(
+  BuildContext context,
+  Session session,
+  Settings settings,
+) async {
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
@@ -41,10 +48,14 @@ Future<void> pickShare(BuildContext context, Session session) async {
       limits: session.shareLimits,
       limitsInWords: _inWords(session.screenLimits),
       channelName: session.callChannel?.name,
+      startsWithSound: settings.choice<bool>(_shareSound) ?? false,
       sendTest: session.api.testUpload,
     ),
   );
   if (choice == null || !context.mounted) return;
+  if (choice.withSound case final withSound?) {
+    settings.setChoice(_shareSound, withSound ? true : null);
+  }
   await attemptCall(
     context,
     () => session.calls.startShare(
@@ -52,6 +63,7 @@ Future<void> pickShare(BuildContext context, Session session) async {
       frameRate: choice.frameRate,
       height: choice.height,
       maxKbps: choice.maxKbps,
+      withSound: choice.withSound ?? false,
     ),
   );
 }
@@ -71,10 +83,11 @@ String? _inWords(ScreenLimits limits) {
 /// What a person can do to their call right now, by a button or by a hotkey. Null is what
 /// they can't do.
 class CallActions {
-  CallActions(this._context, this._session);
+  CallActions(this._context, this._session, this._settings);
 
   final BuildContext _context;
   final Session _session;
+  final Settings _settings;
 
   CallService get _calls => _session.calls;
   CallState get _state => _calls.state.value;
@@ -109,7 +122,7 @@ class CallActions {
   /// Asks what to share. Nothing is shared before the person chooses.
   Future<void> Function()? get share =>
       _state.phase == CallPhase.inCall && !isSharing && canShare(_calls)
-      ? () => pickShare(_context, _session)
+      ? () => pickShare(_context, _session, _settings)
       : null;
 
   Future<void> leave() => attemptCall(_context, _session.leaveCall);
@@ -120,6 +133,7 @@ class CallBar extends StatelessWidget {
   const CallBar({
     super.key,
     required this.session,
+    required this.settings,
     required this.onOpen,
     required this.onWatch,
     this.isPhone = false,
@@ -127,6 +141,7 @@ class CallBar extends StatelessWidget {
   });
 
   final Session session;
+  final Settings settings;
 
   /// Opens the voice channel.
   final VoidCallback onOpen;
@@ -170,7 +185,7 @@ class CallBar extends StatelessWidget {
       builder: (context, _) {
         final state = calls.state.value;
         final isIn = state.phase == CallPhase.inCall;
-        final actions = CallActions(context, session);
+        final actions = CallActions(context, session, settings);
         final maySpeak = actions.maySpeak;
         final isJoining =
             state.phase == CallPhase.joining || state.phase == CallPhase.idle;
