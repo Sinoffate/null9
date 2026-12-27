@@ -678,6 +678,12 @@ class FakeNull9Api implements Null9Api {
     return grant;
   }
 
+  @override
+  Future<ShareGrant> shareInCall(String channelId) async {
+    _check('share $channelId');
+    return const ShareGrant(url: 'wss://share.example', token: 'share token');
+  }
+
   NotificationSettings notifications = const NotificationSettings();
 
   /// Holds back the notification settings until it completes.

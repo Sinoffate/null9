@@ -19,7 +19,7 @@ if [ -z "$version" ]; then
   exit 1
 fi
 
-missing=$(LD_LIBRARY_PATH=$here/lib ldd "$here/null9" "$here"/lib/*.so 2>/dev/null | sed -n 's/^\t\(.*\) => not found$/\1/p' | sort -u)
+missing=$(LD_LIBRARY_PATH=$here/lib ldd "$here/null9" "$here/null9-share" "$here"/lib/*.so 2>/dev/null | sed -n 's/^\t\(.*\) => not found$/\1/p' | sort -u)
 if [ -n "$missing" ]; then
   echo "Your system does not have these libraries that Null9 needs:" >&2
   echo "$missing" >&2
