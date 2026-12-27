@@ -12,7 +12,7 @@ for each figure, one speech clip, and no real microphone or speaker.
 | Bitrate | 96 kbps, mono | Within 0.04 of Opus alone on a good network. LiveKit's own default is lower |
 | Constant bitrate | On (`cbr=1`) | While someone talks, packet sizes reveal nothing, at no measured cost in quality |
 | Silence detection (DTX) | On | Someone who is quiet sends 9 kbps instead of 108, and words stay intact. See below |
-| Opus repair (`useinbandfec`) | On | The only copy of a lost packet, because LiveKit turns its own duplicates (RED) off in encrypted calls |
+| Opus repair (`useinbandfec`) | On | Repairs a single lost packet without waiting for it to be sent again |
 | Sound in each packet | 20 ms | 10 ms is faster but doubles the packets. See below |
 
 LiveKit has no setting for constant bitrate, in its web client or in the app's Flutter
@@ -101,11 +101,63 @@ All rows use constant bitrate and lose 5% of packets in total.
 | Bursts of about 60 ms | 10 ms | 89 ms | 4.23 | **160 ms** |
 
 Step 2 is judged on random loss, which meets the 100 ms gap target. Bursts leave longer
-gaps, and real networks often lose packets in bursts, so we record them now and work on
-them in step 3 (#72). Opus's repair data for one packet travels in the next one, so it
-cannot cover two losses in a row, and asking the server to send again takes at least one
-more trip. LiveKit's duplicate packets would help, but it switches them off in encrypted
-calls.
+gaps, and real networks often lose packets in bursts. Opus's repair data for one packet
+travels in the next one, so it cannot cover two losses in a row.
+
+### Sending lost voice again
+
+Since 2026-12-27, the app on Windows and Linux does two more things against bursts (#72).
+Neither is enough alone:
+
+- **It offers to send lost voice again.** The media server already did so for listeners.
+  The way from the app to the server had no such agreement, because LiveKit's kit adds it
+  only to calls with one connection, and ours have two. See `app/lib/call/resending.dart`.
+- **It waits longer for what is sent again, but only while packets are lost.** WebRTC
+  weighs delay against loss by itself, and the app asks it to put more weight on loss. The
+  one number for this is `MS_PER_LOST_PERCENT` in `app/native/fix_flutter_webrtc.cmake`.
+
+Measured on Linux on 2026-12-27, in encrypted calls between two copies of the app's call
+code, with a 30 ms round trip and steady speech for 4 minutes in each call. All rows lose
+5% of packets, in bursts of about 60 ms:
+
+| Setting | Minutes | Wait for late packets | Sound that was missing | Gaps over 100 ms | Longest gap |
+| --- | --- | --- | --- | --- | --- |
+| Before | 8 | 36 ms | 3.2% | 7 | 240 ms |
+| Weight 30, sends again | 4 | 79 ms | 3.2% | 4 | 180 ms |
+| Weight 40, sends again | 12 | 127 ms | 1.8% | 3 | 160 ms |
+| **Weight 60, sends again** | **12** | **189 ms** | **0.6%** | **2** | **185 ms** |
+
+With other losses, in calls of 1 to 2 minutes:
+
+| Loss | Wait before | Wait now | Gaps over 100 ms, before and now |
+| --- | --- | --- | --- |
+| None | 21 ms | 19 ms | None, none |
+| 1%, in bursts | 34 ms | 22 ms | None, one of 110 ms |
+| 5%, at random | 34 ms | 180 ms | None, none |
+
+- **Delay:** on a good network, voice is as fast as before. While 5% of packets are lost, it
+  arrives about 150 ms later than before, or about 260 ms after it was spoken. That is over the
+  120 ms target, which is for a network without loss. It also happens with 5% random loss,
+  where it brings no fewer gaps.
+- **The limit for gaps in bursts is 200 ms.** No setting kept every gap under 100 ms, since
+  "about 60 ms" is an average: some bursts lasted over 250 ms. The project owner chose the
+  smoothest setting and this limit on 2026-12-27.
+- **Extra upload:** 2.6% at 5% loss, and nothing without loss. The size of a packet does not
+  change. A packet sent again is the same encrypted packet: all 166 in a one-minute call
+  from the app had the same contents as the first copy.
+- **Not on Android.** Its build can't change the weight yet, so the app doesn't offer to send
+  again there either.
+- **Not measured:** speech scores in the app, Windows, and real networks.
+
+What did not help, in Chromium:
+
+- LiveKit's duplicate packets (RED), which its kits switch off in encrypted calls. They do
+  work with encryption, but the upload grew from 105 to 194 kbps, and the server then no longer
+  sends lost packets again. The longest gap was still 230 ms.
+- 10 ms packets. The longest gap was still 180 ms.
+
+Both people in these app calls ran in one program. There, turn off echo removal to measure
+gaps: it hears one person's voice from the other's speaker, and cuts out real speech.
 
 ## After a network cut
 

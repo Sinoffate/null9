@@ -50,6 +50,14 @@ class _Person extends Fake implements RemoteParticipant {
   String identity;
 }
 
+class _Picture extends Fake implements RemoteVideoTrack {
+  _Picture(this.receiver);
+  @override
+  final RTCRtpReceiverNative receiver;
+  @override
+  final MediaStreamTrack mediaStreamTrack = _Sound();
+}
+
 class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
   _Publication(this.track);
   @override
@@ -201,7 +209,12 @@ void main() {
         ..readCodec = ((_) async => 'audio/opus')
         ..onSendingFailed = () => ended++;
       await encryption.setup(room);
-      encryption.keys!.load(3, {'me': _key(1), 'ann': _key(2), 'ben': _key(3)});
+      encryption.keys!.load(3, {
+        'me': _key(1),
+        'ann': _key(2),
+        'ben': _key(3),
+        'ann:share': _key(4),
+      });
       await encryption.decrypt(receiver);
       await body(tester);
       // Its last part waits for the real clock, which this test does not have.
@@ -209,8 +222,14 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
-    Future<_Publication> start(WidgetTester tester, String person) async {
-      final publication = _Publication(_Track(receiver));
+    Future<_Publication> start(
+      WidgetTester tester,
+      String person, {
+      bool isPicture = false,
+    }) async {
+      final publication = _Publication(
+        isPicture ? _Picture(receiver) : _Track(receiver),
+      );
       room.events.emit(
         TrackSubscribedEvent(
           participant: _Person(person),
@@ -266,6 +285,43 @@ void main() {
       await tester.pump();
       expect(encryption.isWorkingOn(next), isTrue);
       expect(encryption.isWorkingOn(first), isFalse);
+    });
+
+    testReceiver('opens what a share part sends with the key of its share', (
+      tester,
+    ) async {
+      final share = await start(tester, 'ann:share', isPicture: true);
+      expect(library.keys[('receiver', 3)], _key(4));
+      await library.report('ok');
+      expect(encryption.isWorkingOn(share), isTrue);
+    });
+
+    testReceiver('never opens sound from a share part', (tester) async {
+      final sound = await start(tester, 'ann:share');
+      expect(library.keys, {('me', 3): _key(1)});
+      await library.report('ok');
+      expect(encryption.isWorkingOn(sound), isFalse);
+    });
+
+    testReceiver('leaves no key behind for sound from a share part', (
+      tester,
+    ) async {
+      await start(tester, 'ann');
+      final sound = await start(tester, 'ann:share');
+      final key = library.keys[('receiver', 3)];
+      expect([_key(2), _key(4)], isNot(contains(key)));
+      await tester.pump(const Duration(seconds: 1));
+      receiver.decoded += 480;
+      await library.report('ok');
+      await tester.pump(const Duration(seconds: 1));
+      expect(encryption.isWorkingOn(sound), isFalse);
+    });
+
+    testReceiver('has no key for the share of someone outside the group', (
+      tester,
+    ) async {
+      await start(tester, 'mal:share', isPicture: true);
+      expect(library.keys, {('me', 3): _key(1)});
     });
 
     testReceiver('remembers whose keys a track uses', (tester) async {

@@ -186,7 +186,7 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `message_deleted` | None. Only when someone deletes another person's message |
 | `reaction_removed` | None. Only when someone removes another person's reaction |
 | `role_created`, `role_deleted` | `name`, `permissions` |
-| `role_updated` | Changed: `name`, `position`, `permissions` |
+| `role_updated` | Changed: `name`, `position`, `permissions`, `color` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
@@ -212,8 +212,8 @@ of it. Otherwise only the owner and administrators still see them.
 
 | Request | Body |
 | --- | --- |
-| `POST /servers/{server}/roles` | `name`, `permissions`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `expected_permissions`?, `position`? |
+| `POST /servers/{server}/roles` | `name`, `permissions`?, `color`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `expected_permissions`?, `position`?, `color`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
@@ -226,6 +226,10 @@ it can be changed like any other role.
 changes, apps always send `expected_permissions` with it: the list as it was when they
 loaded the role. If the role allows something else by now, the answer is `409` and nothing
 in the request is saved. Load the server again and show the role as it is.
+
+`color` looks like `#ffd24d`, or is `null` for a role without one. Apps write a person's
+name in the color of their highest role that has one, in a shade that can be read on their
+own background. The role that everyone has cannot have a color.
 
 Everything else here needs `manage_roles`. Permissions are lists of names:
 
@@ -248,6 +252,7 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 | `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `position`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
 | `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`?, `follows_group`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
 | `DELETE /channels/{channel}` | | `manage_channels` |
+| `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name`, `position`? | `manage_channels` |
 | `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `position`? | `manage_channels` |
 
@@ -256,6 +261,9 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 - Managing a group takes seeing it, with one exception: someone whose roles leave out
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.
+- `people` lists the ids of all members who can see the channel, including those who are
+  there because they own the server or are an administrator. Everyone who can see the
+  channel may ask. Ask again after `access_changed`, `member_joined` or `member_left`.
 - `position` orders channels and groups. Equal positions fall back to age.
 
 ### Temporary channels
