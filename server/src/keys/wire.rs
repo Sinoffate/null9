@@ -281,6 +281,153 @@ pub enum WhisperEnd {
     Removed,
 }
 
+/// A message about a watch group.
+#[derive(Deserialize)]
+pub struct WatchFromApp {
+    pub group_id: Uuid,
+    #[serde(flatten)]
+    pub ask: WatchAsk,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::enum_variant_names)] // The names in the document.
+pub enum WatchAsk {
+    WatchStart {
+        channel_id: Uuid,
+        group_info: Bytes,
+        /// The people that the sharer took out of this share before.
+        #[serde(default)]
+        without: HashSet<Uuid>,
+    },
+    WatchAsk {
+        key_package: Bytes,
+    },
+    WatchLetIn {
+        /// The MLS references of key packages that were on offer.
+        packages: Vec<Bytes>,
+    },
+    WatchTakeOut {
+        user_id: Uuid,
+    },
+    WatchCommit {
+        epoch: u64,
+        commit: Bytes,
+        welcome: Option<Bytes>,
+    },
+    WatchReady {
+        epoch: u64,
+    },
+    WatchSending {
+        epoch: u64,
+    },
+    WatchLeave,
+    WatchResume {
+        epoch: u64,
+        confirmation_tag: Bytes,
+    },
+}
+
+impl WatchAsk {
+    pub const TYPES: [&str; 9] = [
+        "watch_start",
+        "watch_ask",
+        "watch_let_in",
+        "watch_take_out",
+        "watch_commit",
+        "watch_ready",
+        "watch_sending",
+        "watch_leave",
+        "watch_resume",
+    ];
+
+    pub fn name(&self) -> &'static str {
+        Self::TYPES[match self {
+            Self::WatchStart { .. } => 0,
+            Self::WatchAsk { .. } => 1,
+            Self::WatchLetIn { .. } => 2,
+            Self::WatchTakeOut { .. } => 3,
+            Self::WatchCommit { .. } => 4,
+            Self::WatchReady { .. } => 5,
+            Self::WatchSending { .. } => 6,
+            Self::WatchLeave => 7,
+            Self::WatchResume { .. } => 8,
+        }]
+    }
+}
+
+#[derive(Serialize)]
+pub struct WatchToApp {
+    pub group_id: Uuid,
+    #[serde(flatten)]
+    pub say: WatchSay,
+}
+
+/// A device is written as in its credential.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[allow(clippy::enum_variant_names)] // The names in the document.
+pub enum WatchSay {
+    WatchStarted,
+    WatchOffer {
+        device: String,
+        key_package: Bytes,
+    },
+    WatchOfferEnded {
+        device: String,
+    },
+    WatchProposals {
+        epoch: u64,
+        proposals: Vec<Bytes>,
+        commit_now: bool,
+        /// Someone who may not watch any more is among those who go.
+        taken_out: bool,
+    },
+    WatchCommit {
+        epoch: u64,
+        commit: Bytes,
+        /// Those that it uses. Viewers see them here first.
+        proposals: Vec<Bytes>,
+    },
+    WatchWelcome {
+        epoch: u64,
+        confirmation_tag: Bytes,
+        welcome: Bytes,
+        sharer: String,
+        server_key: Bytes,
+    },
+    WatchEveryoneReady {
+        epoch: u64,
+    },
+    WatchSending {
+        epoch: u64,
+    },
+    WatchResumed {
+        epoch: u64,
+    },
+    WatchEnded {
+        reason: WatchEnd,
+    },
+    WatchRefused {
+        about: &'static str,
+        code: Code,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchEnd {
+    /// The share is over.
+    Over,
+    /// The group is, or this device is not in it any more. The share may go on.
+    Gone,
+    Full,
+    TakenOut,
+    /// They may not watch, or not share.
+    Removed,
+    NotInCall,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ToApp {
     pub channel_id: Uuid,

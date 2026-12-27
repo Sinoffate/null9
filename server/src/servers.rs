@@ -32,7 +32,12 @@ pub struct Server {
     screen_limits: ScreenLimits,
     /// Whether the owner lets people record calls on their own devices.
     recording_allowed: bool,
+    /// How many devices outside a call may watch one share in it.
+    max_viewers: i32,
 }
+
+/// With the sharer, as many as a watch group holds.
+const MOST_VIEWERS: i32 = 99;
 
 /// The most that people should send when sharing a screen, to spare the owner's
 /// connection. Empty means no limit. The app applies these: the media server passes
@@ -97,6 +102,7 @@ pub struct Update {
     /// Replaces all three limits. Those left out are lifted.
     screen_limits: Option<ScreenLimits>,
     recording_allowed: Option<bool>,
+    max_viewers: Option<i32>,
     /// Left out: no change. Null: turn it off.
     #[serde(default, deserialize_with = "present")]
     away: Option<Option<away::Set>>,
@@ -110,7 +116,8 @@ pub struct NewOwner {
 pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
     let servers = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
-             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.recording_allowed
+             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
+             s.recording_allowed
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -143,7 +150,7 @@ pub async fn create(
         .bind(caller.user_id)
         .execute(&mut *tx)
         .await?;
-    roles::insert(&mut tx, id, "everyone", 0, Permissions::DEFAULT).await?;
+    roles::insert(&mut tx, id, "everyone", 0, Permissions::DEFAULT, None).await?;
     let seq = events::emit(&mut tx, id, Event::MemberJoined(caller.user_id)).await?;
     sqlx::query("INSERT INTO members (server_id, user_id, joined_seq) VALUES ($1, $2, $3)")
         .bind(id)
@@ -168,7 +175,8 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     // then delivered again as a live update instead of being missed.
     let server: Server = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
-             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.recording_allowed
+             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.max_viewers,
+             s.recording_allowed
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -206,6 +214,9 @@ pub async fn update(
     let name = body.name.map(|n| text::name("The server name", &n, 60)).transpose()?;
     if let Some(limits) = &body.screen_limits {
         limits.check()?;
+    }
+    if body.max_viewers.is_some_and(|most| !(0..=MOST_VIEWERS).contains(&most)) {
+        return invalid(format!("max_viewers must be from 0 to {MOST_VIEWERS}."));
     }
     let mut tx = app.db.begin().await?;
     events::lock_server(&mut tx, id).await?;
@@ -246,6 +257,18 @@ pub async fn update(
         .bind(limits.max_kbps)
         .execute(&mut *tx)
         .await?;
+    }
+    if let Some(max_viewers) = body.max_viewers {
+        let old: i32 = sqlx::query_scalar("SELECT max_viewers FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        entry = entry.change("max_viewers", old, max_viewers);
+        sqlx::query("UPDATE servers SET max_viewers = $2 WHERE id = $1")
+            .bind(id)
+            .bind(max_viewers)
+            .execute(&mut *tx)
+            .await?;
     }
     entry.add_if_changed(&mut tx, &access).await?;
     if let Some(away) = body.away {

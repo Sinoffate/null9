@@ -11,6 +11,7 @@ import 'look.dart';
 class Palette extends ThemeExtension<Palette> {
   const Palette._({
     required this.look,
+    required this.showsRoleColours,
     required this.main,
     required this.panel,
     required this.code,
@@ -30,7 +31,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.onAccent,
   });
 
-  factory Palette.of(Look look) {
+  factory Palette.of(Look look, {bool showsRoleColours = true}) {
     final main = look.background;
     final text = _readable(look.text, [main]);
     final panel = _shade(main, text, 0.07);
@@ -41,6 +42,7 @@ class Palette extends ThemeExtension<Palette> {
     final bar = _darker(list, listText);
     return Palette._(
       look: look,
+      showsRoleColours: showsRoleColours,
       main: main,
       panel: panel,
       code: code,
@@ -65,10 +67,24 @@ class Palette extends ThemeExtension<Palette> {
   static const leaveColour = Color(0xFFFF927C);
 
   final Look look;
+  final bool showsRoleColours;
 
   final Color main, panel, code, line, text, muted, warning, danger;
   final Color list, bar, selection, listText, listMuted, listAccent, listDanger;
   final Color accent, onAccent;
+
+  /// A name in the colour of a role, on the background or a panel. Null for the usual
+  /// colour.
+  Color? roleOnMain(Color? colour) => _role(colour, [main, panel]);
+
+  /// The same, on the channel list.
+  Color? roleOnList(Color? colour) => _role(colour, [list, selection]);
+
+  Color? _role(Color? colour, List<Color> backs) =>
+      colour == null || !showsRoleColours ? null : _readable(colour, backs);
+
+  /// Black or white, whichever is easier to see on [back].
+  static Color inkOn(Color back) => _ink(back);
 
   Color get leave => leaveColour;
   Color get onLeave => const Color(0xFF2B0B04);

@@ -1,5 +1,8 @@
+import 'dart:ui';
+
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../theme/theme_file.dart';
 import 'models.dart';
 import 'permission_api.dart';
 
@@ -60,6 +63,7 @@ class HttpPermissionApi implements PermissionApi {
     Set<String>? permissions,
     Set<String>? expected,
     int? position,
+    ({Color? to})? color,
   }) => _ask(
     'PATCH',
     '/servers/$serverId/roles/$roleId',
@@ -68,6 +72,11 @@ class HttpPermissionApi implements PermissionApi {
       'permissions': ?permissions?.toList(),
       'expected_permissions': ?expected?.toList(),
       'position': ?position,
+      if (color != null)
+        'color': switch (color.to) {
+          final to? => writeColour(to),
+          null => null,
+        },
     },
   );
 

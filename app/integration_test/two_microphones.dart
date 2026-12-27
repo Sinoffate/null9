@@ -4,29 +4,51 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:null9/call/call_service.dart';
 
+const _names = ['Null9TestFirst', 'Null9TestSecond'];
+
 /// Gives this machine two more microphones, which hear what its own one hears. They
 /// disappear after the test.
 Future<List<AudioDevice>> addTwoMicrophones() async {
-  final original = await _pactl(['get-default-source']);
-  const names = ['Null9TestFirst', 'Null9TestSecond'];
-  for (final name in names) {
-    final module = await _pactl([
-      'load-module',
-      'module-remap-source',
-      'master=$original',
-      'source_name=$name',
-      'source_properties=device.description=$name',
-    ]);
-    addTearDown(() => _pactl(['unload-module', module]));
+  for (final name in _names) {
+    await plugIn(name);
   }
   final devices = await rtc.Helper.enumerateDevices('audioinput');
   return [
-    for (final name in names)
+    for (final name in _names)
       devices
           .where((device) => device.label == name)
           .map((device) => AudioDevice(id: device.deviceId, name: name))
           .single,
   ];
+}
+
+/// Adds a microphone that hears what the machine's own one hears. The answer unplugs it,
+/// and so does the end of the test.
+Future<Future<void> Function()> plugIn(String name) async {
+  final original = await _pactl(['get-default-source']);
+  final module = await _pactl([
+    'load-module',
+    'module-remap-source',
+    'master=$original',
+    'source_name=$name',
+    'source_properties=device.description=$name',
+  ]);
+  var isIn = true;
+  Future<void> unplug() async {
+    if (!isIn) return;
+    isIn = false;
+    await _pactl(['unload-module', module]);
+  }
+
+  addTearDown(unplug);
+  return unplug;
+}
+
+/// Makes this the microphone that the system chooses, until the test ends.
+Future<void> chooseForSystem(String name) async {
+  final before = await _pactl(['get-default-source']);
+  addTearDown(() => _pactl(['set-default-source', before]));
+  await _pactl(['set-default-source', name]);
 }
 
 /// The names of the microphones that programs record from now, as the sound server has

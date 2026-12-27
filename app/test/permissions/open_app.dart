@@ -141,7 +141,6 @@ class OpenApp {
   Hotkeys? hotkeys;
   late AppModel app;
   final recordingFiles = FakeRecordingFiles();
-  late final settings = Settings(FakeSettingsStore());
 
   /// How often the sound that announces a recording played.
   int recordingSounds = 0;
@@ -149,6 +148,17 @@ class OpenApp {
 
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
+
+  final store = FakeSettingsStore();
+  late final settings = Settings(store);
+
+  /// The server says who is online.
+  void presence(List<String> online) => live.push({
+    'type': 'presence',
+    'server_id': 's1',
+    'online': online,
+    'calls': <String, Object>{},
+  });
 
   Future<void> open(WidgetTester tester, {Size size = desktop}) async {
     tester.view

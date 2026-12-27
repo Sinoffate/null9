@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'key_messages.dart';
 import 'keys/api.dart';
 import 'media_keys.dart';
+import 'share_connection.dart';
 
 enum KeyPhase {
   /// Waiting for a group. There are no keys, so nothing may be sent or played.
@@ -353,8 +354,10 @@ class KeyAgreement {
     members = group.members();
     code = group.callCode();
     _keys.load(group.epoch(), {
-      for (final member in members)
-        member.identity: group.mediaKey(sender: member.identity),
+      for (final CallMember(:identity) in members) ...{
+        identity: group.mediaKey(sender: identity),
+        shareConnectionOf(identity): group.shareKey(sender: identity),
+      },
     });
     _phase = KeyPhase.ready;
     reason = null;

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../permissions/call_moderation.dart';
+import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
@@ -10,7 +11,6 @@ import '../theme/palette.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
 import '../soundboard/soundboard_scope.dart';
-import 'people_dialog.dart';
 import 'server_dialogs.dart';
 
 /// The channels of [server] under their headings, in the order of the list.
@@ -40,6 +40,7 @@ class ChannelList extends StatelessWidget {
     required this.onSelected,
     required this.onThreads,
     required this.onSettings,
+    this.onPeople,
     this.isInThreads = false,
     this.showSelection = true,
   });
@@ -53,6 +54,9 @@ class ChannelList extends StatelessWidget {
 
   /// Opens the settings of the server.
   final VoidCallback onSettings;
+
+  /// Shows who is on the server. Null where another button does that.
+  final VoidCallback? onPeople;
   final bool isInThreads;
   final bool showSelection;
 
@@ -118,6 +122,7 @@ class ChannelList extends StatelessWidget {
                 return _CallerRow(
                   id: id,
                   name: name,
+                  colour: palette.roleOnList(session.colourRoleOf(id)?.color),
                   caller: caller,
                   channel: channel,
                   isQuieter:
@@ -148,6 +153,7 @@ class ChannelList extends StatelessWidget {
             _CallerRow(
               id: id,
               name: name,
+              colour: palette.roleOnList(session.colourRoleOf(id)?.color),
               caller: caller,
               channel: channel,
               isRecording: caller.isRecording,
@@ -183,23 +189,24 @@ class ChannelList extends StatelessWidget {
               : null,
           onTap: onThreads,
         ),
-        ListButton(
-          icon: Icons.people_outline,
-          text: 'People',
-          label: [
-            'People',
-            if (session.onlineCount case final count?) '$count online',
-          ].join(', '),
-          colour: palette.listMuted,
-          trailing: switch (session.onlineCount) {
-            final count? => Text(
-              '$count online',
-              style: TextStyle(fontSize: 13, color: palette.listMuted),
-            ),
-            null => null,
-          },
-          onTap: () => showPeopleDialog(context, session),
-        ),
+        if (onPeople case final onPeople?)
+          ListButton(
+            icon: Icons.people_outline,
+            text: 'People',
+            label: [
+              'People',
+              if (session.onlineCount case final count?) '$count online',
+            ].join(', '),
+            colour: palette.listMuted,
+            trailing: switch (session.onlineCount) {
+              final count? => Text(
+                '$count online',
+                style: TextStyle(fontSize: 13, color: palette.listMuted),
+              ),
+              null => null,
+            },
+            onTap: onPeople,
+          ),
         for (final (title, channels) in channelSections(server))
           ...section(title, channels),
         const SizedBox(height: 18),
@@ -289,6 +296,7 @@ class _CallerRow extends StatelessWidget {
   const _CallerRow({
     required this.id,
     required this.name,
+    required this.colour,
     required this.caller,
     required this.channel,
     this.isQuieter = false,
@@ -299,6 +307,9 @@ class _CallerRow extends StatelessWidget {
 
   final String id;
   final String name;
+
+  /// The colour of their role. Null for the usual one.
+  final Color? colour;
   final Caller caller;
   final Channel channel;
 
@@ -343,7 +354,10 @@ class _CallerRow extends StatelessWidget {
               child: Text(
                 isLeaving ? '$name, not yet removed' : name,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 15, color: palette.listMuted),
+                style: TextStyle(
+                  fontSize: 15,
+                  color: colour ?? palette.listMuted,
+                ),
               ),
             ),
             if (isRecording)

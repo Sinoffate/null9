@@ -138,6 +138,17 @@ void main() {
     expect(settings.look, Look.standard);
   });
 
+  testWidgets('turns role colors off without changing the theme', (
+    tester,
+  ) async {
+    await open(tester);
+    final look = settings.look;
+    await tester.ensureVisible(find.text('Show role colors'));
+    await tapOn(tester, find.text('Show role colors'));
+    expect(settings.showsRoleColours, isFalse);
+    expect(settings.look, look);
+  });
+
   testWidgets('warns about colours that are hard to read', (tester) async {
     await open(tester);
     expect(find.textContaining('easy to read'), findsOneWidget);

@@ -79,9 +79,9 @@ const OTHERS: &str = "
     reactions: message_id emoji created_at
     read_markers: channel_id seq
     removed_files: id
-    roles: id server_id name position permissions
+    roles: id server_id name position permissions color
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
-        screen_max_kbps away_channel_id away_minutes recording_allowed
+        screen_max_kbps away_channel_id away_minutes max_viewers recording_allowed
     sessions: id token_hash created_at last_used_at expires_at
     temporary_channels: channel_id max_people last_joined_at
     thread_follows: root_id seq

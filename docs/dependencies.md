@@ -73,11 +73,12 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   away ([#183](https://github.com/Sinoffate/null9/issues/183),
   [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
   microphone closes while another one records. The Windows and Linux builds compile
-  changed copies of three of its files, which
+  changed copies of four of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. They stop when
-  a new version changes those files. Then check whether each fix is still needed. The third
-  one is no fix: it hands the sound of a track to a
-  [recording](call-keys.md#recording-a-call).
+  a new version changes those files. Then check whether each fix is still needed. Two are no
+  fixes: one sets how long to wait for
+  [lost voice](voice-settings.md#sending-lost-voice-again), and one hands the sound of a track
+  to a [recording](call-keys.md#recording-a-call).
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
   sent. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a

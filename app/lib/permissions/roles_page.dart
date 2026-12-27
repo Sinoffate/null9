@@ -9,6 +9,7 @@ import 'names.dart';
 import 'navigation.dart';
 import 'parts.dart';
 import 'ranks.dart';
+import 'role_colour.dart';
 
 /// The roles of a server, and what one of them allows everywhere.
 class RolesPage extends StatelessWidget {
@@ -64,6 +65,7 @@ class RolesPage extends StatelessWidget {
         leading: Icon(
           isBelow ? Icons.person_outline : Icons.lock_outline,
           size: 20,
+          color: context.palette.roleOnMain(role.color),
         ),
         isSelected: role.id == open?.id,
         onTap: () => ServerNavigation.of(context)(RolesPlace(role.id)),
@@ -149,6 +151,7 @@ class _RoleEditorState extends State<_RoleEditor> {
   /// Only what the person changed, so that a change by someone else in the
   /// meantime is not undone.
   final Map<String, bool> _changes = {};
+  ({Color? to})? _newColour;
   bool _isBusy = false;
 
   Session get _session => widget.session;
@@ -169,8 +172,14 @@ class _RoleEditorState extends State<_RoleEditor> {
   bool _has(String permission) =>
       _changes[permission] ?? _role.permissions.contains(permission);
 
+  Color? get _colour => switch (_newColour) {
+    (:final to) => to,
+    null => _role.color,
+  };
+
   bool get _isChanged =>
       _name.text.trim() != _role.name ||
+      _colour != _role.color ||
       _changes.entries.any(
         (change) => change.value != _role.permissions.contains(change.key),
       );
@@ -195,9 +204,11 @@ class _RoleEditorState extends State<_RoleEditor> {
                   if (value) key,
               },
         expected: _changes.isEmpty ? null : loaded,
+        color: _colour == _role.color ? null : _newColour,
       );
       await _session.reload();
       _changes.clear();
+      _newColour = null;
       messenger.showSnackBar(const SnackBar(content: Text('Role saved.')));
     } on ApiException catch (error) {
       if (error.problem == ApiProblem.conflict) {
@@ -216,6 +227,7 @@ class _RoleEditorState extends State<_RoleEditor> {
     await _session.reload();
     if (mounted) {
       _changes.clear();
+      _newColour = null;
       _name.text = _session.roleOf(_role.id)?.name ?? _role.name;
     }
     messenger.showSnackBar(
@@ -303,6 +315,14 @@ class _RoleEditorState extends State<_RoleEditor> {
           const Muted('You can only change roles below your highest one.')
         else if (_role.isEveryone)
           const Muted('Everyone on the server has this role.'),
+        if (!_role.isEveryone)
+          RoleColourPicker(
+            colour: _colour,
+            exampleName: _session.account.displayName,
+            onChanged: mayChange && !_isBusy
+                ? (colour) => setState(() => _newColour = (to: colour))
+                : null,
+          ),
         LayoutBuilder(
           builder: (context, box) => box.maxWidth < 640
               ? column([...left, ...right])

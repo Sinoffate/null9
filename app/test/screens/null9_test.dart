@@ -16,6 +16,7 @@ import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
+import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/soundboard/board_sound.dart';
 import 'package:null9/state/app_model.dart';
@@ -41,6 +42,14 @@ import '../notifications/fake_notices.dart';
 
 const _desktop = Size(1440, 900);
 const _phone = Size(390, 844);
+
+/// The list of messages, and not the one of people beside it.
+final _messages = find
+    .descendant(
+      of: find.byType(TimelineView),
+      matching: find.byType(CustomScrollView),
+    )
+    .last;
 
 /// Runs as on Linux. Tests count as Android otherwise.
 void _testDesktop(String about, WidgetTesterCallback body) => testWidgets(
@@ -183,7 +192,10 @@ void main() {
       await tester.enterText(field('Username'), ' Ann ');
       await tester.enterText(field('Password'), 'long enough');
       await tapOn(tester, button('Join server'));
-      expect(api.log.first, 'sign in ann');
+      expect(api.log.where((asked) => asked != 'close').take(2), [
+        'about',
+        'sign in ann',
+      ]);
       expect(find.text('nullHybrid'), findsOneWidget);
       expect(store.saved, isNotNull);
     });
@@ -210,14 +222,20 @@ void main() {
 
     Future<void> useInvite(WidgetTester tester) async {
       await tapOn(tester, button('I have an invite'));
-      await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      await tester.enterText(
+        field('Invite or setup code'),
+        'voice.example.org#c0de',
+      );
       await tapOn(tester, button('Continue'));
     }
 
     testWidgets('makes an account from an invite', (tester) async {
       await open(tester, isSignedIn: false, size: _phone);
       await tapOn(tester, button('I have an invite'));
-      await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      await tester.enterText(
+        field('Invite or setup code'),
+        'voice.example.org#c0de',
+      );
       expect(api.log, isEmpty, reason: 'nobody pressed Continue yet');
       await tapOn(tester, button('Continue'));
       expect(api.log.first, 'about');
@@ -230,6 +248,139 @@ void main() {
       await tester.ensureVisible(button('Make account'));
       await tapOn(tester, button('Make account'));
       expect(api.log, contains('register ann as Ann B with c0de'));
+    });
+
+    group('on a server without accounts', () {
+      const password = 'Password, at least 10 characters';
+
+      Future<void> tapInView(WidgetTester tester, String label) async {
+        await tester.ensureVisible(button(label));
+        await tapOn(tester, button(label));
+      }
+
+      Future<void> join(WidgetTester tester, {String typed = 'short'}) async {
+        api.host = const HostInfo(needsSetup: true);
+        await open(tester, isSignedIn: false, size: _phone);
+        await tester.enterText(field('Server address'), 'voice.example.org');
+        await tester.enterText(field('Username'), 'Ann');
+        await tester.enterText(field('Password'), typed);
+        await tapInView(tester, 'Join server');
+      }
+
+      testWidgets('makes the first account with the setup code', (
+        tester,
+      ) async {
+        await join(tester);
+        expect(api.log, [
+          'about',
+          'close',
+        ], reason: 'the password was not sent');
+        expect(find.text('Set up this server'), findsOneWidget);
+        expect(
+          find.textContaining('voice.example.org is new and has no accounts'),
+          findsOneWidget,
+        );
+        await tester.enterText(field('Setup code'), ' a1b2-c3d4 ');
+        await tapInView(tester, 'Make account');
+        expect(
+          find.text('The password needs at least 10 characters.'),
+          findsOneWidget,
+        );
+        expect(api.log, ['about', 'close']);
+
+        await tester.enterText(field(password), 'long enough');
+        await tapInView(tester, 'Make account');
+        expect(
+          api.log,
+          contains('set up with a1b2-c3d4 for ann as null, long enough'),
+        );
+        expect(find.text('nullHybrid'), findsOneWidget);
+      });
+
+      testWidgets('takes the code from where an invite goes', (tester) async {
+        api.host = const HostInfo(needsSetup: true);
+        await open(tester, isSignedIn: false, size: _phone);
+        await useInvite(tester);
+        expect(find.text('Set up this server'), findsOneWidget);
+        await tester.enterText(field('Username'), 'ann');
+        await tester.enterText(field(password), 'long enough');
+        await tapInView(tester, 'Back');
+        expect(find.text('voice.example.org#c0de'), findsOneWidget);
+        await tapInView(tester, 'Continue');
+        // Someone may paste the whole line again.
+        await tester.enterText(field('Setup code'), 'voice.example.org#c0de');
+        await tapInView(tester, 'Make account');
+        expect(
+          api.log,
+          contains('set up with c0de for ann as null, long enough'),
+        );
+      });
+
+      testWidgets('keeps the code for that server only', (tester) async {
+        await join(tester);
+        await tester.enterText(field('Setup code'), 'c0de');
+        await tapInView(tester, 'Back');
+        await tapInView(tester, 'Join server');
+        String code() =>
+            tester.widget<EditableText>(field('Setup code')).controller.text;
+        expect(code(), 'c0de');
+        await tapInView(tester, 'Back');
+        await tester.enterText(field('Server address'), 'other.example.org');
+        await tapInView(tester, 'Join server');
+        expect(find.textContaining('other.example.org is new'), findsOneWidget);
+        expect(code(), isEmpty);
+      });
+
+      testWidgets('can show the password', (tester) async {
+        await join(tester);
+        bool isHidden() =>
+            tester.widget<EditableText>(field(password)).obscureText;
+        expect(isHidden(), isTrue);
+        await tester.ensureVisible(find.byTooltip('Show password'));
+        await tapOn(tester, find.byTooltip('Show password'));
+        expect(isHidden(), isFalse);
+        await tapOn(tester, find.byTooltip('Hide password'));
+        expect(isHidden(), isTrue);
+      });
+
+      testWidgets('keeps what was typed when the code is wrong', (
+        tester,
+      ) async {
+        await join(tester, typed: 'long enough');
+        await tester.enterText(field('Setup code'), 'wrong');
+        api.failure = const ApiException(ApiProblem.forbidden, 'Not right.');
+        await tapInView(tester, 'Make account');
+        expect(find.text('Not right.'), findsOneWidget);
+        expect(find.text('Set up this server'), findsOneWidget);
+        expect(find.text('wrong'), findsOneWidget);
+        expect(find.text('Ann'), findsOneWidget);
+      });
+
+      testWidgets('leads to signing in when someone else was first', (
+        tester,
+      ) async {
+        await join(tester, typed: 'long enough');
+        api.failure = const ApiException(ApiProblem.conflict, 'Already done.');
+        await tapInView(tester, 'Make account');
+        expect(find.text('Join a server'), findsOneWidget);
+        expect(find.text('Already done.'), findsOneWidget);
+        expect(
+          tester.widget<EditableText>(field('Server address')).controller.text,
+          'voice.example.org',
+        );
+        expect(find.text('Ann'), findsOneWidget);
+      });
+
+      testWidgets('fits a small phone with large text', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final handle = tester.ensureSemantics();
+        await join(tester);
+        expect(tester.takeException(), isNull);
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        handle.dispose();
+      });
     });
 
     testWidgets('says who runs a server before anyone types', (tester) async {
@@ -322,7 +473,10 @@ void main() {
       await open(tester, isSignedIn: false, size: _phone);
       await tester.ensureVisible(button('I have an invite'));
       await tapOn(tester, button('I have an invite'));
-      await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      await tester.enterText(
+        field('Invite or setup code'),
+        'voice.example.org#c0de',
+      );
       await tester.ensureVisible(button('Continue'));
       await tapOn(tester, button('Continue'));
       expect(tester.takeException(), isNull);
@@ -502,10 +656,7 @@ void main() {
       }
       await open(tester);
       expect(message('message 40'), findsOneWidget);
-      await tester.drag(
-        find.byType(CustomScrollView).last,
-        const Offset(0, 900),
-      );
+      await tester.drag(_messages, const Offset(0, 900));
       await tester.pumpAndSettle();
       final top = tester.getTopLeft(message('message 25'));
       final late = api.post('netcode', 'the latest');
@@ -526,7 +677,7 @@ void main() {
       api
         ..failure = ApiException.offline
         ..log.clear();
-      final list = find.byType(CustomScrollView).last;
+      final list = _messages;
       for (var n = 0; n < 5; n++) {
         await tester.drag(list, const Offset(0, 2000));
         await tester.pumpAndSettle();
@@ -1688,11 +1839,11 @@ void main() {
 
     _testDesktop('shows under each voice channel', (tester) async {
       await open(tester);
-      expect(find.textContaining('online'), findsNothing);
+      expect(find.textContaining('Online'), findsNothing);
       presence();
       await tester.pumpAndSettle();
       // Someone who just left the server does not count.
-      expect(find.text('2 online'), findsOneWidget);
+      expect(find.text('Online, 2'), findsOneWidget);
       expect(
         find.bySemanticsLabel('Ben, in Workshop, sharing a screen'),
         findsOneWidget,
@@ -1740,9 +1891,8 @@ void main() {
       tester,
     ) async {
       await open(tester);
-      await tapOn(tester, find.text('People'));
       expect(find.text('@ben'), findsOneWidget);
-      expect(find.textContaining('Away'), findsNothing);
+      expect(find.textContaining('Offline'), findsNothing);
       expect(find.textContaining('Online'), findsNothing);
       presence();
       await tester.pumpAndSettle();
@@ -1757,20 +1907,19 @@ void main() {
     _testDesktop('is listed, and kept up to date', (tester) async {
       await open(tester);
       presence();
-      await tapOn(tester, find.text('People'));
+      await tester.pumpAndSettle();
       expect(find.text('Online, 2'), findsOneWidget);
-      expect(find.textContaining('Away'), findsNothing);
+      expect(find.textContaining('Offline'), findsNothing);
       presence(online: ['ann']);
       await tester.pumpAndSettle();
       expect(find.text('Online, 1'), findsOneWidget);
-      expect(find.text('Away, 1'), findsOneWidget);
-      await tapOn(tester, button('Done'));
+      expect(find.text('Offline, 1'), findsOneWidget);
       // After a lost connection, nobody counts until the server says so.
       live.drop();
       await tester.pump(const Duration(seconds: 2));
       live.ready();
       await tester.pumpAndSettle();
-      expect(find.textContaining('online'), findsNothing);
+      expect(find.textContaining('Online'), findsNothing);
       expect(find.bySemanticsLabel(RegExp('in Workshop')), findsNothing);
     });
 
@@ -1862,17 +2011,11 @@ void main() {
         expect(message('message 200'), findsNothing);
         expect(api.log, isNot(contains('read netcode ${newest.seq}')));
         final before = tester.getTopLeft(message('message 39')).dy;
-        await tester.drag(
-          find.byType(CustomScrollView).last,
-          const Offset(0, -100),
-        );
+        await tester.drag(_messages, const Offset(0, -100));
         await tester.pumpAndSettle();
         expect(tester.getTopLeft(message('message 39')).dy, lessThan(before));
         for (var n = 0; n < 60; n++) {
-          await tester.drag(
-            find.byType(CustomScrollView).last,
-            const Offset(0, -400),
-          );
+          await tester.drag(_messages, const Offset(0, -400));
           await tester.pump();
           await tester.pump();
         }
