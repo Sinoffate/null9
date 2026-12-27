@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../screens/channel_list.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import '../updates/server_updates.dart';
 import 'channels_page.dart';
 import 'invites_page.dart';
 import 'log_view.dart';
@@ -21,6 +22,7 @@ const _parts = <(String, IconData, ServerPlace)>[
   ('People', Icons.people_outline, PeoplePlace()),
   ('Invites', Icons.person_add_alt, InvitesPlace()),
   ('Log', Icons.history, LogPlace()),
+  ('Updates', Icons.system_update_outlined, UpdatesPlace()),
 ];
 
 extension ServerSettings on Session {
@@ -127,6 +129,7 @@ class ServerSettingsView extends StatelessWidget {
               PeoplePlace() => PeoplePage(session: session),
               InvitesPlace() => InvitesPage(session: session),
               LogPlace() => LogView(session: session),
+              UpdatesPlace() => ServerUpdatesPage(session: session),
             },
     ),
   );

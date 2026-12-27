@@ -195,6 +195,10 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 
 ## Look after it
 
+The app shows people who run the server which version it is and whether a newer one is out,
+under Updates in the server's settings. An account that `create-admin` made can see it, and
+nobody else. The server never looks for new versions itself, so it contacts nobody for this.
+
 | To | Run in `deploy/` |
 | --- | --- |
 | See if it is running | `docker compose ps` |
@@ -206,6 +210,14 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 
 Run `setup.sh` at every update, as above. It keeps the keys you have and adds any that a
 newer version needs, such as the one that apps need to agree on call keys.
+
+### Update
+
+1. [Back up](#back-up-and-restore).
+2. Pick a quiet moment, because this ends calls in progress.
+3. Run the command for "Update" in the table above. On
+   [Unraid](#unraid-with-nginx-proxy-manager), run its own commands again instead, as described there.
+4. Open Updates in the server's settings, and check that the version is the new one.
 
 ### Say who runs it
 

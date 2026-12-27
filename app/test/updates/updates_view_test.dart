@@ -58,6 +58,8 @@ void main() {
     await open(tester);
     final button = find.text('Licences of the parts in Null9');
     await tester.scrollUntilVisible(button, 300);
+    await tester.ensureVisible(button);
+    await tester.pump();
     await tester.tap(button);
     // Loading the licences shows a spinner that never settles.
     await tester.pump();

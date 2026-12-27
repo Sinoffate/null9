@@ -8,6 +8,8 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/updates/release.dart';
+import 'package:null9/updates/server_version.dart';
 
 import 'permissions/fake_permission_api.dart';
 
@@ -230,6 +232,18 @@ class FakeNull9Api implements Null9Api {
     final server = ServerDetails(id: 's-$name', name: name, seq: seq);
     serverList = [...serverList, server];
     return server;
+  }
+
+  /// Null as from an old server.
+  ServerVersion? version = const ServerVersion(
+    AppVersion(0, 3, 0),
+    isReleased: true,
+  );
+
+  @override
+  Future<ServerVersion?> serverVersion() async {
+    _check('version');
+    return version;
   }
 
   @override

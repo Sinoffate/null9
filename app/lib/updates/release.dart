@@ -52,6 +52,10 @@ class Release {
   /// The date, or a remark such as "not released yet".
   final String? label;
   final List<Note> notes;
+
+  /// Only the notes that come with an app can be about a version that is not out.
+  bool get isReleased =>
+      !(label?.toLowerCase().contains('not released') ?? false);
 }
 
 /// Reads a changelog with a `## 0.3.0 - 2027-01-31` heading for each version.

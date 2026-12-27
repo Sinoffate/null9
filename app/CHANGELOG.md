@@ -59,6 +59,11 @@ The first version of the app, for testing calls between a few people.
   on Android, until you say yes when Android asks.
 - Null9 has its own icon on Windows and Android.
 
+### For people who run a server
+
+- See which version your server runs, whether a newer one is out and what changed in it,
+  under Updates in the server's settings. Only accounts that can create servers see this.
+
 ### Known problems
 
 - On Linux with Wayland, only whole screens can be shared, and the desktop asks twice.
