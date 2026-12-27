@@ -1,0 +1,143 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
+
+import '../api/null9_api.dart';
+import '../files/shared_picture.dart' show FirstFrame, NotAPicture;
+import 'picture_format.dart';
+
+/// Loads profile pictures from the server, a few at a time, and keeps those used last.
+class ProfilePictures {
+  ProfilePictures(this._api);
+
+  final Null9Api _api;
+
+  /// By picture, the one used last at the end.
+  final Map<String, Future<Uint8List>> _known = {};
+  final Map<String, int> _sizes = {};
+  final List<Completer<void>> _waiting = [];
+  int _loading = 0;
+  bool _isDisposed = false;
+
+  static const _atOnce = 4;
+  static const _maxKept = 32 * 1024 * 1024;
+  static const _tries = 6;
+
+  /// A picture that proved to be safe to open. Fails if there is no such picture.
+  Future<Uint8List> load(String id) {
+    final found = _known.remove(id) ?? _load(id);
+    return _known[id] = found;
+  }
+
+  Future<Uint8List> _load(String id) async {
+    try {
+      final bytes = await _read(id);
+      if (!await compute(isProfilePicture, bytes)) throw const NotAPicture();
+      _sizes[id] = bytes.length;
+      _makeRoom();
+      return bytes;
+    } on Object {
+      // Let the next one who asks start over.
+      unawaited(_known.remove(id));
+      rethrow;
+    }
+  }
+
+  Future<Uint8List> _read(String id) async {
+    for (var attempt = 1; ; attempt++) {
+      if (_loading >= _atOnce) {
+        final turn = Completer<void>();
+        _waiting.add(turn);
+        await turn.future;
+      }
+      _loading++;
+      try {
+        if (_isDisposed) throw const NotAPicture();
+        return await _api.readPicture(id);
+      } on ApiException catch (error) {
+        final mayPass = switch (error.problem) {
+          ApiProblem.offline || ApiProblem.tooFast => true,
+          _ => false,
+        };
+        if (!mayPass || attempt == _tries) rethrow;
+      } finally {
+        _loading--;
+        if (_waiting.isNotEmpty) _waiting.removeAt(0).complete();
+      }
+      await Future<void>.delayed(Duration(seconds: 1 << attempt));
+    }
+  }
+
+  void _makeRoom() {
+    var total = _sizes.values.fold(0, (sum, size) => sum + size);
+    for (final id in _known.keys.toList()) {
+      if (total <= _maxKept) return;
+      if (_sizes.remove(id) case final size?) {
+        total -= size;
+        unawaited(_known.remove(id));
+      }
+    }
+  }
+
+  void dispose() {
+    _isDisposed = true;
+    _known.clear();
+    _sizes.clear();
+  }
+}
+
+/// A profile picture, as it moves or held still at its first frame.
+@immutable
+class ProfileImage extends ImageProvider<ProfileImage> {
+  const ProfileImage(this._pictures, this._id, {required this.isMoving});
+
+  final ProfilePictures _pictures;
+  final String _id;
+  final bool isMoving;
+
+  @override
+  Future<ProfileImage> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    ProfileImage key,
+    ImageDecoderCallback decode,
+  ) => MultiFrameImageStreamCompleter(codec: _open(), scale: 1);
+
+  Future<ui.Codec> _open() async {
+    try {
+      return await openProfilePicture(
+        await _pictures.load(_id),
+        isMoving: isMoving,
+      );
+    } on Object {
+      // Let the next try start over.
+      scheduleMicrotask(() => PaintingBinding.instance.imageCache.evict(this));
+      rethrow;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ProfileImage &&
+      identical(other._pictures, _pictures) &&
+      other._id == _id &&
+      other.isMoving == isMoving;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(_pictures), _id, isMoving);
+}
+
+/// Opens a picture that [isProfilePicture] has passed.
+Future<ui.Codec> openProfilePicture(
+  Uint8List bytes, {
+  required bool isMoving,
+}) async {
+  final codec = await ui.instantiateImageCodecFromBuffer(
+    await ui.ImmutableBuffer.fromUint8List(bytes),
+  );
+  return isMoving || codec.frameCount == 1 ? codec : FirstFrame(codec);
+}

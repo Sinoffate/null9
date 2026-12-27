@@ -4,10 +4,11 @@ import '../api/models.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../permissions/call_moderation.dart';
-import '../permissions/parts.dart' show attempt;
+import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../profiles/person_picture.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
@@ -97,6 +98,7 @@ class _Join extends StatelessWidget {
                 )
               // The error about this call has the button.
               else if (!_hasError) ...[
+                if (channel.sound.isForMusic) const _ForMusic(),
                 const Text(
                   'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
@@ -121,6 +123,14 @@ class _Join extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ForMusic extends StatelessWidget {
+  const _ForMusic();
+
+  @override
+  Widget build(BuildContext context) =>
+      const Muted('Music channel. Noise removal is off here.');
 }
 
 /// The call while this person is in it, or on their way in.
@@ -152,7 +162,7 @@ class _InCall extends StatelessWidget {
           child: Row(
             spacing: 19,
             children: [
-              Avatar(id: id, name: name),
+              PersonPicture(id: id, name: name, opensProfile: true),
               Expanded(
                 child: MergeSemantics(
                   child: Column(
@@ -218,6 +228,7 @@ class _InCall extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
+          if (state.isForMusic) const _ForMusic(),
           if (isJoining)
             const CallMessage(
               isError: false,
@@ -386,7 +397,11 @@ class _Person extends StatelessWidget {
             ),
             child: Padding(
               padding: const EdgeInsets.all(5),
-              child: Avatar(id: person.userId, name: person.name),
+              child: PersonPicture(
+                id: person.userId,
+                name: person.name,
+                opensProfile: true,
+              ),
             ),
           ),
           Expanded(
