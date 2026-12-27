@@ -3,7 +3,8 @@ cmake_minimum_required(VERSION 3.15)
 project(hdr_share LANGUAGES CXX)
 
 add_library(hdr_share STATIC displays.cc hdr_share.cc to_sdr.cc)
-target_compile_features(hdr_share PUBLIC cxx_std_17)
+# Windows' own headers need 20. What includes our headers can stay at 17.
+target_compile_features(hdr_share PUBLIC cxx_std_17 PRIVATE cxx_std_20)
 target_compile_definitions(hdr_share PRIVATE NOMINMAX UNICODE _UNICODE)
 target_compile_options(hdr_share PRIVATE /W4 /WX /EHsc)
 target_include_directories(hdr_share PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
