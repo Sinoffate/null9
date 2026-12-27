@@ -9,7 +9,7 @@ import 'package:null9/sounds/windows_audio.dart';
 void main() {
   for (final speaker in [null, 'an unplugged speaker']) {
     test('plays on the speaker $speaker, or says that there is none', () {
-      final tone = Tone.mute.samples;
+      final tone = Tone.mute.samples(ToneStyle.original);
       final took = Stopwatch()..start();
       try {
         playOnWindows(tone, toneRate, speaker);

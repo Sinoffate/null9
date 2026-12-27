@@ -30,6 +30,8 @@ The first version of the app, for testing calls between a few people.
   disturb. Your choices follow you to your other devices.
 - Get them on Android too, even with the app closed. This needs no Google services and is
   off until you turn it on. A locked phone shows no names or text unless you want it to.
+- Click a voice channel to join it, and click another one to move there, as muted as you
+  were. A right click, or a long press on a phone, opens it without joining.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
@@ -61,6 +63,11 @@ The first version of the app, for testing calls between a few people.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
 - Null9 has its own icon on Windows and Android.
+
+### For people who run a server
+
+- See which version your server runs, whether a newer one is out and what changed in it,
+  under Updates in the server's settings. Only accounts that can create servers see this.
 
 ### Known problems
 

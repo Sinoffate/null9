@@ -6,28 +6,17 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
 
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
+import '../fake_secret_store.dart';
 import '../fake_voice.dart';
 import '../voice_input/fake_microphone.dart';
 
 /// A key store that is locked, or that has lost the key.
-class _DeviceKey extends Fake implements DeviceKeyStore {
-  _DeviceKey({required this.isLocked});
-
-  final bool isLocked;
-
-  @override
-  bool get wasSaved => true;
-
-  @override
-  Future<String?> load() async =>
-      isLocked ? throw const DeviceKeyStoreException() : null;
-}
-
 void main() {
   late FakeNull9Api api;
   late FakeLive live;
@@ -36,7 +25,11 @@ void main() {
   late Session session;
   final ended = <SessionEnd>[];
 
-  Session make({DeviceKeyStore? deviceKey}) => Session(
+  Session make({SecretStore? deviceKey, SecretStore? list}) => Session(
+    knownDevices: KnownDevices(
+      list ?? FakeSecretStore(),
+      shapesOf: (name) => {name},
+    ),
     deviceKey: deviceKey,
     address: ServerAddress.parse('voice.example.org'),
     api: api,
@@ -678,7 +671,11 @@ void main() {
         (false, 'gone'),
       ]) {
         session.dispose();
-        session = make(deviceKey: _DeviceKey(isLocked: isLocked));
+        session = make(
+          deviceKey: FakeSecretStore()
+            ..wasSaved = true
+            ..isBroken = isLocked,
+        );
         await start();
         await session.joinCall(channel('workshop'));
         expect(session.callNotice, isNull);
@@ -689,6 +686,43 @@ void main() {
         expect(session.callNotice, contains(text));
         await session.leaveCall();
       }
+    });
+
+    test('say when the list of verified people can not be used', () async {
+      for (final (isLocked, text) in [
+        (true, "can't be read"),
+        (false, 'gone'),
+      ]) {
+        session.dispose();
+        session = make(
+          list: FakeSecretStore()
+            ..wasSaved = true
+            ..isBroken = isLocked,
+        );
+        await start();
+        expect(session.callNotice, contains(text));
+      }
+    });
+
+    test('tell the key channel which devices are verified', () async {
+      api.memberList = [
+        ...api.memberList,
+        const Member(id: 'eve', username: 'eve', displayName: 'Ben'),
+      ];
+      await start();
+      await session.joinCall(channel('workshop'));
+      final keys = calls.joined!.keys!;
+      expect(keys.trustOf(benId, 'b'), DeviceTrust.notVerified);
+      expect(keys.trustOf('eve', 'e'), DeviceTrust.notVerified);
+      await session.knownDevices.verify(
+        userId: benId,
+        deviceKey: 'b',
+        name: 'Someone I met',
+        username: 'ben.old',
+      );
+      expect(keys.trustOf(benId, 'b'), DeviceTrust.verified);
+      // The server gives both of them the same name now.
+      expect(keys.trustOf('eve', 'e'), DeviceTrust.sameName);
     });
 
     test('agree on keys over the live connection', () async {
@@ -735,6 +769,114 @@ void main() {
       await session.joinCall(channel('workshop'));
       await session.joinCall(channel('workshop'));
       expect(calls.leaveCount, 1);
+    });
+
+    group('that someone moves to', () {
+      setUp(() async {
+        api.addLounge();
+        await start();
+        await session.joinCall(channel('workshop'));
+      });
+
+      test('are joined as muted as they were', () async {
+        await calls.setMuted(true);
+        await session.joinCall(channel('lounge'));
+        expect(session.callChannel!.id, 'lounge');
+        expect(calls.state.value.isMuted, isTrue);
+        await calls.setMuted(false);
+        await session.joinCall(channel('workshop'));
+        expect(calls.state.value.isMuted, isFalse);
+      });
+
+      test('are joined as deafened as they were', () async {
+        await calls.setDeafened(true);
+        await session.joinCall(channel('lounge'));
+        expect(calls.state.value.isDeafened, isTrue);
+        expect(calls.state.value.isMuted, isTrue);
+        await session.leaveCall();
+        await session.joinCall(channel('lounge'));
+        expect(calls.state.value.isDeafened, isFalse);
+        expect(calls.state.value.isMuted, isFalse);
+      });
+
+      test('keep a mute from while the server was asked', () async {
+        final hold = api.holdCall = Completer();
+        final moving = session.joinCall(channel('lounge'));
+        await pumpEventQueue();
+        expect(session.isJoining(channel('lounge')), isTrue);
+        expect(session.canJoin(channel('lounge')), isFalse);
+        expect(session.callChannel!.id, 'workshop');
+        await calls.setMuted(true);
+        hold.complete();
+        await moving;
+        expect(calls.state.value.isMuted, isTrue);
+      });
+
+      test('keep a mute when they change their mind on the way', () async {
+        await calls.setMuted(true);
+        final hold = calls.holdJoin = Completer();
+        final first = session.joinCall(channel('lounge'));
+        await pumpEventQueue();
+        expect(calls.state.value.phase, CallPhase.joining);
+        calls.holdJoin = null;
+        await session.joinCall(channel('workshop'));
+        hold.complete();
+        await first;
+        expect(session.callChannel!.id, 'workshop');
+        expect(calls.state.value.phase, CallPhase.inCall);
+        expect(calls.state.value.isMuted, isTrue);
+      });
+
+      test('leave them in the old one when the server refuses', () async {
+        api.failure = const ApiException(ApiProblem.refused, 'Lounge is full.');
+        await session.joinCall(channel('lounge'));
+        expect(session.callNotice, 'Lounge is full.');
+        expect(session.callChannel!.id, 'workshop');
+        expect(calls.state.value.phase, CallPhase.inCall);
+        expect(session.channelBefore, isNull);
+        expect(session.isJoining(channel('lounge')), isFalse);
+      });
+
+      test('let them go back when joining fails', () async {
+        await calls.setMuted(true);
+        calls.joinError = const CallException('No connection.');
+        await session.joinCall(channel('lounge'));
+        expect(session.callNotice, 'No connection.');
+        expect(session.callChannel, isNull);
+        expect(session.channelBefore!.id, 'workshop');
+        calls.joinError = null;
+        await session.goBack();
+        expect(session.callChannel!.id, 'workshop');
+        expect(session.channel!.id, 'workshop');
+        expect(calls.state.value.isMuted, isTrue);
+        expect(session.callNotice, isNull);
+        expect(session.channelBefore, isNull);
+      });
+
+      test('forget the mute once the person has given up', () async {
+        await calls.setMuted(true);
+        calls.joinError = const CallException('No connection.');
+        await session.joinCall(channel('lounge'));
+        calls.joinError = null;
+        session.dismissCallNotice();
+        expect(session.channelBefore, isNull);
+        await session.joinCall(channel('lounge'));
+        expect(calls.state.value.isMuted, isFalse);
+      });
+
+      test('say nothing of one that was given up for another', () async {
+        final hold = api.holdCall = Completer();
+        final first = session.joinCall(channel('lounge'));
+        await pumpEventQueue();
+        api.holdCall = null;
+        await session.joinCall(channel('workshop'));
+        hold.completeError(
+          const ApiException(ApiProblem.refused, 'Lounge is full.'),
+        );
+        await first;
+        expect(session.callNotice, isNull);
+        expect(session.callChannel!.id, 'workshop');
+      });
     });
 
     test('are over when the call service says so', () async {
