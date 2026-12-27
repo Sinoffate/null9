@@ -1,13 +1,12 @@
-//! What the share part asks of the system for its own process.
-
 use std::fs::File;
 use std::io;
+use std::net::{Ipv4Addr, TcpListener};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::time::Duration;
 
 /// Takes the pipes to and from the app. After this, nothing else can write into them: what
 /// the libraries print goes nowhere, because it can hold addresses and tokens.
-pub fn take_pipes() -> io::Result<(OwnedFd, OwnedFd)> {
+pub fn take_pipes() -> io::Result<(File, File)> {
     let nowhere = File::options().read(true).write(true).open("/dev/null")?;
     let from_app = copy(libc::STDIN_FILENO)?;
     let to_app = copy(libc::STDOUT_FILENO)?;
@@ -17,7 +16,7 @@ pub fn take_pipes() -> io::Result<(OwnedFd, OwnedFd)> {
             return Err(io::Error::last_os_error());
         }
     }
-    Ok((from_app, to_app))
+    Ok((from_app.into(), to_app.into()))
 }
 
 /// A copy that programs we start don't get.
@@ -48,18 +47,16 @@ pub fn hide_memory() {
 
 /// Waits until there is something to read, or the other side has closed. False if there was
 /// nothing in time.
-pub fn wait_for_input(pipe: RawFd, time: Duration) -> bool {
-    let mut poll = libc::pollfd { fd: pipe, events: libc::POLLIN, revents: 0 };
+pub fn wait_for_input(pipe: &File, time: Duration) -> bool {
+    let mut poll = libc::pollfd { fd: pipe.as_raw_fd(), events: libc::POLLIN, revents: 0 };
     let time = i32::try_from(time.as_millis()).unwrap_or(i32::MAX);
     // SAFETY: it gets one entry, and we say so.
     unsafe { libc::poll(&mut poll, 1, time) > 0 }
 }
 
-/// Reads what is there. 0 if the other side has closed.
-pub fn read(pipe: RawFd, into: &mut [u8]) -> usize {
-    // SAFETY: it writes no more than the length that we give.
-    let count = unsafe { libc::read(pipe, into.as_mut_ptr().cast(), into.len()) };
-    usize::try_from(count).unwrap_or(0)
+/// Waits for connections from this computer only.
+pub fn listen(port: u16) -> io::Result<TcpListener> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port))
 }
 
 /// Ends the process at once. The media library's own clean-up could hang or crash.

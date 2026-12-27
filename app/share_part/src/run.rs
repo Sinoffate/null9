@@ -1,8 +1,7 @@
 //! Runs one share: does what the app says, and ends when it should.
 
 use std::fs::File;
-use std::io::Write;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -32,7 +31,7 @@ pub fn run(source: impl Source) -> ! {
     let Ok((from_app, to_app)) = process::take_pipes() else { process::end() };
     let Ok(runtime) = Runtime::new() else { process::end() };
     let session = Arc::new(Session {
-        to_app: Mutex::new(to_app.into()),
+        to_app: Mutex::new(to_app),
         runtime,
         share: OnceLock::new(),
         connection: Mutex::new(None),
@@ -65,7 +64,7 @@ impl Session {
     ///
     /// The commands about keys are done right here, so that a slow connection never keeps an
     /// old key in use, and the app's confirmation means what it says.
-    fn follow(self: &Arc<Self>, from_app: OwnedFd, source: impl Source) -> Option<Why> {
+    fn follow(self: &Arc<Self>, from_app: File, source: impl Source) -> Option<Why> {
         let mut lines = Lines::new(from_app);
         let mut reader = Reader::default();
         let mut source = Some(source);
@@ -211,12 +210,12 @@ struct TooLong;
 
 /// Reads lines, and gives up when the app closes the pipe or says nothing.
 struct Lines {
-    pipe: OwnedFd,
+    pipe: File,
     buffer: Zeroizing<Vec<u8>>,
 }
 
 impl Lines {
-    fn new(pipe: OwnedFd) -> Self {
+    fn new(pipe: File) -> Self {
         // It never grows, so it never leaves a copy of a key behind.
         Self { pipe, buffer: Zeroizing::new(Vec::with_capacity(LONGEST_LINE + 1)) }
     }
@@ -237,12 +236,13 @@ impl Lines {
                 return Some(Err(TooLong));
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            if !process::wait_for_input(self.pipe.as_raw_fd(), left) {
+            if !process::wait_for_input(&self.pipe, left) {
                 return None;
             }
             let have = self.buffer.len();
             self.buffer.resize(LONGEST_LINE + 1, 0);
-            let count = process::read(self.pipe.as_raw_fd(), &mut self.buffer[have..]);
+            // An error means that the app has gone, too.
+            let count = self.pipe.read(&mut self.buffer[have..]).unwrap_or(0);
             self.buffer.truncate(have + count);
             if count == 0 {
                 return None;
@@ -255,9 +255,14 @@ impl Lines {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    type Owned = std::os::fd::OwnedFd;
+    #[cfg(target_os = "windows")]
+    type Owned = std::os::windows::io::OwnedHandle;
+
     fn pipe() -> (Lines, std::io::PipeWriter) {
         let (from, to) = std::io::pipe().unwrap();
-        (Lines::new(from.into()), to)
+        (Lines::new(Owned::from(from).into()), to)
     }
 
     const SHORT: Duration = Duration::from_millis(50);
@@ -293,7 +298,9 @@ mod tests {
     #[test]
     fn refuses_an_endless_line() {
         let (mut lines, mut to) = pipe();
-        to.write_all(&[b'a'; LONGEST_LINE + 1]).unwrap();
-        assert!(matches!(lines.next(SHORT), Some(Err(TooLong))));
+        // Not every system takes all of it before we read.
+        let writing = thread::spawn(move || to.write_all(&[b'a'; LONGEST_LINE + 1]));
+        assert!(matches!(lines.next(Duration::from_secs(5)), Some(Err(TooLong))));
+        writing.join().unwrap().unwrap();
     }
 }
