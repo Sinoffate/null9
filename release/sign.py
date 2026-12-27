@@ -220,9 +220,13 @@ def sign_list(folder, tag, key, public_keys):
         "minisign", "-S", "-H", "-s", key, "-m", folder / LIST, "-x", folder / SIGNATURE,
         "-t", f"Null9 {tag}", capture=False,
     )
-    # The app refuses the old kind of signature, which starts with "Ed".
+    # The app takes only the kind that starts with "ED": not the old one, "Ed", and not the one
+    # that minisign 2 makes with its new kind of key, "SL".
     signature = (folder / SIGNATURE).read_text(encoding="utf-8").splitlines()[1]
-    if base64.b64decode(signature)[:2] != b"ED":
+    kind = base64.b64decode(signature)[:2]
+    if kind == b"SL":
+        raise Refused("The app can't use this kind of key. docs/releasing.md says how to make one.")
+    if kind != b"ED":
         raise Refused("This minisign makes old-style signatures. Install version 0.11 or newer.")
     for public_key in public_keys:
         file = folder / "public.key"

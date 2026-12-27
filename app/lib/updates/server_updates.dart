@@ -108,7 +108,11 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
   ) {
     final checks = UpdateScope.maybeOf(context)!;
     final latest = checks.latest;
-    final known = [...ownNotes, ...?latest];
+    // Servers have no test versions of their own.
+    final known = [
+      for (final release in [...ownNotes, ...?latest])
+        if (!release.version.isTest) release,
+    ];
     final newer = version?.newerIn(known) ?? const [];
     final needsUpdate = version == null || newer.isNotEmpty;
     return Column(

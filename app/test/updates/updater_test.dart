@@ -45,6 +45,16 @@ void main() {
     expect((installer.installs, quits), (1, 1));
   });
 
+  test('passes on what the person chose', () async {
+    await updater.download();
+    expect((releases.withTests, download.backTo), (false, null));
+    await updater.restart();
+    updater.phase = UpdatePhase.idle;
+    const oldest = AppVersion(0, 1, 0);
+    await updater.download(withTests: true, backTo: oldest);
+    expect((releases.withTests, download.backTo), (true, oldest));
+  });
+
   test('waits until a call ends', () async {
     await updater.download();
     calls.state.value = const CallState(phase: CallPhase.reconnecting);
