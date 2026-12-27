@@ -51,6 +51,10 @@ class UpdateChecks extends ChangeNotifier {
   /// The versions newer than this one that a check at start found, newest first.
   List<Release> found = const [];
 
+  /// What the last check in this run of the app answered, also with versions that are not
+  /// newer than the app. Null before one.
+  List<Release>? latest;
+
   /// Whether to tell about [found] on every screen.
   bool hasNews = false;
 
@@ -72,15 +76,22 @@ class UpdateChecks extends ChangeNotifier {
     }
     // Before the request, so that failures count towards the limit too.
     _settings.setChoice(_lastName, now.millisecondsSinceEpoch);
-    final List<Release> releases;
     try {
-      releases = await _source.fetch();
+      await look();
     } on UpdateCheckException {
       // Nobody asked for this check just now. The Updates page can say why.
       return;
     }
-    found = newerThan((await loadPatchNotes()).first.version, releases);
     hasNews = found.isNotEmpty;
+    notifyListeners();
+  }
+
+  /// Asks GitHub now, because the person wants to know. Throws an
+  /// [UpdateCheckException] with the reason if that does not work out.
+  Future<void> look({AppVersion? downTo}) async {
+    final releases = await _source.fetch(downTo: downTo);
+    found = newerThan((await loadPatchNotes()).first.version, releases);
+    latest = releases;
     notifyListeners();
   }
 

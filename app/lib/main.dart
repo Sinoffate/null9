@@ -16,7 +16,7 @@ import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'screens/null9.dart';
 import 'sounds/call_sounds.dart';
-import 'sounds/sound_player.dart';
+import 'sounds/tone_player.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
 import 'state/saved_hotkeys.dart';
@@ -52,8 +52,14 @@ Future<void> main() async {
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
-  if (SoundPlayer.forThisSystem() case final player?) {
+  if (TonePlayer.forThisSystem() case final player?) {
     CallSounds(voice: voice, player: player);
+    // Now, and not when a choice changes, because that can still be undone.
+    unawaited(
+      player.own.keepOnly([
+        for (final choice in voice.settings.tones.values) ?choice.file,
+      ]),
+    );
   }
   final app = AppModel(
     store: SystemSessionStore(),

@@ -2,7 +2,7 @@ import asyncio
 import time
 import unittest
 
-from callbench.impair import Impairment, UdpRelay
+from callbench.impair import Impairment, Resends, UdpRelay
 
 
 class Echo(asyncio.DatagramProtocol):
@@ -44,6 +44,42 @@ async def round_trip(impairment, count, clients=1):
     await relay.close()
     echo.close()
     return sent, [client.arrivals for _, client in pairs], relay
+
+
+def rtp(number, payload, stream=1, extension=b"", marks=0):
+    words = len(extension) // 4
+    return (
+        bytes([0x90 if extension else 0x80, 111])
+        + number.to_bytes(2) + bytes(4) + stream.to_bytes(4)
+        + (b"\xbe\xde" + words.to_bytes(2) + extension if extension else b"")
+        + payload + bytes([marks]) * 16
+    )
+
+
+class ResendsTest(unittest.TestCase):
+    def count(self, *packets):
+        resends = Resends()
+        for packet in packets:
+            resends.add(packet)
+        return resends.same, resends.changed
+
+    def test_counts_packets_that_are_sent_again_unchanged(self):
+        self.assertEqual(self.count(rtp(1, b"abc"), rtp(2, b"def"), rtp(1, b"abc")), (1, 0))
+
+    def test_notices_a_packet_that_was_encrypted_again(self):
+        self.assertEqual(self.count(rtp(1, b"abc"), rtp(1, b"abd")), (0, 1))
+        self.assertEqual(self.count(rtp(1, b"abc"), rtp(1, b"abcd")), (0, 1))
+
+    def test_the_header_and_the_signature_over_it_may_change(self):
+        first = rtp(1, b"abc", extension=b"1234", marks=1)
+        self.assertEqual(self.count(first, rtp(1, b"abc", extension=b"12345678", marks=2)), (1, 0))
+
+    def test_tells_streams_apart(self):
+        self.assertEqual(self.count(rtp(1, b"abc"), rtp(1, b"xyz", stream=2)), (0, 0))
+
+    def test_ignores_everything_else(self):
+        report = bytes([0x80, 200]) + bytes(40)
+        self.assertEqual(self.count(report, report, b"", b"\x16" * 40, b"\x16" * 40), (0, 0))
 
 
 class UdpRelayTest(unittest.TestCase):
