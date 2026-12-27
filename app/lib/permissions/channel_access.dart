@@ -74,6 +74,9 @@ class ChannelAccess {
   ) async {
     final viewers = this.viewers;
     final users = this.users;
+    if (viewers == null && users == null) {
+      return (overrides: const <PermissionOverride>[], addsToGroup: false);
+    }
     // Its own settings take the place of the group's. Without a choice of who sees it,
     // that would open a channel in a private group, so it starts with the group's then.
     final addsToGroup = groupId != null && viewers == null && users != null;
