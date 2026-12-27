@@ -31,7 +31,7 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 | --- | --- |
 | Panel at the bottom left, or at the bottom on Android | Says what is watched, the encryption status, and that the person is not in voice. It stays while they read other channels |
 | "Join voice" | Joins that channel. The picture goes on |
-| "Stop watching" | Closes the picture. The person is off the list within about 2 seconds |
+| "Stop watching" | Closes the picture. The person is off the list within about 4 seconds |
 | "4 viewers" above the picture | Shows or hides the list. Whether it is open is remembered |
 
 - **The list** has one row for each device, with "In voice" or "Only watching". "Only
