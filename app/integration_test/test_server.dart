@@ -151,6 +151,9 @@ class TestPerson implements KeyChannel {
   final devices = CallDevices();
   @override
   String nameOf(String userId) => 'someone';
+  @override
+  DeviceTrust trustOf(String userId, String deviceKey) =>
+      DeviceTrust.notVerified;
 
   Future<void> connect() async {
     final next = _socket = await WebSocket.connect(

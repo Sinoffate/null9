@@ -73,6 +73,7 @@ class VoiceInput extends ChangeNotifier {
     calls.useMicrophone,
     // A call opens the first one, unless told otherwise.
     startsWithFirst: true,
+    canMove: calls.systemMovesMicrophone,
     beforeOther: _closeForOther,
   );
   late final _speaker = _Device('speaker', calls.speakers, calls.useSpeaker);
@@ -239,6 +240,7 @@ class _Device {
     this.load,
     this.use, {
     this.startsWithFirst = false,
+    this.canMove = false,
     this.beforeOther,
   });
 
@@ -248,6 +250,9 @@ class _Device {
 
   /// Whether the system's choice is the first one listed. Otherwise it is not known.
   final bool startsWithFirst;
+
+  /// Whether the system's choice can change by itself during the call.
+  final bool canMove;
 
   /// Runs before a device that the person did not choose is used. Answers whether it
   /// muted them.
@@ -286,7 +291,11 @@ class _Device {
       }
       return null;
     }
-    if (before != null && before.isIn(devices)) return null;
+    final isMoving = canMove && chosenId == null;
+    if (before != null && before.isIn(devices)) {
+      if (isMoving) _inUse = devices.first;
+      return null;
+    }
     final next = devices.firstOrNull;
     if (next == null && _hasNone) return null;
     final isMuted = await beforeOther?.call() ?? false;
@@ -298,7 +307,13 @@ class _Device {
           ? 'No $kind is connected, so you are muted.'
           : 'No $kind is connected.';
     }
-    await _use(next);
+    if (isMoving) {
+      // The system already did. Choosing one would keep it from doing so again.
+      _inUse = next;
+      _hasNone = false;
+    } else {
+      await _use(next);
+    }
     final what = before != null
         ? '${before.realName} was unplugged'
         : 'Your $kind was not connected';

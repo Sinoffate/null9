@@ -1,0 +1,57 @@
+import '../call/call_key_link.dart';
+import 'session_store.dart';
+import 'settings.dart';
+
+/// Keeps one secret of this device in the system's key store.
+///
+/// The normal settings note that there is one, and nothing more about it. A key store that
+/// lost it looks the same as one that never had it.
+class SystemSecret implements SecretStore {
+  SystemSecret(this._settings, this._entry, {required this._note});
+
+  /// The device key of the sign-in on this device.
+  SystemSecret.deviceKey(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('device_key'),
+        note: 'device_key.saved',
+      );
+
+  /// Whom people verified on this device, and which devices they have seen.
+  SystemSecret.knownDevices(Settings settings)
+    : this(
+        settings,
+        const SystemKeyEntry('known_devices'),
+        note: 'known_devices.saved',
+      );
+
+  final Settings _settings;
+  final SystemKeyEntry _entry;
+  final String _note;
+
+  @override
+  bool get wasSaved => _settings.choice<bool>(_note) ?? false;
+
+  @override
+  Future<String?> load() => _use(_entry.read);
+
+  @override
+  Future<void> save(String secret) async {
+    await _use(() => _entry.write(secret));
+    if (!wasSaved) _settings.setChoice(_note, true);
+  }
+
+  @override
+  Future<void> clear() async {
+    await _use(_entry.delete);
+    if (wasSaved) _settings.setChoice(_note, null);
+  }
+
+  static Future<T> _use<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } on SessionStoreException {
+      throw const SecretStoreException();
+    }
+  }
+}

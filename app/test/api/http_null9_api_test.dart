@@ -616,6 +616,25 @@ void main() {
     });
   });
 
+  test('reads the version of a server, unless it is too old to tell', () async {
+    api.token = 'secret';
+    answer = (request, _) =>
+        reply(request, 200, {'version': '0.3.0', 'released': false});
+    final version = (await api.serverVersion())!;
+    expect(requests.single, ('GET', '/api/v1/version', null, 'Bearer secret'));
+    expect(('${version.number}', version.isReleased), ('0.3.0', false));
+
+    answer = (request, _) => reply(request, 404, {
+      'error': {'code': 'not_found', 'message': 'Not found.'},
+    });
+    expect(await api.serverVersion(), isNull);
+
+    // Whatever else it says must not reach the screen.
+    answer = (request, _) =>
+        reply(request, 200, {'version': 'Call this number', 'released': true});
+    await expectLater(api.serverVersion(), throwsA(isA<ApiException>()));
+  });
+
   test('makes the first account with the setup code', () async {
     answer = (request, _) => reply(request, 200, {'needs_setup': true});
     expect((await api.about()).needsSetup, isTrue);

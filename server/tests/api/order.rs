@@ -4,15 +4,15 @@ use crate::common::{Client, TestServer, text};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-struct Scene {
-    server: TestServer,
-    ann: Client,
-    id: String,
+pub struct Scene {
+    pub server: TestServer,
+    pub ann: Client,
+    pub id: String,
 }
 
 impl Scene {
     /// A server without its first channels.
-    async fn start(db: PgPool) -> Self {
+    pub async fn start(db: PgPool) -> Self {
         let server = TestServer::start(db).await;
         let ann = server.admin("ann").await;
         let (id, _) = ann.create_server().await;
@@ -23,22 +23,30 @@ impl Scene {
         Self { server, ann, id }
     }
 
-    async fn group(&self, name: &str) -> String {
+    pub async fn group(&self, name: &str) -> String {
         let path = format!("/servers/{}/groups", self.id);
         text(&self.ann.post(&path, json!({ "name": name })).await.ok(201)["id"])
     }
 
-    async fn channel(&self, name: &str, group: Option<&String>) -> String {
+    pub async fn channel(&self, name: &str, group: Option<&String>) -> String {
         let path = format!("/servers/{}/channels", self.id);
         let body = json!({ "name": name, "kind": "text", "group_id": group });
         text(&self.ann.post(&path, body).await.ok(201)["id"])
     }
 
-    async fn hide(&self, channel: &str) {
+    pub async fn hide(&self, channel: &str) {
+        self.close(&format!("/channels/{channel}")).await;
+    }
+
+    pub async fn hide_group(&self, group: &str) {
+        self.close(&format!("/servers/{}/groups/{group}", self.id)).await;
+    }
+
+    async fn close(&self, place: &str) {
         let path = format!("/servers/{}", self.id);
         let roles = self.ann.get(&path).await.ok(200)["roles"].clone();
         let base = roles.as_array().unwrap().iter().find(|r| r["position"] == 0).unwrap().clone();
-        let path = format!("/channels/{channel}/overrides/{}", text(&base["id"]));
+        let path = format!("{place}/overrides/{}", text(&base["id"]));
         self.ann.put(&path, json!({ "deny": ["view_channel"] })).await.ok(204);
     }
 

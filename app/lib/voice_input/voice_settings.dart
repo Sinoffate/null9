@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:global_keys/global_keys.dart';
 
 import '../call/noise_removal.dart';
+import '../sounds/tone_choice.dart';
+import '../sounds/tones.dart';
 
 /// What opens the microphone during a call.
 enum VoiceMode { voiceActivation, pushToTalk }
@@ -18,6 +20,7 @@ class VoiceSettings {
     this.pressesOnce = false,
     this.noise = NoiseSuppression.strong,
     this.sounds = true,
+    this.tones = const {},
   });
 
   /// Reads saved settings. Anything missing or unreadable gets its default, so a
@@ -26,6 +29,7 @@ class VoiceSettings {
     const defaults = VoiceSettings();
     final threshold = json['threshold'];
     final talkKey = json['talkKey'];
+    final tones = json['tones'];
     return VoiceSettings(
       microphoneId: _text(json['microphone']),
       speakerId: _text(json['speaker']),
@@ -38,6 +42,12 @@ class VoiceSettings {
       noise:
           NoiseSuppression.values.asNameMap()[json['noise']] ?? defaults.noise,
       sounds: json['sounds'] != false,
+      tones: {
+        if (tones is Map)
+          for (final tone in Tone.values)
+            if (tones[tone.name] case final choice?)
+              tone: ToneChoice.fromJson(choice),
+      },
     );
   }
 
@@ -64,6 +74,9 @@ class VoiceSettings {
   /// Whether muting and deafening make a sound that only this person hears.
   final bool sounds;
 
+  /// The person's own choices among those sounds. The others are as they came.
+  final Map<Tone, ToneChoice> tones;
+
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
   VoiceSettings withMode(VoiceMode mode) => _copy(mode: mode);
@@ -73,6 +86,7 @@ class VoiceSettings {
       _copy(pressesOnce: pressesOnce);
   VoiceSettings withNoise(NoiseSuppression noise) => _copy(noise: noise);
   VoiceSettings withSounds(bool sounds) => _copy(sounds: sounds);
+  VoiceSettings withTones(Map<Tone, ToneChoice> tones) => _copy(tones: tones);
 
   // Some are functions, because null means something for them.
   VoiceSettings _copy({
@@ -84,6 +98,7 @@ class VoiceSettings {
     bool? pressesOnce,
     NoiseSuppression? noise,
     bool? sounds,
+    Map<Tone, ToneChoice>? tones,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
@@ -93,6 +108,7 @@ class VoiceSettings {
     pressesOnce: pressesOnce ?? this.pressesOnce,
     noise: noise ?? this.noise,
     sounds: sounds ?? this.sounds,
+    tones: tones ?? this.tones,
   );
 
   Map<String, Object?> toJson() => {
@@ -104,5 +120,9 @@ class VoiceSettings {
     'pressesOnce': pressesOnce,
     'noise': noise.name,
     'sounds': sounds,
+    'tones': {
+      for (final MapEntry(:key, :value) in tones.entries)
+        key.name: value.toJson(),
+    },
   };
 }
