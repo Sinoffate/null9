@@ -101,6 +101,14 @@ void main() {
   }
 
   group('uploading', () {
+    test('reads who can see a channel', () async {
+      answer = (request, _) => reply(request, 200, ['u1', 'u2']);
+      expect(await api.viewers('c1'), {'u1', 'u2'});
+      expect(requests.single.$2, contains('/channels/c1/people'));
+      answer = (request, _) => reply(request, 200, {'ids': 1});
+      await expectLater(api.viewers('c1'), throwsA(ApiException.notNull9));
+    });
+
     test('announces a file, sends it, and can take it back', () async {
       answer = (request, _) => reply(request, 201, {'id': 'f1'});
       expect(await api.announceFile('c1', name: 'a.txt', size: 3), 'f1');
@@ -639,6 +647,41 @@ void main() {
         'error': {'code': 'too_many_requests', 'message': 'Slow down.'},
       });
       await expectLater(api.about(), throwsA(isA<ApiException>()));
+    });
+  });
+
+  test('makes the first account with the setup code', () async {
+    answer = (request, _) => reply(request, 200, {'needs_setup': true});
+    expect((await api.about()).needsSetup, isTrue);
+    for (final said in [
+      <String, Object?>{},
+      {'needs_setup': 'yes'},
+    ]) {
+      answer = (request, _) => reply(request, 200, said);
+      expect((await api.about()).needsSetup, isFalse);
+    }
+    requests.clear();
+    answer = (request, _) => reply(request, 201, {
+      'token': 't',
+      'account': {
+        'id': 'u1',
+        'username': 'ann',
+        'display_name': 'ann',
+        'is_admin': true,
+      },
+    });
+    final made = await api.setUp(
+      code: 'c0de',
+      username: 'ann',
+      password: 'long enough',
+    );
+    expect(made.account.isAdmin, isTrue);
+    final (method, path, body, _) = requests.single;
+    expect((method, path), ('POST', '/api/v1/setup'));
+    expect((body! as Map)..remove('device_name'), {
+      'code': 'c0de',
+      'username': 'ann',
+      'password': 'long enough',
     });
   });
 

@@ -233,6 +233,27 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<SignedIn> setUp({
+    required String code,
+    required String username,
+    required String password,
+    String? displayName,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/setup',
+      body: {
+        'code': code,
+        'username': username,
+        'password': password,
+        'display_name': ?displayName,
+        'device_name': _deviceName,
+      },
+    ),
+    SignedIn.fromJson,
+  );
+
+  @override
   Future<SignedIn> register({
     required String invite,
     required String username,
@@ -270,6 +291,12 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<ServerDetails> server(String serverId) =>
       readAnswer(_ask('GET', '/servers/$serverId'), ServerDetails.fromJson);
+
+  @override
+  Future<Set<String>> viewers(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/people').then((ids) => {'ids': ids}),
+    (json) => {for (final id in json['ids'] as List) id as String},
+  );
 
   @override
   Future<List<Member>> members(String serverId) async {

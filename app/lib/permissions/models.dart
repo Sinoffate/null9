@@ -1,7 +1,10 @@
+import 'dart:ui';
+
 import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
 import '../call/voice_sound.dart';
+import '../theme/theme_file.dart';
 
 /// Permissions stay the names that the server uses, so that one this version of
 /// the app does not know survives a change to the others.
@@ -16,13 +19,18 @@ class Role {
     required this.name,
     required this.position,
     this.permissions = const {},
+    this.color,
   });
 
   Role.fromJson(Json json)
     : id = json['id'] as String,
       name = json['name'] as String,
       position = json['position'] as int,
-      permissions = permissionsIn(json['permissions']);
+      permissions = permissionsIn(json['permissions']),
+      color = switch (json['color']) {
+        final String code => readColour(code),
+        _ => null,
+      };
 
   final String id;
   final String name;
@@ -30,6 +38,9 @@ class Role {
   /// A higher one outranks a lower one. 0 is the role that everyone has.
   final int position;
   final Set<String> permissions;
+
+  /// The colour that names have, as it was picked. `Palette` makes it readable.
+  final Color? color;
 
   bool get isEveryone => position == 0;
 }

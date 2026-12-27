@@ -1,5 +1,6 @@
 //! Who runs this installation, for people who have no account yet. This is the only thing
-//! that strangers can read, so it holds nothing but what the host wrote for them.
+//! that strangers can read, so it holds only what the host wrote for them, and whether
+//! nobody has an account yet.
 
 use reqwest::Url;
 use serde::Serialize;
@@ -9,7 +10,7 @@ use crate::{
     auth::ClientAddress,
     error::{Error, Result, invalid},
     extract::Json,
-    text,
+    setup, text,
 };
 
 const YOUNGEST_AGE: u8 = 16;
@@ -87,12 +88,20 @@ fn web_address(typed: &str) -> Result<String> {
     }
 }
 
+#[derive(Serialize)]
+pub struct Shown {
+    #[serde(flatten)]
+    about: About,
+    needs_setup: bool,
+}
+
 pub async fn show(
     app: axum::extract::State<App>,
     ClientAddress(address): ClientAddress,
-) -> Result<Json<About>> {
+) -> Result<Json<Shown>> {
     app.limits.stranger(address)?;
-    Ok(Json(app.config.about.clone()))
+    let needs_setup = setup::is_needed(&app).await?;
+    Ok(Json(Shown { about: app.config.about.clone(), needs_setup }))
 }
 
 #[cfg(test)]
