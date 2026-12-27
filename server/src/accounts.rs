@@ -8,9 +8,9 @@ use crate::{
     App,
     auth::{self, Caller, ClientAddress},
     error::{Error, Result, is_duplicate},
-    events::{self, Event},
+    events,
     extract::{Json, Path},
-    invites, members, text,
+    invites, text,
 };
 
 type State = axum::extract::State<App>;
@@ -22,6 +22,9 @@ pub struct Account {
     pub display_name: String,
     /// May create servers on this installation.
     pub is_admin: bool,
+    /// What the person says about themselves.
+    pub about: String,
+    pub picture: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -46,11 +49,6 @@ pub struct SignIn {
     password: String,
     #[serde(default)]
     device_name: String,
-}
-
-#[derive(Deserialize)]
-pub struct UpdateAccount {
-    display_name: String,
 }
 
 #[derive(Deserialize)]
@@ -82,6 +80,8 @@ pub async fn insert(
         username: username.to_owned(),
         display_name: display_name.to_owned(),
         is_admin,
+        about: String::new(),
+        picture: None,
     };
     let inserted = sqlx::query(
         "INSERT INTO users (id, username, display_name, password_hash, is_admin)
@@ -150,15 +150,14 @@ pub async fn sign_in(
 
     let mut tx = app.db.begin().await?;
     // The password may have been changed while we were checking the old one.
-    let account: Account = sqlx::query_as(
-        "SELECT id, username, display_name, is_admin FROM users
-         WHERE id = $1 AND password_hash = $2 FOR SHARE",
-    )
-    .bind(id)
-    .bind(stored)
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(WRONG)?;
+    let unchanged: Option<bool> =
+        sqlx::query_scalar("SELECT true FROM users WHERE id = $1 AND password_hash = $2 FOR SHARE")
+            .bind(id)
+            .bind(stored)
+            .fetch_optional(&mut *tx)
+            .await?;
+    unchanged.ok_or(WRONG)?;
+    let account = load(&mut tx, id).await?;
     let token = auth::start_session(&mut tx, id, &device_name).await?;
     tx.commit().await?;
     Ok(Json(SignedIn { account, token }))
@@ -169,56 +168,18 @@ pub async fn sign_out(app: State, caller: Caller) -> Result<StatusCode> {
 }
 
 pub async fn me(app: State, caller: Caller) -> Result<Json<Account>> {
-    let account =
-        sqlx::query_as("SELECT id, username, display_name, is_admin FROM users WHERE id = $1")
-            .bind(caller.user_id)
-            .fetch_one(&app.db)
-            .await?;
-    Ok(Json(account))
+    Ok(Json(load(&mut *app.db.acquire().await?, caller.user_id).await?))
 }
 
-pub async fn update_me(
-    app: State,
-    caller: Caller,
-    Json(body): Json<UpdateAccount>,
-) -> Result<Json<Account>> {
-    let display_name = text::name("The display name", &body.display_name, 40)?;
-    app.limits.name_change(caller.user_id)?;
-    let mut tx = app.db.begin().await?;
-    let locked = members::lock_servers_of(&mut tx, caller.user_id).await?;
-    let changed = sqlx::query(
-        "UPDATE users SET display_name = $2
-         WHERE id = $1 AND display_name <> $2 AND NOT being_deleted",
+pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
+    let account = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, u.is_admin, u.about, p.id AS picture
+         FROM users u LEFT JOIN pictures p ON p.user_id = u.id WHERE u.id = $1",
     )
-    .bind(caller.user_id)
-    .bind(display_name)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected()
-        > 0;
-    if changed {
-        let servers = members::servers_of(&mut tx, caller.user_id).await?;
-        if servers.iter().any(|id| !locked.contains(id)) {
-            return Err(Error::Conflict("Your account was just changed. Try again."));
-        }
-        for server_id in servers {
-            match events::emit(&mut tx, server_id, Event::MemberUpdated(caller.user_id)).await {
-                // It was deleted just now.
-                Err(Error::NotFound) => {}
-                other => drop(other?),
-            }
-        }
-    }
-    let account: Option<Account> = sqlx::query_as(
-        "SELECT id, username, display_name, is_admin FROM users
-         WHERE id = $1 AND NOT being_deleted",
-    )
-    .bind(caller.user_id)
-    .fetch_optional(&mut *tx)
+    .bind(user_id)
+    .fetch_one(db)
     .await?;
-    let account = account.ok_or(Error::Unauthorized("This account was deleted."))?;
-    tx.commit().await?;
-    Ok(Json(account))
+    Ok(account)
 }
 
 /// Signs out every other device, in case the old password was stolen.

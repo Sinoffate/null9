@@ -15,6 +15,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/call_room.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/encryption_status.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
@@ -22,8 +23,10 @@ import 'package:null9/call/microphone_access.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/overdue.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/steady_recording.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
+import 'plain_connection.dart';
 import 'two_microphones.dart';
 
 final _server = Platform.environment['NULL9_TEST_SERVER'] ?? '';
@@ -147,7 +150,7 @@ Future<Room> _joinWithoutEncrypting(String token) async {
   );
   // ignore: invalid_use_of_internal_member
   room.engine.setE2eeManager(_NoEncryption(encryption.keyProvider));
-  await room.connect(_server, token);
+  await room.connect(_server, token, connectOptions: plainConnection);
   await room.localParticipant!.publishAudioTrack(
     await LocalAudioTrack.create(),
   );
@@ -378,7 +381,24 @@ void main() {
       final source = (await a.shareSources()).firstWhere(
         (source) => source.kind == ShareKind.screen,
       );
-      await a.startShare(source, frameRate: 30);
+      final share = await GatedScreen.open(
+        ScreenShareCaptureOptions(sourceId: source.id, maxFrameRate: 30),
+        () => false,
+      );
+      addTearDown(share.stop);
+      final ofShare = a.encryption!.sendWith(
+        'watch:g',
+        onChanged: () {},
+        onFailed: () {},
+      );
+      a.encryption!.useFor(share, ofShare);
+      await a.room!.localParticipant!.publishVideoTrack(
+        share,
+        publishOptions: const VideoPublishOptions(
+          videoCodec: 'vp8',
+          simulcast: false,
+        ),
+      );
       await expectNothing('a share', 3);
       final rebuilt = a.room!.createListener().waitFor<RoomReconnectedEvent>(
         duration: const Duration(seconds: 20),
@@ -388,6 +408,7 @@ void main() {
       await expectNothing('a rebuilt connection', 3);
 
       a.encryption!.keys!.load(0, keys(0));
+      ofShare.keys.load(0, keys(50, ['watch:g']));
       await _until('it sends once there is a key', () => a.me!.isEncrypted);
       expect(await sent(), greaterThan(0));
     });
@@ -529,23 +550,12 @@ void main() {
       expect(b.state.value.overdue, isEmpty);
     });
 
-    testWidgets('hears and sees people again who come back', (tester) async {
+    // Their shares have keys of their own. `watch_share_test.dart` has the same for those.
+    testWidgets('hears people again who come back', (tester) async {
       await a.join(_access(0));
       for (var i = 0; i < 3; i++) {
         await b.join(_access(1));
         await _until('a hears b', () => a.other?.isEncrypted ?? false);
-        final source = (await b.shareSources()).firstWhere(
-          (source) => source.kind == ShareKind.screen,
-        );
-        for (var j = 0; j < 2; j++) {
-          await b.startShare(source, frameRate: 30);
-          await _until(
-            'a sees share $j of visit $i',
-            () => a.state.value.shares.any((share) => share.isEncrypted),
-          );
-          await b.stopShare();
-          await _until('the share ends', () => a.state.value.shares.isEmpty);
-        }
         await b.leave();
         await _until('b is gone', () => a.other == null);
       }
@@ -593,6 +603,65 @@ void main() {
       );
     });
   });
+
+  group('a device that stalls is no encryption problem:', () {
+    testWidgets('the microphone', (tester) async {
+      await withStalled('source', () async {
+        await a.join(_access(0));
+        await b.join(_access(1));
+        await _until(
+          'both know that no sound comes',
+          () =>
+              a.me!.isSilent &&
+              b.me!.isSilent &&
+              (a.other?.isSilent ?? false) &&
+              (b.other?.isSilent ?? false),
+        );
+        expect(a.other!.isEncrypted || b.other!.isEncrypted, isFalse);
+        // Longer than the check of someone's encryption may take.
+        await Future<void>.delayed(const Duration(seconds: 6));
+        for (final one in [a, b]) {
+          expect(one.state.value.overdue, isEmpty);
+          expect(
+            EncryptionStatus.of(one.state.value).step,
+            isNot(anyOf(EncryptionStep.failing, EncryptionStep.encrypted)),
+          );
+        }
+      });
+      await _until(
+        'both hear each other',
+        () => [
+          a.me!,
+          a.other!,
+          b.me!,
+          b.other!,
+        ].every((person) => person.isEncrypted && !person.isSilent),
+      );
+    });
+
+    testWidgets('the speaker', (tester) async {
+      await bothJoin();
+      await withStalled('sink', () async {
+        var wasClosed = false;
+        void look() => wasClosed |= !a.other!.isEncrypted;
+        a.state.addListener(look);
+        await Future<void>.delayed(const Duration(seconds: 7));
+        expect(wasClosed, isFalse);
+        a.state.removeListener(look);
+        await b.leave();
+        await _until('b is gone', () => a.other == null);
+        await b.join(_access(1));
+        await Future<void>.delayed(const Duration(seconds: 5));
+      });
+      await _until(
+        'both hear each other',
+        () => a.other!.isEncrypted && b.other!.isEncrypted,
+      );
+      final before = await a.allEnergy();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(await a.allEnergy(), greaterThan(before));
+    });
+  }, skip: !Platform.isLinux);
 
   testWidgets('packet sizes say nothing about the voice', (tester) async {
     Future<void> expectOneSize() async {
@@ -761,6 +830,90 @@ void main() {
     );
     await a.setMicrophoneOpen(true);
     await _until('b sees a talking again', () => b.other!.isTalking);
+  });
+
+  // Everyone in one program shares its recording, so with b here, b's microphone would hide
+  // a missing level.
+  testWidgets('the level goes on with every microphone here closed or muted', (
+    tester,
+  ) async {
+    final devices = await addTwoMicrophones();
+    await a.join(_access(0));
+    await a.useMicrophone(devices.first);
+    var levels = 0;
+    final listening = a.microphoneLevel.listen((_) => levels++);
+    Future<void> expectLevels(String when) async {
+      // What was on its way still arrives.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      levels = 0;
+      await _until('the level goes on, $when', () => levels > 50);
+    }
+
+    await expectLevels('open');
+    for (var i = 0; i < 2; i++) {
+      await a.setMicrophoneOpen(false);
+      await expectLevels('closed');
+      expect(a.state.value.isMicrophoneOpen, isFalse);
+      await a.setMicrophoneOpen(true);
+      await expectLevels('open again');
+    }
+    await a.setMuted(true);
+    await expectLevels('muted');
+    await a.useMicrophone(devices.last);
+    await expectLevels('muted, with another microphone');
+    expect(await microphonesInUse(), {devices.last.name});
+    await a.setNoiseSuppression(NoiseSuppression.builtIn);
+    await expectLevels('muted, with another noise suppression');
+    await listening.cancel();
+    await a.leave();
+    expect(await microphonesInUse(), isEmpty);
+  });
+
+  // The kit's own numbers. The app takes a sound that stands still for a broken one.
+  testWidgets('a closed microphone still counts as giving sound', (_) async {
+    await a.join(_access(0));
+    // ignore: invalid_use_of_internal_member
+    final sending = a.room!.engine.publisher!.pc;
+    Future<num> given() async => [
+      for (final report in await sending.getStats())
+        if (report.type == 'media-source' && report.values['kind'] == 'audio')
+          report.values['totalSamplesDuration'] as num? ?? 0,
+    ].single;
+    // PulseAudio can take a moment before it gives the first sound.
+    for (var i = 0; i < 200 && await given() == 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    await a.setMicrophoneOpen(false);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    for (var i = 0; i < 3; i++) {
+      final before = await given();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(await given(), greaterThan(before + 0.5));
+    }
+  });
+
+  testWidgets('leaving and joining again connects', (_) async {
+    for (var i = 0; i < 3; i++) {
+      await bothJoin();
+      await a.leave();
+      await b.leave();
+    }
+  });
+
+  testWidgets('what keeps the recording going sends nothing', (tester) async {
+    final stream = await rtc.navigator.mediaDevices.getUserMedia({
+      'audio': true,
+    });
+    final recording = await SteadyRecording.start(stream);
+    await Future<void>.delayed(const Duration(seconds: 3));
+    final reports = await recording.connection.getStats();
+    expect(reports, isNotEmpty);
+    for (final report in reports) {
+      expect(report.type, isNot(contains('candidate')));
+      expect(report.values['packetsSent'] ?? 0, 0);
+      expect(report.values['bytesSent'] ?? 0, 0);
+    }
+    await recording.stop();
   });
 
   testWidgets('joining for push to talk never opens the microphone', (

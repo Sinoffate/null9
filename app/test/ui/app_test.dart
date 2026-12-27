@@ -112,6 +112,29 @@ void main() {
     expect(find.text('Blocked until encryption is checked'), findsOneWidget);
   });
 
+  testWidgets('does not call missing sound an encryption problem', (
+    tester,
+  ) async {
+    await _open(tester, calls);
+    await _join(tester);
+    calls.state.value = const CallState(
+      phase: CallPhase.inCall,
+      people: [
+        CallPerson(
+          id: 'b',
+          name: 'Ben',
+          isMe: false,
+          isMuted: false,
+          isEncrypted: false,
+          isSilent: true,
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Encrypted'), findsNothing);
+    expect(find.text('No sound from them yet'), findsOneWidget);
+  });
+
   testWidgets('shows that the call is reconnecting', (tester) async {
     await _open(tester, calls);
     await _join(tester);

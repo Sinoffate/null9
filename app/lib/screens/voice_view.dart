@@ -11,9 +11,11 @@ import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
+import '../stream_windows/stream_picture.dart';
+import '../stream_windows/stream_source.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
-import 'call_bar.dart' show canShare;
+import 'call_bar.dart' show MicrophoneSign, canShare;
 import 'call_errors.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
@@ -262,20 +264,12 @@ class _InCall extends StatelessWidget {
           for (final share in state.shares)
             Expanded(
               flex: 3,
-              child: share.isEncrypted
+              child: share.isMine
                   ? Semantics(
-                      label: share.isMine
-                          ? 'Your shared screen'
-                          : "${share.name}'s screen",
+                      label: 'Your shared screen',
                       child: calls.pictureOf(share),
                     )
-                  : Center(
-                      child: Text(
-                        state.overdue.contains(share.id)
-                            ? 'Screen off, encryption not confirmed'
-                            : 'Checking encryption on what ${share.name} shares',
-                      ),
-                    ),
+                  : StreamPicture(source: CallShareSource(calls, share)),
             ),
           Expanded(
             child: ListView(
@@ -368,6 +362,7 @@ class _Person extends StatelessWidget {
     final trust = checks.trustOf(person);
     // The rest is in the window behind "Encrypted".
     final hasSign = hasKeys && standsOut(trust);
+    final isSilent = person.isSilent && !person.isMuted;
     final isClosed = !person.isEncrypted && !person.isMuted;
     final isBlocked = isClosed && state.overdue.contains(person.id);
     final about = [
@@ -390,7 +385,10 @@ class _Person extends StatelessWidget {
       if (checks.code != null && person.deviceKey == null)
         'Cannot listen yet, no keys',
       if (hasSign) trustWords(checks, person),
-      if (isClosed && !isBlocked) 'Checking encryption',
+      if (isSilent)
+        person.isMe ? MicrophoneSign.noSound : 'No sound from them yet'
+      else if (isClosed && !isBlocked)
+        'Checking encryption',
       if (volume != 100) 'Volume $volume%',
     ].join('. ');
     return Padding(

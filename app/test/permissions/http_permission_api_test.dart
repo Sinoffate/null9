@@ -105,6 +105,40 @@ void main() {
     expect(requests[1].$4, {'expect': 'abc'});
   });
 
+  test('puts a channel or group after another one, or first', () async {
+    await api.saveChannel('c1', const ChannelChange(after: (id: 'c2')));
+    await api.saveChannel(
+      'c1',
+      const ChannelChange.move('g1', after: (id: null)),
+    );
+    await api.moveGroup('s1', 'g1', after: null);
+    expect(requests[0].$3, {'after': 'c2'});
+    expect(requests[1].$3, {'group_id': 'g1', 'after': null});
+    expect(requests[2].$2, '/servers/s1/groups/g1');
+    expect(requests[2].$3, {'after': null});
+  });
+
+  test('makes, changes and deletes spacers', () async {
+    await api.createSpacer(
+      's1',
+      const SpacerChange(
+        style: SpacerStyle.line,
+        kind: ChannelKind.text,
+        after: (id: null),
+      ),
+    );
+    await api.saveSpacer('s1', 'x', const SpacerChange(group: (id: null)));
+    await api.deleteSpacer('s1', 'x');
+    expect(requests[0].$2, '/servers/s1/spacers');
+    expect(requests[0].$3, {'style': 'line', 'kind': 'text', 'after': null});
+    expect(requests[1].$2, '/servers/s1/spacers/x');
+    expect(requests[1].$3, {'group_id': null});
+    expect(
+      (requests[2].$1, requests[2].$2),
+      ('DELETE', '/servers/s1/spacers/x'),
+    );
+  });
+
   test('reads overrides, reasons and previews', () async {
     answer = [
       {

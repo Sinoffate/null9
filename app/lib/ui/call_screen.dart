@@ -77,11 +77,12 @@ class CallScreen extends StatelessWidget {
                       title: Text(
                         person.isMe ? '${person.name} (you)' : person.name,
                       ),
-                      subtitle: Text(
-                        person.isEncrypted
-                            ? 'Encrypted'
-                            : 'Blocked until encryption is checked',
-                      ),
+                      subtitle: Text(switch (person) {
+                        CallPerson(isEncrypted: true) => 'Encrypted',
+                        CallPerson(isSilent: true, isMe: false) =>
+                          'No sound from them yet',
+                        _ => 'Blocked until encryption is checked',
+                      }),
                     ),
                 ],
               ),
