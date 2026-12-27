@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:livekit_client/livekit_client.dart'
-    show VideoTrackRenderer, VideoViewFit;
+    show VideoTrack, VideoTrackRenderer, VideoViewFit;
 
 import 'call_access.dart';
 import 'call_key_library.dart';
@@ -290,14 +290,19 @@ class WatchingShares implements Watching, WatchHost {
 
   @override
   Widget pictureOf(WatchedShare share) {
-    final watch = _find(share)?.watch;
-    final track = watch == null ? null : _receiverOf(watch)?.trackOf(watch);
+    final track = trackOf(share);
     return track == null
         ? const SizedBox.shrink()
         : VideoTrackRenderer(track, fit: VideoViewFit.contain);
   }
 
   // The pictures
+
+  /// The picture of a share, if there is one now and it is encrypted.
+  VideoTrack? trackOf(WatchedShare share) {
+    final watch = _find(share)?.watch;
+    return watch == null ? null : _receiverOf(watch)?.trackOf(watch);
+  }
 
   void _changed() {
     onKeysChanged?.call();

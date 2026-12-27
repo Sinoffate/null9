@@ -571,7 +571,7 @@ async fn shows_no_key_or_token_to_other_programs() {
     app.choose();
     let token = share_token(&room);
     app.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
-    app.say(to_server(token));
+    app.say(to_server(&token));
     app.expect(json!({ "is": "connected" }));
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
