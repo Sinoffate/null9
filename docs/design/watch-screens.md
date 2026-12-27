@@ -34,6 +34,9 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 | "Stop watching" | Closes the picture. The person is off the list within about 4 seconds |
 | "4 viewers" above the picture | Shows or hides the list. Whether it is open is remembered |
 
+- **Volume** stands below the picture while the share has sound: a button that silences it, and
+  a slider up to 200%. It changes only what this person hears. On a phone it is at the top of
+  the list of viewers.
 - **The list** has one row for each device, with "In voice" or "Only watching". "Only
   watching" is also right for someone who is in another call.
 - It counts the viewers, the person themselves included, and not the one who shares.
@@ -90,6 +93,12 @@ Someone in another call keeps it. The call panel says what they watch and whom t
 ![The share window says who can watch](desktop-watch-before-sharing.png)
 
 - The window says this each time, before sharing starts, with the name of the channel.
+
+- **"Share sound too"** is a switch in the same window. It is off at first, and later as the
+  person left it. Below it stands whose sound viewers hear: that of the window's program, or of
+  everything but Null9. Someone who may not speak does not get the switch.
+- While sound goes along, the call panel says "You share your screen and sound". If it stops
+  working, the share goes on without it and a message says so.
 
 ![The number of viewers in the call panel, and the list](desktop-watch-viewers.png)
 
