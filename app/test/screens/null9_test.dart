@@ -61,6 +61,14 @@ OutgoingFile _file(String name, {int size = 1}) => OutgoingFile(
   ),
 );
 
+/// The usual font of tests is much wider than any real one.
+Future<void> _useRealFont(WidgetTester tester) => tester.runAsync(() async {
+  final bytes = File('fonts/AtkinsonHyperlegibleNext.ttf').readAsBytesSync();
+  final font = FontLoader('Atkinson Hyperlegible Next')
+    ..addFont(Future.value(ByteData.sublistView(bytes)));
+  await font.load();
+});
+
 void main() {
   late FakeNull9Api api;
   late FakeLive live;
@@ -1036,14 +1044,7 @@ void main() {
     ]) {
       testWidgets('keep the button to talk under the finger, on $width wide '
           'at $scale', (tester) async {
-        // The usual font of tests is much wider than any real one.
-        await tester.runAsync(() async {
-          final font = File('fonts/AtkinsonHyperlegibleNext.ttf');
-          final bytes = font.readAsBytesSync();
-          await (FontLoader(
-            'Atkinson Hyperlegible Next',
-          )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
-        });
+        await _useRealFont(tester);
         tester.platformDispatcher.textScaleFactorTestValue = scale;
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         voice = voiceFor(
@@ -1623,6 +1624,7 @@ void main() {
     });
 
     testWidgets('fits on a phone with very large text', (tester) async {
+      await _useRealFont(tester);
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       store.saved = null;
