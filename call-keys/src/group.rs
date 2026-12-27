@@ -273,6 +273,14 @@ impl Group {
     /// only if each has the other's true name and device key. It is longer than the call
     /// code, because what people confirm with it lasts.
     pub fn person_code(&self, other: Identity) -> Result<[u32; 12], Error> {
+        self.person_code_with(PERSON_LABEL, other)
+    }
+
+    pub(crate) fn person_code_with(
+        &self,
+        label: &str,
+        other: Identity,
+    ) -> Result<[u32; 12], Error> {
         let own = Person {
             identity: self.device.identity,
             device_key: self.device.signer.to_public_vec(),
@@ -284,7 +292,7 @@ impl Group {
             .ok_or(Error::NotInGroup)?;
         let mut entries = [own.entry(), other.entry()];
         entries.sort();
-        self.code::<60, 12>(PERSON_LABEL, &entries.concat())
+        self.code::<60, 12>(label, &entries.concat())
     }
 
     /// Makes each group of digits from five bytes.

@@ -140,8 +140,7 @@ class _FormState extends State<_Form> {
           final invitation = Invitation.parse(_invite.text);
           _host = await widget.app.about(invitation.address);
           if (_host.needsSetup) {
-            _code.text = invitation.code;
-            _startSetup(invitation.address);
+            _startSetup(invitation.address, code: invitation.code);
           } else {
             _invitation = invitation;
             _step = _Step.register;
@@ -183,7 +182,10 @@ class _FormState extends State<_Form> {
     if (mounted) setState(() => _isBusy = false);
   }
 
-  void _startSetup(ServerAddress address) {
+  void _startSetup(ServerAddress address, {String? code}) {
+    // The code of one server must not go to another.
+    if (address != _newServer) _code.clear();
+    if (code != null) _code.text = code;
     _newServer = address;
     _cameFrom = _step;
     _showsPassword = false;
