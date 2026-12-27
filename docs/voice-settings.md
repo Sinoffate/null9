@@ -143,7 +143,8 @@ With other losses, in calls of 1 to 2 minutes:
   "about 60 ms" is an average: some bursts lasted over 250 ms. The project owner chose the
   smoothest setting and this limit on 2026-12-27.
 - **Extra upload:** 2.6% at 5% loss, and nothing without loss. The size of a packet does not
-  change, and a packet sent again is the same encrypted packet.
+  change. A packet sent again is the same encrypted packet: all 166 in a one-minute call
+  from the app had the same contents as the first copy.
 - **Not on Android.** Its build can't change the weight yet, so the app doesn't offer to send
   again there either.
 - **Not measured:** speech scores in the app, Windows, and real networks.
