@@ -38,6 +38,9 @@ class FakeWatching implements Watching {
   @override
   Widget pictureOf(WatchedShare share) => Text('picture ${share.id}');
   @override
+  void setVolume(WatchedShare share, double volume) =>
+      asked.add('volume ${share.id} $volume');
+  @override
   void answer(ShareDevice device, {required bool mayWatch}) =>
       asked.add('answer ${device.identity} $mayWatch');
   @override
@@ -49,7 +52,11 @@ class FakeWatching implements Watching {
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
   FakeCallService({
-    this.shareSupport = const ShareSupport(screens: true, windows: true),
+    this.shareSupport = const ShareSupport(
+      screens: true,
+      windows: true,
+      sound: true,
+    ),
   });
 
   @override
@@ -77,6 +84,7 @@ class FakeCallService implements CallService {
   int? sharedFrameRate;
   int? sharedHeight;
   int? sharedKbps;
+  bool? isSharedWithSound;
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
@@ -277,12 +285,14 @@ class FakeCallService implements CallService {
     required int frameRate,
     int? height,
     int? maxKbps,
+    bool withSound = false,
   }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
     sharedHeight = height;
     sharedKbps = maxKbps;
+    isSharedWithSound = withSound;
     _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),

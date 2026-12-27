@@ -49,7 +49,9 @@ class OwnSharePanel extends StatelessWidget {
                 Icon(Icons.monitor, size: 18, color: palette.listAccent),
                 Expanded(
                   child: Text(
-                    'You share your screen',
+                    session.calls.state.value.isSharingSound
+                        ? 'You share your screen and sound'
+                        : 'You share your screen',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,

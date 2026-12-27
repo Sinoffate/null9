@@ -144,7 +144,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Does what the button for [action] does, with the same limits.
   void _onHotkey(HotkeyAction action) {
-    final call = CallActions(context, _session);
+    final call = CallActions(context, _session, widget.settings);
     switch (action) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
@@ -681,6 +681,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Expanded(child: Backdrop(child: page)),
           CallBar(
             session: _session,
+            settings: widget.settings,
             onOpen: _openCall,
             onWatch: _openWatched,
             isPhone: true,
@@ -750,6 +751,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             CallBar(
               session: _session,
+              settings: widget.settings,
               onOpen: _openCall,
               onWatch: _openWatched,
             ),
@@ -827,6 +829,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           open: _openServer,
           child: CallPlaces(
             session: _session,
+            settings: widget.settings,
             openCall: _openCall,
             openVerified: _openVerified,
             watch: _watch,

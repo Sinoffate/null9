@@ -78,12 +78,13 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   away ([#183](https://github.com/Sinoffate/null9/issues/183),
   [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
   microphone closes while another one records. The Windows and Linux builds compile
-  changed copies of three of its files, which
-  [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The third one
-  only sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again).
-  Windows has a fourth, for [shares of HDR screens](../app/native/hdr_share/README.md).
-  The builds stop when
-  a new version changes those files. Then check whether each fix is still needed.
+  changed copies of some of its files, which
+  [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The same file
+  sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again), and
+  adds a track for [the sound of a share](watch-keys.md#the-sound-of-a-share). On Windows
+  it also handles [HDR screens](../app/native/hdr_share/README.md) and keeps
+  [other programs loud](voice-settings.md#other-programs-during-a-call). The builds stop
+  when a new version changes those files. Then check whether each fix is still needed.
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
   sent, sound has keys of its own, only Opus is offered for it, and all its packets have
   the same size. The
