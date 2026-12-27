@@ -221,6 +221,168 @@ Set LiveKit up like this:
 | Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded |
 | Video codec | VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row |
 | Dynacast and backup codecs | Off | They start extra streams that the app does not control |
+| Drop frames while encryption is not ready | On | Otherwise they could pass unencrypted |
+| Marker for frames that skip decryption | Random bytes, never the server's | Otherwise the server could send frames that are played without decryption |
+
+## Sharing from a separate part
+
+Not built yet. This is the design for
+[#216](https://github.com/Sinoffate/null9/issues/216). On Linux under Wayland, a small
+program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
+kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
+device that is in the call already.
+
+**The share part gets the least it needs:** the key for its own pictures and a token that
+only sends. It never gets the device key, the group, the key of the person's voice or
+anyone else's key. So it can't listen to the call, even if something in it goes wrong.
+
+### Its key
+
+- For each epoch, the app works out one more 32-byte key for each device: MLS exporter label
+  `null9 share v1`, context the device's identity. Everyone in the group can work it out,
+  as with the voice keys.
+- The share part never encrypts with the voice key. Two connections that encrypt with one
+  key could use the same nonce twice, which breaks AES-GCM. It also means that a share can
+  never pass for a voice, or a voice for a share.
+- Slots, the slot without a key, changing to a new epoch and overwriting old keys work as
+  under "Media keys". The app decides when, and the share part follows.
+- The key provider has the same settings as in the table above, also the 17 slots and
+  HKDF. The encryption is AES-GCM.
+
+### Its place in the call
+
+- Its LiveKit identity is `<user id>:<session id>:share`. LiveKit would drop the
+  device's first connection if both had one name.
+- **It is not a member of the group.** Other apps accept media from it only if the group has
+  the device `<user id>:<session id>`. They accept pictures only, and decrypt them only with
+  that device's share key. They never try a voice key on them, or a share key on anything
+  from another connection.
+- Apps show the share under the device it belongs to, and never list the connection as
+  someone in the call. If its device is not in the group, they play nothing from it.
+- A share from the Flutter kit, as on Windows, stays on the device's own connection and
+  uses its voice key as today.
+
+### Its token
+
+The app asks the Null9 server for it when the person starts to share, and not before.
+
+- The server gives one only to a signed-in device that is in the group of that call now
+  and has `share_screen`. There is one share part for each device.
+- It allows sending `screen_share` in that room. It does not allow receiving, sending
+  data, or changing its own name or details. It is valid for 5 minutes, which only
+  limits connecting. The app asks for a new one for each new connection.
+- **Whatever ends or limits the device's place in the call does the same to its share
+  part.** Leaving, a removal, a kick, a ban, a timeout, moving to another channel and signing
+  out disconnect both, and
+  neither gets a new token. Losing `share_screen` disconnects the share part only. The
+  server also disconnects a share part whose device is no longer in the group or on the
+  media server, within the same second-by-second check. "Not yet removed" stays until both
+  are gone.
+- In `presence`, the server counts it as its device sharing, and never as another device.
+- The server's limits for shares apply to it.
+- The part also tells the kit to subscribe to nothing, although its token doesn't allow it.
+- **One fixed set of rights, not the device's.** The token allows `screen_share` only, no
+  receiving and no data. The server's per-second check that corrects a member's rights uses
+  this same fixed set for a share part, and never works it out from the person's
+  permissions. So the check can never widen the share part to its device's rights, such as
+  the microphone or receiving. A share part that loses `share_screen` is disconnected
+  instead.
+
+### Leaving room for the voice
+
+With one connection, WebRTC shares out the upload between voice and picture. With two, each
+works out by itself how much it can send, and the picture could delay the voice or make it
+drop out. So the app gives the share part a data limit from the start. It watches the
+delay and losses of the voice, and lowers the limit during the share when those get worse.
+
+### How the app and the share part talk
+
+- **The app starts it as a process of its own,** from the folder it was installed in and
+  never by searching for it. Two copies of WebRTC in one process could clash, and a crash
+  while capturing should not end the call.
+- They talk only through the pipes that the app gives it when it starts. The key and the
+  token never go in its arguments, in environment variables, in a file or over a socket that
+  others can open.
+- The share part writes no log of its own and leaves no memory dump. What it reports has
+  states and error types only. The Rust kit's own messages can hold tokens and addresses, so
+  they are dropped.
+- **When the pipe closes, it stops at once and ends.** So a share never outlives the app,
+  also after a crash.
+- **Every command is numbered, and the share part confirms each one.** If the app gets no
+  answer within a short fixed time, such as one second, it ends the process. Before it sends
+  `call_rejected` or `call_out_of_step` to the Null9 server, it waits for the confirmation
+  of the slot change, or for that end, so that a frozen share part can't keep sending with an
+  old key after someone was removed. The closed pipe covers a crashed app; this covers a
+  frozen one.
+- **The share part stops by itself** if it hears nothing from the app for a few seconds.
+- Each side checks the length and form of every message, and takes anything unknown as a
+  reason to stop.
+
+| From | Message |
+| --- | --- |
+| App | Start: address, token, size and speed limits |
+| App | A key for a slot. Use this slot. Overwrite this slot |
+| App | A new data limit. A new token, to connect again |
+| App | Stop |
+| Share part | The person chose something, or closed the window to choose |
+| Share part | Connected. Encrypted and sending. Not encrypted. Ended, and why |
+
+### Failing safely in the share part
+
+The checks in the app do not cover this connection, so the share part does its own. All of
+"Failing safely", below, applies to it. In particular:
+
+- **The share part attaches encryption itself,** on the slot without a key, before it agrees
+  with the media server to send anything. The Rust kit does not guarantee this on its own, so
+  the share part needs the same kind of small patch that the Flutter kit carries (see
+  "Failing safely"). Nothing else is built until a trial with real packets has passed.
+- Until the first picture was encrypted with the real key, it sends nothing else. It drops
+  every frame while encryption is not ready. No frame ever leaves unencrypted, marked or
+  not.
+- It checks which codec is really in use, and allows VP8 and H.264 only. It has no
+  backup codecs, no dynacast, and no more than one version of the picture.
+- Whatever the server says about encryption, codecs or tracks changes none of this.
+- It checks the server's certificate as the app does.
+- If its connection breaks, it stops sending. After connecting again, all checks start from
+  the beginning.
+- If a check fails, it stops, and the app says why. The app never falls back to sharing
+  in another way by itself.
+- **One share part has a key at a time.** When a share stops and starts again within one
+  epoch, the app lets the old process end before a new one gets the key, so that two
+  connections never encrypt with the same key.
+- **When the app stops trusting the group,** such as while it reconnects or waits for a new
+  group, it tells the share part to use the slot without a key. The picture stops
+  for everyone until the app has a key again.
+- The app shows its own share as encrypted only after the share part has said so. Everyone
+  else's app judges for itself, by what it can decrypt.
+- The desktop's own window decides what is captured. The share part captures nothing before
+  the person chose, and when the desktop ends the capture, the share ends.
+
+### How it is tested
+
+With real media, next to the tests for the Flutter kit:
+
+1. Without a key, no packet leaves the share part: at the start, after a reconnect, and
+   while the app waits for a new group.
+2. Someone outside the group gets every packet from a changed media server and can
+   decrypt nothing, also with the voice key of the person who shares.
+3. A changed server sends a voice track under a share identity, a share under a voice
+   identity, and a share for a device that is not in the group. None of them is played.
+4. A removal, a timeout, losing `share_screen`, leaving, and moving to another channel end
+   the share, also with a changed app that keeps the old token. After several rounds of the
+   server's per-second check, and after a permission change, the share part never gains any
+   right beyond `screen_share`.
+5. The app is killed during a share, and, separately, the app and the share part are each
+   frozen. In every case the share part ends or stops sending, and others see the share go.
+   The app waits for a command to be confirmed, or for the process to end, before it reports
+   a rejected or out-of-step commit.
+6. A new epoch every few seconds during a share. The picture goes on, and someone who was
+   removed can't decrypt what comes after the switch.
+7. The arguments, environment, open files and output of the share part hold no key and
+   no token.
+8. The member list and `presence` show the person once.
+9. On an upload just large enough for both, the voice keeps its targets for delay and gaps
+   while a share starts and runs.
 
 ## Failing safely
 
