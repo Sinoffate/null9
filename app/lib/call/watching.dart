@@ -257,6 +257,7 @@ class WatchedShare {
     Object?,
     Object?,
     Object?,
+    Object?,
   )
   get _all => (
     id,
