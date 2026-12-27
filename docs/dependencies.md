@@ -63,7 +63,8 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   every system. A Windows or Linux build on your own machine still doesn't, unless you
   download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
 - **Our fixes to `flutter_webrtc`.** Version 1.8.0 can crash when a received track goes
-  away ([#183](https://github.com/Sinoffate/null9/issues/183)), and freeze when a
+  away ([#183](https://github.com/Sinoffate/null9/issues/183),
+  [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
   microphone closes while another one records. The Windows and Linux builds compile
   corrected copies of two of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. They stop when
@@ -82,3 +83,29 @@ Everything above can be used in a project under any licence we are likely to cho
 The fonts may be shipped with the app but not sold alone.
 Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
 to publish any changes to its own files.
+
+The app shows the notices under **Settings > Updates > Licences of the parts in Null9**.
+Flutter collects those of the Dart packages. `scripts/rust_notices.py` collects those of the
+Rust code, from each `Cargo.lock` and Rust's standard library, into `app/licenses/rust.txt`.
+Run it after changing a crate or the Rust version. A check fails if you forget. It stops at a
+crate that comes without its licence, and says what to do.
+
+`app/licenses/webrtc.txt` has the notices of WebRTC and the parts inside it. We collected them
+by hand, because WebRTC's own tool for this needs its whole source code. A test fails when the
+app gets another WebRTC version. Then:
+
+1. Look for new parts. The Linux library in the
+   [webrtc-build release](https://github.com/webrtc-sdk/webrtc-build/releases) still has its
+   function names (`nm -C libwebrtc.so`). WebRTC's `tools_webrtc/libs/generate_licenses.py`
+   names each part and its licence file.
+2. Take the licence texts at the commits that WebRTC's `DEPS` names, and update the version
+   and FFmpeg's commit in the file.
+3. Update the address and the hash in `scripts/opus_notice.sh`.
+
+The notice of Opus is not in the repository, because the owner wants to keep its text out.
+`scripts/opus_notice.sh` downloads it, checks its hash and puts it into the app. The builds on
+GitHub run it. Run it yourself before giving anyone a build of your own, and don't commit the
+change.
+
+The builds for Windows and Linux include FFmpeg, under the LGPL 2.1 or later. Its licence also
+asks us to give people its source code.

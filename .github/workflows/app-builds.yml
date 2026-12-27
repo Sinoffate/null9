@@ -2,10 +2,10 @@ name: App builds
 
 on:
   pull_request:
-    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
   push:
     branches: [main]
-    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
   workflow_dispatch:
   # release.yml makes a release's files with the same steps.
   workflow_call:
@@ -149,6 +149,14 @@ jobs:
         env:
           NULL9_TEST_WINDOWS_KEYS: 1
         run: dart test
+      # The build checks its hash. Without it, the build downloads it.
+      - name: Keep the noise model
+        if: matrix.name != 'Android'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/voice_cleaner/rust/model
+          key: noise-model-${{ hashFiles('app/packages/voice_cleaner/rust/build.rs') }}
+          enableCrossOsArchive: true
       - name: Test the voice cleaner
         if: matrix.name != 'Android'
         working-directory: app/packages/voice_cleaner
@@ -158,10 +166,10 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/updates
-      - name: Test the sounds on Windows
+      - name: Test the sounds and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
-        run: flutter test test/sounds
+        run: flutter test test/sounds test/call/windows_microphone_test.dart
       # It encrypts the calls, and flutter_webrtc would download it without checking it.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.
       - name: Get the WebRTC library
@@ -174,7 +182,7 @@ jobs:
             exit 1
           fi
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o webrtc.zip "https://github.com/webrtc-sdk/webrtc-build/releases/download/$WEBRTC_VERSION/libwebrtc-${{ matrix.webrtc }}-release.zip"
+          curl -fsSL --retry 8 --retry-all-errors -o webrtc.zip "https://github.com/webrtc-sdk/webrtc-build/releases/download/$WEBRTC_VERSION/libwebrtc-${{ matrix.webrtc }}-release.zip"
           echo "${{ matrix.webrtc_sha256 }}  webrtc.zip" | sha256sum --check
           mkdir webrtc
           cd webrtc
@@ -183,9 +191,13 @@ jobs:
           folder=$(echo "$PWD"/*)
           [ "$RUNNER_OS" != Windows ] || folder=$(cygpath -m "$folder")
           echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$folder" >> "$GITHUB_ENV"
+      - name: Add the licence notice of Opus
+        run: scripts/opus_notice.sh
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      - name: Check that the app has the notice
+        run: scripts/opus_notice.sh --check
       # An artifact does not keep Linux file permissions, so pack it first.
       - name: Pack the Linux app
         if: matrix.name == 'Linux'

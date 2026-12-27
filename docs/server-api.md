@@ -9,7 +9,8 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Except for `about`, `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
-- A request body can be up to 64 KB, except when uploading a file.
+- A request body can be up to 64 KB, except when uploading a file or
+  [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -205,7 +206,7 @@ of it. Otherwise only the owner and administrators still see them.
 | Request | Body |
 | --- | --- |
 | `POST /servers/{server}/roles` | `name`, `permissions`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `position`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `expected_permissions`?, `position`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
@@ -213,6 +214,11 @@ of it. Otherwise only the owner and administrators still see them.
 `GET /ready-made-roles` lists roles to offer as a starting point, each with `name` and
 `permissions`. For now that is "Moderator". Adding one is an ordinary `POST`, after which
 it can be changed like any other role.
+
+`permissions` replaces the whole list. So that two people do not undo each other's
+changes, apps always send `expected_permissions` with it: the list as it was when they
+loaded the role. If the role allows something else by now, the answer is `409` and nothing
+in the request is saved. Load the server again and show the role as it is.
 
 Everything else here needs `manage_roles`. Permissions are lists of names:
 
@@ -542,6 +548,19 @@ call with what they may do now:
 - This also works after either server restarts. While LiveKit cannot be reached, the
   server keeps trying.
 
+### Testing the upload
+
+`POST /me/upload-test` takes up to 1 MB (1,000,000 bytes) of filler, throws it away as it
+arrives and answers `204`. An app times this to recommend settings, while someone chooses
+what to share.
+
+- `Content-Length` is needed, and can be 0 to time the way there and back.
+- One test at a time for each device, or the answer is `409`. Only a few run on the whole
+  server at once, or it is `503`.
+- A test that takes longer than 5 seconds is stopped with `400`.
+- The app sends random bytes at a steady speed, a little faster each time, and stops when
+  they arrive late, because voice would then be late too. It never sends the result.
+
 ### Moderating a call
 
 | Request | Body | Needs |
@@ -726,6 +745,8 @@ start from now. The server then sends:
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |
 | Starting a whisper group, choosing its listeners, or reporting a problem with it, from one device | 30, then 1 every 5 seconds |
+| Upload tests by one person | 12 MB, then 50 KB a second |
+| Upload tests on the whole server | 40 MB, then 2 MB a second |
 | Live connections by one person | 20 |
 
 The first limit counts each address alone, so that a stranger cannot lock someone out

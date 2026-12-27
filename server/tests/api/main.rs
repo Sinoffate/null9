@@ -19,5 +19,6 @@ mod previews;
 mod reactions;
 mod temporary;
 mod timeouts;
+mod upload_test;
 mod voice;
 mod whispers;

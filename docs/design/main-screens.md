@@ -119,7 +119,8 @@ other screens, and the full call screen has a large hold-to-talk button.
 - The call code vouches only for people who have compared it. The text beside it says
   so, and says that comparing outside Null9 is safer than reading it aloud.
 - In step 2 the new-device warning covers changes during one call. From roadmap step 3
-  the app remembers devices between calls too.
+  the app remembers devices between calls too. [Screens for verifying
+  people](verify-screens.md) shows that, and replaces the sign beside "Encrypted".
 - "Encrypted" and "code compared" are two signs, each with its own icon and words. No
   single sign stands for both, because an impostor's call is encrypted too.
 - Every device in the call has its own row, here and in the list of people. Two devices
@@ -243,8 +244,10 @@ People start from a ready-made theme and change it with a live preview. The
   sound from the call, because that sound may not come from the person shown. Share is
   disabled. The only ways on are to join again or leave. There is no way to continue
   without encryption.
-- **Microphone blocked:** the person can still listen. The button opens the system's
-  settings, and the microphone works as soon as it is allowed, without joining again.
+- **Microphone blocked:** the person can still listen, and is muted. The button asks again,
+  or opens the system's settings where that is not possible. Once the microphone is allowed,
+  they unmute without joining again. Nothing opens it for them. The same screen says when no
+  microphone is connected.
 - **Screen capture refused:** the call goes on. "Try again" opens the choice once more.
   Closing the system's window counts as cancelling and is not treated as a fault.
 - **No permission:** names the channel or action, and says to ask someone who manages the

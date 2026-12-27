@@ -53,6 +53,7 @@ class HttpPermissionApi implements PermissionApi {
     String roleId, {
     String? name,
     Set<String>? permissions,
+    Set<String>? expected,
     int? position,
   }) => _ask(
     'PATCH',
@@ -60,6 +61,7 @@ class HttpPermissionApi implements PermissionApi {
     body: {
       'name': ?name,
       'permissions': ?permissions?.toList(),
+      'expected_permissions': ?expected?.toList(),
       'position': ?position,
     },
   );

@@ -54,6 +54,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('opens the licences of what the app is made of', (tester) async {
+    await open(tester);
+    final button = find.text('Licences of the parts in Null9');
+    await tester.scrollUntilVisible(button, 300);
+    await tester.tap(button);
+    // Loading the licences shows a spinner that never settles.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.byType(LicensePage), findsOneWidget);
+  });
+
   testWidgets('opens from the join screen and shows the notes', (tester) async {
     await tester.pumpWidget(Null9App(calls: FakeCallService()));
     await tester.tap(find.text('Updates'));
