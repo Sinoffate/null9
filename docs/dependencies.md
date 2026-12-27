@@ -21,7 +21,10 @@ would warn us.
 | flutter_local_notifications_linux | 9.0.0 | BSD 3-Clause | Not in a database we could reach | Shows desktop notifications. Brings in `dbus` (MPL 2.0) |
 | flutter_local_notifications_windows | 4.1.0 | BSD 3-Clause | Not in a database we could reach | The same on Windows. Brings in `timezone` (BSD 2-Clause) and `xml` (MIT) |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
-| LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland |
+| LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland. The "Share part" workflow checks everything it brings in. See below |
+| WebRTC, prebuilt by LiveKit | `webrtc-a6e4448` | BSD 3-Clause, plus the licences of its parts | Not checked yet | In the Rust kit. We check the hash of the download, which the kit's own build doesn't |
+| libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it |
+| rand (Rust) | 0.9 | MIT or Apache 2.0 | None found | Overwrites old keys in the share part. The Rust kit already uses it |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | openmls_basic_credential | 0.7.0 | MIT | None found | Holds the device key |
@@ -69,6 +72,10 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   corrected copies of two of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. They stop when
   a new version changes those files. Then check whether each fix is still needed.
+- **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
+  sent. The
+  [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a
+  new one, check whether it is still needed, and run the tests in `app/share_part`.
 - **`audioswitch` against its source.** Android's sound switching library comes from
   JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
   JitPack served on 2026-12-26. Nobody has compared that copy with its source code yet.
@@ -81,6 +88,9 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
 
 Everything above can be used in a project under any licence we are likely to choose.
 The fonts may be shipped with the app but not sold alone.
+Both copies of WebRTC contain FFmpeg, which reads H.264 and is under the LGPL 2.1. It asks
+that people can put another version in its place, which our public source code and build
+steps are for.
 Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
 to publish any changes to its own files.
 
