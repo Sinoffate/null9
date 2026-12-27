@@ -53,6 +53,7 @@ mod reactions;
 mod roles;
 mod servers;
 pub mod setup;
+mod spacers;
 mod temporary;
 pub mod text;
 mod threads;
@@ -202,6 +203,8 @@ fn router(app: App) -> Router {
             "/servers/{server}/groups/{group}",
             patch(channels::update_group).delete(channels::delete_group),
         )
+        .route("/servers/{server}/spacers", post(spacers::create))
+        .route("/servers/{server}/spacers/{spacer}", patch(spacers::update).delete(spacers::delete))
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
         .route("/channels/{channel}/temporary", patch(temporary::update))
