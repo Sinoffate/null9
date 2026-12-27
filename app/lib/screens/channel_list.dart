@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -9,10 +10,14 @@ import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../permissions/call_moderation.dart';
+import '../permissions/models.dart';
+import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'arrange_channels.dart';
+import 'channel_drag.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
 import 'server_dialogs.dart';
@@ -53,7 +58,7 @@ List<ChannelSection> channelSections(ServerDetails server) {
 
 /// The channels of the server on screen, voice first. Groups come last, each
 /// under its own name.
-class ChannelList extends StatelessWidget {
+class ChannelList extends StatefulWidget {
   const ChannelList({
     super.key,
     required this.session,
@@ -84,6 +89,51 @@ class ChannelList extends StatelessWidget {
   final VoidCallback? onPeople;
   final bool isInThreads;
   final bool showSelection;
+
+  @override
+  State<ChannelList> createState() => _ChannelListState();
+}
+
+class _ChannelListState extends State<ChannelList> {
+  late final _drag = ChannelDrag(
+    server: () => session.server,
+    onDropped: (place, spot) => _arrange(
+      (it) => it.put(place, groupId: spot.groupId, after: spot.after),
+    ),
+  );
+
+  /// The channel or group whose name is a text field now.
+  Place? _renamed;
+
+  /// The last one, which gets the focus back afterwards.
+  Place? _wasRenamed;
+  final _renamedFocus = FocusNode();
+
+  FocusNode? _focusOf(Place place) =>
+      place == _wasRenamed ? _renamedFocus : null;
+
+  void _closeName({required bool keepsFocus}) {
+    setState(() {
+      _wasRenamed = _renamed;
+      _renamed = null;
+    });
+    if (!keepsFocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _renamedFocus.requestFocus();
+    });
+  }
+
+  Session get session => widget.session;
+
+  @override
+  void dispose() {
+    _drag.dispose();
+    _renamedFocus.dispose();
+    super.dispose();
+  }
+
+  void _arrange(Future<void> Function(Arranger arranger) action) =>
+      unawaited(action(Arranger(context, session)));
 
   /// Who is in the call in [channel], by name.
   List<(String, String, Caller)> _callersOf(Channel channel) => [
@@ -160,8 +210,95 @@ class ChannelList extends StatelessWidget {
           maker(group == null ? '' : ' in ${group.name}', kind, group),
     ];
 
-    Widget heading(String text) => Semantics(
+    /// What can be done with a channel or group itself.
+    List<(String, VoidCallback)> arrangers(Place place, String name) => [
+      ('Rename $name', () => setState(() => _renamed = place)),
+      for (final (text, isUp) in [('up', true), ('down', false)])
+        if (stepAfter(server, place, isUp: isUp) != null)
+          (
+            'Move $name $text',
+            () => _arrange((it) => it.step(place, isUp: isUp)),
+          ),
+    ];
+    (String, VoidCallback) deleter(Place place, String name) =>
+        ('Delete $name', () => unawaited(deletePlace(context, session, place)));
+    List<(String, VoidCallback)> groupActions(Group? group) => [
+      if (group != null && mayMakeIn(group))
+        ...arrangers(Place.group(group.id), group.name),
+      ...makers(group),
+      if (server.permissions.contains('manage_channels'))
+        ('Make a group', () => unawaited(makeGroup(context, session))),
+    ];
+    (String, VoidCallback)? groupDeleter(Group? group) =>
+        group != null && mayMakeIn(group)
+        ? deleter(Place.group(group.id), group.name)
+        : null;
+    List<(String, VoidCallback)> channelActions(
+      Channel channel,
+      Group? group,
+    ) => [
+      if (channel.may('manage_channels')) ...[
+        ...arrangers(Place.channel(channel.id), channel.name),
+        if (server.groups.isNotEmpty)
+          (
+            'Move ${channel.name} to a group',
+            () => _arrange((it) => it.chooseGroup(channel)),
+          ),
+      ],
+      ...makers(group),
+    ];
+
+    /// The same with keys, while something in [child] has the focus.
+    Widget keys(Place? place, {required Widget child}) => place == null
+        ? child
+        : CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.f2): () =>
+                  setState(() => _renamed = place),
+              for (final (key, isUp) in const [
+                (LogicalKeyboardKey.arrowUp, true),
+                (LogicalKeyboardKey.arrowDown, false),
+              ])
+                SingleActivator(key, control: true, shift: true): () =>
+                    _arrange((it) => it.step(place, isUp: isUp)),
+            },
+            child: child,
+          );
+
+    /// A heading or a channel, which can be dragged and renamed with [place].
+    Widget item(
+      Object item, {
+      required String? groupId,
+      required String name,
+      required Place? place,
+      required Widget child,
+      bool isLast = false,
+    }) => ArrangeItem(
+      key: ValueKey(item),
+      drag: _drag,
+      item: item,
+      groupId: groupId,
+      name: name,
+      place: _renamed == item ? null : place,
+      isLast: isLast,
+      child: place != null && _renamed == place
+          ? _NameField(
+              name: name,
+              onSaved: (name) => Arranger(context, session).rename(place, name),
+              onClosed: _closeName,
+            )
+          : keys(place, child: child),
+    );
+
+    Widget heading(String text, [Group? group]) => Semantics(
       header: true,
+      customSemanticsActions: {
+        for (final (text, action) in [
+          ...groupActions(group),
+          ?groupDeleter(group),
+        ])
+          CustomSemanticsAction(label: text): action,
+      },
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 18, 12, 6),
         child: Text(
@@ -170,72 +307,103 @@ class ChannelList extends StatelessWidget {
         ),
       ),
     );
-    Widget row(Channel channel, Group? group) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _ChannelRow(
-          channel: channel,
-          isSelected:
-              showSelection &&
-              !isInThreads &&
-              channel.id == session.channel?.id,
-          isInCall: channel.id == session.callChannel?.id,
-          isJoining: session.isJoining(channel),
-          joins: session.canJoin(channel),
-          moves: session.callChannel != null,
-          onTap: () => onSelected(channel),
-          onShown: () => onShown(channel),
-          makers: makers(group),
-        ),
-        for (final (id, name, caller) in _callersOf(channel))
-          ListenableBuilder(
-            listenable: Listenable.merge([
-              session.codeChecks,
-              session.calls.state,
-            ]),
-            builder: (_, _) => _CallerRow(
-              id: id,
-              name: name,
-              colour: palette.roleOnList(session.colourRoleOf(id)?.color),
-              caller: caller,
-              channel: channel,
-              isQuieter:
-                  id != session.account.id &&
-                  channel.id == session.callChannel?.id &&
-                  session.calls.state.value.isPriorityHeard &&
-                  !caller.isPriority,
-              sign: _signOf(channel, id),
-            ),
+    Widget row(Channel channel, Group? group, {required bool isLast}) => item(
+      Place.channel(channel.id),
+      groupId: channel.groupId,
+      name: channel.name,
+      place: channel.may('manage_channels') ? Place.channel(channel.id) : null,
+      isLast: isLast,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _ChannelRow(
+            focusNode: _focusOf(Place.channel(channel.id)),
+            channel: channel,
+            isSelected:
+                widget.showSelection &&
+                !widget.isInThreads &&
+                channel.id == session.channel?.id,
+            isInCall: channel.id == session.callChannel?.id,
+            isJoining: session.isJoining(channel),
+            joins: session.canJoin(channel),
+            moves: session.callChannel != null,
+            onTap: () => widget.onSelected(channel),
+            onShown: () => widget.onShown(channel),
+            actions: channelActions(channel, group),
+            deleter: channel.may('manage_channels')
+                ? deleter(Place.channel(channel.id), channel.name)
+                : null,
           ),
-      ],
+          for (final (id, name, caller) in _callersOf(channel))
+            ListenableBuilder(
+              listenable: Listenable.merge([
+                session.codeChecks,
+                session.calls.state,
+              ]),
+              builder: (_, _) => _CallerRow(
+                id: id,
+                name: name,
+                colour: palette.roleOnList(session.colourRoleOf(id)?.color),
+                caller: caller,
+                channel: channel,
+                isQuieter:
+                    id != session.account.id &&
+                    channel.id == session.callChannel?.id &&
+                    session.calls.state.value.isPriorityHeard &&
+                    !caller.isPriority,
+                sign: _signOf(channel, id),
+              ),
+            ),
+        ],
+      ),
     );
 
     List<Widget> section(ChannelSection section) {
       final (:title, :kind, :group, :channels) = section;
       return [
         if (mayMakeIn(group))
-          ActionMenu(
-            actions: makers(group),
-            builder: (_) => Row(
-              children: [
-                Expanded(child: heading(title)),
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: IconButton(
-                    tooltip: group == null
-                        ? maker('', kind, null).$1
-                        : 'Make a channel in $title',
-                    color: palette.listText,
-                    onPressed: maker('', kind, group).$2,
-                    icon: const Icon(Icons.add, size: 20),
+          item(
+            group == null ? kind : Place.group(group.id),
+            groupId: group?.id,
+            name: title,
+            isLast: channels.isEmpty,
+            place: group == null ? null : Place.group(group.id),
+            child: ActionMenu(
+              hasKeys: true,
+              actions: groupActions(group),
+              deleter: groupDeleter(group),
+              builder: (_) => Row(
+                children: [
+                  Expanded(child: heading(title, group)),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: IconButton(
+                      tooltip: group == null
+                          ? maker('', kind, null).$1
+                          : 'Make a channel in $title',
+                      color: palette.listText,
+                      focusNode: group == null
+                          ? null
+                          : _focusOf(Place.group(group.id)),
+                      onPressed: maker('', kind, group).$2,
+                      icon: const Icon(Icons.add, size: 20),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           )
         else if (channels.isNotEmpty)
-          heading(title),
-        for (final channel in channels) row(channel, group),
+          item(
+            group == null ? kind : Place.group(group.id),
+            groupId: group?.id,
+            name: title,
+            isLast: channels.isEmpty,
+            place: null,
+            child: heading(title, group),
+          ),
+        for (final channel in channels)
+          row(channel, group, isLast: channel == channels.last),
       ];
     }
 
@@ -252,17 +420,17 @@ class ChannelList extends StatelessWidget {
               '${server.mentionedThreads} with mentions',
             if (server.unreadThreads > 0) '${server.unreadThreads} unread',
           ].join(', '),
-          isBold: isInThreads || server.unreadThreads > 0,
-          isSelected: isInThreads,
-          colour: isInThreads || server.unreadThreads > 0
+          isBold: widget.isInThreads || server.unreadThreads > 0,
+          isSelected: widget.isInThreads,
+          colour: widget.isInThreads || server.unreadThreads > 0
               ? palette.listText
               : palette.listMuted,
           trailing: server.mentionedThreads > 0
               ? _Badge(server.mentionedThreads)
               : null,
-          onTap: onThreads,
+          onTap: widget.onThreads,
         ),
-        if (onPeople case final onPeople?)
+        if (widget.onPeople case final onPeople?)
           ListButton(
             icon: Icons.people_outline,
             text: 'People',
@@ -287,7 +455,7 @@ class ChannelList extends StatelessWidget {
             icon: Icons.settings_outlined,
             text: 'Server settings',
             colour: palette.listMuted,
-            onTap: onSettings,
+            onTap: widget.onSettings,
           ),
         if (server.permissions.contains('manage_channels') ||
             server.groups.any(
@@ -308,7 +476,7 @@ class ChannelList extends StatelessWidget {
           ),
       ],
     );
-    return ActionMenu(actions: makers(null), builder: (_) => list);
+    return ActionMenu(actions: groupActions(null), builder: (_) => list);
   }
 }
 
@@ -322,7 +490,9 @@ class _ChannelRow extends StatelessWidget {
     required this.moves,
     required this.onTap,
     required this.onShown,
-    required this.makers,
+    required this.actions,
+    this.deleter,
+    this.focusNode,
   });
 
   final Channel channel;
@@ -336,8 +506,10 @@ class _ChannelRow extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onShown;
 
-  /// Ways to make another channel beside it.
-  final List<(String, VoidCallback)> makers;
+  /// What someone who manages channels can do here.
+  final List<(String, VoidCallback)> actions;
+  final (String, VoidCallback)? deleter;
+  final FocusNode? focusNode;
 
   @override
   Widget build(BuildContext context) {
@@ -373,10 +545,85 @@ class _ChannelRow extends StatelessWidget {
                 : moves
                 ? 'Move to'
                 : 'Join'} ${channel.name}',
-      menu: [if (joins) ('Open without joining', onShown), ...makers],
+      menu: [if (joins) ('Open without joining', onShown), ...actions],
+      deleter: deleter,
+      focusNode: focusNode,
       onTap: onTap,
     );
   }
+}
+
+/// The name of a channel or group while someone changes it, in its place in the list.
+class _NameField extends StatefulWidget {
+  const _NameField({
+    required this.name,
+    required this.onSaved,
+    required this.onClosed,
+  });
+
+  final String name;
+
+  /// Answers with whether that worked. If not, the field stays open.
+  final Future<bool> Function(String name) onSaved;
+  final void Function({required bool keepsFocus}) onClosed;
+
+  @override
+  State<_NameField> createState() => _NameFieldState();
+}
+
+class _NameFieldState extends State<_NameField> {
+  late final _text = TextEditingController(
+    text: widget.name,
+  )..selection = TextSelection(baseOffset: 0, extentOffset: widget.name.length);
+  final _focus = FocusNode();
+  bool _isBusy = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(String text) async {
+    if (_isBusy) return;
+    final name = text.trim();
+    if (name.isNotEmpty && name != widget.name) {
+      _isBusy = true;
+      final isDone = await widget.onSaved(name);
+      _isBusy = false;
+      if (!mounted) return;
+      if (!isDone) return _focus.requestFocus();
+    }
+    widget.onClosed(keepsFocus: true);
+  }
+
+  @override
+  Widget build(BuildContext context) => CallbackShortcuts(
+    bindings: {
+      const SingleActivator(LogicalKeyboardKey.escape): () =>
+          widget.onClosed(keepsFocus: true),
+    },
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: TextField(
+        controller: _text,
+        focusNode: _focus,
+        autofocus: true,
+        maxLength: 60,
+        style: TextStyle(fontSize: 16, color: context.palette.text),
+        decoration: InputDecoration(
+          labelText: 'New name for ${widget.name}',
+          counterText: '',
+          isDense: true,
+        ),
+        onSubmitted: _save,
+        onTapOutside: (_) {
+          if (!_isBusy) widget.onClosed(keepsFocus: false);
+        },
+      ),
+    ),
+  );
 }
 
 typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
@@ -525,10 +772,14 @@ class ActionMenu extends StatelessWidget {
     super.key,
     required this.actions,
     required this.builder,
+    this.deleter,
     this.hasKeys = false,
   });
 
   final List<(String, VoidCallback)> actions;
+
+  /// Last and set apart, so that nobody presses it by accident.
+  final (String, VoidCallback)? deleter;
   final bool hasKeys;
   final WidgetBuilder builder;
 
@@ -547,6 +798,13 @@ class ActionMenu extends StatelessWidget {
       items: [
         for (final (text, action) in actions)
           PopupMenuItem(value: action, child: Text(text)),
+        if (deleter case (final text, final action)) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            value: action,
+            child: Text(text, style: TextStyle(color: context.palette.danger)),
+          ),
+        ],
       ],
     );
     if (context.mounted) action?.call();
@@ -560,11 +818,20 @@ class ActionMenu extends StatelessWidget {
       // The things that can be pressed have their own ways in.
       excludeFromSemantics: true,
       onSecondaryTapUp: (details) => _openAt(context, details.globalPosition),
-      onLongPressStart: (details) {
-        unawaited(Feedback.forLongPress(context));
-        unawaited(_openAt(context, details.globalPosition));
-      },
-      child: builder(context),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        excludeFromSemantics: true,
+        // A mouse that waits before it drags opens nothing. It has a right button.
+        supportedDevices: {
+          for (final kind in PointerDeviceKind.values)
+            if (kind != PointerDeviceKind.mouse) kind,
+        },
+        onLongPressStart: (details) {
+          unawaited(Feedback.forLongPress(context));
+          unawaited(_openAt(context, details.globalPosition));
+        },
+        child: builder(context),
+      ),
     );
     if (!hasKeys) return child;
     return CallbackShortcuts(
@@ -594,6 +861,8 @@ class ListButton extends StatelessWidget {
     this.trailing,
     this.tip,
     this.menu = const [],
+    this.deleter,
+    this.focusNode,
   });
 
   final IconData icon;
@@ -609,11 +878,15 @@ class ListButton extends StatelessWidget {
 
   /// What else can be done, behind a right click, a long press, or the menu key.
   final List<(String, VoidCallback)> menu;
+
+  /// As in [ActionMenu].
+  final (String, VoidCallback)? deleter;
+  final FocusNode? focusNode;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) =>
-      ActionMenu(actions: menu, hasKeys: true, builder: _row);
+      ActionMenu(actions: menu, deleter: deleter, hasKeys: true, builder: _row);
 
   Widget _row(BuildContext context) {
     final palette = context.palette;
@@ -626,13 +899,14 @@ class ListButton extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       customSemanticsActions: {
-        for (final (text, action) in menu)
+        for (final (text, action) in [...menu, ?deleter])
           CustomSemanticsAction(label: text): action,
       },
       child: Material(
         color: isSelected ? palette.selection : Colors.transparent,
         borderRadius: palette.corners,
         child: InkWell(
+          focusNode: focusNode,
           borderRadius: palette.corners,
           onTap: onTap,
           child: ConstrainedBox(
