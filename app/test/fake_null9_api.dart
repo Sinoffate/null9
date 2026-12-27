@@ -235,6 +235,15 @@ class FakeNull9Api implements Null9Api {
     return memberList;
   }
 
+  /// Who can see a channel. Everyone, if a channel is not in it.
+  final Map<String, Set<String>> viewerIds = {};
+
+  @override
+  Future<Set<String>> viewers(String channelId) async {
+    _check('people $channelId');
+    return viewerIds[channelId] ?? {for (final member in memberList) member.id};
+  }
+
   @override
   Future<ServerSummary> createServer(String name) async {
     _check('create server $name');
