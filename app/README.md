@@ -44,8 +44,8 @@ It asks for a LiveKit address, a call token and a test key.
 | | Windows | Linux, X11 | Linux, Wayland | Android |
 | --- | --- | --- | --- | --- |
 | Voice | Not tested | Works | Not tested | Not tested |
-| Share a screen | Not tested | Works | Works in our kit test. The desktop asks twice | No |
-| Share a window | Not tested | Works | No. The kit crashes, so the app does not offer it | No |
+| Share a screen | Not tested | Works | Works on GNOME. The desktop asks what to share | No |
+| Share a window | Not tested | Works | Works on GNOME. The desktop asks what to share | No |
 
 [#5](https://github.com/Sinoffate/null9/issues/5) has the details of the Linux tests.
 
