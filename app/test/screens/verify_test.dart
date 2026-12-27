@@ -454,6 +454,8 @@ void main() {
               )
               .last,
         );
+        await tester.ensureVisible(button('Codes match'));
+        await tester.pumpAndSettle();
         await tapOn(tester, button('Codes match'));
         expect(tester.takeException(), isNull);
         expect(known.verified.map((one) => one.userId), ['vee', 'tess']);
