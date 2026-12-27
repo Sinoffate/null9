@@ -54,6 +54,10 @@ flutter:
   licenses:
     # The Rust code in the app. Made by scripts/rust_notices.py.
     - licenses/rust.txt
+    # WebRTC and the parts inside it. A test checks its version.
+    - licenses/webrtc.txt
+    # Only says how to get the notice. scripts/opus_notice.sh replaces it before a build.
+    - licenses/opus.txt
 
   assets:
     # The patch notes shown in the app.

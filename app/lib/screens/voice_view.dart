@@ -14,6 +14,7 @@ import '../theme/palette.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show canShare;
 import 'hold_to_talk.dart';
+import 'microphone_note.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
 import '../soundboard/soundboard_scope.dart';
@@ -210,6 +211,12 @@ class _InCall extends StatelessWidget {
           Expanded(
             child: ListView(
               children: [
+                if (state.microphoneProblem case final problem? when maySpeak)
+                  MicrophoneNote(
+                    calls: calls,
+                    problem: problem,
+                    isDeafened: state.isDeafened,
+                  ),
                 for (final person in state.people)
                   _Person(
                     session: session,
@@ -292,6 +299,8 @@ class _Person extends StatelessWidget {
         session.muteReason(channel)
       else if (caller?.isMuted ?? false)
         'Muted by a moderator'
+      else if (state.microphoneProblem case final problem? when person.isMe)
+        problem.short
       else if (person.isMuted &&
           person.isConnected &&
           !(person.isMe && state.isDeafened))

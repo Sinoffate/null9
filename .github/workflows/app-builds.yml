@@ -2,10 +2,10 @@ name: App builds
 
 on:
   pull_request:
-    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
   push:
     branches: [main]
-    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
   workflow_dispatch:
   # release.yml makes a release's files with the same steps.
   workflow_call:
@@ -166,10 +166,10 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/updates
-      - name: Test the sounds on Windows
+      - name: Test the sounds and the look for a microphone on Windows
         if: matrix.name == 'Windows'
         working-directory: app
-        run: flutter test test/sounds
+        run: flutter test test/sounds test/call/windows_microphone_test.dart
       # It encrypts the calls, and flutter_webrtc would download it without checking it.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.
       - name: Get the WebRTC library
@@ -191,9 +191,13 @@ jobs:
           folder=$(echo "$PWD"/*)
           [ "$RUNNER_OS" != Windows ] || folder=$(cygpath -m "$folder")
           echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$folder" >> "$GITHUB_ENV"
+      - name: Add the licence notice of Opus
+        run: scripts/opus_notice.sh
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      - name: Check that the app has the notice
+        run: scripts/opus_notice.sh --check
       # An artifact does not keep Linux file permissions, so pack it first.
       - name: Pack the Linux app
         if: matrix.name == 'Linux'

@@ -36,7 +36,9 @@ Future<void> pickShare(BuildContext context, Session session) async {
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
-      limits: _inWords(session.screenLimits),
+      limits: session.shareLimits,
+      limitsInWords: _inWords(session.screenLimits),
+      sendTest: session.api.testUpload,
     ),
   );
   if (choice == null || !context.mounted) return;
@@ -46,6 +48,7 @@ Future<void> pickShare(BuildContext context, Session session) async {
       choice.source,
       frameRate: choice.frameRate,
       height: choice.height,
+      maxKbps: choice.maxKbps,
     ),
   );
 }
@@ -458,6 +461,7 @@ class MicrophoneSign extends StatelessWidget {
   final bool isCallOpen;
 
   String get _text {
+    if (state.microphoneProblem case final problem?) return problem.short;
     if (state.isMuted) return 'You are muted';
     if (state.isMicrophoneOpen) return 'Others hear you';
     final settings = voice.settings;
