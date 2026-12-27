@@ -4,6 +4,7 @@ import 'package:livekit_client/livekit_client.dart'
 
 import 'call_service.dart';
 import 'noise_removal.dart';
+import 'system_microphone.dart';
 
 /// Plays a person's own voice back to them, so that they can check their
 /// microphone and speaker without a call.
@@ -28,6 +29,10 @@ abstract interface class MicrophoneTest {
 /// Sends the microphone through a connection from this app to itself, so the
 /// person hears what a call would do to their voice.
 class LoopbackMicrophoneTest implements MicrophoneTest {
+  LoopbackMicrophoneTest([SystemMicrophone? systemMicrophone])
+    : _system = systemMicrophone ?? SystemMicrophone.ofThisSystem();
+
+  final SystemMicrophone _system;
   final _noise = NoiseRemoval(VoiceCleaner());
   _Loop? _loop;
 
@@ -46,7 +51,9 @@ class LoopbackMicrophoneTest implements MicrophoneTest {
       _noise
         ..choice = noise
         ..start();
-      await loop.open(microphone, speaker, _noise.isBuiltIn);
+      final opened = microphone ?? await _system.toOpen();
+      if (!identical(_loop, loop)) return;
+      await loop.open(opened, speaker, _noise.isBuiltIn);
     } on Object {
       await loop.close();
       // Stopping tears down the connection on purpose, which is not a failure.

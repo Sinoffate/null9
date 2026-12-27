@@ -81,6 +81,8 @@ everyone receives everything, with no bad connections.
 - **Network:** a relay between the browser and the server adds 30 ms to each round
   trip. The loss you ask for is the total between talker and listener, split evenly
   over both halves of the trip.
+- **Packets sent again:** the relay compares each one with its first copy. If the encrypted
+  contents differ, the run stops with an error.
 - **Delay:** both people share one clock, and the received sound is matched against the
   sent sound once a second.
 - **Quality:** ViSQOL compares the call with the original clip. The same clip through

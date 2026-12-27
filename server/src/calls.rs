@@ -140,7 +140,8 @@ pub struct Extra {
     token: String,
 }
 
-/// A token for a connection that sends one thing and hears nothing.
+/// A token for a connection that sends one thing and hears nothing. Without anything to
+/// send, it is for one that only receives.
 fn extra(
     config: &CallConfig,
     channel_id: Uuid,
@@ -160,8 +161,8 @@ fn extra(
             room: room.clone(),
             room_join: true,
             // This is also how the server tells it from someone in the call.
-            can_subscribe: false,
-            can_publish: true,
+            can_subscribe: sources.is_empty(),
+            can_publish: !sources.is_empty(),
             can_publish_data: false,
             can_publish_sources: sources.to_vec(),
         },
@@ -192,6 +193,27 @@ pub async fn share(
     let suffix = media::SHARE_SUFFIX;
     let identity = format!("{}:{}{suffix}", caller.user_id, caller.session_id);
     extra(config, channel_id, identity, &media::SHARE_SOURCES)
+}
+
+/// Lets a device that is in the watch group of a share receive it without being in the
+/// call. It can't send anything.
+pub async fn watch(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+) -> Result<Json<Extra>> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    access.require_in(channel_id, Permissions::CONNECT)?;
+    let Some(config) = &app.config.calls else {
+        return Err(Error::Unavailable("Calls are not set up on this server."));
+    };
+    if !app.keys.is_viewer((caller.user_id, caller.session_id), channel_id) {
+        return Err(Error::Conflict("This device watches nothing in that channel."));
+    }
+    let suffix = media::WATCH_SUFFIX;
+    let identity = format!("{}:{}{suffix}", caller.user_id, caller.session_id);
+    extra(config, channel_id, identity, &[])
 }
 
 /// Gives the speaker of a whisper group a way to send it into another channel. The
@@ -481,7 +503,8 @@ pub async fn end_whispers(app: &App, media: &Media, devices: &[Device]) -> Resul
             && app.keys.whispers_to(owner, device.channel_id)
             && device.may_send(&media::WHISPER_SOURCES)
         {
-            may = may_whisper(&mut db, owner, device.channel_id).await?;
+            let access = find_access(&mut db, owner, device.channel_id).await?;
+            may = access.is_some_and(|access| access.may_whisper_to(device.channel_id));
         }
         if !may {
             ending.push(device);
@@ -498,11 +521,43 @@ pub async fn end_whispers(app: &App, media: &Media, devices: &[Device]) -> Resul
     done
 }
 
-async fn may_whisper(
+/// Disconnects everyone who only watches, but is in no group of a share there, may not
+/// connect, or has any other right. The rights are never changed to fit.
+pub async fn end_watching(app: &App, media: &Media, devices: &[Device]) -> Result<()> {
+    if devices.is_empty() {
+        return Ok(());
+    }
+    let mut db = app.db.acquire().await?;
+    let mut ending = Vec::new();
+    for device in devices {
+        let mut may = false;
+        if let Some(owner) = device.owner()
+            && app.keys.is_viewer(owner, device.channel_id)
+            && device.only_receives()
+        {
+            let access = find_access(&mut db, owner, device.channel_id).await?;
+            may = access.is_some_and(|access| {
+                access.channel(device.channel_id).contains(Permissions::CONNECT)
+            });
+        }
+        if !may {
+            ending.push(device);
+        }
+    }
+    drop(db);
+    let work: Vec<_> = ending.into_iter().map(|device| media.remove(device)).collect();
+    let results: Vec<Result<()>> = stream::iter(work).buffer_unordered(8).collect().await;
+    // Try all of them, even when one fails.
+    results.into_iter().collect()
+}
+
+/// What a device's owner may do in the server of a voice channel. `None` if the device is
+/// signed out, they are no member, or there is no such channel.
+async fn find_access(
     db: &mut PgConnection,
     (user, session): (Uuid, Uuid),
     channel_id: Uuid,
-) -> Result<bool> {
+) -> Result<Option<Access>> {
     let server_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT c.server_id FROM channels c, sessions s
          WHERE c.id = $1 AND c.kind = 'voice'
@@ -513,9 +568,8 @@ async fn may_whisper(
     .bind(user)
     .fetch_optional(&mut *db)
     .await?;
-    let Some(server_id) = server_id else { return Ok(false) };
-    let access = Access::find(db, server_id, user).await?;
-    Ok(access.is_some_and(|access| access.may_whisper_to(channel_id)))
+    let Some(server_id) = server_id else { return Ok(None) };
+    Access::find(db, server_id, user).await
 }
 
 #[cfg(test)]
