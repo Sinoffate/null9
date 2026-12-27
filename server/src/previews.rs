@@ -255,8 +255,59 @@ async fn affected(
     after: &[Override],
 ) -> Result<Vec<Person>> {
     let everyone = roles::everyone(db, server_id).await?;
-    let members: Vec<(Uuid, bool, Permissions, Vec<Uuid>)> = sqlx::query_as(
-        "SELECT m.user_id, m.user_id = s.owner_id, bit_or(r.permissions), array_agg(r.id)
+    let people = members(db, server_id, everyone).await?.into_iter().filter_map(|member| {
+        let (old, new) = (member.under(before, everyone), member.under(after, everyone));
+        (old != new).then(|| Person { user_id: member.id, gained: new & !old, lost: old & !new })
+    });
+    Ok(people.collect())
+}
+
+/// The ids of everyone who can see a channel. Whoever can see it may know them.
+pub async fn viewers(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+) -> Result<Json<Vec<Uuid>>> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    let overrides = overrides::in_force(&mut db, channel_id).await?;
+    let everyone = roles::everyone(&mut db, access.server_id).await?;
+    let mut members = members(&mut db, access.server_id, everyone).await?;
+    members.retain(|m| m.under(&overrides, everyone).contains(Permissions::VIEW_CHANNEL));
+    Ok(Json(members.into_iter().map(|m| m.id).collect()))
+}
+
+/// A member, with what their roles add up to.
+#[derive(sqlx::FromRow)]
+struct Member {
+    id: Uuid,
+    is_owner: bool,
+    held: Permissions,
+    role_ids: Vec<Uuid>,
+}
+
+impl Member {
+    /// What they may do where these overrides are in force. Leaves out timeouts, mutes and
+    /// removals, none of which hides a channel.
+    fn under(&self, overrides: &[Override], everyone: Uuid) -> Permissions {
+        let held = everywhere(self.is_owner, self.held);
+        if held == Permissions::ALL {
+            return held;
+        }
+        let mut layers = Layers::default();
+        for o in overrides {
+            if let Some(layer) = o.layer(self.id, everyone, |id| self.role_ids.contains(&id)) {
+                layers.add(layer, o.allow, o.deny);
+            }
+        }
+        layers.apply(held)
+    }
+}
+
+async fn members(db: &mut PgConnection, server_id: Uuid, everyone: Uuid) -> Result<Vec<Member>> {
+    let members = sqlx::query_as(
+        "SELECT m.user_id AS id, m.user_id = s.owner_id AS is_owner,
+             bit_or(r.permissions) AS held, array_agg(r.id) AS role_ids
          FROM servers s
          JOIN members m ON m.server_id = s.id
          CROSS JOIN LATERAL (
@@ -271,22 +322,5 @@ async fn affected(
     .bind(everyone)
     .fetch_all(db)
     .await?;
-    let people = members.into_iter().filter_map(|(user_id, is_owner, held, role_ids)| {
-        let held = everywhere(is_owner, held);
-        if held == Permissions::ALL {
-            return None;
-        }
-        let result = |overrides: &[Override]| {
-            let mut layers = Layers::default();
-            for o in overrides {
-                if let Some(layer) = o.layer(user_id, everyone, |id| role_ids.contains(&id)) {
-                    layers.add(layer, o.allow, o.deny);
-                }
-            }
-            layers.apply(held)
-        };
-        let (old, new) = (result(before), result(after));
-        (old != new).then(|| Person { user_id, gained: new & !old, lost: old & !new })
-    });
-    Ok(people.collect())
+    Ok(members)
 }

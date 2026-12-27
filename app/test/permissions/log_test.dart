@@ -75,6 +75,16 @@ void main() {
         ),
       ): 'changed the role Moderator: now allows: brand_new',
       entry(
+        'role_updated',
+        role: 'mod',
+        details: change('color', null, '#00ff7f'),
+      ): 'changed the role Moderator: gave it the color #00ff7f',
+      entry(
+        'role_updated',
+        role: 'mod',
+        details: change('color', '#00ff7f', null),
+      ): 'changed the role Moderator: took its color away',
+      entry(
         'channel_updated',
         channel: 'room',
         details: change('follows_group', false, true),

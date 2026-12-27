@@ -4,7 +4,8 @@
 //!
 //! [`rules`] is for the app and the Null9 server alike. [`Device`] and [`Group`] are the
 //! app's side, and hold secrets that never leave it. [`Whispering`] and [`Listening`] are
-//! the same for a whisper, as in `docs/whisper-keys.md`.
+//! the same for a whisper, as in `docs/whisper-keys.md`, and for those who watch a shared
+//! screen.
 
 mod device;
 mod group;
