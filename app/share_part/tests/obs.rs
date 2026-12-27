@@ -9,6 +9,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use livekit::track::TrackSource;
 use livekit_protocol::{
     SessionDescription, SignalRequest, SignalResponse, signal_request, signal_response,
 };
@@ -17,12 +18,16 @@ use null9_share::obs::receiver::certificate;
 use prost::Message as _;
 use serde_json::{Value, json};
 use str0m::change::{SdpAnswer, SdpOffer};
-use str0m::media::{Direction, MediaKind, MediaTime};
+use str0m::format::Codec;
+use str0m::media::{Direction, Frequency, MediaKind, MediaTime};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
 use tungstenite::Message;
 
-use common::{App, FIRST, NAME, SECOND, Viewer, hex, room, server, share_token, token};
+use common::{
+    App, FIRST, NAME, SECOND, TONES, Viewer, hex, room, server, share_token, token,
+    token_with_sound,
+};
 
 const PASSWORD: &str = "0123456789abcdef0123456789abcdef";
 
@@ -94,6 +99,71 @@ const NORMAL: How = How { frames: 30, rate: 30, hides: false, is_foreign: false 
 /// The longest wait for a packet.
 const TURN: Duration = Duration::from_millis(10);
 
+/// The keys and the name of the sound.
+const SOUND: [u8; 32] = [3; 32];
+const NEXT_SOUND: [u8; 32] = [4; 32];
+const SOUND_NAME: &str = "watch-sound:group";
+
+/// Makes the sound of a stream: a second with two tones, then a second of silence.
+struct Tones {
+    encoder: *mut std::ffi::c_void,
+    turn: usize,
+}
+
+// The same copy of Opus that the share part uses.
+unsafe extern "C" {
+    fn opus_encoder_create(
+        rate: i32,
+        channels: i32,
+        usage: i32,
+        error: *mut i32,
+    ) -> *mut std::ffi::c_void;
+    fn opus_encode(
+        encoder: *mut std::ffi::c_void,
+        samples: *const i16,
+        count: i32,
+        packet: *mut u8,
+        room: i32,
+    ) -> i32;
+    fn opus_encoder_destroy(encoder: *mut std::ffi::c_void);
+}
+
+impl Tones {
+    fn new() -> Self {
+        // `OPUS_APPLICATION_AUDIO`.
+        let mut error = 0;
+        // SAFETY: Opus writes only the error.
+        let encoder = unsafe { opus_encoder_create(48_000, 2, 2049, &raw mut error) };
+        assert!(error == 0 && !encoder.is_null());
+        Self { encoder, turn: 0 }
+    }
+
+    /// The next 20 ms.
+    fn next(&mut self) -> Vec<u8> {
+        let is_quiet = self.turn / 50 % 2 == 1;
+        let sample = |i: usize| {
+            let time = (self.turn * 960 + i / 2) as f64 / 48_000.0;
+            let wave = (std::f64::consts::TAU * TONES[i % 2] * time).sin();
+            if is_quiet { 0 } else { (wave * 10_000.0) as i16 }
+        };
+        let samples: Vec<_> = (0..960 * 2).map(sample).collect();
+        self.turn += 1;
+        let mut packet = vec![0; 1275];
+        // SAFETY: there are 960 samples for each side, and room for 1275 bytes.
+        let length =
+            unsafe { opus_encode(self.encoder, samples.as_ptr(), 960, packet.as_mut_ptr(), 1275) };
+        packet.truncate(length.try_into().expect("Opus failed"));
+        packet
+    }
+}
+
+impl Drop for Tones {
+    fn drop(&mut self) {
+        // SAFETY: nothing uses it any more.
+        unsafe { opus_encoder_destroy(self.encoder) }
+    }
+}
+
 /// Something that streams as OBS does.
 struct Obs {
     port: u16,
@@ -138,7 +208,7 @@ fn send(port: u16, how: How, stop: &AtomicBool, ready: &mpsc::Sender<()>) {
     let address = socket.local_addr().unwrap();
     rtc.add_local_candidate(Candidate::host(address, "udp").unwrap());
     let mut change = rtc.sdp_api();
-    change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
+    let audio = change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
     let video = change.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
     let (offer, pending) = change.apply().unwrap();
     let mut offer = offer.to_sdp_string();
@@ -158,9 +228,18 @@ fn send(port: u16, how: How, stop: &AtomicBool, ready: &mpsc::Sender<()>) {
     let frames = frames();
     let mut connected = None;
     let mut count = 0_u32;
+    let mut tones = Tones::new();
     while !stop.load(Relaxed) {
         let next = connected.map(|at| at + Duration::from_secs(1) * count / how.rate);
-        match step(&mut rtc, &socket, next.unwrap_or_else(|| Instant::now() + TURN)) {
+        let sound = connected.map(|at| at + Duration::from_millis(20) * tones.turn as u32);
+        if sound.is_some_and(|sound| sound <= Instant::now()) {
+            let time = MediaTime::new(tones.turn as u64 * 960, Frequency::FORTY_EIGHT_KHZ);
+            let writer = rtc.writer(audio).unwrap();
+            let kind = writer.payload_params().next().unwrap().pt();
+            writer.write(kind, Instant::now(), time, tones.next()).unwrap();
+        }
+        let until = next.min(sound).unwrap_or_else(|| Instant::now() + TURN);
+        match step(&mut rtc, &socket, until) {
             Some(Event::Connected) => {
                 connected = Some(Instant::now());
                 let _ = ready.send(());
@@ -225,8 +304,8 @@ fn hide(frame: &[u8]) -> Vec<u8> {
 }
 
 /// Takes part in a call as the media server sees it: without any key, it writes down each
-/// frame that the share part sent.
-fn overhear(room: &str, enough: usize) -> Vec<Vec<u8>> {
+/// frame that the share part sent with this codec.
+fn overhear(room: &str, codec: Codec, enough: usize) -> Vec<Vec<u8>> {
     let mut rtc = webrtc();
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     rtc.add_local_candidate(Candidate::host(socket.local_addr().unwrap(), "udp").unwrap());
@@ -262,7 +341,9 @@ fn overhear(room: &str, enough: usize) -> Vec<Vec<u8>> {
                 _ => {}
             }
         }
-        if let Some(Event::MediaData(media)) = step(&mut rtc, &socket, Instant::now() + TURN) {
+        if let Some(Event::MediaData(media)) = step(&mut rtc, &socket, Instant::now() + TURN)
+            && media.params.spec().codec == codec
+        {
             frames.push(media.data.to_vec());
         }
     }
@@ -327,13 +408,95 @@ async fn only_those_with_the_key_see_the_stream() {
     friend.sees_it_leave().await;
 }
 
+/// The same with sound.
+fn share_with_sound(app: &mut App, token: String) {
+    app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
+    app.say(json!({ "connect":
+        { "address": server(), "token": token, "sound": SOUND_NAME } }));
+    app.expect(json!({ "is": "connected" }));
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sound_goes_along_with_a_key_of_its_own() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    // Each of these has only one kind of key, and tries it on both tracks.
+    let sees = Viewer::join(&room, "sees", &[(0, FIRST), (1, SECOND)]).await;
+    let hears = Viewer::join(&room, "hears", &[(0, SOUND), (1, NEXT_SOUND)]).await;
+    let removed = Viewer::join(&room, "removed", &[(0, SOUND)]).await;
+    let (mut app, _obs) = started(NORMAL);
+    share_with_sound(&mut app, token_with_sound(&room));
+    sees.sees_more().await;
+    hears.hears_more(&mut app).await;
+    removed.hears_more(&mut app).await;
+    let noise = sees.noise.load(Relaxed);
+    let names = hears.tracks();
+    assert_eq!(names[0].0, TrackSource::Screenshare);
+    assert_eq!(names[1], (TrackSource::ScreenshareAudio, SOUND_NAME.to_string()));
+
+    let new = json!({ "slot": 1, "key": hex(SECOND), "sound": hex(NEXT_SOUND) });
+    app.say(json!({ "key": new }));
+    app.say(json!({ "use": { "slot": 1 } }));
+    app.wait(1).await;
+    let heard = removed.tones();
+    sees.sees_more().await;
+    hears.hears_more(&mut app).await;
+    app.wait(2).await;
+    assert_eq!(removed.tones(), heard);
+    assert_eq!((sees.tones(), hears.right(), watcher.tones()), (0, 0, 0));
+    // The watcher takes the encrypted sound for real sound, and hears only noise.
+    assert!(watcher.noise.load(Relaxed) > 0);
+    // The kit can play a moment of it to anyone, before it attaches the decryption.
+    assert_eq!(sees.noise.load(Relaxed), noise);
+
+    // Both stop together.
+    app.say(json!({ "use": { "slot": null } }));
+    app.wait(1).await;
+    let heard = hears.tones();
+    app.wait(3).await;
+    assert_eq!(hears.tones(), heard);
+}
+
+#[test]
+fn the_media_server_learns_nothing_from_the_sound() {
+    let room = room();
+    let (mut app, _obs) = started(NORMAL);
+    share_with_sound(&mut app, token_with_sound(&room));
+    // More than one round of tones and silence.
+    let watched = thread::spawn(move || overhear(&room, Codec::Opus, 150));
+    while !watched.is_finished() {
+        app.say(json!("alive"));
+        thread::sleep(Duration::from_millis(500));
+    }
+    let packets = watched.join().unwrap();
+    let mut sizes: Vec<_> = packets.iter().map(Vec::len).collect();
+    sizes.sort();
+    sizes.dedup();
+    // 160 kbps, and what the encryption adds.
+    assert!(sizes.len() == 1 && (400..440).contains(&sizes[0]), "{sizes:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_picture_goes_when_the_person_may_not_speak() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let (mut app, _obs) = started(NORMAL);
+    share_with_sound(&mut app, share_token(&room));
+    friend.sees_more().await;
+    app.wait(3).await;
+    assert_eq!(friend.tracks().len(), 1);
+    assert!(app.reports.is_empty(), "{:?}", app.reports);
+}
+
 #[test]
 fn the_media_server_can_read_no_picture() {
     let room = room();
     let (mut app, _obs) = started(How { hides: true, ..NORMAL });
     share(&mut app, &room);
     app.expect(json!({ "is": "encrypted" }));
-    let watched = thread::spawn(move || overhear(&room, 60));
+    let watched = thread::spawn(move || overhear(&room, Codec::H264, 60));
     while !watched.is_finished() {
         app.say(json!("alive"));
         thread::sleep(Duration::from_millis(500));

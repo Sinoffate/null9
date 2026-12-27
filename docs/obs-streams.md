@@ -115,17 +115,25 @@ The app can't make a ready-made picture smaller, so it says what to change in OB
 
 - OBS sends Opus. The share part decodes it with the Opus that is inside WebRTC already, and gives
   the samples to the kit, which encodes them for the call. So the packets have the constant
-  size that [voice settings](voice-settings.md) ask for, whatever OBS does.
+  size that [voice settings](voice-settings.md) ask for, whatever OBS does. When nothing comes
+  from OBS for a moment, silence goes out, and the packets look the same.
 - It goes out as `screen_share_audio`, **from the same connection as the picture,** because WebRTC
   only keeps picture and sound together within one connection.
 - It has the key for the sound of shares, never the key of the picture or of a voice. The
-  share part gets it as a second set of slots. Other apps never try another key on it.
+  share part gets it together with the key of the picture, into the same slot of a second set,
+  and refuses two equal ones. So both change keys, stop and go on together. Other apps never try
+  another key on it.
+- The app names the track when it connects. Without a name, or if the token does not allow
+  sound, only the picture goes out.
 - This changes two rules of the share part. Its token would also allow `screen_share_audio`, if the
   person has `speak` too, as for the sound of any share. And other apps would accept that one
   kind of sound from its connection, and open it only with that key.
 
 - OBS sends what the person put into their scene. The app warns them not to add Null9's own
   sound there, because everyone would hear themselves.
+
+- With a real OBS and a clip with flashes and beeps, a viewer heard the sound 26 to 55 ms after
+  the picture, 42 ms in the middle. OBS, the media server and the viewer ran on one Linux computer.
 
 ## What has to change
 
