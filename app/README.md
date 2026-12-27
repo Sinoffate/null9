@@ -144,6 +144,9 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
+  it first. Without it, a call on Windows opens the first one that the media library lists,
+  whatever the person set in Windows.
 - `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
   `tones.dart` works them out, so there are no sound files. Phones have none.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
