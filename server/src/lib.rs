@@ -50,6 +50,7 @@ mod previews;
 mod reactions;
 mod roles;
 mod servers;
+pub mod setup;
 mod temporary;
 pub mod text;
 mod threads;
@@ -157,6 +158,7 @@ fn router(app: App) -> Router {
     let api = Router::new()
         .route("/about", get(about::show))
         .route("/version", get(version::show))
+        .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))

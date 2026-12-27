@@ -20,6 +20,13 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 - An outsider flooding or probing a public server.
 - A harmful or vulnerable third-party library.
 
+## The first account
+
+Strangers can reach a new server before its owner opens the app, and anyone can see that it
+has no accounts yet. So the first account, which can create servers, needs a random setup
+code that `setup.sh` makes. The code stays in a private file on the machine, is never logged,
+and does nothing once there is an account. Tries are limited for each address.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on

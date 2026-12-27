@@ -63,6 +63,8 @@ echo "${compose#v}" | awk -F. '{ exit !($1 > 2 || ($1 == 2 && $2 >= 24)) }' ||
 
 cd "$(dirname "$0")"
 umask 077
+is_new=true
+[ ! -s secrets/livekit-keys.yaml ] || is_new=false
 mkdir -p secrets files
 random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 # Keys are renamed once complete, so that a run cut short can't leave half of one behind.
@@ -76,6 +78,11 @@ if [ ! -s secrets/call-signing-key ]; then
     random 32 > secrets/new-key
     mv secrets/new-key secrets/call-signing-key
     echo "Created secrets/call-signing-key. Never share this file."
+fi
+# Whoever has this can make the first account. Once there is one, it does nothing.
+if [ ! -s secrets/setup-code ]; then
+    random 10 | sed 's/..../&-/g; s/-$//' > secrets/new-code
+    mv secrets/new-code secrets/setup-code
 fi
 
 # The Null9 server reads the same key and secret, from a file each.
@@ -145,3 +152,14 @@ fi
 
 echo "Null9 will be at https://$domain, with calls on $ip."
 echo "Start it with: docker compose up -d"
+# An older server has its first account already.
+if [ "$is_new" = true ]; then
+    echo
+    echo "Then open the Null9 app and join $domain with the username and password you"
+    echo "want. It asks for this setup code, to make the first account:"
+    echo
+    echo "    $(cat secrets/setup-code)"
+    echo
+    echo "Keep it to yourself: whoever uses it first controls the server. It is also in"
+    echo "deploy/secrets/setup-code."
+fi

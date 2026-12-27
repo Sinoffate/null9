@@ -233,6 +233,27 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<SignedIn> setUp({
+    required String code,
+    required String username,
+    required String password,
+    String? displayName,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/setup',
+      body: {
+        'code': code,
+        'username': username,
+        'password': password,
+        'display_name': ?displayName,
+        'device_name': _deviceName,
+      },
+    ),
+    SignedIn.fromJson,
+  );
+
+  @override
   Future<SignedIn> register({
     required String invite,
     required String username,

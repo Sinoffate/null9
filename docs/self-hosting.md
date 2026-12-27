@@ -83,9 +83,20 @@ The first start gets a free certificate from Let's Encrypt, which can take a
 minute. Opening `https://voice.example.org` should then show "This is a Null9
 server." with no certificate warning.
 
-Now create the first account, which can create servers and invite people. Type a
-password of at least 10 characters, which shows on the screen, press Enter, then
-Ctrl+D:
+Now make the first account, which can create servers and invite people. Open the
+[Null9 app](installing.md), enter your server's address with the username and password you
+want, and press "Join server". The app sees that the server is new and asks for the setup
+code. `setup.sh` showed it, and you can read it again:
+
+```sh
+cat secrets/setup-code
+```
+
+Do this soon, and keep the code to yourself: whoever uses it first controls the server. It
+stops working once there is an account.
+
+You can also make the account here, without the app. Type a password of at least 10
+characters, which shows on the screen, press Enter, then Ctrl+D:
 
 ```sh
 docker compose exec -T server /null9-server create-admin yourname

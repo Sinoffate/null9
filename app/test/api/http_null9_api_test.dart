@@ -627,6 +627,41 @@ void main() {
     await expectLater(api.serverVersion(), throwsA(isA<ApiException>()));
   });
 
+  test('makes the first account with the setup code', () async {
+    answer = (request, _) => reply(request, 200, {'needs_setup': true});
+    expect((await api.about()).needsSetup, isTrue);
+    for (final said in [
+      <String, Object?>{},
+      {'needs_setup': 'yes'},
+    ]) {
+      answer = (request, _) => reply(request, 200, said);
+      expect((await api.about()).needsSetup, isFalse);
+    }
+    requests.clear();
+    answer = (request, _) => reply(request, 201, {
+      'token': 't',
+      'account': {
+        'id': 'u1',
+        'username': 'ann',
+        'display_name': 'ann',
+        'is_admin': true,
+      },
+    });
+    final made = await api.setUp(
+      code: 'c0de',
+      username: 'ann',
+      password: 'long enough',
+    );
+    expect(made.account.isAdmin, isTrue);
+    final (method, path, body, _) = requests.single;
+    expect((method, path), ('POST', '/api/v1/setup'));
+    expect((body! as Map)..remove('device_name'), {
+      'code': 'c0de',
+      'username': 'ann',
+      'password': 'long enough',
+    });
+  });
+
   test('a new account says nothing about age', () async {
     answer = (request, _) => reply(request, 201, {
       'token': 't',

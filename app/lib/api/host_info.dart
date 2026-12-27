@@ -10,7 +10,13 @@ import 'models.dart';
 /// like a working one.
 @immutable
 class HostInfo {
-  const HostInfo({this.name, this.contact, this.youngestAge, this.privacy});
+  const HostInfo({
+    this.name,
+    this.contact,
+    this.youngestAge,
+    this.privacy,
+    this.needsSetup = false,
+  });
 
   /// Reads the server's answer, whatever it is.
   factory HostInfo.read(Object? answer) {
@@ -29,6 +35,7 @@ class HostInfo {
         },
         null => null,
       },
+      needsSetup: answer['needs_setup'] == true,
     );
   }
 
@@ -44,6 +51,10 @@ class HostInfo {
 
   /// Always `https`.
   final Uri? privacy;
+
+  /// Whether nobody has an account there yet, so that whoever has its setup code can make
+  /// the first.
+  final bool needsSetup;
 
   bool get saysNothing =>
       name == null && contact == null && youngestAge == null && privacy == null;

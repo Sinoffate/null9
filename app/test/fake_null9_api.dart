@@ -180,6 +180,17 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
+  Future<SignedIn> setUp({
+    required String code,
+    required String username,
+    required String password,
+    String? displayName,
+  }) async {
+    _check('set up with $code for $username as $displayName, $password');
+    return SignedIn(account, 'token-of-$username');
+  }
+
+  @override
   Future<SignedIn> register({
     required String invite,
     required String username,
