@@ -39,6 +39,10 @@ pub enum Request {
 pub enum Refusal {
     Malformed,
     WrongPassword,
+    /// None at all. A web page can cause that too, but not with a `POST`: then it is OBS.
+    NoPassword {
+        is_obs: bool,
+    },
     /// From a web page, or for another address.
     Foreign,
     UnknownPath,
@@ -57,7 +61,7 @@ impl Refusal {
     fn status(self) -> &'static str {
         match self {
             Self::Malformed => "400 Bad Request",
-            Self::WrongPassword => "401 Unauthorized",
+            Self::WrongPassword | Self::NoPassword { .. } => "401 Unauthorized",
             Self::Foreign => "403 Forbidden",
             Self::UnknownPath => "404 Not Found",
             Self::UnknownMethod => "405 Method Not Allowed",
@@ -158,7 +162,10 @@ impl<'a> Head<'a> {
             return Err(Refusal::Foreign);
         }
         let given = self.field("Authorization")?.and_then(|value| value.strip_prefix("Bearer "));
-        if !given.is_some_and(|given| password.is(given)) {
+        let Some(given) = given else {
+            return Err(Refusal::NoPassword { is_obs: self.method == "POST" });
+        };
+        if !password.is(given) {
             return Err(Refusal::WrongPassword);
         }
         match (self.path, self.method) {
@@ -302,11 +309,11 @@ mod tests {
         use Refusal::*;
         let long = "x".repeat(LONGEST_HEAD);
         for (name, value, refusal) in [
-            ("Authorization", None, WrongPassword),
+            ("Authorization", None, NoPassword { is_obs: true }),
             ("Authorization", Some("Bearer wrong"), WrongPassword),
             ("Authorization", Some("Bearer righ"), WrongPassword),
             ("Authorization", Some("Bearer right2"), WrongPassword),
-            ("Authorization", Some("right"), WrongPassword),
+            ("Authorization", Some("right"), NoPassword { is_obs: true }),
             ("Origin", Some("https://a.example"), Foreign),
             ("Origin", Some("null"), Foreign),
             ("Host", None, Foreign),
@@ -336,7 +343,7 @@ mod tests {
     #[test]
     fn says_nothing_about_paths_without_the_password() {
         let text = request(&[("", Some("GET /secret HTTP/1.1")), ("Authorization", None)]);
-        assert_eq!(read_text(&text), Err(Refusal::WrongPassword));
+        assert_eq!(read_text(&text), Err(Refusal::NoPassword { is_obs: false }));
     }
 
     #[test]

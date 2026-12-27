@@ -468,6 +468,29 @@ fn ends_a_stream_that_is_more_than_the_server_allows() {
 }
 
 #[test]
+fn no_web_page_can_keep_obs_out() {
+    let (mut app, port) = wait_for_obs(limits(60, 1080, 8000));
+    // What a page can send without asking first, for example to show a picture from here.
+    for _ in 0..11 {
+        let mut door = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(door, "GET /obs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        door.read_to_string(&mut answer).unwrap();
+        assert!(answer.contains(" 401 "), "{answer}");
+    }
+    let _obs = Obs::stream(port, NORMAL);
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+}
+
+#[test]
+fn says_when_obs_has_no_password() {
+    let (mut app, port) = wait_for_obs(limits(60, 1080, 8000));
+    let mut door = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    write!(door, "POST /obs HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
+    app.expect(json!({ "is": "problem", "what": "password" }));
+}
+
+#[test]
 fn takes_nothing_with_another_certificate() {
     let (mut app, port) = wait_for_obs(limits(60, 1080, 8000));
     let how = How { is_foreign: true, ..NORMAL };

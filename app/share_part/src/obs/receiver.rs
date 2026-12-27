@@ -121,8 +121,13 @@ pub fn run(port: u16, password: &Password, tell: Tell) -> Why {
                 }
             },
             Err(refusal) => {
+                // Without a password, nobody guessed anything. Counting that would let any web
+                // page keep OBS out.
                 if refusal == Refusal::WrongPassword {
                     tries.was_wrong(now);
+                }
+                if matches!(refusal, Refusal::WrongPassword | Refusal::NoPassword { is_obs: true })
+                {
                     tell(News::Problem(Problem::Password));
                 }
                 door::answer(&mut obs, Err(refusal));
