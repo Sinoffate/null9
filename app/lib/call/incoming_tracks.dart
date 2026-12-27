@@ -48,7 +48,7 @@ class CallConnections {
   /// it. Voices are not.
   bool Function(String track)? isStereo;
 
-  /// What we send in stereo, by the media library's names.
+  /// What we send in stereo and without pauses, by the media library's names.
   final ownStereoTracks = <String>{};
 
   final _ownTracks = <String>{};
@@ -116,12 +116,15 @@ class _Connection extends RTCPeerConnectionNative {
     );
     final named = withOwnNames(description.sdp ?? '', _id);
     if (description.type != 'offer') {
-      final own = await getLocalDescription();
-      final stereo = partsOfTracks(
-        own?.sdp ?? '',
-        _call.ownStereoTracks.contains,
+      final own = (await getLocalDescription())?.sdp ?? '';
+      final isOurs = _call.ownStereoTracks.contains;
+      return apply(
+        // Pauses would tell the media server whether anything is played.
+        withoutPauses(
+          withStereo(named, partsOfTracks(own, isOurs).contains),
+          placesOfTracks(own, isOurs),
+        ),
       );
-      return apply(withStereo(named, stereo.contains));
     }
     _stereo = partsOfTracks(
       description.sdp ?? '',

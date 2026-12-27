@@ -101,6 +101,47 @@ void main() {
     });
   });
 
+  group('pauses', () {
+    String part(String mid, String track) =>
+        'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+        'a=mid:$mid\r\n'
+        'a=msid:stream $track\r\n'
+        '$opus';
+    final offer = 'v=0\r\n${part('0', 'voice')}${part('1', 'game')}';
+    final ours = placesOfTracks(offer, {'game'}.contains);
+
+    String answerWith(String extra) => withoutPauses(
+      withConstantBitrate(
+        'v=0\r\n'
+        'm=audio 9 x 111\r\na=mid:0\r\n${opus}a=fmtp:111 usedtx=1\r\n'
+        'm=audio 9 x 111\r\na=mid:1\r\n$opus$extra',
+      ),
+      ours,
+    );
+
+    test('are only taken out of the parts that were asked for', () {
+      expect(ours, {1});
+      final parts = answerWith('a=fmtp:111 usedtx=1;stereo=1\r\n').split('m=');
+      expect(parts[1], contains('usedtx=1'));
+      expect(parts[2], isNot(contains('usedtx')));
+      expect(parts[2], allOf(contains('stereo=1'), contains('cbr=1')));
+      expect(withoutPauses(offer, const {}), offer);
+    });
+
+    for (final (trick, extra) in [
+      ('the name of another part', 'a=mid:0\r\na=fmtp:111 usedtx=1\r\n'),
+      ('spaces and capitals', 'a=fmtp: 111  UseDTX = 1 ; usedtx =1\r\n'),
+      ('an odd line ending', 'a=x\u2028m=audio\r\na=fmtp:111 usedtx=1\r\n'),
+    ]) {
+      test('a server can\'t switch them on with $trick', () {
+        expect(
+          answerWith(extra).split('\r\nm=')[2].toLowerCase(),
+          isNot(contains('usedtx')),
+        );
+      });
+    }
+  });
+
   test('edits an answer before the kit sees it', () async {
     final signals = callRoom(
       const RoomOptions(),

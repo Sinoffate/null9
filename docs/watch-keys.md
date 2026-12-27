@@ -171,7 +171,8 @@ hears it, in the call or not.
   desktop does not say which window was chosen, so all programs are recorded there, and the
   share window says so.
 - It has a constant bitrate of 160 kbps and no pauses, so the media server can't tell from
-  the packets what is played, or whether anything is.
+  the packets what is played, or whether anything is. An answer from the server that asks for
+  pauses is corrected first.
 - It needs the permission to speak as well as the one to share. When a moderator mutes the
   person, it ends. It never counts as someone talking.
 
