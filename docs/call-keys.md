@@ -227,8 +227,7 @@ Set LiveKit up like this:
 ## Sharing from a separate part
 
 This is the design for [#216](https://github.com/Sinoffate/null9/issues/216). The program is
-in [app/share_part](../app/share_part/README.md), the server lets it in, and the app shows
-such a share. The app can't start one yet. On Linux under Wayland, a small
+in [app/share_part](../app/share_part/README.md). On Linux under Wayland, a small
 program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
 kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
 device that is in the call already.
@@ -316,7 +315,9 @@ delay and losses of the voice, and lowers the limit during the share when those 
 - **When the pipe closes, it stops at once and ends.** So a share never outlives the app,
   also after a crash.
 - **Every command is numbered, and the share part confirms each one.** If the app gets no
-  answer within a short fixed time, such as one second, it ends the process. Before it sends
+  answer within a short fixed time, such as one second, it ends the process. Only the first
+  answer may take up to 10 seconds, because loading the program can be slow. It has no key
+  before that. Before it sends
   `call_rejected` or `call_out_of_step` to the Null9 server, it waits for the confirmation
   of the slot change, or for that end, so that a frozen share part can't keep sending with an
   old key after someone was removed. The closed pipe covers a crashed app; this covers a
