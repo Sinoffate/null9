@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -246,24 +247,36 @@ class _StreamPageState extends State<StreamPage> {
           StreamSide(session: _session, stream: stream, onClose: onClose);
       return LayoutBuilder(
         builder: (context, box) {
-          final isBeside = !isPhone && box.maxWidth >= 640;
-          // The keyboard leaves no room for both.
-          final hasRoom = box.maxHeight >= 360;
-          if (!isBeside) {
+          final close = isPhone
+              ? null
+              : () => widget.settings.setChoice(_side, false);
+          if (box.maxWidth < 640) {
+            // What the chat needs at least, with its tabs and its field.
+            final least = 60 + MediaQuery.textScalerOf(context).scale(170);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 heading,
-                if (hasRoom || !isSideOpen) Expanded(flex: 2, child: picture),
-                if (isSideOpen)
-                  Expanded(
-                    flex: 3,
-                    child: side(
-                      onClose: isPhone
-                          ? null
-                          : () => widget.settings.setChoice(_side, false),
-                    ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      if (!isSideOpen) return picture;
+                      final height = min(
+                        box.maxHeight * 0.42,
+                        box.maxHeight - least,
+                      );
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // The keyboard can leave no room for both.
+                          if (height >= 90)
+                            SizedBox(height: height, child: picture),
+                          Expanded(child: side(onClose: close)),
+                        ],
+                      );
+                    },
                   ),
+                ),
               ],
             );
           }
@@ -285,9 +298,7 @@ class _StreamPageState extends State<StreamPage> {
                   decoration: BoxDecoration(
                     border: Border(left: BorderSide(color: palette.line)),
                   ),
-                  child: side(
-                    onClose: () => widget.settings.setChoice(_side, false),
-                  ),
+                  child: side(onClose: close),
                 ),
             ],
           );

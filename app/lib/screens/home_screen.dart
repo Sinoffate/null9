@@ -287,14 +287,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     late final VoidCallback look;
     void stop() => _watching.state.removeListener(look);
     look = () {
-      final share = watchedStream(_session, stream.id);
-      if (!mounted || share == null || share.phase == WatchPhase.ended) {
-        return stop();
-      }
-      if (!share.hasPicture) return;
-      stop();
       // They may have gone elsewhere since.
-      if (_openedStream?.id != stream.id) return;
+      if (!mounted || _openedStream?.id != stream.id) return stop();
+      final share = watchedStream(_session, stream.id);
+      if (share?.phase == WatchPhase.ended) return stop();
+      if (share == null || !share.hasPicture) return;
+      stop();
       unawaited(_openWindow(share));
     };
     _watching.state.addListener(look);
@@ -312,6 +310,23 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       );
     }
   }
+
+  /// Whether a button fits beside the title of a page, also in large text.
+  bool get _hasWideHeader =>
+      MediaQuery.sizeOf(context).width >=
+      MediaQuery.textScalerOf(context).scale(1000);
+
+  Widget _startButton() => canShare(_session.calls)
+      ? ValueListenableBuilder(
+          valueListenable: _session.calls.streaming.state,
+          builder: (context, state, _) => FilledButton(
+            onPressed: state.isOn || channelsToStreamIn(_session).isEmpty
+                ? null
+                : _startStream,
+            child: const Text('Start a stream'),
+          ),
+        )
+      : const SizedBox.shrink();
 
   Future<void> _startStream() async {
     final stream = await startStream(context, _session);
@@ -648,6 +663,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         'Watch or stream without joining voice',
         StreamsView(
           session: _session,
+          start: _hasWideHeader ? null : _startButton(),
           onOpen: _openStream,
           onWatch: (stream) {
             _watchStream(stream);
@@ -690,16 +706,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           detail: detail!,
           onBack: isPhone ? _back : null,
           actions: [
-            if (_pane == _Pane.streams && canShare(_session.calls))
-              ValueListenableBuilder(
-                valueListenable: _session.calls.streaming.state,
-                builder: (context, state, _) => FilledButton(
-                  onPressed: state.isOn || channelsToStreamIn(_session).isEmpty
-                      ? null
-                      : _startStream,
-                  child: const Text('Start a stream'),
-                ),
-              ),
+            if (_pane == _Pane.streams && _hasWideHeader) _startButton(),
           ],
           onClose: isPhone ? null : _closePane,
           closeTooltip: _pane == _Pane.server
@@ -789,6 +796,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onOpen: _openCall,
             onWatch: _openWatched,
             isPhone: true,
+            isStreamOpen: !isList && _shownStream != null,
             isCallOpen:
                 !isList &&
                 _pane == _Pane.channel &&

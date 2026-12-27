@@ -128,6 +128,7 @@ class CallBar extends StatelessWidget {
     required this.onWatch,
     this.isPhone = false,
     this.isCallOpen = true,
+    this.isStreamOpen = false,
   });
 
   final Session session;
@@ -141,6 +142,9 @@ class CallBar extends StatelessWidget {
 
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
+
+  /// Whether a stream is on screen, whose page has all that the panels here have.
+  final bool isStreamOpen;
 
   /// Who shares a screen in this person's own call that they don't watch yet.
   String? _nextShare(Channel channel) {
@@ -165,6 +169,7 @@ class CallBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = session.callChannel;
     if (channel == null) {
+      if (isStreamOpen) return const SizedBox.shrink();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -320,11 +325,12 @@ class CallBar extends StatelessWidget {
               icon: const Icon(Icons.monitor),
               label: Text("Watch ${session.nameOf(next)}'s screen"),
             ),
-          if (watched.any((one) => one.phase != WatchPhase.ended))
+          if (!isStreamOpen &&
+              watched.any((one) => one.phase != WatchPhase.ended))
             WatchPanel(session: session, onOpen: onWatch),
-          if (calls.streaming.state.value.isOn)
-            StreamingPanel(session: session)
-          else if (calls.watching.state.value.own != null)
+          if (calls.streaming.state.value.isOn) ...[
+            if (!isStreamOpen) StreamingPanel(session: session),
+          ] else if (calls.watching.state.value.own != null)
             OwnSharePanel(session: session, onStop: actions.stopSharing),
         ];
         return Semantics(

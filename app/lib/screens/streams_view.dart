@@ -10,6 +10,7 @@ import '../state/streams.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
+import '../permissions/person_menu.dart';
 import 'call_bar.dart';
 import 'parts.dart';
 
@@ -133,6 +134,7 @@ class StreamsView extends StatefulWidget {
     required this.onOpen,
     required this.onWatch,
     required this.onWindow,
+    this.start,
   });
 
   final Session session;
@@ -145,6 +147,9 @@ class StreamsView extends StatefulWidget {
 
   /// Starts to watch in a window of its own.
   final void Function(Message stream) onWindow;
+
+  /// The button that starts one, where it has no room above.
+  final Widget? start;
 
   @override
   State<StreamsView> createState() => _StreamsViewState();
@@ -247,6 +252,12 @@ class _StreamsViewState extends State<StreamsView> {
                   ],
                 ),
               ),
+              if (!isMine)
+                PersonMenu(
+                  session: session,
+                  userId: stream.authorId,
+                  call: channel,
+                ),
             ],
           ),
           Text(
@@ -303,8 +314,18 @@ class _StreamsViewState extends State<StreamsView> {
     );
   }
 
-  Widget _ended(Message stream) {
+  Widget _ended(Message stream, double width) {
     final palette = context.palette;
+    final isNarrow = width < MediaQuery.textScalerOf(context).scale(480);
+    final chat = OutlinedButton.icon(
+      onPressed: () => widget.onOpen(stream),
+      icon: const Icon(Icons.chat_bubble_outline, size: 16),
+      label: Text(
+        stream.replyCount == 1 ? '1 message' : '${stream.replyCount} messages',
+        semanticsLabel:
+            'Chat of ${streamTitle(stream)}, ${stream.replyCount} messages',
+      ),
+    );
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
@@ -335,20 +356,11 @@ class _StreamsViewState extends State<StreamsView> {
                   'in ${_placeOf(stream)}. Ended ${endedAt(context, stream)}.',
                   style: TextStyle(fontSize: 14, color: palette.muted),
                 ),
+                if (isNarrow) chat,
               ],
             ),
           ),
-          OutlinedButton.icon(
-            onPressed: () => widget.onOpen(stream),
-            icon: const Icon(Icons.chat_bubble_outline, size: 16),
-            label: Text(
-              stream.replyCount == 1
-                  ? '1 message'
-                  : '${stream.replyCount} messages',
-              semanticsLabel:
-                  'Chat of ${streamTitle(stream)}, ${stream.replyCount} messages',
-            ),
-          ),
+          if (!isNarrow) chat,
         ],
       ),
     );
@@ -373,6 +385,14 @@ class _StreamsViewState extends State<StreamsView> {
       return ListView(
         padding: const EdgeInsets.fromLTRB(28, 4, 28, 28),
         children: [
+          if (widget.start case final start?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: start,
+              ),
+            ),
           if (_problem case final problem?) Note(text: problem),
           if (running.isEmpty)
             Padding(
@@ -412,7 +432,14 @@ class _StreamsViewState extends State<StreamsView> {
                 ),
               ),
             ),
-            for (final stream in ended) _ended(stream),
+            LayoutBuilder(
+              builder: (context, box) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final stream in ended) _ended(stream, box.maxWidth),
+                ],
+              ),
+            ),
           ],
           if (list.hasMore)
             Align(
