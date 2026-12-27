@@ -26,14 +26,20 @@ class FakeLive {
   void ready([Map<String, int> cursors = const {}]) =>
       push({'type': 'ready', 'cursors': cursors});
 
-  void event(String kind, int seq, {Message? message, String server = 's1'}) =>
-      push({
-        'type': 'event',
-        'server_id': server,
-        'seq': seq,
-        'kind': kind,
-        if (message != null) 'message': messageJson(message),
-      });
+  void event(
+    String kind,
+    int seq, {
+    Message? message,
+    String server = 's1',
+    String? user,
+  }) => push({
+    'type': 'event',
+    'server_id': server,
+    'seq': seq,
+    'kind': kind,
+    if (message != null) 'message': messageJson(message),
+    'user_id': ?user,
+  });
 
   void drop([int? code]) {
     socket.closeCode = code;
