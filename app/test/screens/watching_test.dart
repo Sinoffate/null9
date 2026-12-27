@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,13 +6,16 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
+import 'package:null9/stream_details/stream_details_button.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/updates/update_checks.dart';
 
 import '../fake_call_service.dart';
@@ -23,6 +27,7 @@ import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
 import '../notifications/fake_notices.dart';
+import '../stream_windows/fake_windows.dart';
 
 const _desktop = Size(1440, 900);
 const _phone = Size(390, 844);
@@ -97,6 +102,7 @@ void main() {
     WidgetTester tester, {
     Size size = _desktop,
     double text = 1,
+    StreamWindows? windows,
   }) async {
     // A ring that turns would never let the test go on.
     tester.platformDispatcher
@@ -137,6 +143,7 @@ void main() {
         settings: settings,
         updates: UpdateChecks(settings, source: FakeReleases())..isOn = false,
         notifications: notifications,
+        streamWindows: windows,
       ),
     );
     await app.start();
@@ -145,6 +152,23 @@ void main() {
     await tester.pumpAndSettle();
     addTearDown(app.dispose);
   }
+
+  final detailsIcon = find.descendant(
+    of: find.byType(StreamDetailsButton),
+    matching: find.byIcon(Icons.info_outline),
+  );
+  const details = StreamDetails(
+    isMine: false,
+    width: 1920,
+    height: 1080,
+    frameRate: 29.7,
+    kbps: 4210,
+    codec: 'VP8',
+    usesHardware: false,
+    roundTrip: Duration(milliseconds: 24),
+    held: Duration(milliseconds: 41),
+    lost: 0.0004,
+  );
 
   Finder button(String label) => find.ancestor(
     of: find.text(label),
@@ -646,5 +670,116 @@ void main() {
         findsOneWidget,
       );
     });
+  });
+
+  group('the details of a stream', () {
+    _testDesktop('show the connection and the viewers', (tester) async {
+      await open(tester);
+      await present(tester);
+      watching().details = details;
+      await watch(tester, share());
+      final before = find.text('Dax').evaluate().length;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(detailsIcon));
+      await tester.pumpAndSettle();
+      for (final text in [
+        '1920 × 1080',
+        '30',
+        '4.2 Mbps',
+        '24 ms',
+        '41 ms',
+        'Less than 0.1%',
+        'VP8, on the processor',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.textContaining("probably on Mako's side"), findsOneWidget);
+      expect(find.text('Dax'), findsNWidgets(before + 1));
+      // Someone who comes later is there at once.
+      await show(tester, [
+        share(viewers: [_device('ann')]),
+      ]);
+      expect(find.text('Dax'), findsNWidgets(before - 1));
+    });
+
+    _testDesktop('say what is wrong', (tester) async {
+      await open(tester);
+      await present(tester);
+      watching().details = const StreamDetails(isMine: false, lost: 0.062);
+      await watch(tester, share());
+      await tapOn(tester, detailsIcon);
+      expect(find.textContaining('get lost on the way to you'), findsOneWidget);
+      expect(find.text('6.2%'), findsOneWidget);
+      expect(find.text('Measuring'), findsWidgets);
+    });
+
+    _testDesktop('are in its own window too, with the viewers', (tester) async {
+      final system = FakeWindows(tester);
+      await open(tester, windows: StreamWindows(system));
+      await present(tester);
+      watching().details = details;
+      await watch(tester, share());
+      await tapOn(tester, find.byTooltip('Open in its own window'));
+      final view = system.opened.keys.single;
+      Finder inWindow(Finder all) => find.byElementPredicate(
+        (element) =>
+            all.evaluate().contains(element) && View.of(element).viewId == view,
+      );
+      expect(inWindow(find.text('picture 1')), findsOneWidget);
+      expect(find.text('picture 1'), findsOneWidget);
+      // Beside the icon, and above the list.
+      expect(inWindow(find.text('3 viewers')), findsOneWidget);
+      await tapOn(tester, inWindow(find.byIcon(Icons.info_outline)));
+      expect(inWindow(find.text('3 viewers')), findsNWidgets(2));
+      expect(inWindow(find.text('Dax')), findsOneWidget);
+      // It says so and closes when the share is over.
+      await show(tester, [share(phase: WatchPhase.ended, end: WatchEnd.over)]);
+      expect(inWindow(find.text('Mako stopped sharing')), findsOneWidget);
+      await show(tester, []);
+      expect(system.opened, isEmpty);
+    });
+
+    _testDesktop('are there for the person who shares', (tester) async {
+      await open(tester);
+      await join(tester);
+      await calls.startShare(
+        const ShareSource(id: '0', name: 'Screen', kind: ShareKind.screen),
+        frameRate: 30,
+      );
+      calls.details = const StreamDetails(
+        isMine: true,
+        limit: SendLimit.connection,
+      );
+      OwnShareState own([List<ShareDevice> viewers = const []]) =>
+          OwnShareState(channelId: 'workshop', viewers: viewers);
+      await show(tester, [], own: own([_device('tess')]));
+      await tapOn(tester, detailsIcon);
+      expect(find.textContaining("can't carry more"), findsOneWidget);
+      expect(find.text('Only watching. Code not compared'), findsOneWidget);
+      await tapOn(tester, detailsIcon);
+
+      calls.details = null;
+      await show(tester, [], own: own());
+      await tapOn(tester, detailsIcon);
+      expect(find.textContaining('Nothing is sent now.'), findsOneWidget);
+      await tapOn(tester, detailsIcon);
+
+      calls.canMeasure = false;
+      await tapOn(tester, detailsIcon);
+      expect(find.textContaining("can't measure"), findsOneWidget);
+    });
+
+    for (final text in [1.0, 2.0]) {
+      testWidgets('fit on a phone with text of size $text', (tester) async {
+        await open(tester, size: _phone, text: text);
+        await present(tester);
+        watching().details = details;
+        await watch(tester, share());
+        await tapOn(tester, detailsIcon);
+        expect(find.text('1920 × 1080'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

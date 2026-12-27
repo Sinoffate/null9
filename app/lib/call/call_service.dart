@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'call_access.dart';
 import 'noise_removal.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
+import 'streaming.dart';
 import 'voice_sound.dart';
 import 'watching.dart';
 
@@ -107,8 +109,16 @@ abstract interface class CallService {
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
 
+  /// Measures a [CallShare] while someone listens. It gives null while nothing goes over
+  /// the network. Null instead of a stream where this device can't measure it.
+  Stream<StreamDetails?>? detailsOf(CallShare share);
+
   /// What this device shares and watches through a Null9 server, in the call or not.
   Watching get watching;
+
+  /// Streams through a Null9 server, in the call or not. This and [startShare] exclude
+  /// each other, because a device has one share at most.
+  Streaming get streaming;
 }
 
 /// Something went wrong in a call. [message] is for the user.

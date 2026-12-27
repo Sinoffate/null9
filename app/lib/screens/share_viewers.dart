@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
+import '../stream_details/stream_details_button.dart';
 import '../theme/palette.dart';
 import 'call_places.dart';
 import 'trust_sign.dart';
@@ -19,6 +21,10 @@ class OwnSharePanel extends StatelessWidget {
 
   final Session session;
   final VoidCallback? onStop;
+
+  CallShare? get _ownShare => session.calls.state.value.shares
+      .where((share) => share.isMine)
+      .firstOrNull;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -59,6 +65,18 @@ class OwnSharePanel extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (_ownShare case final share?)
+                  StreamDetailsButton(
+                    sharer: null,
+                    colour: palette.listText,
+                    measure: () => session.calls.detailsOf(share),
+                    viewers: StreamViewers(
+                      session: session,
+                      viewersNow: () =>
+                          session.calls.watching.state.value.own?.viewers ??
+                          const [],
+                    ),
+                  ),
               ],
             ),
             Row(
@@ -115,27 +133,7 @@ class _OwnViewers extends StatelessWidget {
         return CallWindow(
           title: 'Who watches your screen',
           children: [
-            if (own.viewers.isEmpty)
-              const Text(
-                'Nobody watches yet. Your screen is sent only while someone '
-                'does.',
-                style: TextStyle(fontSize: 16),
-              )
-            else
-              ViewerRows(
-                checks: session.codeChecks,
-                viewers: own.viewers,
-                action: (device, name) => own.takingOut.contains(device.userId)
-                    ? Text('Taking out', style: TextStyle(color: palette.muted))
-                    : OutlinedButton(
-                        onPressed: () =>
-                            showCallWindow(context, _TakeOut(device: device)),
-                        child: Text(
-                          'Take out',
-                          semanticsLabel: 'Take $name out of this share',
-                        ),
-                      ),
-              ),
+            OwnViewerRows(session: session),
             Text(
               'Everyone who can open this picture is in this list. Your app '
               'checks that, not the server. Any of them can record it.',
@@ -146,6 +144,41 @@ class _OwnViewers extends StatelessWidget {
       },
     );
   }
+}
+
+/// Who watches what this person shares, each with a way to take them out.
+class OwnViewerRows extends StatelessWidget {
+  const OwnViewerRows({super.key, required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: session.calls.watching.state,
+    builder: (context, state, _) {
+      final own = state.own;
+      if (own == null || own.viewers.isEmpty) {
+        return const Text(
+          'Nobody watches yet. Your screen is sent only while someone does.',
+          style: TextStyle(fontSize: 16),
+        );
+      }
+      return ViewerRows(
+        checks: session.codeChecks,
+        viewers: own.viewers,
+        action: (device, name) => own.takingOut.contains(device.userId)
+            ? Text('Taking out', style: TextStyle(color: context.palette.muted))
+            : OutlinedButton(
+                onPressed: () =>
+                    showCallWindow(context, _TakeOut(device: device)),
+                child: Text(
+                  'Take out',
+                  semanticsLabel: 'Take $name out of this share',
+                ),
+              ),
+      );
+    },
+  );
 }
 
 /// The question before someone is taken out, because it can't be undone during the share.

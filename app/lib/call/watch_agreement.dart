@@ -172,9 +172,22 @@ const _tryAgainAfter = Duration(seconds: 5);
 /// The server lets go of a device that has not come back by then.
 const _resumeWithin = Duration(seconds: 30);
 
+/// A stream that this device started. Its share needs no call.
+typedef StreamPlace = ({
+  /// The id of the message that its chat hangs from.
+  String id,
+
+  /// The public key of the Null9 server, which otherwise comes from the call. It says
+  /// nothing about who anybody is.
+  List<int> serverKey,
+});
+
 /// Why our own share ended.
 enum OwnShareEnd {
   stopped,
+
+  /// The stream was ended, perhaps on another device.
+  over,
   notInCall,
 
   /// We may not share there any more.
@@ -187,13 +200,19 @@ enum OwnShareEnd {
 
 /// The keys of the screen that this device shares, and who has them.
 class SharedWatch {
-  SharedWatch._(this._all, this.channelId);
+  SharedWatch._(this._all, this.channelId, this.stream);
 
   /// How long the server has to remove someone whom the person took out.
   static const _removeWithin = Duration(seconds: 10);
 
   final WatchAgreement _all;
   final String channelId;
+
+  /// Null for a share that belongs to the call.
+  final StreamPlace? stream;
+
+  /// Null while there can be no group, for want of a call.
+  List<int>? get _serverKey => stream?.serverKey ?? _all._host.serverKey;
 
   OwnShareEnd? get end => _end;
   OwnShareEnd? _end;
@@ -213,6 +232,8 @@ class SharedWatch {
   final _answers = <(String, String), bool>{};
   final _takenOut = <String>{};
 
+  /// Whether the server knows the group.
+  bool get isStarted => _isStarted;
   bool _isStarted = false;
 
   /// We are back after a lost connection, and don't know yet who was removed.
@@ -295,7 +316,7 @@ class SharedWatch {
 
   void _start() {
     _again?.cancel();
-    final serverKey = _all._host.serverKey;
+    final serverKey = _serverKey;
     // Entering the call starts it.
     if (_end != null || _group != null || serverKey == null) return;
     if (_stopping != null) {
@@ -327,6 +348,11 @@ class SharedWatch {
       'channel_id': channelId,
       'group_info': base64Encode(keys.takeGroupInfo()!),
       if (_takenOut.isNotEmpty) 'without': [..._takenOut],
+      if (stream case final stream?) ...{
+        'stream_id': stream.id,
+        // Joining and leaving the call then change nothing.
+        'outside': true,
+      },
     });
   }
 
@@ -385,7 +411,7 @@ class SharedWatch {
   }
 
   void _callChanged() {
-    if (_all._host.serverKey == null) return;
+    if (_serverKey == null) return;
     if (_group == null) {
       if (!(_again?.isActive ?? false) && _tries._waiting == null) _start();
       return;
@@ -443,6 +469,8 @@ class SharedWatch {
             _startAgain();
           case 'not_in_call':
             _finish(OwnShareEnd.notInCall);
+          case 'over':
+            _finish(OwnShareEnd.over);
           default:
             _finish(OwnShareEnd.removed);
         }
@@ -473,8 +501,9 @@ class SharedWatch {
   /// Lets in every device on offer that passes, once. See "Who the sharer's app lets in"
   /// in `docs/watch-keys.md`.
   void _judge() {
-    // Without the group of the call, nobody can tell who claims to be someone in it.
-    if (_all._host.serverKey == null) return;
+    // Without the group of the call, nobody can tell who claims to be someone in it. A
+    // stream has no call to belong to.
+    if (_serverKey == null) return;
     final packages = <String>[];
     for (final MapEntry(key: identity, value: offer)
         in _offers.entries.toList()) {
@@ -1008,10 +1037,11 @@ class WatchAgreement {
   List<Watch> get watches => List.unmodifiable(_watches);
   final _watches = <Watch>[];
 
-  /// Starts the keys of a share in the call of [channelId]. Null if there is one already.
-  SharedWatch? share(String channelId) {
+  /// Starts the keys of a share in the call of [channelId], or of a [stream] there. Null if
+  /// there is one already.
+  SharedWatch? share(String channelId, {StreamPlace? stream}) {
     if (_shared != null) return null;
-    final share = _shared = SharedWatch._(this, channelId);
+    final share = _shared = SharedWatch._(this, channelId, stream);
     share._start();
     _onChanged();
     return share;
