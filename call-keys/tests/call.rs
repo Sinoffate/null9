@@ -20,6 +20,10 @@ fn assert_same_keys(members: &[Group]) {
                 *member.media_key(person.identity).unwrap(),
                 *members[0].media_key(person.identity).unwrap()
             );
+            assert_eq!(
+                *member.share_key(person.identity).unwrap(),
+                *members[0].share_key(person.identity).unwrap()
+            );
         }
     }
 }
@@ -35,11 +39,16 @@ fn every_sender_and_every_epoch_has_its_own_key() {
     let (server, mut members) = call_of(2);
     let [a, b] = [0, 1].map(|n| members[n].own_identity());
     let old = members[0].media_key(a).unwrap();
+    let old_share = members[0].share_key(a).unwrap();
     assert_ne!(*old, *members[0].media_key(b).unwrap());
+    assert_ne!(*old_share, *members[0].share_key(b).unwrap());
+    // Two connections with one key could use a nonce twice.
+    assert_ne!(*old_share, *old);
 
     change(&server, &mut members, vec![], &[]);
     assert_same_keys(&members);
     assert_ne!(*old, *members[0].media_key(a).unwrap());
+    assert_ne!(*old_share, *members[0].share_key(a).unwrap());
 }
 
 #[test]
@@ -56,10 +65,12 @@ fn someone_removed_gets_no_new_keys() {
 
     assert_eq!(removed.receive_commit(1, &sent.commit).unwrap(), Outcome::Removed);
     assert!(removed.media_key(gone).is_err());
+    assert!(removed.share_key(gone).is_err());
     assert!(removed.call_code().is_err());
     for member in &mut members {
         assert_eq!(member.receive_commit(1, &sent.commit).unwrap(), Outcome::NewEpoch);
         assert!(member.media_key(gone).is_err());
+        assert!(member.share_key(gone).is_err());
     }
     assert_same_keys(&members);
 }
@@ -203,6 +214,8 @@ fn keys_come_from_the_agreed_labels() {
     let me = members[0].own_identity();
     let key = export("null9 media v1", &me.to_string(), 32);
     assert_eq!(members[0].media_key(me).unwrap().to_vec(), key);
+    let key = export("null9 share v1", &me.to_string(), 32);
+    assert_eq!(members[0].share_key(me).unwrap().to_vec(), key);
 
     let code = export("null9 call code v1", "", 30);
     let first = code[..5].iter().fold(0, |number, byte| number * 256 + u64::from(*byte));
