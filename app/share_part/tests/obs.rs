@@ -412,13 +412,9 @@ async fn only_those_with_the_key_see_the_stream() {
 
 /// The same with sound.
 fn share_with_sound(app: &mut App, token: String) {
-    share_with_sound_over(server(), app, token);
-}
-
-fn share_with_sound_over(address: &str, app: &mut App, token: String) {
     app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
     app.say(json!({ "connect":
-        { "address": address, "token": token, "sound": SOUND_NAME } }));
+        { "address": server(), "token": token, "sound": SOUND_NAME } }));
     app.expect(json!({ "is": "connected" }));
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
@@ -484,9 +480,9 @@ fn the_media_server_learns_nothing_from_the_sound() {
     assert!(sizes.len() == 1 && (400..440).contains(&sizes[0]), "{sizes:?}");
 }
 
-/// Passes everything on between one app and the media server, but calls the answers about
-/// sound something else. Gives its address.
-fn dishonest_server(kind: &'static str) -> String {
+/// Passes everything on between one app and the media server, but changes the answers about
+/// sound. Gives its address.
+fn dishonest_server(change: fn(&mut SessionDescription)) -> String {
     let door = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("ws://{}", door.local_addr().unwrap());
     thread::spawn(move || {
@@ -517,7 +513,7 @@ fn dishonest_server(kind: &'static str) -> String {
                 if let Some(signal_response::Message::Answer(answer)) = &mut signal.message
                     && answer.sdp.contains("m=audio")
                 {
-                    answer.r#type = kind.into();
+                    change(answer);
                     message = Message::Binary(signal.encode_to_vec().into());
                 }
             }
@@ -540,21 +536,57 @@ fn next(socket: &mut WebSocket<TcpStream>) -> Result<Option<Message>, tungstenit
     }
 }
 
-/// WebRTC also sends after an answer that is not final, so nothing else may count as one.
-#[tokio::test(flavor = "multi_thread")]
-async fn takes_only_final_answers_from_the_media_server() {
-    for kind in ["answer", "pranswer"] {
+/// Leaves only codecs whose packets show when it is quiet.
+fn without_opus(answer: &mut SessionDescription) {
+    let mut is_sound = false;
+    let mut edited = String::new();
+    for line in answer.sdp.lines() {
+        if line.starts_with("m=") {
+            is_sound = line.starts_with("m=audio");
+        }
+        if !is_sound {
+            edited.push_str(&format!("{line}\r\n"));
+        } else if line.starts_with("m=") {
+            let start: Vec<_> = line.split(' ').take(3).collect();
+            edited.push_str(&format!("{} 0 13\r\n", start.join(" ")));
+            edited.push_str("a=rtpmap:0 PCMU/8000\r\na=rtpmap:13 CN/8000\r\n");
+        } else if !["a=rtpmap:", "a=fmtp:", "a=rtcp-fb:"].iter().any(|kind| line.starts_with(kind))
+        {
+            edited.push_str(&format!("{line}\r\n"));
+        }
+    }
+    answer.sdp = edited;
+}
+
+/// The media server must not get the sound in a way that shows when it is quiet.
+#[test]
+fn sends_nothing_when_the_media_server_wants_other_sound() {
+    let provisional = |answer: &mut SessionDescription| answer.r#type = "pranswer".into();
+    let also_quiet = |answer: &mut SessionDescription| {
+        let opus = answer.sdp.lines().find_map(|line| line.strip_suffix(" opus/48000/2"));
+        let line = format!("{} opus/48000/2\r\n", opus.unwrap());
+        let both = format!("{line}a=rtpmap:13 CN/8000\r\n");
+        answer.sdp = answer.sdp.replace(&line, &both);
+        let start = answer.sdp.find("m=audio").unwrap();
+        let end = start + answer.sdp[start..].find("\r\n").unwrap();
+        answer.sdp.insert_str(end, " 13");
+    };
+    let wrong = json!({ "is": "ended", "why": "wrong_codec" });
+    for (address, report) in [
+        (dishonest_server(|_| {}), json!({ "is": "encrypted" })),
+        // WebRTC also sends after an answer that is not final.
+        (dishonest_server(provisional), json!({ "is": "lost" })),
+        (dishonest_server(without_opus), wrong.clone()),
+        (dishonest_server(also_quiet), wrong),
+    ] {
         let room = room();
         let (mut app, _obs) = started(NORMAL);
-        let address = dishonest_server(kind);
-        share_with_sound_over(&address, &mut app, token_with_sound(&room));
-        if kind == "answer" {
-            app.wait(4).await;
-            assert!(app.reports.is_empty(), "{:?}", app.reports);
-        } else {
-            // The sound never begins, so its encryption is never proved.
-            app.expect(json!({ "is": "ended", "why": "not_encrypted" }));
-        }
+        app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
+        app.say(json!({ "connect":
+            { "address": address, "token": token_with_sound(&room), "sound": SOUND_NAME } }));
+        app.expect(json!({ "is": "connected" }));
+        app.say(json!({ "use": { "slot": 0 } }));
+        app.expect(report);
     }
 }
 

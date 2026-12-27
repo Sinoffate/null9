@@ -22,7 +22,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::sync::oneshot;
 use tokio::time::{interval, sleep, timeout};
 
-use crate::checks::{Checks, is_allowed, shrink};
+use crate::checks::{Checks, is_allowed, is_allowed_for_sound, shrink};
 use crate::obs::h264::Frame;
 use crate::obs::measure::Measure;
 use crate::obs::sound::{self, Pace};
@@ -77,6 +77,7 @@ struct Outlet {
 
 /// The sound on one connection.
 struct SoundTrack {
+    sender: RtpSender,
     source: NativeAudioSource,
     encryptor: FrameCryptor,
     /// Whether the encryption works, each time that this changes.
@@ -399,7 +400,8 @@ impl Share {
             if self.has_failed(sound.is_some()) {
                 return Ended::Wrong(Why::NotEncrypted);
             }
-            if let Some(false) = codec_in_use(&track).await.as_deref().map(is_allowed) {
+            let is_wrong = codec_in_use(&track).await.is_some_and(|codec| !is_allowed(&codec));
+            if is_wrong || sound.as_ref().is_some_and(|sound| !has_only_opus(&sound.sender)) {
                 return Ended::Wrong(Why::WrongCodec);
             }
         }
@@ -496,15 +498,21 @@ async fn publish_sound(room: &Room, name: &str) -> Result<SoundTrack, Ended> {
         ..TrackPublishOptions::default()
     };
     let publication =
-        room.local_participant().publish_track(LocalTrack::Audio(track), options).await?;
+        room.local_participant().publish_track(LocalTrack::Audio(track.clone()), options).await?;
     let id = (room.local_participant().identity(), publication.sid());
     let encryptor = room.e2ee_manager().frame_cryptors().remove(&id);
-    let Some(encryptor) = encryptor else { return Err(Ended::Wrong(Why::NotEncrypted)) };
+    let (Some(encryptor), Some(sender)) = (encryptor, track.sender()) else {
+        return Err(Ended::Wrong(Why::NotEncrypted));
+    };
+    timeout(AGREEING, agreed_codec(&sender)).await?;
+    if !has_only_opus(&sender) {
+        return Err(Ended::Wrong(Why::WrongCodec));
+    }
     let (tell, works) = mpsc::unbounded_channel();
     encryptor.on_state_change(Some(Box::new(move |_, state| {
         let _ = tell.send(state == EncryptionState::Ok);
     })));
-    Ok(SoundTrack { source, encryptor, works })
+    Ok(SoundTrack { sender, source, encryptor, works })
 }
 
 /// Whether the encryption of the sound works, once there is news about it.
@@ -567,6 +575,12 @@ async fn agreed_codec(sender: &RtpSender) -> String {
         }
         sleep(Duration::from_millis(20)).await;
     }
+}
+
+/// Whether nothing but Opus was agreed on. The media server can name codecs that we never
+/// offered, and WebRTC takes them.
+fn has_only_opus(sender: &RtpSender) -> bool {
+    sender.parameters().codecs.iter().all(|codec| is_allowed_for_sound(&codec.mime_type))
 }
 
 /// The codec that pictures really go out with, or nothing before the first one.
