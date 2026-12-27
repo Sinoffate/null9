@@ -19,6 +19,7 @@ import '../voice_input/voice_input.dart';
 import 'channel_people.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
+import 'talking_news.dart';
 import 'timeline.dart';
 
 /// A message that someone else sent while this app was connected.
@@ -155,6 +156,7 @@ class Session extends ChangeNotifier {
   /// person has just signed in.
   bool asksAboutLists;
   late final channelPeople = ChannelPeople(api);
+  late final _talking = TalkingNews(_live.send);
   late final pictures = ProfilePictures(api);
   bool _isDisposed = false;
 
@@ -624,6 +626,7 @@ class Session extends ChangeNotifier {
       case LiveReady(:final cursors):
         _notificationChanges.add(null);
         _onReady(cursors);
+        _talking.reconnected();
         _callConnections.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
@@ -664,6 +667,8 @@ class Session extends ChangeNotifier {
         if (isSame) return;
         _presences.add(null);
         notifyListeners();
+      case LiveTalking(:final serverId, :final channels):
+        if (_cursors.containsKey(serverId)) _talking.hear(serverId, channels);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -781,6 +786,36 @@ class Session extends ChangeNotifier {
   /// Who is in the call in a channel of the server on screen.
   Map<String, Caller> callers(String channelId) =>
       _calls[_serverId]?[channelId] ?? const {};
+
+  /// Changes with [isTalkingIn], which is far more often than the rest of this.
+  Listenable get talking => Listenable.merge([_talking, calls.state]);
+
+  /// Whether someone can be heard in the call in [channelId], on the server on screen. In
+  /// this person's own call only the app's own measurement counts.
+  bool isTalkingIn(String channelId, String userId) {
+    final state = calls.state.value;
+    if (channelId == _callChannelId &&
+        (state.phase == CallPhase.inCall ||
+            state.phase == CallPhase.reconnecting)) {
+      return state.people.any(
+        (person) =>
+            person.userId == userId && person.isTalking && !person.isMuted,
+      );
+    }
+    final serverId = _serverId;
+    return serverId != null && _talking.isTalking(serverId, channelId, userId);
+  }
+
+  /// Lets the people outside this person's call see when they talk in it.
+  void _sayWhetherTalking() {
+    final state = calls.state.value;
+    final isHeard =
+        state.phase == CallPhase.inCall &&
+        state.people.any(
+          (person) => person.isMe && person.isTalking && !person.isMuted,
+        );
+    _talking.talkIn(isHeard ? _callChannelId : null);
+  }
 
   void _onReady(Map<String, int> cursors) {
     // The server says it again if there is still a call.
@@ -969,6 +1004,7 @@ class Session extends ChangeNotifier {
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _online.remove(serverId);
+    _talking.hear(serverId, const {});
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
@@ -1432,6 +1468,7 @@ class Session extends ChangeNotifier {
   void _endCall() {
     _runningJoin = null;
     _callServerId = _callChannelId = null;
+    _sayWhetherTalking();
     notifyListeners();
   }
 
@@ -1440,6 +1477,7 @@ class Session extends ChangeNotifier {
 
   void _onCallState() {
     _onMicrophone();
+    _sayWhetherTalking();
     final state = calls.state.value;
     if (state.phase != CallPhase.idle) {
       _lastClosed = (isMuted: state.isMuted, isDeafened: state.isDeafened);
@@ -1582,6 +1620,7 @@ class Session extends ChangeNotifier {
     calls.state.removeListener(_onCallState);
     codeChecks.dispose();
     channelPeople.dispose();
+    _talking.dispose();
     pictures.dispose();
     _startAgain?.cancel();
     _live.stop();

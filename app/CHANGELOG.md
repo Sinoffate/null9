@@ -76,8 +76,9 @@ The first version of the app, for testing calls between a few people.
 - See who can read the open channel, online and offline, in a list on the right. Make it
   wider or narrower by its edge, or close it.
 - Give roles a color. People's names have the color of their highest role that has one.
-- See who is in each voice channel, and who shares a screen there.
-- See who is talking, and change how loud each person is for you.
+- See who is in each voice channel, who is talking, and who shares a screen there, without
+  joining. You hear them only once you join.
+- Change how loud each person in a call is for you.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height

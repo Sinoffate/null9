@@ -198,9 +198,13 @@ class _FakeCleaner implements VoiceCleaner {
 
 /// A real microphone that takes as long to stop as the test says.
 class _SlowToStop extends GatedMicrophone {
-  _SlowToStop(GatedMicrophone microphone, bool Function() isAllowed, this.wait)
-    : super(microphone.mediaStream, microphone.mediaStreamTrack, isAllowed);
+  _SlowToStop(this.microphone, bool Function() isAllowed, this.wait)
+    : super(microphone.mediaStream, microphone.mediaStreamTrack, isAllowed) {
+    // It also has the second recording, which nothing else would stop.
+    addTearDown(microphone.stop);
+  }
 
+  final GatedMicrophone microphone;
   final Future<void> wait;
 
   @override
