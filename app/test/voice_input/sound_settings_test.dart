@@ -9,9 +9,15 @@ import 'package:null9/voice_input/voice_settings.dart';
 
 import 'fake_microphone.dart';
 
+const usb = AudioDevice(id: 'usb', name: 'USB microphone');
+const desk = AudioDevice(id: 'desk', name: 'Desk microphone');
+const headphones = AudioDevice(id: 'phones', name: 'Headphones');
+
 void main() {
   late FakeTest test;
   late VoiceSettings settings;
+  late List<AudioDevice> microphones;
+  late List<AudioDevice> speakers;
 
   Future<void> show(
     WidgetTester tester, {
@@ -21,6 +27,8 @@ void main() {
   }) async {
     test = FakeTest();
     settings = initial;
+    microphones = const [usb];
+    speakers = const [];
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -29,10 +37,8 @@ void main() {
               builder: (context, setState) => SoundSettings(
                 settings: settings,
                 onChanged: (changed) => setState(() => settings = changed),
-                microphones: () async => const [
-                  AudioDevice(id: 'usb', name: 'USB microphone'),
-                ],
-                speakers: () async => const [],
+                microphones: () async => microphones,
+                speakers: () async => speakers,
                 test: test,
                 callLevel: callLevel,
                 usesButton: usesButton,
@@ -122,6 +128,120 @@ void main() {
     await show(tester, initial: const VoiceSettings(microphoneId: 'gone'));
     expect(find.text('Not connected now'), findsWidgets);
     expect(settings.microphoneId, 'gone');
+  });
+
+  group('while the page is open', () {
+    Future<void> look(WidgetTester tester) async {
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+    }
+
+    Finder menu(String label) =>
+        find.widgetWithText(DropdownMenu<String?>, label).first;
+
+    testWidgets('plugged in devices appear', (tester) async {
+      await show(tester);
+      microphones = const [usb, desk];
+      speakers = const [headphones];
+      await look(tester);
+      for (final (label, name) in [
+        ('Microphone', 'Desk microphone'),
+        ('Speaker', 'Headphones'),
+      ]) {
+        await tester.tap(menu(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(name).last);
+        await tester.pumpAndSettle();
+      }
+      expect(settings.microphoneId, 'desk');
+      expect(settings.speakerId, 'phones');
+    });
+
+    testWidgets('what the system uses on Linux is listed once', (tester) async {
+      await show(tester);
+      microphones = const [
+        AudioDevice(id: 'default: Desk', name: 'default: Desk'),
+        AudioDevice(id: 'Desk', name: 'Desk'),
+      ];
+      await look(tester);
+      await tester.tap(menu('Microphone'));
+      await tester.pumpAndSettle();
+      expect(find.text('default: Desk'), findsNothing);
+      expect(find.text('Desk'), findsWidgets);
+    });
+
+    testWidgets('an open menu follows too', (tester) async {
+      await show(tester);
+      await tester.tap(menu('Microphone'));
+      await tester.pumpAndSettle();
+      expect(find.text('Desk microphone').hitTestable(), findsNothing);
+      microphones = const [usb, desk];
+      await look(tester);
+      await tester.pumpAndSettle();
+      expect(find.text('Desk microphone').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('the chosen one can go and come back', (tester) async {
+      await show(tester, initial: const VoiceSettings(microphoneId: 'usb'));
+      String shown() => tester
+          .widget<TextField>(
+            find.descendant(
+              of: menu('Microphone'),
+              matching: find.byType(TextField),
+            ),
+          )
+          .controller!
+          .text;
+      expect(shown(), 'USB microphone');
+      microphones = const [desk];
+      await look(tester);
+      expect(shown(), 'Not connected now');
+      microphones = const [desk, usb];
+      await look(tester);
+      expect(shown(), 'USB microphone');
+      expect(settings.microphoneId, 'usb');
+    });
+
+    for (final id in ['usb', null]) {
+      testWidgets('unplugging the microphone ends the test, with $id chosen', (
+        tester,
+      ) async {
+        await show(tester, initial: VoiceSettings(microphoneId: id));
+        microphones = const [usb, desk];
+        await look(tester);
+        await tester.tap(find.text('Test my microphone'));
+        await tester.pump();
+        expect(test.isRunning, isTrue);
+        microphones = const [desk];
+        await look(tester);
+        expect(test.isRunning, isFalse);
+        expect(
+          find.text('USB microphone was unplugged, so the test stopped.'),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets('another device leaves the test alone', (tester) async {
+      await show(tester);
+      microphones = const [usb, desk];
+      await look(tester);
+      await tester.tap(find.text('Test my microphone'));
+      microphones = const [usb];
+      await look(tester);
+      expect(test.isRunning, isTrue);
+    });
+  });
+
+  testWidgets('the test never opens a microphone nobody chose', (tester) async {
+    await show(tester, initial: const VoiceSettings(microphoneId: 'gone'));
+    await tester.tap(find.text('Test my microphone'));
+    await tester.pump();
+    expect(test.isRunning, isFalse);
+    expect(
+      find.text('Your microphone is not connected. Choose another one.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the sounds can be turned off', (tester) async {
