@@ -113,6 +113,14 @@ void main() {
         details: change('follows_group', false, true),
       ): 'made Staff room follow its group',
       entry(
+        'channel_updated',
+        channel: 'room',
+        details: {
+          ...change('emoji', null, '🎮'),
+          ...change('color', '#7fd4ff', null),
+        },
+      ): 'gave Staff room the emoji 🎮 and took the color of Staff room away',
+      entry(
         'group_updated',
         group: 'staff',
         details: change('name', 'Crew', 'Staff'),
