@@ -22,6 +22,7 @@ mod reactions;
 mod setup;
 mod shares;
 mod spacers;
+mod streams;
 mod talking;
 mod temporary;
 mod timeouts;

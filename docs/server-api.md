@@ -483,6 +483,9 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
+| `GET /servers/{server}/streams?before=&limit=` | | Membership |
+| `POST /channels/{channel}/streams` | `title`?, `nonce` | `connect` and `share_screen` |
+| `POST /streams/{stream}/end` | | Being the one who streams |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
 - **Order.** `seq` orders messages within a server. Page with it: `before` for
@@ -505,6 +508,19 @@ time, because saying it only sometimes would give a hidden channel away.
   told about a thread in a channel that they cannot see. The list puts the thread with
   the newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
+- **Streams.** `POST` says that this device streams in a voice channel from now on, and makes
+  the message that the stream's chat hangs from, as a thread. A stream's id is the id of that
+  message. `body` is its title, with up to 100 characters or none, `is_stream` is `true`, and
+  `stream_ended_at` is empty while it runs. Editing the message changes the title. It makes
+  nothing unread and mentions nobody, but replies do, as in every thread. A voice channel
+  holds no other messages and files.
+  - A device has one stream at a time, so a new one ends the one before. The server ends
+    one whose device signed out, or has had no
+    [watch group](call-key-messages.md#watching-a-share) in that channel for a minute. Apps
+    hear of the end with `message_updated`.
+  - `GET` lists the `running` streams and those that `ended`, the newest first, in the
+    channels that the person can see. Page with the `seq` of the last one in `ended`.
+  - Deleting the message of a running stream answers `409`.
 - **Reactions.** `PUT` with `reacted` set to true or false adds or removes the caller's
   own reaction, and answers with the message. Repeating it changes nothing. A message
   lists its `reactions` in the order they were first used, each with `emoji`, `count`,
@@ -636,8 +652,12 @@ as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It retur
 - It needs `connect` and `share_screen`, or it answers `403`. It answers `409` unless this
   device is in the call and has its keys.
 - The token lasts 5 minutes and allows sending `screen_share` only. It does not allow
-  hearing or seeing anyone. Its identity is `<user id>:<session id>:share`, and it has no
-  name.
+  hearing or seeing anyone.
+- With `?sound=true` it also allows `screen_share_audio`, if the person has `speak`. Without
+  `speak`, they get a token for the picture alone. Ask for sound only when the share has some:
+  when the person loses `speak` or is muted, that connection ends, and the app needs a new
+  token to go on with the picture.
+- Its identity is `<user id>:<session id>:share`, and it has no name.
 - In `presence` it counts as its device sharing, and never as someone in the call.
 
 `POST /channels/{channel}/watch` lets a device receive a share without being in the call, as

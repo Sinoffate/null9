@@ -22,6 +22,7 @@ import 'package:null9/state/session.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
 import '../test/fake_voice.dart';
+import 'plain_connection.dart';
 import 'test_server.dart';
 
 Future<void> _until(String what, bool Function() isTrue) async {
@@ -625,7 +626,11 @@ void main() {
     final access = await people[1].access();
     final copy = Room();
     addTearDown(copy.dispose);
-    await copy.connect(access.server, access.token);
+    await copy.connect(
+      access.server,
+      access.token,
+      connectOptions: plainConnection,
+    );
     await _until('b is out', () => b.state.value.phase == CallPhase.idle);
     expect(b.state.value.notice, contains('somewhere else'));
   });

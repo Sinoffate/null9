@@ -63,6 +63,9 @@ pub const WHISPER_SOURCES: [&str; 1] = ["microphone"];
 /// The same for a device's share.
 pub const SHARE_SOURCES: [&str; 1] = ["screen_share"];
 
+/// The same for a share with sound. Its owner needs `speak` too, as in `sources`.
+pub const SHARE_WITH_SOUND: [&str; 2] = ["screen_share", "screen_share_audio"];
+
 /// Ends the identity of a device's share. The media server would drop the device's own
 /// connection if both had the same one.
 pub const SHARE_SUFFIX: &str = ":share";
@@ -97,9 +100,12 @@ impl Device {
         self.purpose() == Purpose::Share
     }
 
-    /// Whether it may do exactly what the token of a share allows.
-    pub fn has_share_rights(&self) -> bool {
-        !self.can_hear && self.may_send(&SHARE_SOURCES)
+    /// Whether it may do exactly what the token of a share allows someone with these
+    /// permissions.
+    pub fn has_share_rights(&self, permissions: Permissions) -> bool {
+        let with_sound = permissions.contains(Permissions::SPEAK);
+        !self.can_hear
+            && (self.may_send(&SHARE_SOURCES) || with_sound && self.may_send(&SHARE_WITH_SOUND))
     }
 
     /// Whether it may do exactly what the token of someone who only watches allows.
