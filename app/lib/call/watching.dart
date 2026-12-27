@@ -61,6 +61,9 @@ abstract interface class Watching {
   void close(WatchedShare share);
   Widget pictureOf(WatchedShare share);
 
+  /// Changes how loud the sound of a share is, for this device only. 1 is normal.
+  void setVolume(WatchedShare share, double volume);
+
   /// Answers a question in [OwnShareState.questions].
   void answer(ShareDevice device, {required bool mayWatch});
 
@@ -142,6 +145,8 @@ class WatchedShare {
     this.sharer,
     this.viewers = const [],
     this.hasPicture = false,
+    this.hasSound = false,
+    this.volume = 1,
     this.isPaused = false,
   });
 
@@ -163,6 +168,12 @@ class WatchedShare {
 
   /// Whether there is a picture now, and it is encrypted.
   final bool hasPicture;
+
+  /// Whether it comes with sound now, and that is encrypted.
+  final bool hasSound;
+
+  /// How loud that is on this device. 1 is normal.
+  final double volume;
 
   /// Whether the picture waits because the voice of another call would suffer from it. It
   /// comes back by itself.

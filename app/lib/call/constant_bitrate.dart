@@ -57,3 +57,41 @@ String withConstantBitrate(String sdp) {
 
 final _opus = RegExp(r'^a=rtpmap:\s*(\S+)\s+opus/', caseSensitive: false);
 final _settings = RegExp(r'^(a=fmtp:\s*\S+\s+)(.*)$', dotAll: true);
+
+/// Asks for two channels of Opus in the parts of [sdp] that [isStereo] names by their
+/// `a=mid`. Whoever sends or receives one of them then uses both. Everything else stays
+/// as it is.
+String withStereo(String sdp, bool Function(String mid) isStereo) =>
+    sdp.splitMapJoin(
+      _part,
+      onMatch: (part) {
+        final text = part[0]!;
+        final mid = _mid.firstMatch(text)?[1];
+        return mid == null || !isStereo(mid)
+            ? text
+            : text.replaceAllMapped(
+                _opusLine,
+                (line) => '${line[0]}a=fmtp:${line[1]} stereo=1\r\n',
+              );
+      },
+    );
+
+/// The `a=mid` of each part of [sdp] whose `a=msid` line names a track that [isWanted].
+Set<String> partsOfTracks(String sdp, bool Function(String track) isWanted) => {
+  for (final part in _part.allMatches(sdp))
+    if (_msid.firstMatch(part[0]!)?[1] case final track? when isWanted(track))
+      ?_mid.firstMatch(part[0]!)?[1],
+};
+
+final _part = RegExp(
+  r'^m=.*?(?=^m=|(?![\s\S]))',
+  multiLine: true,
+  dotAll: true,
+);
+final _mid = RegExp(r'^a=mid:(\S+)', multiLine: true);
+final _msid = RegExp(r'^a=msid:\S+ (\S+)', multiLine: true);
+final _opusLine = RegExp(
+  r'^a=rtpmap:\s*(\S+)\s+opus/[^\r\n]*\r?\n',
+  caseSensitive: false,
+  multiLine: true,
+);

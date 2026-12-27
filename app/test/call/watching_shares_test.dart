@@ -44,6 +44,8 @@ class _Group extends Fake implements ListenerGroup, SpeakerGroup {
   @override
   Uint8List mediaKey() => Uint8List(32);
   @override
+  Uint8List soundKey() => Uint8List(32);
+  @override
   Uint8List? takeGroupInfo() => Uint8List(4);
   @override
   Uint32List personCode({required String other}) =>
@@ -110,6 +112,14 @@ class _Receiver implements ShareConnection {
   @override
   VideoTrack? trackOf(Watch watch) =>
       watches.contains(watch) && watch.mayReceive ? picture : null;
+  @override
+  bool hasSound(Watch watch) => trackOf(watch) != null && isLoud;
+  bool isLoud = false;
+
+  /// The volume of each share when it was last asked for.
+  List<double> volumes = const [];
+  @override
+  void applyVolumes() => volumes = [for (final one in watches) one.volume];
   @override
   Future<void> close() async => isClosed = true;
 }

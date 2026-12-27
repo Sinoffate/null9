@@ -1,5 +1,5 @@
-# Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive, and
-# keeps the full range of voices on Windows.
+# Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
+# keeps the full range of voices on Windows, and adds a track for the sound of a share.
 #
 # This compiles changed copies of three files, and leaves the package as it is. With any
 # other version of those files, the build stops here. Then check whether flutter_webrtc
@@ -255,23 +255,93 @@ compile_instead(flutter_peerconnection.cc)
 read_original(flutter_media_stream.cc
   0a4bbd10481db1822a658de8e20f6eccf66945886a950909039c1bb506c96c33)
 
+# The sound of a share. Asking for a microphone with the name "null9-share-sound" gives a
+# track that carries only what share_sound/ records. While it is sent, WebRTC keeps the
+# microphone's device open, as in any call, but nothing from it gets into this track.
+replace_code([[
+namespace flutter_webrtc_plugin {
+]] [[
+#include <atomic>
+#include <mutex>
+
+#include "share_sound.h"
+
+namespace flutter_webrtc_plugin {
+]])
+
+replace_code([[
+void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
+]] [[
+// Never freed, like every source here.
+static std::atomic<RTCAudioSource*> share_sound_source{nullptr};
+
+static std::mutex share_sound_mutex;
+static auto& recorded_sound = *new std::unique_ptr<share_sound::ShareSound>();
+
+#ifdef _WIN32
+#define NULL9_EXPORT extern "C" __declspec(dllexport)
+#else
+#define NULL9_EXPORT extern "C" __attribute__((visibility("default"), used))
+#endif
+
+// lib/call/share_sound.dart calls these two. Starting can take a while, so never do it on
+// the app's main thread. With window 0, this records everything but Null9.
+NULL9_EXPORT int32_t null9_share_sound_start(uint64_t window) {
+  std::lock_guard<std::mutex> lock(share_sound_mutex);
+  recorded_sound.reset();
+  const share_sound::Take take = [](const int16_t* samples) {
+    RTCAudioSource* source = share_sound_source.load();
+    if (source != nullptr) {
+      source->CaptureFrame(samples, 16, share_sound::kRate,
+                           share_sound::kChannels, share_sound::kPiece);
+    }
+  };
+  share_sound::Answer answer;
+  if (window == 0) {
+    answer = share_sound::StartAll(take, &recorded_sound,
+                                   share_sound::OwnProcess());
+  } else {
+    const uint32_t process = share_sound::ProgramOf(window);
+    answer = process == 0
+                 ? share_sound::Answer::kUnknownWindow
+                 : share_sound::StartProgram(process, take, &recorded_sound);
+  }
+  return static_cast<int32_t>(answer);
+}
+
+NULL9_EXPORT void null9_share_sound_stop() {
+  std::lock_guard<std::mutex> lock(share_sound_mutex);
+  recorded_sound.reset();
+}
+
+void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
+]])
+
 replace_code([[
     scoped_refptr<RTCAudioSource> source = base_->factory_->CreateAudioSource(
         "audio_input", RTCAudioSource::SourceType::kMicrophone, audio_options);
 ]] [[
     static auto& sources = *new std::map<int, scoped_refptr<RTCAudioSource>>();
+    const bool is_share_sound = sourceId == "null9-share-sound";
     const int options = (audio_options.echo_cancellation ? 1 : 0) |
                         (audio_options.auto_gain_control ? 2 : 0) |
                         (audio_options.noise_suppression ? 4 : 0) |
-                        (audio_options.highpass_filter ? 8 : 0);
+                        (audio_options.highpass_filter ? 8 : 0) |
+                        (is_share_sound ? 32 : 0);
     scoped_refptr<RTCAudioSource>& source = sources[options];
     if (source.get() == nullptr) {
       source = base_->factory_->CreateAudioSource(
-          "audio_input", RTCAudioSource::SourceType::kMicrophone,
+          is_share_sound ? "null9_share_sound" : "audio_input",
+          is_share_sound ? RTCAudioSource::SourceType::kCustom
+                         : RTCAudioSource::SourceType::kMicrophone,
           audio_options);
     }
+    if (is_share_sound)
+      share_sound_source = source.get();
 ]])
 compile_instead(flutter_media_stream.cc)
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/share_sound" share_sound)
+target_link_libraries(flutter_webrtc_plugin PRIVATE share_sound)
 
 # How long to wait for lost voice that is sent again. For each percent of the packets that
 # waiting saves, WebRTC delays the sound by up to this many milliseconds. Its own choice is
