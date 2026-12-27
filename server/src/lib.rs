@@ -49,6 +49,7 @@ mod previews;
 mod reactions;
 mod roles;
 mod servers;
+mod temporary;
 pub mod text;
 mod threads;
 mod timeouts;
@@ -77,6 +78,7 @@ pub struct Shared {
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
+    seats: temporary::Seats,
     old_whispers: calls::OldWhispers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
 }
@@ -96,6 +98,7 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             presence: watch::Sender::default(),
+            seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             config,
             limits: limits::Limits::default(),
@@ -196,6 +199,7 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
+        .route("/channels/{channel}/temporary", patch(temporary::update))
         .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
         .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))
         .route("/channels/{channel}/overrides/members/{user}", put(overrides::set_channel_member))

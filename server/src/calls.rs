@@ -27,6 +27,7 @@ use crate::{
     media::{self, Device, Media},
     permissions::Permissions,
     servers::ScreenLimits,
+    temporary::{self, EMPTY_FOR, Guest},
 };
 
 type State = axum::extract::State<App>;
@@ -88,6 +89,8 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     let Some(config) = &app.config.calls else {
         return Err(Error::Unavailable("Calls are not set up on this server."));
     };
+    temporary::require_seat(&app, &mut db, &access, channel_id).await?;
+    temporary::note_joining(&mut db, channel_id).await?;
 
     drop(db);
     if let Some(media) = &app.media {
@@ -239,6 +242,9 @@ impl OldWhispers {
 /// only have lost their connection.
 const OVER_AFTER: Duration = Duration::from_secs(30);
 
+/// Longer than anyone asks about in `Seen::is_over`.
+const REMEMBER: Duration = EMPTY_FOR;
+
 /// Remembers which calls had people in them, to know when one is over.
 #[derive(Default)]
 pub struct Seen {
@@ -254,15 +260,16 @@ impl Seen {
         *self = Self::default();
     }
 
-    fn update(&mut self, now: Instant, occupied: impl IntoIterator<Item = Uuid>) {
+    pub fn update(&mut self, now: Instant, occupied: impl IntoIterator<Item = Uuid>) {
         self.since.get_or_insert(now);
-        self.occupied.retain(|_, last| now.duration_since(*last) < OVER_AFTER);
+        self.occupied.retain(|_, last| now.duration_since(*last) < REMEMBER);
         self.occupied.extend(occupied.into_iter().map(|id| (id, now)));
     }
 
-    fn is_over(&self, now: Instant, channel_id: Uuid) -> bool {
-        let long_enough = self.since.is_some_and(|since| now.duration_since(since) >= OVER_AFTER);
-        long_enough && !self.occupied.contains_key(&channel_id)
+    /// Whether a call has been empty for this long, which can be up to `REMEMBER`.
+    pub fn is_over(&self, now: Instant, channel_id: Uuid, wait: Duration) -> bool {
+        let waited = |start: &Instant| now.duration_since(*start) >= wait;
+        self.since.as_ref().is_some_and(waited) && self.occupied.get(&channel_id).is_none_or(waited)
     }
 }
 
@@ -278,7 +285,8 @@ pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Res
     let present = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
     let now = Instant::now();
     seen.update(now, present.filter(|p| !removed.contains(p)).map(|p| p.0));
-    let over: Vec<Uuid> = removed.iter().map(|r| r.0).filter(|id| seen.is_over(now, *id)).collect();
+    let over: Vec<Uuid> =
+        removed.iter().map(|r| r.0).filter(|id| seen.is_over(now, *id, OVER_AFTER)).collect();
     if !over.is_empty() {
         // Not a new one: its call may have been too short to be seen.
         sqlx::query(
@@ -329,6 +337,7 @@ async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
 /// comes back with an old token is taken out again.
 pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a>> {
     if devices.is_empty() {
+        app.seats.assign(&[]);
         return Ok(Vec::new());
     }
     let mut db = app.db.acquire().await?;
@@ -342,21 +351,27 @@ pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a
     .into_iter()
     .collect();
     let channel_ids: Vec<Uuid> = devices.iter().map(|d| d.channel_id).collect();
-    let servers: HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
-        "SELECT id, server_id FROM channels WHERE id = ANY($1) AND kind = 'voice'",
+    let channels: HashMap<Uuid, (Uuid, Option<i32>)> = sqlx::query_as(
+        "SELECT c.id, c.server_id, t.max_people FROM channels c
+         LEFT JOIN temporary_channels t ON t.channel_id = c.id
+         WHERE c.id = ANY($1) AND c.kind = 'voice'",
     )
     .bind(channel_ids)
     .fetch_all(&mut *db)
     .await?
     .into_iter()
+    .map(|(id, server, max_people): (Uuid, Uuid, Option<i32>)| (id, (server, max_people)))
     .collect();
 
     let mut known = HashMap::<(Uuid, Uuid), Option<Access>>::new();
     let mut fixes = Vec::new();
+    // The devices that may be in their call, if there is room for the person.
+    let mut allowed = Vec::new();
+    let mut guests = Vec::new();
     for device in devices {
         let owner = device.owner().filter(|owner| sessions.contains(owner));
-        let server = servers.get(&device.channel_id);
-        let (Some((user, _)), Some(&server)) = (owner, server) else {
+        let channel = channels.get(&device.channel_id);
+        let (Some((user, _)), Some(&(server, max_people))) = (owner, channel) else {
             // Signed out, the channel is gone, or this server never let them in.
             fixes.push((device, Fix::Remove));
             continue;
@@ -371,8 +386,20 @@ pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a
             fixes.push((device, Fix::Remove));
             continue;
         }
-        let sources = media::sources(permissions);
-        if !device.may_send(&sources) {
+        allowed.push(device);
+        guests.push(Guest {
+            channel_id: device.channel_id,
+            user_id: user,
+            max_people,
+            permissions,
+        });
+    }
+    let too_many = app.seats.assign(&guests);
+    for (device, guest) in allowed.into_iter().zip(guests) {
+        let sources = media::sources(guest.permissions);
+        if too_many.contains(&(guest.channel_id, guest.user_id)) {
+            fixes.push((device, Fix::Remove));
+        } else if !device.may_send(&sources) {
             fixes.push((device, Fix::Limit(sources)));
         }
     }
@@ -442,17 +469,17 @@ mod tests {
         let mut seen = Seen::default();
         // Nobody there, but this server has only just started looking.
         seen.update(at(0), []);
-        assert!(!seen.is_over(at(0), id));
+        assert!(!seen.is_over(at(0), id, OVER_AFTER));
         seen.update(at(20), [id]);
         seen.update(at(49), []);
-        assert!(!seen.is_over(at(49), id));
+        assert!(!seen.is_over(at(49), id, OVER_AFTER));
         seen.update(at(50), []);
-        assert!(seen.is_over(at(50), id));
+        assert!(seen.is_over(at(50), id, OVER_AFTER));
         // While the media server is away, a call may go on unseen.
         seen.lost();
         seen.update(at(90), []);
-        assert!(!seen.is_over(at(90), id));
+        assert!(!seen.is_over(at(90), id, OVER_AFTER));
         seen.update(at(120), []);
-        assert!(seen.is_over(at(120), id));
+        assert!(seen.is_over(at(120), id, OVER_AFTER));
     }
 }
