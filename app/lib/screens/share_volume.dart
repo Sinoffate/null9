@@ -6,16 +6,25 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 
 /// How loud the sound of a share is for this person alone.
-class ShareVolume extends StatelessWidget {
+class ShareVolume extends StatefulWidget {
   const ShareVolume({super.key, required this.session, required this.share});
 
   final Session session;
   final WatchedShare share;
 
+  @override
+  State<ShareVolume> createState() => _ShareVolumeState();
+}
+
+class _ShareVolumeState extends State<ShareVolume> {
+  /// What it goes back to after being silenced here.
+  double _before = 1;
+
   static String _inWords(double volume) => '${(volume * 100).round()}%';
 
   @override
   Widget build(BuildContext context) {
+    final ShareVolume(:session, :share) = widget;
     final calls = session.calls;
     void change(double volume) => calls.watching.setVolume(share, volume);
     return ValueListenableBuilder(
@@ -34,7 +43,11 @@ class ShareVolume extends StatelessWidget {
                 tooltip: share.volume == 0
                     ? 'Hear this share'
                     : 'Silence this share',
-                onPressed: () => change(share.volume == 0 ? 1 : 0),
+                onPressed: () {
+                  if (share.volume == 0) return change(_before);
+                  _before = share.volume;
+                  change(0);
+                },
                 icon: Icon(
                   isSilent
                       ? Icons.volume_off_outlined

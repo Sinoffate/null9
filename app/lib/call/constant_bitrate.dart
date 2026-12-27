@@ -9,11 +9,14 @@ import 'call_socket.dart';
 /// nothing about the words. See `docs/voice-settings.md`.
 ///
 /// The Opus encoder does this when the other side asks for it, and LiveKit's server never
-/// asks, so this adds it to each of the server's answers.
+/// asks, so this adds it to each of the server's answers. For music, it also
+/// takes out silence detection. The kit can only choose that before it sends anything.
 class ConstantBitrateSignals extends SignalClient {
-  ConstantBitrateSignals() : super(CallSocket.connect);
+  ConstantBitrateSignals({bool Function()? isForMusic})
+    : _edited = _EditedSignals(isForMusic ?? () => false),
+      super(CallSocket.connect);
 
-  final _edited = _EditedSignals();
+  final _EditedSignals _edited;
 
   @override
   EventsEmitter<SignalEvent> get events => _edited;
@@ -21,10 +24,17 @@ class ConstantBitrateSignals extends SignalClient {
 
 /// Edits each answer before anything in the kit sees it.
 class _EditedSignals extends EventsEmitter<SignalEvent> {
+  _EditedSignals(this._isForMusic);
+
+  final bool Function() _isForMusic;
+
   @override
   void emit(SignalEvent event) {
     if (event is SignalAnswerEvent) {
-      event.sd.sdp = withConstantBitrate(event.sd.sdp ?? '');
+      event.sd.sdp = withConstantBitrate(
+        event.sd.sdp ?? '',
+        isForMusic: _isForMusic(),
+      );
     }
     super.emit(event);
   }
@@ -34,7 +44,11 @@ class _EditedSignals extends EventsEmitter<SignalEvent> {
 ///
 /// A dishonest server may write it so that the media library reads it differently from
 /// us. So this first removes all it says on the subject, whichever codec that is for.
-String withConstantBitrate(String sdp) {
+///
+/// With [isForMusic], it also turns off silence detection, which can cut off quiet notes. Not
+/// stereo: the microphone has one channel, and a second one only takes half of the bitrate.
+String withConstantBitrate(String sdp, {bool isForMusic = false}) {
+  final ours = ['cbr', if (isForMusic) 'usedtx'];
   final edited = StringBuffer();
   for (final line in sdp.split(RegExp('[\r\n]+'))) {
     if (line.isEmpty) continue;
@@ -44,7 +58,9 @@ String withConstantBitrate(String sdp) {
     } else {
       final others = settings[2]!
           .split(';')
-          .where((setting) => !setting.trim().toLowerCase().startsWith('cbr'))
+          .where(
+            (setting) => !ours.any(setting.trim().toLowerCase().startsWith),
+          )
           .join(';');
       if (others.isNotEmpty) edited.write('${settings[1]}$others\r\n');
     }

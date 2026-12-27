@@ -1,6 +1,6 @@
 # Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
-# keeps the full range of voices on Windows, makes shares of HDR screens look right there, and
-# adds a track for the sound of a share.
+# keeps the full range of voices and the volume of other programs on Windows, makes shares
+# of HDR screens look right there, and adds a track for the sound of a share.
 #
 # This compiles changed copies of three files, or four on Windows, and leaves the package as
 # it is. With any other version of those files, the build stops here. Then check whether
@@ -248,6 +248,21 @@ replace_code([[
   std::lock_guard<std::mutex> lock(received_mutex);
   End(remote_streams_, ended_streams, id);
 ]])
+# Windows turns other programs down during a call. usual_speaker.h explains it.
+if(WIN32)
+  replace_code([[
+#include "base/refcountedobject.h"
+]] [[
+#include "base/refcountedobject.h"
+#include "usual_speaker.h"
+]])
+  replace_code([[
+  base_->ParseRTCConfiguration(configurationMap, base_->configuration_);
+]] [[
+  null9::PickUsualSpeaker(base_->audio_device_.get());
+  base_->ParseRTCConfiguration(configurationMap, base_->configuration_);
+]])
+endif()
 compile_instead(flutter_peerconnection.cc)
 
 # The freeze. WebRTC's library waits forever if a microphone source is freed while it
@@ -340,6 +355,22 @@ replace_code([[
     if (is_share_sound)
       share_sound_source = source.get();
 ]])
+if(WIN32)
+  replace_code([[
+#include "share_sound.h"
+]] [[
+#include "share_sound.h"
+#include "usual_speaker.h"
+]])
+  replace_code([[
+    if (device_id != "" && device_id == cur_device_id) {
+      base_->audio_device_->SetPlayoutDevice(i);
+]] [[
+    if (device_id != "" && device_id == cur_device_id) {
+      null9::has_chosen_speaker = true;
+      base_->audio_device_->SetPlayoutDevice(i);
+]])
+endif()
 compile_instead(flutter_media_stream.cc)
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/share_sound" share_sound)
 target_link_libraries(flutter_webrtc_plugin PRIVATE share_sound)
@@ -380,8 +411,8 @@ if(WIN32)
     factory_->Initialize();
   }
 ]])
-  target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 endif()
+target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 compile_instead(flutter_webrtc_base.cc)
 
 # Shares of HDR screens. hdr_share/README.md says what was wrong. For every picture of a

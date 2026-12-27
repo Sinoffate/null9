@@ -80,10 +80,10 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   changed copies of some of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The same file
   sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again), and
-  adds a track for [the sound of a share](watch-keys.md#the-sound-of-a-share).
-  Windows has one more, for [shares of HDR screens](../app/native/hdr_share/README.md).
-  The builds stop when
-  a new version changes those files. Then check whether each fix is still needed.
+  adds a track for [the sound of a share](watch-keys.md#the-sound-of-a-share). On Windows
+  it also handles [HDR screens](../app/native/hdr_share/README.md) and keeps
+  [other programs loud](voice-settings.md#other-programs-during-a-call). The builds stop
+  when a new version changes those files. Then check whether each fix is still needed.
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
   sent, sound has keys of its own, and all packets of sound have the same size. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a

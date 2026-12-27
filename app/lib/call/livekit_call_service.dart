@@ -33,6 +33,7 @@ import 'share_sound_sender.dart';
 import 'share_support.dart';
 import 'talking.dart';
 import 'tolerant_connectivity.dart';
+import 'voice_sound.dart';
 import 'watch_agreement.dart';
 import 'watch_allowance.dart';
 import 'watching_shares.dart';
@@ -130,6 +131,11 @@ class LiveKitCallService implements CallService {
   bool _wasDropped = false;
   final _overdue = Overdue();
   final _volumes = <String, double>{};
+  VoiceSound _sound = const VoiceSound();
+
+  /// What the microphone's track sends at most, or null while that is not certain.
+  int? _voiceKbps;
+  bool _isSettingBitrate = false;
   int _shareFrameRate = 30;
   int? _shareHeight;
   int? _shareKbps;
@@ -267,6 +273,7 @@ class LiveKitCallService implements CallService {
           stopLocalTrackOnUnpublish: false,
         ),
         connections,
+        isForMusic: () => _sound.isForMusic,
       );
       connections.isStereo = (track) => isShareSoundIn(room!, track);
       await encryption.takeOver(room);
@@ -327,6 +334,7 @@ class LiveKitCallService implements CallService {
       _lookAtVoice();
       _applyShareLimits();
       _applyNoiseRemoval();
+      _applyBitrate();
       _lookAtMicrophone();
       final room = _room;
       if (room != null) _encryption?.checkReadable(_publications(room));
@@ -483,6 +491,8 @@ class LiveKitCallService implements CallService {
         _shareEncoding = null;
         _shareSettledAt = 0;
       }
+      // A microphone that is sent again starts with the bitrate from before.
+      if (event.publication.track == _microphone) _voiceKbps = null;
       _onTracksChanged(room);
     });
     on<LocalTrackUnpublishedEvent>((event) {
@@ -568,6 +578,7 @@ class LiveKitCallService implements CallService {
     if (_received != null) watching.callChanged();
   }
 
+  /// Pictures are not wanted here: [_received] asks for those that someone watches.
   bool _isWanted(RemoteTrackPublication publication) =>
       publication.encryptionType != EncryptionType.kNone &&
       (publication.source == TrackSource.microphone ||
@@ -758,10 +769,57 @@ class LiveKitCallService implements CallService {
   Future<void> _send(Room room, GatedMicrophone microphone) =>
       room.localParticipant!.publishAudioTrack(
         microphone,
-        publishOptions: const AudioPublishOptions(
-          encoding: AudioEncoding(maxBitrate: 96000),
+        publishOptions: AudioPublishOptions(
+          encoding: AudioEncoding(maxBitrate: _wantedKbps * 1000),
         ),
       );
+
+  @override
+  Future<void> setSound(VoiceSound sound) async {
+    if (sound == _sound) return;
+    final isOther = sound.isForMusic != _sound.isForMusic;
+    _sound = sound;
+    noiseRemoval.isForMusic = sound.isForMusic;
+    final room = _room;
+    if (room == null) return;
+    _refresh();
+    await _applyBitrate();
+    if (!isOther || _room != room) return;
+    // Someone who is still joining may have started it already.
+    noiseRemoval.start();
+    // What is not being sent yet is agreed on when it is.
+    if (_microphone?.sender != null) await agreeAgain(room);
+    await _applyNoiseRemoval();
+  }
+
+  /// Without silence detection, a closed microphone would send as much as an open one.
+  int get _wantedKbps => _sound.isForMusic && !_mayTalk ? 6 : _sound.kbps;
+
+  /// Changes only the bitrate of the track that is being sent, never the track.
+  Future<void> _applyBitrate() async {
+    if (_isSettingBitrate) return;
+    _isSettingBitrate = true;
+    try {
+      while (true) {
+        final sender = _microphone?.sender;
+        final wanted = _wantedKbps;
+        if (sender == null || wanted == _voiceKbps) return;
+        // Name only what changes. The library refuses a change to anything else.
+        final isDone = await sender.setParameters(
+          rtc.RTCRtpParameters(
+            encodings: [rtc.RTCRtpEncoding(maxBitrate: wanted * 1000)],
+          ),
+        );
+        if (!isDone) return;
+        // It can have been sent anew meanwhile. Then look again.
+        if (_microphone?.sender == sender) _voiceKbps = wanted;
+      }
+    } catch (_) {
+      // The connection is being rebuilt. The next check tries again.
+    } finally {
+      _isSettingBitrate = false;
+    }
+  }
 
   @override
   Future<void> setMuted(bool muted) async {
@@ -1476,9 +1534,10 @@ class LiveKitCallService implements CallService {
       final volumes = {
         for (final person in room.remoteParticipants.values)
           for (final publication in person.audioTrackPublications)
-            publication.track?.mediaStreamTrack.id: _isDeafened
-                ? 0.0
-                : _volumes[_ownerOf(person, publication)] ?? 1.0,
+            if (!_isShareSound(publication))
+              publication.track?.mediaStreamTrack.id: _isDeafened
+                  ? 0.0
+                  : _volumes[_ownerOf(person, publication)] ?? 1.0,
       };
       final isChanged = _talking.hear(
         reports,
@@ -1550,6 +1609,8 @@ class LiveKitCallService implements CallService {
     if (connection != null) _connection = connection;
     final room = _room;
     if (room == null) return;
+    // Opening or closing the microphone can change it.
+    if (_sound.isForMusic) unawaited(_applyBitrate());
     final keys = _keys;
     final people = <Participant>[
       ?room.localParticipant,
@@ -1644,6 +1705,7 @@ class LiveKitCallService implements CallService {
       maySpeak: _maySpeak,
       microphoneProblem: _problem,
       isMicrophoneOpen: _mayTalk && _isSending(_microphone),
+      isForMusic: _sound.isForMusic,
       delay: _delay,
       code: keys?.code,
       notPrivate: switch (keys) {

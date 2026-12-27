@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/host_info.dart';
 import '../api/null9_api.dart';
+import '../profiles/profile_editor.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'delete_account.dart';
@@ -53,14 +54,13 @@ class _AccountPageState extends State<AccountPage> {
             ),
           ]
         : [
-            Text(
-              account.displayName,
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
+            const PageHeading('Your profile'),
             Text(
               '${account.username} on ${widget.session.address}',
               style: muted,
             ),
+            const SizedBox(height: 16),
+            ProfileEditor(session: widget.session),
             const SizedBox(height: 28),
             const PageHeading('About this server'),
             const SizedBox(height: 12),

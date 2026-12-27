@@ -315,7 +315,11 @@ The sound was measured with `integration_test/watch_share_test.dart` on Linux th
 with the Flutter kit and with the share part. The program's two tones arrived on their own
 sides, at 100% of their level. Nothing of the voices was in the share, or of the program in
 the voice, down to 0.01%. `app/native/share_sound/` tests the recording alone, also on
-Windows. The sound has not been tried in a whole call on Windows.
+Windows.
+
+A whole call on a GitHub Windows machine with a virtual sound cable gave the same: both tones
+on their own sides within 1% of their level, and 0.01% or less of the voices, for a viewer in
+the call and for one outside it. It has not been tried with a real sound card.
 
 Not measured yet: ten viewers, 1440p, the size of the key frames, and a sharer with a small
 upload (part of 7, 11 and 13). That needs several real computers.

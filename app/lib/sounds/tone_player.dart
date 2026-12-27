@@ -23,13 +23,15 @@ class TonePlayer {
   Future<bool> play(Tone tone, ToneChoice choice, {String? speakerId}) async {
     final file = choice.file;
     final mine = file == null ? null : await own.read(file);
-    final samples = mine ?? tone.samples(choice.style);
-    await _player.play(
-      Int16List.fromList([
-        for (final sample in samples) (sample * choice.volume).round(),
-      ]),
-      speakerId: speakerId,
-    );
+    if (choice.volume > 0) {
+      final samples = mine ?? tone.samples(choice.style);
+      await _player.play(
+        Int16List.fromList([
+          for (final sample in samples) (sample * choice.volume).round(),
+        ]),
+        speakerId: speakerId,
+      );
+    }
     return file == null || mine != null;
   }
 }
