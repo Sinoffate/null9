@@ -16,7 +16,8 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/run.rs` | Does what the app says, and ends the program |
 | `src/share.rs` | The keys, the encryption and the connection to the media server |
 | `src/checks.rs` | What must be true before a picture may leave |
-| `src/capture/` | Pictures of what the person chose. Only on Linux |
+| `src/capture/` | Pictures of what the person chose |
+| `src/capture/windows/` | The same on Windows, encoded on the graphics card if it can |
 | `src/process/` | Pipes, the port for OBS, and keeping other programs out of its memory, for each system |
 | `src/obs/door.rs` | Reads the web requests from OBS, and refuses all others |
 | `src/obs/receiver.rs` | Takes the stream from OBS |
@@ -40,9 +41,9 @@ cargo test
 ```
 
 The tests start the server themselves and run real calls. Those in `tests/calls.rs` run on Linux
-only, because they share a screen. They use a program with a made-up
+only. They use a program with a made-up
 picture, `examples/made_up_picture.rs`, because a test can't choose something in the
-desktop's window. `cargo test --test calls` or `--test obs` alone does not build that program
+desktop's window. It can also pretend that a graphics card encodes, and then fails. `cargo test --test calls` or `--test obs` alone does not build that program
 again after a change, so run `cargo build --examples` first.
 
 `tests/obs.rs` has a made-up OBS. To try a real one, set it up as follows, start this test, and
@@ -64,6 +65,28 @@ The app's own tests of whole calls share with that program too. Name it when you
 ```sh
 export NULL9_SHARE_PART=$PWD/target/debug/examples/made_up_picture
 ```
+
+## Encoded on the graphics card
+
+On Windows, a picture stays on the graphics card from the capture until it is encoded
+([hdr_share](../native/hdr_share/README.md) captures, [hw_share](../native/hw_share/README.md)
+encodes). The app can ask for NVENC, for the encoder of an AMD or Intel card, or for the
+processor. Without a wish, NVENC comes first. The program says what it really uses.
+
+- If the chosen encoder does not work, the other one is tried, and then the processor, which
+  makes VP8. The program has no H.264 encoder of its own.
+- If the card fails during a share, its encoder starts again once. After that, the processor
+  takes over. That needs another track, so the connection ends as if it had broken. The app
+  gives a new token, and every check starts from the beginning.
+- The media library encrypts each frame after the encoder. As with OBS, only the parts go on
+  that it encrypts, and the parameter sets.
+- On a computer with two graphics cards, it uses the one that the shared screen is connected
+  to. If that one lacks the chosen encoder, the next best does it.
+- Pictures with more than 4096 pixels on a side, or more than 4096 x 2304 in all, are made
+  smaller, because not every H.264 encoder takes more.
+
+GitHub's machines have no graphics card. `tests/windows.rs` runs there with Windows' own
+encoder in its place: `cargo test --features test_encoder`. Never build the app with that.
 
 ## Put it into the app
 

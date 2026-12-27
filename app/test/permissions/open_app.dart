@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/voice_sound.dart';
@@ -139,7 +140,11 @@ class OpenApp {
   final live = FakeLive();
   final calls = FakeCallService();
   final releases = FakeReleases();
-  late final VoiceInput voice = voiceFor(calls);
+
+  /// Null as on a phone, where a button on the screen opens the microphone. Set before the
+  /// app opens.
+  HoldWatcher? watcher;
+  late final VoiceInput voice = voiceFor(calls, watcher: watcher);
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   Hotkeys? hotkeys;

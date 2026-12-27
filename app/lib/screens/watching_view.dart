@@ -148,8 +148,8 @@ class WatchingView extends StatelessWidget {
           final viewers = _Viewers(session: session, share: share);
           final place = _channel == null ? '' : 'in ${_channel!.name}';
           final heading = Container(
-            constraints: const BoxConstraints(minHeight: 64),
-            padding: EdgeInsets.fromLTRB(isPhone ? 8 : 22, 8, 12, 8),
+            constraints: BoxConstraints(minHeight: palette.headerHeight),
+            padding: EdgeInsets.fromLTRB(isPhone ? 8 : palette.inset, 2, 12, 2),
             child: Row(
               children: [
                 if (onBack case final onBack?)
@@ -171,8 +171,8 @@ class WatchingView extends StatelessWidget {
                             header: true,
                             child: Text(
                               screenOf(share),
-                              style: const TextStyle(
-                                fontSize: 22,
+                              style: TextStyle(
+                                fontSize: palette.titleSize,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),

@@ -346,7 +346,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       : const SizedBox.shrink();
 
   Future<void> _startStream() async {
-    final stream = await startStream(context, _session);
+    final stream = await startStream(context, _session, widget.settings);
     if (stream != null && mounted) _openStream(stream);
   }
 
@@ -455,7 +455,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ])
               if (notice != null)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                  padding: context.palette.notice,
                   child: Note(
                     text: notice,
                     action: OutlinedButton(
@@ -466,7 +466,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
             if (_session.callNotice != null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                padding: context.palette.notice,
                 child: CallEnded(session: _session, onGoBack: _goBackToCall),
               ),
             ViewerQuestion(session: _session),
@@ -482,7 +482,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       )
                       case final note?)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                      padding: context.palette.notice,
                       child: Note(
                         icon: Icons.monitor,
                         text: ['${screenOf(share)}: ', note.title].join(),
@@ -496,7 +496,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             TrustNote(checks: _session.codeChecks),
             if (widget.updates.hasNews)
               Padding(
-                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                padding: context.palette.notice,
                 child: Note(
                   icon: Icons.system_update_outlined,
                   text: 'Null9 ${widget.updates.found.first.version} is out.',
@@ -521,7 +521,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 case LiveStatus(isConnected: false, :final retryAt?)
                 when _session.problem == null)
               Padding(
-                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                padding: context.palette.notice,
                 child: _OfflineNote(session: _session, retryAt: retryAt),
               ),
           ],
@@ -643,7 +643,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _Header(
           title: 'Thread',
           detail: 'in ${channel.name}',
-          inset: 20,
+          inset: context.palette.threadInset,
           onBack: isPhone ? _back : null,
           onClose: isPhone ? null : session.closeThread,
         ),
@@ -865,7 +865,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final pane = _paneView(isPhone: false);
     final hasThread = _session.thread != null && pane == null;
     final isThreadBeside = _session.hasRoomForThread;
-    const listWidth = 300.0, threadWidth = 360.0, leastForMessages = 400.0;
+    final listWidth = palette.listWidth;
+    const threadWidth = 360.0, leastForMessages = 400.0;
     final peopleRoom =
         width -
         listWidth -
@@ -1028,7 +1029,7 @@ class _Header extends StatelessWidget {
   const _Header({
     required this.title,
     required this.detail,
-    this.inset = 28,
+    this.inset,
     this.onBack,
     this.actions = const [],
     this.onClose,
@@ -1039,7 +1040,8 @@ class _Header extends StatelessWidget {
   final String detail;
 
   /// Lines the title up with the messages below it.
-  final double inset;
+  /// Null for the usual one.
+  final double? inset;
   final VoidCallback? onBack;
   final List<Widget> actions;
   final VoidCallback? onClose;
@@ -1047,8 +1049,13 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(minHeight: 64),
-    padding: EdgeInsets.fromLTRB(onBack == null ? inset : 8, 8, 12, 8),
+    constraints: BoxConstraints(minHeight: context.palette.headerHeight),
+    padding: EdgeInsets.fromLTRB(
+      onBack == null ? inset ?? context.palette.inset : 8,
+      2,
+      12,
+      2,
+    ),
     child: Row(
       children: [
         if (onBack case final onBack?)
@@ -1066,8 +1073,8 @@ class _Header extends StatelessWidget {
                 header: true,
                 child: Text(
                   title,
-                  style: const TextStyle(
-                    fontSize: 24,
+                  style: TextStyle(
+                    fontSize: context.palette.titleSize,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -1127,7 +1134,7 @@ class _TopBar extends StatelessWidget {
       color: palette.bar,
       child: Padding(
         padding: EdgeInsets.only(
-          top: 8 + MediaQuery.paddingOf(context).top,
+          top: palette.barTop + MediaQuery.paddingOf(context).top,
           left: 18,
           right: 8,
         ),
@@ -1294,7 +1301,10 @@ class _ServerTab extends StatelessWidget {
           borderRadius: shape,
           onTap: onTap,
           child: Container(
-            constraints: const BoxConstraints(minHeight: 44, maxWidth: 260),
+            constraints: BoxConstraints(
+              minHeight: palette.tabHeight,
+              maxWidth: 260,
+            ),
             padding: const EdgeInsets.symmetric(horizontal: 18),
             child: Row(
               mainAxisSize: MainAxisSize.min,

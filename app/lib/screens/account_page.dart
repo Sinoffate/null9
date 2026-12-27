@@ -110,7 +110,7 @@ class _AccountPageState extends State<AccountPage> {
           child: ListView(
             // Starts at the top when the way to delete the account opens.
             key: ValueKey(_isDeleting),
-            padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
+            padding: context.palette.page(top: 12),
             children: children,
           ),
         ),

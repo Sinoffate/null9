@@ -1,0 +1,189 @@
+//! Shares a real window on Windows, with the real share part.
+//!
+//! GitHub's machines have no graphics card. With the feature `test_encoder`, Windows' own
+//! encoder stands in for that of a card.
+
+#![cfg(all(windows, feature = "test_encoder"))]
+
+mod common;
+
+use std::process::Command;
+use std::ptr::{null, null_mut};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Graphics::Gdi::CreateSolidBrush;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
+    RegisterClassW, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos, WM_CLOSE, WNDCLASSW, WS_POPUP,
+    WS_VISIBLE,
+};
+use windows_sys::w;
+
+use common::{App, FIRST, NAME, SECOND, Viewer, limits, room};
+
+/// A window of one color, which the viewers know.
+struct Window(isize);
+
+impl Window {
+    fn open() -> Self {
+        let (tell, opened) = mpsc::channel();
+        thread::spawn(move || {
+            // SAFETY: the texts end with a zero, and the window stays on this thread.
+            unsafe {
+                let class = WNDCLASSW {
+                    lpfnWndProc: Some(DefWindowProcW),
+                    hInstance: GetModuleHandleW(null()),
+                    // Its U is 40. Windows writes blue first.
+                    hbrBackground: CreateSolidBrush(0x0000_c8c8),
+                    lpszClassName: w!("Null9 test"),
+                    ..WNDCLASSW::default()
+                };
+                // It fails for all but the first window, and does not matter then.
+                RegisterClassW(&raw const class);
+                let window = CreateWindowExW(
+                    0,
+                    class.lpszClassName,
+                    w!("Null9 test"),
+                    WS_POPUP | WS_VISIBLE,
+                    50,
+                    50,
+                    640,
+                    360,
+                    null_mut(),
+                    null_mut(),
+                    class.hInstance,
+                    null(),
+                );
+                tell.send(window as isize).unwrap();
+                let mut message = MSG::default();
+                while GetMessageW(&raw mut message, null_mut(), 0, 0) > 0 {
+                    DispatchMessageW(&raw const message);
+                }
+            }
+        });
+        let window = opened.recv().unwrap();
+        assert_ne!(window, 0);
+        Self(window)
+    }
+
+    fn resize(&self, width: i32, height: i32) {
+        let flags = SWP_NOMOVE | SWP_NOZORDER;
+        // SAFETY: the window is open.
+        let done = unsafe { SetWindowPos(self.0 as HWND, null_mut(), 0, 0, width, height, flags) };
+        assert_ne!(done, 0);
+    }
+
+    fn close(&self) {
+        // SAFETY: the window is open. Its own thread closes it.
+        assert_ne!(unsafe { PostMessageW(self.0 as HWND, WM_CLOSE, 0, 0) }, 0);
+    }
+}
+
+/// Runs the share part as the app does, which passes on nothing else of its environment.
+fn run() -> App {
+    let root = std::env::var_os("SystemRoot").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_null9-share"));
+    App::run(command.env_clear().env("SystemRoot", root))
+}
+
+fn start(window: &Window, encoder: &str) -> App {
+    let mut app = run();
+    app.say(start_with(json!({ "window": window.0 }), encoder));
+    app
+}
+
+fn start_with(what: Value, encoder: &str) -> Value {
+    json!({ "start": { "name": NAME, "cursor": false, "limits": limits(180),
+        "what": what, "encoder": encoder } })
+}
+
+#[test]
+fn knows_which_encoders_work() {
+    let mut app = run();
+    app.write(json!("encoders"));
+    app.expect(json!({ "is": "encoders", "work": ["card"] }));
+    app.expect(json!({ "is": "done", "n": 1 }));
+    app.expect(json!({ "is": "ended", "why": "stopped" }));
+    app.end();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shares_a_window_that_the_card_encodes() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let stranger = Viewer::join(&room, "stranger", &[(0, SECOND)]).await;
+    let window = Window::open();
+    // There is no NVIDIA card, so the next best has to do it.
+    let mut app = start(&window, "nvenc");
+    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    app.join(&room);
+    app.wait(1).await;
+    assert_eq!(watcher.packets().await, 0);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    // The card made it smaller.
+    assert_eq!(friend.size.load(Relaxed), 180);
+    // Nothing moves in the window. Whoever comes now needs a key frame.
+    let late = Viewer::join(&room, "late", &[(0, FIRST)]).await;
+    late.sees_more().await;
+
+    app.say(json!({ "limit": limits(90) }));
+    app.wait(2).await;
+    friend.sees_more().await;
+    assert_eq!(friend.size.load(Relaxed), 90);
+    window.resize(480, 480);
+    app.wait(3).await;
+    friend.sees_more().await;
+    assert_eq!(friend.size.load(Relaxed), 90);
+    assert!(watcher.packets().await > 0);
+    assert_eq!((watcher.right(), stranger.right()), (0, 0));
+
+    window.close();
+    app.expect(json!({ "is": "ended", "why": "capture_ended" }));
+    app.end();
+    friend.sees_it_leave().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shares_a_window_without_a_card() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let window = Window::open();
+    let mut app = start(&window, "processor");
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    app.join(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    assert_eq!(friend.size.load(Relaxed), 180);
+    assert_eq!(watcher.right(), 0);
+}
+
+#[test]
+fn shares_a_screen() {
+    let mut app = run();
+    app.say(start_with(json!({ "screen": 0 }), "automatic"));
+    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+    // It can be there already, from before the program confirmed the start.
+    if app.reports.is_empty() {
+        assert!(app.read(Instant::now() + Duration::from_secs(5)));
+    }
+    assert_eq!(app.reports[0]["is"], "chosen");
+}
+
+#[test]
+fn says_when_it_can_not_capture() {
+    let mut app = run();
+    app.say(start_with(json!({ "window": 1 }), "automatic"));
+    app.expect(json!({ "is": "ended", "why": "cannot_capture" }));
+}

@@ -55,6 +55,8 @@ flutter:
     - licenses/webrtc.txt
     # Only says how to get the notice. scripts/opus_notice.sh replaces it before a build.
     - licenses/opus.txt
+    # The description of NVIDIA's encoder, which the Windows share part is built with.
+    - licenses/nvenc.txt
 
   assets:
     # The patch notes shown in the app.

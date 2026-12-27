@@ -121,8 +121,45 @@ class Palette extends ThemeExtension<Palette> {
   Brightness get brightness => ThemeData.estimateBrightnessForColor(main);
 
   bool get _roomy => look.spacing == Spacing.roomy;
-  double get rowHeight => _roomy ? 36 : 28;
-  double get gap => _roomy ? 22 : 12;
+  double _space(double roomy, double compact) => _roomy ? roomy : compact;
+
+  /// At least this high, and higher with large text.
+  double get rowHeight => _space(36, 30);
+
+  /// Above a message with a picture and a name, and above one that follows it.
+  double get gap => _space(22, 13);
+  double get smallGap => _space(8, 3);
+
+  /// Inside the field for a new message.
+  double get composerPadding => _space(16, 11);
+
+  /// Between a name and what the person wrote.
+  double get nameGap => _space(6, 2);
+
+  /// The picture beside a message.
+  double get picture => _space(38, 34);
+
+  /// Beside what is in the middle of the window, and in a thread beside it.
+  double get inset => _space(28, 20);
+  EdgeInsets page({double top = 4}) =>
+      EdgeInsets.fromLTRB(inset, top, inset, 28);
+
+  /// Around a message that stands above what is open.
+  EdgeInsets get notice => EdgeInsets.fromLTRB(inset, 12, inset, 0);
+  double get threadInset => _space(20, 16);
+  double get headerHeight => _space(64, 44);
+  double get titleSize => _space(24, 18);
+
+  /// Above the servers' tabs.
+  double get barTop => _space(8, 4);
+  double get tabHeight => _space(44, 40);
+  double get listWidth => _space(300, 264);
+
+  /// Above a heading in a list.
+  double get headingTop => _space(18, 10);
+
+  /// Whether each person in a list of people gets one line instead of two.
+  bool get hasShortRows => !_roomy;
   Radius get _corner => switch (look.corners) {
     Corners.round => const Radius.circular(10),
     Corners.square => const Radius.circular(2),

@@ -382,6 +382,62 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  _testDesktop('sound goes along when it is wanted, and the panel says so', (
+    tester,
+  ) async {
+    await open(tester);
+    await openList(tester);
+    Future<void> start({required bool isOn}) async {
+      await tapOn(tester, button('Start a stream'));
+      final sound = find.widgetWithText(SwitchListTile, 'Share sound too');
+      expect(tester.widget<SwitchListTile>(sound).value, isOn);
+      if (!isOn) await tapOn(tester, sound);
+      await tapOn(tester, find.text('Notes'));
+      await tapOn(tester, button('Start streaming'));
+    }
+
+    await start(isOn: false);
+    expect(calls.streaming.withSound, isTrue);
+    expect(find.textContaining('Viewers hear your sound.'), findsOneWidget);
+
+    calls.streaming.state.value = const StreamState(
+      phase: StreamPhase.live,
+      channelId: 'workshop',
+      streamId: 'x',
+      soundNotice: 'You stream without sound now.',
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Viewers hear your sound.'), findsNothing);
+    expect(find.text('You stream without sound now.'), findsOneWidget);
+
+    // It is remembered.
+    calls.streaming.state.value = const StreamState();
+    await tester.pumpAndSettle();
+    await openList(tester);
+    await start(isOn: true);
+    expect(calls.streaming.withSound, isTrue);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  _testDesktop('no sound is offered where the person may not speak', (
+    tester,
+  ) async {
+    api.addLounge(
+      permissions: const {'view_channel', 'connect', 'share_screen'},
+    );
+    await open(tester);
+    await openList(tester);
+    await tapOn(tester, button('Start a stream'));
+    expect(find.text('Share sound too'), findsOneWidget);
+    await tapOn(tester, find.text('Workshop').last);
+    await tapOn(tester, find.text('Lounge').last);
+    expect(find.text('Share sound too'), findsNothing);
+    await tapOn(tester, find.text('Notes'));
+    await tapOn(tester, button('Start streaming'));
+    expect(calls.streaming.withSound, isFalse);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   _testDesktop('one stream or share at a time', (tester) async {
     await open(tester);
     calls.streaming.state.value = const StreamState(

@@ -136,7 +136,7 @@ class _ThreadsViewState extends State<ThreadsView> {
       );
     }
     return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 4, 28, 28),
+      padding: context.palette.page(),
       children: [
         for (final thread in all) _row(thread),
         if (_problem case final problem?) Note(text: problem),

@@ -8,7 +8,7 @@ use livekit::webrtc::desktop_capturer::{
 use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::prelude::I420Buffer;
 
-use super::Show;
+use super::{Picture, Show};
 use crate::protocol::{Settings, Why};
 
 /// How long the capture may give no picture before we take it as ended. The media library
@@ -39,7 +39,7 @@ impl super::Source for super::Desktop {
         capturer.start_capture(None, move |captured| {
             let now = match captured {
                 Ok(frame) => {
-                    let frame_rate = show(convert(&frame));
+                    let frame_rate = show(Picture::Plain(convert(&frame))).frame_rate;
                     State::Running { since: Instant::now(), frame_rate }
                 }
                 // The desktop has nothing new, or is still asking.

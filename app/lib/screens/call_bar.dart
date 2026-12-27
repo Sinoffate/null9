@@ -42,6 +42,16 @@ Future<void> attemptCall(
 
 const _shareSound = 'share.sound';
 
+/// Whether sound went along with what this person shared last.
+bool sharesSound(Settings settings) =>
+    settings.choice<bool>(_shareSound) ?? false;
+
+/// Remembers the answer. Null when the person was not asked.
+void rememberSound(Settings settings, {required bool? withSound}) {
+  if (withSound == null) return;
+  settings.setChoice(_shareSound, withSound ? true : null);
+}
+
 Future<void> pickShare(
   BuildContext context,
   Session session,
@@ -55,7 +65,7 @@ Future<void> pickShare(
       limitsInWords: limitsInWords(session.screenLimits),
       channelName: session.callChannel?.name,
       offersStream: session.calls.shareSupport.streams,
-      startsWithSound: settings.choice<bool>(_shareSound) ?? false,
+      startsWithSound: sharesSound(settings),
       sendTest: session.api.testUpload,
     ),
   );
@@ -72,9 +82,7 @@ Future<void> pickShare(
       ),
     );
   }
-  if (choice.withSound case final withSound?) {
-    settings.setChoice(_shareSound, withSound ? true : null);
-  }
+  rememberSound(settings, withSound: choice.withSound);
   await attemptCall(
     context,
     () => session.calls.startShare(

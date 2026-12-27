@@ -186,8 +186,8 @@ class _StreamPageState extends State<StreamPage> {
         if (isEnded) 'Ended ${endedAt(context, stream)}',
       ].join('. ');
       final heading = Container(
-        constraints: const BoxConstraints(minHeight: 64),
-        padding: EdgeInsets.fromLTRB(isPhone ? 8 : 22, 8, 12, 8),
+        constraints: BoxConstraints(minHeight: palette.headerHeight),
+        padding: EdgeInsets.fromLTRB(isPhone ? 8 : palette.inset, 2, 12, 2),
         child: Row(
           children: [
             if (widget.onBack case final onBack?)
@@ -206,8 +206,8 @@ class _StreamPageState extends State<StreamPage> {
                       streamTitle(stream),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 20,
+                      style: TextStyle(
+                        fontSize: palette.titleSize,
                         fontWeight: FontWeight.bold,
                       ),
                     ),

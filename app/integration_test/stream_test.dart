@@ -53,13 +53,14 @@ void main() {
 
   StreamState stateOf(WatchPerson one) => one.service.streaming.state.value;
 
-  Future<Message> stream(WatchPerson one) async {
+  Future<Message> stream(WatchPerson one, {bool withSound = false}) async {
     final source = (await one.service.shareSources()).first;
     final made = await one.session.startStream(
       one.session.server!.channels.firstWhere((it) => it.id == call.channel),
       title: 'Hills',
       source: source,
       frameRate: 30,
+      withSound: withSound,
     );
     await until(
       'the stream is on',
@@ -177,6 +178,67 @@ void main() {
       () => '${stateOf(sharer).phase} ${stateOf(sharer).notice}',
     );
     await viewer.sees(sharer);
+  });
+
+  testWidgets('its sound goes along, also over a new connection', (
+    tester,
+  ) async {
+    final sharer = await person();
+    final viewer = await person();
+    final inVoice = await person();
+    await join(inVoice);
+    final made = await stream(sharer, withSound: true);
+    Future<void> hear() async {
+      for (final one in [viewer, inVoice]) {
+        await until(
+          'there is sound',
+          () => one.watched.hasSound,
+          () => '${stateOf(sharer).soundNotice}',
+        );
+      }
+      final heard = inVoice.soundOf(inVoice.service.room, isShare: true)!;
+      await untilMoreThan(
+        heard,
+        'totalSamplesReceived',
+        await countOf(heard, 'totalSamplesReceived'),
+      );
+      expect(stateOf(sharer).hasSound, isTrue);
+      expect(stateOf(sharer).soundNotice, isNull);
+    }
+
+    await watch(viewer, sharer, made);
+    await watch(inVoice, sharer, made);
+    await hear();
+    // The microphone has nothing to do with it.
+    final sent = (sharer.service.streaming as dynamic).room!.localParticipant!;
+    expect(
+      {for (final one in sent.trackPublications.values) one.source},
+      {TrackSource.screenShareVideo, TrackSource.screenShareAudio},
+    );
+
+    await (sharer.service.streaming as dynamic).room!.disconnect();
+    await until('it stops', () => !viewer.watched.hasSound);
+    await until('it is back', () => stateOf(sharer).phase == StreamPhase.live);
+    await hear();
+  });
+
+  testWidgets('a moderator who mutes someone ends the sound of their stream', (
+    tester,
+  ) async {
+    final sharer = await person();
+    final viewer = await person();
+    final made = await stream(sharer, withSound: true);
+    await watch(viewer, sharer, made);
+    await until('there is sound', () => viewer.watched.hasSound);
+    await call.moderate('PUT', sharer.id, 'mute');
+    await until('it ends', () => !viewer.watched.hasSound);
+    await until(
+      'they are told',
+      () => stateOf(sharer).soundNotice != null,
+      () => '${stateOf(sharer).phase} ${stateOf(sharer).notice}',
+    );
+    await viewer.sees(sharer);
+    expect(stateOf(sharer).hasSound, isFalse);
   });
 
   testWidgets('it goes on while the Null9 server is away', (tester) async {

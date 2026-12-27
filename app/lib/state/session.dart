@@ -169,7 +169,8 @@ class Session extends ChangeNotifier {
   late final streams = Streams(
     api,
     calls.streaming,
-    askForPlace: (channelId) => _askForPlace(() => api.shareInCall(channelId)),
+    askForPlace: (channelId, {required withSound}) =>
+        _askForPlace(() => api.shareInCall(channelId, withSound: withSound)),
     onNotice: _sayOfCall,
   );
   bool _isDisposed = false;
@@ -1426,6 +1427,7 @@ class Session extends ChangeNotifier {
     required int frameRate,
     int? height,
     int? maxKbps,
+    bool withSound = false,
   }) async {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
@@ -1440,6 +1442,7 @@ class Session extends ChangeNotifier {
       frameRate: frameRate,
       height: height,
       maxKbps: maxKbps,
+      withSound: withSound,
     );
   }
 

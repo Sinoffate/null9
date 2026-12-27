@@ -5,6 +5,7 @@ import '../call/call_service.dart';
 import '../hotkeys/hotkey_settings.dart';
 import '../hotkeys/hotkeys.dart';
 import '../sounds/tone_player.dart';
+import '../theme/palette.dart';
 import '../voice_input/sound_settings.dart';
 import '../voice_input/voice_input.dart';
 
@@ -26,8 +27,6 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
   static Hotkeys? hotkeysOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VoiceScope>()!.hotkeys;
 }
-
-const _padding = EdgeInsets.fromLTRB(28, 12, 28, 28);
 
 class SoundPage extends StatefulWidget {
   const SoundPage({super.key});
@@ -73,7 +72,7 @@ class _SoundPageState extends State<SoundPage> {
   Widget build(BuildContext context) {
     final voice = VoiceScope.of(context);
     return SingleChildScrollView(
-      padding: _padding,
+      padding: context.palette.page(top: 12),
       child: SoundSettings(
         settings: voice.settings,
         onChanged: voice.change,
@@ -94,7 +93,7 @@ class HotkeysPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
-    padding: _padding,
+    padding: context.palette.page(top: 12),
     child: HotkeySettings(
       hotkeys: VoiceScope.hotkeysOf(context)!,
       system: KeySystem.current,

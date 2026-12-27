@@ -257,7 +257,7 @@ class ViewerQuestion extends StatelessWidget {
         final more = all.length - 1;
         final name = device.name;
         return Container(
-          margin: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+          margin: context.palette.notice,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: palette.panel,

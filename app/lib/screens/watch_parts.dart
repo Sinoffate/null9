@@ -56,8 +56,8 @@ class WatchButton extends StatelessWidget {
         final colour = place == SignPlace.list
             ? palette.listAccent
             : palette.warning;
-        Widget words(IconData icon, String text) => Row(
-          mainAxisSize: MainAxisSize.min,
+        Widget words(IconData icon, String text) => Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
           spacing: 5,
           children: [
             Icon(icon, size: 15, color: colour),

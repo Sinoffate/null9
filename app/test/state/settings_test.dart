@@ -85,6 +85,26 @@ void main() {
     expect(settings.hasFailed, isFalse);
   });
 
+  group('from a version with roomy themes', () {
+    Future<Look> after(Look look) async {
+      final store = FakeSettingsStore();
+      Settings(store).look = look;
+      await pumpEventQueue();
+      final again = Settings(store);
+      await again.load();
+      return again.look;
+    }
+
+    test('give a ready-made theme the new spacing', () async {
+      expect(await after(ember.copyWith(spacing: Spacing.roomy)), ember);
+    });
+
+    test('keep a spacing that someone chose', () async {
+      final chosen = ember.copyWith(name: 'My theme', spacing: Spacing.roomy);
+      expect(await after(chosen), chosen);
+    });
+  });
+
   test('live in one file', () async {
     final folder = await Directory.systemTemp.createTemp('settings');
     addTearDown(() => folder.delete(recursive: true));

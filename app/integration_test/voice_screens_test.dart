@@ -185,10 +185,12 @@ void main() {
     await _xdotool(['keyup', 'F9']);
     await tap(find.text('Unmute'));
 
-    // One press is one change, although the window and the system both see it.
+    // One press is one change, although the window and the system both see it. The key
+    // stays down until then, because the app can miss a short press while it draws.
     Future<void> press(String keys, String what, bool Function() isSo) async {
-      await _xdotool(['key', '--delay', '80', keys]);
+      await _xdotool(['keydown', keys]);
       await until(what, isSo);
+      await _xdotool(['keyup', keys]);
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
         expect(isSo(), isTrue, reason: '$what, and it stays so');
@@ -216,8 +218,9 @@ void main() {
     await voice.change(voice.settings.withMode(VoiceMode.voiceActivation));
     await until('speech opens it', () => shows('Others hear you'));
     await until('the other hears speech', () => heard()!.isTalking);
-    await _xdotool(['key', '--delay', '80', 'ctrl+alt+l']);
+    await _xdotool(['keydown', 'ctrl+alt+l']);
     await until('the other sees them leave', () => heard() == null);
+    await _xdotool(['keyup', 'ctrl+alt+l']);
     // The microphone closes first, and the app says so once everything has ended.
     await until('the call ended', () => state().phase == CallPhase.idle);
     expect(voice.calls.state.value.isMicrophoneOpen, isFalse);

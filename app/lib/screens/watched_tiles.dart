@@ -104,8 +104,13 @@ class WatchedTiles extends StatelessWidget {
     );
     final above = [
       Container(
-        constraints: const BoxConstraints(minHeight: 64),
-        padding: EdgeInsets.fromLTRB(isPhone ? 8 : 22, 8, 12, 8),
+        constraints: BoxConstraints(minHeight: context.palette.headerHeight),
+        padding: EdgeInsets.fromLTRB(
+          isPhone ? 8 : context.palette.inset,
+          2,
+          12,
+          2,
+        ),
         child: Row(
           children: [
             if (onBack case final onBack?)
@@ -117,9 +122,12 @@ class WatchedTiles extends StatelessWidget {
             Expanded(
               child: Semantics(
                 header: true,
-                child: const Text(
+                child: Text(
                   'Shared screens',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    fontSize: context.palette.titleSize,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),
