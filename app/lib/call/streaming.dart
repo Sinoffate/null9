@@ -1,0 +1,88 @@
+import 'package:flutter/foundation.dart';
+
+import 'call_access.dart';
+import 'call_service.dart';
+import 'share_support.dart';
+import 'watch_agreement.dart';
+
+export 'watch_agreement.dart' show StreamPlace;
+
+/// What streaming needs from the Null9 server.
+abstract interface class StreamServer {
+  /// The voice channel that the stream belongs to.
+  String get channelId;
+
+  /// Says that this device streams from now on. Throws a [CallException] if it may not.
+  Future<StreamPlace> begin();
+
+  /// Asks for a connection that only sends a picture. Null if there is none right now.
+  /// Throws a [CallException] if this person may not share there.
+  Future<SharePlace?> askForPlace();
+}
+
+/// Sends this device's screen without being in a call, or beside it. See
+/// `docs/streams.md`. This never opens a microphone.
+abstract interface class Streaming {
+  ValueListenable<StreamState> get state;
+
+  /// Starts to capture [source], then has [server] begin the stream. So there is none if
+  /// the person changes their mind. Throws a [CallException] if it does not work out. The
+  /// other values are as for [CallService.startShare].
+  Future<void> start(
+    ShareSource source, {
+    required StreamServer server,
+    required int frameRate,
+    int? height,
+    int? maxKbps,
+  });
+
+  Future<void> stop();
+
+  /// Sets the server's limits, for this stream and later ones.
+  Future<void> limit(ShareLimits limits);
+}
+
+enum StreamPhase {
+  off,
+
+  /// Nothing goes out yet.
+  starting,
+  live,
+
+  /// The connection was lost. It comes back by itself, or the stream ends.
+  reconnecting,
+}
+
+@immutable
+class StreamState {
+  const StreamState({
+    this.phase = StreamPhase.off,
+    this.channelId,
+    this.streamId,
+    this.isEncrypted = false,
+    this.notice,
+  });
+
+  final StreamPhase phase;
+
+  /// Null while [phase] is [StreamPhase.off].
+  final String? channelId;
+
+  /// Null until the server knows the stream.
+  final String? streamId;
+
+  /// Whether everything that goes out is encrypted. Without viewers nothing does.
+  final bool isEncrypted;
+
+  /// Why the last stream ended by itself. Null once there is another one.
+  final String? notice;
+
+  bool get isOn => phase != StreamPhase.off;
+
+  (Object?, Object?, Object?, Object?, Object?) get _all =>
+      (phase, channelId, streamId, isEncrypted, notice);
+  @override
+  bool operator ==(Object other) => other is StreamState && other._all == _all;
+  @override
+  int get hashCode => _all.hashCode;
+}

@@ -33,6 +33,10 @@ class ShareDialog extends StatefulWidget {
     this.limitsInWords,
     this.channelName,
     this.sendTest,
+    this.title = 'Share your screen',
+    this.button,
+    this.header,
+    this.whoSeesIt,
   });
 
   final CallService calls;
@@ -46,6 +50,16 @@ class ShareDialog extends StatefulWidget {
 
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
+  final String title;
+
+  /// What the button that starts says. Null for "Share" and what is chosen.
+  final String? button;
+
+  /// Stands above the screens and windows.
+  final Widget? header;
+
+  /// Takes the place of what is said with [channelName].
+  final String? whoSeesIt;
 
   @override
   State<ShareDialog> createState() => _ShareDialogState();
@@ -169,6 +183,15 @@ class _ShareDialogState extends State<ShareDialog> {
     return 'Your upload is $speed ${_mbps(upload.kbps)}.';
   }
 
+  String? get _whoSeesIt =>
+      widget.whoSeesIt ??
+      switch (widget.channelName) {
+        final name? =>
+          'Anyone who may join $name can watch, also without joining voice. '
+              'You see everyone who watches.',
+        null => null,
+      };
+
   String get _aboutAdvice => [
     'It sends up to ${_mbps(_advice.kbps)}.',
     if (widget.sendTest != null) _aboutUpload,
@@ -190,7 +213,7 @@ class _ShareDialogState extends State<ShareDialog> {
     final sources = _sources;
     final source = _source;
     return AlertDialog(
-      title: const Text('Share your screen'),
+      title: Text(widget.title),
       scrollable: true,
       content: SizedBox(
         width: 420,
@@ -198,6 +221,7 @@ class _ShareDialogState extends State<ShareDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            ?widget.header,
             if (widget.calls.shareSupport.desktopOffers)
               const Text(
                 'Your desktop will ask which screen or window to share.',
@@ -280,18 +304,13 @@ class _ShareDialogState extends State<ShareDialog> {
                 problem,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
-            if (widget.channelName case final name?) ...[
+            if (_whoSeesIt case final who?) ...[
               const SizedBox(height: 16),
               Row(
                 spacing: 10,
                 children: [
                   const Icon(Icons.visibility_outlined, size: 20),
-                  Expanded(
-                    child: Text(
-                      'Anyone who may join $name can watch, also without '
-                      'joining voice. You see everyone who watches.',
-                    ),
-                  ),
+                  Expanded(child: Text(who)),
                 ],
               ),
             ],
@@ -339,7 +358,8 @@ class _ShareDialogState extends State<ShareDialog> {
         FilledButton(
           onPressed: source == null ? null : () => _share(source),
           child: Text(
-            source == null ? 'Share' : 'Share ${source.name}',
+            widget.button ??
+                (source == null ? 'Share' : 'Share ${source.name}'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

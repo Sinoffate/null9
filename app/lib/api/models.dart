@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../permissions/models.dart';
@@ -489,6 +491,8 @@ class Message {
     this.lastReplyAt,
     this.lastReplyBy,
     this.files = const [],
+    this.isStream = false,
+    this.streamEndedAt,
   });
 
   Message.fromJson(Json json)
@@ -510,7 +514,12 @@ class Message {
         _ => null,
       },
       lastReplyBy = json['last_reply_by'] as String?,
-      files = listOf(json['files'], SharedFile.fromJson);
+      files = listOf(json['files'], SharedFile.fromJson),
+      isStream = json['is_stream'] as bool? ?? false,
+      streamEndedAt = switch (json['stream_ended_at']) {
+        final String time => DateTime.parse(time).toLocal(),
+        _ => null,
+      };
 
   final String id;
   final String channelId;
@@ -537,6 +546,13 @@ class Message {
   final String? lastReplyBy;
   final List<SharedFile> files;
 
+  /// Whether this says that someone streams. [body] is the title then, which can be empty,
+  /// and the thread is the chat.
+  final bool isStream;
+
+  /// Null while the stream runs, and for any other message.
+  final DateTime? streamEndedAt;
+
   bool mentions(String userId) => body.contains('<@$userId>');
 
   /// This message once [reply] was added to its thread. Adding the same reply
@@ -560,6 +576,8 @@ class Message {
       lastReplyAt: reply.createdAt,
       lastReplyBy: reply.authorId,
       files: files,
+      isStream: isStream,
+      streamEndedAt: streamEndedAt,
     );
   }
 }
@@ -611,6 +629,81 @@ class ThreadPage {
   /// The one with the newest reply first.
   final List<FollowedThread> threads;
   final bool hasMore;
+}
+
+/// Some of the streams of one server, the newest first.
+@immutable
+class StreamList {
+  const StreamList({
+    this.running = const [],
+    this.ended = const [],
+    this.hasMore = false,
+  });
+
+  StreamList.fromJson(Json json)
+    : running = listOf(json['running'], Message.fromJson),
+      ended = listOf(json['ended'], Message.fromJson),
+      hasMore = json['has_more'] as bool;
+
+  final List<Message> running;
+  final List<Message> ended;
+
+  /// Whether more have ended.
+  final bool hasMore;
+
+  /// The same once [message] is new or has changed. Null if that changes nothing here.
+  StreamList? withMessage(Message message) {
+    if (message.threadRootId case final id?) {
+      if (message.isDeleted || message.isEdited) return null;
+      List<Message> counted(List<Message> all) => [
+        for (final one in all) one.id == id ? one.withReply(message) : one,
+      ];
+      return [...running, ...ended].any((one) => one.id == id)
+          ? StreamList(
+              running: counted(running),
+              ended: counted(ended),
+              hasMore: hasMore,
+            )
+          : null;
+    }
+    if (!message.isStream) return null;
+    List<Message> others(List<Message> all) => [
+      for (final one in all)
+        if (one.id != message.id) one,
+    ];
+    final isGone = message.isDeleted && message.replyCount == 0;
+    final isOver = message.streamEndedAt != null;
+    // One from before the oldest here comes with its own page.
+    final isKnown = !hasMore || message.seq > (ended.lastOrNull?.seq ?? 0);
+    List<Message> sorted(List<Message> all) =>
+        all..sort((a, b) => b.seq.compareTo(a.seq));
+    return StreamList(
+      running: sorted([...others(running), if (!isGone && !isOver) message]),
+      ended: sorted([
+        ...others(ended),
+        if (!isGone && isOver && isKnown) message,
+      ]),
+      hasMore: hasMore,
+    );
+  }
+}
+
+/// A stream that has just begun.
+class StartedStream {
+  const StartedStream(this.message, {this.serverKey});
+
+  StartedStream.fromJson(Json json)
+    : message = Message.fromJson(json),
+      serverKey = switch (json['server_key']) {
+        final String key => base64Decode(key),
+        _ => null,
+      };
+
+  final Message message;
+
+  /// The public key that the server signs with in the keys of the stream. It proves
+  /// nothing about anybody. Null if the server has no keys for calls.
+  final List<int>? serverKey;
 }
 
 /// Where a separate program sends what this device shares, and the token for it.

@@ -69,6 +69,7 @@ class _Server implements WatchServer {
   Map<String, List<String>> shares = {
     'ben': ['g'],
   };
+  Map<String, String> streams = {};
   bool isDown = false;
 
   @override
@@ -88,6 +89,8 @@ class _Server implements WatchServer {
   @override
   List<String> sharesOf(String channelId, String userId) =>
       shares[userId] ?? const [];
+  @override
+  Map<String, String> streamsIn(String channelId) => streams;
   @override
   bool isInCall(String channelId, String userId) => userId == 'ben';
   @override

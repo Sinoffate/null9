@@ -14,6 +14,7 @@ class CallPlaces extends InheritedWidget {
     required this.openVerified,
     required this.watch,
     required this.openWatched,
+    required this.openStream,
     required super.child,
   });
 
@@ -30,6 +31,9 @@ class CallPlaces extends InheritedWidget {
 
   /// Shows what this person watches already.
   final VoidCallback openWatched;
+
+  /// Shows a stream with its chat.
+  final void Function(String streamId) openStream;
 
   static CallPlaces of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<CallPlaces>()!;
@@ -61,6 +65,7 @@ Future<void> showCallWindow(
       watch: (channelId, userId) =>
           leave(() => places.watch(channelId, userId)),
       openWatched: () => leave(places.openWatched),
+      openStream: (id) => leave(() => places.openStream(id)),
       child: window,
     ),
   );
