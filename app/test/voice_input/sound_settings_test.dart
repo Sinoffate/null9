@@ -6,6 +6,8 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/sounds/tone_player.dart';
 import 'package:null9/sounds/tone_settings.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 import 'package:null9/voice_input/sound_settings.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -25,6 +27,7 @@ void main() {
     settings = initial;
     await tester.pumpWidget(
       MaterialApp(
+        theme: Palette.of(Look.standard).theme,
         home: Scaffold(
           body: SingleChildScrollView(
             child: StatefulBuilder(

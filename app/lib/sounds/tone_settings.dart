@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/parts.dart';
 import 'tone_choice.dart';
 import 'tone_player.dart';
 import 'tones.dart';
@@ -118,7 +119,6 @@ class _ToneSettingsState extends State<ToneSettings> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
@@ -137,16 +137,13 @@ class _ToneSettingsState extends State<ToneSettings> {
                   _change(tone, _choice(tone).withVolume(volume)),
               onPlay: () => unawaited(_play(tone, _choice(tone))),
             ),
-            if (_problems[tone] case final problem?)
-              Semantics(
-                liveRegion: true,
-                child: Text(problem, style: TextStyle(color: colors.error)),
-              ),
+            if (_problems[tone] case final problem?) Problem(problem),
           ],
           if (_soundAlike(closing, opening))
-            Text(
-              '${closing.title} and ${opening.title} sound the same, so you '
-              "can't tell them apart.",
+            Note(
+              text:
+                  '${closing.title} and ${opening.title} sound the same, so you '
+                  "can't tell them apart.",
             ),
         ],
         if (Tone.values.any((tone) => _choice(tone) != const ToneChoice()))
@@ -280,16 +277,21 @@ class _ToneRowState extends State<_ToneRow> {
                 ...volume,
               ],
             )
-          : Column(
-              children: [
-                Row(
-                  children: [
-                    name,
-                    Expanded(child: menu),
-                  ],
-                ),
-                Row(children: volume),
-              ],
+          : Padding(
+              // Closer to its own slider than to the next sound.
+              padding: const EdgeInsets.only(bottom: 16),
+              child: Column(
+                spacing: 4,
+                children: [
+                  Row(
+                    children: [
+                      name,
+                      Expanded(child: menu),
+                    ],
+                  ),
+                  Row(children: volume),
+                ],
+              ),
             ),
     );
   }

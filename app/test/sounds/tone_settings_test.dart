@@ -11,6 +11,8 @@ import 'package:null9/sounds/tone_player.dart';
 import 'package:null9/sounds/tone_settings.dart';
 import 'package:null9/sounds/tones.dart';
 import 'package:null9/sounds/wav_reader.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 
 class _FakeSounds implements OwnSounds {
   final kept = <String>{};
@@ -59,6 +61,7 @@ void main() {
     choices = initial;
     await tester.pumpWidget(
       MaterialApp(
+        theme: Palette.of(Look.standard).theme,
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,
