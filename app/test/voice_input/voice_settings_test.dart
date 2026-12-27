@@ -47,6 +47,15 @@ void main() {
     final saved = jsonEncode(const VoiceSettings().withTones(tones).toJson());
     final json = jsonDecode(saved) as Map<String, Object?>;
     expect(VoiceSettings.fromJson(json).tones, tones);
+    const off = ToneChoice(volume: 0);
+    final quiet = VoiceSettings.fromJson(
+      const VoiceSettings().withTones({
+        for (final tone in Tone.values) tone: off,
+      }).toJson(),
+    ).tones;
+    expect(quiet[Tone.arrive]!.volume, 0);
+    expect(quiet[Tone.join]!.volume, 0);
+    expect(quiet[Tone.unmute]!.volume, 0.1, reason: 'never silent');
     expect(VoiceSettings.fromJson({...json, 'tones': 7}).tones, isEmpty);
   });
 
