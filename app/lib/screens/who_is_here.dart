@@ -232,8 +232,7 @@ class _WhoIsHere extends StatelessWidget {
                   passes: hasKeys && !isMineClosed,
                 ),
                 _Check(
-                  'Only this device and the ones listed here are given the '
-                  'keys.',
+                  "Only this device and the ones listed here hold the call's keys.",
                   passes: hasKeys,
                 ),
                 _Check("The server isn't given the keys.", passes: hasKeys),

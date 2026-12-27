@@ -109,32 +109,30 @@ other screens, and the full call screen has a large hold-to-talk button.
 | Delay to the server | Measured by the app |
 | Volume for each person | Kept on the device |
 | "Encrypted" | Every check in [call keys](../call-keys.md) passing, never a fixed label |
-| "Everyone verified", "Code compared", "2 of 3 verified" or "Check who is here" | Whom this person [verified](verify-screens.md), and which devices they ticked in this call |
-| Call code, opened from the window behind that sign | All six groups of five digits |
-| "Tess joined", "Tess is back" or a warning that "Tess is on a new device" | Changes to the encryption group, and the device keys seen in this call |
+| Call code, opened from the window behind "Encrypted" | All six groups of five digits |
+| "Tess joined", "Tess is back" or "Tess joined on a new device" | Changes to the encryption group, and the device keys seen in this call |
 | Join, move and leave | A call access token, and a clear reason when refused |
 
-![Desktop call with the call code open and a new-device warning](desktop-call-privacy.png)
+![Desktop call with the call code open and a message about a new device](desktop-call-privacy.png)
 
 - The call code vouches only for people who have compared it. The text beside it says
   so, and says that comparing outside Null9 is safer than reading it aloud.
-- In step 2 the new-device warning covers changes during one call. From roadmap step 3
-  the app remembers devices between calls too. [Screens for verifying
-  people](verify-screens.md) shows that, and replaces the sign beside "Encrypted".
-- "Encrypted" and "code compared" are two signs, each with its own icon and words. No
-  single sign stands for both, because an impostor's call is encrypted too.
+- Everything about encryption is checked in the background. [Screens for encryption and
+  verifying people](verify-screens.md) has the status, the errors, and the optional
+  comparison of codes.
+- "Encrypted" never stands for "code compared", because an impostor's call is encrypted
+  too. Pictures from before this change may still show "Code compared" beside "Encrypted".
 - Every device in the call has its own row, here and in the list of people. Two devices
   are never merged, even when both carry the same name. When someone has two, the window
   tells the user to ask that person whether both are theirs.
-- People tick each device whose code matched. "Code compared" appears only when every
-  other device in the call is ticked. The app never ticks anything by itself.
+- People tick each device whose code matched. The app never ticks anything by itself.
 - A tick belongs to the code on screen when it was made. If the code changes while the
   window is open, the new code shows at once and a tap made on the old one is ignored. If
   a device joined, the ticks clear and the window says "Someone joined, so the code
   changed. Compare it again."
 - When any other device joins, even one seen earlier in the call, or a new group starts,
-  every tick clears and the sign no longer says "Code compared". Someone leaving and the hourly
-  key change alter the code but keep the ticks.
+  every tick clears. Someone leaving and the hourly key change alter the code but keep the
+  ticks.
 - The same device key returning is announced as "back". A different key is announced as a
   new device.
 
@@ -207,7 +205,7 @@ People start from a ready-made theme and change it with a live preview. The
   outside it is refused.
 - Fonts come only from a built-in list. A theme's name has a length limit and is
   shown as plain text.
-- Mute, deafen, leave, both call signs and security warnings always show, with a
+- Mute, deafen, leave, the call sign and security warnings always show, with a
   minimum contrast that no theme can lower.
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
