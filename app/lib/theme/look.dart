@@ -92,7 +92,7 @@ class Look {
     ),
     // The green game launcher of the early 2000s.
     Look(
-      name: 'Old launcher',
+      name: 'Nostalgia',
       list: Color(0xFF4C5844),
       background: Color(0xFF3E4637),
       text: Color(0xFFD8DED3),
