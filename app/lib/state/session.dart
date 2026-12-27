@@ -1423,6 +1423,7 @@ class Session extends ChangeNotifier {
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
     codeChecks.dispose();
+    _secondTry?.cancel();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [
