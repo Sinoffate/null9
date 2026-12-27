@@ -905,11 +905,13 @@ class LiveKitCallService implements CallService {
       }
       _share = track;
       if (_keys == null) {
-        await _publishShare(room, track);
+        _publishing = _publishShare(room, track);
       } else {
+        // What went wrong with the share before says nothing about this one.
+        _publishing = _publishing.onError((_, _) {});
         _shareWithKeys(_KitPicture(this, room, track));
-        await _publishing;
       }
+      await _publishing;
     } catch (_) {
       if (_share == track) _share = null;
       _ownShare?.keys.stop();
@@ -983,12 +985,22 @@ class LiveKitCallService implements CallService {
       return unawaited(separate.stop());
     }
     if (share == null) return _refresh();
-    final sid = _shareSid;
+    final person = _room?.localParticipant;
     _share = null;
     share.mediaStreamTrack.enabled = false;
     _refresh();
+    // The media library crashes when a track ends while it is being published.
+    await _publishing.onError((_, _) {});
+    final sid = person?.videoTrackPublications
+        .where((publication) => publication.track == share)
+        .firstOrNull
+        ?.sid;
     await share.stop();
-    if (sid != null) await _room?.localParticipant?.removePublishedTrack(sid);
+    try {
+      if (sid != null) await person?.removePublishedTrack(sid);
+    } catch (_) {
+      // The connection is being rebuilt. The publication is gone already.
+    }
     _encryption?.forgetTrack(share);
   }
 
@@ -1353,27 +1365,30 @@ class LiveKitCallService implements CallService {
       volumes: _volumes,
       isMuted: _isMuted,
     );
-    final separateShare = switch (_separateShare) {
-      final share? when share.height != null => CallShare(
-        id: share.name,
-        name: keys?.channel.nameOf(_me.split(':').first) ?? _me,
-        isMine: true,
-        isEncrypted: _isShareReady(share.isEncrypted),
-      ),
-      _ => null,
+    final ownShare = switch ((_separateShare, _share)) {
+      (final share?, _) => (share.height != null, share.isEncrypted),
+      (_, final share?) => (true, _isSending(share)),
+      _ => (false, false),
     };
     final shares = [
+      // Also while it has no publication, because the next keys bring it back.
+      if (ownShare.$1)
+        CallShare(
+          id: shareConnectionOf(_me),
+          name: keys?.channel.nameOf(_me.split(':').first) ?? _me,
+          isMine: true,
+          isEncrypted: _isShareReady(ownShare.$2),
+        ),
       for (final person in people)
         for (final publication in person.videoTrackPublications)
           if (publication.source == TrackSource.screenShareVideo &&
-              (keys == null || person is LocalParticipant))
+              keys == null &&
+              person is! LocalParticipant)
             CallShare(
               id: publication.sid,
               name: _nameOf(_ownerOf(person, publication), person),
-              isMine: person is LocalParticipant,
-              isEncrypted: person is LocalParticipant
-                  ? _isShareReady(_isOpen(publication))
-                  : _isOpen(publication),
+              isMine: false,
+              isEncrypted: _isOpen(publication),
             ),
     ];
     final overdue = _overdue.update([
@@ -1388,7 +1403,8 @@ class LiveKitCallService implements CallService {
         // A separate share is not here. It ends by itself if something is wrong, and
         // says why.
         for (final share in shares)
-          if (!share.isEncrypted) share.id,
+          if (!share.isEncrypted && !(share.isMine && _separateShare != null))
+            share.id,
       ],
     ], _clock.elapsed);
     state.value = CallState(
@@ -1406,7 +1422,7 @@ class LiveKitCallService implements CallService {
         _ => NotPrivate.agreeing,
       },
       people: inCall,
-      shares: [?separateShare, ...shares],
+      shares: shares,
       overdue: overdue,
       shareNotice: _shareNotice,
     );
@@ -1501,17 +1517,19 @@ class _KitPicture implements SharePicture {
   }
 
   Future<void> _change(Future<void> before, SentKeys? keys) async {
-    await before.onError((_, _) {});
+    await before;
     bool isOver() => _calls._room != _room || _calls._share != _track;
     if (isOver()) return;
-    if (_calls._shareSid case final sid?) {
-      _calls._renamed.add(sid);
-      await _room.localParticipant!.removePublishedTrack(sid);
-      _calls._encryption?.forgetTrack(_track);
-    }
-    if (keys == null || isOver()) return;
-    _calls._encryption!.useFor(_track, keys);
     try {
+      if (_calls._shareSid case final sid?) {
+        _calls._renamed.add(sid);
+        await _track.keepWhile(
+          () => _room.localParticipant!.removePublishedTrack(sid),
+        );
+        _calls._encryption?.forgetTrack(_track);
+      }
+      if (keys == null || isOver()) return;
+      _calls._encryption!.useFor(_track, keys);
       await _calls._publishShare(_room, _track, keys.name);
     } catch (_) {
       if (!isOver()) unawaited(_calls._endShare('Could not share that.'));

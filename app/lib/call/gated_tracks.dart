@@ -182,6 +182,22 @@ class GatedScreen extends LocalVideoTrack with _Gated {
     );
   }
 
+  /// Runs [unpublish], and keeps capturing. The kit lets go of a track together with its
+  /// publication, and the media library crashes when such a track is published again.
+  Future<void> keepWhile(Future<void> Function() unpublish) async {
+    _isKept = true;
+    try {
+      await unpublish();
+    } finally {
+      _isKept = false;
+    }
+  }
+
+  bool _isKept = false;
+
+  @override
+  Future<bool> dispose() async => !_isKept && await super.dispose();
+
   @override
   final bool Function() isAllowed;
 }

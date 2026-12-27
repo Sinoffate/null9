@@ -32,6 +32,9 @@ class SeparateShare {
 
   /// What it sends with now. They belong to its watch group.
   MediaKeys? _keys;
+
+  /// Those that it has got.
+  MediaKeys? _lent;
   Future<void> _work = Future.value();
   final Future<SharePlace?> Function() _askForPlace;
   final void Function() _onChanged;
@@ -89,7 +92,6 @@ class SeparateShare {
         before.takeBack(_part);
       }
       if (_isStopping || keys == null || _keys != keys) return;
-      unawaited(keys.lend(_part, keys.me));
       await _connect(keys);
     });
   }
@@ -124,6 +126,12 @@ class SeparateShare {
     }
     if (_isStopping || _keys != keys) return;
     if (place == null) return _tryAgain();
+    // Not before, because it could still send over the connection of the last group.
+    if (_lent != keys) {
+      _lent = keys;
+      await keys.lend(_part, keys.me);
+      if (_isStopping || _keys != keys) return;
+    }
     await _part.connect(
       address: place.server,
       token: place.token,
