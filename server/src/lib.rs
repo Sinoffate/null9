@@ -55,6 +55,7 @@ mod reactions;
 mod roles;
 mod servers;
 pub mod setup;
+mod sound;
 mod spacers;
 mod temporary;
 pub mod text;

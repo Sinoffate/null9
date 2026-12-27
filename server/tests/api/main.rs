@@ -21,6 +21,7 @@ mod profiles;
 mod reactions;
 mod setup;
 mod shares;
+mod sound;
 mod spacers;
 mod temporary;
 mod timeouts;

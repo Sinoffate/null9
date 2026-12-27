@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../call/voice_sound.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
@@ -372,6 +373,7 @@ class HttpNull9Api implements Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
     bool addsToGroup = false,
   }) => readAnswer(
     _ask(
@@ -383,6 +385,7 @@ class HttpNull9Api implements Null9Api {
         'group_id': ?groupId,
         if (overrides.isNotEmpty)
           'overrides': [for (final entry in overrides) entry.toJson()],
+        'sound': ?sound?.toJson(),
         // A server that can't do this refuses, so the channel is never too open.
         if (addsToGroup) 'follows_group': true,
       },

@@ -24,6 +24,7 @@ import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/overdue.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/steady_recording.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
 import 'plain_connection.dart';
@@ -656,36 +657,110 @@ void main() {
     });
   }, skip: !Platform.isLinux);
 
-  testWidgets('packet sizes say nothing about the voice', (tester) async {
-    Future<void> expectOneSize() async {
-      // The size settles once the connection knows how much it can carry.
-      await Future<void>.delayed(const Duration(seconds: 5));
-      final sent = await _voiceSent(a, const Duration(seconds: 5));
-      final packets = sent.fold(0, (sum, now) => sum + now.packets);
-      expect(packets, greaterThan(200), reason: 'The microphone hears nothing');
-      // Pauses take a few packets too, which all have one size of their own. So there are
-      // two sizes, and every look must add up to whole packets of those.
-      const inPause = 31;
-      final talking = sent.map((now) => now.bytes / now.packets).reduce(max);
-      expect(talking, greaterThan(200));
-      for (final now in sent) {
-        expect(
-          (now.bytes - inPause * now.packets) % (talking - inPause),
-          0,
-          reason: '$now, where a packet of talking has $talking bytes',
-        );
-      }
+  /// Checks that every packet of talking has the one size that [sound] stands for.
+  Future<void> expectOneSize([VoiceSound sound = const VoiceSound()]) async {
+    // The size settles once the connection knows how much it can carry.
+    await Future<void>.delayed(const Duration(seconds: 5));
+    final sent = await _voiceSent(a, const Duration(seconds: 5));
+    final packets = sent.fold(0, (sum, now) => sum + now.packets);
+    expect(packets, greaterThan(200), reason: 'The microphone hears nothing');
+    // Pauses take a few packets too, which all have one size of their own. So there are
+    // two sizes, and every look must add up to whole packets of those.
+    const inPause = 31;
+    // Encryption adds 30 bytes to a packet, of which there are 50 a second.
+    final talking = sound.kbps * 1000 ~/ 8 ~/ 50 + 30;
+    expect(sent.map((now) => now.bytes / now.packets).reduce(max), talking);
+    for (final now in sent) {
+      expect(
+        // There are no pauses in music.
+        sound.isForMusic
+            ? now.bytes - talking * now.packets
+            : (now.bytes - inPause * now.packets) % (talking - inPause),
+        0,
+        reason: '$now, where a packet of talking has $talking bytes',
+      );
     }
+  }
 
-    await bothJoin();
-    await expectOneSize();
+  Future<void> rebuildConnection() async {
     await a.room!.sendSimulateScenario(fullReconnect: true);
     await _until(
       'a is reconnecting',
       () => a.state.value.phase == CallPhase.reconnecting,
     );
     await _until('a is back', () => a.me?.isEncrypted ?? false);
+  }
+
+  testWidgets('packet sizes say nothing about the voice', (tester) async {
+    await bothJoin();
     await expectOneSize();
+    await rebuildConnection();
+    await expectOneSize();
+  });
+
+  for (final mode in SoundMode.values) {
+    testWidgets('packets keep one size with every sound: ${mode.name}', (
+      tester,
+    ) async {
+      final low = VoiceSound(mode: mode, kbps: VoiceSound.least);
+      final high = VoiceSound(mode: mode, kbps: VoiceSound.most);
+      await a.setSound(low);
+      await bothJoin();
+      final track = a.ownMicrophone;
+      await expectOneSize(low);
+      await a.setSound(high);
+      await expectOneSize(high);
+      expect(a.ownMicrophone, track, reason: 'Nothing is sent anew for it');
+      await rebuildConnection();
+      await expectOneSize(high);
+      expect(b.other!.isEncrypted, isTrue);
+    });
+  }
+
+  testWidgets('goes over to music and back during a call', (tester) async {
+    Future<String> settings() async {
+      final reports = await a.microphone!.sender!.getStats();
+      return reports.firstWhere((r) => r.type == 'codec').values['sdpFmtpLine']
+          as String;
+    }
+
+    Future<int> packetsPerSecond() async {
+      final sent = await _voiceSent(a, const Duration(seconds: 3));
+      return sent.fold(0, (sum, now) => sum + now.packets) ~/ 3;
+    }
+
+    a = LiveKitCallService(cleaner: _FakeCleaner());
+    await bothJoin();
+    final cleaner = a.noiseRemoval.cleaner;
+    expect(cleaner.status, CleanerStatus.cleaning);
+    const music = VoiceSound(mode: SoundMode.music, kbps: 128);
+    await a.setSound(music);
+    expect(a.state.value.isForMusic, isTrue);
+    expect(cleaner.status, CleanerStatus.off);
+    expect(a.builtInNoiseRemoval, isFalse);
+    await _until('b still hears a', () => b.other!.isTalking);
+    await expectOneSize(music);
+    expect(await settings(), allOf(contains('cbr=1'), isNot(contains('dtx'))));
+    // Closed, it still sends, but little.
+    await a.setMuted(true);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final quiet = await _voiceSent(a, const Duration(seconds: 3));
+    for (final now in quiet) {
+      expect(now.bytes / now.packets, lessThan(50));
+    }
+    expect(b.other!.isMuted, isTrue);
+    await a.setMuted(false);
+    await _until('b hears a again', () => b.other!.isTalking);
+    await expectOneSize(music);
+
+    await a.setSound(const VoiceSound());
+    expect(a.state.value.isForMusic, isFalse);
+    expect(cleaner.status, CleanerStatus.cleaning);
+    await expectOneSize();
+    expect(await settings(), allOf(contains('cbr=1'), contains('usedtx=1')));
+    await a.setMuted(true);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await packetsPerSecond(), lessThan(10));
   });
 
   testWidgets('almost nothing is sent while muted', (tester) async {

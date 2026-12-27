@@ -98,6 +98,15 @@ void main() {
         },
       ): 'gave Staff room the emoji 🎮 and took the color of Staff room away',
       entry(
+        'channel_updated',
+        channel: 'room',
+        details: {
+          ...change('sound_mode', 'voice', 'music'),
+          ...change('sound_kbps', 96, 192),
+        },
+      ): 'set the sound of Staff room to music and set the bitrate of Staff '
+          'room to 192 kbps',
+      entry(
         'group_updated',
         group: 'staff',
         details: change('name', 'Crew', 'Staff'),
