@@ -166,7 +166,10 @@ void main() {
       await tester.enterText(field('Username'), ' Ann ');
       await tester.enterText(field('Password'), 'long enough');
       await tapOn(tester, button('Join server'));
-      expect(api.log.first, 'sign in ann');
+      expect(api.log.where((asked) => asked != 'close').take(2), [
+        'about',
+        'sign in ann',
+      ]);
       expect(find.text('nullHybrid'), findsOneWidget);
       expect(store.saved, isNotNull);
     });
@@ -193,14 +196,20 @@ void main() {
 
     Future<void> useInvite(WidgetTester tester) async {
       await tapOn(tester, button('I have an invite'));
-      await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      await tester.enterText(
+        field('Invite or setup code'),
+        'voice.example.org#c0de',
+      );
       await tapOn(tester, button('Continue'));
     }
 
     testWidgets('makes an account from an invite', (tester) async {
       await open(tester, isSignedIn: false, size: _phone);
       await tapOn(tester, button('I have an invite'));
-      await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      await tester.enterText(
+        field('Invite or setup code'),
+        'voice.example.org#c0de',
+      );
       expect(api.log, isEmpty, reason: 'nobody pressed Continue yet');
       await tapOn(tester, button('Continue'));
       expect(api.log.first, 'about');
@@ -213,6 +222,124 @@ void main() {
       await tester.ensureVisible(button('Make account'));
       await tapOn(tester, button('Make account'));
       expect(api.log, contains('register ann as Ann B with c0de'));
+    });
+
+    group('on a server without accounts', () {
+      const password = 'Password, at least 10 characters';
+
+      Future<void> tapInView(WidgetTester tester, String label) async {
+        await tester.ensureVisible(button(label));
+        await tapOn(tester, button(label));
+      }
+
+      Future<void> join(WidgetTester tester, {String typed = 'short'}) async {
+        api.host = const HostInfo(needsSetup: true);
+        await open(tester, isSignedIn: false, size: _phone);
+        await tester.enterText(field('Server address'), 'voice.example.org');
+        await tester.enterText(field('Username'), 'Ann');
+        await tester.enterText(field('Password'), typed);
+        await tapInView(tester, 'Join server');
+      }
+
+      testWidgets('makes the first account with the setup code', (
+        tester,
+      ) async {
+        await join(tester);
+        expect(api.log, [
+          'about',
+          'close',
+        ], reason: 'the password was not sent');
+        expect(find.text('Set up this server'), findsOneWidget);
+        expect(
+          find.textContaining('voice.example.org is new and has no accounts'),
+          findsOneWidget,
+        );
+        await tester.enterText(field('Setup code'), ' a1b2-c3d4 ');
+        await tapInView(tester, 'Make account');
+        expect(
+          find.text('The password needs at least 10 characters.'),
+          findsOneWidget,
+        );
+        expect(api.log, ['about', 'close']);
+
+        await tester.enterText(field(password), 'long enough');
+        await tapInView(tester, 'Make account');
+        expect(
+          api.log,
+          contains('set up with a1b2-c3d4 for ann as null, long enough'),
+        );
+        expect(find.text('nullHybrid'), findsOneWidget);
+      });
+
+      testWidgets('takes the code from where an invite goes', (tester) async {
+        api.host = const HostInfo(needsSetup: true);
+        await open(tester, isSignedIn: false, size: _phone);
+        await useInvite(tester);
+        expect(find.text('Set up this server'), findsOneWidget);
+        await tester.enterText(field('Username'), 'ann');
+        await tester.enterText(field(password), 'long enough');
+        await tapInView(tester, 'Back');
+        expect(find.text('voice.example.org#c0de'), findsOneWidget);
+        await tapInView(tester, 'Continue');
+        // Someone may paste the whole line again.
+        await tester.enterText(field('Setup code'), 'voice.example.org#c0de');
+        await tapInView(tester, 'Make account');
+        expect(
+          api.log,
+          contains('set up with c0de for ann as null, long enough'),
+        );
+      });
+
+      testWidgets('can show the password', (tester) async {
+        await join(tester);
+        bool isHidden() =>
+            tester.widget<EditableText>(field(password)).obscureText;
+        expect(isHidden(), isTrue);
+        await tester.ensureVisible(find.byTooltip('Show password'));
+        await tapOn(tester, find.byTooltip('Show password'));
+        expect(isHidden(), isFalse);
+        await tapOn(tester, find.byTooltip('Hide password'));
+        expect(isHidden(), isTrue);
+      });
+
+      testWidgets('keeps what was typed when the code is wrong', (
+        tester,
+      ) async {
+        await join(tester, typed: 'long enough');
+        await tester.enterText(field('Setup code'), 'wrong');
+        api.failure = const ApiException(ApiProblem.forbidden, 'Not right.');
+        await tapInView(tester, 'Make account');
+        expect(find.text('Not right.'), findsOneWidget);
+        expect(find.text('Set up this server'), findsOneWidget);
+        expect(find.text('wrong'), findsOneWidget);
+        expect(find.text('Ann'), findsOneWidget);
+      });
+
+      testWidgets('leads to signing in when someone else was first', (
+        tester,
+      ) async {
+        await join(tester, typed: 'long enough');
+        api.failure = const ApiException(ApiProblem.conflict, 'Already done.');
+        await tapInView(tester, 'Make account');
+        expect(find.text('Join a server'), findsOneWidget);
+        expect(find.text('Already done.'), findsOneWidget);
+        expect(
+          tester.widget<EditableText>(field('Server address')).controller.text,
+          'voice.example.org',
+        );
+        expect(find.text('Ann'), findsOneWidget);
+      });
+
+      testWidgets('fits a small phone with large text', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final handle = tester.ensureSemantics();
+        await join(tester);
+        expect(tester.takeException(), isNull);
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        handle.dispose();
+      });
     });
 
     testWidgets('says who runs a server before anyone types', (tester) async {
@@ -305,7 +432,10 @@ void main() {
       await open(tester, isSignedIn: false, size: _phone);
       await tester.ensureVisible(button('I have an invite'));
       await tapOn(tester, button('I have an invite'));
-      await tester.enterText(field('Invite'), 'voice.example.org#c0de');
+      await tester.enterText(
+        field('Invite or setup code'),
+        'voice.example.org#c0de',
+      );
       await tester.ensureVisible(button('Continue'));
       await tapOn(tester, button('Continue'));
       expect(tester.takeException(), isNull);
