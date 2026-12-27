@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/state/known_devices.dart';
@@ -755,12 +756,15 @@ void main() {
     test('get a place for a share from the server', () async {
       await start();
       await session.joinCall(channel('workshop'));
-      final ask = calls.joined!.askToShare!;
+      final askToShare = calls.joined!.askToShare!;
+      Future<SharePlace?> ask() => askToShare(withSound: false);
       expect(await ask(), (
         server: 'wss://share.example',
         token: 'share token',
       ));
       expect(api.log, contains('share workshop'));
+      await askToShare(withSound: true);
+      expect(api.log, contains('share workshop with sound'));
 
       for (final problem in ApiProblem.values) {
         api.failure = ApiException(problem, 'Why.');

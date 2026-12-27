@@ -155,7 +155,8 @@ abstract interface class Null9Api {
   Future<CallGrant> joinCall(String channelId);
 
   /// Asks for a second connection to the call, which only sends what this device shares.
-  Future<ShareGrant> shareInCall(String channelId);
+  /// With [withSound], it may send sound too, if this person may speak there.
+  Future<ShareGrant> shareInCall(String channelId, {bool withSound = false});
 
   /// Asks for a connection that only receives shares, for someone who is not in the call.
   /// The server gives it once this device is among those who watch one there.

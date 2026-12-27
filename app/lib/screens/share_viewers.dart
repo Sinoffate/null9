@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../call/watching.dart';
+import '../call/call_service.dart';
+import '../call/watching.dart' hide Watching;
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'call_places.dart';
@@ -33,6 +34,8 @@ class OwnSharePanel extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         minimumSize: const Size(48, 44),
       );
+      final CallState(:isStreaming, :isSharingSound) =
+          session.calls.state.value;
       return Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -46,12 +49,19 @@ class OwnSharePanel extends StatelessWidget {
             Row(
               spacing: 8,
               children: [
-                Icon(Icons.monitor, size: 18, color: palette.listAccent),
+                Icon(
+                  isStreaming ? Icons.cast : Icons.monitor,
+                  size: 18,
+                  color: palette.listAccent,
+                ),
                 Expanded(
                   child: Text(
-                    session.calls.state.value.isSharingSound
-                        ? 'You share your screen and sound'
-                        : 'You share your screen',
+                    '${isStreaming ? 'You stream from OBS' : 'You share your screen'}'
+                    '${isSharingSound
+                        ? isStreaming
+                              ? ' with sound'
+                              : ' and sound'
+                        : ''}',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,

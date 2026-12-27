@@ -81,6 +81,58 @@ void main() {
     });
   });
 
+  test('tells the program how to take a stream', () {
+    run((time) {
+      (int, int)? size;
+      part
+          .receive('a:b:share', _limits, port: 47009, password: 'p')
+          .then((begun) => size = begun);
+      part
+        ..setKey(3, Uint8List(32)..[0] = 1, Uint8List(32)..[0] = 2)
+        ..connect(
+          address: 'wss://a.example',
+          token: 'token',
+          track: 'watch:g',
+          sound: 'watch-sound:g',
+        )
+        ..hold(isHeld: true)
+        ..hold(isHeld: false);
+      time.flushMicrotasks();
+      expect(program.commands, [
+        {
+          'receive': {
+            'name': 'a:b:share',
+            'limits': {'frame_rate': 60, 'height': 1080, 'kbps': 8000},
+          },
+        },
+        {
+          'open': {'port': 47009, 'password': 'p'},
+        },
+        {
+          'key': {
+            'slot': 3,
+            'key': '01'.padRight(64, '0'),
+            'sound': '02'.padRight(64, '0'),
+          },
+        },
+        {
+          'connect': {
+            'address': 'wss://a.example',
+            'token': 'token',
+            'track': 'watch:g',
+            'sound': 'watch-sound:g',
+          },
+        },
+        {'hold': true},
+        {'hold': false},
+      ]);
+      expect(size, isNull);
+      program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+      time.flushMicrotasks();
+      expect(size, (1920, 1080));
+    });
+  });
+
   test('asks for nothing that the program would refuse', () {
     expect(
       PartLimits.within(frameRate: 5000, height: 1, kbps: 0),
@@ -171,7 +223,10 @@ void main() {
       program
         ..say({'is': 'connected'})
         ..say({'is': 'encrypted'})
-        ..say({'is': 'lost'});
+        ..say({'is': 'lost'})
+        ..say({'is': 'problem', 'what': 'password'})
+        ..say({'is': 'problem', 'what': 'settings'})
+        ..say({'is': 'problem', 'what': 'key_frames'});
       time.flushMicrotasks();
       expect(reports, ShareReport.values);
     });
@@ -200,6 +255,7 @@ void main() {
       '{"is":"dancing"}\n',
       '{"is":"done","n":9}\n',
       '{"is":"ended","why":"boredom"}\n',
+      '{"is":"problem","what":"boredom"}\n',
       '{"is":"chosen","width":-1,"height":2}\n',
       '[]\n',
       '{' * 2000,

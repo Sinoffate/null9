@@ -10,12 +10,14 @@ import 'share_part.dart';
 class SeparateShare {
   /// Takes over a program that has just started. [_askForPlace] gives null when the server
   /// has no place for it right now, and throws a [CallException] when this person may not
-  /// share. [_onChanged] runs when [isEncrypted] or [height] may have changed.
+  /// share. [_onChanged] runs when [isEncrypted] or [height] may have changed, and
+  /// [_onProblem] with what to change in OBS.
   SeparateShare({
     required this.name,
     required this._part,
     required this._askForPlace,
     required this._onChanged,
+    this._onProblem,
   }) {
     _part.reports.listen(_onReport);
     unawaited(_part.ended.then(_onEnd));
@@ -32,9 +34,13 @@ class SeparateShare {
 
   /// What it sends with now. They belong to its watch group.
   MediaKeys? _keys;
+
+  /// The name of the sound that goes along.
+  String? _sound;
   Future<void> _work = Future.value();
   final Future<SharePlace?> Function() _askForPlace;
   final void Function() _onChanged;
+  final void Function(String problem)? _onProblem;
 
   final _ended = Completer<String?>();
   PartLimits? _limits;
@@ -42,11 +48,17 @@ class SeparateShare {
   Timer? _giveUp;
   bool _isStopping = false;
   bool _isSending = false;
+  bool _isStream = false;
+  bool _isHeld = false;
 
   /// Why we stopped it, in words for the person.
   String? _problem;
 
-  /// How many lines the chosen screen or window has. Null until there is one.
+  /// Whether it passes on what OBS sends.
+  bool get isStream => _isStream;
+
+  /// How many lines the chosen screen or window, or the stream has. Null until there is
+  /// one.
   int? get height => _height;
   int? _height;
 
@@ -67,7 +79,24 @@ class SeparateShare {
   /// sends nothing before [use].
   Future<bool> start(PartLimits limits) async {
     _limits = limits;
-    final chosen = await _part.choose(name, limits);
+    return _begin(await _part.choose(name, limits));
+  }
+
+  /// Waits for OBS to stream to this [port] with this [password]. False if it was stopped
+  /// first. It sends nothing before [use].
+  Future<bool> receive(
+    PartLimits limits, {
+    required int port,
+    required String password,
+  }) async {
+    _limits = limits;
+    _isStream = true;
+    return _begin(
+      await _part.receive(name, limits, port: port, password: password),
+    );
+  }
+
+  bool _begin((int, int)? chosen) {
     if (chosen == null || _isStopping) return false;
     _height = chosen.$2;
     _onChanged();
@@ -75,11 +104,12 @@ class SeparateShare {
   }
 
   /// From now on, the picture goes out under the name of [keys] and with nothing else. With
-  /// null, nothing goes out.
-  void use(MediaKeys? keys) {
+  /// null, nothing goes out. The sound of a stream goes out under the name [sound].
+  void use(MediaKeys? keys, {String? sound}) {
     final before = _keys;
     if (keys == before) return;
     _keys = keys;
+    _sound = sound;
     _isSending = false;
     _nextTry?.cancel();
     _work = _work.then((_) async {
@@ -89,9 +119,25 @@ class SeparateShare {
         before.takeBack(_part);
       }
       if (_isStopping || keys == null || _keys != keys) return;
-      unawaited(keys.lend(_part, keys.me));
+      unawaited(keys.lend(_part, keys.me, sound: sound));
       await _connect(keys);
     });
+  }
+
+  /// Connects anew, because the server now allows more than before.
+  void connectAgain() {
+    final keys = _keys;
+    if (keys == null || _isStopping) return;
+    _work = _work.then((_) async {
+      if (_keys == keys && !_isStopping) await _connect(keys);
+    });
+  }
+
+  /// Leaves out all pictures of a stream, or goes on.
+  void hold({required bool isHeld}) {
+    if (isHeld == _isHeld) return;
+    _isHeld = isHeld;
+    unawaited(_part.hold(isHeld: isHeld));
   }
 
   void limit(PartLimits limits) {
@@ -128,6 +174,7 @@ class SeparateShare {
       address: place.server,
       token: place.token,
       track: keys.me,
+      sound: _sound,
     );
   }
 
@@ -160,6 +207,21 @@ class SeparateShare {
       case ShareReport.lost:
         _isSending = false;
         _tryAgain();
+      case ShareReport.wrongPassword:
+        _onProblem?.call(
+          'OBS tried to connect with another password. Copy the one here into '
+          'its Bearer Token.',
+        );
+      case ShareReport.wrongSettings:
+        _onProblem?.call(
+          'Null9 can only pass on H.264. In OBS, choose an H.264 encoder, the '
+          'color format NV12, and no simulcast.',
+        );
+      case ShareReport.fewKeyFrames:
+        _onProblem?.call(
+          'New viewers wait long for the picture. In OBS, set Keyframe '
+          'Interval to 1 s.',
+        );
     }
     _onChanged();
   }
@@ -172,12 +234,26 @@ class SeparateShare {
     _ended.complete(switch (end) {
       ShareEnd.stopped ||
       ShareEnd.nothingChosen ||
-      ShareEnd.captureEnded => _problem,
+      ShareEnd.captureEnded ||
+      ShareEnd.streamEnded => _problem,
+      ShareEnd.portTaken =>
+        'Another program uses the address for OBS. Close it, and then try '
+            'again.',
+      ShareEnd.tooTall =>
+        'Your stream ended, because this server allows at most '
+            '${_limits?.height} lines. In OBS, lower the output resolution.',
+      ShareEnd.tooFast =>
+        'Your stream ended, because this server allows at most '
+            '${_limits?.frameRate} frames per second. Lower them in OBS.',
+      ShareEnd.tooMuchData =>
+        'Your stream ended, because this server allows at most '
+            '${_limits?.kbps} kilobits per second. In OBS, lower the bitrate.',
       ShareEnd.notEncrypted =>
         'Your share ended, because its encryption did not work.',
       ShareEnd.broken || ShareEnd.crashed =>
         _problem ??
-            'Your share ended, because the program that captures your screen '
+            'Your share ended, because the program that '
+                '${_isStream ? 'takes your stream' : 'captures your screen'} '
                 'stopped working.',
     });
   }

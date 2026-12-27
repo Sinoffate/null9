@@ -32,6 +32,13 @@ use crate::protocol::{KEY_SLOTS, Key, Limits, Report, Token, Why};
 /// How long the media server may take to agree on a codec.
 const AGREEING: Duration = Duration::from_secs(10);
 
+/// The most that WebRTC may look for, in kilobits per second. A server without a limit of its
+/// own allows more, but WebRTC then tests the connection with that much.
+const MOST_KBPS: u32 = 100_000;
+
+/// Twice what most people stream with.
+const FIRST_STREAM_KBPS: u32 = 12_000;
+
 /// As in docs/watch-keys.md, for the sound of every share.
 const SOUND_KBPS: u64 = 160;
 
@@ -445,7 +452,7 @@ impl Share {
                 VideoEncoderBackend::Auto
             },
             video_encoding: Some(VideoEncoding {
-                max_bitrate: u64::from(limits.kbps) * 1000,
+                max_bitrate: u64::from(first_kbps(limits, is_stream)) * 1000,
                 max_framerate: f64::from(limits.frame_rate),
             }),
             simulcast: false,
@@ -552,10 +559,16 @@ fn is_broken(event: &RoomEvent) -> bool {
     )
 }
 
+/// What to begin with. WebRTC takes most of it for granted until it has found out more, and a
+/// stream has its size already, whatever the server allows.
+fn first_kbps(limits: Limits, is_stream: bool) -> u32 {
+    limits.kbps.min(if is_stream { FIRST_STREAM_KBPS } else { MOST_KBPS })
+}
+
 fn limit(sender: &RtpSender, limits: Limits) {
     let mut parameters = sender.parameters();
     for encoding in &mut parameters.encodings {
-        encoding.max_bitrate = Some(u64::from(limits.kbps) * 1000);
+        encoding.max_bitrate = Some(u64::from(limits.kbps.min(MOST_KBPS)) * 1000);
         encoding.max_framerate = Some(f64::from(limits.frame_rate));
     }
     // It can only fail when the connection is on its way out.

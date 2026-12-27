@@ -79,9 +79,11 @@ class CallEncryption extends E2EEManager {
       <String, ({String sender, TrackSource source, MediaKeys keys})>{};
 
   /// Makes a place for keys that we send something with. [onChanged] runs when new ones
-  /// are in use, and [onFailed] when something cannot be encrypted.
+  /// are in use, and [onFailed] when something cannot be encrypted. Another program that
+  /// sends with them can send [sound] too.
   SentKeys sendWith(
     String name, {
+    String? sound,
     required void Function() onChanged,
     required void Function() onFailed,
   }) {
@@ -97,6 +99,7 @@ class CallEncryption extends E2EEManager {
         },
       ),
       onFailed,
+      sound,
     );
   }
 
@@ -591,12 +594,15 @@ class CallEncryption extends E2EEManager {
 
 /// Keys that some of our tracks are sent with, in place of those of the call.
 class SentKeys {
-  SentKeys._(this.name, this.keys, this._onFailed);
+  SentKeys._(this.name, this.keys, this._onFailed, this.sound);
 
   /// What such a track must be called.
   final String name;
   final MediaKeys keys;
   final void Function() _onFailed;
+
+  /// The name of the sound that goes along, and of its key, if [keys] has that too.
+  final String? sound;
   int? _slot;
 
   /// Whether the media library has switched to the key of [epoch].

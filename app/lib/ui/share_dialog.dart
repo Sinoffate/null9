@@ -42,6 +42,7 @@ class ShareDialog extends StatefulWidget {
     this.limitsInWords,
     this.channelName,
     this.startsWithSound,
+    this.offersStream = false,
     this.sendTest,
   });
 
@@ -56,6 +57,9 @@ class ShareDialog extends StatefulWidget {
 
   /// Whether the sound is on at first. Null in a test call, which can't share it.
   final bool? startsWithSound;
+
+  /// Whether to offer [ShareSource.obs] too.
+  final bool offersStream;
 
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
@@ -158,6 +162,17 @@ class _ShareDialogState extends State<ShareDialog> {
   }
 
   void _share(ShareSource source) {
+    if (source == ShareSource.obs) {
+      return Navigator.pop(
+        context,
+        ShareChoice(
+          source,
+          _advice.frameRate,
+          null,
+          maxKbps: _upload == null ? null : _advice.kbps,
+        ),
+      );
+    }
     final frameRate = parseFrameRate(_frameRate.text);
     final (height, isHeightValid) = parseHeight(_height.text);
     if (frameRate == null || !isHeightValid) {
@@ -222,6 +237,7 @@ class _ShareDialogState extends State<ShareDialog> {
   Widget build(BuildContext context) {
     final sources = _sources;
     final source = _source;
+    final isStream = source == ShareSource.obs;
     return AlertDialog(
       title: const Text('Share your screen'),
       scrollable: true,
@@ -249,15 +265,24 @@ class _ShareDialogState extends State<ShareDialog> {
               child: SingleChildScrollView(
                 child: Column(
                   children: [
-                    for (final other in sources ?? const <ShareSource>[])
+                    for (final other in [
+                      ...?sources,
+                      if (widget.offersStream) ShareSource.obs,
+                    ])
                       ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          other.kind == ShareKind.screen
-                              ? Icons.monitor
-                              : Icons.web_asset,
-                        ),
+                        leading: Icon(switch (other.kind) {
+                          ShareKind.screen => Icons.monitor,
+                          ShareKind.window => Icons.web_asset,
+                          ShareKind.stream => Icons.cast,
+                        }),
                         title: Text(other.name),
+                        subtitle: other == ShareSource.obs
+                            ? const Text(
+                                'Picture and sound as OBS on this computer '
+                                'makes them',
+                              )
+                            : null,
                         selected: other == source,
                         trailing: other == source
                             ? const Icon(Icons.check)
@@ -268,7 +293,7 @@ class _ShareDialogState extends State<ShareDialog> {
                 ),
               ),
             ),
-            if (_offersSound)
+            if (_offersSound && !isStream)
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 secondary: const Icon(Icons.volume_up_outlined),
@@ -277,45 +302,50 @@ class _ShareDialogState extends State<ShareDialog> {
                 value: _withSound,
                 onChanged: (isOn) => setState(() => _withSound = isOn),
               ),
-            const SizedBox(height: 12),
-            RadioGroup<ShareAim>(
-              groupValue: _aim,
-              onChanged: (aim) => setState(() {
-                _aim = aim!;
-                _advise();
-              }),
-              child: const Column(
-                children: [
-                  RadioListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: ShareAim.detail,
-                    title: Text('Sharp text, for code and documents'),
-                  ),
-                  RadioListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: ShareAim.motion,
-                    title: Text('Smooth motion, for games and video'),
-                  ),
-                ],
+            if (!isStream) ...[
+              const SizedBox(height: 12),
+              RadioGroup<ShareAim>(
+                groupValue: _aim,
+                onChanged: (aim) => setState(() {
+                  _aim = aim!;
+                  _advise();
+                }),
+                child: const Column(
+                  children: [
+                    RadioListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: ShareAim.detail,
+                      title: Text('Sharp text, for code and documents'),
+                    ),
+                    RadioListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: ShareAim.motion,
+                      title: Text('Smooth motion, for games and video'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _frameRate,
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() => _isByHand = true),
-              decoration: const InputDecoration(labelText: 'Frames per second'),
-            ),
-            const SizedBox(height: 16),
-            TextField(
-              controller: _height,
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() => _isByHand = true),
-              decoration: const InputDecoration(
-                labelText: 'Picture height',
-                helperText: 'Such as 1080 or 1440. Leave empty for full size.',
+              const SizedBox(height: 12),
+              TextField(
+                controller: _frameRate,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() => _isByHand = true),
+                decoration: const InputDecoration(
+                  labelText: 'Frames per second',
+                ),
               ),
-            ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _height,
+                keyboardType: TextInputType.number,
+                onChanged: (_) => setState(() => _isByHand = true),
+                decoration: const InputDecoration(
+                  labelText: 'Picture height',
+                  helperText:
+                      'Such as 1080 or 1440. Leave empty for full size.',
+                ),
+              ),
+            ],
             if (widget.limitsInWords case final limits?) Text(limits),
             if (_problem case final problem?)
               Text(
@@ -337,39 +367,41 @@ class _ShareDialogState extends State<ShareDialog> {
                 ],
               ),
             ],
-            const SizedBox(height: 12),
-            Semantics(
-              container: true,
-              liveRegion: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            if (!isStream) ...[
+              const SizedBox(height: 12),
+              Semantics(
+                container: true,
+                liveRegion: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Recommended: ${_advice.height} lines at '
+                      '${_advice.frameRate} frames per second',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    Text(_aboutAdvice),
+                  ],
+                ),
+              ),
+              Wrap(
+                spacing: 8,
                 children: [
-                  Text(
-                    'Recommended: ${_advice.height} lines at '
-                    '${_advice.frameRate} frames per second',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  Text(_aboutAdvice),
+                  if (_isByHand)
+                    TextButton(
+                      onPressed: () => setState(_useAdvice),
+                      child: const Text('Use recommended'),
+                    ),
+                  if (widget.sendTest != null)
+                    TextButton(
+                      onPressed: _check == null
+                          ? () => setState(() => unawaited(_checkUpload()))
+                          : null,
+                      child: const Text('Check again'),
+                    ),
                 ],
               ),
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                if (_isByHand)
-                  TextButton(
-                    onPressed: () => setState(_useAdvice),
-                    child: const Text('Use recommended'),
-                  ),
-                if (widget.sendTest != null)
-                  TextButton(
-                    onPressed: _check == null
-                        ? () => setState(() => unawaited(_checkUpload()))
-                        : null,
-                    child: const Text('Check again'),
-                  ),
-              ],
-            ),
+            ],
           ],
         ),
       ),
@@ -381,7 +413,11 @@ class _ShareDialogState extends State<ShareDialog> {
         FilledButton(
           onPressed: source == null ? null : () => _share(source),
           child: Text(
-            source == null ? 'Share' : 'Share ${source.name}',
+            switch (source) {
+              null => 'Share',
+              ShareSource.obs => 'Continue',
+              _ => 'Share ${source.name}',
+            },
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

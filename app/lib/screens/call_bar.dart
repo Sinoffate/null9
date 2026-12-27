@@ -6,8 +6,11 @@ import '../call/call_service.dart';
 import '../call/watching.dart' hide Watching;
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../state/stream_password.dart';
+import '../state/system_secret.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
+import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
 import 'call_places.dart';
@@ -18,7 +21,9 @@ import 'watching_view.dart';
 import 'who_is_here.dart';
 
 bool canShare(CallService calls) =>
-    calls.shareSupport.screens || calls.shareSupport.windows;
+    calls.shareSupport.screens ||
+    calls.shareSupport.windows ||
+    calls.shareSupport.streams;
 
 /// Runs [action] and shows why it did not work out.
 Future<void> attemptCall(
@@ -47,11 +52,24 @@ Future<void> pickShare(
       limits: session.shareLimits,
       limitsInWords: _inWords(session.screenLimits),
       channelName: session.callChannel?.name,
+      offersStream: session.calls.shareSupport.streams,
       startsWithSound: settings.choice<bool>(_shareSound) ?? false,
       sendTest: session.api.testUpload,
     ),
   );
   if (choice == null || !context.mounted) return;
+  if (choice.source == ShareSource.obs) {
+    return showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => StreamDialog(
+        calls: session.calls,
+        password: StreamPassword(SystemSecret.streamPassword(settings)),
+        kbps: choice.maxKbps,
+        limitsInWords: _inWords(session.screenLimits, isStream: true),
+      ),
+    );
+  }
   if (choice.withSound case final withSound?) {
     settings.setChoice(_shareSound, withSound ? true : null);
   }
@@ -67,7 +85,7 @@ Future<void> pickShare(
   );
 }
 
-String? _inWords(ScreenLimits limits) {
+String? _inWords(ScreenLimits limits, {bool isStream = false}) {
   final all = [
     if (limits.maxHeight case final height?) '$height lines',
     if (limits.maxFps case final rate?) '$rate frames per second',
@@ -75,8 +93,8 @@ String? _inWords(ScreenLimits limits) {
   ];
   return all.isEmpty
       ? null
-      : 'This server allows at most ${all.join(', ')}. Anything above that is '
-            'lowered.';
+      : 'This server allows at most ${all.join(', ')}. Anything above that '
+            '${isStream ? 'ends the stream' : 'is lowered'}.';
 }
 
 /// What a person can do to their call right now, by a button or by a hotkey. Null is what

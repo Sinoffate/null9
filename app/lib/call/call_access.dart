@@ -29,22 +29,24 @@ class CallAccess {
   });
 
   /// For a call through a Null9 server, which gave out [server] and [token]. [askToShare]
-  /// asks it for a place for a share. It gives null when there is none right now.
+  /// asks it for a place for a share, which may send sound too if the person may speak. It
+  /// gives null when there is none right now.
   factory CallAccess.withCallKeys({
     required String server,
     required String token,
     required KeyChannel keys,
-    Future<SharePlace?> Function()? askToShare,
+    Future<SharePlace?> Function({required bool withSound})? askToShare,
   }) => CallAccess._(
     server: _address(server),
     token: token.trim(),
     keys: keys,
     askToShare: askToShare == null
         ? null
-        : () async => switch (await askToShare()) {
-            final place? => checked(place),
-            null => null,
-          },
+        : ({required withSound}) async =>
+              switch (await askToShare(withSound: withSound)) {
+                final place? => checked(place),
+                null => null,
+              },
   );
 
   /// The same place, if we may connect to it. Otherwise throws a [CallAccessException].
@@ -117,7 +119,7 @@ class CallAccess {
   final KeyChannel? keys;
 
   /// Null where a separate program can't share.
-  final Future<SharePlace?> Function()? askToShare;
+  final Future<SharePlace?> Function({required bool withSound})? askToShare;
 
   // The token and key are left out so that they cannot end up in a log.
   @override

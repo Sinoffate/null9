@@ -21,6 +21,7 @@ void main() {
   late Future<SharePlace?> Function() askForPlace;
   late int asked;
   late int changes;
+  late List<String> problems;
 
   /// How it ended: what to tell the person, or 'nothing'. Null while it runs.
   String? end;
@@ -37,6 +38,7 @@ void main() {
     program = FakeProgram();
     asked = changes = 0;
     end = null;
+    problems = [];
     askForPlace = () async => _place;
     keys = keysOf('watch:g', 7);
     share = SeparateShare(
@@ -47,6 +49,7 @@ void main() {
         return askForPlace();
       },
       onChanged: () => changes++,
+      onProblem: problems.add,
     );
     share.ended.then((why) => end = why ?? 'nothing');
     time.flushMicrotasks();
@@ -105,6 +108,105 @@ void main() {
           }),
         ),
       );
+    });
+  });
+
+  group('a stream from OBS', () {
+    /// Waits for it, and then lets it begin.
+    void stream(FakeAsync time, {bool begins = true}) {
+      share
+          .receive(_limits, port: 47009, password: 'p')
+          .then((_) => share.use(keys, sound: 'watch-sound:g'))
+          .ignore();
+      time.flushMicrotasks();
+      if (!begins) return;
+      program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+      time.flushMicrotasks();
+      program
+        ..say({'is': 'connected'})
+        ..say({'is': 'encrypted'});
+      time.flushMicrotasks();
+    }
+
+    test('connects once it has begun, with its sound', () {
+      run((time) {
+        stream(time, begins: false);
+        expect(share.isStream, isTrue);
+        expect(asked, 0);
+        expect(program.commands.map(nameOf), ['receive', 'open']);
+        stream(time);
+        expect(share.height, 1080);
+        expect(share.isEncrypted, isTrue);
+        expect('${program.commands}', contains('sound: watch-sound:g'));
+      });
+    });
+
+    test('says what to change in OBS, and goes on', () {
+      run((time) {
+        stream(time, begins: false);
+        for (final (what, words) in [
+          ('password', 'Bearer Token'),
+          ('settings', 'H.264'),
+          ('key_frames', 'Keyframe Interval'),
+        ]) {
+          program.say({'is': 'problem', 'what': what});
+          time.flushMicrotasks();
+          expect(problems.last, contains(words));
+        }
+        expect(end, isNull);
+      });
+    });
+
+    test('says why it ended, unless the person ended it in OBS', () {
+      for (final (why, words) in [
+        ('stream_ended', 'nothing'),
+        ('port_taken', 'Another program'),
+        ('too_tall', '720 lines'),
+        ('too_fast', '30 frames'),
+        ('too_much_data', '8000 kilobits'),
+        ('not_understood', 'takes your stream'),
+      ]) {
+        run((time) {
+          stream(time);
+          share.limit(const PartLimits(frameRate: 30, height: 720, kbps: 8000));
+          program
+            ..say({'is': 'ended', 'why': why})
+            ..end();
+          time.flushMicrotasks();
+          expect(end, contains(words));
+        });
+      }
+    });
+
+    test('pauses and goes on', () {
+      run((time) {
+        stream(time);
+        program.heard.clear();
+        for (final isHeld in [false, true, true, false]) {
+          share.hold(isHeld: isHeld);
+        }
+        time.flushMicrotasks();
+        expect(program.commands, [
+          {'hold': true},
+          {'hold': false},
+        ]);
+      });
+    });
+
+    test('connects again when more is allowed', () {
+      run((time) {
+        stream(time);
+        program.heard.clear();
+        share.connectAgain();
+        time.flushMicrotasks();
+        expect(asked, 2);
+        expect(program.commands.map(nameOf), ['connect']);
+        share
+          ..stop()
+          ..connectAgain();
+        time.flushMicrotasks();
+        expect(asked, 2);
+      });
     });
   });
 
