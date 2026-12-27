@@ -12,7 +12,7 @@ typedef _Owner = ({String server, String account});
 class DeviceKeys {
   DeviceKeys(this._store);
 
-  final DeviceKeyStore _store;
+  final SecretStore _store;
 
   /// Runs one use of the store after another, because each account's key is in one entry.
   Future<void> _last = Future.value();
@@ -22,7 +22,7 @@ class DeviceKeys {
 
   /// The place for the key of one account. No other account ever gets that key, so that
   /// nobody can link them.
-  DeviceKeyStore of(ServerAddress server, String accountId) =>
+  SecretStore of(ServerAddress server, String accountId) =>
       _KeyOfAccount(this, (server: '$server', account: accountId));
 
   Future<T> _inTurn<T>(Future<T> Function() action) {
@@ -67,7 +67,7 @@ class DeviceKeys {
   }
 }
 
-class _KeyOfAccount implements DeviceKeyStore {
+class _KeyOfAccount implements SecretStore {
   const _KeyOfAccount(this._keys, this._owner);
 
   final DeviceKeys _keys;
@@ -91,7 +91,7 @@ class _KeyOfAccount implements DeviceKeyStore {
     try {
       final keys = await _keys._read();
       if (keys.remove(_owner) != null || keys.isEmpty) await _keys._write(keys);
-    } on DeviceKeyStoreException {
+    } on SecretStoreException {
       // Nothing to erase if nothing was ever saved.
       if (_keys._store.wasSaved) rethrow;
     }

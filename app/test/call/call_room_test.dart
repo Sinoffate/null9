@@ -28,7 +28,7 @@ void main() {
       );
       final connections = CallConnections(
         decrypt: (_) async {},
-        encrypt: (_) async {},
+        encrypt: (_, _) async {},
       );
       final engine = callRoom(const RoomOptions(), connections).engine;
       final receiving = engine.subscriber = await Transport.create(

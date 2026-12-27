@@ -8,6 +8,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/microphone_test.dart';
+import 'package:null9/call/system_microphone.dart';
 import 'package:null9/voice_input/sound_settings.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:null9/voice_input/voice_settings.dart';
@@ -143,4 +144,31 @@ void main() {
       await _until('b hears a again', () => heard()!.isTalking);
     });
   }
+
+  // Stands in for Windows, where the library lists another one first than the system
+  // uses. See SystemMicrophone.
+  testWidgets('the system decides, not the order of the list', (_) async {
+    final [first, second] = await addTwoMicrophones();
+    var own = second;
+    final system = SystemMicrophone(find: () async => own, mustBeChosen: true);
+    final test = LoopbackMicrophoneTest(system);
+    addTearDown(test.stop);
+    await test.start();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await microphonesInUse(), {second.name});
+    await test.stop();
+
+    for (final device in [first, second]) {
+      own = device;
+      final a = LiveKitCallService(systemMicrophone: system);
+      addTearDown(a.leave);
+      expect((await a.microphones()).first, device);
+      await a.join(_access('A'), microphoneOpen: false);
+      await _until('a sends', () => a.state.value.phase == CallPhase.inCall);
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(await microphonesInUse(), {device.name});
+      await a.leave();
+      await _until('a left', () => a.state.value.phase == CallPhase.idle);
+    }
+  });
 }

@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'frb_generated.dart';
 import 'frb_generated.io.dart'
     if (dart.library.js_interop) 'frb_generated.web.dart';
+import 'names.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -70,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1916974951;
+  int get rustContentHash => 601857111;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -254,6 +255,8 @@ abstract class RustLibApi extends BaseApi {
     required String signature,
     required List<int> list,
   });
+
+  List<String> crateNamesNameShapes({required String name});
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_CallDevice;
@@ -1681,6 +1684,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "is_release_signed",
         argNames: ["publicKeys", "signature", "list"],
       );
+
+  @override
+  List<String> crateNamesNameShapes({required String name}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 45)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateNamesNameShapesConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateNamesNameShapesConstMeta =>
+      const TaskConstMeta(debugName: "name_shapes", argNames: ["name"]);
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_CallDevice => wire

@@ -129,7 +129,7 @@ class _UpdatesViewState extends State<UpdatesView> {
             header: true,
             child: Text('Patch notes', style: theme.textTheme.titleLarge),
           ),
-          for (final release in _installed) _ReleaseNotes(release),
+          for (final release in _installed) ReleaseNotes(release),
           const SizedBox(height: 32),
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -184,7 +184,7 @@ class _NewerVersions extends StatelessWidget {
                 child: const Text('Copy address'),
               ),
             ],
-            for (final release in releases) _ReleaseNotes(release),
+            for (final release in releases) ReleaseNotes(release),
           ],
         ),
       ),
@@ -264,8 +264,9 @@ class _UpdateSteps extends StatelessWidget {
   );
 }
 
-class _ReleaseNotes extends StatelessWidget {
-  const _ReleaseNotes(this.release);
+/// A version, its date, and what changed in it.
+class ReleaseNotes extends StatelessWidget {
+  const ReleaseNotes(this.release, {super.key});
 
   final Release release;
 

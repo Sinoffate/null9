@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'pulse_audio.dart';
 import 'tones.dart';
@@ -11,17 +12,16 @@ abstract interface class SoundPlayer {
   static SoundPlayer? forThisSystem() =>
       Platform.isLinux || Platform.isWindows ? const _SystemPlayer() : null;
 
-  /// Plays [tone] on the speaker that the call calls [speakerId], or on the system's own
+  /// Plays [samples], one channel at [toneRate], on the speaker that the call calls [speakerId], or on the system's own
   /// choice if that is null or gone. Never throws: a missing sound must not break a call.
-  Future<void> play(Tone tone, {String? speakerId});
+  Future<void> play(Int16List samples, {String? speakerId});
 }
 
 class _SystemPlayer implements SoundPlayer {
   const _SystemPlayer();
 
   @override
-  Future<void> play(Tone tone, {String? speakerId}) async {
-    final samples = tone.samples;
+  Future<void> play(Int16List samples, {String? speakerId}) async {
     try {
       // The system's functions wait until the sound has ended.
       await Isolate.run(

@@ -12,8 +12,11 @@ import 'package:livekit_client/livekit_client.dart' show Room, RemoteTrack;
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/state/code_checks.dart';
+import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -141,6 +144,7 @@ void main() {
     final address = ServerAddress.parse('http://$testServer');
     final api = HttpNull9Api(address)..token = person.token;
     final session = Session(
+      knownDevices: KnownDevices(null),
       address: address,
       api: api,
       account: await api.me(),
@@ -289,6 +293,44 @@ void main() {
     // Whoever came back a moment ago can still be named after them.
     expect(checks.news, contains(' joined'));
     expect(checks.comparedCount, 0);
+  });
+
+  testWidgets('two people verify each other, and nobody else', (tester) async {
+    final a = await joinWithApp();
+    final b = await joinWithApp();
+    final (ofA, ofB) = (a.codeChecks, b.codeChecks);
+    PersonCheck? check(CodeChecks one) => one.checkOf(one.others.single);
+    await _until(
+      'they share a code of their own',
+      () =>
+          ofA.others.length == 1 &&
+          ofB.others.length == 1 &&
+          check(ofA)?.code == check(ofB)?.code &&
+          check(ofA) != null,
+    );
+    expect(check(ofA)!.code, isNot(ofA.code));
+    final old = check(ofA)!;
+    expect(await ofA.confirm(old), isTrue);
+    expect(ofA.isAllVerified, isTrue);
+    // Each app remembers only what its own person did.
+    expect(ofB.isAllVerified, isFalse);
+
+    final channel = b.callChannel!;
+    await b.leaveCall();
+    await _until('b is out', () => ofA.others.isEmpty);
+    await b.joinCall(channel);
+    await _until('b is back', () => ofA.others.length == 1);
+    expect(ofA.isAllVerified, isTrue);
+    expect(check(ofA)!.code, isNot(old.code));
+    expect(await ofA.confirm(old), isFalse);
+
+    await joinWithApp();
+    await _until('a third is in', () => ofA.others.length == 2);
+    expect(ofA.isAllVerified, isFalse);
+    expect(ofA.others.map(ofA.trustOf).toSet(), {
+      DeviceTrust.verified,
+      DeviceTrust.notVerified,
+    });
   });
 
   testWidgets('three people hear each other and see one code', (tester) async {
