@@ -445,6 +445,8 @@ class CallEncryption extends E2EEManager {
     rtc.MediaStreamTrack track,
   ) async {
     if (_isStopped) throw StateError('The call has ended.');
+    // The media library would crash.
+    if (sender.track == null) throw StateError('The track is gone already.');
     final own = _sentWith.entries
         .where((one) => one.key.mediaStreamTrack.id == track.id)
         .firstOrNull

@@ -31,6 +31,7 @@ line that fits wins:
 | The connection or the keys are lost, and the app is getting them back | Yellow triangle | "Reconnecting" |
 | Someone's sound or share has not passed the check for 5 seconds | Coral triangle | "Problem with Tess's sound", or "Problem with 2 people" |
 | Someone's sound or share is still being checked | Turning ring | "Checking encryption" |
+| No sound came yet from someone who is not muted, for example because their microphone does not work | Lock, muted | "Waiting for sound" |
 | The keys are there, but nobody sends anything that could prove the rest, for example alone in a call | Lock, muted | "Ready to encrypt" |
 | Every check passes | Lock | "Encrypted" |
 
@@ -40,6 +41,9 @@ line that fits wins:
 - A screen reader reads out "Encrypted" once after joining, and every problem.
 - Someone new joining does not turn the whole sign back, unless their sound arrives before
   it is checked.
+- Someone without sound is no problem with the encryption, so they never get the coral
+  triangle. In the channel they show "No sound from them yet", and on their own device "Your
+  microphone gives no sound".
 - With reduced motion, the ring stands still.
 
 ## What "Encrypted" means
@@ -50,6 +54,10 @@ line that fits wins:
 
 Pressing the sign opens this window. In any other state, the title is the words of the
 sign, and only the checks that pass now have a tick.
+
+While the app waits for sound, the first line says whose: "No sound has come yet from Tess, so Null9
+can't check it. It does so as soon as they talk." More than one are "2 people". For this
+device it is "Your microphone gives no sound, so there is nothing to check yet."
 
 | What the app knows of a device | Sign in the window | Words | In the list of channels |
 | --- | --- | --- | --- |

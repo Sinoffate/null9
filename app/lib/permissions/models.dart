@@ -74,12 +74,32 @@ class Subject {
   int get hashCode => Object.hash(id, isPerson);
 }
 
+/// Something that can be put elsewhere in the list of channels.
+sealed class Movable {
+  String get id;
+}
+
+@immutable
+class SpacerPlace implements Movable {
+  const SpacerPlace(this.id);
+
+  @override
+  final String id;
+
+  @override
+  bool operator ==(Object other) => other is SpacerPlace && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+}
+
 /// A channel or a channel group.
 @immutable
-class Place {
+class Place implements Movable {
   const Place.channel(this.id) : isGroup = false;
   const Place.group(this.id) : isGroup = true;
 
+  @override
   final String id;
   final bool isGroup;
 
@@ -247,21 +267,62 @@ class Preview {
   final Map<String, Set<String>> channels;
 }
 
+/// A new spacer, or an edit to one. What is left out stays as it is.
+class SpacerChange {
+  const SpacerChange({
+    this.style,
+    this.kind,
+    this.text,
+    this.align,
+    this.group,
+    this.after,
+  });
+
+  final SpacerStyle? style;
+  final ChannelKind? kind;
+  final String? text;
+  final SpacerAlign? align;
+
+  /// The group to put it in, with no id for none.
+  final ({String? id})? group;
+
+  /// The channel or spacer to put it right after, with no id for the first place.
+  final ({String? id})? after;
+
+  Json toJson() => {
+    'style': ?style?.name,
+    'kind': ?kind?.name,
+    'text': ?text,
+    'align': ?align?.name,
+    if (group case final group?) 'group_id': group.id,
+    if (after case final after?) 'after': after.id,
+  };
+}
+
 /// An edit to a channel. What is left out stays as it is.
 class ChannelChange {
-  const ChannelChange({this.name, this.topic, this.followsGroup, this.after})
-    : isMove = false,
-      groupId = null;
+  const ChannelChange({
+    this.name,
+    this.topic,
+    this.look,
+    this.followsGroup,
+    this.after,
+  }) : isMove = false,
+       groupId = null;
 
   /// Puts the channel in another group, or in none. It comes last there, unless [after]
   /// says otherwise.
   const ChannelChange.move(this.groupId, {this.followsGroup, this.after})
     : isMove = true,
       name = null,
+      look = null,
       topic = null;
 
   final String? name;
   final String? topic;
+
+  /// Its emoji and the color of its icon, each null for none.
+  final ({String? emoji, Color? color})? look;
   final bool? followsGroup;
 
   /// Whether the channel drops its own permissions for those of its group.
@@ -270,12 +331,19 @@ class ChannelChange {
   final bool isMove;
   final String? groupId;
 
-  /// The channel to put it right after, with no id for the first place.
+  /// The channel or spacer to put it right after, with no id for the first place.
   final ({String? id})? after;
 
   Json toJson() => {
     'name': ?name,
     'topic': ?topic,
+    if (look case final look?) ...{
+      'emoji': look.emoji,
+      'color': switch (look.color) {
+        final color? => writeColour(color),
+        null => null,
+      },
+    },
     if (isMove) 'group_id': groupId,
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,

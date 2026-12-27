@@ -88,6 +88,43 @@ Screen readers have the same actions on each channel and heading.
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
+### Spacers
+
+![Lines and headings between the channels](desktop-spacers.png)
+
+A spacer is a row between channels that nobody can open: a heading, a line or a gap.
+Whoever may manage channels adds one with "Add a spacer below" in the menu of a channel, or
+"Add a spacer" on a heading. It moves, and is renamed and deleted, like a channel.
+
+- **A heading** says up to 40 characters, on the left, in the center or on the right. On
+  the left it starts where the names of channels start, so that it does not look like a
+  group. It is small and muted, because bold and bright names mean unread messages.
+- **Who sees it** is written in the window: everyone on the server, or only people who can
+  view the group itself. Dragging a heading to another group, or out of one, asks first and
+  says who sees it there.
+- **Voice or text:** in the list it can stand anywhere between the channels of a group.
+- **Deleting** asks nothing, because "Undo" brings it back.
+- **Two gaps or lines side by side** show as one, because the channels between them may be
+  hidden from this person. Whoever may manage the channels sees both.
+- **Screen readers** read a heading as a heading and pass over lines and gaps. For someone
+  who may change them, they are there with the same actions as a channel.
+
+### The look of a channel
+
+![Channels with an emoji, and icons with a color](desktop-channel-looks.png)
+
+Whoever manages a channel can give it an emoji and its icon a color, with "Change the look"
+in its menu.
+
+- **An emoji** takes the place of the # of a text channel. On a voice channel it stands after
+  the speaker, because that says that a click joins a call.
+- **A color** is only on the icon. The name keeps its color, because a bright one means
+  unread messages. The colors are those of roles, without yellow and coral, which stand for
+  talking and warnings. The app makes one lighter or darker where it would be hard to see.
+- **No bold names,** because bold means unread too.
+- **Off for yourself:** "Show emoji and colors of channels", in the settings for the look.
+- Screen readers say the name and kind of the channel, as before.
+
 ### Joining a voice channel
 
 **Decided by the project owner, 2026-12-27:** a click on a voice channel joins it.
@@ -234,6 +271,26 @@ text channel can stay open beside it, and people choose which one.
 | Resolution and frame rate | Read from the video being received |
 | Sound from the shared screen | A separate audio track with its own volume |
 | Pop out and full screen | App only |
+
+### In a window of its own, and in full screen
+
+- On Windows and Linux, two buttons above the picture open the stream in a window of its own
+  or in full screen. A double click on the picture also opens full screen.
+- The app then says where the stream is, and "Show it here" brings it back. Closing the
+  window does too. A stream is drawn in only one place at a time.
+- A window stays while the person reads other channels or minimizes the app. Each stream can
+  have one, so several can stand side by side on any monitor.
+- In the window, F, F11 or a double click changes full screen, and Escape leaves it. A
+  stream that was opened in full screen goes back to the app then.
+- The name and the button lie over the picture. They go away after 3 seconds and come back
+  when the mouse moves or a key moves to the button. With a screen reader they stay.
+- Without a picture, the window says why: "Reconnecting", or that encryption is being
+  checked. When the stream ends it says so, and closes after 10 seconds. When the person
+  leaves the call, it closes at once.
+- Messages in the app stay unread while someone uses such a window.
+- The window is another view of the same app. It shows the picture that the call has already
+  decrypted, joins nothing and gets no key.
+- Phones have full screen only.
 
 ### Choosing what to share
 

@@ -90,10 +90,30 @@ void main() {
         details: change('follows_group', false, true),
       ): 'made Staff room follow its group',
       entry(
+        'channel_updated',
+        channel: 'room',
+        details: {
+          ...change('emoji', null, '🎮'),
+          ...change('color', '#7fd4ff', null),
+        },
+      ): 'gave Staff room the emoji 🎮 and took the color of Staff room away',
+      entry(
         'group_updated',
         group: 'staff',
         details: change('name', 'Crew', 'Staff'),
       ): 'renamed the group Crew to Staff',
+      entry('spacer_deleted', details: {'style': 'line', 'text': ''}):
+          'deleted a line from the channel list',
+      entry('spacer_updated', details: change('text', 'Games', 'Play')):
+          'changed the heading Games to Play',
+      entry(
+        'spacer_updated',
+        details: {
+          'style': 'heading',
+          'text': 'Games',
+          ...change('moved', false, true),
+        },
+      ): 'moved the heading Games to another place in the channel list',
       entry('invite_created', role: 'builder', details: {'max_uses': 1}):
           'made an invite for 1 person that gives the role Builder',
       entry('invite_deleted', user: 'tess'): 'deleted an invite that Tess made',
