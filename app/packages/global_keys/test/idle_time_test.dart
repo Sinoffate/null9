@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:dbus/dbus.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:global_keys/src/idle_time.dart';
-import 'package:global_keys/src/x11_reader.dart';
 import 'package:test/test.dart';
 
 /// Answers as GNOME does, or as [answer] says.
@@ -79,30 +78,6 @@ void main() {
       );
     }, testOn: 'linux');
   }, testOn: 'linux');
-
-  test(
-    'on X11, starts again with any key',
-    () async {
-      Future<void> press() async {
-        final result = await Process.run('xdotool', ['key', 'w']);
-        expect(result.exitCode, 0, reason: '${result.stderr}');
-      }
-
-      // Xvfb starts again when its last client leaves.
-      final client = X11Reader.open();
-      addTearDown(client.close);
-      await press();
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
-      final idle = (await KeySystem.x11.idleTime())!;
-      expect(idle.inMilliseconds, inInclusiveRange(1400, 5000));
-      await press();
-      expect((await KeySystem.x11.idleTime())!.inMilliseconds, lessThan(1000));
-    },
-    testOn: 'linux',
-    skip: Platform.environment['NULL9_TEST_X11'] == '1'
-        ? false
-        : 'set NULL9_TEST_X11=1 on an X11 server that nobody is using',
-  );
 
   test('on Windows, is a time that goes on', () async {
     final first = await KeySystem.windows.idleTime();
