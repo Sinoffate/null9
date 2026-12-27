@@ -367,6 +367,10 @@ class _ChannelDialogState extends State<_ChannelDialog> {
               ),
             ),
           ),
+          Text(
+            'A channel cannot change between voice and text later.',
+            style: TextStyle(color: context.palette.muted),
+          ),
           LabelledField(
             label: 'Channel name',
             hint: 'For example, Lounge',
@@ -390,10 +394,6 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             onSoundChanged: (sound) => setState(() => _sound = sound),
           ),
           if (_problem case final problem?) Problem(problem),
-          Text(
-            'A channel cannot change between voice and text later.',
-            style: TextStyle(color: context.palette.muted),
-          ),
         ],
       ),
     ),

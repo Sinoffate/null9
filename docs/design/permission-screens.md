@@ -67,7 +67,9 @@ what will happen.
 The window for a new channel has "Advanced settings", closed at first, with one line that
 says what is set. Inside are two choices: who can see the channel, and who can send
 messages in it, or join it if it is a voice channel. Each starts at the server's default
-role, or at the group's permissions, and can be limited to chosen roles and people.
+role, or at the group's permissions, and can be limited to chosen roles and people. The
+closed line uses plain words, such as "Everyone can see it and send messages". When only
+some can see the channel, it says that first.
 
 - The channel and its permissions are saved in one step, so it is never open for a moment.
 - Whoever may use a hidden channel can also see it. Choosing one does the other.
