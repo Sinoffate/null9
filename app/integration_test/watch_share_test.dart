@@ -157,7 +157,20 @@ void main() {
     final inside = await inCall();
     final outside = await person();
     await sharer.share();
+
+    // Only a blank picture leaves while nobody watches.
+    bool isOpen() => sharer
+        .service
+        .room!
+        .localParticipant!
+        .videoTrackPublications
+        .single
+        .track!
+        .mediaStreamTrack
+        .enabled;
+    expect(isOpen(), isFalse);
     await outside.watch(sharer, call.channel);
+    expect(isOpen(), isTrue);
 
     // The app itself asks for nothing else.
     final alone =
@@ -234,6 +247,35 @@ void main() {
     // Nobody hears more than their own call.
     expect(viewer.service.state.value.people, hasLength(1));
     expect(sharer.service.state.value.people, hasLength(1));
+  });
+
+  testWidgets('people see a share again of someone who comes back', (
+    tester,
+  ) async {
+    final viewer = await inCall();
+    final sharer = await person();
+    for (var i = 0; i < 3; i++) {
+      await sharer.join(call.channel);
+      await until(
+        'they are in the call',
+        () => sharer.service.state.value.isPrivate,
+      );
+      for (var j = 0; j < 2; j++) {
+        await sharer.share();
+        await viewer.watch(sharer, call.channel);
+        await sharer.service.stopShare();
+        await until(
+          'share $j of visit $i ends',
+          () => viewer.watched.end == WatchEnd.over,
+          viewer.describe,
+        );
+      }
+      await sharer.session.leaveCall();
+      await until(
+        'they are gone',
+        () => viewer.service.state.value.people.length == 1,
+      );
+    }
   });
 
   testWidgets('a share ends with the call of whoever shares', (tester) async {
