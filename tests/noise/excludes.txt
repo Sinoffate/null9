@@ -1,0 +1,2 @@
+# Only pyrnnoise's command line imports this, and we do not use it. It brings in Pillow.
+matplotlib
