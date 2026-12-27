@@ -11,6 +11,7 @@ mod live;
 mod log;
 mod messages;
 mod notifications;
+mod order;
 mod overrides;
 mod permissions;
 mod phones;

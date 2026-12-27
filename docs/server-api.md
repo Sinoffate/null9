@@ -245,18 +245,25 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `position`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`?, `follows_group`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
+| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
 | `DELETE /channels/{channel}` | | `manage_channels` |
-| `POST /servers/{server}/groups` | `name`, `position`? | `manage_channels` |
-| `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `position`? | `manage_channels` |
+| `POST /servers/{server}/groups` | `name` | `manage_channels` |
+| `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `after`? | `manage_channels` |
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
 - Managing a group takes seeing it, with one exception: someone whose roles leave out
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.
-- `position` orders channels and groups. Equal positions fall back to age.
+- `after` puts a channel or group right after another one: its id, or `null` for first. For
+  a channel, that one is in the same group, or in the group it moves to with the same
+  request. The others keep their order, so two people can arrange different channels at
+  once. If the other one has gone, or the caller cannot see it, the answer is `400`.
+- A new channel or group comes last. So does a channel that moves to another group without
+  `after`. When a group is deleted, its channels go after those outside every group.
+- `position` is the place in the list of what the caller sees. It differs between people,
+  because the real numbers would tell someone that hidden channels lie in between.
 
 ### Temporary channels
 
@@ -271,8 +278,8 @@ the 5 minutes start again.
 
 - Nobody has `make_temporary_channels` at first, apart from the owner and administrators.
   `manage_channels` does not include it.
-- The channel always follows its group, and is listed last in it. Giving it overrides or
-  moving it answers `409`. If its group is deleted, it keeps the permissions it had.
+- The channel always follows its group, and is listed last in it. Giving it overrides,
+  `after` or another group answers `409`. If its group is deleted, it keeps the permissions it had.
 - Making one gives no permission in it. The maker can only use the second request above.
 - A channel has `temporary` with `made_by` and `max_people`, or `null` for one that stays.
   `made_by` is `null` once that person has deleted their account.
