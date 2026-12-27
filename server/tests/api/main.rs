@@ -18,3 +18,4 @@ mod previews;
 mod reactions;
 mod timeouts;
 mod voice;
+mod whispers;

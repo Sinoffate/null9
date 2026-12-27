@@ -383,12 +383,17 @@ All of it is in the key store, for one account on one server, and is never sent 
 | Same user id, another key, for someone with a verified device | A warning that this is not the device that was verified |
 | A verified device's key, under another user id | The same warning, and never "verified" |
 | The name matches a verified person, but no verified key does | A warning that this may not be that person |
-| A key seen before, never verified | "On a new device" |
 | A key whose verification was removed, coming back | A warning that a removed device is back |
-| Never seen | "Not verified" |
+| Same user id and same key as seen before, never verified | "Not verified" |
+| Same user id, another key, for someone seen before but never verified | "On a new device", and "Not verified" |
+| Never seen, neither the person nor the key | "Not verified" |
 
 - When more than one row fits, the most serious warning wins. "Verified" shows only when no
   row warns.
+- "Seen before" means before this call. Otherwise the sign goes away as soon as the device
+  is saved.
+- Verifying a removed device again takes it off the removed list, so that "Verified" (which
+  shows only when no row warns) is not shut off from it for good.
 - The rule goes by user id and key together. A verified key under another user id is not
   verified, and gets the same warning.
 - **The name match** compares the device's display name and username, ignoring case, spaces

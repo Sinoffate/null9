@@ -195,10 +195,23 @@ impl Access {
         if self.is_muted_in(place) {
             lost = lost | Permissions::SPEAK;
         }
+        if !self.muted_in.is_empty() {
+            // Otherwise a mute in one channel would be a reason to whisper from another.
+            lost = lost | Permissions::WHISPER;
+        }
         if self.is_removed_from(place) {
             lost = lost | Permissions::CONNECT;
         }
         held & !lost
+    }
+
+    /// A whisper can't reach a channel that the person could not talk in.
+    pub fn may_whisper_to(&self, channel_id: Uuid) -> bool {
+        let needed = Permissions::VIEW_CHANNEL
+            | Permissions::CONNECT
+            | Permissions::SPEAK
+            | Permissions::WHISPER;
+        self.channel(channel_id).contains(needed)
     }
 
     pub fn is_muted_in(&self, channel_id: Uuid) -> bool {
@@ -225,6 +238,9 @@ impl Access {
         }
         if self.can_view(channel_id) {
             if permission == Permissions::SPEAK && self.is_muted_in(channel_id) {
+                return Reason::Muted;
+            }
+            if permission == Permissions::WHISPER && !self.muted_in.is_empty() {
                 return Reason::Muted;
             }
             if permission == Permissions::CONNECT && self.is_removed_from(channel_id) {
