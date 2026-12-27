@@ -72,6 +72,7 @@ class ChannelList extends StatefulWidget {
     required this.onThreads,
     required this.onStreams,
     required this.onSettings,
+    this.onBeside,
     this.onPeople,
     this.isInThreads = false,
     this.isInStreams = false,
@@ -94,6 +95,9 @@ class ChannelList extends StatefulWidget {
 
   /// Opens the settings of the server.
   final VoidCallback onSettings;
+
+  /// Opens a channel beside the one on screen. Null where there is no room for two.
+  final void Function(Channel channel)? onBeside;
 
   /// Shows who is on the server. Null where another button does that.
   final VoidCallback? onPeople;
@@ -406,6 +410,11 @@ class _ChannelListState extends State<ChannelList> {
                 moves: session.callChannel != null,
                 onTap: () => widget.onSelected(channel),
                 onShown: () => widget.onShown(channel),
+                onBeside: switch (widget.onBeside) {
+                  final onBeside? when channel.id != session.channel?.id =>
+                    () => onBeside(channel),
+                  _ => null,
+                },
                 actions: channelActions(channel, group),
                 deleter: channel.may('manage_channels')
                     ? deleter(Place.channel(channel.id), channel.name)
@@ -662,6 +671,7 @@ class _ChannelRow extends StatelessWidget {
     required this.moves,
     required this.onTap,
     required this.onShown,
+    required this.onBeside,
     required this.actions,
     this.deleter,
     this.focusNode,
@@ -677,6 +687,7 @@ class _ChannelRow extends StatelessWidget {
   final bool moves;
   final VoidCallback onTap;
   final VoidCallback onShown;
+  final VoidCallback? onBeside;
 
   /// What someone who manages channels can do here.
   final List<(String, VoidCallback)> actions;
@@ -719,7 +730,12 @@ class _ChannelRow extends StatelessWidget {
                 : moves
                 ? 'Move to'
                 : 'Join'} ${channel.name}',
-      menu: [if (joins) ('Open without joining', onShown), ...actions],
+      menu: [
+        if (joins) ('Open without joining', onShown),
+        if (onBeside case final onBeside?)
+          ('Open beside the open channel', onBeside),
+        ...actions,
+      ],
       deleter: deleter,
       focusNode: focusNode,
       onTap: onTap,

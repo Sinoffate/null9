@@ -228,6 +228,13 @@ class Session extends ChangeNotifier {
   Channel? get channel => _channel(server, _channelIds[_serverId]);
   Timeline? get timeline => _timelines[channel?.id];
 
+  /// The channel with [id] on the server on screen, or null.
+  Channel? channelHere(String? id) => _channel(server, id);
+
+  /// The messages of [channel], for a place beside the channel on screen.
+  Timeline timelineOf(Channel channel) =>
+      _timelines[channel.id] ??= Timeline.channel(api, channel.id)..load();
+
   static Channel? _channel(ServerDetails? server, String? id) =>
       server?.channels.where((channel) => channel.id == id).firstOrNull;
 
@@ -529,7 +536,7 @@ class Session extends ChangeNotifier {
     final open = channel;
     if (open == null || open.kind != ChannelKind.text) return;
     if (!_timelines.containsKey(open.id)) {
-      _timelines[open.id] = Timeline.channel(api, open.id)..load();
+      timelineOf(open);
     } else if (timeline!.needsLoad) {
       unawaited(timeline!.load());
     }
@@ -1101,8 +1108,8 @@ class Session extends ChangeNotifier {
       _ignoreProblems(api.markThreadRead(root.id, newest.seq));
       return;
     }
-    final open = channel;
-    if (open == null || open.id != timeline.channelId) return;
+    final open = channelHere(timeline.channelId);
+    if (open == null) return;
     if (newest.seq <= open.readSeq && open.unread == 0) return;
     _replaceChannel(
       _serverId!,

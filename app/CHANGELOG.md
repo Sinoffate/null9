@@ -80,6 +80,8 @@ The first version of the app, for testing calls between a few people.
 - Less empty space: messages that one person sends within five minutes stand under one name,
   and lists, headers and the call page are tighter. If you like it wider, choose "Roomy"
   under "Spacing" in the look settings.
+- Open a second channel, call or shared screen beside the first in a wide window, with the
+  button at the top of a channel or a right click in the list.
 - Give roles a color. People's names have the color of their highest role that has one.
 - See who is in each voice channel, who is talking, and who shares a screen there, without
   joining. You hear them only once you join.

@@ -24,6 +24,7 @@ import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/raise_window.dart';
 import '../updates/update_checks.dart';
+import 'beside.dart';
 import 'call_bar.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
@@ -97,6 +98,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<Message> _fromNotifications;
   late final StreamSubscription<HotkeyAction>? _fromHotkeys;
   late final CallVolumes _volumes;
+  late final Beside _beside;
 
   /// Whether the window to pick a share is open.
   var _isPicking = false;
@@ -115,6 +117,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _watching.state.addListener(_onWatching);
     _volumes = CallVolumes(_session.calls, widget.settings);
+    _beside = Beside(_session, widget.settings);
   }
 
   @override
@@ -125,6 +128,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     _volumes.dispose();
+    _beside.dispose();
     super.dispose();
   }
 
@@ -516,7 +520,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ),
   );
 
-  Widget _channelView({required bool isPhone}) {
+  Widget _channelView({required bool isPhone, bool hasRoomBeside = false}) {
     final session = _session;
     final server = session.server;
     if (session.problem case final problem?) {
@@ -552,6 +556,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ),
       );
     }
+    return _channelPart(
+      server,
+      channel,
+      isPhone: isPhone,
+      actions: [
+        if (hasRoomBeside) BesideButton(session: session, beside: _beside),
+      ],
+    );
+  }
+
+  /// One of the channels on screen.
+  Widget _channelPart(
+    ServerDetails server,
+    Channel channel, {
+    bool isPhone = false,
+    VoidCallback? onClose,
+    List<Widget> actions = const [],
+  }) {
+    final session = _session;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -559,7 +582,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           title: channel.name,
           detail: channel.topic,
           onBack: isPhone ? _back : null,
+          onClose: onClose,
+          closeTooltip: 'Close ${channel.name}',
           actions: [
+            ...actions,
             if (isPhone)
               IconButton(
                 tooltip: 'People',
@@ -599,7 +625,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : TimelineView(
                   key: ValueKey(channel.id),
                   session: session,
-                  timeline: session.timeline!,
+                  timeline: session.timelineOf(channel),
                   channel: channel,
                   whenEmpty:
                       session.memberCount == 1 &&
@@ -622,7 +648,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onClose: isPhone ? _back : session.closeThread,
       );
     }
-    final channel = session.channel!;
+    final channel = session.channelHere(thread.channelId) ?? session.channel!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -838,10 +864,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final isThreadBeside = _session.hasRoomForThread;
     final listWidth = palette.listWidth;
     const threadWidth = 360.0, leastForMessages = 400.0;
+    final hasRoomBeside =
+        width >= Beside.leastWindow &&
+        _session.server != null &&
+        _pane != _Pane.settings &&
+        _pane != _Pane.server;
+    final beside = hasRoomBeside ? _beside.channel : null;
     final peopleRoom =
         width -
         listWidth -
-        leastForMessages -
+        leastForMessages * (beside == null ? 1 : 2) -
         (hasThread && isThreadBeside ? threadWidth : 0);
     final mayHavePeople =
         _session.server != null &&
@@ -879,6 +911,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       onSelected: _choose,
                       onShown: _open,
                       onThreads: () => _show(_Pane.threads),
+                      onBeside: hasRoomBeside ? _beside.show : null,
                       isInThreads: _pane == _Pane.threads,
                       onStreams: _showStreams,
                       isInStreams:
@@ -902,11 +935,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           _notices(),
           Expanded(
             child: Backdrop(
-              child:
-                  pane ??
-                  (hasThread && !isThreadBeside
-                      ? _threadView(isPhone: false)
-                      : _channelView(isPhone: false)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child:
+                        pane ??
+                        (hasThread && !isThreadBeside
+                            ? _threadView(isPhone: false)
+                            : _channelView(
+                                isPhone: false,
+                                hasRoomBeside: hasRoomBeside,
+                              )),
+                  ),
+                  if (beside != null)
+                    Expanded(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(left: BorderSide(color: palette.line)),
+                        ),
+                        child: _channelPart(
+                          _session.server!,
+                          beside,
+                          onClose: _beside.close,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ],
@@ -961,7 +1017,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final palette = context.palette;
     return Scaffold(
       body: ListenableBuilder(
-        listenable: _session,
+        listenable: Listenable.merge([_session, widget.settings]),
         builder: (context, _) => ServerNavigation(
           open: _openServer,
           child: CallPlaces(
