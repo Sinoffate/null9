@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/live_updates.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 
 import '../fake_live.dart';
@@ -106,6 +107,38 @@ void main() {
     expect(server.socket.sent, hasLength(2));
     live.stop();
     live.send({'type': 'call_leave'});
+  });
+
+  testWidgets('knows what is about watching, and what there is to watch', (
+    tester,
+  ) async {
+    live.start();
+    await tester.pump();
+    server.ready();
+    server.push({'type': 'watch_started', 'group_id': 'g'});
+    await tester.pump();
+    expect((updates.last as LiveWatch).message['group_id'], 'g');
+    server.push({
+      'type': 'presence',
+      'server_id': 's',
+      'online': ['ann', 'ben'],
+      'calls': {
+        'c': {
+          'ann': {
+            'sharing_screen': true,
+            'watch_groups': ['g', 'h'],
+          },
+          'ben': <String, Object?>{},
+        },
+      },
+    });
+    await tester.pump();
+    final calls = (updates.last as LivePresence).calls['c']!;
+    expect(calls['ann']!.watchGroups, ['g', 'h']);
+    expect(calls['ben']!.watchGroups, isEmpty);
+    // So that the app notices another share by the same person.
+    expect(calls['ann'], isNot(const Caller(isSharing: true)));
+    live.stop();
   });
 
   testWidgets('drops a connection that sends too much at once', (tester) async {

@@ -117,6 +117,8 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the server from $from to $to',
       null when details['screen_limits'] != null =>
         'changed the limits for shared screens',
+      null when details['max_viewers'] != null =>
+        'changed how many people outside a call can watch a shared screen',
       null => 'changed the server settings',
     },
     _ => 'did something that this version of the app does not know',

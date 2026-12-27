@@ -71,11 +71,13 @@ ServerDetails serverWith({
   String name = 'nullHybrid',
   List<Role> roles = roles,
   ScreenLimits screenLimits = const ScreenLimits(),
+  int? maxViewers = 25,
   DateTime? timedOutUntil,
 }) => ServerDetails(
   id: 's1',
   name: name,
   screenLimits: screenLimits,
+  maxViewers: maxViewers,
   seq: seq,
   timedOutUntil: timedOutUntil,
   ownerId: ownerId,

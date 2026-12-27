@@ -75,6 +75,7 @@ class ServerDetails extends ServerSummary {
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
     this.screenLimits = const ScreenLimits(),
+    this.maxViewers,
   });
 
   ServerDetails.fromJson(super.json)
@@ -91,6 +92,7 @@ class ServerDetails extends ServerSummary {
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      maxViewers = json['max_viewers'] as int?,
       super.fromJson();
 
   final String? ownerId;
@@ -114,6 +116,10 @@ class ServerDetails extends ServerSummary {
   final int mentionedThreads;
   final ScreenLimits screenLimits;
 
+  /// How many devices outside the call may watch one shared screen. Null if this server is
+  /// too old for that.
+  final int? maxViewers;
+
   ServerDetails withChannels(List<Channel> channels) => ServerDetails(
     id: id,
     name: name,
@@ -128,6 +134,7 @@ class ServerDetails extends ServerSummary {
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
     screenLimits: screenLimits,
+    maxViewers: maxViewers,
   );
 }
 
@@ -260,12 +267,17 @@ class Caller {
     this.isMuted = false,
     this.isBeingRemoved = false,
     this.isSharing = false,
+    this.watchGroups = const [],
   });
 
   Caller.fromJson(Json json)
     : isMuted = json['muted'] as bool? ?? false,
       isBeingRemoved = json['being_removed'] as bool? ?? false,
-      isSharing = json['sharing_screen'] as bool? ?? false;
+      isSharing = json['sharing_screen'] as bool? ?? false,
+      watchGroups = [
+        for (final id in json['watch_groups'] as List? ?? const [])
+          id as String,
+      ];
 
   /// By a moderator. The server does not know who muted themselves.
   final bool isMuted;
@@ -276,18 +288,28 @@ class Caller {
   /// Whether any of their devices is sharing a screen.
   final bool isSharing;
 
+  /// Names each of their shares that others can ask to watch.
+  final List<String> watchGroups;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
       other.isMuted == isMuted &&
       other.isBeingRemoved == isBeingRemoved &&
-      other.isSharing == isSharing;
+      other.isSharing == isSharing &&
+      listEquals(other.watchGroups, watchGroups);
 
   @override
-  int get hashCode => Object.hash(isMuted, isBeingRemoved, isSharing);
+  int get hashCode => Object.hash(
+    isMuted,
+    isBeingRemoved,
+    isSharing,
+    Object.hashAll(watchGroups),
+  );
 
   @override
-  String toString() => 'Caller($isMuted, $isBeingRemoved, $isSharing)';
+  String toString() =>
+      'Caller($isMuted, $isBeingRemoved, $isSharing, $watchGroups)';
 }
 
 @immutable

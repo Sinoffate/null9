@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -6,6 +7,8 @@ import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/whispers.dart';
 import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/watch_agreement.dart';
+
+import 'fake_key_holder.dart';
 
 const _me = 'me:1';
 const _ben = 'ben:1';
@@ -380,7 +383,7 @@ void main() {
       startWithBen();
       groups.single.refusesList = CallKeyError.brokenRule;
       list();
-      expect(share.end, ShareEnd.notPrivate);
+      expect(share.end, OwnShareEnd.notPrivate);
       expect(share.maySend, isFalse);
       expect(groups.single.isStopped, isTrue);
       expect(host.types, ['watch_leave']);
@@ -413,14 +416,14 @@ void main() {
     testWatching('ends when it may not share any more', (_) async {
       start();
       receive(id(), 'watch_ended', {'reason': 'something new'});
-      expect(share.end, ShareEnd.removed);
+      expect(share.end, OwnShareEnd.removed);
       expect(groups.single.isStopped, isTrue);
     });
 
     testWatching('ends when we are not in the call any more', (_) async {
       start();
       receive(id(), 'watch_ended', {'reason': 'not_in_call'});
-      expect(share.end, ShareEnd.notInCall);
+      expect(share.end, OwnShareEnd.notInCall);
     });
 
     testWatching('tries a refused start again a bit later', (tester) async {
@@ -436,7 +439,7 @@ void main() {
         'about': 'watch_start',
         'code': 'forbidden',
       });
-      expect(share.end, ShareEnd.removed);
+      expect(share.end, OwnShareEnd.removed);
     });
 
     testWatching('goes on without a server, and catches up afterwards', (
@@ -531,6 +534,51 @@ void main() {
         expect(used, [1, 2, 3]);
         share.stop();
         await tester.pump();
+      });
+    });
+
+    group('with a program of its own that sends the picture', () {
+      late FakeKeyHolder part;
+
+      Future<void> startWithPart(WidgetTester tester) async {
+        startWithBen();
+        part = FakeKeyHolder();
+        final keys = MediaKeys(
+          me: share.group!.keyName,
+          write: (_, _, _) async {},
+          use: (_) async {},
+          onFailed: () {},
+        );
+        share.group!.giveKeysTo(keys);
+        unawaited(keys.lend(part, keys.me));
+        await tester.pump();
+        host.sent.clear();
+        part.isFrozen = true;
+      }
+
+      testWatching('makes a new group once that has stopped', (tester) async {
+        await startWithPart(tester);
+        receive(id(), 'watch_ended', {'reason': 'gone'});
+        expect(part.said.last, 'use null');
+        expect((share.group, share.maySend), (null, false));
+        watching.callChanged();
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(host.sent, isEmpty);
+        part.thaw();
+        await tester.pump();
+        expect(host.types, ['watch_start']);
+        expect(share.group, isNotNull);
+      });
+
+      testWatching('makes none after the person stopped meanwhile', (
+        tester,
+      ) async {
+        await startWithPart(tester);
+        receive(id(), 'watch_ended', {'reason': 'gone'});
+        share.stop();
+        part.thaw();
+        await tester.pump();
+        expect(host.types, isNot(contains('watch_start')));
       });
     });
 

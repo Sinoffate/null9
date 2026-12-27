@@ -67,12 +67,19 @@ struct Seat {
 }
 
 enum Step {
-    /// The sharer's app has to check this key package. The first part is its reference.
-    Offered(Bytes, Bytes),
+    /// The sharer's app has to check this key package.
+    Offered(Offer),
     /// The sharer's app did, so it can be proposed.
     LetIn(Bytes),
     /// In the group. Holds the epoch it began with, until the picture uses it.
     Watching(Option<u64>),
+}
+
+struct Offer {
+    reference: Bytes,
+    key_package: Bytes,
+    /// Whether the sharer's app got it on this connection.
+    told: bool,
 }
 
 /// The newest commit that was accepted.
@@ -256,13 +263,10 @@ impl Watching {
         if let Some(reason) = refused {
             self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
         } else {
-            let step = Step::Offered(reference.into(), key_package.clone());
+            let reference = reference.into();
+            let step = Step::Offered(Offer { reference, key_package, told: false });
             let seat = Seat { line: Some(line), lost: None, outside: !in_call, step };
             share.seats.insert(device, seat);
-            if let Some(line) = share.line {
-                let offer = WatchSay::WatchOffer { device: device.to_string(), key_package };
-                self.outbox.push((line, group_id, offer));
-            }
         }
         self.refresh(group_id, now);
         Ok(())
@@ -278,10 +282,10 @@ impl Watching {
     ) -> Result<(), Code> {
         let share = self.shared(line, device, group_id)?;
         for seat in share.seats.values_mut() {
-            if let Step::Offered(reference, package) = &seat.step
-                && packages.contains(reference)
+            if let Step::Offered(offer) = &seat.step
+                && packages.contains(&offer.reference)
             {
-                seat.step = Step::LetIn(package.clone());
+                seat.step = Step::LetIn(offer.key_package.clone());
             }
         }
         self.refresh(group_id, now);
@@ -474,18 +478,22 @@ impl Watching {
             share.waiting = share.waiting.map(|_| now);
             // It may have missed this.
             share.told_ready = false;
-            for (device, seat) in &share.seats {
-                if let Step::Offered(_, key_package) = &seat.step {
-                    let (device, key_package) = (device.to_string(), key_package.clone());
-                    says.push(WatchSay::WatchOffer { device, key_package });
+            for seat in share.seats.values_mut() {
+                if let Step::Offered(offer) = &mut seat.step {
+                    offer.told = false;
                 }
             }
-            // Always, because the app sends nothing before it knows of every removal.
-            says.push(share.say_proposals());
         } else if let Some(seat) = share.seats.get_mut(&device) {
             (seat.line, seat.lost) = (Some(line), None);
         }
+        let is_sharer = share.sharer == device;
         self.outbox.extend(says.into_iter().map(|say| (line, group_id, say)));
+        if is_sharer {
+            self.pass_on_offers(group_id);
+            // Always, because the app sends nothing before it knows of every removal.
+            let say = self.groups.get(&group_id).map(Share::say_proposals);
+            self.outbox.extend(say.map(|say| (line, group_id, say)));
+        }
         self.refresh(group_id, now);
     }
 
@@ -581,6 +589,7 @@ impl Watching {
         }
 
         self.tell_ready(group_id);
+        self.pass_on_offers(group_id);
         let failed = self.propose(group_id, now);
         let Some(share) = self.groups.get(&group_id) else { return };
         if failed || share.waiting.is_some_and(|since| now >= since + PATIENCE) {
@@ -650,6 +659,24 @@ impl Watching {
         failed
     }
 
+    /// Passes on each key package once. Someone who asks again while still in the group has
+    /// to wait until they are out, because the sharer's app then forgets everything that it
+    /// was offered by them.
+    fn pass_on_offers(&mut self, group_id: Uuid) {
+        let Some(share) = self.groups.get_mut(&group_id) else { return };
+        let Some(line) = share.line else { return };
+        let members = share.group.members();
+        for (device, seat) in &mut share.seats {
+            let Step::Offered(offer) = &mut seat.step else { continue };
+            if offer.told || members.contains(device) {
+                continue;
+            }
+            offer.told = true;
+            let (device, key_package) = (device.to_string(), offer.key_package.clone());
+            self.outbox.push((line, group_id, WatchSay::WatchOffer { device, key_package }));
+        }
+    }
+
     /// Tells the sharer, once, that everyone who watched before can use the newest key.
     fn tell_ready(&mut self, group_id: Uuid) {
         let Some(share) = self.groups.get_mut(&group_id) else { return };
@@ -680,7 +707,7 @@ impl Watching {
         if let (Some(reason), Some(line)) = (reason, seat.line) {
             self.outbox.push((line, group_id, WatchSay::WatchEnded { reason }));
         }
-        if let (Step::Offered(..), Some(line)) = (seat.step, share.line) {
+        if let (Step::Offered(Offer { told: true, .. }), Some(line)) = (seat.step, share.line) {
             let ended = WatchSay::WatchOfferEnded { device: device.to_string() };
             self.outbox.push((line, group_id, ended));
         }

@@ -185,6 +185,7 @@ void main() {
   test('changes only what is given of a server', () async {
     await api.updateServer('s1', name: 'New');
     await api.updateServer('s1', screenLimits: const ScreenLimits(maxFps: 30));
+    await api.updateServer('s1', maxViewers: 0);
     expect(requests.map((one) => (one.$1, one.$2)).toSet(), {
       ('PATCH', '/servers/s1'),
     });
@@ -193,6 +194,7 @@ void main() {
       {
         'screen_limits': {'max_height': null, 'max_fps': 30, 'max_kbps': null},
       },
+      {'max_viewers': 0},
     ]);
   });
 

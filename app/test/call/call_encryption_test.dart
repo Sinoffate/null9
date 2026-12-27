@@ -12,6 +12,8 @@ import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/share_support.dart';
 
+import 'fake_library.dart';
+
 class _Room extends Fake implements Room {
   @override
   final events = EventsEmitter<RoomEvent>();
@@ -72,62 +74,6 @@ class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
   bool isWanted = true;
   @override
   Future<void> unsubscribe() async => isWanted = false;
-}
-
-/// The media library, with one receiver that says what a test wants.
-class _Library {
-  _Library(this._tester) {
-    final messenger = _tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('FlutterWebRTC.Method'),
-      (call) async {
-        final about = call.arguments as Map?;
-        if (call.method == 'keyProviderSetKey') {
-          keys[(about!['participantId'], about['keyIndex'])] =
-              about['key'] as Uint8List;
-        }
-        return switch (call.method) {
-          'frameCryptorFactoryCreateKeyProvider' => {'keyProviderId': 'one'},
-          'frameCryptorFactoryCreateFrameCryptor' => {
-            'frameCryptorId': _listen('${++_made}'),
-          },
-          'frameCryptorSetKeyIndex' ||
-          'frameCryptorSetEnabled' ||
-          'keyProviderSetKey' => {'result': true},
-          _ => null,
-        };
-      },
-    );
-  }
-
-  final WidgetTester _tester;
-  int _made = 0;
-  final _events = <String, MockStreamHandlerEventSink>{};
-
-  String _listen(String cryptor) {
-    _tester.binding.defaultBinaryMessenger.setMockStreamHandler(
-      EventChannel('FlutterWebRTC/frameCryptorEvent$cryptor'),
-      MockStreamHandler.inline(
-        onListen: (_, events) {
-          _events[cryptor] = events;
-        },
-      ),
-    );
-    return cryptor;
-  }
-
-  final keys = <(Object?, Object?), Uint8List>{};
-
-  /// The decryption that was made first reports, or a later one.
-  Future<void> report(String state, {int from = 1}) async {
-    _events['$from']!.success({
-      'event': 'frameCryptionStateChanged',
-      'participantId': 'receiver',
-      'state': state,
-    });
-    await _tester.pump();
-    await _tester.pump();
-  }
 }
 
 Uint8List _key(int byte) => Uint8List(32)..fillRange(0, 32, byte);
@@ -199,7 +145,7 @@ void main() {
   });
 
   group('a receiver', () {
-    late _Library library;
+    late FakeLibrary library;
     late CallEncryption encryption;
     late _Room room;
     late _Receiver receiver;
@@ -210,7 +156,7 @@ void main() {
       String name,
       Future<void> Function(WidgetTester) body,
     ) => testWidgets(name, (tester) async {
-      library = _Library(tester);
+      library = FakeLibrary(tester);
       ended = 0;
       room = _Room();
       receiver = _Receiver();
@@ -219,12 +165,7 @@ void main() {
         ..readCodec = ((_) async => 'audio/opus')
         ..onSendingFailed = () => ended++;
       await encryption.setup(room);
-      encryption.keys!.load(3, {
-        'me': _key(1),
-        'ann': _key(2),
-        'ben': _key(3),
-        'ann:share': _key(4),
-      });
+      encryption.keys!.load(3, {'me': _key(1), 'ann': _key(2), 'ben': _key(3)});
       await encryption.decrypt(receiver);
       await body(tester);
       // Its last part waits for the real clock, which this test does not have.
@@ -299,41 +240,29 @@ void main() {
       expect(encryption.isWorkingOn(first), isFalse);
     });
 
-    testReceiver('opens what a share part sends with the key of its share', (
+    testReceiver('never opens a picture with a key of the call', (
       tester,
     ) async {
-      final share = await start(tester, 'ann:share', isPicture: true);
-      expect(library.keys[('receiver', 3)], _key(4));
-      await library.report('ok');
-      expect(encryption.isWorkingOn(share), isTrue);
+      for (final sender in ['ann', 'ann:share']) {
+        final share = await start(tester, sender, isPicture: true);
+        expect(library.keys, {('me', 3): _key(1)});
+        await library.report('ok');
+        expect(encryption.isWorkingOn(share), isFalse);
+      }
     });
 
-    testReceiver('never opens sound from a share part', (tester) async {
-      final sound = await start(tester, 'ann:share');
-      expect(library.keys, {('me', 3): _key(1)});
-      await library.report('ok');
-      expect(encryption.isWorkingOn(sound), isFalse);
-    });
-
-    testReceiver('leaves no key behind for sound from a share part', (
+    testReceiver('leaves no key behind for a picture without its own', (
       tester,
     ) async {
       await start(tester, 'ann');
-      final sound = await start(tester, 'ann:share');
+      final picture = await start(tester, 'ben', isPicture: true);
       final key = library.keys[('receiver', 3)];
-      expect([_key(2), _key(4)], isNot(contains(key)));
+      expect([_key(2), _key(3)], isNot(contains(key)));
       await tester.pump(const Duration(seconds: 1));
       receiver.decoded += 480;
       await library.report('ok');
       await tester.pump(const Duration(seconds: 1));
-      expect(encryption.isWorkingOn(sound), isFalse);
-    });
-
-    testReceiver('has no key for the share of someone outside the group', (
-      tester,
-    ) async {
-      await start(tester, 'mal:share', isPicture: true);
-      expect(library.keys, {('me', 3): _key(1)});
+      expect(encryption.isWorkingOn(picture), isFalse);
     });
 
     testReceiver('remembers whose keys a track uses', (tester) async {

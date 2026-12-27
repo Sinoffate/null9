@@ -3,13 +3,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../call/watching.dart' hide Watching;
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import 'call_places.dart';
 import 'encryption_sign.dart';
 import 'parts.dart';
+import 'share_viewers.dart';
+import 'watching_view.dart';
 import 'who_is_here.dart';
 
 bool canShare(CallService calls) =>
@@ -35,6 +39,7 @@ Future<void> pickShare(BuildContext context, Session session) async {
       calls: session.calls,
       limits: session.shareLimits,
       limitsInWords: _inWords(session.screenLimits),
+      channelName: session.callChannel?.name,
       sendTest: session.api.testUpload,
     ),
   );
@@ -115,6 +120,7 @@ class CallBar extends StatelessWidget {
     super.key,
     required this.session,
     required this.onOpen,
+    required this.onWatch,
     this.isPhone = false,
     this.isCallOpen = true,
   });
@@ -123,26 +129,48 @@ class CallBar extends StatelessWidget {
 
   /// Opens the voice channel.
   final VoidCallback onOpen;
+
+  /// Shows what this person watches.
+  final VoidCallback onWatch;
   final bool isPhone;
 
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
 
+  /// Who shares a screen in this person's own call that they don't watch yet.
+  String? _nextShare(Channel channel) {
+    final watching = session.calls.watching;
+    final watched = {
+      for (final one in watching.state.value.watched)
+        if (one.channelId == channel.id) one.userId,
+    };
+    return session
+        .callers(channel.id)
+        .keys
+        .where(
+          (id) =>
+              id != session.account.id &&
+              !watched.contains(id) &&
+              watching.canWatch(channel.id, id),
+        )
+        .firstOrNull;
+  }
+
   @override
   Widget build(BuildContext context) {
     final channel = session.callChannel;
-    if (channel == null) return const SizedBox.shrink();
+    if (channel == null) {
+      return WatchPanel(session: session, onOpen: onWatch);
+    }
     final palette = context.palette;
     final calls = session.calls;
-    return ValueListenableBuilder(
-      valueListenable: calls.state,
-      builder: (context, state, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([calls.state, calls.watching.state]),
+      builder: (context, _) {
+        final state = calls.state.value;
         final isIn = state.phase == CallPhase.inCall;
         final actions = CallActions(context, session);
         final maySpeak = actions.maySpeak;
-        final watch = state.shares
-            .where((share) => !share.isMine && share.isEncrypted)
-            .firstOrNull;
         final isJoining =
             state.phase == CallPhase.joining || state.phase == CallPhase.idle;
         final title = switch (state.phase) {
@@ -181,7 +209,8 @@ class CallBar extends StatelessWidget {
             onTap: actions.deafen,
           ),
           if (!isPhone && canShare(calls))
-            if (actions.isSharing)
+            // The panel about the share has the same button.
+            if (actions.isSharing && calls.watching.state.value.own == null)
               _CallButton(
                 icon: Icons.stop_screen_share_outlined,
                 text: 'Stop',
@@ -266,6 +295,21 @@ class CallBar extends StatelessWidget {
             ArrivalNews(checks: session.codeChecks),
           ],
         );
+        final watched = calls.watching.state.value.watched;
+        final next = _nextShare(channel);
+        // Only what is there, because each one takes room.
+        final shares = [
+          if (next != null)
+            FilledButton.icon(
+              onPressed: () => CallPlaces.of(context).watch(channel.id, next),
+              icon: const Icon(Icons.monitor),
+              label: Text("Watch ${session.nameOf(next)}'s screen"),
+            ),
+          if (watched.any((one) => one.phase != WatchPhase.ended))
+            WatchPanel(session: session, onOpen: onWatch),
+          if (calls.watching.state.value.own != null)
+            OwnSharePanel(session: session, onStop: actions.stopSharing),
+        ];
         return Semantics(
           container: true,
           explicitChildNodes: true,
@@ -276,12 +320,19 @@ class CallBar extends StatelessWidget {
               padding: const EdgeInsets.all(14),
               // Beside the buttons, large text would get one word to a line.
               child: isPhone && !hasLargeText(context)
-                  ? Row(
-                      spacing: 8,
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
                       children: [
-                        Expanded(child: about),
-                        for (final button in buttons)
-                          SizedBox(width: 66, child: button),
+                        ...shares,
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(child: about),
+                            for (final button in buttons)
+                              SizedBox(width: 66, child: button),
+                          ],
+                        ),
                       ],
                     )
                   : Column(
@@ -289,12 +340,7 @@ class CallBar extends StatelessWidget {
                       spacing: 12,
                       children: [
                         about,
-                        if (watch != null && !isPhone)
-                          FilledButton.icon(
-                            onPressed: onOpen,
-                            icon: const Icon(Icons.monitor),
-                            label: Text("Watch ${watch.name}'s screen"),
-                          ),
+                        ...shares,
                         Row(
                           spacing: 6,
                           children: [
