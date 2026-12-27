@@ -1,6 +1,6 @@
 use std::{env, fs, net::IpAddr, net::SocketAddr, path::PathBuf};
 
-use crate::about::About;
+use crate::{about::About, setup::Code};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -11,6 +11,8 @@ pub struct Config {
     pub calls: Option<CallConfig>,
     pub files: Option<FileConfig>,
     pub about: About,
+    /// Lets its owner make the first account in the app.
+    pub setup_code: Option<Code>,
 }
 
 #[derive(Clone)]
@@ -80,7 +82,13 @@ impl Config {
             }),
             None => None,
         };
-        Ok(Self { listen, trusted_proxies, calls, files, about: About::read(setting)? })
+        let setup_code = setting("NULL9_SETUP_CODE")?
+            .map(|code| {
+                Code::choose(&code).ok_or("NULL9_SETUP_CODE must be at least 16 characters")
+            })
+            .transpose()?;
+        let about = About::read(setting)?;
+        Ok(Self { listen, trusted_proxies, calls, files, about, setup_code })
     }
 }
 

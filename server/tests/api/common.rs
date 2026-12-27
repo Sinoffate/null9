@@ -9,6 +9,7 @@ use null9_server::{
     accounts, auth,
     config::{CallConfig, Config, FileConfig},
     serve,
+    setup::Code,
 };
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -21,6 +22,7 @@ use tokio_tungstenite::{
 
 pub const PASSWORD: &str = "a long test password";
 pub const CALL_SECRET: &str = "test-only-secret-that-is-32-chars-or-more";
+pub const SETUP_CODE: &str = "test-setup-code-1234";
 /// Nothing listens there, as when the media server is down.
 const NO_MEDIA: &str = "http://127.0.0.1:9";
 
@@ -68,6 +70,7 @@ impl TestServer {
                 host_contact: Some("ann@example.org".into()),
                 ..Default::default()
             },
+            setup_code: Code::choose(SETUP_CODE),
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();

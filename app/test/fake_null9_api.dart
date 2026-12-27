@@ -195,6 +195,17 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
+  Future<SignedIn> setUp({
+    required String code,
+    required String username,
+    required String password,
+    String? displayName,
+  }) async {
+    _check('set up with $code for $username as $displayName, $password');
+    return SignedIn(account, 'token-of-$username');
+  }
+
+  @override
   Future<SignedIn> register({
     required String invite,
     required String username,
@@ -239,6 +250,15 @@ class FakeNull9Api implements Null9Api {
     _check('members $serverId');
     await holdMembers?.future;
     return memberList;
+  }
+
+  /// Who can see a channel. Everyone, if a channel is not in it.
+  final Map<String, Set<String>> viewerIds = {};
+
+  @override
+  Future<Set<String>> viewers(String channelId) async {
+    _check('people $channelId');
+    return viewerIds[channelId] ?? {for (final member in memberList) member.id};
   }
 
   @override

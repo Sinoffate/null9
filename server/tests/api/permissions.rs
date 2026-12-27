@@ -376,6 +376,94 @@ async fn a_role_is_not_saved_over_a_change_by_someone_else(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_role_can_have_a_color(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let roles = format!("/servers/{id}/roles");
+    let body = json!({ "name": "Green", "color": "#00FF7f" });
+    let role = ann.post(&roles, body).await.ok(201);
+    assert_eq!(role["color"], "#00ff7f");
+    let path = format!("{roles}/{}", text(&role["id"]));
+
+    // Leaving it out keeps it, and every member can see it.
+    assert_eq!(ann.patch(&path, json!({ "name": "Mint" })).await.ok(200)["color"], "#00ff7f");
+    let seen = bob.get(&format!("/servers/{id}")).await.ok(200)["roles"].clone();
+    assert_eq!((&seen[0]["color"], &seen[1]["color"]), (&json!("#00ff7f"), &Value::Null));
+    bob.patch(&path, json!({ "color": "#000000" })).await.ok(403);
+
+    for wrong in [json!("green"), json!("#fff"), json!("#+12345"), json!("#ééé"), json!(255)] {
+        ann.patch(&path, json!({ "color": wrong })).await.ok(400);
+    }
+    assert_eq!(ann.patch(&path, json!({ "color": "#000000" })).await.ok(200)["color"], "#000000");
+    assert_eq!(ann.patch(&path, json!({ "color": null })).await.ok(200)["color"], Value::Null);
+    let log = ann.get(&format!("/servers/{id}/log?action=role_updated")).await.ok(200);
+    assert!(log.to_string().contains(r##""color":{"from":"#000000","to":null}"##), "{log}");
+
+    let base = format!("{roles}/{}", everyone(&ann, &id).await);
+    ann.patch(&base, json!({ "color": "#000000" })).await.ok(400);
+    ann.patch(&base, json!({ "color": null })).await.ok(200);
+}
+
+#[sqlx::test]
+async fn the_people_of_a_channel_are_those_who_can_see_it(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, open) = ann.create_server().await;
+    let mut people = vec![];
+    for name in ["bob", "cat", "dan", "eve", "fay"] {
+        people.push(server.join(&ann, &id, name).await);
+    }
+    let [bob, cat, dan, eve, fay] = &people[..] else { unreachable!() };
+    let base = everyone(&ann, &id).await;
+    let staff = ann.give_role(&id, bob, json!([])).await;
+    ann.put(&format!("/servers/{id}/members/{}/roles/{staff}", eve.id), Value::Null).await.ok(204);
+    ann.give_role(&id, fay, json!(["administrator"])).await;
+
+    // Staff only, but also Cat, and not Eve.
+    let view = json!(["view_channel"]);
+    let group = ann.post(&format!("/servers/{id}/groups"), json!({ "name": "staff" })).await;
+    let group = text(&group.ok(201)["id"]);
+    let rules = format!("/servers/{id}/groups/{group}/overrides");
+    ann.put(&format!("{rules}/{base}"), json!({ "deny": view })).await.ok(204);
+    ann.put(&format!("{rules}/{staff}"), json!({ "allow": view })).await.ok(204);
+    ann.put(&format!("{rules}/members/{}", cat.id), json!({ "allow": view })).await.ok(204);
+    ann.put(&format!("{rules}/members/{}", eve.id), json!({ "deny": view })).await.ok(204);
+    let body = json!({ "name": "plans", "kind": "text", "group_id": group, "follows_group": true });
+    let closed = ann.post(&format!("/servers/{id}/channels"), body).await.ok(201);
+    let closed = text(&closed["id"]);
+    // A timeout hides nothing.
+    let timeout = format!("/servers/{id}/timeouts/{}", bob.id);
+    ann.put(&timeout, json!({ "minutes": 5 })).await.ok(200);
+
+    let mut everybody: Vec<_> = people.iter().collect();
+    everybody.push(&ann);
+    for (channel, count) in [(&open, 6), (&closed, 4)] {
+        let path = format!("/channels/{channel}/people");
+        let listed = ann.get(&path).await.ok(200);
+        assert_eq!(listed.as_array().unwrap().len(), count);
+        for person in &everybody {
+            // The list and the way in to the messages must always agree.
+            let sees = listed.as_array().unwrap().contains(&json!(person.id));
+            person.get(&format!("/channels/{channel}/messages")).await.ok(if sees {
+                200
+            } else {
+                404
+            });
+            person.get(&path).await.ok(if sees { 200 } else { 404 });
+        }
+    }
+    assert!(
+        !ann.get(&format!("/channels/{closed}/people")).await.ok(200).to_string().contains(&dan.id)
+    );
+    let bob_leaves = format!("/servers/{id}/members/{}", bob.id);
+    bob.delete(&bob_leaves).await.ok(204);
+    let left = ann.get(&format!("/channels/{closed}/people")).await.ok(200);
+    assert_eq!(left.as_array().unwrap().len(), 3);
+}
+
+#[sqlx::test]
 async fn an_administrator_who_is_not_the_owner_makes_channels(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;
