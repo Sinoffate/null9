@@ -257,10 +257,14 @@ class Session extends ChangeNotifier {
   final _presences = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
   final _profileChanges = StreamController<String>.broadcast();
+  final _reconnections = StreamController<void>.broadcast();
   final _ended = Completer<void>();
 
   /// The ids of people who changed something in their profile.
   Stream<String> get profileChanges => _profileChanges.stream;
+
+  /// Tells when the live connection is back. The server may have been updated meanwhile.
+  Stream<void> get reconnections => _reconnections.stream;
 
   /// New messages from others, as they arrive.
   Stream<ArrivedMessage> get arrivals => _arrivals.stream;
@@ -954,6 +958,13 @@ class Session extends ChangeNotifier {
       if (!_cursors.containsKey(serverId)) unawaited(_join(serverId, seq));
       _cursors[serverId] = max(_cursors[serverId]!, seq);
     }
+    // The connection is also lost while the server is updated. It may know more now, so
+    // everything is asked for again that shows what a server can do.
+    if (_wasReady) {
+      _reconnections.add(null);
+      unawaited(_loadAccount());
+      _members.keys.forEach(_loadMembers);
+    }
     // Reads on other devices are not repeated after a lost connection.
     for (final server in servers) {
       if (_wasReady) streams.miss(server.id);
@@ -1185,7 +1196,7 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Another device of the person may have changed it.
+  /// Another device of the person, or a newer server, may have changed it.
   Future<void> _loadAccount() async {
     try {
       _setAccount(await api.me());
@@ -1832,6 +1843,7 @@ class Session extends ChangeNotifier {
       _presences,
       _notificationChanges,
       _profileChanges,
+      _reconnections,
     ]) {
       unawaited(stream.close());
     }
