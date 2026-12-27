@@ -63,6 +63,7 @@ mod temporary;
 pub mod text;
 mod threads;
 mod timeouts;
+mod typing;
 mod upload_test;
 mod version;
 mod voice;
@@ -86,6 +87,7 @@ pub struct Shared {
     batches: batches::Batches,
     upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
+    typing: broadcast::Sender<typing::Typing>,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
@@ -124,6 +126,7 @@ impl App {
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
+            typing: broadcast::Sender::new(256),
             erase: Notify::new(),
             started: Instant::now(),
         }))

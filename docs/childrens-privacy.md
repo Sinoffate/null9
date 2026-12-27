@@ -45,7 +45,9 @@ the host keeps them. People's own devices keep what they saved, and a host canno
 - **No public list of servers or people.** Joining takes an invite.
 - **Store as little as possible.** A feature that stores something new about a person says
   what, why and until when. Deleting the account must delete it too.
-- **Safe settings first.** Whatever shares more about a person starts turned off.
+- **Safe settings first.** Whatever shares more about a person starts turned off. One
+  exception, chosen by the project owner on 2026-12-27: people who can see a channel also see
+  who is typing there, unless that person turns it off. The server keeps nothing of it.
 - **Direct messages** must let people choose who may write to them and block someone, from
   the first version.
 

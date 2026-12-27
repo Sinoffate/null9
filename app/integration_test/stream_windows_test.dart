@@ -41,6 +41,9 @@ class _OwnScreen extends ChangeNotifier implements StreamSource {
     ),
   ];
 
+  @override
+  Widget? side({required VoidCallback onClose}) => null;
+
   void finish() {
     end = const StreamEnd.now();
     notifyListeners();

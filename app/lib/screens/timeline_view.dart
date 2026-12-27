@@ -18,6 +18,7 @@ import '../theme/palette.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import 'typing_sign.dart';
 
 /// The messages of a channel or a thread, and the box to write in.
 class TimelineView extends StatefulWidget {
@@ -27,6 +28,7 @@ class TimelineView extends StatefulWidget {
     required this.timeline,
     required this.channel,
     this.whenEmpty,
+    this.isInWindow = false,
   });
 
   final Session session;
@@ -35,6 +37,9 @@ class TimelineView extends StatefulWidget {
 
   /// Shown instead of messages while there are none.
   final Widget? whenEmpty;
+
+  /// Whether it stands beside a stream in a window of its own.
+  final bool isInWindow;
 
   @override
   State<TimelineView> createState() => _TimelineViewState();
@@ -77,16 +82,21 @@ class _TimelineViewState extends State<TimelineView>
   /// Whether the person is looking at the newest message.
   bool get _isAtNewest {
     final state = WidgetsBinding.instance.lifecycleState;
-    final isLooking =
-        (state == null || state == AppLifecycleState.resumed) &&
-        // Someone who watches a stream in its own window may not see this one.
-        !(StreamWindows.maybeOf(context)?.hasFocus ?? false);
+    final windows = StreamWindows.maybeOf(context);
+    final isInStream = windows?.hasFocus ?? false;
+    final isLooking = widget.isInWindow
+        // A phone has no windows, and fills its screen with the stream.
+        ? isInStream || !(windows?.isSupported ?? false)
+        : (state == null || state == AppLifecycleState.resumed) &&
+              // Someone who watches a stream in its own window may not see this one.
+              !isInStream;
     return isLooking && _heldAt == null && !_timeline.hasNewer && _isLow;
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _session.typing.stopped(_timeline);
     _session.inView.remove(_timeline);
     _timeline.removeListener(_onChange);
     _scroll.dispose();
@@ -168,6 +178,7 @@ class _TimelineViewState extends State<TimelineView>
       return;
     }
     _text.clear();
+    _session.typing.stopped(_timeline);
     _timeline.draftFiles.value = const [];
     unawaited(_timeline.send(writeMentions(text, _session.idOf), files: files));
     _toNewest();
@@ -436,7 +447,7 @@ class _TimelineViewState extends State<TimelineView>
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(inset, 0, inset, 16),
+          padding: EdgeInsets.symmetric(horizontal: inset),
           child: widget.channel.may('send_messages')
               ? _Composer(
                   controller: _text,
@@ -451,6 +462,10 @@ class _TimelineViewState extends State<TimelineView>
                       ? _session.server?.maxFileBytes
                       : null,
                   onSend: _send,
+                  onTyped: (text) => _session.typing.typed(
+                    _timeline,
+                    isEmpty: text.trim().isEmpty,
+                  ),
                 )
               : _session.server?.timedOutUntil != null
               ? TimeoutNote(until: _session.server!.timedOutUntil!)
@@ -459,6 +474,10 @@ class _TimelineViewState extends State<TimelineView>
                   'who manages the server.',
                   style: TextStyle(fontSize: 15, color: context.palette.muted),
                 ),
+        ),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          child: TypingSign(session: _session, timeline: _timeline),
         ),
       ],
     );
@@ -559,6 +578,7 @@ class _Composer extends StatelessWidget {
     required this.files,
     required this.maxFileBytes,
     required this.onSend,
+    required this.onTyped,
   });
 
   final TextEditingController controller;
@@ -569,6 +589,9 @@ class _Composer extends StatelessWidget {
   /// Null when no files can be shared here.
   final int? maxFileBytes;
   final VoidCallback onSend;
+
+  /// What the person wrote so far. Not called for changes that they did not type.
+  final ValueChanged<String> onTyped;
 
   @override
   Widget build(BuildContext context) {
@@ -597,6 +620,7 @@ class _Composer extends StatelessWidget {
               child: TextField(
                 controller: controller,
                 focusNode: focusNode,
+                onChanged: onTyped,
                 autofocus: hasKeyboard,
                 minLines: 1,
                 maxLines: 8,

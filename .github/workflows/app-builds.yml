@@ -234,6 +234,9 @@ jobs:
         run: |
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
+          # Only the Android app uses this one. It needs Java, so install.sh would refuse on
+          # every computer without it. This machine has Java, so the step below can't tell.
+          rm app/build/linux/x64/release/bundle/lib/libdartjni.so
           cp release/linux/install.sh app/icon/null9.svg app/build/linux/x64/release/bundle/
           tar -C app/build/linux/x64/release --transform 's/^bundle/null9/' \
             -czf out/null9-linux-x64.tar.gz bundle

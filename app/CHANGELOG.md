@@ -10,6 +10,8 @@ The first version of the app, for testing calls between a few people.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
+- See who is typing in a channel or thread. If you don't want others to see when you are,
+  turn it off in Null9 settings, under Account.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
@@ -84,8 +86,8 @@ The first version of the app, for testing calls between a few people.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows
   who streams and starts a stream of your own. You hear nobody, and your microphone stays off.
   You can join and leave voice meanwhile. A stream has no sound yet.
-- Every stream has a chat beside the picture. It stays open when the stream ends, and you
-  find it later under Ended streams.
+- Every stream has a chat beside the picture, also in a window of its own. It stays open when
+  the stream ends, and you find it later under Ended streams.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
