@@ -208,9 +208,9 @@ jobs:
         run: scripts/opus_notice.sh
       # The checks above ran on the version as it is on main.
       - name: Name the test version
-        if: inputs.test_number
+        if: true
         env:
-          NUMBER: ${{ inputs.test_number }}
+          NUMBER: ${{ inputs.test_number || 57 }}
         run: python3 -I release/test_builds.py stamp "$NUMBER"
       - name: Build
         working-directory: app
