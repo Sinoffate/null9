@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <string>
 #include <thread>
@@ -28,6 +29,7 @@
 
 namespace {
 
+using hw_share::Check;
 using hw_share::Encoder;
 using hw_share::Failure;
 using hw_share::Frame;
@@ -36,10 +38,6 @@ using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
 
 int problems = 0;
-
-void Check(HRESULT code, const char* where) {
-  if (FAILED(code)) throw Failure{code, where};
-}
 
 void Expect(bool is_right, const char* what) {
   if (is_right) return;
@@ -132,9 +130,9 @@ class Scene {
     Check(context_->Map(readable.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Map");
     std::vector<uint8_t> result(static_cast<size_t>(width_) * height_);
     for (int y = 0; y < height_; ++y) {
-      std::memcpy(&result[static_cast<size_t>(y) * width_],
-                  static_cast<const uint8_t*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch,
-                  width_);
+      const auto* const row =
+          static_cast<const uint8_t*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch;
+      std::memcpy(&result[static_cast<size_t>(y) * width_], row, width_);
     }
     context_->Unmap(readable.Get(), 0);
     return result;
@@ -338,13 +336,23 @@ class VideoPart {
   PDH_HCOUNTER counter_ = nullptr;
 };
 
-using Open = std::unique_ptr<Encoder> (*)(ID3D11Device*, const Wanted&);
+using Open = std::function<std::unique_ptr<Encoder>(ID3D11Device*, const Wanted&, Failure*)>;
 
-std::unique_ptr<Encoder> OpenCard(ID3D11Device* device, const Wanted& wanted) {
+std::unique_ptr<Encoder> MustOpen(const Open& open, ID3D11Device* device, const Wanted& wanted) {
   Failure failure = {};
-  auto encoder = hw_share::OpenOnCard(device, wanted, &failure);
-  if (!encoder && failure.code) throw failure;
+  auto encoder = open(device, wanted, &failure);
+  if (!encoder) throw failure.code ? failure : Failure{E_FAIL, "no encoder"};
   return encoder;
+}
+
+Open Nvenc(int preset) {
+  return [preset](ID3D11Device* device, const Wanted& wanted, Failure* failure) {
+    return hw_share::OpenNvenc(device, wanted, preset, failure);
+  };
+}
+
+std::unique_ptr<Encoder> OpenProcessor(ID3D11Device* device, const Wanted& wanted, Failure*) {
+  return hw_share::OpenOnProcessor(device, wanted);
 }
 
 // Waits for the frames that are still being encoded.
@@ -361,13 +369,13 @@ void TakeRest(Encoder* encoder, size_t sent, std::vector<Frame>* frames) {
 }
 
 // Whether the pictures arrive, whole and in order, with key frames only when asked for.
-void CheckPictures(ID3D11Device* device, Open open) {
-  constexpr Wanted kWanted = {1280, 720, 30, 6000};
+void CheckPictures(ID3D11Device* device, const Open& open) {
+  // Few bits for this picture, so that a better preset shows.
+  constexpr Wanted kWanted = {1920, 1080, 60, 8000};
   constexpr int kCount = 90;
   constexpr int kAskAt = 45;
   Scene scene(device, kWanted.width, kWanted.height);
-  const auto encoder = open(device, kWanted);
-  if (!encoder) return;
+  const auto encoder = MustOpen(open, device, kWanted);
 
   std::map<int64_t, std::vector<uint8_t>> drawn;
   std::vector<Frame> frames;
@@ -404,20 +412,23 @@ void CheckPictures(ID3D11Device* device, Open open) {
   Expect(is_in_order, "frames have to come out in order");
   Expect(keys == " 0 " + std::to_string(kAskAt), "key frames have to come when asked for only");
   double worst = 99;
+  double sum = 0;
   for (const auto& [time, picture] : drawn) {
-    worst = std::min(worst, Likeness(picture, decoder.pictures[time]));
+    const double likeness = Likeness(picture, decoder.pictures[time]);
+    worst = std::min(worst, likeness);
+    sum += likeness;
   }
-  std::printf("  Pictures: %zu of %d arrived, likeness at least %.1f dB, key frames at%s\n",
-              frames.size(), kCount, worst, keys.c_str());
-  Expect(worst > 25, "the decoded picture has to look like the drawn one");
+  std::printf("  Pictures: %zu of %d arrived, quality %.2f dB (lowest %.2f), key frames at%s\n",
+              frames.size(), kCount, sum / static_cast<double>(drawn.size()), worst,
+              keys.c_str());
+  Expect(worst > 22, "the decoded picture has to look like the drawn one");
 }
 
 // Encodes at full speed for a while, as a share would.
-void Measure(ID3D11Device* device, Open open, const Wanted& wanted, bool is_on_card) {
-  constexpr int kSeconds = 6;
+void Measure(ID3D11Device* device, const Open& open, const Wanted& wanted, bool is_on_card) {
+  constexpr int kSeconds = 4;
   Scene scene(device, wanted.width, wanted.height);
-  const auto encoder = open(device, wanted);
-  if (!encoder) return;
+  const auto encoder = MustOpen(open, device, wanted);
   VideoPart video;
 
   const int count = wanted.frame_rate * kSeconds;
@@ -502,53 +513,66 @@ void Try(const char* what, Part part) {
   std::fflush(stdout);
 }
 
+constexpr Wanted kSizes[] = {
+    {1920, 1080, 60, 12000}, {2560, 1440, 60, 20000}, {3840, 2160, 60, 40000}};
+
+// Whether this encoder works at all on this card.
+bool IsThere(IDXGIAdapter1* adapter, const char* what, const Open& open) {
+  Failure failure = {};
+  const auto encoder = open(MakeDevice(adapter).Get(), kSizes[0], &failure);
+  if (encoder) return true;
+  std::printf("  %s: not here (\"%s\", 0x%08lX)\n", what,
+              failure.where ? failure.where : "none found",
+              static_cast<unsigned long>(failure.code));
+  return false;
+}
+
+void TestCard(IDXGIAdapter1* adapter, const char* what, const Open& open, bool is_measured) {
+  std::printf(" %s\n", what);
+  Try("the check of the pictures",
+      [&] { CheckPictures(MakeDevice(adapter).Get(), open); });
+  if (!is_measured) return;
+  for (const Wanted& wanted : kSizes) {
+    Try("the measurement", [&] { Measure(MakeDevice(adapter).Get(), open, wanted, true); });
+  }
+}
+
 int Run() {
   Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
   timeBeginPeriod(1);
-  constexpr Wanted kSizes[] = {
-      {1920, 1080, 60, 12000}, {2560, 1440, 60, 20000}, {3840, 2160, 60, 40000}};
 
   ComPtr<IDXGIFactory1> factory;
   Check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
-  ComPtr<ID3D11Device> any;
   int working = 0;
+  ComPtr<IDXGIAdapter1> first;
   ComPtr<IDXGIAdapter1> adapter;
   for (UINT i = 0; factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()) == S_OK; ++i) {
     DXGI_ADAPTER_DESC1 about;
     Check(adapter->GetDesc1(&about), "GetDesc1");
-    if (about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+    constexpr UINT kMicrosoft = 0x1414;
+    if (about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE || about.VendorId == kMicrosoft) continue;
     std::printf("Graphics card: %ls\n", about.Description);
+    if (!first) first = adapter;
     Try("this card", [&] {
-      const auto device = MakeDevice(adapter.Get());
-      Failure failure = {};
-      const auto encoder = hw_share::OpenOnCard(device.Get(), kSizes[0], &failure);
-      if (!encoder) {
-        std::printf("  No H.264 encoder that works here (\"%s\", 0x%08lX)\n",
-                    failure.where ? failure.where : "none found",
-                    static_cast<unsigned long>(failure.code));
-        return;
+      if (IsThere(adapter.Get(), "NVENC", Nvenc(4))) {
+        ++working;
+        for (int preset = hw_share::kFastestPreset; preset <= hw_share::kBestPreset; ++preset) {
+          const auto name = "NVENC, preset P" + std::to_string(preset);
+          TestCard(adapter.Get(), name.c_str(), Nvenc(preset), preset == 4 || preset == 7);
+        }
       }
-      std::printf("  Encoder: %ls\n", encoder->name().c_str());
-      ++working;
-      if (!any) any = device;
+      if (IsThere(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation)) {
+        ++working;
+        TestCard(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation, true);
+      }
     });
-    Try("the check of the pictures", [&] {
-      const auto device = MakeDevice(adapter.Get());
-      CheckPictures(device.Get(), OpenCard);
-    });
-    for (const Wanted& wanted : kSizes) {
-      Try("the measurement", [&] {
-        const auto device = MakeDevice(adapter.Get());
-        Measure(device.Get(), OpenCard, wanted, true);
-      });
-    }
   }
 
   std::printf("For comparison, Windows' own encoder on the processor\n");
   Try("the processor", [&] {
-    if (!any) any = MakeDevice(nullptr);
-    CheckPictures(any.Get(), hw_share::OpenOnProcessor);
-    Measure(any.Get(), hw_share::OpenOnProcessor, kSizes[0], false);
+    const auto device = MakeDevice(first.Get());
+    CheckPictures(device.Get(), OpenProcessor);
+    Measure(device.Get(), OpenProcessor, kSizes[0], false);
   });
 
   if (problems) {

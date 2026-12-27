@@ -39,10 +39,6 @@ float2 ToUv(Corner corner) : SV_Target {
 }
 )";
 
-void Check(HRESULT code, const char* where) {
-  if (FAILED(code)) throw Failure{code, where};
-}
-
 ComPtr<ID3DBlob> Compile(const char* function, const char* target) {
   ComPtr<ID3DBlob> code;
   ComPtr<ID3DBlob> errors;
@@ -89,7 +85,8 @@ void ToNv12::Convert(ID3D11ShaderResourceView* picture, ID3D11Texture2D* to, int
     ComPtr<ID3D11RenderTargetView> view;
     Check(device_->CreateRenderTargetView(to, &about, &view), "CreateRenderTargetView");
     context_->OMSetRenderTargets(1, view.GetAddressOf(), nullptr);
-    const D3D11_VIEWPORT whole = {0, 0, static_cast<float>(across), static_cast<float>(down), 0, 1};
+    const D3D11_VIEWPORT whole = {
+        0, 0, static_cast<float>(across), static_cast<float>(down), 0, 1};
     context_->RSSetViewports(1, &whole);
     context_->PSSetShader(shader, nullptr, 0);
     context_->Draw(3, 0);

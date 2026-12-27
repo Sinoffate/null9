@@ -1,3 +1,4 @@
+// The encoders that Windows itself offers, through Media Foundation.
 #include "encoder.h"
 
 #include <codecapi.h>
@@ -29,10 +30,6 @@ constexpr DWORD kPictures = 6;
 // How long to wait for the encoder to ask for a picture. Longer than this, and the next
 // picture is there already.
 constexpr auto kPatience = std::chrono::milliseconds(12);
-
-void Check(HRESULT code, const char* where) {
-  if (FAILED(code)) throw Failure{code, where};
-}
 
 int64_t MicrosecondsSince(Clock::time_point start) {
   return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
@@ -470,8 +467,8 @@ std::unique_ptr<Encoder> Open(IMFActivate* activate, ID3D11Device* device, const
 
 }  // namespace
 
-std::unique_ptr<Encoder> OpenOnCard(ID3D11Device* device, const Wanted& wanted,
-                                    Failure* failure) {
+std::unique_ptr<Encoder> OpenMediaFoundation(ID3D11Device* device, const Wanted& wanted,
+                                             Failure* failure) {
   *failure = {};
   try {
     StartMediaFoundation();

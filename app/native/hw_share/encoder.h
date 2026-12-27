@@ -1,7 +1,9 @@
 // Encodes the pictures of a share on the graphics card, as H.264.
 //
-// It uses Media Foundation, a part of Windows. The makers' drivers add their encoders to it,
-// so this works with NVIDIA, AMD and Intel cards, and ships no code of theirs.
+// There are two ways. NVENC is NVIDIA's own, and has presets that trade speed for quality.
+// Media Foundation is a part of Windows. The makers' drivers add their encoders to it, so it
+// works with AMD, Intel and NVIDIA cards alike, but offers fewer settings. Both find the
+// encoder in the driver, so no code of the makers ships with Null9.
 #pragma once
 
 #include <d3d11.h>
@@ -18,6 +20,10 @@ struct Failure {
   HRESULT code;
   const char* where;
 };
+
+inline void Check(HRESULT code, const char* where) {
+  if (FAILED(code)) throw Failure{code, where};
+}
 
 struct Wanted {
   // Both must be even.
@@ -55,10 +61,17 @@ class Encoder {
   virtual const std::wstring& name() const = 0;
 };
 
-// The encoder of the graphics card that `device` is on, or nullptr if it has none that works.
-// `device` must be protected for use from several threads. `failure` says why the last one
-// did not work, if there was one.
-std::unique_ptr<Encoder> OpenOnCard(ID3D11Device* device, const Wanted& wanted, Failure* failure);
+// NVIDIA's presets, from the fastest to the one with the best quality.
+constexpr int kFastestPreset = 1;
+constexpr int kBestPreset = 7;
+
+// Both open the encoder of the graphics card that `device` is on, or return nullptr if it has
+// none that works. `failure` then says why, if there was one at all. `device` must be
+// protected for use from several threads.
+std::unique_ptr<Encoder> OpenNvenc(ID3D11Device* device, const Wanted& wanted, int preset,
+                                   Failure* failure);
+std::unique_ptr<Encoder> OpenMediaFoundation(ID3D11Device* device, const Wanted& wanted,
+                                             Failure* failure);
 
 // Windows' own encoder, which runs on the processor. Only for tests, to compare with.
 std::unique_ptr<Encoder> OpenOnProcessor(ID3D11Device* device, const Wanted& wanted);
