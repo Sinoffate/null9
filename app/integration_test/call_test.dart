@@ -521,6 +521,22 @@ void main() {
     expect(sent.fold(0, (sum, now) => sum + now.packets), lessThan(40));
   });
 
+  testWidgets('lost voice is sent again, both ways', (tester) async {
+    await bothJoin();
+    final nack = RegExp(r'^a=rtcp-fb:111 nack\r?$', multiLine: true);
+    for (final (name, way) in [
+      // ignore: invalid_use_of_internal_member
+      ('to the server', a.room!.engine.publisher!.pc),
+      // ignore: invalid_use_of_internal_member
+      ('from the server', b.room!.engine.subscriber!.pc),
+    ]) {
+      final ours = await way.getLocalDescription();
+      final servers = await way.getRemoteDescription();
+      expect(ours!.sdp, contains(nack), reason: name);
+      expect(servers!.sdp, contains(nack), reason: name);
+    }
+  });
+
   testWidgets('someone with another test key is never played', (tester) async {
     await a.join(_access(0));
     await b.join(_access(1, key: 'some other test key'));

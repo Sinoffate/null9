@@ -26,8 +26,8 @@ pub struct Account {
 
 #[derive(Serialize)]
 pub struct SignedIn {
-    account: Account,
-    token: String,
+    pub account: Account,
+    pub token: String,
 }
 
 #[derive(Deserialize)]
