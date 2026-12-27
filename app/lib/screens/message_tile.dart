@@ -9,6 +9,7 @@ import '../files/file_list.dart';
 import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
+import '../permissions/ranks.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
 import '../state/session.dart';
@@ -163,6 +164,9 @@ class _MessageTileState extends State<MessageTile> {
           name: message.authorId == session.account.id
               ? 'You'
               : message.authorName,
+          nameColour: palette.roleOnMain(
+            session.colourRoleOf(message.authorId)?.color,
+          ),
           time: message.createdAt,
           detail: message.isEdited && !message.isDeleted ? 'edited' : null,
           trailing: _menu(),
@@ -222,6 +226,7 @@ class MessageFrame extends StatelessWidget {
     super.key,
     required this.authorId,
     required this.name,
+    this.nameColour,
     required this.time,
     this.detail,
     this.trailing,
@@ -230,6 +235,9 @@ class MessageFrame extends StatelessWidget {
 
   final String authorId;
   final String name;
+
+  /// Null for the usual one.
+  final Color? nameColour;
   final DateTime time;
   final String? detail;
   final Widget? trailing;
@@ -262,7 +270,7 @@ class MessageFrame extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                       color: authorId == deletedAccountId
                           ? context.palette.muted
-                          : null,
+                          : nameColour,
                     ),
                   ),
                   Text(timeOf(context, time), style: small),
@@ -343,6 +351,9 @@ class PendingTile extends StatelessWidget {
       child: MessageFrame(
         authorId: session.account.id,
         name: 'You',
+        nameColour: palette.roleOnMain(
+          session.colourRoleOf(session.account.id)?.color,
+        ),
         time: message.createdAt,
         children: [
           if (message.body.isNotEmpty)

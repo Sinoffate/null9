@@ -63,6 +63,17 @@ void main() {
         'list accent on list': (p.listAccent, p.list),
         'text on accent': (p.onAccent, p.accent),
         'text on leave': (p.onLeave, p.leave),
+        for (final role in const [
+          Color(0xFF000000),
+          Color(0xFF000080),
+          Color(0xFFFF0000),
+          Color(0xFF808080),
+          Color(0xFFFFFFFF),
+        ]) ...{
+          '$role on main': (p.roleOnMain(role)!, p.main),
+          '$role on panel': (p.roleOnMain(role)!, p.panel),
+          '$role on list': (p.roleOnList(role)!, p.list),
+        },
       };
       for (final MapEntry(key: pair, value: (front, back)) in pairs.entries) {
         expect(

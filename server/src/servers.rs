@@ -140,7 +140,7 @@ pub async fn create(
         .bind(caller.user_id)
         .execute(&mut *tx)
         .await?;
-    roles::insert(&mut tx, id, "everyone", 0, Permissions::DEFAULT).await?;
+    roles::insert(&mut tx, id, "everyone", 0, Permissions::DEFAULT, None).await?;
     let seq = events::emit(&mut tx, id, Event::MemberJoined(caller.user_id)).await?;
     sqlx::query("INSERT INTO members (server_id, user_id, joined_seq) VALUES ($1, $2, $3)")
         .bind(id)
