@@ -63,6 +63,33 @@ and doesn't announce it by itself. This replaces the choice of `security-enginee
 2026-12-26. The server passes on only who is talking, to people who can see the channel, and
 keeps none of it. [Who is talking](../voice-settings.md#who-is-talking) has the rest.
 
+### Arranging channels
+
+![A text channel dragged into a group, with a line where it would land](desktop-arrange.png)
+
+Whoever may manage a channel or group can move, rename and delete it in the list.
+
+| With | Move | Rename | Everything else |
+| --- | --- | --- | --- |
+| A mouse | Drag a channel, or a group by its heading | Right click | Right click |
+| The keyboard | Ctrl+Shift+Up or Down | F2 | Menu key |
+| A finger | Long press, then "Move up", "Move down" or "Move to a group" | Long press | Long press |
+
+Screen readers have the same actions on each channel and heading.
+
+- **Dragging** starts after 6 pixels, so a hand that slips during a click still clicks. A
+  line shows where it would land, and the group it would enter is tinted. There is no line
+  where it cannot go or would change nothing. Escape ends it. The list scrolls at its edges.
+- **Voice stays before text** in a group. A channel dropped among the other kind goes to the
+  nearest place it can have.
+- **Another group, other permissions:** the app asks. "Keep its own permissions" is chosen,
+  and beside "Follow the permissions of Staff" it says who gains and loses access. If both
+  have the same rules, nothing is asked.
+- **After a move** a message says the new place and offers "Undo" for 10 seconds. It is
+  missing when a channel gave up its own permissions, because they cannot be brought back.
+- **Deleting** is last in each menu, behind a line and in the warning color.
+- **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
+
 ### Joining a voice channel
 
 **Decided by the project owner, 2026-12-27:** a click on a voice channel joins it.

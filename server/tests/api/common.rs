@@ -250,6 +250,11 @@ impl Client {
         request.send().await.unwrap().status().as_u16()
     }
 
+    pub async fn set_picture(&self, image: Vec<u8>) -> Reply {
+        let response = self.raw(Method::PUT, "/me/picture").body(image).send().await.unwrap();
+        Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
+    }
+
     pub fn raw(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let request = client.request(method, format!("http://{}/api/v1{path}", self.address));
