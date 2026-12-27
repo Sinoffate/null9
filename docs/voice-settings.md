@@ -9,7 +9,7 @@ for each figure, one speech clip, and no real microphone or speaker.
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| Bitrate | 96 kbps, mono | Within 0.04 of Opus alone on a good network. LiveKit's own default is lower |
+| Bitrate | 96 kbps, one channel | Within 0.04 of Opus alone on a good network. LiveKit's own default is lower |
 | Constant bitrate | On (`cbr=1`) | While someone talks, packet sizes reveal nothing, at no measured cost in quality |
 | Silence detection (DTX) | On | Someone who is quiet sends 9 kbps instead of 108, and words stay intact. See below |
 | Opus repair (`useinbandfec`) | On | Repairs a single lost packet without waiting for it to be sent again |
@@ -20,6 +20,47 @@ LiveKit has no setting for constant bitrate, in its web client or in the app's F
 kit. The test adds `cbr=1` to the Opus line of the server's answer before the browser
 reads it, and the browser then sends packets of one size. The app makes the same edit, in
 `app/lib/call/constant_bitrate.dart`. In real calls on Linux, its packets had one size too.
+
+These are for a new voice channel. Whoever manages it can choose another bitrate, or
+music.
+
+## Choices for a channel
+
+Opus is the only codec. Of the others, LiveKit's server passes on only the two telephone
+codecs (PCMU and PCMA), which carry sound up to 4 kHz. So a channel's `sound` has two
+parts, and `app/lib/call/voice_sound.dart` keeps both to what works, whatever the server says:
+
+- **The bitrate**, from 32 to 256 kbps. At 256, a packet holds 640 bytes of sound, well
+  below the largest that networks carry.
+- **Voice or music.** For music, noise removal and silence detection are off, because both
+  can take away parts of it. Echo removal stays on. A closed microphone goes down to 6 kbps,
+  or it would still send as much as an open one.
+
+Every choice has a constant bitrate. In real calls on Linux, each packet of sound had one
+size at 32 and 256 kbps, for voice and for music, also after a change during the call and
+on a rebuilt connection. A change asks for a new answer on the same connection, so the
+microphone's track and its encryption stay as they are.
+
+Measured on 2026-12-27 as described at the top, at a constant bitrate:
+
+| Choice | Speech | Band | Castanets | Speech, 5% loss | Band, 5% loss |
+| --- | --- | --- | --- | --- | --- |
+| Voice, 32 kbps | 3.98 | | | 3.70 | |
+| Voice, 256 kbps | 4.53 | | | 4.20 | |
+| Music, 32 kbps | 3.91 | 4.33 | 4.46 | 3.78 | 4.11 |
+| Music, 96 kbps | 4.51 | 4.65 | 4.63 | 4.24 | 4.38 |
+| Music, 128 kbps | 4.50 | 4.65 | 4.63 | 4.25 | 4.39 |
+| Two channels, 96 kbps | 4.37 | 3.99 | 4.49 | 4.15 | 3.80 |
+| Two channels, 128 kbps | 4.52 | 4.26 | 4.62 | 4.26 | 4.05 |
+
+- **More than 96 kbps brought nothing** that the score shows, and no protection against lost
+  packets. The app says so beside the choice.
+- **Music goes out with one channel.** WebRTC would tune Opus for music only with two. They
+  share the bitrate, and the score was lower.
+- **Load:** without pauses, 25 people with open microphones at 256 kbps need about 160 Mbps
+  of upload from the server, by calculation, against 65 at 96 kbps.
+- **Not measured:** real microphones and instruments, Windows, Android, and the score of music
+  at 256 kbps.
 
 ## Constant or variable bitrate
 
