@@ -16,8 +16,8 @@ You need Flutter 3.50.4, its
 [rustup](https://rustup.rs). The build uses it to get the right Rust version for the
 [call key library](../call-keys/bridge/README.md). On Linux you also need `libpulse` and
 `libsecret` with their headers: `libpulse-dev libsecret-1-dev` on Ubuntu,
-`libpulse libsecret` on Arch. The build downloads the noise model with `curl`, which Windows
-already has.
+`libpulse libsecret` on Arch. The first build downloads the noise model with `curl`, which
+Windows already has, and keeps it in `packages/voice_cleaner/rust/model/`.
 
 ```sh
 flutter run

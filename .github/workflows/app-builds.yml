@@ -149,6 +149,14 @@ jobs:
         env:
           NULL9_TEST_WINDOWS_KEYS: 1
         run: dart test
+      # The build checks its hash. Without it, the build downloads it.
+      - name: Keep the noise model
+        if: matrix.name != 'Android'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/packages/voice_cleaner/rust/model
+          key: noise-model-${{ hashFiles('app/packages/voice_cleaner/rust/build.rs') }}
+          enableCrossOsArchive: true
       - name: Test the voice cleaner
         if: matrix.name != 'Android'
         working-directory: app/packages/voice_cleaner
@@ -174,7 +182,7 @@ jobs:
             exit 1
           fi
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o webrtc.zip "https://github.com/webrtc-sdk/webrtc-build/releases/download/$WEBRTC_VERSION/libwebrtc-${{ matrix.webrtc }}-release.zip"
+          curl -fsSL --retry 8 --retry-all-errors -o webrtc.zip "https://github.com/webrtc-sdk/webrtc-build/releases/download/$WEBRTC_VERSION/libwebrtc-${{ matrix.webrtc }}-release.zip"
           echo "${{ matrix.webrtc_sha256 }}  webrtc.zip" | sha256sum --check
           mkdir webrtc
           cd webrtc

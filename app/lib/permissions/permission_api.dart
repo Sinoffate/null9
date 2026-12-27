@@ -18,11 +18,15 @@ abstract interface class PermissionApi {
     Set<String> permissions,
   });
   Future<List<ReadyMadeRole>> readyMadeRoles();
+
+  /// [expected] is what the role allowed before [permissions] was worked out.
+  /// Fails with a conflict if it allows something else by now.
   Future<void> updateRole(
     String serverId,
     String roleId, {
     String? name,
     Set<String>? permissions,
+    Set<String>? expected,
     int? position,
   });
   Future<void> deleteRole(String serverId, String roleId);

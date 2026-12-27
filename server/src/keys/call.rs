@@ -4,7 +4,7 @@
 //! database or the clock.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -15,21 +15,22 @@ use uuid::Uuid;
 
 use super::{
     group::{Checked, DEVICES, Group, Refusal, ServerKey},
+    whisper::Place,
     wire::{Bytes, Code, Reason, Say, What},
 };
 
 /// How long someone has to create a group, or everyone together to make a change.
-const PATIENCE: Duration = Duration::from_secs(10);
+pub const PATIENCE: Duration = Duration::from_secs(10);
 /// How long a device may be without a connection before it is removed.
-const LOST: Duration = Duration::from_secs(30);
+pub const LOST: Duration = Duration::from_secs(30);
 /// How long to wait for others to report that a commit does not work.
 const REPORTS: Duration = Duration::from_secs(5);
 /// After letting someone in, how long to gather others who want to join.
-const GATHER: Duration = Duration::from_secs(2);
+pub const GATHER: Duration = Duration::from_secs(2);
 /// After loading a call, how long to change nothing, so that apps can come back.
 const SETTLE: Duration = Duration::from_secs(10);
 /// How often the keys change when nobody comes or goes.
-const NEW_KEYS: Duration = Duration::from_secs(60 * 60);
+pub const NEW_KEYS: Duration = Duration::from_secs(60 * 60);
 const TURN_MS: u64 = 500;
 /// How long to keep a commit for someone who comes back.
 const KEEP: Duration = Duration::from_secs(60);
@@ -226,6 +227,20 @@ impl Call {
 
     pub fn devices(&self) -> Vec<Device> {
         self.seats.keys().copied().collect()
+    }
+
+    /// Everyone in the call and on their way in, for the whispers.
+    pub fn places(&self) -> HashMap<Device, Place> {
+        let members = match &self.phase {
+            Phase::Open(open) => open.members(),
+            _ => Vec::new(),
+        };
+        let members: HashSet<Device> = members.into_iter().collect();
+        let place = |(device, seat): (&Device, &Seat)| {
+            let member = members.contains(device) && !seat.stranded;
+            (*device, Place { line: seat.connection, member })
+        };
+        self.seats.iter().map(place).collect()
     }
 
     /// What to store before sending anything, if that changed: a new copy, or nothing
@@ -1003,7 +1018,7 @@ impl Call {
     }
 }
 
-fn code(refusal: Refusal) -> Code {
+pub fn code(refusal: Refusal) -> Code {
     match refusal {
         Refusal::Invalid(rule) => {
             tracing::debug!(rule, "refused a call key message");
