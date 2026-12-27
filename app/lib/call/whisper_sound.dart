@@ -170,7 +170,7 @@ class WhisperSound {
 
   Future<void> _open(_Line line) async {
     final _Line(:whisper, :place) = line;
-    final keys = line.keys = place.encryption!.sendWhisper(
+    final keys = line.keys = place.encryption!.sendWith(
       whisper.keyName,
       onChanged: _onChanged,
       onFailed: () => _agreement.fail(whisper),
@@ -422,7 +422,7 @@ class _Line {
   final SentWhisper whisper;
   final _Place place;
   final String keyId;
-  SentWhisperKeys? keys;
+  SentKeys? keys;
   GatedMicrophone? track;
   bool isClosed = false;
 

@@ -2,7 +2,8 @@ import 'dart:async';
 
 import '../call/call_service.dart';
 import '../voice_input/voice_input.dart';
-import 'sound_player.dart';
+import 'tone_choice.dart';
+import 'tone_player.dart';
 import 'tones.dart';
 
 /// Tells people by ear that they were muted, unmuted, deafened or undeafened, because they
@@ -14,7 +15,7 @@ class CallSounds {
   }
 
   final VoiceInput voice;
-  final SoundPlayer player;
+  final TonePlayer player;
 
   /// Deafening also mutes, and unmuting can undeafen first. This is long enough for the
   /// call to get through all of it, so that one press makes one sound.
@@ -61,7 +62,12 @@ class CallSounds {
 
   Future<void> _play(List<Tone> tones) async {
     for (final tone in tones) {
-      await player.play(tone, speakerId: voice.settings.speakerId);
+      final settings = voice.settings;
+      await player.play(
+        tone,
+        settings.tones[tone] ?? const ToneChoice(),
+        speakerId: settings.speakerId,
+      );
     }
   }
 

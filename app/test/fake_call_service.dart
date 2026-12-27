@@ -57,6 +57,7 @@ class FakeCallService implements CallService {
     CallAccess access, {
     bool microphoneOpen = true,
     bool isMuted = false,
+    bool isDeafened = false,
   }) async {
     if (joinError case final error?) throw error;
     joined = access;
@@ -65,11 +66,17 @@ class FakeCallService implements CallService {
     await holdJoin?.future;
     if (leaveCount != leftBefore) return;
     isMicrophoneOpen = microphoneOpen;
+    _wasMuted = isMuted;
     state.value = CallState(
       phase: CallPhase.inCall,
-      isMuted: isMuted || microphoneProblem != null,
+      isMuted: isMuted || isDeafened || microphoneProblem != null,
+      isDeafened: isDeafened,
       microphoneProblem: microphoneProblem,
-      isMicrophoneOpen: microphoneOpen && !isMuted && microphoneProblem == null,
+      isMicrophoneOpen:
+          microphoneOpen &&
+          !isMuted &&
+          !isDeafened &&
+          microphoneProblem == null,
       people: const [me],
       notPrivate: null,
     );
@@ -174,6 +181,9 @@ class FakeCallService implements CallService {
   final level = StreamController<double>.broadcast(sync: true);
 
   @override
+  String? personCode(CallPerson person) => null;
+
+  @override
   Future<void> setVolume(CallPerson person, double volume) async {
     volumes[person.id] = volume;
     _change(
@@ -200,6 +210,9 @@ class FakeCallService implements CallService {
 
   @override
   Future<List<AudioDevice>> microphones() async => microphoneList;
+
+  @override
+  bool systemMovesMicrophone = false;
 
   @override
   Future<List<AudioDevice>> speakers() async => const [

@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:livekit_client/src/proto/livekit_models.pb.dart' as wire;
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/livekit_call_service.dart';
@@ -343,7 +344,11 @@ void main() {
     Future<_Got> playWith(Map<int, Uint8List> keys) async {
       await track.unsubscribe();
       await _until('it is gone', () => track.track == null);
-      final media = c.app.encryption!.hearWhisper(track.name, speaker: speaker);
+      final media = c.app.encryption!.receiveWith(
+        track.name,
+        sender: speaker,
+        source: TrackSource.microphone,
+      );
       for (final MapEntry(key: epoch, value: key) in keys.entries) {
         media.load(epoch, {track.name: Uint8List.fromList(key)});
       }

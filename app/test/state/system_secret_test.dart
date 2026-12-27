@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
-import 'package:null9/state/saved_device_key.dart';
+import 'package:null9/state/system_secret.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 
@@ -15,14 +15,14 @@ void main() {
   late Set<String> broken;
   late List<Map<Object?, Object?>> options;
   late Settings settings;
-  late SavedDeviceKey key;
+  late SystemSecret key;
 
   setUp(() {
     system = {};
     broken = {};
     options = [];
     settings = Settings(FakeSettingsStore());
-    key = SavedDeviceKey(settings);
+    key = SystemSecret.deviceKey(settings);
     TestWidgetsFlutterBinding.ensureInitialized();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -65,7 +65,7 @@ void main() {
 
   test('the normal settings hold nothing of it', () async {
     final store = FakeSettingsStore();
-    await SavedDeviceKey(Settings(store)).save('the key');
+    await SystemSecret.deviceKey(Settings(store)).save('the key');
     await pumpEventQueue();
     expect(store.saved, contains('device_key.saved'));
     expect(store.saved, isNot(contains('the key')));
@@ -74,7 +74,7 @@ void main() {
   test('a store that can not be used says so and changes nothing', () async {
     await key.save('the key');
     broken = {'read', 'write', 'delete'};
-    const failure = TypeMatcher<DeviceKeyStoreException>();
+    const failure = TypeMatcher<SecretStoreException>();
     await expectLater(key.load(), throwsA(failure));
     await expectLater(key.save('another'), throwsA(failure));
     await expectLater(key.clear(), throwsA(failure));
