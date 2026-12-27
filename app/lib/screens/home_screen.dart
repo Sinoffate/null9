@@ -14,6 +14,7 @@ import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
+import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../soundboard/soundboard.dart';
@@ -1065,7 +1066,7 @@ class _TopBar extends StatelessWidget {
               builder: (context, menu, _) => IconButton(
                 tooltip: 'You',
                 onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-                icon: Avatar(
+                icon: PersonPicture(
                   id: session.account.id,
                   name: session.account.displayName,
                   size: 28,

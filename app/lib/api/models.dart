@@ -19,13 +19,17 @@ class Account {
     required this.username,
     required this.displayName,
     this.isAdmin = false,
+    this.about = '',
+    this.picture,
   });
 
   Account.fromJson(Json json)
     : id = json['id'] as String,
       username = json['username'] as String,
       displayName = json['display_name'] as String,
-      isAdmin = json['is_admin'] as bool;
+      isAdmin = json['is_admin'] as bool,
+      about = json['about'] as String?,
+      picture = json['picture'] as String?;
 
   final String id;
   final String username;
@@ -33,6 +37,27 @@ class Account {
 
   /// May create servers.
   final bool isAdmin;
+
+  /// What the person says about themselves. Null from a server that is too old for it, and
+  /// for pictures.
+  final String? about;
+
+  /// The id of their picture.
+  final String? picture;
+}
+
+/// What someone shows about themselves to people who share a server with them.
+class Profile {
+  const Profile({required this.username, required this.about});
+
+  Profile.fromJson(Json json)
+    : username = json['username'] as String,
+      about = json['about'] as String;
+
+  final String username;
+
+  /// Their own words, so as untrusted as a message.
+  final String about;
 }
 
 class SignedIn {
@@ -419,12 +444,14 @@ class Member {
     required this.username,
     required this.displayName,
     this.roleIds = const {},
+    this.picture,
   });
 
   Member.fromJson(Json json)
     : id = json['id'] as String,
       username = json['username'] as String,
       displayName = json['display_name'] as String,
+      picture = json['picture'] as String?,
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
   final String id;
@@ -433,6 +460,9 @@ class Member {
 
   /// Without the role that everyone has.
   final Set<String> roleIds;
+
+  /// The id of their picture.
+  final String? picture;
 }
 
 /// One kind of reaction to a message.

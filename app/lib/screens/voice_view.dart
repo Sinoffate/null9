@@ -8,6 +8,7 @@ import '../permissions/parts.dart' show attempt;
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../profiles/person_picture.dart';
 import '../recording/recording_parts.dart';
 import '../recording/recordings.dart';
 import '../state/call_volumes.dart';
@@ -180,7 +181,7 @@ class _InCall extends StatelessWidget {
           child: Row(
             spacing: 19,
             children: [
-              Avatar(id: id, name: name),
+              PersonPicture(id: id, name: name, opensProfile: true),
               Expanded(
                 child: MergeSemantics(
                   child: Column(
@@ -430,7 +431,11 @@ class _Person extends StatelessWidget {
             ),
             child: Padding(
               padding: const EdgeInsets.all(5),
-              child: Avatar(id: person.userId, name: person.name),
+              child: PersonPicture(
+                id: person.userId,
+                name: person.name,
+                opensProfile: true,
+              ),
             ),
           ),
           Expanded(
