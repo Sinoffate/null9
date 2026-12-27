@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call/voice_sound.dart';
 import '../screens/parts.dart';
+import '../screens/sound_picker.dart';
 import '../state/session.dart';
 import 'models.dart';
 import 'names.dart';
@@ -200,6 +202,8 @@ class AdvancedChannelSettings extends StatelessWidget {
     required this.kind,
     required this.value,
     required this.onChanged,
+    required this.sound,
+    required this.onSoundChanged,
   });
 
   final Session session;
@@ -207,7 +211,16 @@ class AdvancedChannelSettings extends StatelessWidget {
   final ChannelAccess value;
   final ValueChanged<ChannelAccess> onChanged;
 
-  String get _summary {
+  /// Only for a voice channel.
+  final VoiceSound sound;
+  final ValueChanged<VoiceSound> onSoundChanged;
+
+  String get _summary => [
+    _accessInWords,
+    if (kind == ChannelKind.voice) soundInWords(sound),
+  ].join('. ');
+
+  String get _accessInWords {
     if (value.viewers == null && value.users == null) {
       final group = session.groupOf(value.groupId)?.name;
       if (group != null) return 'Same as the group $group';
@@ -289,6 +302,13 @@ class AdvancedChannelSettings extends StatelessWidget {
                       'you allow a role that you have'
                       '${group == null ? '' : ', or $group already does'}.',
                 ),
+              if (kind == ChannelKind.voice) ...[
+                Semantics(
+                  header: true,
+                  child: const Text('Sound', style: TextStyle(fontSize: 15)),
+                ),
+                SoundPicker(value: sound, onChanged: onSoundChanged),
+              ],
             ],
           ),
         ],

@@ -24,6 +24,8 @@ The first version of the app, for testing calls between a few people.
 - Put headings, lines and gaps between channels to sort a long list.
 - Give a channel an emoji and its icon a color. You can hide them for yourself.
 - Make private channels, and put channels in groups that share their permissions.
+- Choose the bitrate of a voice channel, and whether it is for talking or for music. It is
+  in the advanced settings of a new channel, and you can change it later.
 - Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.

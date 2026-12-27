@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../call/voice_sound.dart';
 import '../permissions/models.dart';
 import '../theme/theme_file.dart';
 
@@ -313,6 +314,7 @@ class Channel implements ListRow {
     this.readSeq = 0,
     this.unread = 0,
     this.mentions = 0,
+    this.sound = const VoiceSound(),
     this.permissions = const {},
   });
 
@@ -334,6 +336,11 @@ class Channel implements ListRow {
       readSeq = json['read_seq'] as int,
       unread = json['unread'] as int,
       mentions = json['mentions'] as int,
+      // Older servers have no choice of it.
+      sound = switch (json['sound']) {
+        final Json sound => VoiceSound.fromJson(sound),
+        _ => const VoiceSound(),
+      },
       permissions = permissionsIn(json['permissions']);
 
   @override
@@ -362,6 +369,9 @@ class Channel implements ListRow {
   final int readSeq;
   final int unread;
   final int mentions;
+
+  /// Only voice channels use it.
+  final VoiceSound sound;
   final Set<String> permissions;
 
   bool may(String permission) => permissions.contains(permission);
@@ -381,6 +391,7 @@ class Channel implements ListRow {
     readSeq: readSeq ?? this.readSeq,
     unread: unread,
     mentions: mentions,
+    sound: sound,
     permissions: permissions,
   );
 }
