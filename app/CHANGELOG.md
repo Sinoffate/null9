@@ -72,6 +72,7 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See who runs a server, how to reach them and its youngest age before you make an account.
