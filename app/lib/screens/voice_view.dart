@@ -6,6 +6,8 @@ import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show attempt;
 import '../permissions/person_menu.dart';
 import '../permissions/timeouts.dart';
+import '../recording/recording_parts.dart';
+import '../recording/recordings.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
 import '../state/priority_speakers.dart';
@@ -27,23 +29,26 @@ class VoiceView extends StatelessWidget {
     required this.channel,
     required this.volumes,
     required this.priority,
+    required this.recordings,
   });
 
   final Session session;
   final Channel channel;
   final CallVolumes volumes;
   final PrioritySpeakers priority;
+  final Recordings recordings;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: session.calls.state,
-    builder: (context, state, _) => session.callChannel?.id == channel.id
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([session.calls.state, recordings]),
+    builder: (context, _) => session.callChannel?.id == channel.id
         ? _InCall(
             session: session,
-            state: state,
+            state: session.calls.state.value,
             channel: channel,
             volumes: volumes,
             priority: priority,
+            recordings: recordings,
           )
         : _Join(session: session, channel: channel),
   );
@@ -68,6 +73,12 @@ class _JoinState extends State<_Join> {
     await widget.session.joinCall(widget.channel);
     if (mounted) setState(() => _isBusy = false);
   }
+
+  List<String> get _recorders => [
+    for (final MapEntry(key: id, value: caller)
+        in widget.session.callers(widget.channel.id).entries)
+      if (caller.isRecording) widget.session.nameOf(id),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -106,6 +117,13 @@ class _JoinState extends State<_Join> {
                   'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
                 ),
+                if (_recorders case final names when names.isNotEmpty)
+                  Note(
+                    icon: Icons.radio_button_checked,
+                    title:
+                        '${namesInWords(names)} ${names.length == 1 ? 'is' : 'are'} recording this call.',
+                    text: 'You join muted.',
+                  ),
                 FilledButton(
                   onPressed: _isBusy ? null : _join,
                   child: Text(
@@ -133,6 +151,7 @@ class _InCall extends StatelessWidget {
     required this.channel,
     required this.volumes,
     required this.priority,
+    required this.recordings,
   });
 
   final Session session;
@@ -140,6 +159,7 @@ class _InCall extends StatelessWidget {
   final CallState state;
   final CallVolumes volumes;
   final PrioritySpeakers priority;
+  final Recordings recordings;
 
   @override
   Widget build(BuildContext context) {
@@ -225,6 +245,7 @@ class _InCall extends StatelessWidget {
                     state: state,
                     volumes: volumes,
                     priority: priority,
+                    recordings: recordings,
                     checks: session.codeChecks,
                   ),
                 CallLimits(session: session, channel: channel),
@@ -272,6 +293,7 @@ class _Person extends StatelessWidget {
     required this.state,
     required this.volumes,
     required this.priority,
+    required this.recordings,
     required this.checks,
   });
 
@@ -281,6 +303,7 @@ class _Person extends StatelessWidget {
   final CallState state;
   final CallVolumes volumes;
   final PrioritySpeakers priority;
+  final Recordings recordings;
   final CodeChecks checks;
 
   @override
@@ -313,6 +336,7 @@ class _Person extends StatelessWidget {
       if (checks.isNew(person)) 'New device',
       if (!person.isEncrypted && !person.isMuted)
         'Blocked until encryption is checked',
+      if (recordings.isMissing(person.id)) 'Not recorded yet',
       if (volume != 100) 'Volume $volume%',
       if (state.isPriorityHeard &&
           !person.isMe &&
@@ -353,6 +377,8 @@ class _Person extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (recordings.isRecording(person.userId))
+                  RecordingMark(colour: palette.danger, fontSize: 14),
                 if (person.isPlayingSound && person.volume > 0)
                   SoundSign('Playing a sound', colour: palette.warning),
                 if (isPriority)

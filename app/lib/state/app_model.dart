@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../recording/recording_files.dart';
 import '../soundboard/sound_files.dart';
 import '../sounds/sound_player.dart';
 import '../api/host_info.dart';
@@ -33,6 +34,8 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
+    this.recordingFiles = const SystemRecordingFiles(),
+    this.playRecordingSound,
     DeviceKeyStore? deviceKey,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey);
 
@@ -56,6 +59,12 @@ class AppModel extends ChangeNotifier {
 
   /// Null where Null9 can't play sounds to the person alone.
   final SoundPlayer? soundPlayer;
+
+  /// Where this person's recordings go.
+  final RecordingFiles recordingFiles;
+
+  /// Says by ear that a call is recorded, and completes when the sound has ended.
+  final Future<void> Function()? playRecordingSound;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;

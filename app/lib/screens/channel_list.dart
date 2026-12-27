@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/server_settings.dart';
+import '../recording/recording_parts.dart';
+import '../recording/recordings.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
@@ -34,6 +36,7 @@ class ChannelList extends StatelessWidget {
   const ChannelList({
     super.key,
     required this.session,
+    required this.recordings,
     required this.onSelected,
     required this.onThreads,
     required this.onSettings,
@@ -42,6 +45,7 @@ class ChannelList extends StatelessWidget {
   });
 
   final Session session;
+  final Recordings recordings;
   final void Function(Channel channel) onSelected;
 
   /// Opens the list of followed threads.
@@ -87,44 +91,67 @@ class ChannelList extends StatelessWidget {
     Widget row(Channel channel) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ChannelRow(
-          channel: channel,
-          isSelected:
-              showSelection &&
-              !isInThreads &&
-              channel.id == session.channel?.id,
-          isInCall: channel.id == session.callChannel?.id,
-          onTap: () => onSelected(channel),
+        ListenableBuilder(
+          listenable: recordings,
+          builder: (_, _) => _ChannelRow(
+            channel: channel,
+            isRecorded:
+                session
+                    .callers(channel.id)
+                    .values
+                    .any((caller) => caller.isRecording) ||
+                channel.id == session.callChannel?.id && recordings.isRecorded,
+            isSelected:
+                showSelection &&
+                !isInThreads &&
+                channel.id == session.channel?.id,
+            isInCall: channel.id == session.callChannel?.id,
+            onTap: () => onSelected(channel),
+          ),
         ),
         for (final (id, name, caller) in _callersOf(channel))
           if (channel.id == session.callChannel?.id)
-            ValueListenableBuilder(
-              valueListenable: session.calls.state,
-              builder: (_, state, _) => _CallerRow(
-                id: id,
-                name: name,
-                caller: caller,
-                channel: channel,
-                isQuieter:
-                    id != session.account.id &&
-                    state.isPriorityHeard &&
-                    !caller.isPriority,
-                sound:
-                    state.people.any(
-                      (person) =>
-                          person.userId == id &&
-                          person.isPlayingSound &&
-                          person.volume > 0,
-                    )
-                    ? (id == session.account.id
-                              ? SoundboardScope.of(context)?.playing?.name
-                              : null) ??
-                          'Playing a sound'
-                    : null,
-              ),
+            ListenableBuilder(
+              listenable: Listenable.merge([session.calls.state, recordings]),
+              builder: (_, _) {
+                final state = session.calls.state.value;
+                return _CallerRow(
+                  id: id,
+                  name: name,
+                  caller: caller,
+                  channel: channel,
+                  isQuieter:
+                      id != session.account.id &&
+                      state.isPriorityHeard &&
+                      !caller.isPriority,
+                  sound:
+                      state.people.any(
+                        (person) =>
+                            person.userId == id &&
+                            person.isPlayingSound &&
+                            person.volume > 0,
+                      )
+                      ? (id == session.account.id
+                                ? SoundboardScope.of(context)?.playing?.name
+                                : null) ??
+                            'Playing a sound'
+                      : null,
+                  isRecording: caller.isRecording || recordings.isRecording(id),
+                  isMissing: state.people.any(
+                    (person) =>
+                        person.userId == id && recordings.isMissing(person.id),
+                  ),
+                );
+              },
             )
           else
-            _CallerRow(id: id, name: name, caller: caller, channel: channel),
+            _CallerRow(
+              id: id,
+              name: name,
+              caller: caller,
+              channel: channel,
+              isRecording: caller.isRecording,
+            ),
       ],
     );
 
@@ -210,12 +237,16 @@ class _ChannelRow extends StatelessWidget {
     required this.channel,
     required this.isSelected,
     required this.isInCall,
+    required this.isRecorded,
     required this.onTap,
   });
 
   final Channel channel;
   final bool isSelected;
   final bool isInCall;
+
+  /// Whether anyone in the call records it.
+  final bool isRecorded;
   final VoidCallback onTap;
 
   @override
@@ -231,6 +262,7 @@ class _ChannelRow extends StatelessWidget {
       label: [
         '${channel.name}, $kind channel',
         if (isInCall) 'you are in this call',
+        if (isRecorded) 'being recorded',
         if (channel.mentions > 0) '${channel.mentions} mentions',
         if (channel.unread > 0) '${channel.unread} unread',
       ].join(', '),
@@ -239,6 +271,8 @@ class _ChannelRow extends StatelessWidget {
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
           ? _Badge(channel.mentions)
+          : isRecorded
+          ? RecordingMark(colour: palette.listDanger)
           : isInCall
           ? Text(
               "You're here",
@@ -259,6 +293,8 @@ class _CallerRow extends StatelessWidget {
     required this.channel,
     this.isQuieter = false,
     this.sound,
+    this.isRecording = false,
+    this.isMissing = false,
   });
 
   final String id;
@@ -271,6 +307,10 @@ class _CallerRow extends StatelessWidget {
 
   /// What to say while their soundboard plays.
   final String? sound;
+  final bool isRecording;
+
+  /// Whether this device records the call, but not them yet.
+  final bool isMissing;
 
   @override
   Widget build(BuildContext context) {
@@ -283,6 +323,8 @@ class _CallerRow extends StatelessWidget {
       label: [
         name,
         'in ${channel.name}',
+        if (isRecording) 'recording this call',
+        if (isMissing) 'not recorded yet',
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
         if (sound != null) 'playing a sound',
@@ -304,7 +346,14 @@ class _CallerRow extends StatelessWidget {
                 style: TextStyle(fontSize: 15, color: palette.listMuted),
               ),
             ),
-            if (sound case final sound?)
+            if (isRecording)
+              RecordingMark(colour: palette.listDanger)
+            else if (isMissing)
+              Text(
+                'Not recorded yet',
+                style: TextStyle(fontSize: 13, color: palette.listDanger),
+              )
+            else if (sound case final sound?)
               SoundSign(sound, colour: palette.listAccent, fontSize: 13)
             else if (caller.isPriority)
               PrioritySign('Priority', colour: palette.listAccent, fontSize: 13)

@@ -1582,7 +1582,9 @@ void main() {
     _testDesktop('leaves out "More" when there is nothing in it', (
       tester,
     ) async {
-      calls.canPlaySounds = false;
+      calls
+        ..canPlaySounds = false
+        ..canRecord = false;
       await join(tester, mayBeOne: false);
       expect(find.text('More'), findsNothing);
     });

@@ -40,8 +40,11 @@ class _SystemPlayer implements SoundPlayer {
   const _SystemPlayer();
 
   @override
-  Future<void> play(Tone tone, {String? speakerId}) =>
-      start(tone.samples, name: 'Mute and unmute', speakerId: speakerId).done;
+  Future<void> play(Tone tone, {String? speakerId}) => start(
+    tone.samples,
+    name: tone == Tone.recording ? 'Recording' : 'Mute and unmute',
+    speakerId: speakerId,
+  ).done;
 
   @override
   SoundPlayback start(

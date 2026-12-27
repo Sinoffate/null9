@@ -988,8 +988,7 @@ class LiveKitCallService implements CallService {
   ) =>
       _isDeafened ||
           !_isOpen(publication) ||
-          _isWhisper(publication) ||
-          !seen.contains(_encryption?.ownerOf(publication))
+          !mayRecord(_encryption?.ownerOf(publication), seen: seen)
       ? 0
       : _volumeOf(person, publication, others: _priority.now);
 

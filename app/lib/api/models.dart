@@ -75,6 +75,7 @@ class ServerDetails extends ServerSummary {
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
     this.screenLimits = const ScreenLimits(),
+    this.isRecordingAllowed = true,
   });
 
   ServerDetails.fromJson(super.json)
@@ -91,6 +92,8 @@ class ServerDetails extends ServerSummary {
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      // An older server has no such choice.
+      isRecordingAllowed = json['recording_allowed'] as bool? ?? true,
       super.fromJson();
 
   final String? ownerId;
@@ -114,6 +117,9 @@ class ServerDetails extends ServerSummary {
   final int mentionedThreads;
   final ScreenLimits screenLimits;
 
+  /// Whether the owner lets people record calls on their own devices.
+  final bool isRecordingAllowed;
+
   ServerDetails withChannels(List<Channel> channels) => ServerDetails(
     id: id,
     name: name,
@@ -128,6 +134,7 @@ class ServerDetails extends ServerSummary {
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
     screenLimits: screenLimits,
+    isRecordingAllowed: isRecordingAllowed,
   );
 }
 
@@ -261,6 +268,7 @@ class Caller {
     this.isBeingRemoved = false,
     this.isSharing = false,
     this.isPriority = false,
+    this.isRecording = false,
   });
 
   Caller.fromJson(Json json)
@@ -268,7 +276,8 @@ class Caller {
       isBeingRemoved = json['being_removed'] as bool? ?? false,
       isSharing = json['sharing_screen'] as bool? ?? false,
       // An older server has none.
-      isPriority = json['priority'] as bool? ?? false;
+      isPriority = json['priority'] as bool? ?? false,
+      isRecording = json['recording'] as bool? ?? false;
 
   /// By a moderator. The server does not know who muted themselves.
   final bool isMuted;
@@ -282,21 +291,26 @@ class Caller {
   /// Whether they turned on "priority speaker", and may.
   final bool isPriority;
 
+  /// Whether any of their devices records the call, as its app says.
+  final bool isRecording;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
       other.isMuted == isMuted &&
       other.isBeingRemoved == isBeingRemoved &&
       other.isSharing == isSharing &&
-      other.isPriority == isPriority;
+      other.isPriority == isPriority &&
+      other.isRecording == isRecording;
 
   @override
   int get hashCode =>
-      Object.hash(isMuted, isBeingRemoved, isSharing, isPriority);
+      Object.hash(isMuted, isBeingRemoved, isSharing, isPriority, isRecording);
 
   @override
   String toString() =>
-      'Caller($isMuted, $isBeingRemoved, $isSharing, $isPriority)';
+      'Caller($isMuted, $isBeingRemoved, $isSharing, $isPriority, '
+      '$isRecording)';
 }
 
 @immutable

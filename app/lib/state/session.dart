@@ -1004,6 +1004,10 @@ class Session extends ChangeNotifier {
   /// The voice channel that this device is in.
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
 
+  /// Whether the server of the call lets people record it.
+  bool get mayRecordCall =>
+      _details[_callServerId]?.isRecordingAllowed ?? false;
+
   /// The most that the server of the call lets people share a screen with.
   ScreenLimits get screenLimits => _screenLimits;
 

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,6 +14,8 @@ import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
+import '../recording/recording_parts.dart';
+import '../recording/recordings.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
@@ -81,6 +84,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<HotkeyUse>? _fromHotkeys;
   late final CallVolumes _volumes;
   late final PrioritySpeakers _priority;
+  late final Recordings _recordings;
 
   /// Null where Null9 can't play sounds into a call.
   Soundboard? _board;
@@ -103,6 +107,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _volumes = CallVolumes(_session.calls, widget.settings);
     _priority = PrioritySpeakers(_session, widget.settings);
+    _recordings = Recordings(
+      _session,
+      widget.settings,
+      files: widget.app.recordingFiles,
+      playSound: widget.app.playRecordingSound,
+    );
+    _recordings.stops.listen((words) {
+      if (!mounted) return;
+      unawaited(
+        SemanticsService.sendAnnouncement(
+          View.of(context),
+          words,
+          TextDirection.ltr,
+        ),
+      );
+    });
     if (_session.calls.canPlaySounds) {
       _board = Soundboard(
         calls: _session.calls,
@@ -122,6 +142,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     unawaited(_fromNotifications.cancel());
     _volumes.dispose();
     _priority.dispose();
+    _recordings.dispose();
     _board?.dispose();
     super.dispose();
   }
@@ -286,6 +307,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _callBar({bool isPhone = false, bool isCallOpen = true}) => CallBar(
     session: _session,
     priority: _priority,
+    recordings: _recordings,
     onOpen: _openCall,
     onSoundboard: _board == null ? null : _toggleBoard,
     soundboardKey: _hotkeys?.choices[HotkeyAction.soundboard]?.label,
@@ -350,6 +372,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
+        RecordingNotes(
+          recordings: _recordings,
+          calls: _session.calls,
+          onMute: () => CallActions(context, _session, _priority).mute,
+          onLeave: () =>
+              unawaited(CallActions(context, _session, _priority).leave()),
+        ),
         NewDeviceNote(checks: _session.codeChecks),
         PriorityNote(
           priority: _priority,
@@ -448,6 +477,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   channel: channel,
                   volumes: _volumes,
                   priority: _priority,
+                  recordings: _recordings,
                 )
               : TimelineView(
                   key: ValueKey(channel.id),
@@ -587,6 +617,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               )
             : ChannelList(
                 session: _session,
+                recordings: _recordings,
                 onSelected: _open,
                 onThreads: () => _show(_Pane.threads),
                 onSettings: () => _openServerSettings(isPhone: true),
@@ -670,6 +701,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     )
                   : ChannelList(
                       session: _session,
+                      recordings: _recordings,
                       onSelected: _open,
                       onThreads: () => _show(_Pane.threads),
                       isInThreads: _pane == _Pane.threads,

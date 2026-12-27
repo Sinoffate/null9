@@ -10,6 +10,7 @@ abstract interface class PermissionApi {
     String serverId, {
     String? name,
     ScreenLimits? screenLimits,
+    bool? isRecordingAllowed,
   });
 
   Future<void> createRole(

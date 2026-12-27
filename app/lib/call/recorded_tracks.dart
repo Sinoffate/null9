@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:call_recorder/call_recorder.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 
+import 'whisper_agreement.dart';
+
 /// Lets the sound of some tracks into the recording of a call.
 ///
 /// WebRTC hands over nothing of a track while it is switched off, so what a muted
@@ -50,3 +52,12 @@ class RecordedTracks {
   Future<void> _tell(String method, Map<String, Object> arguments) =>
       rtc.WebRTC.invokeMethod<void, void>(method, arguments);
 }
+
+/// Whether someone else's sound may be recorded. [owner] is the name of the keys that it is
+/// decrypted with, and null while there are none. [seen] are those whose app shows the
+/// sign, as the Null9 server says.
+///
+/// What the media server says about a track has no part in this. A whisper has keys of its
+/// own, with a name that no person can have.
+bool mayRecord(String? owner, {required Set<String> seen}) =>
+    owner != null && !Whisper.isName(owner) && seen.contains(owner);

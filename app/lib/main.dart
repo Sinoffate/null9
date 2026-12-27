@@ -17,7 +17,9 @@ import 'hotkeys/hotkeys.dart';
 import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
+import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
+import 'sounds/tones.dart';
 import 'state/app_model.dart';
 import 'state/saved_hotkeys.dart';
 import 'state/saved_device_key.dart';
@@ -70,6 +72,10 @@ Future<void> main() async {
     connectLive: connectLive,
     settings: settings,
     soundPlayer: player,
+    // Nobody can turn this one off.
+    playRecordingSound: () => player == null
+        ? playOnPhone(Tone.recording)
+        : player.play(Tone.recording, speakerId: voice.settings.speakerId),
     hotkeys: keys == null
         ? null
         : Hotkeys(

@@ -25,6 +25,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.listText,
     required this.listMuted,
     required this.listAccent,
+    required this.listDanger,
     required this.accent,
     required this.onAccent,
   });
@@ -54,6 +55,7 @@ class Palette extends ThemeExtension<Palette> {
       listText: listText,
       listMuted: _readable(_mix(listText, list, 0.25), [list, bar, selection]),
       listAccent: _readable(look.accent, [list, bar]),
+      listDanger: _readable(leaveColour, [list, bar, selection]),
       accent: look.accent,
       onAccent: _readable(_ink(look.accent), [look.accent]),
     );
@@ -65,7 +67,7 @@ class Palette extends ThemeExtension<Palette> {
   final Look look;
 
   final Color main, panel, code, line, text, muted, warning, danger;
-  final Color list, bar, selection, listText, listMuted, listAccent;
+  final Color list, bar, selection, listText, listMuted, listAccent, listDanger;
   final Color accent, onAccent;
 
   Color get leave => leaveColour;

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
+import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/whispers.dart';
 
@@ -106,6 +107,9 @@ class FakeCallService implements CallService {
     bool? isDeafened,
     List<CallPerson>? people,
     List<CallShare>? shares,
+    List<RecordingSign>? recordings,
+    OwnRecording? Function()? own,
+    FinishedRecording? end,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -121,6 +125,9 @@ class FakeCallService implements CallService {
       shares: shares ?? old.shares,
       code: old.code,
       notPrivate: old.notPrivate,
+      recordings: recordings ?? old.recordings,
+      ownRecording: own == null ? old.ownRecording : own(),
+      lastRecording: end ?? old.lastRecording,
     );
   }
 
@@ -179,6 +186,59 @@ class FakeCallService implements CallService {
   @override
   Future<void> setSoundboardVolume(double volume) async =>
       soundboardVolume = volume;
+
+  @override
+  bool canRecord = true;
+  CallException? recordingError;
+  final confirmed = <String>[];
+
+  /// Shows that these people record, or that nobody does.
+  void showRecordings(List<RecordingSign> signs) => _change(recordings: signs);
+
+  /// Goes on with the recording that this device started.
+  void goOnRecording({Set<String> missing = const {}}) => _change(
+    own: () => OwnRecording(
+      path: state.value.ownRecording!.path,
+      hasBegun: true,
+      missing: missing,
+    ),
+  );
+
+  void endRecording({String? problem}) {
+    final own = state.value.ownRecording!;
+    _change(
+      recordings: [
+        for (final sign in state.value.recordings)
+          if (sign.id != 'own') sign,
+      ],
+      own: () => null,
+      end: FinishedRecording(
+        path: own.hasBegun ? own.path : null,
+        problem: problem,
+      ),
+    );
+  }
+
+  @override
+  Future<void> startRecording(String path) async {
+    if (recordingError case final error?) throw error;
+    _change(
+      recordings: [
+        ...state.value.recordings,
+        RecordingSign(id: 'own', personId: state.value.people.first.id),
+      ],
+      own: () => OwnRecording(path: path, hasBegun: false, missing: const {}),
+    );
+  }
+
+  @override
+  Future<void> stopRecording() async => endRecording();
+
+  @override
+  Duration recordingLength = Duration.zero;
+
+  @override
+  void confirmRecording(String recordingId) => confirmed.add(recordingId);
 
   bool _wasMuted = false;
 

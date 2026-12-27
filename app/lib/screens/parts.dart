@@ -172,12 +172,16 @@ class Note extends StatelessWidget {
   const Note({
     super.key,
     required this.text,
+    this.title,
     this.icon = Icons.warning_amber_rounded,
     this.action,
     this.isActionBelow = false,
   });
 
   final String text;
+
+  /// The most important part, in front of [text].
+  final String? title;
   final IconData icon;
   final Widget? action;
 
@@ -206,8 +210,17 @@ class Note extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 8,
                 children: [
-                  Text(
-                    text,
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        if (title case final title?)
+                          TextSpan(
+                            text: '$title ',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        TextSpan(text: text),
+                      ],
+                    ),
                     style: TextStyle(fontSize: 16, color: palette.text),
                   ),
                   if (isActionBelow) ?action,

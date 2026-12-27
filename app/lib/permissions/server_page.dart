@@ -5,7 +5,8 @@ import '../screens/parts.dart';
 import '../state/session.dart';
 import 'parts.dart';
 
-/// The server's name, and how much people may send when they share a screen.
+/// The server's name, how much people may send when they share a screen, and whether they
+/// may record calls.
 class ServerPage extends StatefulWidget {
   const ServerPage({super.key, required this.session});
 
@@ -26,6 +27,7 @@ class _ServerPageState extends State<ServerPage> {
   _Choice? _height;
   _Choice? _rate;
   _Choice? _speed;
+  bool? _mayRecord;
   bool _isBusy = false;
 
   ServerDetails get _server => widget.session.server!;
@@ -44,7 +46,11 @@ class _ServerPageState extends State<ServerPage> {
     super.dispose();
   }
 
-  Future<void> _save(String? name, ScreenLimits? limits) async {
+  Future<void> _save(
+    String? name,
+    ScreenLimits? limits,
+    bool? mayRecord,
+  ) async {
     final session = widget.session;
     setState(() => _isBusy = true);
     final isDone = await attempt(
@@ -54,12 +60,16 @@ class _ServerPageState extends State<ServerPage> {
         session.serverId!,
         name: name,
         screenLimits: limits,
+        isRecordingAllowed: mayRecord,
       ),
     );
     if (!mounted) return;
     setState(() {
       _isBusy = false;
-      if (isDone) _height = _rate = _speed = null;
+      if (isDone) {
+        _height = _rate = _speed = null;
+        _mayRecord = null;
+      }
     });
   }
 
@@ -74,7 +84,12 @@ class _ServerPageState extends State<ServerPage> {
     final name = _name.text.trim();
     final isRenamed = name != _server.name;
     final isLimited = limits != saved;
-    final maySave = !_isBusy && name.isNotEmpty && (isRenamed || isLimited);
+    final mayRecord = _mayRecord ?? _server.isRecordingAllowed;
+    final isRecordingChanged = mayRecord != _server.isRecordingAllowed;
+    final maySave =
+        !_isBusy &&
+        name.isNotEmpty &&
+        (isRenamed || isLimited || isRecordingChanged);
     return Align(
       alignment: Alignment.topLeft,
       child: ConstrainedBox(
@@ -116,11 +131,24 @@ class _ServerPageState extends State<ServerPage> {
               inWords: _megabits,
               onChosen: (rate) => setState(() => _speed = (rate,)),
             ),
+            const SectionTitle('Recording'),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Ask people not to record calls'),
+              subtitle: const Text(
+                'Null9 then refuses to start a recording. Someone with a changed '
+                'app, or another program, can still record a call without anyone '
+                'seeing it.',
+              ),
+              value: !mayRecord,
+              onChanged: (ask) => setState(() => _mayRecord = !ask),
+            ),
             FilledButton(
               onPressed: maySave
                   ? () => _save(
                       isRenamed ? name : null,
                       isLimited ? limits : null,
+                      isRecordingChanged ? mayRecord : null,
                     )
                   : null,
               child: const Text('Save'),

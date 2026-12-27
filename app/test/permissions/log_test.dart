@@ -75,6 +75,10 @@ void main() {
         ),
       ): 'changed the role Moderator: now allows: brand_new',
       entry(
+        'server_updated',
+        details: change('recording_allowed', true, false),
+      ): 'changed whether people may record calls',
+      entry(
         'channel_updated',
         channel: 'room',
         details: change('follows_group', false, true),

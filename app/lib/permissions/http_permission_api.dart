@@ -23,10 +23,15 @@ class HttpPermissionApi implements PermissionApi {
     String serverId, {
     String? name,
     ScreenLimits? screenLimits,
+    bool? isRecordingAllowed,
   }) => _ask(
     'PATCH',
     '/servers/$serverId',
-    body: {'name': ?name, 'screen_limits': ?screenLimits?.toJson()},
+    body: {
+      'name': ?name,
+      'screen_limits': ?screenLimits?.toJson(),
+      'recording_allowed': ?isRecordingAllowed,
+    },
   );
 
   @override
