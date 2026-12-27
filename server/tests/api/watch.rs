@@ -18,25 +18,25 @@ use crate::{
 };
 
 /// One end of a watch group.
-struct End {
+pub struct End {
     app: App,
-    live: Live,
-    group: String,
+    pub live: Live,
+    pub group: String,
 }
 
 impl End {
-    async fn new(person: &Client, live: Live) -> Self {
+    pub async fn new(person: &Client, live: Live) -> Self {
         let identity = text(&device(person, json!([])).await["identity"]);
         Self { app: App::new(&identity), live, group: String::new() }
     }
 
-    async fn say(&mut self, kind: &str, mut message: Value) {
+    pub async fn say(&mut self, kind: &str, mut message: Value) {
         message["type"] = json!(kind);
         message["group_id"] = json!(self.group);
         self.live.say(message).await;
     }
 
-    async fn hear_of(&mut self, kind: &str) -> Value {
+    pub async fn hear_of(&mut self, kind: &str) -> Value {
         loop {
             let message = self.live.next().await;
             if message["type"].as_str().is_some_and(|kind| kind.starts_with("watch_")) {
@@ -47,27 +47,32 @@ impl End {
         }
     }
 
-    async fn start(&mut self, channel: &str) {
+    pub async fn start(&mut self, channel: &str) {
+        self.start_with(channel, json!({})).await;
+    }
+
+    pub async fn start_with(&mut self, channel: &str, mut message: Value) {
         let id = Uuid::new_v4();
         let server_key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]).verifying_key();
         let call = Call { group_id: id, server_key: server_key.to_bytes() };
         let info = base64(self.app.create(id, call.settings().unwrap()));
         self.group = id.to_string();
-        self.say("watch_start", json!({ "channel_id": channel, "group_info": info })).await;
+        (message["channel_id"], message["group_info"]) = (json!(channel), info);
+        self.say("watch_start", message).await;
     }
 
-    async fn ask(&mut self, group: &str) {
+    pub async fn ask(&mut self, group: &str) {
         self.group = group.into();
         self.app = App::new(&self.app.name);
         let package = base64(self.app.package());
         self.say("watch_ask", json!({ "key_package": package })).await;
     }
 
-    async fn ended(&mut self) -> String {
+    pub async fn ended(&mut self) -> String {
         text(&self.hear_of("watch_ended").await["reason"])
     }
 
-    async fn let_in(&mut self) {
+    pub async fn let_in(&mut self) {
         let offer = self.hear_of("watch_offer").await;
         let crypto = OpenMlsRustCrypto::default();
         let package = read_key_package(&bytes(&offer["key_package"])).unwrap();
@@ -77,7 +82,7 @@ impl End {
     }
 
     /// Makes the change that the server asks for. Nobody else has to be ready for it.
-    async fn commit(&mut self, taken_out: bool) {
+    pub async fn commit(&mut self, taken_out: bool) {
         let asked = self.hear_of("watch_proposals").await;
         assert_eq!((&asked["commit_now"], &asked["taken_out"]), (&json!(true), &json!(taken_out)));
         let list: Vec<Vec<u8>> = asked["proposals"].as_array().unwrap().iter().map(bytes).collect();
@@ -92,7 +97,7 @@ impl End {
         self.hear_of("watch_everyone_ready").await;
     }
 
-    async fn welcome(&mut self, sharer: &Self) {
+    pub async fn welcome(&mut self, sharer: &Self) {
         let welcome = self.hear_of("watch_welcome").await;
         assert_eq!(welcome["sharer"], json!(sharer.app.name));
         self.app.join(&bytes(&welcome["welcome"]));

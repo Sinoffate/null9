@@ -94,6 +94,7 @@ pub struct Shared {
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
+    started: Instant,
 }
 
 impl Deref for App {
@@ -124,6 +125,7 @@ impl App {
             upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
             erase: Notify::new(),
+            started: Instant::now(),
         }))
     }
 

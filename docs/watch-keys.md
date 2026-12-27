@@ -78,7 +78,8 @@ of its own, so the app decides by what it knows:
 | Would get one of the warnings in "What the app shows" in call keys | Asks once, with the warning. Without an answer it stays out |
 | Any other | Lets it in, and the list says "Code not compared" behind the name |
 
-The last row is the same trust as in a call: a dishonest server can bring in an impostor
+A sharer who [streams without being in the call](streams.md) doesn't know the call's group,
+so only the last three rows apply. The last row is the same trust as in a call: a dishonest server can bring in an impostor
 there too, but not without everyone seeing a name for it. A person who wants more can
 compare codes.
 
@@ -207,7 +208,7 @@ then neither watch nor join until they are let back in, or the call is over.
 
 | From | Message | Meaning |
 | --- | --- | --- |
-| Sharer | `watch_start` | A new group, alone in it |
+| Sharer | `watch_start` | A new group, alone in it. For a stream, also which one |
 | Viewer | `watch_ask` | Which group, and a new key package. Also to begin again, when they can't follow it |
 | Server | `watch_offer` | To the sharer: this device asks, with its key package |
 | Server | `watch_offer_ended` | To the sharer: this device stopped asking, so a question about it goes away |

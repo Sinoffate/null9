@@ -199,7 +199,10 @@ pub async fn move_to(
     };
     // Before saving anything, so that a move that fails is not announced or logged.
     let unreachable = || Error::Unavailable("The call could not be reached. Try again.");
-    let moved = tokio::time::timeout(MOVE_WITHIN, media.remove_person(channel_id, user_id))
+    // A stream does not need the call that they leave.
+    let goes_on = |device| app.keys.streams(device, channel_id);
+    let moved = media.remove_person(channel_id, user_id, goes_on);
+    let moved = tokio::time::timeout(MOVE_WITHIN, moved)
         .await
         .map_err(|_| unreachable())?
         .map_err(|error| {
