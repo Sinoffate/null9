@@ -1,0 +1,1069 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
+import 'key_messages.dart';
+import 'keys/api.dart';
+import 'keys/whispers.dart';
+import 'media_keys.dart';
+
+/// What the app can say about a device that shares or watches.
+enum WatchTrust {
+  /// It has the same key as in our call, or the person verified it.
+  known,
+
+  /// Nobody compared a code with it.
+  notCompared,
+
+  /// It would get one of the warnings in "What the app shows" in `docs/call-keys.md`.
+  warned,
+
+  /// It claims to be a device in our call, and is not.
+  impostor,
+}
+
+/// What watching needs from the rest of the app.
+abstract interface class WatchHost {
+  /// The key of this Null9 server, while we are in the group of a call there. Null
+  /// without a call, or while we have no keys for it.
+  List<int>? get serverKey;
+
+  /// The device key that someone has in the group of our call, as text. Null for those who
+  /// are not in it.
+  String? keyInCall(String identity);
+
+  /// What was known about a key before. Never [WatchTrust.impostor].
+  WatchTrust trustOf(String userId, String deviceKey);
+
+  /// The group of each share of someone in a channel, as the server says.
+  Iterable<String> sharesOf(String channelId, String userId);
+
+  /// Our own device, without anything from other groups.
+  CallDevice newDevice();
+  void send(Map<String, Object?> message);
+}
+
+/// A device in a watch group, or one that asks to get in.
+@immutable
+class WatchDevice {
+  const WatchDevice(this.identity, this.deviceKey, this.trust);
+
+  final String identity;
+
+  /// Its public key, as text.
+  final String deviceKey;
+  final WatchTrust trust;
+
+  String get userId => _userOf(identity);
+}
+
+String _userOf(String identity) => identity.split(':').first;
+
+/// One watch group, and the place where the media library has its keys. After a problem,
+/// a share goes on with another one.
+class WatchGroup {
+  WatchGroup._(this.groupId, this._mediaKey);
+
+  final String groupId;
+  final Uint8List Function() _mediaKey;
+
+  /// The name of its key in the media library, and of its track.
+  String get keyName => 'watch:$groupId';
+
+  /// The epoch of the newest key. Null without any.
+  int? get epoch => _epoch;
+  int? _epoch;
+  MediaKeys? _keys;
+
+  /// From now on, [keys] gets every key of this group.
+  void giveKeysTo(MediaKeys keys) {
+    unawaited(_keys?.clear());
+    _keys = keys;
+    _give();
+  }
+
+  void _use(int epoch) {
+    _epoch = epoch;
+    _give();
+  }
+
+  void _give() {
+    final epoch = _epoch;
+    if (epoch != null) _keys?.load(epoch, {keyName: _mediaKey()});
+  }
+
+  void _stop() {
+    _epoch = null;
+    unawaited(_keys?.clear());
+    _keys = null;
+  }
+}
+
+/// Lets something happen again by itself three times a minute at most.
+class _Tries {
+  static const _most = 3;
+  final _recent = <Timer>[];
+
+  /// Runs once there is room again.
+  void Function()? _waiting;
+
+  bool get isLeft => _recent.length < _most;
+
+  void use() {
+    late final Timer timer;
+    timer = Timer(const Duration(minutes: 1), () {
+      _recent.remove(timer);
+      final next = _waiting;
+      _waiting = null;
+      next?.call();
+    });
+    _recent.add(timer);
+  }
+
+  /// Runs [action] now, or when there is room for it.
+  void run(void Function() action) {
+    if (!isLeft) {
+      _waiting = action;
+      return;
+    }
+    use();
+    action();
+  }
+
+  void stop() {
+    _waiting = null;
+    for (final timer in _recent) {
+      timer.cancel();
+    }
+    _recent.clear();
+  }
+}
+
+const _tryAgainAfter = Duration(seconds: 5);
+
+/// The server lets go of a device that has not come back by then.
+const _resumeWithin = Duration(seconds: 30);
+
+/// Why our own share ended.
+enum ShareEnd {
+  stopped,
+  notInCall,
+
+  /// We may not share there any more.
+  removed,
+
+  /// The server tried something that an honest one never does.
+  notPrivate,
+  failed,
+}
+
+/// The keys of the screen that this device shares, and who has them.
+class SharedWatch {
+  SharedWatch._(this._all, this.channelId);
+
+  /// How long the server has to remove someone whom the person took out.
+  static const _removeWithin = Duration(seconds: 10);
+
+  final WatchAgreement _all;
+  final String channelId;
+
+  ShareEnd? get end => _end;
+  ShareEnd? _end;
+
+  /// Null while there is none, for example without a call.
+  WatchGroup? get group => _group;
+  WatchGroup? _group;
+  SpeakerGroup? _keys;
+
+  /// Everyone who can see the share, from the group itself and not from the server.
+  List<WatchDevice> get viewers => List.unmodifiable(_viewers);
+  List<WatchDevice> _viewers = const [];
+
+  final _offers = <String, _Offer>{};
+
+  /// What the person said about a device and its key.
+  final _answers = <(String, String), bool>{};
+  final _takenOut = <String>{};
+
+  bool _isStarted = false;
+
+  /// We are back after a lost connection, and don't know yet who was removed.
+  bool _isResuming = false;
+
+  /// The epoch in which someone has to go at once.
+  int? _urgent;
+
+  /// The newest epoch that the server knows the picture uses.
+  int? _told;
+  final _tries = _Tries();
+  Timer? _removal;
+  Timer? _again;
+  Timer? _resume;
+
+  /// Whether everyone in the group may see the picture now, and someone does.
+  bool get maySend =>
+      _isStarted &&
+      !_isResuming &&
+      _viewers.isNotEmpty &&
+      !_viewers.any((one) => _takenOut.contains(one.userId));
+
+  /// Devices with a warning, which wait for the person's answer.
+  List<WatchDevice> get questions => [
+    for (final MapEntry(key: identity, value: offer) in _offers.entries)
+      if (_isQuestion(_all._describe(identity, offer.deviceKey)))
+        _all._describe(identity, offer.deviceKey),
+  ];
+
+  bool _isQuestion(WatchDevice device) =>
+      device.trust == WatchTrust.warned &&
+      !_answers.containsKey((device.identity, device.deviceKey));
+
+  /// Whether someone was taken out and can still open what was sent before.
+  bool isTakingOut(String userId) =>
+      _takenOut.contains(userId) && _viewers.any((one) => one.userId == userId);
+
+  /// Twelve groups of five digits that only this device and a viewer can compare.
+  List<int> personCode(String identity) =>
+      _keys?.personCode(other: identity) ?? const [];
+
+  /// The person decided about a device in [questions]. This holds for its key, not for its
+  /// name, until the share ends.
+  void answer(WatchDevice device, {required bool mayWatch}) {
+    _answers[(device.identity, device.deviceKey)] = mayWatch;
+    _judge();
+    _all._onChanged();
+  }
+
+  /// Takes someone out of this share for good, with all their devices.
+  void takeOut(String userId) {
+    if (_end != null || !_takenOut.add(userId)) return;
+    for (final identity in _offers.keys.toList()) {
+      if (_userOf(identity) != userId) continue;
+      _offers.remove(identity);
+      _keys?.withdraw(device: identity);
+    }
+    _checkViewers();
+    // Sending stops before the server hears of it.
+    _all._onChanged();
+    _tell('watch_take_out', {'user_id': userId});
+  }
+
+  /// The media library uses the key of [epoch] for the picture from now on.
+  void pictureUses(int epoch) {
+    if (epoch != _group?.epoch || epoch == _told) return;
+    _told = epoch;
+    _tell('watch_sending', {'epoch': epoch});
+  }
+
+  /// The person stops sharing.
+  void stop() => _finish(ShareEnd.stopped, tell: true);
+
+  void _start() {
+    _again?.cancel();
+    final serverKey = _all._host.serverKey;
+    // Entering the call starts it.
+    if (_end != null || _group != null || serverKey == null) return;
+    final id = _newId();
+    final device = _all._host.newDevice();
+    final SpeakerGroup keys;
+    try {
+      keys = _all._create(
+        device: device,
+        groupId: id,
+        serverKey: serverKey,
+        channelId: channelId,
+      );
+    } on CallKeyError {
+      return _finish(ShareEnd.failed);
+    } finally {
+      // The group has its own hold on it.
+      device.dispose();
+    }
+    _keys = keys;
+    _group = WatchGroup._(id, keys.mediaKey).._use(keys.epoch());
+    _tell('watch_start', {
+      'channel_id': channelId,
+      'group_info': base64Encode(keys.takeGroupInfo()!),
+      if (_takenOut.isNotEmpty) 'without': [..._takenOut],
+    });
+  }
+
+  void _drop() {
+    _again?.cancel();
+    _removal?.cancel();
+    _removal = null;
+    _resume?.cancel();
+    _isStarted = _isResuming = false;
+    _urgent = _told = null;
+    _viewers = const [];
+    _offers.clear();
+    _group?._stop();
+    _group = null;
+    _keys?.stop();
+    _keys = null;
+  }
+
+  void _finish(ShareEnd end, {bool tell = false}) {
+    if (_end != null) return;
+    _end = end;
+    final id = _group?.groupId;
+    _drop();
+    _tries.stop();
+    if (_all._shared == this) _all._shared = null;
+    _all._onChanged();
+    if (tell && id != null) _all._tell(id, 'watch_leave');
+  }
+
+  /// Goes on with a new group. The server then ends the old one.
+  void _startAgain() {
+    _drop();
+    _tries.run(_startNow);
+    _all._onChanged();
+  }
+
+  void _startNow() {
+    _start();
+    _all._onChanged();
+  }
+
+  void _startSoon() {
+    _drop();
+    _again = Timer(_tryAgainAfter, _startNow);
+    _all._onChanged();
+  }
+
+  void _callChanged() {
+    if (_all._host.serverKey == null) return;
+    if (_group == null) {
+      if (!(_again?.isActive ?? false) && _tries._waiting == null) _start();
+      return;
+    }
+    _checkViewers();
+    // The server doesn't know that, so it would not remove them.
+    if (_viewers.any((one) => one.trust == WatchTrust.impostor)) {
+      return _startAgain();
+    }
+    _judge();
+  }
+
+  void _reconnected() {
+    final keys = _keys;
+    if (keys == null) return;
+    if (!_isStarted) {
+      // The server may never have heard of it.
+      _drop();
+      return _start();
+    }
+    _isResuming = true;
+    _resume?.cancel();
+    _resume = Timer(_resumeWithin, _startAgain);
+    _all._onChanged();
+    _tell('watch_resume', {
+      'epoch': keys.epoch(),
+      'confirmation_tag': base64Encode(keys.confirmationTag()),
+    });
+  }
+
+  void _receive(Map<String, Object?> message) {
+    final keys = _keys!;
+    switch (message['type']) {
+      case 'watch_started':
+        _isStarted = true;
+        _all._onChanged();
+      case 'watch_resumed':
+        _resume?.cancel();
+      case 'watch_offer':
+        _offered(keys, message);
+      case 'watch_offer_ended':
+        final device = message.text('device');
+        _offers.remove(device);
+        keys.withdraw(device: device);
+        _all._onChanged();
+      case 'watch_proposals':
+        _proposals(keys, message);
+      case 'watch_commit':
+        _commit(keys, message);
+      case 'watch_everyone_ready':
+        _group!._keys?.everyoneHas(message.number('epoch'));
+      case 'watch_ended':
+        switch (message['reason']) {
+          case 'gone':
+            _startAgain();
+          case 'not_in_call':
+            _finish(ShareEnd.notInCall);
+          default:
+            _finish(ShareEnd.removed);
+        }
+      case 'watch_refused':
+        _refused(message['about'], message['code']);
+    }
+  }
+
+  void _offered(SpeakerGroup keys, Map<String, Object?> message) {
+    final identity = message.text('device');
+    if (_takenOut.contains(_userOf(identity))) return;
+    final WhisperOffer offer;
+    try {
+      offer = keys.offer(
+        device: identity,
+        keyPackage: message.bytes('key_package'),
+      );
+    } on CallKeyError {
+      return; // Under another name, or broken. It stays out.
+    }
+    // Letting one key package in says nothing about another. The server also repeats an
+    // offer after a lost connection, and then has to hear the answer again.
+    _offers[identity] = _Offer(base64Encode(offer.deviceKey), offer.reference);
+    _judge();
+    _all._onChanged();
+  }
+
+  /// Lets in every device on offer that passes, once. See "Who the sharer's app lets in"
+  /// in `docs/watch-keys.md`.
+  void _judge() {
+    // Without the group of the call, nobody can tell who claims to be someone in it.
+    if (_all._host.serverKey == null) return;
+    final packages = <String>[];
+    for (final MapEntry(key: identity, value: offer)
+        in _offers.entries.toList()) {
+      final device = _all._describe(identity, offer.deviceKey);
+      final mayWatch = switch (device.trust) {
+        WatchTrust.known || WatchTrust.notCompared => true,
+        WatchTrust.warned => _answers[(identity, offer.deviceKey)] ?? false,
+        WatchTrust.impostor => false,
+      };
+      if (offer.isLetIn) {
+        if (device.trust != WatchTrust.impostor) continue;
+        // The server can't be told that, and would go on proposing it.
+        return _startAgain();
+      }
+      if (!mayWatch) continue;
+      _keys!.letIn(reference: offer.reference);
+      offer.isLetIn = true;
+      packages.add(base64Encode(offer.reference));
+    }
+    if (packages.isNotEmpty) _tell('watch_let_in', {'packages': packages});
+  }
+
+  void _proposals(SpeakerGroup keys, Map<String, Object?> message) {
+    final epoch = message.number('epoch');
+    if (epoch != keys.epoch()) return;
+    try {
+      keys.setProposals(epoch: epoch, proposals: message.list('proposals'));
+    } on CallKeyError catch (error) {
+      // An honest server never lists someone whom this app did not let in.
+      if (error == CallKeyError.brokenRule) {
+        _finish(ShareEnd.notPrivate, tell: true);
+      }
+      // Otherwise someone was just taken back, and a new list follows.
+      return;
+    }
+    _isResuming = false;
+    _urgent = message['taken_out'] == true ? epoch : null;
+    _all._onChanged();
+    if (message['commit_now'] != true) return;
+    final made = keys.commit();
+    final welcome = made.welcome;
+    _tell('watch_commit', {
+      'epoch': epoch,
+      'commit': base64Encode(made.commit),
+      if (welcome != null) 'welcome': base64Encode(welcome),
+    });
+  }
+
+  void _commit(SpeakerGroup keys, Map<String, Object?> message) {
+    final epoch = message.number('epoch');
+    final commit = message.bytes('commit');
+    // Everything but our own next commit means that the server and we have parted.
+    if (keys.receiveCommit(epoch: epoch, commit: commit) !=
+        CommitResult.newEpoch) {
+      if (epoch >= keys.epoch()) _startAgain();
+      return;
+    }
+    final group = _group!.._use(keys.epoch());
+    if (_urgent == epoch) group._keys?.everyoneHas(keys.epoch());
+    _urgent = null;
+    _checkViewers();
+    _offers.removeWhere(
+      (identity, offer) =>
+          offer.isLetIn &&
+          _viewers.any(
+            (one) =>
+                one.identity == identity && one.deviceKey == offer.deviceKey,
+          ),
+    );
+    _all._onChanged();
+  }
+
+  /// Looks at the group again. Nothing is sent while someone is in it who was taken out.
+  void _checkViewers() {
+    _viewers = [
+      for (final member in _keys?.members().skip(1) ?? const <CallMember>[])
+        _all._describe(member.identity, base64Encode(member.deviceKey)),
+    ];
+    if (_viewers.any((one) => _takenOut.contains(one.userId))) {
+      // So the server can't keep them in.
+      _removal ??= Timer(_removeWithin, _startAgain);
+    } else {
+      _removal?.cancel();
+      _removal = null;
+    }
+  }
+
+  void _refused(Object? about, Object? code) {
+    switch (about) {
+      case 'watch_start':
+        switch (code) {
+          // The connection may not speak for our call yet.
+          case 'not_in_call' || 'slow_down' || 'unavailable':
+            _startSoon();
+          case 'forbidden':
+            _finish(ShareEnd.removed);
+          default:
+            _finish(ShareEnd.failed);
+        }
+      case 'watch_let_in' || 'watch_resume' when code != 'stale':
+        // Nothing would come of it any more. A new group tells the server everything.
+        _startAgain();
+      case 'watch_resume':
+        _startAgain();
+    }
+  }
+
+  void _tell(String type, Map<String, Object?> more) {
+    final id = _group?.groupId;
+    if (id != null) _all._tell(id, type, more);
+  }
+}
+
+class _Offer {
+  _Offer(this.deviceKey, this.reference);
+
+  final String deviceKey;
+  final Uint8List reference;
+  bool isLetIn = false;
+}
+
+enum WatchPhase {
+  /// Waiting to be let in.
+  checking,
+
+  /// The device that shares has a warning. Nothing is shown before [Watch.accept].
+  asking,
+  watching,
+
+  /// The keys were lost, and the app asks again.
+  reconnecting,
+  ended,
+}
+
+/// Why watching ended.
+enum WatchEnd {
+  /// The person stopped it here.
+  stopped,
+
+  /// The share is over.
+  over,
+  full,
+
+  /// Nobody let us in, or the share is not there.
+  notAvailable,
+  takenOut,
+
+  /// We may not watch any more.
+  removed,
+
+  /// This device watches as many shares as it can already.
+  tooMany,
+
+  /// What we got is not from the person whom we chose.
+  notPrivate,
+}
+
+/// A share that this device watches.
+class Watch {
+  Watch._(this._all, this.channelId, this.userId, this._groupId) {
+    _others = {..._all._host.sharesOf(channelId, userId)}..remove(_groupId);
+  }
+
+  /// When the app gives up on being let in.
+  static const _letInWithin = Duration(seconds: 10);
+
+  /// When it asks for the picture without a word from the sharer.
+  static const _receiveAfter = Duration(seconds: 3);
+
+  /// What the server says about who shares can be a moment behind.
+  static const _sameAgainAfter = Duration(seconds: 1);
+
+  final WatchAgreement _all;
+  final String channelId;
+
+  /// The person who shares.
+  final String userId;
+  String _groupId;
+
+  /// Other shares of this person, which are never what was lost.
+  late final Set<String> _others;
+
+  WatchPhase get phase {
+    if (_end != null) return WatchPhase.ended;
+    if (_group == null) {
+      return _wasIn ? WatchPhase.reconnecting : WatchPhase.checking;
+    }
+    return _mustAsk ? WatchPhase.asking : WatchPhase.watching;
+  }
+
+  WatchEnd? get end => _end;
+  WatchEnd? _end;
+
+  /// Null until we are let in, and while we ask again.
+  WatchGroup? get group => _group;
+  WatchGroup? _group;
+  ListenerGroup? _keys;
+  CallDevice? _device;
+
+  /// The device that shares.
+  WatchDevice? get sharer => _sharer;
+  WatchDevice? _sharer;
+
+  /// Everyone who watches, ourselves too, from the group itself and not from the server.
+  List<WatchDevice> get viewers => List.unmodifiable(_viewers);
+  List<WatchDevice> _viewers = const [];
+
+  /// Whether to ask the media server for the picture and show it.
+  bool get mayReceive => phase == WatchPhase.watching && _hasPicture;
+  bool _hasPicture = false;
+
+  /// Keys of a sharer with a warning that the person wants to see anyway.
+  final _accepted = <String>{};
+  bool get _mustAsk =>
+      _sharer?.trust == WatchTrust.warned &&
+      !_accepted.contains(_sharer?.deviceKey);
+
+  bool _wasIn = false;
+
+  /// The group was lost, and we don't know yet where to go on.
+  bool _isLooking = false;
+  final _tries = _Tries();
+  Timer? _patience;
+  Timer? _again;
+  Timer? _receives;
+  Timer? _resume;
+
+  /// Twelve groups of five digits that only this device and [identity] can compare.
+  List<int> personCode(String identity) =>
+      _keys?.personCode(other: identity) ?? const [];
+
+  /// The person wants to see the share in spite of the warning.
+  void accept() {
+    if (_sharer case final sharer?) _accepted.add(sharer.deviceKey);
+    _all._onChanged();
+  }
+
+  /// The person stops watching.
+  void stop() => _finish(WatchEnd.stopped, tell: true);
+
+  void _ask() {
+    _drop();
+    _patience ??= Timer(
+      _letInWithin,
+      () => _finish(WatchEnd.notAvailable, tell: true),
+    );
+    final device = _device = _all._host.newDevice();
+    final Uint8List package;
+    try {
+      package = device.keyPackage();
+    } on CallKeyError {
+      return _finish(WatchEnd.notAvailable);
+    }
+    _all._tell(_groupId, 'watch_ask', {'key_package': base64Encode(package)});
+  }
+
+  void _drop() {
+    for (final timer in [_again, _receives, _resume]) {
+      timer?.cancel();
+    }
+    _isLooking = _hasPicture = false;
+    _sharer = null;
+    _viewers = const [];
+    _group?._stop();
+    _group = null;
+    _keys?.stop();
+    _keys = null;
+    // Its unused key package goes with it.
+    _device?.dispose();
+    _device = null;
+  }
+
+  void _finish(WatchEnd end, {bool tell = false}) {
+    if (_end != null) return;
+    _end = end;
+    _drop();
+    _patience?.cancel();
+    _tries.stop();
+    _all._watches.remove(this);
+    _all._onChanged();
+    if (tell) _all._tell(_groupId, 'watch_leave');
+  }
+
+  /// Begins again in the same group, or in [groupId].
+  void _askAgain([String? groupId]) {
+    if (!_tries.isLeft) return _finish(WatchEnd.notAvailable, tell: true);
+    _tries.use();
+    _groupId = groupId ?? _groupId;
+    _ask();
+    _all._onChanged();
+  }
+
+  /// The group is gone. The person who shares may have a new one.
+  void _look() {
+    _drop();
+    _patience ??= Timer(_letInWithin, () => _finish(WatchEnd.notAvailable));
+    _isLooking = true;
+    _again = Timer(_sameAgainAfter, () {
+      final shares = _all._host.sharesOf(channelId, userId);
+      if (shares.contains(_groupId)) _askAgain();
+    });
+    _sharesChanged();
+    if (_isLooking) _all._onChanged();
+  }
+
+  void _sharesChanged() {
+    if (!_isLooking) return;
+    final next = _all._host
+        .sharesOf(channelId, userId)
+        .where(
+          (id) => id != _groupId && !_others.contains(id) && !_all._isTaken(id),
+        )
+        .firstOrNull;
+    if (next != null) _askAgain(next);
+  }
+
+  void _callChanged() {
+    if (_keys != null) _check();
+  }
+
+  void _reconnected() {
+    final keys = _keys;
+    if (keys == null) {
+      // The server has forgotten that we asked.
+      if (!_isLooking) _ask();
+      return;
+    }
+    _resume?.cancel();
+    _resume = Timer(_resumeWithin, _askAgain);
+    _all._tell(_groupId, 'watch_resume', {
+      'epoch': keys.epoch(),
+      'confirmation_tag': base64Encode(keys.confirmationTag()),
+    });
+  }
+
+  void _receive(Map<String, Object?> message) {
+    switch (message['type']) {
+      case 'watch_welcome':
+        _welcomed(message);
+      case 'watch_commit':
+        _commit(message);
+      case 'watch_sending' when _keys != null:
+        _receives?.cancel();
+        _hasPicture = true;
+        _all._onChanged();
+      case 'watch_resumed':
+        _resume?.cancel();
+      case 'watch_ended':
+        switch (message['reason']) {
+          case 'gone':
+            _look();
+          case 'over':
+            _finish(WatchEnd.over);
+          case 'full':
+            _finish(WatchEnd.full);
+          case 'taken_out':
+            _finish(WatchEnd.takenOut);
+          default:
+            _finish(WatchEnd.removed);
+        }
+      case 'watch_refused':
+        _refused(message['about'], message['code']);
+    }
+  }
+
+  void _welcomed(Map<String, Object?> message) {
+    final device = _device;
+    if (_keys != null || device == null) return;
+    final sharer = message.text('sharer');
+    final serverKey = message.bytes('server_key');
+    final epoch = message.number('epoch');
+    final own = _all._host.serverKey;
+    if (_userOf(sharer) != userId ||
+        own != null && !listEquals(own, serverKey)) {
+      return _finish(WatchEnd.notPrivate, tell: true);
+    }
+    final ListenerGroup keys;
+    try {
+      keys = _all._join(
+        device: device,
+        groupId: _groupId,
+        serverKey: serverKey,
+        channelId: channelId,
+        sharer: sharer,
+        epoch: epoch,
+        confirmationTag: message.bytes('confirmation_tag'),
+        welcome: message.bytes('welcome'),
+      );
+    } on CallKeyError catch (error) {
+      return error == CallKeyError.brokenRule
+          ? _finish(WatchEnd.notPrivate, tell: true)
+          : _askAgain();
+    }
+    _keys = keys;
+    if (!_check()) return;
+    _wasIn = true;
+    _patience?.cancel();
+    _patience = null;
+    _receives = Timer(_receiveAfter, () {
+      _hasPicture = true;
+      _all._onChanged();
+    });
+    _group = WatchGroup._(_groupId, keys.mediaKey);
+    _enter(keys);
+  }
+
+  void _commit(Map<String, Object?> message) {
+    final keys = _keys;
+    if (keys == null) return;
+    final epoch = message.number('epoch');
+    final commit = message.bytes('commit');
+    if (epoch == keys.epoch()) {
+      try {
+        keys.setProposals(epoch: epoch, proposals: message.list('proposals'));
+      } on CallKeyError {
+        // It then refuses the commit too.
+      }
+    }
+    final CommitResult result;
+    try {
+      result = keys.receiveCommit(epoch: epoch, commit: commit);
+    } on CallKeyError catch (error) {
+      return error == CallKeyError.brokenRule
+          ? _finish(WatchEnd.notPrivate, tell: true)
+          : _askAgain();
+    }
+    switch (result) {
+      case CommitResult.alreadyUsed:
+        break;
+      case CommitResult.outOfStep || CommitResult.removed:
+        // When we were removed on purpose, the server says so too.
+        _askAgain();
+      case CommitResult.newEpoch:
+        if (_check()) _enter(keys);
+    }
+  }
+
+  /// Uses the group's current epoch.
+  void _enter(ListenerGroup keys) {
+    _group!._use(keys.epoch());
+    _all._onChanged();
+    _all._tell(_groupId, 'watch_ready', {'epoch': keys.epoch()});
+  }
+
+  /// Looks at the group again. False if the sharer is not who they claim to be.
+  bool _check() {
+    final [sharer, ...viewers] = [
+      for (final member in _keys!.members())
+        _all._describe(member.identity, base64Encode(member.deviceKey)),
+    ];
+    _sharer = sharer;
+    _viewers = viewers;
+    if (sharer.trust != WatchTrust.impostor) return true;
+    _finish(WatchEnd.notPrivate, tell: true);
+    return false;
+  }
+
+  void _refused(Object? about, Object? code) {
+    switch (about) {
+      case 'watch_ask':
+        switch (code) {
+          case 'slow_down' || 'unavailable':
+            _again?.cancel();
+            _again = Timer(_tryAgainAfter, _ask);
+          case 'stale':
+            _look();
+          case 'full':
+            _finish(WatchEnd.tooMany);
+          default:
+            _finish(WatchEnd.notAvailable);
+        }
+      case 'watch_resume':
+        _askAgain();
+    }
+  }
+}
+
+/// Agrees the keys of shared screens, both our own and those that we watch, through one
+/// Null9 server.
+///
+/// This follows "Watching a share" in `docs/call-key-messages.md`, and the rules in
+/// `docs/watch-keys.md`.
+class WatchAgreement {
+  WatchAgreement({
+    required this._host,
+    required this._onChanged,
+    this._create = SpeakerGroup.createForShare,
+    this._join = ListenerGroup.joinShare,
+  });
+
+  final WatchHost _host;
+
+  /// Runs after every change, and before the server hears of it. When a picture may not be
+  /// sent or shown any more, that must stop before this returns.
+  final void Function() _onChanged;
+
+  final SpeakerGroup Function({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+  })
+  _create;
+  final ListenerGroup Function({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+    required String sharer,
+    required int epoch,
+    required List<int> confirmationTag,
+    required List<int> welcome,
+  })
+  _join;
+
+  /// What this device shares, if anything.
+  SharedWatch? get shared => _shared;
+  SharedWatch? _shared;
+
+  /// What this device watches.
+  List<Watch> get watches => List.unmodifiable(_watches);
+  final _watches = <Watch>[];
+
+  /// Starts the keys of a share in the call of [channelId]. Null if there is one already.
+  SharedWatch? share(String channelId) {
+    if (_shared != null) return null;
+    final share = _shared = SharedWatch._(this, channelId);
+    share._start();
+    _onChanged();
+    return share;
+  }
+
+  /// Asks to watch the share that has [groupId]. Null if this device has that group
+  /// already.
+  Watch? watch({
+    required String channelId,
+    required String userId,
+    required String groupId,
+  }) {
+    // Another share with the same id would take over the keys of this one.
+    if (_isTaken(groupId)) return null;
+    final watch = Watch._(this, channelId, userId, groupId);
+    _watches.add(watch);
+    watch._ask();
+    _onChanged();
+    return watch;
+  }
+
+  bool _isTaken(String groupId) =>
+      _shared?._group?.groupId == groupId ||
+      _watches.any((watch) => watch._groupId == groupId);
+
+  /// Someone's keys in the call have changed, or what is known about a device, or we joined
+  /// the group of a call or left it.
+  void callChanged() {
+    _shared?._callChanged();
+    for (final watch in [..._watches]) {
+      watch._callChanged();
+    }
+    _onChanged();
+  }
+
+  /// The server named other groups in [WatchHost.sharesOf].
+  void sharesChanged() {
+    for (final watch in [..._watches]) {
+      watch._sharesChanged();
+    }
+  }
+
+  /// There is a new connection to the server. Call this once the call has said so there.
+  void reconnected() {
+    _shared?._reconnected();
+    for (final watch in [..._watches]) {
+      watch._reconnected();
+    }
+  }
+
+  /// Takes any message from the server, and ignores those that are not about watching.
+  void receive(Map<String, Object?> message) {
+    final id = message['group_id'];
+    if (id is! String) return;
+    final share = _shared;
+    final watch = _watches.where((one) => one._groupId == id).firstOrNull;
+    try {
+      if (share != null && share._group?.groupId == id) {
+        share._receive(message);
+      } else {
+        watch?._receive(message);
+      }
+    } on Unreadable {
+      // A newer server may have changed it. If it mattered, the next commit shows it.
+    } on CallKeyError {
+      // The library itself failed.
+      watch == null ? share?._startAgain() : watch._askAgain();
+    }
+  }
+
+  /// Stops everything, for example when the person signs out.
+  void close() {
+    _shared?.stop();
+    for (final watch in [..._watches]) {
+      watch.stop();
+    }
+  }
+
+  WatchDevice _describe(String identity, String deviceKey) {
+    final inCall = _host.keyInCall(identity);
+    return WatchDevice(
+      identity,
+      deviceKey,
+      inCall == null
+          ? _host.trustOf(_userOf(identity), deviceKey)
+          : inCall == deviceKey
+          ? WatchTrust.known
+          : WatchTrust.impostor,
+    );
+  }
+
+  void _tell(
+    String groupId,
+    String type, [
+    Map<String, Object?> more = const {},
+  ]) => _host.send({'type': type, 'group_id': groupId, ...more});
+}
+
+/// A random UUID, version 4.
+String _newId() {
+  final random = Random.secure();
+  final bytes = [for (var i = 0; i < 16; i++) random.nextInt(256)];
+  bytes[6] = bytes[6] & 0x0f | 0x40;
+  bytes[8] = bytes[8] & 0x3f | 0x80;
+  final text = [
+    for (final byte in bytes) byte.toRadixString(16).padLeft(2, '0'),
+  ].join();
+  return [
+    text.substring(0, 8),
+    text.substring(8, 12),
+    text.substring(12, 16),
+    text.substring(16, 20),
+    text.substring(20),
+  ].join('-');
+}

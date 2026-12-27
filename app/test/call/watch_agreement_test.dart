@@ -1,0 +1,828 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/keys/api.dart';
+import 'package:null9/call/keys/whispers.dart';
+import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/watch_agreement.dart';
+
+const _me = 'me:1';
+const _ben = 'ben:1';
+const _cleo = 'cleo:1';
+final _serverKey = Uint8List.fromList([9]);
+final _bytes = base64Encode([1, 2, 3]);
+
+String _key(int key) => base64Encode([key]);
+
+class _Device extends Fake implements CallDevice {
+  @override
+  bool isDisposed = false;
+  @override
+  Uint8List keyPackage() => Uint8List(3);
+  @override
+  void dispose() => isDisposed = true;
+}
+
+/// Stands in for the library, and does what the test says.
+class _Sharer extends Fake implements SpeakerGroup {
+  int now = 0;
+  bool isStopped = false;
+  CallKeyError? refusesList;
+  final letInNow = <int>[];
+  final withdrawn = <String>[];
+  List<CallMember> others = [];
+
+  /// Who is in the group after the next commit.
+  List<CallMember>? next;
+
+  @override
+  int epoch() => now;
+  @override
+  Uint8List confirmationTag() => Uint8List(2);
+  @override
+  Uint8List? takeGroupInfo() => Uint8List(4);
+  @override
+  Uint8List mediaKey() => Uint8List(32)..[0] = 100 + now;
+  @override
+  List<CallMember> members() => [
+    CallMember(identity: _me, deviceKey: Uint8List(1)),
+    ...others,
+  ];
+
+  /// The device key that a fake key package holds is its second half.
+  @override
+  WhisperOffer offer({required String device, required List<int> keyPackage}) =>
+      WhisperOffer(
+        reference: Uint8List.fromList([keyPackage[0]]),
+        deviceKey: Uint8List.fromList([keyPackage[1]]),
+      );
+  @override
+  void letIn({required List<int> reference}) => letInNow.add(reference.single);
+  @override
+  void withdraw({required String device}) => withdrawn.add(device);
+  @override
+  void setProposals({required int epoch, required List<Uint8List> proposals}) {
+    if (refusesList case final error?) throw error;
+  }
+
+  @override
+  NewCommit commit() => NewCommit(commit: Uint8List(5));
+  @override
+  CommitResult receiveCommit({required int epoch, required List<int> commit}) {
+    if (epoch != now) return CommitResult.outOfStep;
+    now++;
+    others = next ?? others;
+    return CommitResult.newEpoch;
+  }
+
+  @override
+  void stop() => isStopped = true;
+}
+
+class _Viewer extends Fake implements ListenerGroup {
+  int now = 4;
+  int sharerKey = 2;
+  bool isStopped = false;
+  CallKeyError? refusesCommit;
+  CommitResult result = CommitResult.newEpoch;
+
+  @override
+  int epoch() => now;
+  @override
+  Uint8List confirmationTag() => Uint8List(2);
+  @override
+  Uint8List mediaKey() => Uint8List(32)..[0] = 100 + now;
+  @override
+  List<CallMember> members() => [
+    CallMember(identity: _ben, deviceKey: Uint8List.fromList([sharerKey])),
+    CallMember(identity: _me, deviceKey: Uint8List(1)),
+    CallMember(identity: _cleo, deviceKey: Uint8List.fromList([3])),
+  ];
+  @override
+  void setProposals({required int epoch, required List<Uint8List> proposals}) {}
+  @override
+  CommitResult receiveCommit({required int epoch, required List<int> commit}) {
+    if (refusesCommit case final error?) throw error;
+    if (result == CommitResult.newEpoch) now++;
+    return result;
+  }
+
+  @override
+  void stop() => isStopped = true;
+}
+
+class _Host implements WatchHost {
+  final sent = <Map<String, Object?>>[];
+  final inCall = <String, String>{};
+  final trusted = <(String, String), WatchTrust>{};
+  final groups = <String, List<String>>{};
+  final devices = <_Device>[];
+  @override
+  List<int>? serverKey = _serverKey;
+  @override
+  String? keyInCall(String identity) => inCall[identity];
+  @override
+  WatchTrust trustOf(String userId, String deviceKey) =>
+      trusted[(userId, deviceKey)] ?? WatchTrust.notCompared;
+  @override
+  List<String> sharesOf(String channelId, String userId) =>
+      groups[userId] ?? const [];
+  @override
+  CallDevice newDevice() {
+    devices.add(_Device());
+    return devices.last;
+  }
+
+  @override
+  void send(Map<String, Object?> message) => sent.add(message);
+
+  List<Object?> get types => [for (final message in sent) message['type']];
+}
+
+void main() {
+  late _Host host;
+  late WatchAgreement watching;
+  late List<_Sharer> groups;
+  late List<_Viewer> joined;
+  late int changes;
+  CallKeyError? refusesWelcome;
+
+  /// Runs a test on a clock that only moves when told to.
+  void testWatching(String name, Future<void> Function(WidgetTester) body) =>
+      testWidgets(name, (tester) async {
+        host = _Host()
+          ..inCall.addAll({_me: _key(0), _ben: _key(2)})
+          ..groups['ben'] = ['g'];
+        groups = [];
+        joined = [];
+        changes = 0;
+        refusesWelcome = null;
+        watching = WatchAgreement(
+          host: host,
+          onChanged: () => changes++,
+          create:
+              ({
+                required device,
+                required groupId,
+                required serverKey,
+                required channelId,
+              }) {
+                groups.add(_Sharer());
+                return groups.last;
+              },
+          join:
+              ({
+                required device,
+                required groupId,
+                required serverKey,
+                required channelId,
+                required sharer,
+                required epoch,
+                required confirmationTag,
+                required welcome,
+              }) {
+                if (refusesWelcome case final error?) throw error;
+                joined.add(_Viewer());
+                return joined.last;
+              },
+        );
+        await body(tester);
+        watching.close();
+        // Nothing may be left to run.
+        await tester.pump();
+      });
+
+  void receive(
+    String group,
+    String type, [
+    Map<String, Object?> more = const {},
+  ]) => watching.receive({'type': type, 'group_id': group, ...more});
+
+  group('someone who shares', () {
+    late SharedWatch share;
+    String id() => share.group!.groupId;
+
+    void offer(String device, int package, int key) =>
+        receive(id(), 'watch_offer', {
+          'device': device,
+          'key_package': base64Encode([package, key]),
+        });
+
+    void list({bool commitNow = true, bool takenOut = false}) =>
+        receive(id(), 'watch_proposals', {
+          'epoch': groups.last.now,
+          'proposals': <Object?>[],
+          'commit_now': commitNow,
+          'taken_out': takenOut,
+        });
+
+    void commit(Map<String, int> viewers) {
+      groups.last.next = [
+        for (final MapEntry(key: identity, value: key) in viewers.entries)
+          CallMember(identity: identity, deviceKey: Uint8List.fromList([key])),
+      ];
+      receive(id(), 'watch_commit', {
+        'epoch': groups.last.now,
+        'commit': _bytes,
+        'proposals': <Object?>[],
+      });
+    }
+
+    void start() {
+      share = watching.share('here')!;
+      receive(id(), 'watch_started');
+      host.sent.clear();
+    }
+
+    void startWithBen() {
+      start();
+      offer(_ben, 1, 2);
+      list();
+      commit({_ben: 2});
+      host.sent.clear();
+    }
+
+    testWatching('sends nothing until someone from the call is let in', (
+      _,
+    ) async {
+      share = watching.share('here')!;
+      expect(host.sent.single, {
+        'type': 'watch_start',
+        'group_id': id(),
+        'channel_id': 'here',
+        'group_info': base64Encode(Uint8List(4)),
+      });
+      expect(host.devices.single.isDisposed, isTrue);
+      expect(share.group!.keyName, 'watch:${id()}');
+      receive(id(), 'watch_started');
+      offer(_ben, 1, 2);
+      expect(groups.single.letInNow, [1]);
+      expect(host.sent.last['packages'], [_key(1)]);
+      list(commitNow: false);
+      expect(host.types.last, 'watch_let_in');
+      list();
+      expect(host.sent.last['type'], 'watch_commit');
+      expect(share.maySend, isFalse);
+      commit({_ben: 2});
+      expect(share.maySend, isTrue);
+      expect(share.viewers.single.trust, WatchTrust.known);
+      commit({});
+      expect(share.maySend, isFalse);
+    });
+
+    testWatching('refuses someone from the call with another key', (_) async {
+      start();
+      offer(_ben, 1, 7);
+      expect(groups.single.letInNow, isEmpty);
+      expect(share.questions, isEmpty);
+    });
+
+    testWatching('lets in a stranger, and says that nobody compared', (
+      _,
+    ) async {
+      start();
+      offer(_cleo, 1, 3);
+      expect(groups.single.letInNow, [1]);
+      list();
+      commit({_cleo: 3});
+      expect(share.viewers.single.trust, WatchTrust.notCompared);
+    });
+
+    testWatching('asks once about a device with a warning, by its key', (
+      _,
+    ) async {
+      host.trusted[('cleo', _key(3))] = WatchTrust.warned;
+      host.trusted[('cleo', _key(4))] = WatchTrust.warned;
+      start();
+      offer(_cleo, 1, 3);
+      expect(groups.single.letInNow, isEmpty);
+      final asked = share.questions.single;
+      // The server puts another key in its place before the person answers.
+      offer(_cleo, 2, 4);
+      share.answer(asked, mayWatch: true);
+      expect(groups.single.letInNow, isEmpty);
+      expect(share.questions.single.deviceKey, _key(4));
+      share.answer(share.questions.single, mayWatch: false);
+      expect(share.questions, isEmpty);
+      offer(_cleo, 3, 4);
+      expect(share.questions, isEmpty);
+      expect(groups.single.letInNow, isEmpty);
+      offer(_cleo, 4, 3);
+      expect(groups.single.letInNow, [4]);
+    });
+
+    testWatching('the question goes away when they stop asking', (_) async {
+      host.trusted[('cleo', _key(3))] = WatchTrust.warned;
+      start();
+      offer(_cleo, 1, 3);
+      receive(id(), 'watch_offer_ended', {'device': _cleo});
+      expect(share.questions, isEmpty);
+      expect(groups.single.withdrawn, [_cleo]);
+    });
+
+    testWatching('waits with everyone while it does not know the call', (
+      _,
+    ) async {
+      start();
+      host.serverKey = null;
+      host.inCall.clear();
+      offer(_ben, 1, 7);
+      expect(groups.single.letInNow, isEmpty);
+      host.serverKey = _serverKey;
+      host.inCall[_ben] = _key(2);
+      watching.callChanged();
+      expect(groups.single.letInNow, isEmpty);
+      offer(_ben, 2, 2);
+      expect(groups.single.letInNow, [2]);
+    });
+
+    testWatching('sends nothing until someone taken out is gone', (_) async {
+      startWithBen();
+      offer(_cleo, 2, 3);
+      list();
+      commit({_ben: 2, _cleo: 3});
+      host.sent.clear();
+      share.takeOut('cleo');
+      expect(share.maySend, isFalse);
+      expect(share.isTakingOut('cleo'), isTrue);
+      expect(host.sent.single['type'], 'watch_take_out');
+      expect(host.sent.single['user_id'], 'cleo');
+      // The server offers them again.
+      offer('cleo:2', 3, 5);
+      expect(groups.single.letInNow, [1, 2]);
+      list(takenOut: true);
+      expect(share.maySend, isFalse);
+      commit({_ben: 2});
+      expect(share.maySend, isTrue);
+      expect(groups, hasLength(1));
+    });
+
+    testWatching('starts without them if the server keeps them in', (
+      tester,
+    ) async {
+      startWithBen();
+      share.takeOut('ben');
+      await tester.pump(const Duration(seconds: 9));
+      expect(groups, hasLength(1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(groups, hasLength(2));
+      expect(groups.first.isStopped, isTrue);
+      expect(host.sent.last['type'], 'watch_start');
+      expect(host.sent.last['without'], ['ben']);
+      offer(_ben, 1, 2);
+      expect(groups.last.letInNow, isEmpty);
+    });
+
+    testWatching('a dishonest server that adds someone ends the share', (
+      _,
+    ) async {
+      startWithBen();
+      groups.single.refusesList = CallKeyError.brokenRule;
+      list();
+      expect(share.end, ShareEnd.notPrivate);
+      expect(share.maySend, isFalse);
+      expect(groups.single.isStopped, isTrue);
+      expect(host.types, ['watch_leave']);
+    });
+
+    testWatching('makes no commit from a list that it can not use', (_) async {
+      startWithBen();
+      groups.single.refusesList = CallKeyError.unusable;
+      list();
+      expect(host.sent, isEmpty);
+      expect(share.end, isNull);
+    });
+
+    testWatching('starts again when the group is gone, 3 times a minute', (
+      tester,
+    ) async {
+      start();
+      for (var i = 0; i < 3; i++) {
+        receive(id(), 'watch_ended', {'reason': 'gone'});
+        expect(groups, hasLength(i + 2));
+      }
+      receive(id(), 'watch_ended', {'reason': 'gone'});
+      expect(groups, hasLength(4));
+      expect(share.maySend, isFalse);
+      expect(share.end, isNull);
+      await tester.pump(const Duration(minutes: 1));
+      expect(groups, hasLength(5));
+    });
+
+    testWatching('ends when it may not share any more', (_) async {
+      start();
+      receive(id(), 'watch_ended', {'reason': 'something new'});
+      expect(share.end, ShareEnd.removed);
+      expect(groups.single.isStopped, isTrue);
+    });
+
+    testWatching('ends when we are not in the call any more', (_) async {
+      start();
+      receive(id(), 'watch_ended', {'reason': 'not_in_call'});
+      expect(share.end, ShareEnd.notInCall);
+    });
+
+    testWatching('tries a refused start again a bit later', (tester) async {
+      share = watching.share('here')!;
+      for (final code in ['slow_down', 'not_in_call']) {
+        final before = groups.length;
+        receive(id(), 'watch_refused', {'about': 'watch_start', 'code': code});
+        expect(groups, hasLength(before));
+        await tester.pump(const Duration(seconds: 5));
+        expect(groups, hasLength(before + 1));
+      }
+      receive(id(), 'watch_refused', {
+        'about': 'watch_start',
+        'code': 'forbidden',
+      });
+      expect(share.end, ShareEnd.removed);
+    });
+
+    testWatching('goes on without a server, and catches up afterwards', (
+      _,
+    ) async {
+      startWithBen();
+      expect(share.maySend, isTrue);
+      watching.reconnected();
+      // Someone may have been removed in between.
+      expect(share.maySend, isFalse);
+      expect(host.sent.single, {
+        'type': 'watch_resume',
+        'group_id': id(),
+        'epoch': 1,
+        'confirmation_tag': base64Encode(Uint8List(2)),
+      });
+      receive(id(), 'watch_resumed', {'epoch': 1});
+      list(commitNow: false);
+      expect(share.maySend, isTrue);
+    });
+
+    testWatching('starts again when the server does not answer', (
+      tester,
+    ) async {
+      startWithBen();
+      watching.reconnected();
+      await tester.pump(const Duration(seconds: 30));
+      expect(groups, hasLength(2));
+    });
+
+    testWatching('starts without a device whose key turns out to be wrong', (
+      _,
+    ) async {
+      start();
+      offer(_cleo, 1, 3);
+      list();
+      commit({_cleo: 3});
+      host.inCall[_cleo] = _key(8);
+      watching.callChanged();
+      expect(groups, hasLength(2));
+      offer(_cleo, 2, 3);
+      expect(groups.last.letInNow, isEmpty);
+    });
+
+    testWatching('says once that the picture uses a new key', (_) async {
+      startWithBen();
+      share.pictureUses(1);
+      share.pictureUses(1);
+      expect(host.sent.single['type'], 'watch_sending');
+      expect(host.sent.single['epoch'], 1);
+      share.pictureUses(0);
+      expect(host.sent, hasLength(1));
+    });
+
+    group('switches its key', () {
+      late List<int> used;
+      void useKeys() {
+        used = [];
+        share.group!.giveKeysTo(
+          MediaKeys(
+            me: share.group!.keyName,
+            write: (_, _, _) async {},
+            use: (slot) async => used.add(slot),
+            onFailed: () {},
+          ),
+        );
+      }
+
+      testWatching('at once after taking someone out', (tester) async {
+        startWithBen();
+        useKeys();
+        await tester.pump();
+        list(takenOut: true);
+        commit({_ben: 2});
+        await tester.pump();
+        expect(used, [1, 2]);
+      });
+
+      testWatching('otherwise once everyone is ready', (tester) async {
+        startWithBen();
+        useKeys();
+        list();
+        commit({_ben: 2});
+        await tester.pump();
+        expect(used, [1]);
+        receive(id(), 'watch_everyone_ready', {'epoch': 2});
+        await tester.pump();
+        expect(used, [1, 2]);
+        list();
+        commit({_ben: 2});
+        await tester.pump(const Duration(seconds: 2));
+        expect(used, [1, 2, 3]);
+        share.stop();
+        await tester.pump();
+      });
+    });
+
+    testWatching('stopping tells the server and forgets everything', (_) async {
+      startWithBen();
+      final old = id();
+      share.stop();
+      expect(groups.single.isStopped, isTrue);
+      expect(share.maySend, isFalse);
+      expect(share.group, isNull);
+      expect(host.sent.single, {'type': 'watch_leave', 'group_id': old});
+      expect(watching.shared, isNull);
+    });
+  });
+
+  group('someone who watches', () {
+    late Watch watch;
+
+    void welcome({String sharer = _ben, List<int>? serverKey}) =>
+        receive('g', 'watch_welcome', {
+          'epoch': 4,
+          'confirmation_tag': _bytes,
+          'welcome': _bytes,
+          'sharer': sharer,
+          'server_key': base64Encode(serverKey ?? _serverKey),
+        });
+
+    void commit({int? epoch}) => receive('g', 'watch_commit', {
+      'epoch': epoch ?? joined.last.now,
+      'commit': _bytes,
+      'proposals': <Object?>[],
+    });
+
+    void open() {
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      welcome();
+      host.sent.clear();
+    }
+
+    testWatching('asks, joins, and gets the picture once it has the key', (
+      tester,
+    ) async {
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      expect(watch.phase, WatchPhase.checking);
+      expect(host.sent.single, {
+        'type': 'watch_ask',
+        'group_id': 'g',
+        'key_package': base64Encode(Uint8List(3)),
+      });
+      welcome();
+      expect(watch.phase, WatchPhase.watching);
+      expect(watch.sharer!.trust, WatchTrust.known);
+      expect(watch.viewers.map((one) => one.identity), [_me, _cleo]);
+      expect(host.types, ['watch_ask', 'watch_ready']);
+      expect(watch.mayReceive, isFalse);
+      receive('g', 'watch_sending', {'epoch': 4});
+      expect(watch.mayReceive, isTrue);
+      commit();
+      expect(host.sent.last, {
+        'type': 'watch_ready',
+        'group_id': 'g',
+        'epoch': 5,
+      });
+      expect(watch.mayReceive, isTrue);
+    });
+
+    testWatching('gets the picture after 3 seconds at the latest', (
+      tester,
+    ) async {
+      open();
+      await tester.pump(const Duration(seconds: 3));
+      expect(watch.mayReceive, isTrue);
+    });
+
+    testWatching('is not available if nobody lets it in', (tester) async {
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      await tester.pump(const Duration(seconds: 10));
+      expect(watch.phase, WatchPhase.ended);
+      expect(watch.end, WatchEnd.notAvailable);
+      expect(host.types.last, 'watch_leave');
+      expect(host.devices.single.isDisposed, isTrue);
+      expect(watching.watches, isEmpty);
+    });
+
+    testWatching('refuses a share of anyone but the chosen person', (_) async {
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      welcome(sharer: _cleo);
+      expect(watch.end, WatchEnd.notPrivate);
+      expect(joined, isEmpty);
+      expect(host.types.last, 'watch_leave');
+    });
+
+    testWatching('refuses a group of another server than the call', (_) async {
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      welcome(serverKey: [8]);
+      expect(watch.end, WatchEnd.notPrivate);
+    });
+
+    testWatching('watches without being in a call', (_) async {
+      host
+        ..serverKey = null
+        ..inCall.clear();
+      open();
+      expect(watch.phase, WatchPhase.watching);
+      expect(watch.sharer!.trust, WatchTrust.notCompared);
+    });
+
+    testWatching('refuses a sharer with another key than in the call', (
+      _,
+    ) async {
+      host.inCall[_ben] = _key(7);
+      open();
+      expect(watch.end, WatchEnd.notPrivate);
+      expect(joined.single.isStopped, isTrue);
+    });
+
+    testWatching('stops when the call shows that the sharer is false', (
+      _,
+    ) async {
+      open();
+      host.inCall[_ben] = _key(7);
+      watching.callChanged();
+      expect(watch.end, WatchEnd.notPrivate);
+    });
+
+    testWatching('asks before it shows a sharer with a warning', (
+      tester,
+    ) async {
+      host.inCall.clear();
+      host.trusted[('ben', _key(2))] = WatchTrust.warned;
+      open();
+      receive('g', 'watch_sending', {'epoch': 4});
+      expect(watch.phase, WatchPhase.asking);
+      expect(watch.mayReceive, isFalse);
+      watch.accept();
+      expect(watch.phase, WatchPhase.watching);
+      expect(watch.mayReceive, isTrue);
+      commit();
+      expect(watch.phase, WatchPhase.watching);
+    });
+
+    testWatching('refuses a group that the sharer did not make', (_) async {
+      refusesWelcome = CallKeyError.brokenRule;
+      open();
+      expect(watch.end, WatchEnd.notPrivate);
+    });
+
+    testWatching('asks again when it can not follow, with a new key package', (
+      tester,
+    ) async {
+      open();
+      joined.last.refusesCommit = CallKeyError.missingProposal;
+      commit();
+      expect(watch.phase, WatchPhase.reconnecting);
+      expect(watch.mayReceive, isFalse);
+      expect(joined.single.isStopped, isTrue);
+      // Its place there is gone, so nothing old may be used.
+      expect(host.devices.first.isDisposed, isTrue);
+      expect(host.types, ['watch_ask']);
+      commit(epoch: 4);
+      welcome();
+      expect(watch.phase, WatchPhase.watching);
+    });
+
+    testWatching('gives up after asking 3 times again in a minute', (_) async {
+      open();
+      for (var i = 0; i < 4; i++) {
+        joined.last.result = CommitResult.outOfStep;
+        commit();
+        if (i < 3) welcome();
+      }
+      expect(joined, hasLength(4));
+      expect(watch.end, WatchEnd.notAvailable);
+    });
+
+    testWatching('moves to the new group of that person', (tester) async {
+      host.groups['ben'] = ['g', 'other share'];
+      open();
+      receive('g', 'watch_ended', {'reason': 'gone'});
+      expect(watch.phase, WatchPhase.reconnecting);
+      // Presence can be a moment behind.
+      expect(host.sent, isEmpty);
+      host.groups['ben'] = ['new', 'other share'];
+      watching.sharesChanged();
+      expect(host.sent.single['type'], 'watch_ask');
+      expect(host.sent.single['group_id'], 'new');
+    });
+
+    testWatching('asks the same group again if it goes on', (tester) async {
+      open();
+      receive('g', 'watch_ended', {'reason': 'gone'});
+      await tester.pump(const Duration(seconds: 2));
+      expect(host.sent.single['group_id'], 'g');
+      welcome();
+      expect(watch.phase, WatchPhase.watching);
+    });
+
+    testWatching('gives up without a new group', (tester) async {
+      open();
+      host.groups['ben'] = [];
+      receive('g', 'watch_ended', {'reason': 'gone'});
+      await tester.pump(const Duration(seconds: 10));
+      expect(watch.end, WatchEnd.notAvailable);
+    });
+
+    for (final (reason, end) in [
+      ('over', WatchEnd.over),
+      ('full', WatchEnd.full),
+      ('taken_out', WatchEnd.takenOut),
+      ('removed', WatchEnd.removed),
+      ('something new', WatchEnd.removed),
+    ]) {
+      testWatching('says why it ended: $reason', (_) async {
+        open();
+        receive('g', 'watch_ended', {'reason': reason});
+        expect(watch.end, end);
+        expect(joined.single.isStopped, isTrue);
+        expect(host.sent, isEmpty);
+      });
+    }
+
+    testWatching('can watch only so many', (_) async {
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      receive('g', 'watch_refused', {'about': 'watch_ask', 'code': 'full'});
+      expect(watch.end, WatchEnd.tooMany);
+    });
+
+    testWatching('tries a refused question again a bit later', (tester) async {
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      receive('g', 'watch_refused', {
+        'about': 'watch_ask',
+        'code': 'slow_down',
+      });
+      expect(host.sent, hasLength(1));
+      await tester.pump(const Duration(seconds: 5));
+      expect(host.types, ['watch_ask', 'watch_ask']);
+    });
+
+    testWatching('goes on without a server, and catches up afterwards', (
+      tester,
+    ) async {
+      open();
+      receive('g', 'watch_sending', {'epoch': 4});
+      watching.reconnected();
+      expect(host.types, ['watch_resume']);
+      expect(watch.phase, WatchPhase.watching);
+      expect(watch.mayReceive, isTrue);
+      receive('g', 'watch_resumed', {'epoch': 4});
+      await tester.pump(const Duration(seconds: 30));
+      expect(watch.phase, WatchPhase.watching);
+    });
+
+    testWatching('asks again after a lost connection if it was still asking', (
+      _,
+    ) async {
+      watch = watching.watch(channelId: 'here', userId: 'ben', groupId: 'g')!;
+      watching.reconnected();
+      expect(host.types, ['watch_ask', 'watch_ask']);
+    });
+
+    testWatching('stopping leaves the group', (_) async {
+      open();
+      watch.stop();
+      expect(joined.single.isStopped, isTrue);
+      expect(host.sent.single, {'type': 'watch_leave', 'group_id': 'g'});
+      expect(watching.watches, isEmpty);
+    });
+
+    testWatching('never opens a share twice, or our own', (_) async {
+      open();
+      expect(
+        watching.watch(channelId: 'here', userId: 'cleo', groupId: 'g'),
+        isNull,
+      );
+      final share = watching.share('here')!;
+      expect(
+        watching.watch(
+          channelId: 'here',
+          userId: 'ben',
+          groupId: share.group!.groupId,
+        ),
+        isNull,
+      );
+    });
+  });
+
+  testWatching('ignores what it can not read', (_) async {
+    watching.share('here');
+    watching.receive({'type': 'watch_offer', 'group_id': 7});
+    watching.receive({'type': 'watch_started'});
+    receive(watching.shared!.group!.groupId, 'watch_offer', {'device': 1});
+    expect(host.types, ['watch_start']);
+    expect(changes, greaterThan(0));
+  });
+}
