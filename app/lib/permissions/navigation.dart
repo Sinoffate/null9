@@ -55,6 +55,11 @@ class LogPlace extends ServerPlace {
   const LogPlace();
 }
 
+/// Which version the server runs, for the people who run it.
+class UpdatesPlace extends ServerPlace {
+  const UpdatesPlace();
+}
+
 /// Lets anything below it open a part of the server's settings.
 class ServerNavigation extends InheritedWidget {
   const ServerNavigation({super.key, required this.open, required super.child});
@@ -104,6 +109,8 @@ extension Openable on Session {
     }),
     InvitesPlace() => _mayAny(const {'create_invites'}),
     LogPlace() => _mayAny(const {'view_log'}),
+    // No role gives this: it is about the installation and every server on it.
+    UpdatesPlace() => account.isAdmin,
     ChannelsPlace() || WhyPlace() => manageablePlaces.isNotEmpty,
   };
 
@@ -116,6 +123,7 @@ extension Openable on Session {
     PeoplePlace() => 'People',
     InvitesPlace() => 'Invites',
     LogPlace() => 'Log',
+    UpdatesPlace() => 'Updates',
   };
 
   String detailOf(ServerPlace place) => switch (place) {
@@ -128,6 +136,7 @@ extension Openable on Session {
     PreviewPlace() => "Channels you can't see are not listed.",
     PeoplePlace() => peopleText(memberCount),
     InvitesPlace() => 'Ways to join that still work.',
+    UpdatesPlace() => 'Only people who run this Null9 server see this.',
     LogPlace() =>
       'Who changed what. Nobody can edit it, and entries are deleted after 90 '
           "days. Entries about channels you can't see are not listed.",

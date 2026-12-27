@@ -32,7 +32,10 @@ class TalkButton extends StatelessWidget {
       return _TalkButton(
         voice: voice,
         state: state,
-        refusal: refusal ?? (state.isMuted ? 'You are muted' : null),
+        refusal:
+            refusal ??
+            state.microphoneProblem?.short ??
+            (state.isMuted ? 'You are muted' : null),
         // Holding a button is hard with a screen reader.
         pressesOnce:
             settings.pressesOnce || MediaQuery.accessibleNavigationOf(context),

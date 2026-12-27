@@ -6,12 +6,15 @@ class ShareSupport {
     required this.screens,
     required this.windows,
     this.desktopAsks = false,
+    this.desktopOffers = false,
   });
 
-  /// Works it out from the operating system and its environment variables.
+  /// Works it out from the operating system and its environment variables. With
+  /// [hasSharePart], the program that shares under Wayland is there.
   factory ShareSupport.detect({
     required String operatingSystem,
     required Map<String, String> environment,
+    bool hasSharePart = false,
   }) {
     bool has(String name) => environment[name]?.isNotEmpty ?? false;
     switch (operatingSystem) {
@@ -24,8 +27,9 @@ class ShareSupport {
         // Listing windows under Wayland crashes the kit's screen capture.
         return ShareSupport(
           screens: isWayland || has('DISPLAY'),
-          windows: !isWayland && has('DISPLAY'),
+          windows: isWayland ? hasSharePart : has('DISPLAY'),
           desktopAsks: isWayland,
+          desktopOffers: isWayland && hasSharePart,
         );
       default:
         return const ShareSupport(screens: false, windows: false);
@@ -37,6 +41,9 @@ class ShareSupport {
 
   /// Whether the desktop shows its own permission window before sharing.
   final bool desktopAsks;
+
+  /// Whether the person picks what to share in that window, so that we have no list.
+  final bool desktopOffers;
 }
 
 /// Reads a typed frame rate, or returns null if it is not a whole number from 1
@@ -64,10 +71,12 @@ class ShareLimits {
 
   /// What a share may use, for the chosen [frameRate] and [height], and the
   /// height of the screen or window if it is known. No height means full size.
+  /// [mostKbps] is what the person's own connection can take.
   ShareEncoding apply({
     required int frameRate,
     required int? sourceHeight,
     int? height,
+    int? mostKbps,
   }) {
     final rate = min(frameRate, maxFrameRate ?? frameRate);
     final wanted = min<num>(
@@ -75,10 +84,14 @@ class ShareLimits {
       maxHeight ?? double.infinity,
     );
     final sentHeight = min(sourceHeight ?? 0, wanted);
-    final bitrate = shareBitrate(rate, height: sentHeight);
+    final bitrates = [
+      shareBitrate(rate, height: sentHeight),
+      if (mostKbps != null) mostKbps * 1000,
+      if (maxKbps case final maxKbps?) maxKbps * 1000,
+    ];
     return ShareEncoding(
       frameRate: rate,
-      bitrate: min(bitrate, (maxKbps ?? bitrate) * 1000),
+      bitrate: bitrates.reduce(min),
       shrinkBy: max(1, (sourceHeight ?? 0) / wanted),
     );
   }
@@ -112,7 +125,6 @@ class ShareEncoding {
 
 /// Bits per second for a share: 8 million at 30 frames per second, and more or
 /// less for other rates. Above 1080 lines it grows with the number of pixels.
-/// The settings check in issue 29 will replace this.
 int shareBitrate(int frameRate, {num height = 0}) =>
     (8000000 * frameRate / 30 * pow(max(1, height / 1080), 2))
         .clamp(4000000, 40000000)

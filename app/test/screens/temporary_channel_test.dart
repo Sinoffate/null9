@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
@@ -120,6 +121,35 @@ void main() {
       it.api.serverList = [_games().withChannels(const [])];
       await it.open(tester);
       expect(plus, findsOneWidget);
+    });
+
+    testDesktop('can be made and changed with a right click', (tester) async {
+      it.api.serverList = [_games(match: const Temporary(madeBy: 'ann'))];
+      await it.open(tester);
+      Future<void> rightClick(String text) async {
+        await tester.tap(find.text(text).first, buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+      }
+
+      await rightClick('Workshop');
+      expect(find.text('Rename'), findsNothing);
+      expect(find.textContaining('Make a voice channel'), findsNothing);
+      await tapOn(tester, find.text('Make a temporary channel in Games'));
+      expect(find.text('Go there now'), findsOneWidget);
+      await tapOn(tester, button('Cancel'));
+
+      await rightClick('Match 2');
+      expect(find.text('How many people fit'), findsOneWidget);
+      await tapOn(tester, find.text('Rename'));
+      await tester.enterText(field('Name'), 'Final');
+      await tapOn(tester, button('Save'));
+      expect(it.api.log, contains('rename temporary match Final'));
+    });
+
+    testDesktop('are a click away', (tester) async {
+      await it.open(tester);
+      await tapOn(tester, find.text('Match 2'));
+      expect(it.session.callChannel!.name, 'Match 2');
     });
   });
 
@@ -305,12 +335,11 @@ void main() {
 
   testDesktop('say that they are full, and offer nothing else', (tester) async {
     await it.open(tester);
-    await tapOn(tester, find.text('Match 2').first);
     it.api.callFailure = const ApiException(
       ApiProblem.conflict,
       'That channel is full.',
     );
-    await tapOn(tester, button('Join call'));
+    await tapOn(tester, find.text('Match 2').first);
     expect(find.text('Match 2 is full.'), findsOneWidget);
     expect(find.text('Try again'), findsNothing);
   });

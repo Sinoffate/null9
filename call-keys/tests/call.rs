@@ -20,6 +20,10 @@ fn assert_same_keys(members: &[Group]) {
                 *member.media_key(person.identity).unwrap(),
                 *members[0].media_key(person.identity).unwrap()
             );
+            assert_eq!(
+                *member.share_key(person.identity).unwrap(),
+                *members[0].share_key(person.identity).unwrap()
+            );
         }
     }
 }
@@ -35,11 +39,16 @@ fn every_sender_and_every_epoch_has_its_own_key() {
     let (server, mut members) = call_of(2);
     let [a, b] = [0, 1].map(|n| members[n].own_identity());
     let old = members[0].media_key(a).unwrap();
+    let old_share = members[0].share_key(a).unwrap();
     assert_ne!(*old, *members[0].media_key(b).unwrap());
+    assert_ne!(*old_share, *members[0].share_key(b).unwrap());
+    // Two connections with one key could use a nonce twice.
+    assert_ne!(*old_share, *old);
 
     change(&server, &mut members, vec![], &[]);
     assert_same_keys(&members);
     assert_ne!(*old, *members[0].media_key(a).unwrap());
+    assert_ne!(*old_share, *members[0].share_key(a).unwrap());
 }
 
 #[test]
@@ -92,10 +101,12 @@ fn someone_removed_gets_no_new_keys() {
 
     assert_eq!(removed.receive_commit(1, &sent.commit).unwrap(), Outcome::Removed);
     assert!(removed.media_key(gone).is_err());
+    assert!(removed.share_key(gone).is_err());
     assert!(removed.call_code().is_err());
     for member in &mut members {
         assert_eq!(member.receive_commit(1, &sent.commit).unwrap(), Outcome::NewEpoch);
         assert!(member.media_key(gone).is_err());
+        assert!(member.share_key(gone).is_err());
     }
     assert_same_keys(&members);
 }
@@ -192,6 +203,20 @@ fn a_damaged_or_mixed_up_saved_device_is_refused() {
     assert_eq!(load(&[&saved[..half], &theirs[half..]].concat()), Some(Error::Invalid));
 }
 
+/// About one key in 256 has a public half that starts with 31. With one more on the length
+/// before the private half, everything can still be read, and only signing fails.
+#[test]
+fn a_damaged_length_that_still_reads_is_refused() {
+    const PUBLIC: &str = "1f454cf28dbb73d9f68de87a1f816ea12c13e1b3532e04847cc4272c65c85e25";
+    let public: Vec<u8> =
+        (0..64).step_by(2).map(|at| u8::from_str_radix(&PUBLIC[at..at + 2], 16).unwrap()).collect();
+    let mut saved = [&[32], [0xab; 31].as_slice(), &[0, 32], &public, &[8, 7]].concat();
+    let load = |bytes: &[u8]| Device::load(device().identity(), bytes).err();
+    assert_eq!(load(&saved), None);
+    saved[0] = 33;
+    assert_eq!(load(&saved), Some(Error::Invalid));
+}
+
 #[test]
 fn the_losing_commit_is_dropped() {
     let (server, mut members) = call_of(3);
@@ -284,6 +309,8 @@ fn keys_come_from_the_agreed_labels() {
     let me = members[0].own_identity();
     let key = export("null9 media v1", &me.to_string(), 32);
     assert_eq!(members[0].media_key(me).unwrap().to_vec(), key);
+    let key = export("null9 share v1", &me.to_string(), 32);
+    assert_eq!(members[0].share_key(me).unwrap().to_vec(), key);
 
     let code = export("null9 call code v1", "", 30);
     let first = code[..5].iter().fold(0, |number, byte| number * 256 + u64::from(*byte));

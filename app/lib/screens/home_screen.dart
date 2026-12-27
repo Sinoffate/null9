@@ -24,7 +24,10 @@ import 'call_bar.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
+import 'join_call.dart';
 import 'parts.dart';
+import 'people_dialog.dart';
+import 'people_sidebar.dart';
 import 'server_dialogs.dart';
 import 'search_view.dart';
 import 'settings_view.dart';
@@ -169,7 +172,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // The list of channels is not there, and changes in progress would be lost.
     if (_pane == _Pane.settings || _pane == _Pane.server) return;
     final channels = [
-      for (final (_, channels, _) in channelSections(server)) ...channels,
+      for (final section in channelSections(server)) ...section.channels,
     ];
     if (channels.isEmpty) return;
     final open = channels.indexWhere(
@@ -185,6 +188,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pane = _Pane.channel;
   });
 
+  /// What a click on [channel] in the list does.
+  Future<void> _choose(Channel channel) async {
+    if (_session.canJoin(channel)) {
+      if (!await joinCall(context, _session, channel) || !mounted) return;
+    }
+    _open(channel);
+  }
+
+  void _goBackToCall() {
+    unawaited(_session.goBack());
+    _showChannel();
+  }
+
+  /// Shows [channel], and joins nothing.
   void _open(Channel channel) {
     _session.selectChannel(channel.id);
     _showChannel();
@@ -220,6 +237,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pane = _Pane.settings;
     _settingsPage = verifiedPage;
   });
+
+  /// The channel whose people are listed. Null for everyone on the server.
+  Channel? get _peopleChannel =>
+      _pane == _Pane.channel ? _session.channel : null;
+
+  void _showPeople({Channel? of}) => unawaited(
+    showPeopleDialog(context, _session, widget.settings, channel: of),
+  );
 
   void _closePane() => _show(_Pane.channel);
 
@@ -288,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (_session.callNotice != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-                child: CallEnded(session: _session),
+                child: CallEnded(session: _session, onGoBack: _goBackToCall),
               ),
             BlockedNotes(session: _session),
             TrustNote(checks: _session.codeChecks),
@@ -371,13 +396,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           title: channel.name,
           detail: channel.topic,
           onBack: isPhone ? _back : null,
-          action: channel.kind == ChannelKind.text
-              ? ChannelLevelPicker(
-                  store: widget.notifications.store,
-                  serverId: server.id,
-                  channelId: channel.id,
-                )
-              : TemporaryChannelMenu(session: session, channel: channel),
+          actions: [
+            if (isPhone)
+              IconButton(
+                tooltip: 'People',
+                onPressed: () => _showPeople(of: channel),
+                icon: const Icon(Icons.people_outline),
+              ),
+            if (channel.kind == ChannelKind.text)
+              ChannelLevelPicker(
+                store: widget.notifications.store,
+                serverId: server.id,
+                channelId: channel.id,
+              )
+            else
+              TemporaryChannelMenu(session: session, channel: channel),
+          ],
         ),
         Expanded(
           child: channel.kind == ChannelKind.voice
@@ -524,9 +558,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               )
             : ChannelList(
                 session: _session,
-                onSelected: _open,
+                onSelected: _choose,
+                onShown: _open,
                 onThreads: () => _show(_Pane.threads),
                 onSettings: () => _openServerSettings(isPhone: true),
+                onPeople: _showPeople,
                 showSelection: false,
               ),
       );
@@ -577,8 +613,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final pane = _paneView(isPhone: false);
     final hasThread = _session.thread != null && pane == null;
     final isThreadBeside = width >= 1040;
+    const listWidth = 300.0, threadWidth = 360.0, leastForMessages = 400.0;
+    final peopleRoom =
+        width -
+        listWidth -
+        leastForMessages -
+        (hasThread && isThreadBeside ? threadWidth : 0);
+    final mayHavePeople =
+        _session.server != null &&
+        _pane != _Pane.settings &&
+        _pane != _Pane.server &&
+        peopleRoom >= PeopleSidebar.minWidth;
+    final hasPeople = mayHavePeople && PeopleSidebar.isOpen(widget.settings);
+    final people = PeopleSidebar(
+      session: _session,
+      settings: widget.settings,
+      channel: _peopleChannel,
+      room: peopleRoom,
+    );
     final list = SizedBox(
-      width: 300,
+      width: listWidth,
       child: ColoredBox(
         color: palette.list,
         child: Column(
@@ -595,7 +649,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     )
                   : ChannelList(
                       session: _session,
-                      onSelected: _open,
+                      onSelected: _choose,
+                      onShown: _open,
                       onThreads: () => _show(_Pane.threads),
                       isInThreads: _pane == _Pane.threads,
                       onSettings: () => _openServerSettings(isPhone: false),
@@ -628,22 +683,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onSettings: () => _openSettings(isPhone: false),
           onSearch: () => _show(_Pane.search),
           onServer: _closePane,
+          onPeople: mayHavePeople
+              ? () => PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)
+              : () => _showPeople(of: _peopleChannel),
+          arePeopleOpen: hasPeople,
         ),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (palette.look.side == ListSide.left) list,
+              if (palette.look.side == ListSide.left)
+                list
+              else if (hasPeople)
+                people,
               main,
               if (hasThread && isThreadBeside)
                 Container(
-                  width: 360,
+                  width: threadWidth,
                   decoration: BoxDecoration(
                     border: Border(left: BorderSide(color: palette.line)),
                   ),
                   child: _threadView(isPhone: false),
                 ),
-              if (palette.look.side == ListSide.right) list,
+              if (palette.look.side == ListSide.right)
+                list
+              else if (hasPeople)
+                people,
             ],
           ),
         ),
@@ -684,7 +749,7 @@ class _Header extends StatelessWidget {
     required this.detail,
     this.inset = 28,
     this.onBack,
-    this.action,
+    this.actions = const [],
     this.onClose,
     this.closeTooltip = 'Close thread',
   });
@@ -695,7 +760,7 @@ class _Header extends StatelessWidget {
   /// Lines the title up with the messages below it.
   final double inset;
   final VoidCallback? onBack;
-  final Widget? action;
+  final List<Widget> actions;
   final VoidCallback? onClose;
   final String closeTooltip;
 
@@ -734,7 +799,7 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        ?action,
+        ...actions,
         if (onClose case final onClose?)
           IconButton(
             tooltip: closeTooltip,
@@ -754,6 +819,8 @@ class _TopBar extends StatelessWidget {
     required this.onSettings,
     required this.onSearch,
     this.onServer,
+    this.onPeople,
+    this.arePeopleOpen = false,
     this.isPhone = false,
   });
 
@@ -764,6 +831,10 @@ class _TopBar extends StatelessWidget {
 
   /// Called when a server is chosen.
   final VoidCallback? onServer;
+
+  /// Opens and closes the list of people. Null where it is somewhere else.
+  final VoidCallback? onPeople;
+  final bool arePeopleOpen;
   final bool isPhone;
 
   @override
@@ -804,13 +875,25 @@ class _TopBar extends StatelessWidget {
                 ),
               ),
             ),
-            if (session.server != null)
+            if (session.server != null) ...[
               IconButton(
                 tooltip: 'Search',
                 color: palette.listText,
                 onPressed: onSearch,
                 icon: const Icon(Icons.search),
               ),
+              if (onPeople case final onPeople?)
+                IconButton(
+                  tooltip: 'People',
+                  isSelected: arePeopleOpen,
+                  color: palette.listText,
+                  style: IconButton.styleFrom(
+                    backgroundColor: arePeopleOpen ? palette.selection : null,
+                  ),
+                  onPressed: onPeople,
+                  icon: const Icon(Icons.people_outline),
+                ),
+            ],
             MenuAnchor(
               menuChildren: [
                 Padding(

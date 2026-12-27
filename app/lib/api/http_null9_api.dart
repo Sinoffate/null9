@@ -8,6 +8,7 @@ import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../updates/server_version.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -232,6 +233,27 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<SignedIn> setUp({
+    required String code,
+    required String username,
+    required String password,
+    String? displayName,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/setup',
+      body: {
+        'code': code,
+        'username': username,
+        'password': password,
+        'display_name': ?displayName,
+        'device_name': _deviceName,
+      },
+    ),
+    SignedIn.fromJson,
+  );
+
+  @override
   Future<SignedIn> register({
     required String invite,
     required String username,
@@ -259,6 +281,16 @@ class HttpNull9Api implements Null9Api {
   Future<Account> me() => readAnswer(_ask('GET', '/me'), Account.fromJson);
 
   @override
+  Future<ServerVersion?> serverVersion() async {
+    try {
+      return await readAnswer(_ask('GET', '/version'), ServerVersion.fromJson);
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
   Future<void> deleteAccount(String password) =>
       _ask('POST', '/me/delete', body: {'password': password});
 
@@ -269,6 +301,12 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<ServerDetails> server(String serverId) =>
       readAnswer(_ask('GET', '/servers/$serverId'), ServerDetails.fromJson);
+
+  @override
+  Future<Set<String>> viewers(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/people').then((ids) => {'ids': ids}),
+    (json) => {for (final id in json['ids'] as List) id as String},
+  );
 
   @override
   Future<List<Member>> members(String serverId) async {
@@ -334,6 +372,7 @@ class HttpNull9Api implements Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    bool addsToGroup = false,
   }) => readAnswer(
     _ask(
       'POST',
@@ -344,6 +383,8 @@ class HttpNull9Api implements Null9Api {
         'group_id': ?groupId,
         if (overrides.isNotEmpty)
           'overrides': [for (final entry in overrides) entry.toJson()],
+        // A server that can't do this refuses, so the channel is never too open.
+        if (addsToGroup) 'follows_group': true,
       },
     ),
     (json) => json['id'] as String,
@@ -624,6 +665,35 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<CallGrant> joinCall(String channelId) =>
       readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
+
+  @override
+  Future<ShareGrant> shareInCall(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/share'),
+    ShareGrant.fromJson,
+  );
+
+  @override
+  Future<void> testUpload(
+    int size,
+    Stream<List<int>> content, {
+    required Future<void> stopped,
+  }) async {
+    final (status, text) = await _guard(
+      (request) => Future.any([
+        () async {
+          final response = await request(
+            'POST',
+            '/me/upload-test',
+            content: (size: size, parts: content),
+          );
+          return (response.statusCode, await _read(response));
+        }(),
+        // Ends the request too.
+        stopped.then((_) => throw TimeoutException(null)),
+      ]),
+    );
+    _answer(status, text);
+  }
 
   @override
   Future<NotificationSettings> notificationSettings() => readAnswer(

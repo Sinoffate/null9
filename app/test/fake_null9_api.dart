@@ -8,6 +8,8 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/updates/release.dart';
+import 'package:null9/updates/server_version.dart';
 
 import 'permissions/fake_permission_api.dart';
 
@@ -77,6 +79,23 @@ class FakeNull9Api implements Null9Api {
       ],
     ),
   ];
+
+  /// A second voice channel beside Workshop.
+  void addLounge({Set<String> permissions = everything}) {
+    final server = serverList.first;
+    serverList = [
+      server.withChannels([
+        ...server.channels,
+        Channel(
+          id: 'lounge',
+          name: 'Lounge',
+          kind: ChannelKind.voice,
+          permissions: permissions,
+        ),
+      ]),
+    ];
+  }
+
   List<Member> memberList = const [
     Member(id: 'ann', username: 'ann', displayName: 'Ann'),
     Member(id: benId, username: 'ben', displayName: 'Ben'),
@@ -181,6 +200,17 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
+  Future<SignedIn> setUp({
+    required String code,
+    required String username,
+    required String password,
+    String? displayName,
+  }) async {
+    _check('set up with $code for $username as $displayName, $password');
+    return SignedIn(account, 'token-of-$username');
+  }
+
+  @override
   Future<SignedIn> register({
     required String invite,
     required String username,
@@ -227,12 +257,33 @@ class FakeNull9Api implements Null9Api {
     return memberList;
   }
 
+  /// Who can see a channel. Everyone, if a channel is not in it.
+  final Map<String, Set<String>> viewerIds = {};
+
+  @override
+  Future<Set<String>> viewers(String channelId) async {
+    _check('people $channelId');
+    return viewerIds[channelId] ?? {for (final member in memberList) member.id};
+  }
+
   @override
   Future<ServerSummary> createServer(String name) async {
     _check('create server $name');
     final server = ServerDetails(id: 's-$name', name: name, seq: seq);
     serverList = [...serverList, server];
     return server;
+  }
+
+  /// Null as from an old server.
+  ServerVersion? version = const ServerVersion(
+    AppVersion(0, 3, 0),
+    isReleased: true,
+  );
+
+  @override
+  Future<ServerVersion?> serverVersion() async {
+    _check('version');
+    return version;
   }
 
   @override
@@ -389,9 +440,12 @@ class FakeNull9Api implements Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    bool addsToGroup = false,
   }) async {
     _check('create $name ${kind.name}');
-    permissions.madeWith = (groupId, overrides);
+    permissions
+      ..madeWith = (groupId, overrides)
+      ..addedToGroup = addsToGroup;
     _setChannels(
       serverId,
       (channels) => [
@@ -646,6 +700,14 @@ class FakeNull9Api implements Null9Api {
     target.writeAsBytesSync(content);
   }
 
+  /// Answers at once, like a very fast connection.
+  @override
+  Future<void> testUpload(
+    int size,
+    Stream<List<int>> content, {
+    required Future<void> stopped,
+  }) async {}
+
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};
 
@@ -665,6 +727,12 @@ class FakeNull9Api implements Null9Api {
     if (callFailure case final failure?) throw failure;
     await holdCall?.future;
     return grant;
+  }
+
+  @override
+  Future<ShareGrant> shareInCall(String channelId) async {
+    _check('share $channelId');
+    return const ShareGrant(url: 'wss://share.example', token: 'share token');
   }
 
   NotificationSettings notifications = const NotificationSettings();

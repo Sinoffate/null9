@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
 import 'package:null9/call/noise_removal.dart';
+import 'package:null9/sounds/tone_choice.dart';
+import 'package:null9/sounds/tones.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
 void main() {
@@ -33,5 +35,18 @@ void main() {
       'noise': 'loud',
     });
     expect(read.toJson(), const VoiceSettings().toJson());
+  });
+
+  test('each sound keeps its own choice', () {
+    final tones = {
+      Tone.mute: const ToneChoice(style: ToneStyle.soft, volume: 0.3),
+      Tone.undeafen: ToneChoice(
+        file: OwnSound(id: 'b' * 64, name: 'x.wav'),
+      ),
+    };
+    final saved = jsonEncode(const VoiceSettings().withTones(tones).toJson());
+    final json = jsonDecode(saved) as Map<String, Object?>;
+    expect(VoiceSettings.fromJson(json).tones, tones);
+    expect(VoiceSettings.fromJson({...json, 'tones': 7}).tones, isEmpty);
   });
 }

@@ -141,6 +141,7 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         calls: None,
         files: None,
         about: Default::default(),
+        setup_code: None,
     };
     let app = null9_server::App::new(db.clone(), config);
     let server = tokio::spawn(null9_server::serve(app, listener, std::future::pending()));
@@ -166,6 +167,7 @@ async fn wrong_settings_stop_the_server_with_a_reason() {
         (vec![("NULL9_LISTEN", "8080")], "NULL9_LISTEN must look like"),
         (vec![("NULL9_TRUSTED_PROXIES", "127.0.0.1, proxy")], "proxy is not an IP address"),
         (vec![("NULL9_YOUNGEST_AGE", "none")], "NULL9_YOUNGEST_AGE must be"),
+        (vec![("NULL9_SETUP_CODE", "too-short")], "NULL9_SETUP_CODE must be"),
         (vec![calls, key], "Set all or none"),
         (vec![calls, key, ("LIVEKIT_API_SECRET", "short")], "at least 32 characters"),
         // Complete call settings are fine, so the next problem is the missing database.

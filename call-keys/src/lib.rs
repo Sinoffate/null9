@@ -3,12 +3,16 @@
 //! `docs/call-key-messages.md`.
 //!
 //! [`rules`] is for the app and the Null9 server alike. [`Device`] and [`Group`] are the
-//! app's side, and hold secrets that never leave it.
+//! app's side, and hold secrets that never leave it. [`Whispering`] and [`Listening`] are
+//! the same for a whisper, as in `docs/whisper-keys.md`, and for those who watch a shared
+//! screen.
 
 mod device;
 mod group;
 pub mod rules;
+mod whisper;
 
 pub use device::Device;
 pub use group::{Commit, Group, Outcome, Person, Welcome};
 pub use rules::{Call, Error, Identity, MAX_KEY_PACKAGE, MAX_MESSAGE, read_key_package};
+pub use whisper::{Listening, Offer, Whispering};

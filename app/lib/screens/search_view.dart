@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../permissions/ranks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'message_tile.dart';
@@ -85,6 +86,9 @@ class _SearchViewState extends State<SearchView> {
         name: message.authorId == session.account.id
             ? 'You'
             : message.authorName,
+        nameColour: context.palette.roleOnMain(
+          session.colourRoleOf(message.authorId)?.color,
+        ),
         time: message.createdAt,
         detail: place,
         children: [MessageContent(session: session, message: message)],

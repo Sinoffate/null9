@@ -41,6 +41,9 @@ pub enum Error {
     DuplicateMember,
     /// Not in this group.
     NotInGroup,
+    /// A proposal for a device that this app let into a whisper, but not any more. The
+    /// server may not know that yet.
+    Withdrawn,
     /// This group was left or stopped, and has no keys any more.
     Stopped,
     /// The keys could not be made or used. Not the fault of any message.

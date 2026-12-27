@@ -116,6 +116,8 @@ class LabelledField extends StatelessWidget {
     required this.label,
     required this.controller,
     this.hint,
+    this.help,
+    this.button,
     this.isSecret = false,
     this.isEnabled = true,
     this.autofocus = false,
@@ -128,6 +130,12 @@ class LabelledField extends StatelessWidget {
   final String label;
   final TextEditingController controller;
   final String? hint;
+
+  /// Shown under the field.
+  final String? help;
+
+  /// Shown at the end of the field.
+  final Widget? button;
   final bool isSecret;
   final bool isEnabled;
   final bool autofocus;
@@ -160,7 +168,12 @@ class LabelledField extends StatelessWidget {
               : TextInputAction.done,
           onChanged: onChanged,
           onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
-          decoration: InputDecoration(hintText: hint),
+          decoration: InputDecoration(
+            hintText: hint,
+            helperText: help,
+            helperMaxLines: 5,
+            suffixIcon: button,
+          ),
         ),
       ),
     ],
@@ -174,12 +187,16 @@ class Note extends StatelessWidget {
     required this.text,
     this.icon = Icons.warning_amber_rounded,
     this.action,
+    this.isBelow = false,
     this.isError = false,
   });
 
   final String text;
   final IconData icon;
   final Widget? action;
+
+  /// Whether [action] gets a line of its own, for more than a small button on a phone.
+  final bool isBelow;
 
   /// Whether something went wrong, and not only needs a look.
   final bool isError;
@@ -198,20 +215,27 @@ class Note extends StatelessWidget {
           border: Border.all(color: colour),
           borderRadius: palette.corners,
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
           children: [
-            Icon(icon, color: colour),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(fontSize: 16, color: palette.text),
-              ),
+            Row(
+              children: [
+                Icon(icon, color: colour),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    text,
+                    style: TextStyle(fontSize: 16, color: palette.text),
+                  ),
+                ),
+                if (action case final action? when !isBelow) ...[
+                  const SizedBox(width: 12),
+                  action,
+                ],
+              ],
             ),
-            if (action case final action?) ...[
-              const SizedBox(width: 12),
-              action,
-            ],
+            if (isBelow) ?action,
           ],
         ),
       ),

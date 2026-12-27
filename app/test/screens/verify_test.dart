@@ -152,7 +152,6 @@ void main() {
       );
   Future<void> join(WidgetTester tester, List<CallPerson> others) async {
     await tapOn(tester, find.text('Workshop').first);
-    await tapOn(tester, button('Join call'));
     show(others);
     await tester.pumpAndSettle();
   }

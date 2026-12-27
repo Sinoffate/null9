@@ -5,7 +5,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::Serialize;
@@ -17,7 +17,9 @@ use crate::{
     access::Access,
     calls,
     error::Result,
-    media::{Device, Media, Rooms},
+    keys,
+    media::{Media, Rooms},
+    temporary,
 };
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -30,13 +32,16 @@ pub type Everywhere = HashMap<Uuid, Arc<Present>>;
 pub type Calls = BTreeMap<Uuid, BTreeMap<Uuid, InCall>>;
 
 /// One person in a call, whichever device they use.
-#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+#[derive(Clone, Default, PartialEq, Serialize)]
 pub struct InCall {
     sharing_screen: bool,
     /// By a moderator. The server does not know who muted themselves.
     muted: bool,
     /// They may not be in the call any more, but may still hear it.
     being_removed: bool,
+    /// The groups of the shares that others can ask to watch, one for each device.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    watch_groups: BTreeSet<Uuid>,
 }
 
 /// Who is present in one server.
@@ -105,7 +110,7 @@ pub async fn watch(app: App) {
                 }
             }
         }
-        let calls = list(&rooms.in_calls, &removing, app.keys.being_removed(), failures);
+        let calls = list(&rooms, &removing, &app.keys, failures);
         let online = app.connections.people();
         if online.is_empty() {
             // Nobody to tell, so leave the database alone.
@@ -128,7 +133,7 @@ pub async fn watch(app: App) {
 }
 
 /// Corrects what people may do in calls, unless the media server is away, and finds who
-/// has to go.
+/// has to go. Then deletes the temporary channels that nobody uses any more.
 async fn correct(
     app: &App,
     media: Option<&Media>,
@@ -137,29 +142,36 @@ async fn correct(
     removing: &mut HashSet<(Uuid, Uuid)>,
 ) -> Result<()> {
     let devices = &rooms.in_calls;
-    let fixes = calls::find_fixes(app, devices).await;
+    let fixes = calls::find_fixes(app, rooms).await;
     if let Ok(fixes) = &fixes {
         *removing = calls::being_removed(fixes);
     }
-    let Some(media) = media else { return fixes.map(|_| ()) };
+    let Some(media) = media else {
+        app.seats.forget();
+        return fixes.map(|_| ());
+    };
     let enforced = match fixes {
         Ok(fixes) => calls::enforce(media, fixes).await,
         Err(error) => Err(error),
     };
     let whispers = calls::end_whispers(app, media, &rooms.whispering).await;
-    enforced.and(whispers).and(calls::end_removals(app, seen, devices).await)
+    let watching = calls::end_watching(app, media, &rooms.watching).await;
+    let tidied = async {
+        calls::end_removals(app, seen, devices).await?;
+        temporary::delete_empty(app, seen, Instant::now()).await
+    };
+    enforced.and(whispers).and(watching).and(tidied.await)
 }
 
-/// Everyone in a call. `removing` and `keyed` have to go: the first are still on the
-/// media server, and the second still have a call's keys.
+/// Everyone in a call. Those in `removing` have to go and are still on the media server.
 fn list(
-    devices: &[Device],
+    rooms: &Rooms,
     removing: &HashSet<(Uuid, Uuid)>,
-    keyed: HashSet<(Uuid, Uuid)>,
+    keys: &keys::Calls,
     failures: u32,
 ) -> Calls {
     let mut calls = Calls::new();
-    for device in devices {
+    for device in &rooms.in_calls {
         let Some((user, _)) = device.owner() else { continue };
         // After a while without news, only those who have to go still matter.
         if failures < FAILURES_ALLOWED || removing.contains(&(device.channel_id, user)) {
@@ -167,7 +179,23 @@ fn list(
             people.entry(user).or_default().sharing_screen |= device.sharing_screen;
         }
     }
-    for (channel, user) in removing.iter().copied().chain(keyed) {
+    for share in &rooms.sharing {
+        // Not someone in the call by itself.
+        if let Some((user, _)) = share.owner()
+            && let Some(person) = calls.get_mut(&share.channel_id).and_then(|c| c.get_mut(&user))
+        {
+            person.sharing_screen |= share.sharing_screen;
+        }
+    }
+    for (channel, user, group) in keys.shares() {
+        // Also while nobody watches, when the sharer sends nothing.
+        if let Some(person) = calls.get_mut(&channel).and_then(|people| people.get_mut(&user)) {
+            person.sharing_screen = true;
+            person.watch_groups.insert(group);
+        }
+    }
+    // The second part still has a call's keys.
+    for (channel, user) in removing.iter().copied().chain(keys.being_removed()) {
         calls.entry(channel).or_default().entry(user).or_default().being_removed = true;
     }
     calls

@@ -1,0 +1,323 @@
+//! What the app and the share part say to each other: one line of JSON for each message.
+//!
+//! Anything unknown, too long or out of order is an error, and the share part then stops.
+
+use std::fmt;
+
+use serde::{Deserialize, Deserializer, Serialize, de};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+
+/// Longer than any real message. A token is the longest thing in one.
+pub const LONGEST_LINE: usize = 16 * 1024;
+
+/// How many slots the app puts keys in. The slot after these never gets one.
+pub const KEY_SLOTS: u8 = 16;
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Message {
+    /// Counts up from 1, without gaps.
+    pub n: u64,
+    #[serde(rename = "do")]
+    pub command: Command,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Command {
+    /// Let the person choose what to share.
+    Start(Settings),
+    /// Connect to the media server and share, or connect again with a new token.
+    Connect { address: String, token: Token },
+    /// Put a key in a slot.
+    Key { slot: u8, key: Key },
+    /// Encrypt with this slot from now on, or with none, and then nothing is sent.
+    Use {
+        #[serde(deserialize_with = "Option::deserialize")] // It may be null, not missing.
+        slot: Option<u8>,
+    },
+    /// Overwrite the key in a slot.
+    Forget { slot: u8 },
+    /// Send no more than this from now on.
+    Limit(Limits),
+    /// The app is still there.
+    Alive,
+    /// End the share.
+    Stop,
+}
+
+impl Command {
+    fn makes_sense(&self) -> bool {
+        match self {
+            Command::Start(settings) => !settings.name.is_empty() && settings.limits.make_sense(),
+            Command::Key { slot, .. } | Command::Forget { slot } => *slot < KEY_SLOTS,
+            Command::Use { slot } => slot.is_none_or(|slot| slot < KEY_SLOTS),
+            Command::Limit(limits) => limits.make_sense(),
+            Command::Connect { .. } | Command::Alive | Command::Stop => true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    /// The name that the share part must get in the call.
+    pub name: String,
+    pub cursor: bool,
+    pub limits: Limits,
+}
+
+/// The most to send.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    pub frame_rate: u32,
+    /// The most lines to send. Nothing means as many as were captured.
+    #[serde(deserialize_with = "Option::deserialize")] // It may be null, not missing.
+    pub height: Option<u32>,
+    pub kbps: u32,
+}
+
+impl Limits {
+    fn make_sense(&self) -> bool {
+        (1..=1000).contains(&self.frame_rate)
+            && self.kbps > 0
+            // An encoder can't make a picture smaller than this.
+            && self.height.is_none_or(|height| height >= 16)
+    }
+}
+
+/// A key. It never shows up in text, and is overwritten when dropped.
+#[derive(PartialEq, Zeroize, ZeroizeOnDrop)]
+pub struct Key(pub [u8; 32]);
+
+impl fmt::Debug for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Key")
+    }
+}
+
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        let text = Zeroizing::new(String::deserialize(from)?);
+        let digits = text.as_bytes();
+        let mut key = Key([0; 32]);
+        if digits.len() != 64 {
+            return Err(de::Error::custom("a key of the wrong length"));
+        }
+        for (byte, pair) in key.0.iter_mut().zip(digits.chunks(2)) {
+            let digit = |c: u8| (c as char).to_digit(16);
+            let (Some(high), Some(low)) = (digit(pair[0]), digit(pair[1])) else {
+                return Err(de::Error::custom("a key that is not hexadecimal"));
+            };
+            *byte = (high * 16 + low) as u8;
+        }
+        Ok(key)
+    }
+}
+
+/// What lets the share part into the call. It never shows up in text.
+#[derive(PartialEq, Deserialize, ZeroizeOnDrop)]
+pub struct Token(pub String);
+
+impl fmt::Debug for Token {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Token")
+    }
+}
+
+/// Reads the app's messages and checks each one.
+#[derive(Default)]
+pub struct Reader {
+    last: u64,
+}
+
+/// A message that we do not accept. It says nothing about the message, so that no key or
+/// token can end up somewhere.
+#[derive(Debug, PartialEq)]
+pub struct Refused;
+
+impl Reader {
+    pub fn read(&mut self, line: &[u8]) -> Result<Message, Refused> {
+        if line.len() > LONGEST_LINE {
+            return Err(Refused);
+        }
+        let message: Message = serde_json::from_slice(line).map_err(|_| Refused)?;
+        if message.n != self.last + 1 || !message.command.makes_sense() {
+            return Err(Refused);
+        }
+        self.last = message.n;
+        Ok(message)
+    }
+}
+
+/// What the share part tells the app.
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", tag = "is")]
+pub enum Report {
+    /// Did what message `n` asked, or has begun to, if it takes a while.
+    Done { n: u64 },
+    /// The person chose something, and this is its size.
+    Chosen { width: u32, height: u32 },
+    /// Connected to the media server, and not sending yet.
+    Connected,
+    /// Pictures go out, encrypted with the key in use.
+    Encrypted,
+    /// The connection broke, and nothing is sent. The app may send a new token.
+    Lost,
+    /// The last thing it says.
+    Ended { why: Why },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Why {
+    /// The app asked for it.
+    Stopped,
+    /// The person closed the window to choose, or the desktop refused.
+    NothingChosen,
+    /// The desktop ended the capture, for example because the window was closed.
+    CaptureEnded,
+    /// This desktop can't capture.
+    CannotCapture,
+    /// The encryption did not work, so nothing was sent.
+    NotEncrypted,
+    /// The media server wanted a codec that we do not allow.
+    WrongCodec,
+    /// The app said something unknown.
+    NotUnderstood,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "000102030405060708090a0b0c0d0e0f101112131415161718191A1B1C1D1E1F";
+
+    fn read(line: &str) -> Result<Command, Refused> {
+        Reader::default().read(line.as_bytes()).map(|message| message.command)
+    }
+
+    /// A message with these limits, on their own and in a start.
+    fn with_limits(limits: &str) -> [String; 2] {
+        [
+            format!(r#"{{"n":1,"do":{{"limit":{limits}}}}}"#),
+            format!(
+                r#"{{"n":1,"do":{{"start":{{"name":"a:b:share","cursor":true,"limits":{limits}}}}}}}"#
+            ),
+        ]
+    }
+
+    #[test]
+    fn reads_every_command() {
+        let limits = Limits { frame_rate: 60, height: Some(1080), kbps: 8000 };
+        let [limit, start] = with_limits(r#"{"frame_rate":60,"height":1080,"kbps":8000}"#);
+        assert_eq!(read(&limit), Ok(Command::Limit(limits)));
+        let settings = Settings { name: "a:b:share".into(), cursor: true, limits };
+        assert_eq!(read(&start), Ok(Command::Start(settings)));
+        assert_eq!(
+            read(r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t"}}}"#),
+            Ok(Command::Connect { address: "wss://a.example".into(), token: Token("t".into()) })
+        );
+        let key = Key(std::array::from_fn(|i| i as u8));
+        assert_eq!(
+            read(&format!(r#"{{"n":1,"do":{{"key":{{"slot":15,"key":"{KEY}"}}}}}}"#)),
+            Ok(Command::Key { slot: 15, key })
+        );
+        assert_eq!(read(r#"{"n":1,"do":{"use":{"slot":3}}}"#), Ok(Command::Use { slot: Some(3) }));
+        assert_eq!(read(r#"{"n":1,"do":{"use":{"slot":null}}}"#), Ok(Command::Use { slot: None }));
+        assert_eq!(read(r#"{"n":1,"do":{"forget":{"slot":3}}}"#), Ok(Command::Forget { slot: 3 }));
+        assert_eq!(read(r#"{"n":1,"do":"alive"}"#), Ok(Command::Alive));
+        assert_eq!(read(r#"{"n":1,"do":"stop"}"#), Ok(Command::Stop));
+    }
+
+    #[test]
+    fn refuses_what_it_does_not_know() {
+        for line in [
+            "",
+            "stop",
+            r#"{"n":1,"do":"dance"}"#,
+            r#"{"n":1,"do":"stop","more":1}"#,
+            r#"{"n":1,"do":"stop"} {"n":2,"do":"stop"}"#,
+            r#"{"n":1,"do":{"use":{}}}"#,
+            r#"{"n":1,"do":{"start":{"name":"a"}}}"#,
+        ] {
+            assert_eq!(read(line), Err(Refused), "{line}");
+        }
+    }
+
+    #[test]
+    fn refuses_values_that_make_no_sense() {
+        for line in [
+            r#"{"n":1,"do":{"use":{"slot":16}}}"#,
+            r#"{"n":1,"do":{"forget":{"slot":16}}}"#,
+            &format!(r#"{{"n":1,"do":{{"key":{{"slot":16,"key":"{KEY}"}}}}}}"#),
+            r#"{"n":1,"do":{"key":{"slot":1,"key":"0011"}}}"#,
+            &format!(r#"{{"n":1,"do":{{"key":{{"slot":1,"key":"{}"}}}}}}"#, KEY.replace('A', "g")),
+            &format!(r#"{{"n":1,"do":{{"key":{{"slot":1,"key":"{}é"}}}}}}"#, &KEY[2..]),
+        ] {
+            assert_eq!(read(line), Err(Refused), "{line}");
+        }
+    }
+
+    #[test]
+    fn refuses_limits_that_make_no_sense() {
+        for limits in [
+            r#"{"frame_rate":0,"height":1080,"kbps":1}"#,
+            r#"{"frame_rate":30,"height":0,"kbps":1}"#,
+            r#"{"frame_rate":30,"height":1080,"kbps":0}"#,
+            r#"{"frame_rate":30,"height":1080,"kbps":-1}"#,
+            r#"{"frame_rate":30,"height":1080,"kbps":1,"more":1}"#,
+            r#"{"frame_rate":30,"kbps":1}"#,
+        ] {
+            for line in with_limits(limits) {
+                assert_eq!(read(&line), Err(Refused), "{line}");
+            }
+        }
+        let [_, start] = with_limits(r#"{"frame_rate":30,"height":null,"kbps":1}"#);
+        assert!(read(&start).is_ok());
+        assert_eq!(read(&start.replace("a:b:share", "")), Err(Refused));
+    }
+
+    #[test]
+    fn numbers_count_up_without_gaps() {
+        let mut reader = Reader::default();
+        let mut number = |n: u64| reader.read(format!(r#"{{"n":{n},"do":"alive"}}"#).as_bytes());
+        assert!(number(1).is_ok());
+        assert!(number(2).is_ok());
+        assert_eq!(number(2), Err(Refused));
+        assert_eq!(number(4), Err(Refused));
+        assert_eq!(read(r#"{"n":0,"do":"alive"}"#), Err(Refused));
+        assert_eq!(read(r#"{"n":2,"do":"alive"}"#), Err(Refused));
+    }
+
+    #[test]
+    fn refuses_a_line_that_is_too_long() {
+        let line = |spaces: usize| format!(r#"{{"n":1,"do":"stop"{}}}"#, " ".repeat(spaces));
+        let short = line(0).len();
+        assert!(read(&line(LONGEST_LINE - short)).is_ok());
+        assert_eq!(read(&line(LONGEST_LINE - short + 1)), Err(Refused));
+    }
+
+    #[test]
+    fn never_shows_a_key_or_token() {
+        let connect = Command::Connect { address: "a".into(), token: Token("secret".into()) };
+        assert!(!format!("{connect:?}").contains("secret"));
+        assert_eq!(format!("{:?}", Key([7; 32])), "Key");
+    }
+
+    #[test]
+    fn writes_reports() {
+        let text = |report| serde_json::to_string(&report).unwrap();
+        assert_eq!(text(Report::Done { n: 7 }), r#"{"is":"done","n":7}"#);
+        assert_eq!(
+            text(Report::Chosen { width: 640, height: 360 }),
+            r#"{"is":"chosen","width":640,"height":360}"#
+        );
+        assert_eq!(text(Report::Encrypted), r#"{"is":"encrypted"}"#);
+        assert_eq!(
+            text(Report::Ended { why: Why::NothingChosen }),
+            r#"{"is":"ended","why":"nothing_chosen"}"#
+        );
+    }
+}

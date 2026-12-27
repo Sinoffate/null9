@@ -6,6 +6,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart';
 import 'package:flutter_webrtc/src/native/rtc_peerconnection_impl.dart';
 
+import 'resending.dart';
+
 /// Sound or a picture from someone else. Only [isOpen] can switch it on.
 class IncomingTrack extends MediaStreamTrackNative {
   IncomingTrack._(rtc.MediaStreamTrack track, String connection)
@@ -31,7 +33,11 @@ class CallConnections {
   final Future<void> Function(rtc.RTCRtpReceiver receiver) decrypt;
 
   /// Puts encryption on a sender, before anything is agreed that it could send.
-  final Future<void> Function(rtc.RTCRtpSender sender) encrypt;
+  final Future<void> Function(
+    rtc.RTCRtpSender sender,
+    rtc.MediaStreamTrack track,
+  )
+  encrypt;
 
   /// Runs just before the kit decides whether to use one of the server's addresses.
   void Function()? beforeAddress;
@@ -176,7 +182,7 @@ class _Connection extends RTCPeerConnectionNative {
       // Stays so if anything here fails.
       _isUnprotected = true;
       final added = await add();
-      await _call.encrypt(senderOf(added));
+      await _call.encrypt(senderOf(added), track);
       _isUnprotected = wasUnprotected;
       return added;
     });
@@ -185,11 +191,16 @@ class _Connection extends RTCPeerConnectionNative {
   @override
   Future<rtc.RTCSessionDescription> createOffer([
     Map<String, dynamic>? constraints,
-  ]) => _sendInTurn(() {
+  ]) => _sendInTurn(() async {
     if (_isUnprotected) {
       throw StateError('Something would go out unencrypted.');
     }
-    return super.createOffer(constraints ?? {});
+    final offer = await super.createOffer(constraints ?? {});
+    if (!waitsForResentVoice) return offer;
+    return rtc.RTCSessionDescription(
+      withVoiceResending(offer.sdp ?? ''),
+      offer.type,
+    );
   });
 
   @override

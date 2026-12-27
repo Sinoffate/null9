@@ -10,32 +10,25 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import 'call_places.dart';
 import 'parts.dart';
-import 'server_dialogs.dart';
 
 const _permission = 'make_temporary_channels';
 
 bool mayMakeTemporary(Group group) => group.permissions.contains(_permission);
 
-bool mayMakeLasting(Group group) =>
-    group.permissions.contains('manage_channels');
-
-/// Opens the window for a new channel in [group], with only the choices that this person
-/// has. [onOpen] shows a temporary one that they go to.
-Future<void> makeChannelIn(
+/// Makes a temporary channel in [group]. [onOpen] shows it if this person goes there.
+Future<void> showTemporaryWindow(
   BuildContext context,
   Session session,
   Group group, {
   required ValueChanged<Channel> onOpen,
-}) => mayMakeLasting(group)
-    ? showChannelDialog(context, session, groupId: group.id, onOpen: onOpen)
-    : showCallWindow(
-        context,
-        _MakeWindow(
-          session: session,
-          choices: TemporaryChoices.first(session, groupId: group.id)!,
-          onOpen: onOpen,
-        ),
-      );
+}) => showCallWindow(
+  context,
+  _MakeWindow(
+    session: session,
+    choices: TemporaryChoices.first(session, groupId: group.id)!,
+    onOpen: onOpen,
+  ),
+);
 
 extension TemporaryWords on Temporary {
   /// Such as "2 of 5 people". Null for an empty channel without a limit.
@@ -326,8 +319,46 @@ class _MakeWindowState extends State<_MakeWindow> {
   );
 }
 
-/// What its maker, or someone who manages it, can change about a temporary channel. Shows
-/// nothing to others.
+/// What its maker, or someone who manages it, can change about a temporary channel. Empty for
+/// others and for other channels.
+List<(String, VoidCallback)> temporaryChanges(
+  BuildContext context,
+  Session session,
+  Channel channel,
+) {
+  final temporary = channel.temporary;
+  final isMaker =
+      temporary?.madeBy == session.account.id && channel.may(_permission);
+  if (temporary == null || !(isMaker || channel.may('manage_channels'))) {
+    return const [];
+  }
+  return [
+    (
+      'Rename',
+      () => askName(
+        context,
+        session,
+        title: 'Rename ${channel.name}',
+        label: 'Name',
+        action: 'Save',
+        initial: channel.name,
+        onName: (name) async {
+          await session.api.renameTemporaryChannel(channel.id, name);
+          await session.reload();
+        },
+      ),
+    ),
+    (
+      'How many people fit',
+      () => showDialog<void>(
+        context: context,
+        builder: (_) => _LimitDialog(session: session, channel: channel),
+      ),
+    ),
+  ];
+}
+
+/// The button for [temporaryChanges]. Shows nothing where there are none.
 class TemporaryChannelMenu extends StatelessWidget {
   const TemporaryChannelMenu({
     super.key,
@@ -338,40 +369,14 @@ class TemporaryChannelMenu extends StatelessWidget {
   final Session session;
   final Channel channel;
 
-  Future<void> _rename(BuildContext context) => askName(
-    context,
-    session,
-    title: 'Rename ${channel.name}',
-    label: 'Name',
-    action: 'Save',
-    initial: channel.name,
-    onName: (name) async {
-      await session.api.renameTemporaryChannel(channel.id, name);
-      await session.reload();
-    },
-  );
-
   @override
   Widget build(BuildContext context) {
-    final temporary = channel.temporary;
-    final isMaker =
-        temporary?.madeBy == session.account.id && channel.may(_permission);
-    if (temporary == null || !(isMaker || channel.may('manage_channels'))) {
-      return const SizedBox.shrink();
-    }
+    final changes = temporaryChanges(context, session, channel);
+    if (changes.isEmpty) return const SizedBox.shrink();
     return MenuAnchor(
       menuChildren: [
-        MenuItemButton(
-          onPressed: () => _rename(context),
-          child: const Text('Rename'),
-        ),
-        MenuItemButton(
-          onPressed: () => showDialog<void>(
-            context: context,
-            builder: (_) => _LimitDialog(session: session, channel: channel),
-          ),
-          child: const Text('How many people fit'),
-        ),
+        for (final (text, change) in changes)
+          MenuItemButton(onPressed: change, child: Text(text)),
       ],
       builder: (context, menu, _) => IconButton(
         tooltip: 'Options for ${channel.name}',

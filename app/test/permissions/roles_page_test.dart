@@ -42,6 +42,13 @@ void main() {
     it.api.serverList = [
       serverWith(ownerId: 'mako', held: {'view_channel', 'send_messages'}),
     ];
+    // Those who run the installation may always see its version.
+    it.api.account = const Account(
+      id: 'ann',
+      username: 'ann',
+      displayName: 'Ann',
+      isAdmin: false,
+    );
     await it.open(tester);
     expect(find.text('Server settings'), findsNothing);
   });
@@ -83,6 +90,37 @@ void main() {
         'was from_a_newer_server kick_members',
       ),
     );
+  });
+
+  testDesktop('gives a role a color, and takes it away', (tester) async {
+    await it.openSettings(tester, 'Roles');
+    await tapOn(tester, find.widgetWithText(PickRow, 'Moderator'));
+    expect(isEnabled(tester, 'Save'), isFalse);
+    await tapOn(tester, find.byTooltip('Teal'));
+    // How it looks on a dark and on a light theme.
+    expect(find.text('Ann'), findsNWidgets(2));
+    await tapOn(tester, button('Save'));
+    expect(it.api.log, contains('change role mod, color #4fd1c5'));
+    // The notice that it worked covers the button.
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+
+    await tapOn(tester, button('Other color'));
+    await tester.enterText(field('Code'), '#123456');
+    await tester.pumpAndSettle();
+    await tapOn(tester, button('Use it'));
+    expect(find.byTooltip('Your own'), findsOneWidget);
+    expect(find.textContaining('lighter or darker'), findsOneWidget);
+    await tapOn(tester, button('Save'));
+    expect(it.api.log, contains('change role mod, color #123456'));
+
+    await tapOn(tester, find.byTooltip('Teal'));
+    await tapOn(tester, find.byTooltip('No color'));
+    // It had none, so there is nothing to save.
+    expect(isEnabled(tester, 'Save'), isFalse);
+
+    await tapOn(tester, find.widgetWithText(PickRow, 'Everyone'));
+    expect(find.byTooltip('Teal'), findsNothing);
   });
 
   testDesktop('says when a role could not be saved', (tester) async {

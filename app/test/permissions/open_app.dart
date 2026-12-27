@@ -18,6 +18,7 @@ import '../fake_voice.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
+import '../fake_releases.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../notifications/fake_notices.dart';
@@ -132,6 +133,7 @@ class OpenApp {
     ..memberList = people;
   final live = FakeLive();
   final calls = FakeCallService();
+  final releases = FakeReleases();
   late final VoiceInput voice = voiceFor(calls);
 
   /// Null as on a phone, unless a test sets it before it opens the app.
@@ -140,6 +142,17 @@ class OpenApp {
 
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
+
+  final store = FakeSettingsStore();
+  late final settings = Settings(store);
+
+  /// The server says who is online.
+  void presence(List<String> online) => live.push({
+    'type': 'presence',
+    'server_id': 's1',
+    'online': online,
+    'calls': <String, Object>{},
+  });
 
   Future<void> open(WidgetTester tester, {Size size = desktop}) async {
     // A ring that turns would never let the test go on.
@@ -150,7 +163,6 @@ class OpenApp {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final settings = Settings(FakeSettingsStore());
     app = AppModel(
       store: FakeSessionStore()
         ..saved = SavedSession(
@@ -175,7 +187,7 @@ class OpenApp {
         app: app,
         settings: settings,
         notifications: notifications,
-        updates: UpdateChecks(settings)..isOn = false,
+        updates: UpdateChecks(settings, source: releases)..isOn = false,
       ),
     );
     await app.start();

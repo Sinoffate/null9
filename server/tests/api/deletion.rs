@@ -44,6 +44,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("read_markers.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
     ("sessions.user_id", "goes with the row"),
+    ("temporary_channels.made_by", "emptied"),
     ("thread_follows.user_id", "goes with the row"),
     ("timeouts.given_by", "emptied"),
     ("timeouts.reason", "goes with the timeout on them"),
@@ -66,6 +67,7 @@ const OTHERS: &str = "
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level
     channels: id server_id group_id name topic position created_at kind follows_group
+        emoji color
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
     invites: id code server_id created_at expires_at max_uses uses role_id
@@ -78,10 +80,12 @@ const OTHERS: &str = "
     reactions: message_id emoji created_at
     read_markers: channel_id seq
     removed_files: id
-    roles: id server_id name position permissions
+    roles: id server_id name position permissions color
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
-        screen_max_kbps
+        screen_max_kbps away_channel_id away_minutes max_viewers
     sessions: id token_hash created_at last_used_at expires_at
+    spacers: id server_id group_id position kind style text align
+    temporary_channels: channel_id max_people last_joined_at
     thread_follows: root_id seq
     timeouts: server_id created_at until
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
@@ -197,6 +201,9 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     let deny = json!({ "deny": ["speak"] });
     let exception = format!("/channels/{voice}/overrides/members/{}", zan.id);
     ann.put(&exception, deny).await.ok(204);
+    let group = ann.post(&format!("/servers/{id}/groups"), json!({ "name": "g" })).await.ok(201);
+    let made = json!({ "name": "x", "kind": "voice", "group_id": group["id"], "temporary": {} });
+    zan.post(&format!("/servers/{id}/channels"), made).await.ok(201);
     let cat = server.join(ann, id, "cat").await;
     zan.put(&format!("/servers/{id}/bans/{}", cat.id), json!({ "reason": "spam" })).await.ok(204);
 

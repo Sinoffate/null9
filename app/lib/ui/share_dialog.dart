@@ -1,45 +1,84 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
 import '../call/share_support.dart';
+import '../share_check/share_advice.dart';
+import '../share_check/upload_check.dart';
 
 class ShareChoice {
-  const ShareChoice(this.source, this.frameRate, this.height);
+  const ShareChoice(this.source, this.frameRate, this.height, {this.maxKbps});
 
   final ShareSource source;
   final int frameRate;
 
   /// The most lines to send. Null means full size.
   final int? height;
+
+  /// The most to send, in kilobits per second. Null when the person chose settings of
+  /// their own.
+  final int? maxKbps;
 }
 
 /// Asks what to share, how large, and at how many frames per second.
+///
+/// It checks the upload while it is open, and at no other time, and fills in what should
+/// stay smooth. What the person typed is never replaced.
 class ShareDialog extends StatefulWidget {
-  const ShareDialog({super.key, required this.calls, this.limits});
+  const ShareDialog({
+    super.key,
+    required this.calls,
+    this.limits = const ShareLimits(),
+    this.limitsInWords,
+    this.sendTest,
+  });
 
   final CallService calls;
+  final ShareLimits limits;
 
-  /// What the server allows, in words. Null if it has no limit.
-  final String? limits;
+  /// What the server allows. Null if it has no limit.
+  final String? limitsInWords;
+
+  /// Null where there is no Null9 server to test the upload with.
+  final SendTest? sendTest;
 
   @override
   State<ShareDialog> createState() => _ShareDialogState();
 }
 
 class _ShareDialogState extends State<ShareDialog> {
-  final _frameRate = TextEditingController(text: '30');
+  final _frameRate = TextEditingController();
   final _height = TextEditingController();
   List<ShareSource>? _sources;
+  ShareSource? _source;
+  ShareAim _aim = ShareAim.motion;
+  bool _isByHand = false;
   String? _problem;
+
+  /// The check that is running.
+  UploadCheck? _check;
+  UploadSpeed? _upload;
+  late ShareAdvice _advice;
 
   @override
   void initState() {
     super.initState();
+    widget.calls.state.addListener(_watchCall);
     _load();
+    _checkUpload();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _advise();
   }
 
   @override
   void dispose() {
+    widget.calls.state.removeListener(_watchCall);
+    _check?.stop();
     _frameRate.dispose();
     _height.dispose();
     super.dispose();
@@ -54,7 +93,51 @@ class _ShareDialogState extends State<ShareDialog> {
     }
   }
 
-  void _pick(ShareSource source) {
+  /// A call in trouble needs the connection for itself.
+  void _watchCall() {
+    if (widget.calls.state.value.phase != CallPhase.inCall) _check?.stop();
+  }
+
+  Future<void> _checkUpload() async {
+    final sendTest = widget.sendTest;
+    if (sendTest == null) return;
+    final check = _check = UploadCheck(sendTest);
+    final upload = await check.run();
+    if (!mounted) return;
+    setState(() {
+      _check = null;
+      _upload = upload;
+      _advise();
+    });
+  }
+
+  void _advise() {
+    _advice = ShareAdvice.work(
+      aim: _aim,
+      limits: widget.limits,
+      source: _sizeOfSource(),
+      uploadKbps: _upload?.kbps,
+    );
+    if (!_isByHand) _useAdvice();
+  }
+
+  /// Nothing tells the size of a window, or which screen is which. It is at most that of
+  /// the tallest screen, and a share is never made larger than it is.
+  Size? _sizeOfSource() {
+    Size? tallest;
+    for (final display in View.of(context).platformDispatcher.displays) {
+      if (display.size.height > (tallest?.height ?? 0)) tallest = display.size;
+    }
+    return tallest;
+  }
+
+  void _useAdvice() {
+    _isByHand = false;
+    _frameRate.text = '${_advice.frameRate}';
+    _height.text = '${_advice.height}';
+  }
+
+  void _share(ShareSource source) {
     final frameRate = parseFrameRate(_frameRate.text);
     final (height, isHeightValid) = parseHeight(_height.text);
     if (frameRate == null || !isHeightValid) {
@@ -62,12 +145,46 @@ class _ShareDialogState extends State<ShareDialog> {
       setState(() => _problem = 'For $field, enter a whole number from 1 up.');
       return;
     }
-    Navigator.pop(context, ShareChoice(source, frameRate, height));
+    final isAdvice = frameRate == _advice.frameRate && height == _advice.height;
+    Navigator.pop(
+      context,
+      ShareChoice(
+        source,
+        frameRate,
+        height,
+        maxKbps: isAdvice ? _advice.kbps : null,
+      ),
+    );
   }
+
+  String get _aboutUpload {
+    if (_check != null) return 'Checking your upload speed…';
+    final upload = _upload;
+    if (upload == null) return 'Your upload speed could not be checked.';
+    final speed = upload.isAtLeast ? 'at least' : 'about';
+    return 'Your upload is $speed ${_mbps(upload.kbps)}.';
+  }
+
+  String get _aboutAdvice => [
+    'It sends up to ${_mbps(_advice.kbps)}.',
+    if (widget.sendTest != null) _aboutUpload,
+    ?switch (_advice.bound) {
+      ShareBound.server => 'This server allows no more.',
+      ShareBound.upload => 'More would not leave your upload room to spare.',
+      ShareBound.computer =>
+        'Null9 cannot measure your computer yet. If it is fast, try more.',
+      null => null,
+    },
+  ].join(' ');
+
+  static String _mbps(int kbps) => kbps < 10000
+      ? '${(kbps / 1000).toStringAsFixed(1)} Mbps'
+      : '${(kbps / 1000).round()} Mbps';
 
   @override
   Widget build(BuildContext context) {
     final sources = _sources;
+    final source = _source;
     return AlertDialog(
       title: const Text('Share your screen'),
       scrollable: true,
@@ -77,44 +194,121 @@ class _ShareDialogState extends State<ShareDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (widget.calls.shareSupport.desktopAsks)
+            if (widget.calls.shareSupport.desktopOffers)
+              const Text(
+                'Your desktop will ask which screen or window to share.',
+              )
+            else if (widget.calls.shareSupport.desktopAsks)
               const Text(
                 'Your desktop will ask for permission, and may ask twice.',
               ),
+            if (sources == null && _problem == null)
+              const Text('Looking for screens and windows…'),
+            if (sources != null && sources.isEmpty)
+              const Text('Nothing to share was found.'),
+            // A long list must not push the settings out of the window.
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 240),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (final other in sources ?? const <ShareSource>[])
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(
+                          other.kind == ShareKind.screen
+                              ? Icons.monitor
+                              : Icons.web_asset,
+                        ),
+                        title: Text(other.name),
+                        selected: other == source,
+                        trailing: other == source
+                            ? const Icon(Icons.check)
+                            : null,
+                        onTap: () => setState(() => _source = other),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            RadioGroup<ShareAim>(
+              groupValue: _aim,
+              onChanged: (aim) => setState(() {
+                _aim = aim!;
+                _advise();
+              }),
+              child: const Column(
+                children: [
+                  RadioListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: ShareAim.detail,
+                    title: Text('Sharp text, for code and documents'),
+                  ),
+                  RadioListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: ShareAim.motion,
+                    title: Text('Smooth motion, for games and video'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: _frameRate,
               keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() => _isByHand = true),
               decoration: const InputDecoration(labelText: 'Frames per second'),
             ),
+            const SizedBox(height: 16),
             TextField(
               controller: _height,
               keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() => _isByHand = true),
               decoration: const InputDecoration(
                 labelText: 'Picture height',
                 helperText: 'Such as 1080 or 1440. Leave empty for full size.',
               ),
             ),
-            if (widget.limits case final limits?) Text(limits),
+            if (widget.limitsInWords case final limits?) Text(limits),
             if (_problem case final problem?)
               Text(
                 problem,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             const SizedBox(height: 12),
-            if (sources == null && _problem == null)
-              const Text('Looking for screens and windows…'),
-            if (sources != null && sources.isEmpty)
-              const Text('Nothing to share was found.'),
-            for (final source in sources ?? const <ShareSource>[])
-              ListTile(
-                leading: Icon(
-                  source.kind == ShareKind.screen
-                      ? Icons.monitor
-                      : Icons.web_asset,
-                ),
-                title: Text(source.name),
-                onTap: () => _pick(source),
+            Semantics(
+              container: true,
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Recommended: ${_advice.height} lines at '
+                    '${_advice.frameRate} frames per second',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  Text(_aboutAdvice),
+                ],
               ),
+            ),
+            Wrap(
+              spacing: 8,
+              children: [
+                if (_isByHand)
+                  TextButton(
+                    onPressed: () => setState(_useAdvice),
+                    child: const Text('Use recommended'),
+                  ),
+                if (widget.sendTest != null)
+                  TextButton(
+                    onPressed: _check == null
+                        ? () => setState(() => unawaited(_checkUpload()))
+                        : null,
+                    child: const Text('Check again'),
+                  ),
+              ],
+            ),
           ],
         ),
       ),
@@ -122,6 +316,14 @@ class _ShareDialogState extends State<ShareDialog> {
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: source == null ? null : () => _share(source),
+          child: Text(
+            source == null ? 'Share' : 'Share ${source.name}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
         ),
       ],
     );
