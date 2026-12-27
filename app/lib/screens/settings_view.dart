@@ -10,6 +10,7 @@ import '../updates/updates_view.dart';
 import 'account_page.dart';
 import 'channel_list.dart';
 import 'look_page.dart';
+import 'verified_page.dart';
 import 'voice_pages.dart';
 
 /// One page of the settings.
@@ -31,6 +32,12 @@ final hotkeysPage = SettingsPage(
   'Hotkeys',
   Icons.keyboard_outlined,
   (_, _, _) => const HotkeysPage(),
+);
+
+final verifiedPage = SettingsPage(
+  'Verified people',
+  Icons.verified_user_outlined,
+  (_, session, _) => VerifiedPage(session: session),
 );
 
 final updatesPage = SettingsPage(
@@ -74,6 +81,7 @@ final settingsPages = [
   ),
   soundPage,
   hotkeysPage,
+  verifiedPage,
   updatesPage,
 ];
 

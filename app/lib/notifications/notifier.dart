@@ -137,6 +137,23 @@ class Notifier {
     ]);
   }
 
+  /// No conversation has this one.
+  static const _callId = 0;
+
+  /// Says that the app ended the call by itself. This ignores do not disturb, because the
+  /// person thinks that others hear them. It names no channel and nobody in it.
+  Future<void> tookOutOfCall() => _inOrder(
+    () => _system.show(
+      const Notice(
+        id: _callId,
+        title: 'Null9 took you out of the call',
+        body: 'Open Null9 to see why.',
+      ),
+    ),
+  );
+
+  Future<void> clearCall() => _inOrder(() => _system.clear(_callId));
+
   /// For when the session ends, or the person turns notifications off.
   Future<void> clearAll() {
     // Ids and read marks too: someone else may sign in next.
