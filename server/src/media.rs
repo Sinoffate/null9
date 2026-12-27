@@ -31,6 +31,8 @@ pub struct Device {
     may_send: BTreeSet<String>,
     /// False for a connection that is only there to send something.
     can_hear: bool,
+    /// It may receive, and has no other right at all.
+    only_receives: bool,
 }
 
 /// What a connection to a channel's room is for. Only this server gives out identities and
@@ -40,6 +42,7 @@ enum Purpose {
     Call,
     Whisper,
     Share,
+    Watch,
 }
 
 /// Every connection to a room of ours.
@@ -50,6 +53,8 @@ pub struct Rooms {
     pub whispering: Vec<Device>,
     /// Those that only send the screen of a device in the call.
     pub sharing: Vec<Device>,
+    /// Those that only watch a share. They are not in the call.
+    pub watching: Vec<Device>,
 }
 
 /// What a connection for whispers may send, in the names that tokens use.
@@ -62,11 +67,16 @@ pub const SHARE_SOURCES: [&str; 1] = ["screen_share"];
 /// connection if both had the same one.
 pub const SHARE_SUFFIX: &str = ":share";
 
+/// The same for a device that watches a share without being in the call.
+pub const WATCH_SUFFIX: &str = ":watch";
+
 impl Device {
-    /// The user and session, when this server made the identity. A share belongs to those of
-    /// its device.
+    /// The user and session, when this server made the identity. A share, or a connection
+    /// that watches one, belongs to those of its device.
     pub fn owner(&self) -> Option<(Uuid, Uuid)> {
-        let device = self.identity.strip_suffix(SHARE_SUFFIX).unwrap_or(&self.identity);
+        let own = &self.identity;
+        let device = own.strip_suffix(SHARE_SUFFIX).or_else(|| own.strip_suffix(WATCH_SUFFIX));
+        let device = device.unwrap_or(own);
         let (user, session) = device.split_once(':')?;
         Some((user.parse().ok()?, session.parse().ok()?))
     }
@@ -74,6 +84,8 @@ impl Device {
     fn purpose(&self) -> Purpose {
         if self.identity.ends_with(SHARE_SUFFIX) {
             Purpose::Share
+        } else if self.identity.ends_with(WATCH_SUFFIX) {
+            Purpose::Watch
         } else if self.can_hear {
             Purpose::Call
         } else {
@@ -88,6 +100,11 @@ impl Device {
     /// Whether it may do exactly what the token of a share allows.
     pub fn has_share_rights(&self) -> bool {
         !self.can_hear && self.may_send(&SHARE_SOURCES)
+    }
+
+    /// Whether it may do exactly what the token of someone who only watches allows.
+    pub fn only_receives(&self) -> bool {
+        self.only_receives
     }
 
     pub fn may_send(&self, sources: &[&str]) -> bool {
@@ -155,6 +172,12 @@ struct Permission {
     can_publish: bool,
     #[serde(default)]
     can_publish_sources: BTreeSet<String>,
+    #[serde(default)]
+    can_publish_data: bool,
+    #[serde(default)]
+    can_update_metadata: bool,
+    #[serde(default)]
+    hidden: bool,
 }
 
 #[derive(Deserialize)]
@@ -202,6 +225,7 @@ impl Media {
                 Purpose::Call => &mut rooms.in_calls,
                 Purpose::Whisper => &mut rooms.whispering,
                 Purpose::Share => &mut rooms.sharing,
+                Purpose::Watch => &mut rooms.watching,
             };
             of_its_kind.push(device);
         }
@@ -221,7 +245,7 @@ impl Media {
     pub async fn remove_person(&self, channel_id: Uuid, user_id: Uuid) -> Result<bool> {
         let mut devices = self.devices_in(channel_id).await?;
         devices.retain(|device| {
-            device.purpose() != Purpose::Whisper
+            matches!(device.purpose(), Purpose::Call | Purpose::Share)
                 && device.owner().is_some_and(|(user, _)| user == user_id)
         });
         for device in &devices {
@@ -327,6 +351,11 @@ fn devices_from(channel_id: Uuid, found: Participants) -> Vec<Device> {
         identity: p.identity,
         sharing_screen: p.tracks.iter().any(|t| t.source == "SCREEN_SHARE" && !t.muted),
         can_hear: p.permission.can_subscribe,
+        only_receives: p.permission.can_subscribe
+            && !p.permission.can_publish
+            && !p.permission.can_publish_data
+            && !p.permission.can_update_metadata
+            && !p.permission.hidden,
         may_send: if p.permission.can_publish {
             p.permission.can_publish_sources
         } else {
@@ -382,6 +411,7 @@ mod tests {
             sharing_screen: false,
             may_send: BTreeSet::new(),
             can_hear: true,
+            only_receives: false,
         };
         media.remove(&device).await.unwrap();
     }
