@@ -17,7 +17,7 @@ void main() {
     int looks = 1,
     int delay = 30,
     double loss = 0,
-    bool isWatching = true,
+    int pictures = 1,
   }) {
     for (var i = 0; i < looks; i++) {
       now += const Duration(seconds: 2);
@@ -28,27 +28,27 @@ void main() {
         delay: Duration(milliseconds: delay),
         received: received,
         lost: lost,
-        isWatching: isWatching,
+        pictures: pictures,
       );
     }
   }
 
   test('a share goes on while the voice is as usual', () {
-    hear(looks: 5, delay: 60, loss: 0.02, isWatching: false);
+    hear(looks: 5, delay: 60, loss: 0.02, pictures: 0);
     hear(looks: 100, delay: 90, loss: 0.04);
-    expect(allowance.isPaused, isFalse);
+    expect(allowance.paused, 0);
   });
 
   test('a share pauses when the voice gets lost or slow', () {
     for (final (delay, loss) in [(30, 0.2), (300, 0.0)]) {
       allowance = WatchAllowance();
-      hear(looks: 5, isWatching: false);
+      hear(looks: 5, pictures: 0);
       hear(looks: 3);
       hear(delay: delay, loss: loss);
       // One bad moment can be anything.
-      expect(allowance.isPaused, isFalse);
+      expect(allowance.paused, 0);
       hear(delay: delay, loss: loss);
-      expect(allowance.isPaused, isTrue);
+      expect(allowance.paused, 1);
     }
   });
 
@@ -56,40 +56,78 @@ void main() {
     hear(looks: 5);
     hear(looks: 2, loss: 0.3);
     hear(looks: 6);
-    expect(allowance.isPaused, isTrue);
+    expect(allowance.paused, 1);
     hear(looks: 2);
-    expect(allowance.isPaused, isFalse);
+    expect(allowance.paused, 0);
 
     hear(looks: 2, loss: 0.3);
     hear(looks: 14);
-    expect(allowance.isPaused, isTrue);
+    expect(allowance.paused, 1);
     hear(looks: 2);
-    expect(allowance.isPaused, isFalse);
+    expect(allowance.paused, 0);
 
     // After a good minute, it is as if nothing had happened.
     hear(looks: 31);
     hear(looks: 2, loss: 0.3);
     hear(looks: 8);
-    expect(allowance.isPaused, isFalse);
+    expect(allowance.paused, 0);
   });
 
   test('a voice that stays bad without the share is not its fault', () {
     hear(looks: 5);
     hear(looks: 2, loss: 0.3, delay: 300);
     hear(looks: 7, loss: 0.3, delay: 300);
-    expect(allowance.isPaused, isTrue);
+    expect(allowance.paused, 1);
     hear(looks: 1, loss: 0.3, delay: 300);
-    expect(allowance.isPaused, isFalse);
+    expect(allowance.paused, 0);
     // This is how the connection is now.
     hear(looks: 50, loss: 0.3, delay: 300);
-    expect(allowance.isPaused, isFalse);
+    expect(allowance.paused, 0);
   });
 
   test('nothing is paused without a share', () {
     hear(looks: 5);
     hear(looks: 2, loss: 0.3);
-    hear(isWatching: false);
-    expect(allowance.isPaused, isFalse);
+    hear(pictures: 0);
+    expect(allowance.paused, 0);
+  });
+
+  test('several pause by halves, and come back one by one', () {
+    hear(looks: 5, pictures: 4);
+    hear(looks: 2, loss: 0.3, pictures: 4);
+    expect(allowance.paused, 2);
+    // That was enough.
+    hear(looks: 7, pictures: 4);
+    expect(allowance.paused, 2);
+    hear(pictures: 4);
+    expect(allowance.paused, 1);
+    hear(looks: 8, pictures: 4);
+    expect(allowance.paused, 0);
+
+    hear(looks: 2, loss: 0.3, pictures: 4);
+    hear(looks: 2, loss: 0.3, pictures: 4);
+    expect(allowance.paused, 3);
+    hear(looks: 2, loss: 0.3, pictures: 4);
+    expect(allowance.paused, 4);
+  });
+
+  test('none comes back while the voice suffers from the others', () {
+    hear(looks: 5, pictures: 2);
+    hear(looks: 2, loss: 0.3, pictures: 2);
+    expect(allowance.paused, 1);
+    hear(looks: 7, pictures: 2);
+    hear(loss: 0.3, pictures: 2);
+    expect(allowance.paused, 1);
+    hear(loss: 0.3, pictures: 2);
+    expect(allowance.paused, 2);
+  });
+
+  test('a paused one that is closed waits no more', () {
+    hear(looks: 5, pictures: 2);
+    hear(looks: 4, loss: 0.3, pictures: 2);
+    expect(allowance.paused, 2);
+    hear(pictures: 1);
+    expect(allowance.paused, 1);
   });
 
   test('silence, and someone who leaves, are not a loss', () {
@@ -104,9 +142,9 @@ void main() {
         delay: null,
         received: received,
         lost: lost,
-        isWatching: true,
+        pictures: 1,
       );
     }
-    expect(allowance.isPaused, isFalse);
+    expect(allowance.paused, 0);
   });
 }

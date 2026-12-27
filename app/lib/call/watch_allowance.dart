@@ -1,8 +1,8 @@
-/// Whether a share may come in while the person is in another call.
+/// How many shares have to wait so that the voice of a call stays clear.
 ///
-/// Voice and picture then have a connection each, and neither knows of the other. A share
-/// has one size, so a viewer can't ask for less of it. When the voice suffers, the
-/// picture pauses, and comes back later.
+/// Voice and the picture of another channel have a connection each, and neither knows of
+/// the other. A share has one size, so a viewer can't ask for less of it. When the voice
+/// suffers, half of the pictures pause, then half of the rest. They come back one by one.
 class WatchAllowance {
   static const _slower = Duration(milliseconds: 80);
   static const _moreLost = 0.05;
@@ -10,7 +10,7 @@ class WatchAllowance {
   /// With fewer packets than this since the last look, the share of lost ones says little.
   static const _enough = 20;
 
-  /// How many looks in a row must be bad before the picture pauses.
+  /// How many looks in a row must be bad before pictures pause.
   static const _patience = 2;
 
   static const _firstPause = Duration(seconds: 15);
@@ -19,32 +19,37 @@ class WatchAllowance {
   /// How long all must be well before the next pause is a short one again.
   static const _longGood = Duration(minutes: 1);
 
-  bool _isPaused = false;
+  int _paused = 0;
   Duration _pause = _firstPause;
 
-  /// When the picture paused, or came back.
+  /// When a picture last paused, or came back.
   Duration _since = Duration.zero;
+
+  /// Whether the last thing that happened is that one came back.
+  bool _cameBack = false;
   Duration? _usualDelay;
   double? _usualLoss;
   int _received = 0;
   int _lost = 0;
   int _bad = 0;
 
-  bool get isPaused => _isPaused;
+  /// How many of the pictures have to wait.
+  int get paused => _paused;
 
   /// Takes in how the voice of the call does at the time [now]: how long it takes to the
   /// server and back, and how many packets have arrived and got lost so far. Call this
-  /// every few seconds, also when nothing of another channel is watched.
+  /// every few seconds, also without a picture that could wait. [pictures] counts those.
   void look({
     required Duration now,
     required Duration? delay,
     required int received,
     required int lost,
-    required bool isWatching,
+    required int pictures,
   }) {
     final loss = _lossSince(received, lost);
-    if (!isWatching) {
-      _isPaused = false;
+    if (pictures == 0) {
+      _paused = 0;
+      _cameBack = false;
       _pause = _firstPause;
       _since = now;
       _bad = 0;
@@ -58,24 +63,35 @@ class WatchAllowance {
         delay != null && delay > _usualDelay! + _slower ||
         loss != null && loss > _usualLoss! + _moreLost;
     _bad = isBad ? _bad + 1 : 0;
-    if (!_isPaused) {
-      if (now - _since >= _longGood) _pause = _firstPause;
-      if (_bad < _patience) return;
-      _isPaused = true;
+    if (_paused > pictures) _paused = pictures;
+    final playing = pictures - _paused;
+    if (playing > 0 && _bad >= _patience) {
+      if (_cameBack) {
+        final wasTooEarly = now - _since < _longGood;
+        _pause = !wasTooEarly
+            ? _firstPause
+            : _pause * 2 > _longestPause
+            ? _longestPause
+            : _pause * 2;
+      }
+      _paused += (playing + 1) ~/ 2;
+      _cameBack = false;
       _since = now;
       _bad = 0;
       return;
     }
-    if (now - _since < _pause) return;
+    if (_paused == 0 || now - _since < _pause) return;
     if (isBad) {
-      // It is not because of the share, so this is how the connection is.
+      // While others play, it may be because of them.
+      if (playing > 0) return;
+      // It is not because of the shares, so this is how the connection is.
       _usualDelay = delay ?? _usualDelay;
       _usualLoss = loss ?? _usualLoss;
     }
-    _isPaused = false;
+    _paused--;
+    _cameBack = true;
     _since = now;
     _bad = 0;
-    _pause = _pause * 2 > _longestPause ? _longestPause : _pause * 2;
   }
 
   double? _lossSince(int received, int lost) {

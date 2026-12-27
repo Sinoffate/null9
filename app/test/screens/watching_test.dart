@@ -423,7 +423,42 @@ void main() {
       expect(button('Watch'), findsNWidgets(2));
     });
 
-    _testDesktop('goes from one screen to the next', (tester) async {
+    final three = [
+      share(),
+      share(id: 2, user: 'dax', name: 'Dax'),
+      share(id: 3, user: 'tess', name: 'Tess'),
+    ];
+
+    _testDesktop('sees several at once, and one of them large', (tester) async {
+      await open(tester);
+      await present(tester);
+      await show(tester, three);
+      await tapOn(tester, find.text('Watching 3 screens'));
+      Size sizeOf(int id) => tester.getSize(find.text('picture $id'));
+      expect(sizeOf(1), sizeOf(2));
+      expect(sizeOf(1), sizeOf(3));
+
+      await tapOn(tester, find.byTooltip("Make Dax's screen large"));
+      expect(watching().preferred, 2);
+      expect(sizeOf(2).width, greaterThan(sizeOf(1).width * 2));
+      expect(sizeOf(1), sizeOf(3));
+      expect(find.text('Viewers, 3'), findsOneWidget);
+
+      // A small one takes the place of the large one.
+      await tapOn(tester, find.text('picture 3'));
+      expect(watching().preferred, 3);
+      expect(sizeOf(3).width, greaterThan(sizeOf(2).width * 2));
+
+      await tapOn(tester, button('Show all'));
+      expect(watching().preferred, isNull);
+      expect(sizeOf(3), sizeOf(2));
+      await tester.tap(find.text('picture 1'));
+      // It could still become a double click.
+      await tester.pumpAndSettle(kDoubleTapTimeout);
+      expect(watching().preferred, 1);
+    });
+
+    _testDesktop('adds one to those that are open', (tester) async {
       await open(tester);
       await present(
         tester,
@@ -432,12 +467,83 @@ void main() {
           'dax': ['h'],
         },
       );
-      await show(tester, [share(), share(id: 2, user: 'dax', name: 'Dax')]);
-      await tapOn(tester, find.text('Watching 2 screens'));
+      await tapOn(tester, button('Watch').last);
+      await show(tester, [share()]);
+      expect(find.text('Viewers, 3'), findsOneWidget);
+      await tapOn(tester, button('Watch'));
+      expect(watching().asked, ['watch workshop mako', 'watch workshop dax']);
+      await show(tester, three.take(2).toList());
+      expect(find.text('Shared screens'), findsOneWidget);
+      expect(find.text('picture 1'), findsOneWidget);
       expect(find.text('picture 2'), findsOneWidget);
-      await tapOn(tester, button("Mako's screen"));
+
+      await tapOn(tester, find.byTooltip("Stop watching Dax's screen"));
+      expect(watching().asked.last, 'close 2');
+      await show(tester, [share()]);
+      expect(find.text('Viewers, 3'), findsOneWidget);
+    });
+
+    _testDesktop('puts one of several in its own window', (tester) async {
+      final system = FakeWindows(tester);
+      await open(tester, windows: StreamWindows(system));
+      await present(tester);
+      await show(tester, three);
+      await tapOn(tester, find.text('Watching 3 screens'));
+      final before = tester.getSize(find.text('picture 3')).width;
+      await tapOn(tester, find.byTooltip('Open in its own window').first);
+      await tapOn(tester, find.byTooltip('Open in its own window').first);
+      expect(system.opened, hasLength(2));
+      // The one that is left has the room to itself.
+      expect(
+        tester.getSize(find.text('picture 3')).width,
+        greaterThan(before * 1.5),
+      );
+      expect(find.text('picture 1'), findsOneWidget);
+      await tapOn(tester, button('Show it here').first);
+      expect(system.opened, hasLength(1));
       expect(find.text('picture 1'), findsOneWidget);
     });
+
+    for (final (size, text) in [
+      (const Size(3440, 1440), 1.0),
+      (_desktop, 2.0),
+      (const Size(1000, 600), 1.0),
+      (_phone, 1.0),
+      (_phone, 2.0),
+    ]) {
+      testWidgets('sees several in $size with text at $text', (tester) async {
+        final isPhone = size == _phone;
+        await open(tester, size: size, text: text);
+        await present(tester);
+        final four = [
+          ...three,
+          share(
+            id: 4,
+            user: 'mako',
+            phase: WatchPhase.ended,
+            end: WatchEnd.notAvailable,
+          ),
+        ];
+        await show(tester, four);
+        await tapOn(tester, find.text('Watching 3 screens'));
+        expect(tester.takeException(), isNull);
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        if (isPhone) {
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        }
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        final large = find.byTooltip("Make Dax's screen large");
+        await tester.ensureVisible(large);
+        await tester.pumpAndSettle();
+        await tapOn(tester, large);
+        expect(find.text('picture 2'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        if (isPhone) {
+          await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        }
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      });
+    }
 
     for (final text in [1.0, 2.0]) {
       testWidgets('fits a phone with text at $text', (tester) async {

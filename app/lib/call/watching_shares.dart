@@ -82,6 +82,9 @@ class WatchingShares implements Watching, WatchHost {
   final _takenOutOf = <String>{};
   int _count = 0;
 
+  /// The [WatchedShare.id] of the share that pauses last.
+  int? _preferred;
+
   /// Runs after every change of the keys, before anything else hears of it. When our
   /// picture may not be sent any more, that must stop before this returns.
   void Function()? onKeysChanged;
@@ -137,27 +140,51 @@ class WatchingShares implements Watching, WatchHost {
   }
 
   /// How the voice of our call does, as [WatchAllowance.look] takes it. While it suffers,
-  /// shares of other channels pause.
+  /// shares pause.
   void lookAtVoice({
     required Duration now,
     required Duration? delay,
     required int received,
     required int lost,
   }) {
-    final before = _allowance.isPaused;
+    final before = _allowance.paused;
     _allowance.look(
       now: now,
       delay: delay,
       received: received,
       lost: lost,
-      isWatching: _alone.isNotEmpty,
+      pictures: _canWait.length,
     );
-    if (_allowance.isPaused == before) return;
+    if (_allowance.paused == before) return;
     _connections();
     _show();
   }
 
-  bool get _isPaused => _allowance.isPaused && _call != null;
+  /// The shares that can pause for the voice of our call, the one to keep longest first.
+  /// The first one in that call never does, because its connection puts the voice first.
+  /// Several there could still be too much for it.
+  List<Watch> get _canWait {
+    final call = _call;
+    if (call == null) return const [];
+    final open = [
+      for (final one in [
+        ..._opened.where((one) => one.id == _preferred),
+        ..._opened.where((one) => one.id != _preferred),
+      ])
+        if (one.watch case final watch? when watch.group != null) watch,
+    ];
+    final first = open
+        .where((watch) => watch.channelId == call.channelId)
+        .firstOrNull;
+    return [
+      for (final watch in open)
+        if (watch != first) watch,
+    ];
+  }
+
+  Set<Watch> get _waiting => _allowance.paused == 0
+      ? const {}
+      : {..._canWait.reversed.take(_allowance.paused)};
 
   /// A picture came or went.
   void pictureChanged() => _show();
@@ -281,6 +308,15 @@ class WatchingShares implements Watching, WatchHost {
   void watchAnyway(WatchedShare share) => _find(share)?.watch?.accept();
 
   @override
+  void prefer(WatchedShare? share) {
+    if (share?.id == _preferred) return;
+    _preferred = share?.id;
+    if (_allowance.paused == 0) return;
+    _connections();
+    _show();
+  }
+
+  @override
   void close(WatchedShare share) {
     final opened = _find(share);
     if (opened == null) return;
@@ -393,9 +429,11 @@ class WatchingShares implements Watching, WatchHost {
     final watches = _agreement?.watches ?? const <Watch>[];
     final call = _call;
     final receiver = call?.receiver;
+    final waiting = _waiting;
     receiver?.update([
       for (final watch in watches)
-        if (watch.channelId == call!.channelId) watch,
+        if (watch.channelId == call!.channelId && !waiting.contains(watch))
+          watch,
     ]);
     final outside = <String, List<Watch>>{};
     for (final watch in watches) {
@@ -415,7 +453,10 @@ class WatchingShares implements Watching, WatchHost {
         () => server!.askToWatch(channelId),
         _show,
       );
-      _alone[channelId]!.update(_isPaused ? const [] : watches);
+      _alone[channelId]!.update([
+        for (final watch in watches)
+          if (!waiting.contains(watch)) watch,
+      ]);
     }
   }
 
@@ -428,6 +469,7 @@ class WatchingShares implements Watching, WatchHost {
       return;
     }
     final shared = _agreement?.shared;
+    final waiting = _waiting;
     state.value = WatchState(
       own: shared == null
           ? null
@@ -446,11 +488,18 @@ class WatchingShares implements Watching, WatchHost {
                   if (shared.isTakingOut(one.userId)) one.userId,
               },
             ),
-      watched: [for (final one in _opened) _describeShare(server, one)],
+      watched: [
+        for (final one in _opened)
+          _describeShare(server, one, isPaused: waiting.contains(one.watch)),
+      ],
     );
   }
 
-  WatchedShare _describeShare(WatchServer server, _Opened one) {
+  WatchedShare _describeShare(
+    WatchServer server,
+    _Opened one, {
+    required bool isPaused,
+  }) {
     final watch = one.watch;
     final sharer = watch?.sharer;
     return WatchedShare(
@@ -468,10 +517,7 @@ class WatchingShares implements Watching, WatchHost {
           _describe(server, one.channelId, viewer),
       ],
       hasPicture: watch != null && _receiverOf(watch)?.trackOf(watch) != null,
-      isPaused:
-          _isPaused &&
-          watch?.group != null &&
-          _call!.channelId != one.channelId,
+      isPaused: isPaused,
     );
   }
 
