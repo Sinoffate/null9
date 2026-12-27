@@ -88,6 +88,25 @@ Screen readers have the same actions on each channel and heading.
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
+### Channel settings
+
+![The settings of a voice channel in one window](desktop-channel-settings.png)
+
+Whoever manages a channel changes everything about it in one window: its name, what it is
+for, its [look](#the-look-of-a-channel), its group and, for a voice channel, its sound. It
+opens with "Settings for" in the channel's menu, with the button at the top of the open
+channel, and from "Channel permissions" in the server's settings.
+
+- **Save** saves the name, topic, look and sound together, and is off until something
+  changed. Only what this person changed is sent, so it does not undo what someone else
+  changed meanwhile.
+- **Moving to another group** asks its own question about who gains and loses access, and is
+  done at once. What was typed in the window stays.
+- **Who can see and use it** has a page of its own, "Channel permissions", because it has
+  roles, people and exceptions. The button is there for whoever may change them. It waits
+  until other changes are saved, so that none get lost.
+- Whether it is a voice or a text channel cannot change.
+
 ### Spacers
 
 ![Lines and headings between the channels](desktop-spacers.png)
@@ -113,8 +132,8 @@ Whoever may manage channels adds one with "Add a spacer below" in the menu of a 
 
 ![Channels with an emoji, and icons with a color](desktop-channel-looks.png)
 
-Whoever manages a channel can give it an emoji and its icon a color, with "Change the look"
-in its menu.
+Whoever manages a channel can give it an emoji and its icon a color, in the
+[settings of the channel](#channel-settings).
 
 - **An emoji** takes the place of the # of a text channel. On a voice channel it stands after
   the speaker, because that says that a click joins a call.
