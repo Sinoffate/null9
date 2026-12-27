@@ -109,7 +109,7 @@ class TrustNote extends StatelessWidget {
         ],
       );
       return Padding(
-        padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+        padding: context.palette.notice,
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(

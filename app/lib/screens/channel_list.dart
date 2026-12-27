@@ -21,6 +21,7 @@ import '../theme/palette.dart';
 import 'arrange_channels.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
+import 'parts.dart' show flatIconButton;
 import 'channel_settings.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
@@ -194,6 +195,7 @@ class _ChannelListState extends State<ChannelList> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
     final server = session.server;
     if (server == null) {
       return Center(
@@ -371,7 +373,7 @@ class _ChannelListState extends State<ChannelList> {
           CustomSemanticsAction(label: text): action,
       },
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 18, 12, 6),
+        padding: EdgeInsets.fromLTRB(12, palette.headingTop, 12, 4),
         child: Text(
           text,
           style: TextStyle(fontSize: 14, color: palette.listMuted),
@@ -513,12 +515,13 @@ class _ChannelListState extends State<ChannelList> {
                 children: [
                   Expanded(child: heading(title, first, group)),
                   Padding(
-                    padding: const EdgeInsets.only(top: 10),
+                    padding: EdgeInsets.only(top: palette.headingTop - 6),
                     child: IconButton(
                       tooltip: group == null
                           ? maker('', kind, null).$1
                           : 'Make a channel in $title',
                       color: palette.listText,
+                      style: isTouch ? null : flatIconButton,
                       focusNode: group == null
                           ? null
                           : _focusOf(Place.group(group.id)),
@@ -550,7 +553,7 @@ class _ChannelListState extends State<ChannelList> {
     final list = ListView(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
-        const SizedBox(height: 12),
+        SizedBox(height: palette.headingTop / 2),
         // An older server has none.
         if (session.streams.of(server.id) case StreamList(:final running))
           ListButton(
@@ -611,7 +614,7 @@ class _ChannelListState extends State<ChannelList> {
             onTap: onPeople,
           ),
         ...channelSections(server).expand(section),
-        const SizedBox(height: 18),
+        SizedBox(height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)
           ListButton(
             icon: Icons.settings_outlined,

@@ -396,7 +396,7 @@ class _StreamsViewState extends State<StreamsView> {
       final running = list.running.where(isHere).toList();
       final ended = list.ended.where(isHere).toList();
       return ListView(
-        padding: const EdgeInsets.fromLTRB(28, 4, 28, 28),
+        padding: context.palette.page(),
         children: [
           if (widget.start case final start?)
             Padding(

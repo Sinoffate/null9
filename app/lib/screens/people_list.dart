@@ -116,7 +116,9 @@ class _PeopleListState extends State<PeopleList> {
                 if (channel != null)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: EdgeInsets.only(
+                        bottom: context.palette.hasShortRows ? 4 : 8,
+                      ),
                       child: Text(
                         'People who can see ${channel.name}',
                         style: TextStyle(
@@ -179,7 +181,7 @@ class _Title extends StatelessWidget {
     final palette = context.palette;
     final colour = isOnList ? palette.listMuted : palette.muted;
     final title = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.symmetric(vertical: palette.hasShortRows ? 4 : 8),
       child: Row(
         children: [
           Expanded(
@@ -243,16 +245,30 @@ class _Person extends StatelessWidget {
     final colour = isOnList
         ? palette.roleOnList(role?.color) ?? palette.listText
         : palette.roleOnMain(role?.color) ?? palette.text;
-    return MergeSemantics(
+    final isShort = palette.hasShortRows;
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
+    final name = isMe ? '${member.displayName} (you)' : member.displayName;
+    final username = '@${member.username}';
+    // Says the role in words too, for whoever cannot tell the colours apart.
+    final about = [username, ?role?.name].join(', ');
+    final big = TextStyle(fontSize: 16, color: colour);
+    final small = TextStyle(
+      fontSize: 13,
+      color: isOnList ? palette.listMuted : palette.muted,
+    );
+    Widget line(String text, TextStyle style) =>
+        Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
+    final row = MergeSemantics(
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
           borderRadius: palette.corners,
           onTap: () => showProfile(context, member.id),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Container(
+            constraints: BoxConstraints(minHeight: isTouch ? 48 : 0),
+            padding: EdgeInsets.symmetric(vertical: isShort ? 3 : 5),
             child: Row(
-              spacing: 11,
+              spacing: isShort ? 9 : 11,
               children: [
                 // Only the picture, so that the name stays easy to read.
                 Opacity(
@@ -260,30 +276,44 @@ class _Person extends StatelessWidget {
                   child: PersonPicture(
                     id: member.id,
                     name: member.displayName,
-                    size: 30,
+                    size: isShort ? 24 : 30,
                   ),
                 ),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isMe
-                            ? '${member.displayName} (you)'
-                            : member.displayName,
-                        style: TextStyle(fontSize: 16, color: colour),
-                      ),
-                      Text(
-                        // Says the role in words too, for whoever cannot tell the
-                        // colours apart.
-                        ['@${member.username}', ?role?.name].join(', '),
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: isOnList ? palette.listMuted : palette.muted,
+                  child: isShort
+                      ? Row(
+                          spacing: 6,
+                          children: [
+                            Expanded(
+                              child: Row(
+                                spacing: 6,
+                                children: [
+                                  Flexible(flex: 3, child: line(name, big)),
+                                  // Someone could take the name of another person,
+                                  // but not their username.
+                                  if (member.displayName.toLowerCase() !=
+                                      member.username.toLowerCase())
+                                    Flexible(
+                                      flex: 2,
+                                      child: line(username, small),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (role case final role?)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 88),
+                                child: line(role.name, small),
+                              ),
+                          ],
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(name, style: big),
+                            Text(about, style: small),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
                 ),
               ],
             ),
@@ -291,5 +321,12 @@ class _Person extends StatelessWidget {
         ),
       ),
     );
+    return isShort
+        ? Tooltip(
+            message: '${member.displayName}\n$about',
+            waitDuration: const Duration(milliseconds: 500),
+            child: row,
+          )
+        : row;
   }
 }
