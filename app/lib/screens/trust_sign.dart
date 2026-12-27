@@ -8,6 +8,14 @@ import '../theme/palette.dart';
 /// Whether a sign stands on the list of channels, which has colours of its own.
 enum SignPlace { list, window }
 
+/// What stands beside someone whose sound did not pass the check for a while.
+const soundBlocked = 'Sound off, encryption not confirmed';
+
+/// Whether [trust] has a sign outside the window about the call. The rest is normal, and
+/// that window has it in words.
+bool standsOut(DeviceTrust trust) =>
+    trust.isWarning || trust == DeviceTrust.verified;
+
 /// What the app knows about [person]'s device, in words.
 String trustWords(CodeChecks checks, CallPerson person) {
   final before = checks.verifiedInstead(person)?.name;
@@ -16,8 +24,8 @@ String trustWords(CodeChecks checks, CallPerson person) {
       final old? => 'Verified as $old, now called ${person.name}',
       null => 'Verified',
     },
-    DeviceTrust.notVerified => 'Not verified',
-    DeviceTrust.newDevice => 'On a new device',
+    DeviceTrust.notVerified => 'Code not compared',
+    DeviceTrust.newDevice => 'On a new device. Code not compared',
     DeviceTrust.otherDevice => 'Not the device you verified',
     DeviceTrust.sameName => 'May not be ${before ?? person.name}',
     DeviceTrust.removed => 'You removed this device',
@@ -30,8 +38,8 @@ Color trustColour(Palette palette, DeviceTrust trust, SignPlace place) {
   final isList = place == SignPlace.list;
   return switch (trust) {
     DeviceTrust.verified => isList ? palette.listText : palette.text,
-    DeviceTrust.notVerified => isList ? palette.listMuted : palette.muted,
-    DeviceTrust.newDevice => isList ? palette.listAccent : palette.warning,
+    DeviceTrust.notVerified ||
+    DeviceTrust.newDevice => isList ? palette.listMuted : palette.muted,
     _ => isList ? palette.listDanger : palette.danger,
   };
 }

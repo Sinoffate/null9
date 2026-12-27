@@ -122,12 +122,14 @@ void main() {
   });
 
   test('clear every tick when one device takes the place of another', () {
-    show('1', [ben]);
-    mark(ben, '1');
-    final other = person('ben:1', 'x');
-    show('2', [other]);
-    expect(checks.comparedCount, 0);
-    expect(checks.warnings, [other]);
+    fakeAsync((time) {
+      show('1', [ben]);
+      mark(ben, '1');
+      show('2', [person('ben:1', 'x')]);
+      expect(checks.comparedCount, 0);
+      expect(checks.news, 'ben joined on a new device');
+      time.flushTimers();
+    });
   });
 
   test('clear every tick when the group starts again', () {
@@ -217,32 +219,46 @@ void main() {
     });
   });
 
-  test('warn about a new device until it is compared or gone', () {
-    final phone = person('ben:2', 'b2');
-    show('1', [ben]);
-    show('2', [ben, phone]);
-    expect(checks.warnings, [phone]);
-    expect(checks.isNew(phone), isTrue);
-    mark(phone, '2');
-    expect(checks.warnings, isEmpty);
-    final third = person('ben:3', 'b3');
-    show('3', [ben, third]);
-    expect(checks.warnings, [third]);
-    show('4', [ben]);
-    expect(checks.warnings, isEmpty);
+  test('tell of a new device for a moment, without a warning', () {
+    fakeAsync((time) {
+      final phone = person('ben:2', 'b2');
+      show('1', [ben]);
+      show('2', [ben, phone]);
+      expect(checks.isNew(phone), isTrue);
+      expect(checks.warnings, isEmpty);
+      expect(checks.hasWarning, isFalse);
+      expect(checks.news, 'ben joined on a new device');
+      show('3', [ben, phone, person('ben:3', 'b3'), tess]);
+      expect(checks.news, 'tess joined. ben and ben joined on new devices');
+      time.elapse(const Duration(seconds: 10));
+      expect(checks.news, isNull);
+      expect(checks.trustOf(phone), DeviceTrust.newDevice);
+    });
+  });
+
+  test('tell of new devices that were in the call first', () async {
+    await known.saw({('ben', 'old')});
+    fakeAsync((time) {
+      show('1', [ben, tess]);
+      expect(checks.news, 'ben is on a new device');
+      time.flushTimers();
+    });
   });
 
   test('close one message at a time, until there is something else', () async {
     final phone = person('ben:2', 'b2');
-    final eve = person('eve:1', 'e');
-    await known.saw({('eve', 'old')});
-    show('1', [ben]);
-    show('2', [ben, phone, eve]);
-    expect(checks.warnings, [phone, eve]);
+    await known.verify(
+      userId: 'ben',
+      deviceKey: 'b',
+      name: 'ben',
+      username: 'ben.name',
+    );
+    final other = person('ben:3', 'b3');
+    show('1', [ben, phone, other]);
+    expect(checks.warnings, [phone, other]);
     checks.dismissWarning(phone);
-    expect(checks.warnings, [eve]);
-    show('3', [ben, phone, eve]);
-    expect(checks.warnings, [eve]);
+    expect(checks.warnings, [other]);
+    expect(checks.verifiedInstead(ben), isNull);
     // More serious than what was closed.
     await known.verify(
       userId: 'tess',
@@ -250,10 +266,12 @@ void main() {
       name: 'Tess',
       username: 'tess',
     );
-    expect(checks.warnings, [phone, eve]);
+    expect(checks.warnings, [phone, other]);
     expect(checks.verifiedInstead(phone)?.name, 'Tess');
-    expect(checks.verifiedInstead(eve), isNull);
     checks.dismissWarning(phone);
+    checks.dismissWarning(other);
+    expect(checks.warnings, isEmpty);
+    expect(checks.hasWarning, isTrue, reason: 'closing solves nothing');
     state.value = const CallState();
     show('4', [ben, phone]);
     expect(checks.warnings, [phone], reason: 'the next call warns again');
@@ -273,14 +291,15 @@ void main() {
     await known.saw({('eve', 'old')});
     show('1', [ben, orrin, eve, tess]);
     expect(checks.sorted, [tess, eve, orrin, ben]);
-    expect(checks.verifiedCount, 1);
   });
 
-  test('warn about another device on your own account', () {
-    show('1');
-    final other = person('ann:2', 'a2');
-    show('2', [other]);
-    expect(checks.warnings, [other]);
+  test('tell of another device on your own account', () {
+    fakeAsync((time) {
+      show('1');
+      show('2', [person('ann:2', 'a2')]);
+      expect(checks.news, 'ann joined on a new device');
+      time.flushTimers();
+    });
   });
 
   test('forget everything after the call', () {
@@ -342,18 +361,10 @@ void main() {
       expect(checks.trustOf(ben), DeviceTrust.notVerified);
       expect(await checks.confirm(check), isTrue);
       expect(checks.trustOf(ben), DeviceTrust.verified);
-      expect(checks.isAllVerified, isFalse);
-      await checks.confirm(checks.checkOf(tess)!);
-      expect(checks.isAllVerified, isTrue);
 
       state.value = const CallState();
       known = await openKnown();
       expect(known.trustOf('ben', 'b'), DeviceTrust.verified);
-    });
-
-    test('is not done for nobody', () {
-      show('1');
-      expect(checks.isAllVerified, isFalse);
     });
 
     test('is not done by comparing the call code', () {
@@ -393,12 +404,12 @@ void main() {
       expect(checks.checkOf(eve), isNull);
     });
 
-    test('ends the warning about a new device', () async {
+    test('warns about their other device', () async {
       show('1', [ben]);
       final phone = person('ben:2', 'b2');
       personCodes['ben:2'] = 'code of the phone';
       show('2', [ben, phone]);
-      expect(checks.warnings, [phone]);
+      expect(checks.warnings, isEmpty);
       await checks.confirm(checks.checkOf(phone)!);
       // Now the first one is not the device that was verified.
       expect(checks.warnings, [ben]);
@@ -430,7 +441,6 @@ void main() {
       show('1', [ben]);
       expect(checks.trustOf(ben), DeviceTrust.notVerified);
       show('2', [ben, phone]);
-      expect(checks.warnings, [phone]);
       expect(checks.trustOf(phone), DeviceTrust.newDevice);
     });
 

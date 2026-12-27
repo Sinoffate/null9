@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_key_link.dart';
+import '../call/call_service.dart';
+import '../call/encryption_status.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/server_settings.dart';
 import '../state/session.dart';
@@ -59,20 +61,38 @@ class ChannelList extends StatelessWidget {
       (id, session.nameOf(id), caller),
   ]..sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
 
-  /// What the app knows about someone in this person's own call, and in words. That is
-  /// about their most doubtful device, because all of them are one row here. Without a
-  /// device in the call's encryption there is nothing to know yet.
-  (DeviceTrust?, String)? _trustOf(Channel channel, String userId) {
+  /// What stands beside someone in this person's own call. That is about their most
+  /// doubtful device, because all of them are one row here. Nothing means that nothing was
+  /// found, and the window about the call has the rest.
+  _CallerSign? _signOf(Channel channel, String userId) {
     if (channel.id != session.callChannel?.id || userId == session.account.id) {
+      return null;
+    }
+    final state = session.calls.state.value;
+    // Nothing is known about anyone yet.
+    if (state.phase == CallPhase.idle || state.phase == CallPhase.joining) {
       return null;
     }
     final checks = session.codeChecks;
     final person = checks.sorted
         .where((person) => person.userId == userId)
         .firstOrNull;
-    return person == null
-        ? (null, 'Connecting')
-        : (checks.trustOf(person), trustWords(checks, person));
+    if (person == null) {
+      return (trust: null, isBlocked: false, words: 'Connecting');
+    }
+    final isBlocked = EncryptionStatus.of(state).blocked
+        .any((one) => !one.isShare && one.id.split(':').first == userId);
+    final trust = checks.trustOf(person);
+    final hasSign = standsOut(trust);
+    if (!hasSign && !isBlocked) return null;
+    return (
+      trust: hasSign ? trust : null,
+      isBlocked: isBlocked,
+      words: [
+        if (isBlocked) soundBlocked,
+        if (hasSign) trustWords(checks, person),
+      ].join('. '),
+    );
   }
 
   @override
@@ -114,13 +134,16 @@ class ChannelList extends StatelessWidget {
         ),
         for (final (id, name, caller) in _callersOf(channel))
           ListenableBuilder(
-            listenable: session.codeChecks,
+            listenable: Listenable.merge([
+              session.codeChecks,
+              session.calls.state,
+            ]),
             builder: (_, _) => _CallerRow(
               id: id,
               name: name,
               caller: caller,
               channel: channel,
-              trust: _trustOf(channel, id),
+              sign: _signOf(channel, id),
             ),
           ),
       ],
@@ -248,6 +271,8 @@ class _ChannelRow extends StatelessWidget {
   }
 }
 
+typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
+
 /// Someone in the call in a voice channel.
 class _CallerRow extends StatelessWidget {
   const _CallerRow({
@@ -255,7 +280,7 @@ class _CallerRow extends StatelessWidget {
     required this.name,
     required this.caller,
     required this.channel,
-    this.trust,
+    this.sign,
   });
 
   final String id;
@@ -264,7 +289,7 @@ class _CallerRow extends StatelessWidget {
   final Channel channel;
 
   /// Null outside this person's own call.
-  final (DeviceTrust?, String)? trust;
+  final _CallerSign? sign;
 
   @override
   Widget build(BuildContext context) {
@@ -277,7 +302,7 @@ class _CallerRow extends StatelessWidget {
       label: [
         name,
         'in ${channel.name}',
-        if (trust case (_, final words)?) words,
+        ?this.sign?.words,
         if (caller.isSharing) 'sharing a screen',
         if (caller.isMuted) 'muted by a moderator',
         if (isLeaving) 'not yet removed',
@@ -300,8 +325,9 @@ class _CallerRow extends StatelessWidget {
                       style: TextStyle(fontSize: 15, color: palette.listMuted),
                     ),
                   ),
-                  if (trust case (final trust, final words)?)
-                    if (trust == null)
+                  if (this.sign
+                      case (:final trust, :final isBlocked, :final words)?)
+                    if (trust == null && !isBlocked)
                       Text(
                         words,
                         style: TextStyle(
@@ -312,11 +338,13 @@ class _CallerRow extends StatelessWidget {
                     else
                       Tooltip(
                         message: words,
-                        child: TrustIcon(
-                          trust,
-                          place: SignPlace.list,
-                          size: 16,
-                        ),
+                        child: isBlocked || trust == null
+                            ? Icon(
+                                Icons.warning_amber_rounded,
+                                size: 16,
+                                color: palette.listDanger,
+                              )
+                            : TrustIcon(trust, place: SignPlace.list, size: 16),
                       ),
                 ],
               ),

@@ -21,6 +21,7 @@ import '../theme/palette.dart';
 import '../ui/raise_window.dart';
 import '../updates/update_checks.dart';
 import 'call_bar.dart';
+import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
 import 'parts.dart';
@@ -263,14 +264,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // With large text, several of them would push everything else off a phone.
     builder: (context, _) => ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.35,
       ),
       child: SingleChildScrollView(
         child: Column(
           children: [
             for (final (notice, onDismiss) in [
               (widget.app.notice, widget.app.dismissNotice),
-              (_session.callNotice, _session.dismissCallNotice),
               (_session.voice.notice, _session.voice.dismissNotice),
             ])
               if (notice != null)
@@ -284,6 +284,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+            if (_session.callNotice != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                child: CallEnded(session: _session),
+              ),
+            BlockedNotes(session: _session),
             TrustNote(checks: _session.codeChecks),
             if (widget.updates.hasNews)
               Padding(

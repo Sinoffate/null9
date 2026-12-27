@@ -74,6 +74,10 @@ void main() {
     Size size = const Size(1440, 900),
     bool isSignedIn = true,
   }) async {
+    // A ring that turns would never let the test go on.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     tester.view
       ..physicalSize = size
       ..devicePixelRatio = 1;
@@ -158,49 +162,74 @@ void main() {
 
   /// Opens the window that compares a code with [tess].
   Future<void> openTess(WidgetTester tester) async {
-    await tapOn(tester, find.text('None of 1 verified'));
-    await tapOn(tester, button('Verify'));
+    await tapOn(tester, find.text('Encrypted'));
+    await tapOn(tester, button('Compare codes'));
   }
 
-  group('one sign for the call', () {
-    _testDesktop('counts, and says when everyone is verified', (tester) async {
+  group('the window behind the sign', () {
+    _testDesktop('has everyone in words, and asks for nothing', (tester) async {
       await open(tester);
-      await join(tester, [tess, vee]);
-      expect(find.text('None of 2 verified'), findsOneWidget);
+      await known.saw({('orrin', 'an older key')});
       await verified('vee', 'Vee', 'key of vee:1');
-      await tester.pumpAndSettle();
-      expect(find.text('1 of 2 verified'), findsOneWidget);
-      final checks = app.session!.codeChecks;
-      checks.mark(tess, seen: '1', matches: true);
-      await tester.pumpAndSettle();
-      expect(find.text('Code compared'), findsWidgets);
-      await verified('tess', 'Tess', 'key of tess:1');
-      await tester.pumpAndSettle();
-      expect(find.text('Everyone verified'), findsOneWidget);
+      await join(tester, [tess, vee, orrin]);
+      // A normal call has one sign, and nothing to do.
+      expect(find.text('Check who is here'), findsNothing);
+      expect(find.byTooltip('Close this message'), findsNothing);
+      expect(words('compared'), findsNothing);
+      await tapOn(tester, find.text('Encrypted'));
+      expect(find.text('This call is encrypted'), findsOneWidget);
+      final inWindow = find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text('Verified'),
+      );
+      expect(inWindow, findsOneWidget);
+      expect(find.text('Code not compared'), findsOneWidget);
+      expect(find.text('On a new device. Code not compared'), findsOneWidget);
+      expect(button('Compare codes'), findsNWidgets(2));
+      expect(words('Optional:'), findsOneWidget);
     });
 
-    _testDesktop('puts a warning before everything', (tester) async {
+    _testDesktop('has those who are still connecting', (tester) async {
+      await open(tester);
+      await join(tester, [
+        tess,
+        const CallPerson(
+          id: 'dax:1',
+          name: 'Dax',
+          isMe: false,
+          isMuted: true,
+          isEncrypted: false,
+        ),
+      ]);
+      await tapOn(tester, find.text('Encrypted'));
+      expect(find.text('Connecting'), findsOneWidget);
+    });
+
+    _testDesktop('opens from a warning too', (tester) async {
       await open(tester);
       await verified('vee', 'Vee', 'an older key');
       await join(tester, [tess, vee]);
+      expect(find.text('Encrypted'), findsOneWidget);
       expect(find.text('Check who is here'), findsOneWidget);
       await tapOn(tester, find.byTooltip('Close this message'));
       expect(words('not the device of'), findsNothing);
       expect(find.text('Check who is here'), findsOneWidget);
       await tapOn(tester, find.text('Check who is here'));
-      expect(find.text('Who is in this call'), findsOneWidget);
+      expect(find.text('This call is encrypted'), findsOneWidget);
       final warned = tester.getTopLeft(find.text('Vee').last).dy;
       expect(warned, lessThan(tester.getTopLeft(find.text('Tess').last).dy));
     });
 
-    _testDesktop('is not there for someone alone', (tester) async {
+    _testDesktop('says when nobody else is here', (tester) async {
       await open(tester);
       await join(tester, []);
-      expect(words('verified'), findsNothing);
+      await tapOn(tester, find.text('Encrypted'));
+      expect(find.text('Nobody else is here.'), findsOneWidget);
+      expect(words('Optional:'), findsNothing);
     });
   });
 
-  _testDesktop('everyone in this call has a sign in the list', (tester) async {
+  _testDesktop('the list of channels shows who stands out', (tester) async {
     await open(tester);
     await verified('vee', 'Vee', 'key of vee:1');
     await join(tester, [tess, vee]);
@@ -220,10 +249,8 @@ void main() {
       },
     });
     await tester.pumpAndSettle();
-    expect(
-      find.bySemanticsLabel('Tess, in Workshop, Not verified'),
-      findsOneWidget,
-    );
+    // Nothing was found, and no code was compared.
+    expect(find.bySemanticsLabel('Tess, in Workshop'), findsOneWidget);
     expect(find.bySemanticsLabel('Vee, in Workshop, Verified'), findsOneWidget);
     // The server lists them, but they are not in the encryption.
     expect(
@@ -234,7 +261,7 @@ void main() {
     expect(find.byTooltip('Verified'), findsOneWidget);
     calls.state.value = const CallState();
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Tess, in Workshop'), findsOneWidget);
+    expect(find.bySemanticsLabel('Vee, in Workshop'), findsOneWidget);
   });
 
   group('comparing a code', () {
@@ -242,7 +269,7 @@ void main() {
       await open(tester);
       await join(tester, [tess]);
       await openTess(tester);
-      expect(find.text('Verify Tess'), findsOneWidget);
+      expect(find.text('Compare codes with Tess'), findsOneWidget);
       expect(find.text('Username tess.l'), findsOneWidget);
       for (final group in _code.split(' ')) {
         expect(find.text(group), findsOneWidget);
@@ -258,14 +285,14 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(words("This device of Tess's"), findsNothing);
-      expect(find.text('Everyone verified'), findsOneWidget);
+      expect(app.session!.codeChecks.hasWarning, isFalse);
     });
 
     _testDesktop('takes no answer in the first moment', (tester) async {
       await open(tester);
       await join(tester, [tess]);
-      await tapOn(tester, find.text('None of 1 verified'));
-      await tester.tap(button('Verify'));
+      await tapOn(tester, find.text('Encrypted'));
+      await tester.tap(button('Compare codes'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(isOn(tester, 'Codes match'), isFalse);
@@ -352,8 +379,8 @@ void main() {
     _testDesktop('ends when they leave', (tester) async {
       await open(tester);
       await join(tester, [tess, vee]);
-      await tapOn(tester, find.text('None of 2 verified'));
-      await tapOn(tester, button('Verify').first);
+      await tapOn(tester, find.text('Encrypted'));
+      await tapOn(tester, button('Compare codes').first);
       show([vee], code: '2');
       await tester.pumpAndSettle();
       expect(words('Tess left the call. Nothing was saved.'), findsOneWidget);
@@ -384,9 +411,9 @@ void main() {
       calls.personCodes.clear();
       await open(tester);
       await join(tester, [tess]);
-      await tapOn(tester, find.text('None of 1 verified'));
+      await tapOn(tester, find.text('Encrypted'));
       expect(find.text('Not possible right now'), findsOneWidget);
-      expect(isOn(tester, 'Verify'), isFalse);
+      expect(isOn(tester, 'Compare codes'), isFalse);
     });
 
     for (final scale in [1.0, 2.0]) {
@@ -412,9 +439,9 @@ void main() {
         await expectLater(tester, meetsGuideline(textContrastGuideline));
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
         await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-        await tester.ensureVisible(button('Verify'));
+        await tester.ensureVisible(button('Compare codes'));
         await tester.pumpAndSettle();
-        await tapOn(tester, button('Verify'));
+        await tapOn(tester, button('Compare codes'));
         expect(tester.takeException(), isNull);
         await tester.pump(const Duration(seconds: 1));
         await tester.scrollUntilVisible(
@@ -470,7 +497,7 @@ void main() {
       expect(words('You verified Vee on 3 December, on another'), findsOne);
       await tapOn(tester, button('Compare codes'));
       expect(find.text('Is this Vee?'), findsNothing);
-      expect(find.text('Verify Vee'), findsOneWidget);
+      expect(find.text('Compare codes with Vee'), findsOneWidget);
       await tapOn(tester, button('Cancel'));
       await tapOn(tester, button('Look closer'));
       await tapOn(tester, button('Open verified people'));
@@ -515,7 +542,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tapOn(tester, button('Codes match'));
       await tapOn(tester, button('Done'));
-      expect(find.text('Everyone verified'), findsOneWidget);
+      expect(app.session!.codeChecks.hasWarning, isFalse);
       expect(words('a device that you removed'), findsNothing);
       // Also for the next start of the app.
       final later = knownDevices();
@@ -523,14 +550,17 @@ void main() {
       expect(later.trustOf('orrin', 'key of orrin:1'), DeviceTrust.verified);
     });
 
-    _testDesktop('about a new device leads to comparing', (tester) async {
+    _testDesktop('never comes for a new device of someone else', (
+      tester,
+    ) async {
       await open(tester);
       await known.saw({('orrin', 'an older key')});
       await join(tester, [orrin]);
-      expect(words('Orrin is on a new device.'), findsOneWidget);
-      expect(find.text('None of 1 verified'), findsOneWidget);
-      await tapOn(tester, button('Verify'));
-      expect(find.text('Verify Orrin'), findsOneWidget);
+      expect(find.text('Orrin is on a new device'), findsOneWidget);
+      expect(find.text('Check who is here'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Orrin is on a new device'), findsNothing);
     });
   });
 

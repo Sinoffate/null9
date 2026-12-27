@@ -13,6 +13,7 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show canShare;
+import 'call_errors.dart';
 import 'hold_to_talk.dart';
 import 'parts.dart';
 import 'trust_sign.dart';
@@ -122,6 +123,7 @@ class _JoinState extends State<_Join> {
   }
 }
 
+/// The call while this person is in it, or on their way in.
 class _InCall extends StatelessWidget {
   const _InCall({
     required this.session,
@@ -135,12 +137,56 @@ class _InCall extends StatelessWidget {
   final CallState state;
   final CallVolumes volumes;
 
+  /// Everyone whom the server lists, because nothing else is known yet.
+  List<Widget> _waitingFor(BuildContext context) {
+    final me = session.account;
+    final palette = context.palette;
+    return [
+      for (final (id, name, words) in [
+        for (final id in session.callers(channel.id).keys)
+          if (id != me.id) (id, session.nameOf(id), 'In the call'),
+        (me.id, '${me.displayName} (you)', 'Joining'),
+      ])
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          child: Row(
+            spacing: 19,
+            children: [
+              Avatar(id: id, name: name),
+              Expanded(
+                child: MergeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        words,
+                        style: TextStyle(fontSize: 14, color: palette.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final voice = session.voice;
     final calls = session.calls;
     final maySpeak = state.maySpeak && !channel.isMutedHere;
+    final isJoining =
+        state.phase == CallPhase.joining || state.phase == CallPhase.idle;
     final about = [
       if (state.delay case final delay?)
         Text(
@@ -172,6 +218,14 @@ class _InCall extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
+          if (isJoining)
+            const CallMessage(
+              isError: false,
+              title: 'Checking encryption',
+              text:
+                  'Your microphone is off and you hear nothing until this is '
+                  'done. It usually takes a moment.',
+            ),
           if (state.phase == CallPhase.reconnecting)
             const Note(
               text:
@@ -198,22 +252,27 @@ class _InCall extends StatelessWidget {
                     )
                   : Center(
                       child: Text(
-                        'Checking encryption on what ${share.name} shares',
+                        state.overdue.contains(share.id)
+                            ? 'Screen off, encryption not confirmed'
+                            : 'Checking encryption on what ${share.name} shares',
                       ),
                     ),
             ),
           Expanded(
             child: ListView(
               children: [
-                for (final person in state.people)
-                  _Person(
-                    session: session,
-                    channel: channel,
-                    person: person,
-                    state: state,
-                    volumes: volumes,
-                    checks: session.codeChecks,
-                  ),
+                if (isJoining)
+                  ..._waitingFor(context)
+                else
+                  for (final person in state.people)
+                    _Person(
+                      session: session,
+                      channel: channel,
+                      person: person,
+                      state: state,
+                      volumes: volumes,
+                      checks: session.codeChecks,
+                    ),
                 CallLimits(session: session, channel: channel),
                 // The button to talk needs the room below the list.
                 if (voice.usesButton)
@@ -236,7 +295,11 @@ class _InCall extends StatelessWidget {
             TalkButton(
               voice: voice,
               state: state,
-              refusal: maySpeak ? null : session.muteReason(channel),
+              refusal: isJoining
+                  ? 'You can talk once this is done'
+                  : maySpeak
+                  ? null
+                  : session.muteReason(channel),
             ),
             if (!hasLargeText(context))
               Padding(
@@ -275,8 +338,13 @@ class _Person extends StatelessWidget {
     final volume = (person.volume * 100).round();
     final caller = session.callers(channel.id)[person.userId];
     final maySpeak = state.maySpeak && !channel.isMutedHere;
-    final hasSign =
+    final hasKeys =
         !person.isMe && checks.code != null && person.deviceKey != null;
+    final trust = checks.trustOf(person);
+    // The rest is in the window behind "Encrypted".
+    final hasSign = hasKeys && standsOut(trust);
+    final isClosed = !person.isEncrypted && !person.isMuted;
+    final isBlocked = isClosed && state.overdue.contains(person.id);
     final about = [
       if (isTalking) 'Talking',
       // Known only for this device.
@@ -294,10 +362,8 @@ class _Person extends StatelessWidget {
       if (!person.isConnected) 'Can listen, but is not connected',
       if (checks.code != null && person.deviceKey == null)
         'Cannot listen yet, no keys',
-      // Always about others who have keys, so that nobody goes without a sign.
       if (hasSign) trustWords(checks, person),
-      if (!person.isEncrypted && !person.isMuted)
-        'Blocked until encryption is checked',
+      if (isClosed && !isBlocked) 'Checking encryption',
       if (volume != 100) 'Volume $volume%',
     ].join('. ');
     return Padding(
@@ -337,17 +403,35 @@ class _Person extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (hasSign)
-                      TrustIcon(
-                        checks.trustOf(person),
-                        place: SignPlace.window,
-                      ),
+                    if (hasSign) TrustIcon(trust, place: SignPlace.window),
                   ],
                 ),
-                Text(
-                  about,
-                  style: TextStyle(fontSize: 14, color: palette.muted),
-                ),
+                if (isBlocked)
+                  Row(
+                    spacing: 6,
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: palette.danger,
+                      ),
+                      Flexible(
+                        child: Text(
+                          soundBlocked,
+                          style: TextStyle(fontSize: 14, color: palette.danger),
+                        ),
+                      ),
+                    ],
+                  ),
+                if (about.isNotEmpty || !isBlocked)
+                  Text(
+                    about.isNotEmpty
+                        ? about
+                        : person.isMe && state.isMicrophoneOpen
+                        ? 'Mic on'
+                        : 'Listening',
+                    style: TextStyle(fontSize: 14, color: palette.muted),
+                  ),
               ],
             ),
           ),
@@ -357,22 +441,18 @@ class _Person extends StatelessWidget {
               userId: person.userId,
               call: channel,
               before: [
-                if (hasSign && checks.trustOf(person) != DeviceTrust.verified)
+                if (hasKeys && trust != DeviceTrust.verified)
                   MenuItemButton(
                     leadingIcon: TrustIcon(
-                      checks.trustOf(person),
+                      trust,
                       place: SignPlace.window,
                       size: 24,
                     ),
-                    onPressed:
-                        checks.trustOf(person).isWarning ||
-                            checks.checkOf(person) != null
+                    onPressed: trust.isWarning || checks.checkOf(person) != null
                         ? () => lookAt(context, person)
                         : null,
                     child: Text(
-                      checks.trustOf(person).isWarning
-                          ? 'Look closer'
-                          : 'Verify',
+                      trust.isWarning ? 'Look closer' : 'Compare codes',
                     ),
                   ),
                 MenuItemButton(

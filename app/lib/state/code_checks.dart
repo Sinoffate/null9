@@ -10,6 +10,30 @@ import 'known_devices.dart';
 /// because the key alone does not say whom someone compared the code with.
 typedef _Device = (String id, String key);
 
+/// What there is to say about a device for a moment.
+enum _News {
+  joined,
+  isBack,
+  joinedOnNew,
+
+  /// It was here first, and is new since an earlier call.
+  isOnNew;
+
+  String about(List<String> names) {
+    final isOne = names.length == 1;
+    final all = isOne
+        ? names.single
+        : '${names.take(names.length - 1).join(', ')} and ${names.last}';
+    final device = isOne ? 'a new device' : 'new devices';
+    return switch (this) {
+      joined => '$all joined',
+      isBack => '$all ${isOne ? 'is' : 'are'} back',
+      joinedOnNew => '$all joined on $device',
+      isOnNew => '$all ${isOne ? 'is' : 'are'} on $device',
+    };
+  }
+}
+
 /// Everything on screen while two people compare their code. The code itself changes when
 /// either of their devices does.
 typedef PersonCheck = ({
@@ -61,15 +85,18 @@ class CodeChecks extends ChangeNotifier {
   /// left out, because someone who listens in secret can arrive together with others.
   String? get news {
     final parts = [
-      for (final isBack in [false, true])
-        if (_news.values.where((one) => one.isBack == isBack).toList()
-            case final some when some.isNotEmpty)
-          _sentence([for (final one in some) one.name], isBack: isBack),
+      for (final what in _News.values)
+        if ([
+              for (final one in _news.values)
+                if (one.what == what) one.name,
+            ]
+            case final names when names.isNotEmpty)
+          what.about(names),
     ];
     return parts.isEmpty ? null : parts.join('. ');
   }
 
-  final Map<_Device, ({String name, bool isBack, Timer ends})> _news = {};
+  final Map<_Device, ({String name, _News what, Timer ends})> _news = {};
 
   /// Everyone in the call, also this person.
   List<CallPerson> _people = const [];
@@ -94,12 +121,16 @@ class CodeChecks extends ChangeNotifier {
 
   int get comparedCount => _others.where(isCompared).length;
 
-  /// Everyone whose device is new or needs a warning, unless the person closed that
-  /// message in this call. The most serious one is first.
+  /// Whether something is wrong with anyone here, or may well be. Closing a message about
+  /// them does not change that.
+  bool get hasWarning => _others.any((person) => trustOf(person).isWarning);
+
+  /// Everyone who needs a warning, unless the person closed that message in this call. The
+  /// most serious one is first.
   List<CallPerson> get warnings => [
     for (final person in sorted)
       if (trustOf(person) case final trust
-          when (trust.isWarning || trust == DeviceTrust.newDevice) &&
+          when trust.isWarning &&
               !_dismissed.contains((_device(person), trust)))
         person,
   ];
@@ -165,7 +196,6 @@ class CodeChecks extends ChangeNotifier {
       return;
     }
     matches ? _compared.add(device) : _compared.remove(device);
-    if (matches) _dismissed.add((device, DeviceTrust.newDevice));
     notifyListeners();
   }
 
@@ -178,9 +208,6 @@ class CodeChecks extends ChangeNotifier {
     null => DeviceTrust.notVerified,
   };
 
-  int get verifiedCount =>
-      _others.where((person) => trustOf(person) == DeviceTrust.verified).length;
-
   /// Whom the person verified before, and why that makes them warn about [person]. Null if
   /// it does not.
   VerifiedDevice? verifiedInstead(CallPerson person) =>
@@ -191,11 +218,6 @@ class CodeChecks extends ChangeNotifier {
 
   /// What is wrong with the list of verified people, if anything is.
   KnownDevicesProblem? get knownProblem => _known.problem;
-
-  /// Whether every other device that has the keys was verified.
-  bool get isAllVerified =>
-      _others.isNotEmpty &&
-      _others.every((person) => trustOf(person) == DeviceTrust.verified);
 
   /// The name that [person] was verified under, if they have another one now.
   String? oldNameOf(CallPerson person) {
@@ -317,28 +339,29 @@ class CodeChecks extends ChangeNotifier {
     final hasOthers = seen.isNotEmpty;
     seen.add(key);
     // Those who were here before us did not arrive.
-    if (_isFirst) return;
-    if (!isKnown && hasOthers && !_known.hasMet(person.userId, key)) {
+    if (!_isFirst &&
+        !isKnown &&
+        hasOthers &&
+        !_known.hasMet(person.userId, key)) {
       _new.add(device);
-      return;
     }
+    final trust = trustOf(person);
+    final isOnNew = trust == DeviceTrust.newDevice;
+    // It gets a warning, or was here first and is as before.
+    if (trust.isWarning && isNew(person) || _isFirst && !isOnNew) return;
     _news.remove(device)?.ends.cancel();
     _news[device] = (
       name: personName(person),
-      isBack: isKnown,
+      what: switch (null) {
+        _ when isKnown => _News.isBack,
+        _ when !isOnNew => _News.joined,
+        _ => _isFirst ? _News.isOnNew : _News.joinedOnNew,
+      },
       ends: Timer(_newsFor, () {
         _news.remove(device);
         notifyListeners();
       }),
     );
-  }
-
-  static String _sentence(List<String> names, {required bool isBack}) {
-    final all = names.length == 1
-        ? names.single
-        : '${names.take(names.length - 1).join(', ')} and ${names.last}';
-    if (!isBack) return '$all joined';
-    return '$all ${names.length == 1 ? 'is' : 'are'} back';
   }
 
   void _dropNews() {

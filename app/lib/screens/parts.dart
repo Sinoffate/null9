@@ -174,15 +174,20 @@ class Note extends StatelessWidget {
     required this.text,
     this.icon = Icons.warning_amber_rounded,
     this.action,
+    this.isError = false,
   });
 
   final String text;
   final IconData icon;
   final Widget? action;
 
+  /// Whether something went wrong, and not only needs a look.
+  final bool isError;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final colour = isError ? palette.danger : palette.warning;
     return Semantics(
       container: true,
       liveRegion: true,
@@ -190,12 +195,12 @@ class Note extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: palette.main,
-          border: Border.all(color: palette.warning),
+          border: Border.all(color: colour),
           borderRadius: palette.corners,
         ),
         child: Row(
           children: [
-            Icon(icon, color: palette.warning),
+            Icon(icon, color: colour),
             const SizedBox(width: 12),
             Expanded(
               child: Text(

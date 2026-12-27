@@ -61,6 +61,18 @@ class ReadMark {
   final int seq;
 }
 
+/// A call that could not be joined, or that ended by itself.
+typedef FailedCall = ({
+  String serverId,
+  String channelId,
+
+  /// Whether the person was in the call before it went wrong.
+  bool wasIn,
+
+  /// Set if it is about encryption.
+  CallTrouble? trouble,
+});
+
 /// Everything the app knows while someone is signed in, kept up to date live.
 class Session extends ChangeNotifier {
   Session({
@@ -1044,25 +1056,71 @@ class Session extends ChangeNotifier {
 
   void dismissCallNotice() => _sayOfCall(null);
 
-  void _sayOfCall(String? notice) {
+  void _sayOfCall(String? notice, {FailedCall? failed}) {
     callNotice = notice;
+    failedCall = failed;
     notifyListeners();
+  }
+
+  /// The call that [callNotice] is about, if it went wrong and not because someone wanted
+  /// that.
+  FailedCall? failedCall;
+
+  /// The channel to join again after something went wrong, or null.
+  Channel? get callToRetry {
+    final failed = failedCall;
+    if (failed == null || _callChannelId != null) return null;
+    final channel = _channel(_details[failed.serverId], failed.channelId);
+    return channel != null && channel.may('connect') ? channel : null;
+  }
+
+  /// Joins the call that went wrong again.
+  Future<void> retryCall() async {
+    final channel = callToRetry;
+    if (channel != null) await _joinIn(failedCall!.serverId, channel);
+  }
+
+  /// Leaves the call and joins it again, so that every check starts anew. Whoever was muted
+  /// stays muted.
+  Future<void> rejoinCall() async {
+    final serverId = _callServerId;
+    final channel = callChannel;
+    if (serverId == null || channel == null) return;
+    await _joinIn(serverId, channel, isMuted: calls.state.value.isMuted);
   }
 
   /// Joins the call in [channel]. If that does not work out, [callNotice] says
   /// why, because the person may have gone elsewhere in the meantime.
   Future<void> joinCall(Channel channel) async {
+    if (_serverId case final serverId?) await _joinIn(serverId, channel);
+  }
+
+  Future<void> _joinIn(
+    String serverId,
+    Channel channel, {
+    bool isMuted = false,
+  }) async {
     _sayOfCall(null);
     final problem = await _tryJoin(
-      _serverId,
+      serverId,
       channel,
-      isMuted: channel.isMutedHere,
+      isMuted: isMuted || channel.isMutedHere,
     );
-    if (problem != null) _sayOfCall(problem);
+    if (problem case (final message, final trouble)) {
+      _sayOfCall(
+        message,
+        failed: (
+          serverId: serverId,
+          channelId: channel.id,
+          wasIn: false,
+          trouble: trouble,
+        ),
+      );
+    }
   }
 
   /// Answers with what went wrong, if anything did.
-  Future<String?> _tryJoin(
+  Future<(String, CallTrouble?)?> _tryJoin(
     String? serverId,
     Channel channel, {
     bool isMuted = false,
@@ -1071,11 +1129,11 @@ class Session extends ChangeNotifier {
       await _joinCall(serverId, channel, isMuted: isMuted);
       return null;
     } on ApiException catch (error) {
-      return error.message;
+      return (error.message, null);
     } on CallAccessException catch (error) {
-      return error.message;
+      return (error.message, null);
     } on CallException catch (error) {
-      return error.message;
+      return (error.message, error.trouble);
     }
   }
 
@@ -1149,6 +1207,7 @@ class Session extends ChangeNotifier {
   }
 
   void _loseCall() {
+    failedCall = null;
     callNotice =
         'You left the call, because its channel is gone or you may no longer '
         'use it.';
@@ -1166,7 +1225,15 @@ class Session extends ChangeNotifier {
     if (_runningJoin != null) return;
     final state = calls.state.value;
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
-    callNotice = state.notice ?? callNotice;
+    if (state.notice case final notice?) {
+      callNotice = notice;
+      failedCall = (
+        serverId: _callServerId!,
+        channelId: _callChannelId!,
+        wasIn: true,
+        trouble: state.trouble,
+      );
+    }
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
     _endCall();
   }
@@ -1258,7 +1325,7 @@ class Session extends ChangeNotifier {
     _sayOfCall(
       problem == null
           ? '$by moved you to ${channel.name}. You are muted until you unmute.'
-          : '$by moved you to ${channel.name}. $problem',
+          : '$by moved you to ${channel.name}. ${problem.$1}',
     );
   }
 

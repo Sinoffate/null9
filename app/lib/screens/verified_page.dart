@@ -77,8 +77,7 @@ class VerifiedPage extends StatelessWidget {
                 Text('Loading…', style: muted)
               else if (_known.isReadable)
                 Text(
-                  'Nobody yet. In a call, open the sign beside Encrypted and '
-                  'press Verify.',
+                  'Nobody yet. In a call, press Encrypted, then Compare codes.',
                   style: muted,
                 ),
               if (kept.isNotEmpty) ...[

@@ -159,7 +159,7 @@ class _VerifyPersonState extends State<_VerifyPerson> {
 
   @override
   Widget build(BuildContext context) {
-    final title = 'Verify $_name';
+    final title = 'Compare codes with $_name';
     final person = _person;
     return switch (_step) {
       _Step.comparing => CallWindow(
@@ -322,7 +322,9 @@ class _VerifyPersonState extends State<_VerifyPerson> {
     _who(context),
     MixedText([
       'Ask $_name to press ',
-      const Strong('Verify'),
+      const Strong('Encrypted'),
+      ' in the call, then ',
+      const Strong('Compare codes'),
       ' beside your name. Then read the code to each other, all twelve groups.',
     ]),
     Container(

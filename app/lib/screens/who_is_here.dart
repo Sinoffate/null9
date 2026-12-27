@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
+import '../call/encryption_status.dart';
 import '../state/code_checks.dart';
 import '../theme/palette.dart';
 import 'call_code.dart';
 import 'call_places.dart';
+import 'encryption_sign.dart';
 import 'parts.dart';
 import 'trust_sign.dart';
 import 'verify_person.dart';
@@ -21,8 +23,7 @@ Future<void> lookAt(BuildContext context, CallPerson person) =>
     ? showCallWindow(context, _Closer(person: person))
     : showVerify(context, person);
 
-/// One sign for everyone in the call. This says nothing about encryption, which has a
-/// sign of its own.
+/// Stands beside the sign for encryption while something is wrong with anyone here.
 class WhoSign extends StatelessWidget {
   const WhoSign({super.key, required this.checks});
 
@@ -32,63 +33,15 @@ class WhoSign extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: checks,
     builder: (context, _) {
-      final others = checks.others;
-      if (checks.code == null || others.isEmpty) return const SizedBox.shrink();
-      final verified = checks.verifiedCount;
-      final (trust, icon, text) = switch (null) {
-        _ when others.any((person) => checks.trustOf(person).isWarning) => (
-          DeviceTrust.wrongPerson,
-          null,
-          'Check who is here',
-        ),
-        _ when checks.isAllVerified => (
-          DeviceTrust.verified,
-          null,
-          'Everyone verified',
-        ),
-        _
-            when others.every(
-              (person) =>
-                  checks.trustOf(person) == DeviceTrust.verified ||
-                  checks.isCompared(person),
-            ) =>
-          (DeviceTrust.verified, Icons.check, 'Code compared'),
-        _ => (
-          DeviceTrust.notVerified,
-          null,
-          '${verified == 0 ? 'None' : verified} of ${others.length} verified',
-        ),
-      };
-      final palette = context.palette;
-      final colour = trust == DeviceTrust.notVerified
-          ? palette.listText
-          : trustColour(palette, trust, SignPlace.list);
-      final isTouch = Theme.of(context).platform == TargetPlatform.android;
-      return Semantics(
-        button: true,
-        child: InkWell(
-          borderRadius: palette.corners,
-          onTap: () => showWhoIsHere(context),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: isTouch ? 48 : 28),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                if (icon != null)
-                  Icon(icon, size: 16, color: colour)
-                else
-                  TrustIcon(trust, place: SignPlace.list, size: 16),
-                Flexible(
-                  child: Text(
-                    text,
-                    style: TextStyle(fontSize: 14, color: colour),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+      if (checks.code == null || !checks.hasWarning) {
+        return const SizedBox.shrink();
+      }
+      final colour = context.palette.listDanger;
+      return SignButton(
+        icon: Icon(Icons.warning_amber_rounded, size: 16, color: colour),
+        text: 'Check who is here',
+        colour: colour,
+        onTap: () => showWhoIsHere(context),
       );
     },
   );
@@ -145,10 +98,7 @@ class TrustNote extends StatelessWidget {
         ' The name $name looks like $before, whom you verified, but it is a '
             'different account.',
       ],
-      _ => [
-        Strong('$name is on a new device.'),
-        ' Verify it to be sure that it is $name.',
-      ],
+      _ => const [],
     };
   }
 
@@ -174,10 +124,8 @@ class TrustNote extends StatelessWidget {
               child: Text('and $more more'),
             ),
           OutlinedButton(
-            onPressed: trust.isWarning || checks.checkOf(person) != null
-                ? () => lookAt(context, person)
-                : null,
-            child: Text(trust.isWarning ? 'Look closer' : 'Verify'),
+            onPressed: () => lookAt(context, person),
+            child: const Text('Look closer'),
           ),
           IconButton(
             tooltip: 'Close this message',
@@ -239,38 +187,60 @@ class _WhoIsHere extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final checks = CallPlaces.of(context).session.codeChecks;
+    final session = CallPlaces.of(context).session;
+    final checks = session.codeChecks;
     return ListenableBuilder(
-      listenable: checks,
+      listenable: Listenable.merge([checks, session.calls.state]),
       builder: (context, _) {
+        final state = session.calls.state.value;
+        if (state.phase == CallPhase.idle) {
+          return const CallWindow(
+            title: 'The call is over',
+            close: 'Close',
+            children: [
+              MixedText(['You are not in a call.']),
+            ],
+          );
+        }
         final palette = context.palette;
-        final muted = TextStyle(fontSize: 14, color: palette.muted);
-        final isNarrow =
-            MediaQuery.sizeOf(context).width < phoneWidth ||
-            hasLargeText(context);
-        final hint = Text(
-          'In a hurry? One code shows that you are all in the same call. It '
-          'counts for this call only.',
-          style: muted,
-        );
-        final code = OutlinedButton(
-          onPressed: checks.code == null
-              ? null
-              : () => showCallCode(context, checks),
-          child: const Text('Compare the call code'),
-        );
+        final status = EncryptionStatus.of(state);
+        final hasKeys = state.phase == CallPhase.inCall && state.isPrivate;
+        final isMineClosed =
+            state.people.any(
+              (person) => person.isMe && !person.isMuted && !person.isEncrypted,
+            ) ||
+            state.shares.any((share) => share.isMine && !share.isEncrypted);
+        final connecting = [
+          for (final person in state.people)
+            if (!person.isMe && person.deviceKey == null) person,
+        ];
         return CallWindow(
-          title: 'Who is in this call',
+          title: status.step == EncryptionStep.encrypted
+              ? 'This call is encrypted'
+              : status.words,
           width: 520,
           children: [
-            Text(
-              checks.others.isEmpty
-                  ? 'Nobody else is here.'
-                  : 'Verify someone once, and Null9 knows this device of theirs '
-                        'in every later call.',
-              style: muted,
+            const MixedText([
+              'Null9 checks this by itself, for as long as you are in the call:',
+            ]),
+            Column(
+              spacing: 8,
+              children: [
+                _Check(
+                  'Sound and screens are encrypted before they leave this '
+                  'device.',
+                  passes: hasKeys && !isMineClosed,
+                ),
+                _Check(
+                  'Only this device and the ones listed here are given the '
+                  'keys.',
+                  passes: hasKeys,
+                ),
+                _Check("The server isn't given the keys.", passes: hasKeys),
+              ],
             ),
             Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final person in checks.sorted) ...[
                   _Row(
@@ -280,20 +250,50 @@ class _WhoIsHere extends StatelessWidget {
                   ),
                   const Divider(height: 1),
                 ],
+                for (final person in connecting) ...[
+                  _Person(
+                    person: person,
+                    name: checks.personName(person),
+                    about: [
+                      Text(
+                        'Connecting',
+                        style: TextStyle(fontSize: 14, color: palette.muted),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 1),
+                ],
+                if (checks.others.isEmpty && connecting.isEmpty)
+                  Text(
+                    'Nobody else is here.',
+                    style: TextStyle(fontSize: 14, color: palette.muted),
+                  ),
               ],
             ),
-            if (checks.others.isNotEmpty)
-              if (isNarrow) ...[
-                hint,
-                code,
-              ] else
-                Row(
-                  spacing: 16,
-                  children: [
-                    Expanded(child: hint),
-                    code,
-                  ],
+            if (checks.others.isNotEmpty) ...[
+              MixedText(
+                const [
+                  Strong('Optional:'),
+                  " Null9 can't check by itself that the server shows you the "
+                      'right person behind a name. Comparing a code with them '
+                      'does. Once is enough for each device.',
+                ],
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.5,
+                  color: palette.muted,
                 ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton(
+                  onPressed: checks.code == null
+                      ? null
+                      : () => showCallCode(context, checks),
+                  child: const Text('Compare one code for the whole call'),
+                ),
+              ),
+            ],
           ],
         );
       },
@@ -301,19 +301,59 @@ class _WhoIsHere extends StatelessWidget {
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row({super.key, required this.checks, required this.person});
+/// Something that the app checks by itself.
+class _Check extends StatelessWidget {
+  const _Check(this.text, {required this.passes});
 
-  final CodeChecks checks;
-  final CallPerson person;
+  final String text;
+  final bool passes;
 
   @override
   Widget build(BuildContext context) {
-    final trust = checks.trustOf(person);
-    final name = checks.nameOf(person);
-    final canCompare = checks.checkOf(person) != null;
-    final muted = TextStyle(fontSize: 14, color: context.palette.muted);
-    final about = Row(
+    final palette = context.palette;
+    return MergeSemantics(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          Icon(
+            passes ? Icons.check : Icons.remove,
+            size: 20,
+            color: passes ? palette.accent : palette.muted,
+            semanticLabel: passes ? 'Passes' : 'Not checked now',
+          ),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 16,
+                color: passes ? palette.text : palette.muted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Someone in the call, with [about] below their name.
+class _Person extends StatelessWidget {
+  const _Person({
+    required this.person,
+    required this.name,
+    required this.about,
+    this.button,
+  });
+
+  final CallPerson person;
+  final String name;
+  final List<Widget> about;
+  final Widget? button;
+
+  @override
+  Widget build(BuildContext context) {
+    final words = Row(
       spacing: 12,
       children: [
         Avatar(id: person.userId, name: person.name),
@@ -330,19 +370,44 @@ class _Row extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                TrustLine(checks: checks, person: person),
-                if (!person.isConnected)
-                  Text('Can listen, but is not connected', style: muted),
-                if (!canCompare &&
-                    !trust.isWarning &&
-                    trust != DeviceTrust.verified)
-                  Text('Not possible right now', style: muted),
+                ...about,
               ],
             ),
           ),
         ),
       ],
     );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 14),
+      child: hasLargeText(context)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 8,
+              children: [words, ?button],
+            )
+          : Row(
+              spacing: 12,
+              children: [
+                Expanded(child: words),
+                ?button,
+              ],
+            ),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({super.key, required this.checks, required this.person});
+
+  final CodeChecks checks;
+  final CallPerson person;
+
+  @override
+  Widget build(BuildContext context) {
+    final trust = checks.trustOf(person);
+    final name = checks.nameOf(person);
+    final canCompare = checks.checkOf(person) != null;
+    final muted = TextStyle(fontSize: 14, color: context.palette.muted);
     final button = switch (trust) {
       DeviceTrust.verified => null,
       _ when trust.isWarning => OutlinedButton(
@@ -351,24 +416,23 @@ class _Row extends StatelessWidget {
       ),
       _ => OutlinedButton(
         onPressed: canCompare ? () => lookAt(context, person) : null,
-        child: Text('Verify', semanticsLabel: 'Verify $name'),
+        child: Text(
+          'Compare codes',
+          semanticsLabel: 'Compare codes with $name',
+        ),
       ),
     };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      child: hasLargeText(context)
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 8,
-              children: [about, ?button],
-            )
-          : Row(
-              spacing: 12,
-              children: [
-                Expanded(child: about),
-                ?button,
-              ],
-            ),
+    return _Person(
+      person: person,
+      name: name,
+      about: [
+        TrustLine(checks: checks, person: person),
+        if (!person.isConnected)
+          Text('Can listen, but is not connected', style: muted),
+        if (!canCompare && !trust.isWarning && trust != DeviceTrust.verified)
+          Text('Not possible right now', style: muted),
+      ],
+      button: button,
     );
   }
 }
