@@ -26,6 +26,7 @@ mod away;
 mod batches;
 mod calls;
 mod channels;
+mod color;
 pub mod config;
 pub mod deletion;
 pub mod error;

@@ -60,6 +60,32 @@ it, but not who is talking. Speech activity says a lot about a conversation, and
 the server would have to collect it and pass it on. The project owner can overrule
 this.
 
+## People list
+
+![People who are online and offline, in a sidebar on the right](desktop-people.png)
+
+**Asked for by the project owner, 2026-12-27:** the people of the server stand in a
+sidebar on the right, which can be resized and closed, with names in the colour of
+people's roles.
+
+- It stands across from the channel list, so it is on the left for someone who moved
+  that list to the right.
+- The People button at the top opens and closes it, and shows which it is.
+- It is 180 to 400 wide. Drag its edge, or move the edge with the arrow keys.
+  Double-click the edge for the usual 240.
+- The messages keep at least 400. In a narrow window, beside a thread that leaves no
+  room, and on Android, the same list opens as a window instead. That does not change
+  what the person chose for when there is room.
+- "Offline" can be folded. Only the pictures of people who are offline are dimmed, so
+  that every name stays easy to read.
+- The app remembers the width, whether it is open and what is folded on the device.
+
+A name has the colour of the person's highest role that has one: here, beside messages,
+under voice channels and in the call. The role's name stands under the person's name
+here, so that the colour is never the only sign. The app changes the shade where it would
+be hard to read, and the look settings can turn the colours off. Screens about verifying
+people show no role colours, and warnings keep their icon and words.
+
 ## Text channel
 
 ![Desktop window with channels, chat and an open thread](desktop-chat.png)
@@ -195,6 +221,7 @@ People start from a ready-made theme and change it with a live preview. The
 | --- | --- |
 | Colours for the list, background, text and talking | Four chosen colours. The app works out the rest |
 | Side of the channel list, spacing, corners, text size | App only |
+| Whether names have the colour of a role | App only, and not part of a theme |
 | A warning when text would be hard to read | App only |
 | Save, share as a file, import | A small, versioned theme file |
 

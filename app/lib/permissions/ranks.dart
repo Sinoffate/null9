@@ -52,6 +52,10 @@ extension Ranks on Session {
     ];
   }
 
+  /// Their highest role that has a colour, which is the colour of their name.
+  Role? colourRoleOf(String userId) =>
+      rolesOf(userId).where((role) => role.color != null).firstOrNull;
+
   String nameOfSubject(Subject subject) => !subject.isPerson
       ? roleName(subject.id)
       : memberOf(subject.id)?.displayName ?? 'Someone who left';

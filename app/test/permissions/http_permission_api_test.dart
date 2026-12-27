@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
@@ -71,6 +73,17 @@ void main() {
       'permissions': ['speak'],
       'expected_permissions': ['speak', 'connect'],
     });
+  });
+
+  test('tells taking the color of a role away from keeping it', () async {
+    await api.updateRole('s1', 'r1', name: 'new');
+    await api.updateRole('s1', 'r1', color: (to: const Color(0xFF00FF7F)));
+    await api.updateRole('s1', 'r1', color: (to: null));
+    expect(requests.map((request) => request.$3), [
+      {'name': 'new'},
+      {'color': '#00ff7f'},
+      {'color': null},
+    ]);
   });
 
   test('names the group and role of an override', () async {

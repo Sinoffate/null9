@@ -16,6 +16,7 @@ import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
+import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
@@ -38,6 +39,14 @@ import '../notifications/fake_notices.dart';
 
 const _desktop = Size(1440, 900);
 const _phone = Size(390, 844);
+
+/// The list of messages, and not the one of people beside it.
+final _messages = find
+    .descendant(
+      of: find.byType(TimelineView),
+      matching: find.byType(CustomScrollView),
+    )
+    .last;
 
 /// Runs as on Linux. Tests count as Android otherwise.
 void _testDesktop(String about, WidgetTesterCallback body) => testWidgets(
@@ -485,10 +494,7 @@ void main() {
       }
       await open(tester);
       expect(message('message 40'), findsOneWidget);
-      await tester.drag(
-        find.byType(CustomScrollView).last,
-        const Offset(0, 900),
-      );
+      await tester.drag(_messages, const Offset(0, 900));
       await tester.pumpAndSettle();
       final top = tester.getTopLeft(message('message 25'));
       final late = api.post('netcode', 'the latest');
@@ -509,7 +515,7 @@ void main() {
       api
         ..failure = ApiException.offline
         ..log.clear();
-      final list = find.byType(CustomScrollView).last;
+      final list = _messages;
       for (var n = 0; n < 5; n++) {
         await tester.drag(list, const Offset(0, 2000));
         await tester.pumpAndSettle();
@@ -1343,11 +1349,11 @@ void main() {
 
     _testDesktop('shows under each voice channel', (tester) async {
       await open(tester);
-      expect(find.textContaining('online'), findsNothing);
+      expect(find.textContaining('Online'), findsNothing);
       presence();
       await tester.pumpAndSettle();
       // Someone who just left the server does not count.
-      expect(find.text('2 online'), findsOneWidget);
+      expect(find.text('Online, 2'), findsOneWidget);
       expect(
         find.bySemanticsLabel('Ben, in Workshop, sharing a screen'),
         findsOneWidget,
@@ -1395,9 +1401,8 @@ void main() {
       tester,
     ) async {
       await open(tester);
-      await tapOn(tester, find.text('People'));
       expect(find.text('@ben'), findsOneWidget);
-      expect(find.textContaining('Away'), findsNothing);
+      expect(find.textContaining('Offline'), findsNothing);
       expect(find.textContaining('Online'), findsNothing);
       presence();
       await tester.pumpAndSettle();
@@ -1412,20 +1417,19 @@ void main() {
     _testDesktop('is listed, and kept up to date', (tester) async {
       await open(tester);
       presence();
-      await tapOn(tester, find.text('People'));
+      await tester.pumpAndSettle();
       expect(find.text('Online, 2'), findsOneWidget);
-      expect(find.textContaining('Away'), findsNothing);
+      expect(find.textContaining('Offline'), findsNothing);
       presence(online: ['ann']);
       await tester.pumpAndSettle();
       expect(find.text('Online, 1'), findsOneWidget);
-      expect(find.text('Away, 1'), findsOneWidget);
-      await tapOn(tester, button('Done'));
+      expect(find.text('Offline, 1'), findsOneWidget);
       // After a lost connection, nobody counts until the server says so.
       live.drop();
       await tester.pump(const Duration(seconds: 2));
       live.ready();
       await tester.pumpAndSettle();
-      expect(find.textContaining('online'), findsNothing);
+      expect(find.textContaining('Online'), findsNothing);
       expect(find.bySemanticsLabel(RegExp('in Workshop')), findsNothing);
     });
 
@@ -1517,17 +1521,11 @@ void main() {
         expect(message('message 200'), findsNothing);
         expect(api.log, isNot(contains('read netcode ${newest.seq}')));
         final before = tester.getTopLeft(message('message 39')).dy;
-        await tester.drag(
-          find.byType(CustomScrollView).last,
-          const Offset(0, -100),
-        );
+        await tester.drag(_messages, const Offset(0, -100));
         await tester.pumpAndSettle();
         expect(tester.getTopLeft(message('message 39')).dy, lessThan(before));
         for (var n = 0; n < 60; n++) {
-          await tester.drag(
-            find.byType(CustomScrollView).last,
-            const Offset(0, -400),
-          );
+          await tester.drag(_messages, const Offset(0, -400));
           await tester.pump();
           await tester.pump();
         }

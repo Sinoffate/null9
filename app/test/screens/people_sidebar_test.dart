@@ -1,0 +1,235 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/permissions/models.dart';
+import 'package:null9/screens/people_sidebar.dart';
+import 'package:null9/screens/timeline_view.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
+
+import '../permissions/open_app.dart';
+
+const _red = Color(0xFFFF0000), _navy = Color(0xFF000080);
+
+void main() {
+  late OpenApp it;
+  setUp(() => it = OpenApp());
+
+  final sidebar = find.byType(PeopleSidebar);
+  Finder edge() => find.bySemanticsLabel('Width of the people list');
+  double width(WidgetTester tester) => tester.getSize(sidebar).width;
+  Finder name(String name) =>
+      find.descendant(of: sidebar, matching: find.text(name));
+  Color? colourOf(WidgetTester tester, Finder text) =>
+      tester.widget<Text>(text).style?.color;
+
+  testDesktop('stands on the right, and says who is online', (tester) async {
+    await it.open(tester);
+    it.presence(['ann', 'mako']);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(sidebar).right, desktop.width);
+    expect(width(tester), 240);
+    expect(name('Online, 2'), findsOneWidget);
+    expect(name('Offline, 2'), findsOneWidget);
+    expect(
+      tester.getCenter(name('Tess')).dy,
+      greaterThan(tester.getCenter(name('Offline, 2')).dy),
+    );
+  });
+
+  testDesktop('goes to the left when the channel list is on the right', (
+    tester,
+  ) async {
+    it.settings.look = Look.standard.copyWith(side: ListSide.right);
+    await it.open(tester);
+    expect(tester.getRect(sidebar).left, 0);
+    await tester.dragFrom(const Offset(236, 400), const Offset(60, 0));
+    await tester.pumpAndSettle();
+    expect(width(tester), 300);
+  });
+
+  testDesktop('closes and opens, and remembers it', (tester) async {
+    await it.open(tester);
+    await tapOn(tester, find.byTooltip('Close the people list'));
+    expect(sidebar, findsNothing);
+    expect(it.store.saved, contains('"people.open":false'));
+    await tapOn(tester, find.byTooltip('People'));
+    expect(sidebar, findsOneWidget);
+    await tapOn(tester, find.byTooltip('People'));
+    expect(sidebar, findsNothing);
+  });
+
+  testDesktop('gets as wide as its edge is dragged, within limits', (
+    tester,
+  ) async {
+    await it.open(tester);
+    final saves = it.store.saves;
+    final mouse = await tester.startGesture(
+      tester.getCenter(edge()),
+      kind: PointerDeviceKind.mouse,
+    );
+    for (var n = 0; n < 8; n++) {
+      await mouse.moveBy(const Offset(-10, 0));
+      await tester.pump();
+    }
+    expect(width(tester), greaterThan(300));
+    // Not one write to the disk for each step.
+    expect(it.store.saves, saves);
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(it.store.saved, contains('"people.width":3'));
+
+    await tester.drag(edge(), const Offset(-900, 0));
+    await tester.pumpAndSettle();
+    expect(width(tester), 400);
+    await tester.drag(edge(), const Offset(900, 0));
+    await tester.pumpAndSettle();
+    expect(width(tester), 180);
+
+    await tester.tap(edge());
+    await tester.pump(kDoubleTapMinTime);
+    await tester.tap(edge());
+    await tester.pumpAndSettle();
+    expect(width(tester), 240);
+  });
+
+  testDesktop('changes its width with the keyboard and a screen reader', (
+    tester,
+  ) async {
+    await it.open(tester);
+    Focus.of(
+      tester.element(
+        find.descendant(
+          of: find.byWidgetPredicate((w) => w is Focus && w.onKeyEvent != null),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is MouseRegion && w.cursor == SystemMouseCursors.resizeColumn,
+          ),
+        ),
+      ),
+    ).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(width(tester), 260);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(width(tester), 220);
+    expect(
+      tester.getSemantics(edge()),
+      matchesSemantics(
+        isSlider: true,
+        isFocusable: true,
+        isFocused: true,
+        hasFocusAction: true,
+        hasIncreaseAction: true,
+        hasDecreaseAction: true,
+        label: 'Width of the people list',
+        value: '220',
+        increasedValue: '240',
+        decreasedValue: '200',
+      ),
+    );
+  });
+
+  testDesktop('makes room for the messages without forgetting', (tester) async {
+    await it.open(tester);
+    await tester.drag(edge(), const Offset(-900, 0));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1000, 800);
+    await tester.pumpAndSettle();
+    expect(width(tester), 300);
+    expect(
+      tester.getSize(find.byType(TimelineView)).width,
+      greaterThanOrEqualTo(400),
+    );
+    tester.view.physicalSize = const Size(860, 800);
+    await tester.pumpAndSettle();
+    expect(sidebar, findsNothing);
+    // The same list opens over the messages instead.
+    await tapOn(tester, find.byTooltip('People'));
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('@mako'),
+      ),
+      findsOneWidget,
+    );
+    await tapOn(tester, button('Done'));
+    tester.view.physicalSize = desktop;
+    await tester.pumpAndSettle();
+    expect(width(tester), 400);
+  });
+
+  testDesktop('is not beside the settings', (tester) async {
+    await it.open(tester);
+    await tapOn(tester, find.text('Server settings'));
+    expect(sidebar, findsNothing);
+  });
+
+  testDesktop('folds who is offline, and remembers it', (tester) async {
+    await it.open(tester);
+    it.presence(['ann']);
+    await tester.pumpAndSettle();
+    await tapOn(tester, name('Offline, 3'));
+    expect(name('Tess'), findsNothing);
+    expect(name('Ann'), findsOneWidget);
+    expect(it.store.saved, contains('"people.offline_folded":true'));
+    await tapOn(tester, name('Offline, 3'));
+    expect(name('Tess'), findsOneWidget);
+  });
+
+  group('A name', () {
+    setUp(() {
+      it.api
+        ..serverList = [
+          serverWith(
+            roles: const [
+              Role(id: 'lead', name: 'Lead', position: 3),
+              Role(id: 'mod', name: 'Moderator', position: 2, color: _red),
+              Role(id: 'builder', name: 'Builder', position: 1, color: _navy),
+              Role(id: 'all', name: 'everyone', position: 0),
+            ],
+          ),
+        ]
+        ..memberList = [
+          for (final person in people)
+            person.id == 'mako'
+                ? const Member(
+                    id: 'mako',
+                    username: 'mako',
+                    displayName: 'Mako',
+                    roleIds: {'lead', 'mod', 'builder'},
+                  )
+                : person,
+        ]
+        ..post('netcode', 'hello', by: 'mako');
+    });
+
+    testDesktop('has the color of the highest role with one', (tester) async {
+      await it.open(tester);
+      final palette = Palette.of(Look.standard);
+      expect(colourOf(tester, name('Mako')), palette.roleOnList(_red));
+      expect(colourOf(tester, name('Tess')), palette.roleOnList(_navy));
+      expect(colourOf(tester, name('Vee')), palette.listText);
+      expect(name('@mako, Moderator'), findsOneWidget);
+      final inChat = find.descendant(
+        of: find.byType(TimelineView),
+        matching: find.text('Mako'),
+      );
+      expect(colourOf(tester, inChat), palette.roleOnMain(_red));
+    });
+
+    testDesktop('has the usual color when that is turned off', (tester) async {
+      it.settings.showsRoleColours = false;
+      await it.open(tester);
+      expect(
+        colourOf(tester, name('Mako')),
+        Palette.of(Look.standard).listText,
+      );
+    });
+  });
+}

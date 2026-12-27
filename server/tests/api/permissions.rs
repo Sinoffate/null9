@@ -374,3 +374,34 @@ async fn a_role_is_not_saved_over_a_change_by_someone_else(db: PgPool) {
     });
     bob.patch(&path, again).await.ok(200);
 }
+
+#[sqlx::test]
+async fn a_role_can_have_a_color(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let roles = format!("/servers/{id}/roles");
+    let body = json!({ "name": "Green", "color": "#00FF7f" });
+    let role = ann.post(&roles, body).await.ok(201);
+    assert_eq!(role["color"], "#00ff7f");
+    let path = format!("{roles}/{}", text(&role["id"]));
+
+    // Leaving it out keeps it, and every member can see it.
+    assert_eq!(ann.patch(&path, json!({ "name": "Mint" })).await.ok(200)["color"], "#00ff7f");
+    let seen = bob.get(&format!("/servers/{id}")).await.ok(200)["roles"].clone();
+    assert_eq!((&seen[0]["color"], &seen[1]["color"]), (&json!("#00ff7f"), &Value::Null));
+    bob.patch(&path, json!({ "color": "#000000" })).await.ok(403);
+
+    for wrong in [json!("green"), json!("#fff"), json!("#+12345"), json!("#ééé"), json!(255)] {
+        ann.patch(&path, json!({ "color": wrong })).await.ok(400);
+    }
+    assert_eq!(ann.patch(&path, json!({ "color": "#000000" })).await.ok(200)["color"], "#000000");
+    assert_eq!(ann.patch(&path, json!({ "color": null })).await.ok(200)["color"], Value::Null);
+    let log = ann.get(&format!("/servers/{id}/log?action=role_updated")).await.ok(200);
+    assert!(log.to_string().contains(r##""color":{"from":"#000000","to":null}"##), "{log}");
+
+    let base = format!("{roles}/{}", everyone(&ann, &id).await);
+    ann.patch(&base, json!({ "color": "#000000" })).await.ok(400);
+    ann.patch(&base, json!({ "color": null })).await.ok(200);
+}

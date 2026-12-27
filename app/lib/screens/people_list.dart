@@ -1,0 +1,207 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../permissions/models.dart';
+import '../permissions/ranks.dart';
+import '../state/session.dart';
+import '../state/settings.dart';
+import '../theme/palette.dart';
+import 'parts.dart';
+
+/// Who is on the server on screen: first who is online, then who is not.
+class PeopleList extends StatelessWidget {
+  const PeopleList({
+    super.key,
+    required this.session,
+    required this.settings,
+    this.isOnList = false,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final Session session;
+  final Settings settings;
+
+  /// Whether it stands on the colour of the channel list.
+  final bool isOnList;
+  final EdgeInsets padding;
+
+  static const _folded = 'people.offline_folded';
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([session, settings]),
+    builder: (context, _) {
+      final online = <Member>[];
+      final offline = <Member>[];
+      for (final member in session.members) {
+        (session.isOnline(member.id) ? online : offline).add(member);
+      }
+      // Nobody is offline before the server said who is online.
+      final isKnown = session.onlineCount != null;
+      final isFolded = isKnown && (settings.choice<bool>(_folded) ?? false);
+      Widget people(List<Member> members, {bool isDim = false}) =>
+          SliverList.builder(
+            itemCount: members.length,
+            itemBuilder: (_, index) => _Person(
+              member: members[index],
+              role: session.colourRoleOf(members[index].id),
+              isOnList: isOnList,
+              isDim: isDim,
+            ),
+          );
+      return CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: padding,
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                if (online.isNotEmpty) ...[
+                  SliverToBoxAdapter(
+                    child: _Title(
+                      'Online, ${online.length}',
+                      isOnList: isOnList,
+                    ),
+                  ),
+                  people(online),
+                ],
+                if (offline.isNotEmpty) ...[
+                  if (isKnown)
+                    SliverToBoxAdapter(
+                      child: _Title(
+                        'Offline, ${offline.length}',
+                        isOnList: isOnList,
+                        isFolded: isFolded,
+                        onTap: () =>
+                            settings.setChoice(_folded, isFolded ? null : true),
+                      ),
+                    ),
+                  if (!isFolded) people(offline, isDim: isKnown),
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+class _Title extends StatelessWidget {
+  const _Title(
+    this.text, {
+    required this.isOnList,
+    this.isFolded = false,
+    this.onTap,
+  });
+
+  final String text;
+  final bool isOnList;
+  final bool isFolded;
+
+  /// Folds and unfolds the people below it. Null if that cannot be done.
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final colour = isOnList ? palette.listMuted : palette.muted;
+    final title = Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 14, color: colour)),
+          ),
+          if (onTap != null)
+            Icon(
+              isFolded ? Icons.expand_more : Icons.expand_less,
+              size: 20,
+              color: colour,
+            ),
+        ],
+      ),
+    );
+    return Semantics(
+      header: true,
+      button: onTap != null,
+      expanded: onTap == null ? null : !isFolded,
+      child: onTap == null
+          ? title
+          : Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: palette.corners,
+                onTap: onTap,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight:
+                        Theme.of(context).platform == TargetPlatform.android
+                        ? 48
+                        : 0,
+                  ),
+                  child: title,
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class _Person extends StatelessWidget {
+  const _Person({
+    required this.member,
+    required this.role,
+    required this.isOnList,
+    required this.isDim,
+  });
+
+  final Member member;
+
+  /// The role whose colour the name has.
+  final Role? role;
+  final bool isOnList;
+  final bool isDim;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final colour = isOnList
+        ? palette.roleOnList(role?.color) ?? palette.listText
+        : palette.roleOnMain(role?.color) ?? palette.text;
+    return MergeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          spacing: 11,
+          children: [
+            // Only the picture, so that the name stays easy to read.
+            Opacity(
+              opacity: isDim ? 0.45 : 1,
+              child: Avatar(id: member.id, name: member.displayName, size: 30),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    member.displayName,
+                    style: TextStyle(fontSize: 16, color: colour),
+                  ),
+                  Text(
+                    // Says the role in words too, for whoever cannot tell the
+                    // colours apart.
+                    ['@${member.username}', ?role?.name].join(', '),
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: isOnList ? palette.listMuted : palette.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
