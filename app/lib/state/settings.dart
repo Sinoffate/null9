@@ -80,6 +80,13 @@ class Settings extends ChangeNotifier {
   set showsRoleColours(bool shows) =>
       setChoice(_roleColours, shows ? null : false);
 
+  static const _channelLooks = 'look.channel_looks';
+
+  /// Whether channels have the emoji and colour that someone chose for them.
+  bool get showsChannelLooks => choice<bool>(_channelLooks) ?? true;
+  set showsChannelLooks(bool shows) =>
+      setChoice(_channelLooks, shows ? null : false);
+
   static const _typing = 'typing.shared';
 
   /// Whether others see when this person is typing.

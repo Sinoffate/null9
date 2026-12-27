@@ -136,3 +136,23 @@ async fn too_much_of_it_is_dropped(db: PgPool) {
     }
     assert!((10..20).contains(&heard), "{heard}");
 }
+
+#[sqlx::test]
+async fn the_chat_of_a_stream_works_like_any_thread(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let lounge = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let stream = json!({ "title": "Late raid", "nonce": uuid::Uuid::new_v4() });
+    let path = format!("/channels/{lounge}/streams");
+    let stream = ann.post(&path, stream).await.ok(201)["id"].clone();
+    let (mut anns, mut bobs) = (connect(&ann).await, connect(&bob).await);
+
+    // The channel itself holds no messages.
+    bobs.say(typing(&lounge)).await;
+    let mut message = typing(&lounge);
+    message["root_id"] = stream.clone();
+    bobs.say(message).await;
+    assert_eq!(anns.next().await["root_id"], stream);
+}

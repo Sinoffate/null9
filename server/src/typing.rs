@@ -82,7 +82,8 @@ async fn check(app: &App, caller: &Caller, news: News) -> Result<Typing> {
     .bind(news.root_id)
     .fetch_one(&mut *db)
     .await?;
-    if kind != Kind::Text || !has_thread {
+    // A voice channel only holds the chats of streams, which are threads.
+    if !has_thread || kind != Kind::Text && news.root_id.is_none() {
         return invalid("Nobody can write there.");
     }
     Ok(Typing { server_id: access.server_id, user_id: caller.user_id, news })

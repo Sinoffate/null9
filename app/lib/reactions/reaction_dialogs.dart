@@ -9,11 +9,18 @@ import '../theme/palette.dart';
 import 'emoji.dart';
 
 /// Has the person choose an emoji. Answers null if they closed it.
-Future<String?> chooseEmoji(BuildContext context) =>
-    showDialog<String>(context: context, builder: (_) => const _Chooser());
+Future<String?> chooseEmoji(
+  BuildContext context, {
+  String title = 'Add a reaction',
+}) => showDialog<String>(
+  context: context,
+  builder: (_) => _Chooser(title: title),
+);
 
 class _Chooser extends StatefulWidget {
-  const _Chooser();
+  const _Chooser({required this.title});
+
+  final String title;
 
   @override
   State<_Chooser> createState() => _ChooserState();
@@ -26,7 +33,7 @@ class _ChooserState extends State<_Chooser> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Add a reaction'),
+    title: Text(widget.title),
     content: SizedBox(
       width: 420,
       height: 360,

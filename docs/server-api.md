@@ -483,6 +483,9 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
+| `GET /servers/{server}/streams?before=&limit=` | | Membership |
+| `POST /channels/{channel}/streams` | `title`?, `nonce` | `connect` and `share_screen` |
+| `POST /streams/{stream}/end` | | Being the one who streams |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
 - **Order.** `seq` orders messages within a server. Page with it: `before` for
@@ -505,6 +508,19 @@ time, because saying it only sometimes would give a hidden channel away.
   told about a thread in a channel that they cannot see. The list puts the thread with
   the newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
+- **Streams.** `POST` says that this device streams in a voice channel from now on, and makes
+  the message that the stream's chat hangs from, as a thread. A stream's id is the id of that
+  message. `body` is its title, with up to 100 characters or none, `is_stream` is `true`, and
+  `stream_ended_at` is empty while it runs. Editing the message changes the title. It makes
+  nothing unread and mentions nobody, but replies do, as in every thread. A voice channel
+  holds no other messages and files.
+  - A device has one stream at a time, so a new one ends the one before. The server ends
+    one whose device signed out, or has had no
+    [watch group](call-key-messages.md#watching-a-share) in that channel for a minute. Apps
+    hear of the end with `message_updated`.
+  - `GET` lists the `running` streams and those that `ended`, the newest first, in the
+    channels that the person can see. Page with the `seq` of the last one in `ended`.
+  - Deleting the message of a running stream answers `409`.
 - **Reactions.** `PUT` with `reacted` set to true or false adds or removes the caller's
   own reaction, and answers with the message. Repeating it changes nothing. A message
   lists its `reactions` in the order they were first used, each with `emoji`, `count`,
@@ -868,7 +884,8 @@ While someone writes, their app sends this over the same connection:
 - Send nothing if the person turned this off. Null9's app has a switch for it, for each device.
 - The server passes it on, with their `user_id`, to everyone else who can see the channel. It
   keeps and logs nothing.
-- It needs `send_messages`, in a text channel. Anything else is ignored without an answer.
+- It needs `send_messages`. In a voice channel it works only with the `root_id` of a stream,
+  for its chat. Anything else is ignored without an answer.
 - Stop showing someone after 8 seconds without news, or when their message arrives.
 
 | Close code | Meaning |
