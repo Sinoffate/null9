@@ -193,7 +193,7 @@ impl Session {
                 let _ = task.await;
             }
             let Some(share) = session.share.get() else { return };
-            match share.connect(&address, &token, &track, sound.as_deref(), closing).await {
+            match share.connect(address, token, &track, sound.as_deref(), closing).await {
                 Ended::Closed => {}
                 Ended::Lost => session.tell(&Report::Lost),
                 Ended::Wrong(why) => session.tell(&Report::Ended { why }),

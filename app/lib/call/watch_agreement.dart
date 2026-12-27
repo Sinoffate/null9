@@ -61,45 +61,68 @@ class WatchDevice {
 
 String _userOf(String identity) => identity.split(':').first;
 
-/// One watch group, and the place where the media library has its keys. After a problem,
+/// What a share sends. Each has a key of its own, because both go out at the same time.
+enum WatchTrack {
+  picture('watch:'),
+  sound('watch-sound:');
+
+  const WatchTrack(this.prefix);
+
+  /// How the names of its tracks begin.
+  final String prefix;
+}
+
+/// One watch group, and the places where the media library has its keys. After a problem,
 /// a share goes on with another one.
 class WatchGroup {
-  WatchGroup._(this.groupId, this._mediaKey);
+  WatchGroup._(this.groupId, this._makeKey);
 
   final String groupId;
-  final Uint8List Function() _mediaKey;
+  final Map<WatchTrack, Uint8List Function()> _makeKey;
 
-  /// The name of its key in the media library, and of its track.
-  String get keyName => 'watch:$groupId';
+  /// The name of a key in the media library, and of the track that uses it.
+  String nameOf(WatchTrack track) => '${track.prefix}$groupId';
 
   /// The epoch of the newest key. Null without any.
   int? get epoch => _epoch;
   int? _epoch;
-  MediaKeys? _keys;
+  final _keys = <WatchTrack, MediaKeys>{};
 
-  /// From now on, [keys] gets every key of this group.
-  void giveKeysTo(MediaKeys keys) {
-    unawaited(_keys?.clear());
-    _keys = keys;
-    _give();
+  /// From now on, [keys] gets every key for [track] in this group, and nothing else does.
+  void giveKeysTo(MediaKeys? keys, WatchTrack track) {
+    unawaited(_keys.remove(track)?.clear());
+    if (keys == null) return;
+    _keys[track] = keys;
+    _give(track);
   }
 
   void _use(int epoch) {
     _epoch = epoch;
-    _give();
+    _keys.keys.forEach(_give);
   }
 
-  void _give() {
+  void _give(WatchTrack track) {
     final epoch = _epoch;
-    if (epoch != null) _keys?.load(epoch, {keyName: _mediaKey()});
+    if (epoch == null) return;
+    _keys[track]?.load(epoch, {nameOf(track): _makeKey[track]!()});
+  }
+
+  /// Everyone can use the keys of this epoch.
+  void _everyoneHas(int epoch) {
+    for (final keys in _keys.values) {
+      keys.everyoneHas(epoch);
+    }
   }
 
   /// Completes once a program that had a key has stopped sending. Null without one.
   Future<void>? _stop() {
     _epoch = null;
-    unawaited(_keys?.clear());
-    final stopped = _keys?.lendingStopped;
-    _keys = null;
+    for (final keys in _keys.values) {
+      unawaited(keys.clear());
+    }
+    // Only a picture is ever sent by another program.
+    final stopped = _keys[WatchTrack.picture]?.lendingStopped;
+    _keys.clear();
     return stopped;
   }
 }
@@ -296,7 +319,10 @@ class SharedWatch {
       device.dispose();
     }
     _keys = keys;
-    _group = WatchGroup._(id, keys.mediaKey).._use(keys.epoch());
+    _group = WatchGroup._(id, {
+      WatchTrack.picture: keys.mediaKey,
+      WatchTrack.sound: keys.soundKey,
+    }).._use(keys.epoch());
     _tell('watch_start', {
       'channel_id': channelId,
       'group_info': base64Encode(keys.takeGroupInfo()!),
@@ -410,7 +436,7 @@ class SharedWatch {
       case 'watch_commit':
         _commit(keys, message);
       case 'watch_everyone_ready':
-        _group!._keys?.everyoneHas(message.number('epoch'));
+        _group!._everyoneHas(message.number('epoch'));
       case 'watch_ended':
         switch (message['reason']) {
           case 'gone':
@@ -507,7 +533,7 @@ class SharedWatch {
       return;
     }
     final group = _group!.._use(keys.epoch());
-    if (_urgent == epoch) group._keys?.everyoneHas(keys.epoch());
+    if (_urgent == epoch) group._everyoneHas(keys.epoch());
     _urgent = null;
     _checkViewers();
     _offers.removeWhere(
@@ -660,8 +686,12 @@ class Watch {
   List<WatchDevice> _viewers = const [];
 
   /// Whether to ask the media server for the picture and show it.
+  /// The same goes for its sound.
   bool get mayReceive => phase == WatchPhase.watching && _hasPicture;
   bool _hasPicture = false;
+
+  /// How loud its sound is on this device. 1 is normal.
+  double volume = 1;
 
   /// Keys of a sharer with a warning that the person wants to see anyway.
   final _accepted = <String>{};
@@ -854,7 +884,10 @@ class Watch {
       _hasPicture = true;
       _all._onChanged();
     });
-    _group = WatchGroup._(_groupId, keys.mediaKey);
+    _group = WatchGroup._(_groupId, {
+      WatchTrack.picture: keys.mediaKey,
+      WatchTrack.sound: keys.soundKey,
+    });
     _enter(keys);
   }
 

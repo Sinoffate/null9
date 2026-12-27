@@ -77,6 +77,9 @@ class WatchingShares implements Watching, WatchHost {
   final _allowance = WatchAllowance();
   final _opened = <_Opened>[];
 
+  /// How loud the shares of a person are, also the next ones.
+  final _volumes = <String, double>{};
+
   /// The groups of shares that this device was taken out of.
   final _takenOutOf = <String>{};
   int _count = 0;
@@ -98,6 +101,7 @@ class WatchingShares implements Watching, WatchHost {
       one.closing?.cancel();
     }
     _opened.clear();
+    _volumes.clear();
     _takenOutOf.clear();
     _connections();
     _device?.dispose();
@@ -243,7 +247,10 @@ class WatchingShares implements Watching, WatchHost {
         userId: opened.userId,
         groupId: groupId,
       );
-      if (opened.watch != null) break;
+      if (opened.watch case final watch?) {
+        watch.volume = _volumes[opened.userId] ?? 1;
+        break;
+      }
     }
     if (opened.watch == null) {
       final isOpenAlready = _opened.any(
@@ -336,6 +343,19 @@ class WatchingShares implements Watching, WatchHost {
     return track == null
         ? const SizedBox.shrink()
         : VideoTrackRenderer(track, fit: VideoViewFit.contain);
+  }
+
+  @override
+  void setVolume(WatchedShare share, double volume) {
+    final opened = _find(share);
+    if (opened == null) return;
+    _volumes[opened.userId] = volume;
+    for (final watch in _agreement?.watches ?? const <Watch>[]) {
+      if (watch.userId != opened.userId) continue;
+      watch.volume = volume;
+      _receiverOf(watch)?.applyVolumes();
+    }
+    _show();
   }
 
   // The pictures
@@ -457,6 +477,8 @@ class WatchingShares implements Watching, WatchHost {
           _describe(server, one.channelId, viewer),
       ],
       hasPicture: watch != null && _receiverOf(watch)?.trackOf(watch) != null,
+      hasSound: watch != null && (_receiverOf(watch)?.hasSound(watch) ?? false),
+      volume: _volumes[one.userId] ?? 1,
       isPaused:
           _isPaused &&
           watch?.group != null &&

@@ -76,13 +76,17 @@ The first version of the app, for testing calls between a few people.
 - See who can read the open channel, online and offline, in a list on the right. Make it
   wider or narrower by its edge, or close it.
 - Give roles a color. People's names have the color of their highest role that has one.
-- See who is in each voice channel, and who shares a screen there.
-- See who is talking, and change how loud each person is for you.
+- See who is in each voice channel, who is talking, and who shares a screen there, without
+  joining. You hear them only once you join.
+- Change how loud each person in a call is for you.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- Share sound too: switch it on in the share window. With a window, viewers hear only its
+  program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
+  how loud a share is for them. Windows needs version 2004 or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.

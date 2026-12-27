@@ -5,13 +5,18 @@
 
 mod common;
 
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use livekit_token::VideoGrants;
 use serde_json::json;
+use tokio::time::sleep;
 
 use common::{
     App, FIRST, NAME, SECOND, TRACK, Viewer, hex, limits, room, server, share_token, to_server,
@@ -188,6 +193,82 @@ async fn goes_on_encrypted_when_the_graphics_card_fails() {
     // Now the media library encodes it, and makes it smaller.
     assert_eq!(friend.size.load(Relaxed), 180);
     assert_eq!((watcher.right(), friend.wrong.load(Relaxed)), (0, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn closes_a_connection_in_good_order_when_it_is_replaced_early() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+
+    let slow = SlowServer::start();
+    app.say(json!({ "connect":
+        { "address": slow.address, "token": share_token(&room), "track": TRACK } }));
+    slow.wait_until(|slow| slow.is_asked).await;
+    app.say(to_server(share_token(&room)));
+    app.expect(json!({ "is": "connected" }));
+    app.expect(json!({ "is": "encrypted" }));
+    assert!(!slow.state.lock().unwrap().is_left, "it was dropped half open");
+    slow.state.lock().unwrap().may_answer = true;
+    slow.wait_until(|slow| slow.is_left).await;
+    // And that does the new one no harm.
+    app.wait(2).await;
+    friend.sees_more().await;
+    assert!(app.reports.is_empty(), "{:?}", app.reports);
+}
+
+/// Stands before the media server, and keeps its answers back until told otherwise.
+struct SlowServer {
+    address: String,
+    state: Arc<Mutex<Slow>>,
+}
+
+#[derive(Default)]
+struct Slow {
+    is_asked: bool,
+    may_answer: bool,
+    is_left: bool,
+}
+
+impl SlowServer {
+    /// For one connection.
+    fn start() -> Self {
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("ws://{}", door.local_addr().unwrap());
+        let state = Arc::new(Mutex::new(Slow::default()));
+        let seen = state.clone();
+        thread::spawn(move || {
+            let mut part = door.accept().unwrap().0;
+            let mut real = TcpStream::connect(server().strip_prefix("ws://").unwrap()).unwrap();
+            let (mut to_part, mut from_real) =
+                (part.try_clone().unwrap(), real.try_clone().unwrap());
+            let answers = seen.clone();
+            thread::spawn(move || {
+                while !answers.lock().unwrap().may_answer {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                let _ = io::copy(&mut from_real, &mut to_part);
+                let _ = to_part.shutdown(Shutdown::Write);
+            });
+            let mut bytes = [0; 4096];
+            while let Ok(count @ 1..) = part.read(&mut bytes) {
+                seen.lock().unwrap().is_asked = true;
+                let _ = real.write_all(&bytes[..count]);
+            }
+            seen.lock().unwrap().is_left = true;
+        });
+        Self { address, state }
+    }
+
+    async fn wait_until(&self, is_so: fn(&Slow) -> bool) {
+        let start = Instant::now();
+        while !is_so(&self.state.lock().unwrap()) {
+            assert!(start.elapsed() < Duration::from_secs(10), "it did not happen");
+            sleep(Duration::from_millis(10)).await;
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
