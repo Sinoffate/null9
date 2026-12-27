@@ -167,6 +167,9 @@ abstract interface class CallService {
   /// Asks again about everyone whom the person left out.
   Future<void> askAboutWhispersAgain();
 
+  /// Sets how loud whispers to this person are, for this call and later ones. 1 is normal.
+  Future<void> setWhisperVolume(double volume);
+
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
 }

@@ -2,9 +2,9 @@
 
 How someone in a call can hold a key and talk only to chosen people or channels, so that
 nobody else can hear it. This is the security design for
-[#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. The Null9
-server's half is built, and so are the app's keys and sound. The app's screens are not, and
-until they show who whispers, the app refuses every invite to listen. It builds on [call keys](call-keys.md), so read that first. The exact
+[#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. It is built.
+An app without a screen that shows who whispers, such as the one for Android, refuses every
+invite to listen. It builds on [call keys](call-keys.md), so read that first. The exact
 messages are in [call-key-messages.md](call-key-messages.md#whispers).
 
 ## The idea
@@ -167,6 +167,21 @@ therefore closes its whisper connection to a channel before the person moves int
 
 The two are never open together, or the whole call would hear the whisper.
 
+### When the app can't see the key
+
+Point 3 needs to know when "not down" means released, and when the system only hides the key:
+
+| System | The key counts as released | The app is not sure |
+| --- | --- | --- |
+| Windows | It is no longer down while the same program is in front as when it was last seen down | Another program came to the front, such as one that runs as administrator, or the lock screen |
+| Linux, X11 | It is no longer down | The screen is locked |
+| Linux, Wayland on GNOME | The desktop says so | The screen is locked, or the desktop stops passing keys on |
+| Linux, Wayland on other desktops | Never | The desktop says that it was released. KDE Plasma 6.6 says so too when another key goes up |
+
+While the app is not sure, both tracks stay closed, unless the normal microphone would stay
+closed anyway: for someone who is muted, or whose push to talk key is not down. Then nothing can
+get out, so the whisper just ends. Everyone else gets a button to open their microphone.
+
 **Without the Null9 server** there are no whispers, because the speaker's app would not
 learn of removals. Normal voice carries on, as described in call keys. After reconnecting,
 the app sends nothing until it has the current list of changes.
@@ -230,6 +245,8 @@ upload. Not measured on Windows, Android or over the internet.
 
 - **The speaker** sees who will hear it, taken from the groups' member lists and not from
   the server, before and while the key is held. Devices that are not verified are marked.
+- **A device that is not verified** gets a question of its own before it may listen. After
+  that, the two can compare the whisper code, which works like the call code.
 - **The listener** sees "whispering to you", the speaker's name, and who else in this
   channel hears it. The app does not show whether other channels hear it too. The
   app shows this because the sound was decrypted with a whisper key. It never relies on a

@@ -11,6 +11,7 @@ import 'package:null9/ui/share_dialog.dart';
 
 import '../permissions/open_app.dart';
 import '../voice_input/fake_watcher.dart';
+import 'fake_held_keys_watcher.dart';
 import 'fake_hotkey_watcher.dart';
 
 /// The hotkeys on the app's real screens. The channels of [OpenApp] are listed as netcode,
@@ -38,7 +39,11 @@ void main() {
     );
     final hotkeys = app.hotkeys = Hotkeys(
       voice: app.voice,
-      watchers: KeyWatchers(talk: FakeWatcher(), hotkeys: watcher),
+      watchers: KeyWatchers(
+        talk: FakeWatcher(),
+        held: FakeHeldKeysWatcher(),
+        hotkeys: watcher,
+      ),
       save: (_) {},
       choices: const HotkeyChoices().having(
         HotkeyAction.mute,

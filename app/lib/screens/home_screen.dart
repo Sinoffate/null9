@@ -20,6 +20,7 @@ import '../recording/recordings.dart';
 import '../soundboard/soundboard.dart';
 import '../soundboard/soundboard_card.dart';
 import '../soundboard/soundboard_scope.dart';
+import '../sounds/tones.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/priority_speakers.dart';
@@ -29,6 +30,8 @@ import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/raise_window.dart';
 import '../updates/update_checks.dart';
+import '../whispers/whisper_parts.dart';
+import '../whispers/whispers.dart';
 import 'call_bar.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
@@ -93,6 +96,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final PrioritySpeakers _priority;
   late final Recordings _recordings;
 
+  /// Null on a phone, which has no keys to hold.
+  Whispers? _whispers;
+
   /// Null where Null9 can't play sounds into a call.
   Soundboard? _board;
   bool _isBoardOpen = false;
@@ -120,16 +126,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       files: widget.app.recordingFiles,
       playSound: widget.app.playRecordingSound,
     );
-    _recordings.stops.listen((words) {
-      if (!mounted) return;
-      unawaited(
-        SemanticsService.sendAnnouncement(
-          View.of(context),
-          words,
-          TextDirection.ltr,
-        ),
-      );
-    });
+    _recordings.stops.listen(_say);
+    if (_hotkeys case final hotkeys?) {
+      _whispers = Whispers(
+        _session,
+        widget.settings,
+        hotkeys: hotkeys,
+        playSound: _playNews,
+      )..news.listen(_say);
+    }
     if (_session.calls.canPlaySounds) {
       _board = Soundboard(
         calls: _session.calls,
@@ -141,6 +146,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// For a screen reader.
+  void _say(String words) {
+    if (!mounted) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        words,
+        TextDirection.ltr,
+      ),
+    );
+  }
+
+  Future<void> _playNews(WhisperNews news) async {
+    final choices = _session.voice.settings;
+    if (!choices.sounds) return;
+    await widget.app.soundPlayer?.play(switch (news) {
+      WhisperNews.heard => whisperSound(),
+      WhisperNews.nobodyHears => nobodyHearsSound(),
+    }, speakerId: choices.speakerId);
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -150,6 +176,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _volumes.dispose();
     _priority.dispose();
     _recordings.dispose();
+    _whispers?.dispose();
     _board?.dispose();
     super.dispose();
   }
@@ -339,6 +366,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     session: _session,
     priority: _priority,
     recordings: _recordings,
+    whispers: _whispers,
     onOpen: _openCall,
     onSoundboard: _board == null ? null : _toggleBoard,
     soundboardKey: _hotkeys?.choices[HotkeyAction.soundboard]?.label,
@@ -401,6 +429,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               onLeave: () =>
                   unawaited(CallActions(context, _session, _priority).leave()),
             ),
+            if (_whispers case final whispers?)
+              WhisperNotes(whispers: whispers),
             for (final (notice, onDismiss) in [
               (widget.app.notice, widget.app.dismissNotice),
               (_session.voice.notice, _session.voice.dismissNotice),
@@ -652,6 +682,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       : SettingsList(
                           hasHotkeys: _hotkeys != null,
                           hasSoundboard: _board != null,
+                          hasWhispers: _whispers != null,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -670,6 +701,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             : ChannelList(
                 session: _session,
                 recordings: _recordings,
+                whispers: _whispers,
                 onSelected: _choose,
                 onShown: _open,
                 onThreads: () => _show(_Pane.threads),
@@ -761,6 +793,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ? SettingsList(
                       hasHotkeys: _hotkeys != null,
                       hasSoundboard: _board != null,
+                      hasWhispers: _whispers != null,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),
@@ -768,6 +801,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : ChannelList(
                       session: _session,
                       recordings: _recordings,
+                      whispers: _whispers,
                       onSelected: _choose,
                       onShown: _open,
                       onThreads: () => _show(_Pane.threads),
@@ -872,18 +906,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: SoundboardScope(
             board: _board,
             hotkeys: _hotkeys,
-            child: CallPlaces(
-              session: _session,
-              priority: _priority,
-              recordings: _recordings,
-              openCall: _openCall,
-              openVerified: _openVerified,
-              child: LeftBehindQuestion(
+            child: WhisperScope(
+              whispers: _whispers,
+              child: CallPlaces(
                 session: _session,
-                child: LayoutBuilder(
-                  builder: (context, box) => box.maxWidth < phoneWidth
-                      ? _phone(palette)
-                      : _desktop(palette, box.maxWidth),
+                priority: _priority,
+                recordings: _recordings,
+                whispers: _whispers,
+                openCall: _openCall,
+                openVerified: _openVerified,
+                child: LeftBehindQuestion(
+                  session: _session,
+                  child: LayoutBuilder(
+                    builder: (context, box) => box.maxWidth < phoneWidth
+                        ? _phone(palette)
+                        : _desktop(palette, box.maxWidth),
+                  ),
                 ),
               ),
             ),

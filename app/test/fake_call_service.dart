@@ -122,6 +122,7 @@ class FakeCallService implements CallService {
     List<RecordingSign>? recordings,
     OwnRecording? Function()? own,
     FinishedRecording? end,
+    CallWhispers? whispers,
   }) {
     final old = state.value;
     final muted = isMuted ?? old.isMuted;
@@ -138,6 +139,7 @@ class FakeCallService implements CallService {
       code: old.code,
       notPrivate: old.notPrivate,
       recordings: recordings ?? old.recordings,
+      whispers: whispers ?? old.whispers,
       ownRecording: own == null ? old.ownRecording : own(),
       lastRecording: end ?? old.lastRecording,
     );
@@ -153,22 +155,32 @@ class FakeCallService implements CallService {
 
   List<WhisperTarget> whisperTargets = const [];
 
+  /// What the app asked for about whispers, in order.
+  final whisperLog = <String>[];
+
+  /// Says what the whispers are now.
+  void showWhispers(CallWhispers whispers) => _change(whispers: whispers);
+
   @override
   Future<void> setWhisperTargets(List<WhisperTarget> targets) async =>
       whisperTargets = targets;
   @override
-  Future<void> startWhisper(String keyId) async {}
+  Future<void> startWhisper(String keyId) async =>
+      whisperLog.add('start $keyId');
   @override
-  Future<void> stopWhisper() async {}
+  Future<void> stopWhisper() async => whisperLog.add('stop');
   @override
-  Future<void> loseWhisperKey() async {}
+  Future<void> loseWhisperKey() async => whisperLog.add('lose');
   @override
   Future<void> answerWhisper(
     WhisperDevice device, {
     required bool mayListen,
-  }) async {}
+  }) async => whisperLog.add('answer ${device.identity} $mayListen');
   @override
-  Future<void> askAboutWhispersAgain() async {}
+  Future<void> askAboutWhispersAgain() async => whisperLog.add('ask again');
+  double whisperVolume = 1;
+  @override
+  Future<void> setWhisperVolume(double volume) async => whisperVolume = volume;
 
   @override
   bool canPlaySounds = true;

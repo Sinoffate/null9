@@ -13,6 +13,7 @@ import '../api/server_address.dart';
 import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
 import '../voice_input/voice_input.dart';
+import '../whispers/saved_whisper.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
 import 'known_devices.dart';
@@ -211,6 +212,9 @@ class AppModel extends ChangeNotifier {
     if (_isSigningOut) return;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
+      if (session case final session?) {
+        settings.saveWhispers(session.account.id, const []);
+      }
     }
     unawaited(
       _close(isByPerson: end == SessionEnd.deleted, switch (end) {

@@ -10,6 +10,7 @@ import '../sounds/tone_player.dart';
 import '../state/settings.dart';
 import '../voice_input/sound_settings.dart';
 import '../voice_input/voice_input.dart';
+import '../whispers/whisper_parts.dart';
 import 'priority_parts.dart';
 
 /// Gives the settings pages below it the microphone choices and the hotkeys.
@@ -107,6 +108,7 @@ class HotkeysPage extends StatelessWidget {
       hotkeys: VoiceScope.hotkeysOf(context)!,
       system: KeySystem.current,
       sounds: hotkeysOn(SoundboardScope.of(context)),
+      whispers: WhisperScope.of(context)?.keys ?? const [],
     ),
   );
 }

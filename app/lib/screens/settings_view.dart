@@ -8,6 +8,7 @@ import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../updates/updates_view.dart';
+import '../whispers/whispers_page.dart';
 import 'account_page.dart';
 import 'channel_list.dart';
 import 'look_page.dart';
@@ -60,6 +61,13 @@ final soundboardPage = SettingsPage(
   (_, _, _) => const SoundboardPage(),
 );
 
+/// Only where a key can be held.
+final whispersPage = SettingsPage(
+  'Whispers',
+  Icons.sms_outlined,
+  (_, session, _) => WhispersPage(session: session),
+);
+
 /// Every page of the settings. Add one here to show it.
 final settingsPages = [
   SettingsPage(
@@ -88,8 +96,9 @@ final settingsPages = [
     (settings, _, _) => FilesPage(settings: settings),
   ),
   soundPage,
-  soundboardPage,
   hotkeysPage,
+  whispersPage,
+  soundboardPage,
   verifiedPage,
   updatesPage,
 ];
@@ -101,11 +110,13 @@ class SettingsList extends StatelessWidget {
     required this.onSelected,
     required this.hasHotkeys,
     required this.hasSoundboard,
+    required this.hasWhispers,
     this.selected,
   });
 
   final bool hasHotkeys;
   final bool hasSoundboard;
+  final bool hasWhispers;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -131,6 +142,7 @@ class SettingsList extends StatelessWidget {
         ),
         for (final page in settingsPages)
           if ((page != hotkeysPage || hasHotkeys) &&
+              (page != whispersPage || hasWhispers) &&
               (page != soundboardPage || hasSoundboard))
             ListButton(
               icon: page.icon,

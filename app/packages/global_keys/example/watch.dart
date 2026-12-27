@@ -31,7 +31,7 @@ Future<void> main(List<String> arguments) async {
   watchers.talk.lost.listen((_) => show('talk key stopped by the system'));
   watchers.hotkeys.presses.listen((id) => show('pressed $id'));
   watchers.hotkeys.lost.listen((_) => show('hotkeys stopped by the system'));
-  watchers.onChosen?.call(talkKey: key, hotkeys: hotkeys);
+  watchers.onChosen?.call(talkKey: key, held: const {}, hotkeys: hotkeys);
   await Future.wait([
     watchers.talk.start(key).then((result) => tell(key.label, result)),
     watchers.hotkeys.start(hotkeys).then((results) => results.forEach(tell)),

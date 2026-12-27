@@ -135,6 +135,10 @@ class Settings extends ChangeNotifier {
     return value is T ? value : null;
   }
 
+  /// The names of all choices that start with [prefix].
+  Iterable<String> choicesWith(String prefix) =>
+      _choices.keys.where((name) => name.startsWith(prefix));
+
   void setChoice(String name, Object? value) {
     assert(value == null || value is bool || value is num || value is String);
     if (value == null) {

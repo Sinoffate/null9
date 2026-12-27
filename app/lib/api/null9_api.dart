@@ -165,6 +165,12 @@ abstract interface class Null9Api {
 
   Future<CallGrant> joinCall(String channelId);
 
+  Future<WhisperChoices> whisperChoices();
+  Future<void> setWhispersOn({required bool on});
+
+  /// Nobody tells the other person.
+  Future<void> setWhispersBlocked(String userId, {required bool blocked});
+
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
   Future<WhisperGrant> whisperTo(String channelId);
 

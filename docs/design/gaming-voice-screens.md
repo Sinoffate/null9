@@ -2,8 +2,8 @@
 
 **Status:** Proposals for release 0.4.0
 ([#217](https://github.com/Sinoffate/null9/issues/217)). The project owner has not seen
-them yet. Built, but not released: [priority speaker](#priority-speaker),
-[soundboard](#soundboard) and [recording](#recording).
+them yet. Built, but not released: [whispers](#whispers),
+[priority speaker](#priority-speaker), [soundboard](#soundboard) and [recording](#recording).
 
 This says what each screen shows and what it needs. The rules from
 [main screens](main-screens.md) hold here too. How whispers stay private is decided in
@@ -114,6 +114,16 @@ overlay, and a short sound plays, because the person is looking at a game.
 - The card stays for 5 seconds after the whisper ends, so that there is time to use it.
 - "Compare the whisper code" is there because both sides need it.
 - The app does not show whether the whisper reaches other channels too.
+
+### What is different in the app
+
+- The person's whispers belong to one server, so the settings show those for the server that
+  is open. Only whispers with a key take part in a call.
+- The app does not show what kind of device someone has, because it does not know.
+- A key for a whisper has no Ctrl, Shift or Alt, and works while they are down. A second
+  whisper key does nothing until the first is released.
+- "Let go of F9" becomes a button on desktops that can't say for sure when a key is
+  released, as [whisper keys](../whisper-keys.md#when-the-app-cant-see-the-key) explains.
 
 ## Priority speaker
 

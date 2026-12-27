@@ -34,6 +34,13 @@ enum Tone {
 Int16List recordingSound() =>
     _samples(const [880, 880, 880], ToneStyle.original, 0.2);
 
+/// Someone starts to whisper to this person.
+Int16List whisperSound() => _samples(const [988, 1319], ToneStyle.soft, 0.2);
+
+/// The person holds the key of a whisper, and nobody hears them.
+Int16List nobodyHearsSound() =>
+    _samples(const [294, 294], ToneStyle.retro, 0.25);
+
 Int16List _samples(List<double> notes, ToneStyle style, double loudness) {
   final length = style.noteLength * toneRate;
   final result = Int16List((length * notes.length).round());

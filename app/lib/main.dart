@@ -34,6 +34,7 @@ import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
+import 'whispers/saved_whisper.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,14 +51,20 @@ Future<void> main() async {
   await settings.load();
   final keys = KeySystem.current.createWatchers(
     appId: 'io.github.sinoffate.null9',
-    nameOf: (id) => switch (SoundHotkey.fromId(id)) {
-      final sound? =>
+    nameOf: (id) => switch (HotkeyUse.fromId(id)) {
+      final WhisperHotkey whisper => switch (settings.nameOfWhisper(
+        whisper.whisperId,
+      )) {
+        final name? => 'Whisper to $name',
+        null => whisper.title,
+      },
+      final SoundHotkey sound =>
         loadSounds(settings)
                 .where((one) => one.id == sound.soundId)
                 .firstOrNull
                 ?.name ??
             sound.title,
-      null => HotkeyAction.values.byName(id).title,
+      final use => use?.title ?? id,
     },
   );
   final voice = VoiceInput(

@@ -121,6 +121,7 @@ sealed class LiveUpdate {
     'call_let_in' => _moderated(json, CallModeration.letIn),
     'call_moved' => _moderated(json, CallModeration.moved),
     'notifications_changed' => const LiveNotificationsChanged(),
+    'whispers_changed' => const LiveWhispersChanged(),
     // The rest of these are about its keys.
     final String type
         when type.startsWith('call_') || type.startsWith('whisper_') =>
@@ -237,6 +238,11 @@ class LiveChannelRead extends LiveUpdate {
 /// Another device changed a notification setting.
 class LiveNotificationsChanged extends LiveUpdate {
   const LiveNotificationsChanged();
+}
+
+/// Another device of this person changed whose whispers they accept.
+class LiveWhispersChanged extends LiveUpdate {
+  const LiveWhispersChanged();
 }
 
 @immutable

@@ -10,6 +10,13 @@ abstract interface class KeyReader {
   void close();
 }
 
+/// Reads keys on a system that answers "not down" for all of them while some windows are in
+/// front.
+abstract interface class HidingKeyReader implements KeyReader {
+  /// Stands for the program in front. 0 while there is none, as on the lock screen.
+  int get front;
+}
+
 /// Asks "is this key down?" many times a second.
 ///
 /// Listening for key presses would mean receiving every key a person types, and one missed

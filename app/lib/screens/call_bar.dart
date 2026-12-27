@@ -14,6 +14,9 @@ import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import '../whispers/whisper_parts.dart';
+import '../whispers/whisper_windows.dart';
+import '../whispers/whispers.dart';
 import 'encryption_sign.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
@@ -166,6 +169,7 @@ class CallBar extends StatelessWidget {
     required this.onOpen,
     this.onSoundboard,
     this.soundboardKey,
+    this.whispers,
     this.isPhone = false,
     this.isCallOpen = true,
   });
@@ -182,6 +186,9 @@ class CallBar extends StatelessWidget {
 
   /// The key that does the same.
   final String? soundboardKey;
+
+  /// Null on a phone.
+  final Whispers? whispers;
   final bool isPhone;
 
   /// Whether the call itself is on screen, with the button to talk.
@@ -194,7 +201,12 @@ class CallBar extends StatelessWidget {
     final palette = context.palette;
     final calls = session.calls;
     return ListenableBuilder(
-      listenable: Listenable.merge([calls.state, priority, recordings]),
+      listenable: Listenable.merge([
+        calls.state,
+        priority,
+        recordings,
+        whispers,
+      ]),
       builder: (context, _) {
         final state = calls.state.value;
         final isIn = state.phase == CallPhase.inCall;
@@ -280,14 +292,19 @@ class CallBar extends StatelessWidget {
         final openSoundboard = isIn ? onSoundboard : null;
         final mayAskToRecord =
             isIn && calls.canRecord && recordings.own == null;
+        final hasWhispers = isIn && (whispers?.inCall.isNotEmpty ?? false);
         final more =
-            togglePriority == null && openSoundboard == null && !mayAskToRecord
+            togglePriority == null &&
+                openSoundboard == null &&
+                !mayAskToRecord &&
+                !hasWhispers
             ? null
             : _MoreButton(
                 isPriority: priority.isOn,
                 togglePriority: togglePriority,
                 openSoundboard: openSoundboard,
                 soundboardKey: soundboardKey,
+                openWhispers: hasWhispers ? () => showWhoHears(context) : null,
                 offersRecording: mayAskToRecord,
                 record: actions.recordWith(recordings),
               );
@@ -346,6 +363,8 @@ class CallBar extends StatelessWidget {
                         style: TextStyle(fontSize: 14, color: palette.listText),
                       ),
               ),
+            if (whispers case final whispers? when isIn)
+              WhisperReady(whispers: whispers),
             ArrivalNews(checks: session.codeChecks),
             if (priority.isOn)
               PrioritySign(
@@ -399,6 +418,9 @@ class CallBar extends StatelessWidget {
                           )
                         else
                           about,
+                        if (whispers case final whispers?
+                            when whispers.held != null)
+                          WhisperPanel(whispers: whispers, session: session),
                         ?recorded,
                         if (watch != null && !isPhone)
                           FilledButton.icon(
@@ -430,6 +452,7 @@ class _MoreButton extends StatelessWidget {
     required this.togglePriority,
     required this.openSoundboard,
     required this.soundboardKey,
+    required this.openWhispers,
     required this.offersRecording,
     required this.record,
   });
@@ -438,6 +461,7 @@ class _MoreButton extends StatelessWidget {
   final VoidCallback? togglePriority;
   final VoidCallback? openSoundboard;
   final String? soundboardKey;
+  final VoidCallback? openWhispers;
   final bool offersRecording;
 
   /// Null where the server asks people not to.
@@ -469,6 +493,12 @@ class _MoreButton extends StatelessWidget {
               onPressed: toggle,
               child: const Text('Priority speaker'),
             ),
+          ),
+        if (openWhispers case final open?)
+          MenuItemButton(
+            leadingIcon: const Icon(whisperIcon),
+            onPressed: open,
+            child: const Text('Who hears your whispers'),
           ),
         if (offersRecording)
           MenuItemButton(

@@ -736,6 +736,24 @@ class FakeNull9Api implements Null9Api {
   Future<void> setPrioritySpeaker(String channelId, {required bool on}) async =>
       _check('priority $channelId $on');
 
+  WhisperChoices whispers = const WhisperChoices();
+
+  @override
+  Future<WhisperChoices> whisperChoices() async {
+    _check('whisper choices');
+    return whispers;
+  }
+
+  @override
+  Future<void> setWhispersOn({required bool on}) async =>
+      _check('whispers on $on');
+
+  @override
+  Future<void> setWhispersBlocked(
+    String userId, {
+    required bool blocked,
+  }) async => _check('whispers blocked $userId $blocked');
+
   @override
   Future<WhisperGrant> whisperTo(String channelId) async {
     _check('whisper $channelId');

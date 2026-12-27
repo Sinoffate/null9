@@ -44,6 +44,9 @@ abstract interface class KeyChannel {
   /// whispers.
   bool acceptsWhispersFrom(String userId);
 
+  /// Fires when [acceptsWhispersFrom] may answer something else.
+  Stream<void> get whisperChanges;
+
   /// Access for whispering to another voice channel, from
   /// `POST /channels/{channel}/whisper`.
   Future<({String server, String token})> whisperAccess(String channelId);
@@ -240,6 +243,7 @@ class CallKeyLink implements WhisperHost {
         recordings.disconnected();
         whispers.callChanged();
       }),
+      channel.whisperChanges.listen((_) => whispers.callChanged()),
     ];
   }
 
