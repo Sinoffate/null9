@@ -3,6 +3,9 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' show StatsReport;
 /// Notices who is talking, from the sound that this app sends and has decrypted.
 ///
 /// The media server says so too, but could light up the wrong person.
+///
+/// It also notices when there is no sound at all, so that nobody takes that for a problem
+/// with the encryption.
 class Talking {
   /// About -34 dB at its loudest. Quieter sound is background noise.
   static const _loudEnough = 0.02;
@@ -19,17 +22,27 @@ class Talking {
   /// between words do not flicker.
   static const _pause = 3;
 
+  /// Looks without anything from our own microphone before it counts as silent, 2 seconds.
+  /// One that works always gives something, even in a quiet room.
+  static const _stalled = 14;
+
   var _tracks = <String, _Heard>{};
 
   /// The [track] is the name that the media library knows it by.
   bool isTalking(String? track) => _tracks[track]?.isTalking ?? false;
 
+  /// Whether nothing has arrived on a received track yet, or our own microphone has
+  /// stopped giving sound. False for a track that was not looked at yet.
+  bool isSilent(String? track) => _tracks[track]?.isSilent ?? false;
+
   /// Takes the newest statistics of all connections together, and says whether anyone
-  /// started or stopped. Call this several times a second. [volumeOf] is how loud a
-  /// received track is played, where 0 is silent.
+  /// started, stopped or turned silent. Call this several times a second. [volumeOf] is
+  /// how loud a received track is played, where 0 is silent. The library says nothing about
+  /// a track in [received] until something arrives on it.
   bool hear(
     List<StatsReport> reports, {
     required double Function(String track) volumeOf,
+    Iterable<String?> received = const [],
   }) {
     final before = _tracks;
     final now = <String, _Heard>{};
@@ -46,18 +59,39 @@ class Talking {
         // The level is measured after the volume. Without any, there is none.
         final volume = volumeOf(track);
         final isLoud = volume <= 0 || level / volume >= _loudEnough;
-        heard = _Heard(all: all, decoded: decoded);
+        heard = _Heard(
+          all: all,
+          decoded: decoded,
+          isSilent: values['packetsReceived'] == 0,
+        );
         heard.update(last, isSound: isLoud && _wasDecoded(last, heard));
       } else if (type == 'media-source') {
-        heard = _Heard()..update(last, isSound: level >= _loudEnough);
+        final given = values['totalSamplesDuration'] as num?;
+        final stalledFor = given != null && given == last?.given
+            ? last!.stalledFor + 1
+            : 0;
+        heard = _Heard(
+          given: given,
+          stalledFor: stalledFor,
+          isSilent: stalledFor >= _stalled,
+        )..update(last, isSound: level >= _loudEnough);
       } else {
         continue;
       }
       now[track] = heard;
-      isChanged |= heard.isTalking != (last?.isTalking ?? false);
+      isChanged |=
+          heard.isTalking != (last?.isTalking ?? false) ||
+          heard.isSilent != (last?.isSilent ?? false);
+    }
+    for (final track in received) {
+      if (track == null || now.containsKey(track)) continue;
+      now[track] = _Heard(isSilent: true);
+      isChanged |= !isSilent(track);
     }
     isChanged |= before.entries.any(
-      (one) => one.value.isTalking && !now.containsKey(one.key),
+      (one) =>
+          (one.value.isTalking || one.value.isSilent) &&
+          !now.containsKey(one.key),
     );
     _tracks = now;
     return isChanged;
@@ -74,11 +108,22 @@ class Talking {
 }
 
 class _Heard {
-  _Heard({this.all = 0, this.decoded = 0});
+  _Heard({
+    this.all = 0,
+    this.decoded = 0,
+    this.given,
+    this.stalledFor = 0,
+    this.isSilent = false,
+  });
 
   /// The samples so far, and how many of them were decoded.
   final num all;
   final num decoded;
+
+  /// The seconds of sound from our own microphone so far, and looks since the last of it.
+  final num? given;
+  final int stalledFor;
+  final bool isSilent;
 
   /// Looks since the last sound.
   int quietFor = Talking._pause;

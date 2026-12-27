@@ -10,6 +10,7 @@ Sender _sender(
   bool isOpen = true,
   bool isTalking = false,
   bool isMuted = false,
+  bool isSilent = false,
 }) => Sender(
   identity: identity,
   name: 'Name from the media server',
@@ -21,6 +22,7 @@ Sender _sender(
       isAudio: true,
       isOpen: isOpen,
       isTalking: isTalking,
+      isSilent: isSilent,
     ),
   ],
 );
@@ -47,6 +49,16 @@ void main() {
     expect(all.map((one) => one.isMe), [true, false, false]);
     expect(all.every((one) => one.isEncrypted && one.isConnected), isTrue);
     expect(all[1].volume, 0.5);
+  });
+
+  test('someone from whom no sound comes is silent, and never encrypted', () {
+    final all = people([
+      me,
+      _sender('2:b', isOpen: false, isSilent: true),
+      _sender('3:c', isOpen: false),
+    ]);
+    expect(all.map((one) => one.isSilent), [false, true, false]);
+    expect(all.map((one) => one.isEncrypted), [true, false, false]);
   });
 
   test('a share part is never someone in the call', () {

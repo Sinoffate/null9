@@ -306,13 +306,16 @@ class EncryptionSign extends StatelessWidget {
     // The media server fills a muted person's sound with silence that nobody can
     // decrypt. The call keeps that closed, whatever the server says about them.
     final heard = state.people.where((person) => !person.isMuted);
-    final isChecked =
-        state.isPrivate &&
-        state.people.isNotEmpty &&
-        heard.every((person) => person.isEncrypted) &&
-        state.shares.every((share) => share.isEncrypted);
+    final isChecked = heard.every((person) => person.isEncrypted);
+    final hasProblem =
+        !state.isPrivate ||
+        state.people.isEmpty ||
+        !heard.every((person) => person.isEncrypted || person.isSilent) ||
+        !state.shares.every((share) => share.isEncrypted);
     final (icon, text) = switch (isChecked) {
-      false => (Icons.warning_amber_rounded, 'Checking encryption'),
+      _ when hasProblem => (Icons.warning_amber_rounded, 'Checking encryption'),
+      // Nothing came yet that could prove it.
+      false => (Icons.mic_off_outlined, 'Waiting for sound'),
       // Nothing is sent that could prove it.
       true when heard.isEmpty && state.shares.isEmpty => (
         Icons.mic_off_outlined,
@@ -346,9 +349,12 @@ class MicrophoneSign extends StatelessWidget {
   final CallState state;
   final bool isCallOpen;
 
+  static const noSound = 'Your microphone gives no sound';
+
   String get _text {
     if (state.microphoneProblem case final problem?) return problem.short;
     if (state.isMuted) return 'You are muted';
+    if (_isSilent) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';
     final settings = voice.settings;
     if (settings.mode == VoiceMode.voiceActivation) {
@@ -367,6 +373,9 @@ class MicrophoneSign extends StatelessWidget {
     };
   }
 
+  bool get _isSilent =>
+      state.people.any((person) => person.isMe && person.isSilent);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: voice,
@@ -374,7 +383,7 @@ class MicrophoneSign extends StatelessWidget {
       final now = _line(
         context,
         _text,
-        isOpen: state.isMicrophoneOpen && !state.isMuted,
+        isOpen: state.isMicrophoneOpen && !state.isMuted && !_isSilent,
       );
       if (!voice.usesButton) return now;
       // Keeps the room of the longest, or the button to talk would move under the finger

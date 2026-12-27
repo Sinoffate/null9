@@ -1,7 +1,13 @@
 import 'call_service.dart';
 import 'share_connection.dart';
 
-typedef SentTrack = ({String owner, bool isAudio, bool isOpen, bool isTalking});
+typedef SentTrack = ({
+  String owner,
+  bool isAudio,
+  bool isOpen,
+  bool isTalking,
+  bool isSilent,
+});
 
 /// Someone on the media server, and what that server says about them. It can say anything,
 /// so [identity] and [name] only count for someone who sends nothing.
@@ -77,6 +83,7 @@ CallPerson _describe(
   final tracks = [
     for (final sender in senders) ...sender.tracks.where(isTheirs),
   ];
+  final sound = tracks.where((track) => track.isAudio);
   final given = senders.firstOrNull?.name ?? '';
   return CallPerson(
     id: id,
@@ -88,6 +95,10 @@ CallPerson _describe(
     isTalking: tracks.any(
       (track) => track.isAudio && track.isOpen && track.isTalking,
     ),
+    isSilent:
+        sound.isNotEmpty &&
+        sound.every((track) => track.isSilent) &&
+        tracks.every((track) => track.isAudio || track.isOpen),
     volume: volume,
     deviceKey: deviceKey,
   );

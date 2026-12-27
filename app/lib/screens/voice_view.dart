@@ -12,7 +12,7 @@ import '../state/code_checks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
-import 'call_bar.dart' show canShare;
+import 'call_bar.dart' show MicrophoneSign, canShare;
 import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
@@ -290,7 +290,9 @@ class _Person extends StatelessWidget {
       if (checks.code != null && person.deviceKey == null)
         'Cannot listen yet, no keys',
       if (checks.isNew(person)) 'New device',
-      if (!person.isEncrypted && !person.isMuted)
+      if (person.isSilent && !person.isMuted)
+        person.isMe ? MicrophoneSign.noSound : 'No sound from them yet'
+      else if (!person.isEncrypted && !person.isMuted)
         'Blocked until encryption is checked',
       if (volume != 100) 'Volume $volume%',
     ].join('. ');
