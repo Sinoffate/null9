@@ -24,9 +24,13 @@ const _tooLarge = ThemeFileException('This file is too large for a theme.');
 String writeTheme(Look look) =>
     const JsonEncoder.withIndent('  ').convert(themeToJson(look));
 
-/// A theme without a scene stays readable for versions of the app from before scenes.
+/// Whether [look] uses something that came with version 2 of the file.
+bool _isNew(Look look) =>
+    look.scene != Scene.none || look.corners == Corners.raised;
+
+/// A theme that uses nothing new stays readable for older versions of the app.
 Map<String, Object> themeToJson(Look look) => {
-  'null9_theme': look.scene == Scene.none ? 1 : 2,
+  'null9_theme': _isNew(look) ? 2 : 1,
   'name': look.name,
   'colors': {
     'list': writeColour(look.list),
@@ -74,7 +78,7 @@ Look themeFromJson(Object? json) {
       'This theme needs a newer version of Null9.',
     );
   }
-  final hasScene = json is Map && json['null9_theme'] == 2;
+  final hasScene = json is Map && json.containsKey('backdrop');
   final theme = _fields(json, {
     'null9_theme',
     'name',
@@ -82,7 +86,6 @@ Look themeFromJson(Object? json) {
     'layout',
     if (hasScene) 'backdrop',
   });
-  if (!hasScene && theme['null9_theme'] != 1) throw _notATheme;
   final colours = _fields(theme['colors'], const {
     'list',
     'background',
@@ -126,10 +129,16 @@ Look themeFromJson(Object? json) {
     corners: choice('corners', Corners.values),
     textSize: choice('text_size', TextSize.values),
   );
-  if (backdrop == null) return look;
-  final scene = choice('scene', Scene.values, backdrop);
-  if (scene == Scene.none) throw _notATheme;
-  return look.copyWith(scene: scene, sceneColour: colour('color', backdrop));
+  final Look whole;
+  if (backdrop == null) {
+    whole = look;
+  } else {
+    final scene = choice('scene', Scene.values, backdrop);
+    if (scene == Scene.none) throw _notATheme;
+    whole = look.copyWith(scene: scene, sceneColour: colour('color', backdrop));
+  }
+  if (theme['null9_theme'] != (_isNew(whole) ? 2 : 1)) throw _notATheme;
+  return whole;
 }
 
 /// The fields of [json], which must be exactly [names].

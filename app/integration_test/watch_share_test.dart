@@ -1,23 +1,30 @@
 // Watching shares with real pictures: a real Null9 server, a real media server, and the
 // app from its session down. The README says how to run it. The numbers in the names are
 // those of "How it is tested" in docs/watch-keys.md.
+// ignore_for_file: implementation_imports
 // The server limits how fast people can sign up, so a test may have to wait.
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:async';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart'
-    show RemoteTrackPublication, Room, TrackType;
+    show RemoteTrack, RemoteTrackPublication, Room, TrackSource, TrackType;
+import 'package:livekit_client/src/audio/audio_frame_capture.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/watch_connection.dart';
 import 'package:null9/call/watching.dart';
 
 import 'test_server.dart';
+import 'two_microphones.dart';
 import 'watch_person.dart';
 
 String _inWords(StreamDetails one) =>
@@ -25,6 +32,89 @@ String _inWords(StreamDetails one) =>
     '${one.roundTrip}, held ${one.held}, lost ${one.lost}, skipped '
     '${one.skipped}, ${one.codec}, hardware ${one.usesHardware}, '
     '${one.trouble}';
+
+/// Plays one tone on the left and one on the right until the test ends, from another
+/// program or from one that belongs to Null9.
+Future<void> _play(
+  String speaker, {
+  required int left,
+  required int right,
+  required bool isOwn,
+}) async {
+  const rate = 48000;
+  // Every tone here fits 0.1 seconds.
+  final sound = Int16List(rate ~/ 10 * 2);
+  for (var i = 0; i < rate ~/ 10; i++) {
+    sound[2 * i] = (6000 * sin(2 * pi * left * i / rate)).round();
+    sound[2 * i + 1] = (6000 * sin(2 * pi * right * i / rate)).round();
+  }
+  final player = await Process.start(
+    'pacat',
+    [
+      '--device=$speaker',
+      '--rate=$rate',
+      '--channels=2',
+      '--format=s16le',
+      '--latency-msec=50',
+    ],
+    mode: isOwn ? ProcessStartMode.normal : ProcessStartMode.detachedWithStdio,
+  );
+  player.stdin.done.ignore();
+  var isPlaying = true;
+  unawaited(() async {
+    try {
+      while (isPlaying) {
+        player.stdin.add(sound.buffer.asUint8List());
+        await player.stdin.flush();
+      }
+    } on Exception {
+      // It was stopped.
+    }
+  }());
+  addTearDown(() {
+    isPlaying = false;
+    player.kill();
+  });
+}
+
+/// How loud some tones are on each side of what arrives on a track in one second.
+Future<Map<int, (double, double)>> _tonesOf(RemoteTrack track) async {
+  final capture = createAudioFrameCapture();
+  final sound = <int>[];
+  var channels = 0;
+  final listening = capture.frameStream.listen((piece) {
+    channels = piece.channels;
+    final data = Uint8List.fromList(piece.data);
+    sound.addAll(data.buffer.asInt16List(0, data.length ~/ 2));
+  });
+  final isStarted = await capture.start(
+    track: track.mediaStreamTrack,
+    rendererId: 'test${DateTime.now().microsecondsSinceEpoch}',
+    sampleRate: 48000,
+    channels: 2,
+    format: AudioFormat.Int16,
+  );
+  expect(isStarted, isTrue);
+  await until('there is a second', () => sound.length >= 96000);
+  // A voice has one, whatever was asked for.
+  expect(channels, inInclusiveRange(1, 2));
+  await capture.stop();
+  await listening.cancel();
+  double loudness(int hertz, int side) {
+    var (real, other) = (0.0, 0.0);
+    for (var i = 0; i < 48000; i++) {
+      final turn = 2 * pi * hertz * i / 48000;
+      real += sound[channels * i + side % channels] * cos(turn);
+      other += sound[channels * i + side % channels] * sin(turn);
+    }
+    return sqrt(real * real + other * other) / 24000;
+  }
+
+  return {
+    for (final hertz in [440, 1000, 1500])
+      hertz: (loudness(hertz, 0), loudness(hertz, 1)),
+  };
+}
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -52,8 +142,12 @@ void main() {
     return one;
   }
 
-  Future<WatchPerson> inCall({bool withSharePart = false}) async {
+  Future<WatchPerson> inCall({
+    bool withSharePart = false,
+    NoiseSuppression? noise,
+  }) async {
     final one = await person(withSharePart: withSharePart);
+    if (noise != null) await one.service.setNoiseSuppression(noise);
     await one.join(call.channel);
     await until(
       'they are in the call',
@@ -229,6 +323,136 @@ void main() {
     await untilMoreThan(picture, 'packetsReceived', 100);
     expect(await countOf(picture, 'framesDecoded'), 0);
     await outside.expectPictures();
+  });
+
+  // Nothing else may play on this machine meanwhile.
+  for (final withSharePart in [false, true]) {
+    testWidgets(
+      'the sound of a share, ${withSharePart ? 'beside the share part' : 'from the app'}',
+      (tester) async {
+        await addMicrophoneInRoom('Null9TestVoice');
+        await _play('Null9TestVoiceRoom', left: 440, right: 440, isOwn: true);
+        await chooseForSystem('Null9TestVoice');
+        // Or the microphone would hear what the others say.
+        await addSpeaker('Null9TestSpeaker');
+        await chooseSpeaker('Null9TestSpeaker');
+        await addSpeaker('Null9TestGame');
+        await _play('Null9TestGame', left: 1000, right: 1500, isOwn: false);
+        // Anything else would take a steady tone for noise.
+        const noise = NoiseSuppression.off;
+        final sharer = await inCall(withSharePart: withSharePart, noise: noise);
+        final inside = await inCall(noise: noise);
+        final outside = await person();
+        await sharer.share(withSound: true);
+        await inside.watch(sharer, call.channel);
+        await outside.watch(sharer, call.channel);
+        for (final one in [inside, outside]) {
+          await until(
+            'there is sound',
+            () => one.watched.hasSound,
+            () =>
+                '${sharer.service.state.value.shareNotice} '
+                '${sharer.service.room?.localParticipant?.trackPublications.values.map((one) => '${one.source} ${one.name} ${one.track?.mediaStreamTrack.enabled}')}',
+          );
+        }
+        expect(sharer.service.state.value.shareNotice, isNull);
+        await Future<void>.delayed(const Duration(seconds: 3));
+
+        final alone =
+            (outside.watching.connectionTo(call.channel)! as WatchConnection)
+                .room;
+        for (final room in [inside.service.room, alone]) {
+          final tones = await _tonesOf(inside.soundOf(room, isShare: true)!);
+          debugPrint('share: $tones');
+          expect(tones[1000]!.$1, greaterThan(3000));
+          expect(tones[1500]!.$2, greaterThan(3000));
+          // It is in stereo.
+          expect(tones[1000]!.$2, lessThan(100));
+          expect(tones[1500]!.$1, lessThan(100));
+          // Neither the microphone nor the call, which this app plays, is in it.
+          expect(tones[440]!.$1, lessThan(5));
+          expect(tones[440]!.$2, lessThan(5));
+        }
+        // All of them are in one app here. What it plays confuses its echo removal, so
+        // it has to be quiet before the voice is worth looking at.
+        await inside.service.setMuted(true);
+        for (final one in [inside, outside]) {
+          one.watching.setVolume(one.watched, 0);
+        }
+        await inside.service.setVolume(
+          inside.service.state.value.people.firstWhere((one) => !one.isMe),
+          0,
+        );
+        await Future<void>.delayed(const Duration(seconds: 3));
+        final voice = await _tonesOf(
+          inside.soundOf(inside.service.room, isShare: false)!,
+        );
+        debugPrint('voice: $voice');
+        expect(voice[440]!.$1, greaterThan(1000));
+        expect(voice[1000]!.$1, lessThan(5));
+
+        await inside.service.setMuted(false);
+        await until(
+          'everyone is heard',
+          () => [sharer, inside].every(
+            (one) => one.service.state.value.people.every(
+              (person) => person.isEncrypted,
+            ),
+          ),
+        );
+
+        // It is nobody's voice.
+        for (final one in [sharer, inside]) {
+          final people = one.service.state.value.people;
+          expect(people, hasLength(2));
+          expect(people.every((person) => person.isEncrypted), isTrue);
+          expect(one.service.state.value.overdue, isEmpty);
+        }
+
+        // It goes on after the microphone was opened anew.
+        await sharer.service.setNoiseSuppression(NoiseSuppression.builtIn);
+        await until('it stops', () => !inside.watched.hasSound);
+        await until('it is back', () => inside.watched.hasSound);
+
+        final heard = inside.soundOf(inside.service.room, isShare: true)!;
+        expect(heard.mediaStreamTrack.enabled, isTrue);
+        await inside.service.setDeafened(true);
+        expect(heard.mediaStreamTrack.enabled, isFalse);
+        await inside.service.setDeafened(false);
+        expect(heard.mediaStreamTrack.enabled, isTrue);
+
+        await sharer.service.stopShare();
+        await until(
+          'it is over',
+          () => inside.watched.end == WatchEnd.over,
+          inside.describe,
+        );
+        expect(inside.watched.hasSound, isFalse);
+        await until(
+          'the track is gone',
+          () => sharer.service.room!.localParticipant!.audioTrackPublications
+              .every((one) => one.source == TrackSource.microphone),
+        );
+      },
+      skip: withSharePart && sharePart == null,
+    );
+  }
+
+  testWidgets('a moderator who mutes someone ends the sound of their share', (
+    tester,
+  ) async {
+    final sharer = await inCall();
+    final viewer = await person();
+    await sharer.share(withSound: true);
+    await viewer.watch(sharer, call.channel);
+    await until('there is sound', () => viewer.watched.hasSound);
+    await call.moderate('PUT', sharer.id, 'mute');
+    await until('it ends', () => !viewer.watched.hasSound);
+    await until(
+      'they are told',
+      () => sharer.service.state.value.shareNotice != null,
+    );
+    await viewer.expectPictures();
   });
 
   testWidgets('10. the picture goes on while the Null9 server is away', (

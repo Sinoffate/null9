@@ -101,13 +101,13 @@ impl Session {
                         return Some(Why::NotUnderstood);
                     }
                 }
-                (Command::Connect { address, token, track }, Some(share))
-                    if share.has_picture() =>
+                (Command::Connect { address, token, track, sound }, Some(share))
+                    if share.has_picture() && (sound.is_none() || share.is_stream()) =>
                 {
-                    self.connect(address, token, track);
+                    self.connect(address, token, track, sound);
                 }
-                (Command::Key { slot, key }, Some(share)) if share.has_picture() => {
-                    if !share.set_key(slot, &key) {
+                (Command::Key { slot, key, sound }, Some(share)) if share.has_picture() => {
+                    if !share.set_keys(slot, &key, sound.as_ref()) {
                         return Some(Why::NotEncrypted);
                     }
                 }
@@ -143,6 +143,11 @@ impl Session {
                         hears.finish(why);
                     }
                 }
+                News::Sound(samples) => {
+                    if let Some(share) = hears.share.get() {
+                        share.hear(&samples);
+                    }
+                }
                 News::Problem(what) => hears.tell(&Report::Problem { what }),
             });
             let why = receiver::run(port, &password, tell);
@@ -166,7 +171,13 @@ impl Session {
     }
 
     /// Connects to the media server, once any connection before this one is closed.
-    fn connect(self: &Arc<Self>, address: String, token: Token, track: String) {
+    fn connect(
+        self: &Arc<Self>,
+        address: String,
+        token: Token,
+        track: String,
+        sound: Option<String>,
+    ) {
         let mut connection = lock(&self.connection);
         let before = connection.take();
         let session = self.clone();
@@ -177,7 +188,7 @@ impl Session {
                 let _ = task.await;
             }
             let Some(share) = session.share.get() else { return };
-            match share.connect(&address, &token, &track, closing).await {
+            match share.connect(&address, &token, &track, sound.as_deref(), closing).await {
                 Ended::Closed => {}
                 Ended::Lost => session.tell(&Report::Lost),
                 Ended::Wrong(why) => session.tell(&Report::Ended { why }),
