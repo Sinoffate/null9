@@ -37,6 +37,10 @@ class AppModel extends ChangeNotifier {
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
 
+  /// Where the key of whoever signed in is. The server can change its mind about who that
+  /// is, but that does not change this.
+  DeviceKeyStore? _deviceKey;
+
   /// Every call goes through this, so that the microphone starts closed.
   final VoiceInput voice;
 
@@ -145,7 +149,7 @@ class AppModel extends ChangeNotifier {
       connectLive: () => connectLive(address, token),
       voice: voice,
       onEnded: _onEnded,
-      deviceKey: _deviceKeys?.of(address, account.id),
+      deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
     );
     opened.start();
   }
@@ -200,7 +204,7 @@ class AppModel extends ChangeNotifier {
     notice = reason;
     notifyListeners();
     closing.dispose();
-    if (isByPerson && !await _eraseDeviceKey(closing)) {
+    if (isByPerson && !await _eraseDeviceKey()) {
       notice = [
         ?reason,
         "This device's key could not be erased from the system's key store.",
@@ -217,9 +221,9 @@ class AppModel extends ChangeNotifier {
   }
 
   /// Answers whether this device has no key of that account any more.
-  Future<bool> _eraseDeviceKey(Session of) async {
+  Future<bool> _eraseDeviceKey() async {
     try {
-      await _deviceKeys?.of(of.address, of.account.id).clear();
+      await _deviceKey?.clear();
       return true;
     } on DeviceKeyStoreException {
       return false;
