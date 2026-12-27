@@ -340,6 +340,8 @@ class _MoreButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return MenuAnchor(
+      // Beside the button, so that it does not cover the one to leave.
+      style: const MenuStyle(alignment: AlignmentDirectional.topEnd),
       menuChildren: [
         Semantics(
           toggled: isPriority,
