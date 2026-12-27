@@ -2,10 +2,10 @@ name: App builds
 
 on:
   pull_request:
-    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
   push:
     branches: [main]
-    paths: ["app/**", "call-keys/**", "release/**", ".github/workflows/app-builds.yml"]
+    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
   workflow_dispatch:
   # release.yml makes a release's files with the same steps.
   workflow_call:
@@ -202,9 +202,13 @@ jobs:
           ./install_build_tools.sh
           python3 -I prepare_kit.py
           cargo build --release --locked
+      - name: Add the licence notice of Opus
+        run: scripts/opus_notice.sh
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      - name: Check that the app has the notice
+        run: scripts/opus_notice.sh --check
       # An artifact does not keep Linux file permissions, so pack it first.
       - name: Pack the Linux app
         if: matrix.name == 'Linux'
