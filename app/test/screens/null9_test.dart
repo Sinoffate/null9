@@ -290,6 +290,21 @@ void main() {
         );
       });
 
+      testWidgets('keeps the code for that server only', (tester) async {
+        await join(tester);
+        await tester.enterText(field('Setup code'), 'c0de');
+        await tapInView(tester, 'Back');
+        await tapInView(tester, 'Join server');
+        String code() =>
+            tester.widget<EditableText>(field('Setup code')).controller.text;
+        expect(code(), 'c0de');
+        await tapInView(tester, 'Back');
+        await tester.enterText(field('Server address'), 'other.example.org');
+        await tapInView(tester, 'Join server');
+        expect(find.textContaining('other.example.org is new'), findsOneWidget);
+        expect(code(), isEmpty);
+      });
+
       testWidgets('can show the password', (tester) async {
         await join(tester);
         bool isHidden() =>
