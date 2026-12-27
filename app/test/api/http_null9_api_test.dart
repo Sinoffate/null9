@@ -116,7 +116,7 @@ void main() {
     expect(list.hasMore, isTrue);
 
     answer = (request, _) => reply(request, 201, {
-      'message': message,
+      ...message,
       'server_key': base64Encode([9]),
     });
     final started = await api.startStream('c1', title: 'Hills', nonce: 'n');
