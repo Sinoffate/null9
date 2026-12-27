@@ -51,6 +51,8 @@ The first version of the app, for testing calls between a few people.
   play when you point at them, always or never, as you choose.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
+- Post your theme in a channel with "Post in a channel" in the look settings. Others see a
+  small preview and can switch to it with one press, and undo that.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
   night city or northern lights. Change the scene and its color, or turn it off.
 - Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the

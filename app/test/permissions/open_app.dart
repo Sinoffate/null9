@@ -76,11 +76,13 @@ ServerDetails serverWith({
   VoiceSound sound = const VoiceSound(),
   int? maxViewers = 25,
   DateTime? timedOutUntil,
+  int? maxFileBytes,
 }) => ServerDetails(
   id: 's1',
   name: name,
   screenLimits: screenLimits,
   maxViewers: maxViewers,
+  maxFileBytes: maxFileBytes,
   seq: seq,
   timedOutUntil: timedOutUntil,
   ownerId: ownerId,

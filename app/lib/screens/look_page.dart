@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
+import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
+import '../theme_sharing/share_theme_dialog.dart';
 import 'colour_dialog.dart';
 import 'look_preview.dart';
 import 'parts.dart';
@@ -16,10 +21,14 @@ class LookPage extends StatefulWidget {
   const LookPage({
     super.key,
     required this.settings,
+    this.session,
     this.files = const SystemThemeFiles(),
   });
 
   final Settings settings;
+
+  /// Null where there is nobody to share a theme with.
+  final Session? session;
   final ThemeFiles files;
 
   @override
@@ -82,31 +91,14 @@ class _LookPageState extends State<LookPage> {
   Future<void> _import(Future<List<int>?> Function() get) => _attempt(() async {
     final bytes = await get();
     if (bytes == null || !mounted) return;
-    var theme = readTheme(bytes);
-    // A theme from someone else must not replace one that is already here.
-    final names = {
-      for (final known in [...Look.readyMade, ..._settings.themes])
-        if (known != theme) known.name,
-    };
-    final name = theme.name;
-    for (var n = 2; names.contains(theme.name); n++) {
-      theme = theme.copyWith(
-        name: '${String.fromCharCodes(name.runes.take(34))} ($n)',
-      );
-    }
-    if (!Look.readyMade.contains(theme)) _settings.saveTheme(theme);
+    final theme = _settings.keepTheme(readTheme(bytes));
     _pick(theme);
     _say('${theme.name} is imported.');
   });
 
   Future<void> _export() => _attempt(() async {
-    // A name for a file, on every system.
-    final name = _look.name
-        .toLowerCase()
-        .replaceAll(RegExp('[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-|-$'), '');
     final isSaved = await widget.files.save(
-      name.isEmpty ? 'theme' : name,
+      themeFileName(_look),
       writeTheme(_look),
     );
     if (isSaved) _say('The theme is saved as a file.');
@@ -116,6 +108,25 @@ class _LookPageState extends State<LookPage> {
     await Clipboard.setData(ClipboardData(text: writeTheme(_look)));
     _say('The theme is copied.');
   }
+
+  void _post(Session session, List<Channel> channels) => unawaited(
+    showDialog<void>(
+      context: context,
+      builder: (_) =>
+          ShareThemeDialog(session: session, theme: _look, channels: channels),
+    ),
+  );
+
+  Widget _postButton(Session session) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) {
+      final channels = channelsForThemes(session);
+      return OutlinedButton(
+        onPressed: channels.isEmpty ? null : () => _post(session, channels),
+        child: const Text('Post in a channel'),
+      );
+    },
+  );
 
   Future<void> _editColour(
     String label,
@@ -237,6 +248,8 @@ class _LookPageState extends State<LookPage> {
         // Follows the theme when another one is picked.
         key: ValueKey(_look.scene),
         initialValue: _look.scene,
+        // Or a long name does not fit beside the arrow with large text.
+        isExpanded: true,
         decoration: const InputDecoration(labelText: 'Behind the messages'),
         items: [
           for (final MapEntry(key: scene, value: name) in _scenes.entries)
@@ -336,6 +349,7 @@ class _LookPageState extends State<LookPage> {
     runSpacing: 10,
     children: [
       FilledButton(onPressed: _save, child: const Text('Save theme')),
+      if (widget.session case final session?) _postButton(session),
       if (widget.files.canSave)
         OutlinedButton(
           onPressed: _export,

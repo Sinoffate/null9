@@ -147,6 +147,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
   time and camera out of photos before they are sent, or has the person decide.
+- `lib/theme_sharing/` shows a theme that someone shared, and posts one in a channel.
 - `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
   not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
@@ -180,7 +181,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 
 ## Theme files
 
-A theme is a JSON file of at most 64 KB, and "Share as a file" writes one:
+A theme is a JSON file of at most 64 KB. "Share as a file" and "Post in a channel" write one
+that ends in `.null9theme`:
 
 ```json
 {
@@ -213,6 +215,9 @@ A theme with a backdrop or with `raised` corners is version 2. A backdrop is one
 `scene` is the name of a drawing in `lib/theme/backdrop.dart`, never a picture or an
 address. A theme with neither is still written as version 1, so that older versions of the
 app can read it.
+
+The chat shows a file with that ending as a small preview. The ending proves nothing, so a
+file that `theme_file.dart` refuses shows as any other file.
 
 ## Patch notes
 
