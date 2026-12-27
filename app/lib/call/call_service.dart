@@ -150,12 +150,24 @@ abstract interface class CallService {
 
 /// Something went wrong in a call. [message] is for the user.
 class CallException implements Exception {
-  const CallException(this.message);
+  const CallException(this.message, {this.trouble});
 
   final String message;
 
+  /// Set when it is about encryption.
+  final CallTrouble? trouble;
+
   @override
   String toString() => message;
+}
+
+/// What went wrong with the encryption of a call. The call is over then.
+enum CallTrouble {
+  /// It could not be set up, or stopped working.
+  encryption,
+
+  /// The server passed on something that an honest one would have refused.
+  brokenRule,
 }
 
 enum NotPrivate {
@@ -203,11 +215,13 @@ class CallState {
     this.delay,
     this.people = const [],
     this.shares = const [],
+    this.overdue = const {},
     this.code,
     this.notPrivate = NotPrivate.agreeing,
     this.notice,
     this.whispers = const CallWhispers(),
     this.isPriorityHeard = false,
+    this.trouble,
     this.shareNotice,
   });
 
@@ -230,6 +244,10 @@ class CallState {
   final List<CallPerson> people;
   final List<CallShare> shares;
 
+  /// The [CallPerson.id] and [CallShare.id] of what should be open, but stays closed for
+  /// longer than checking its encryption takes.
+  final Set<String> overdue;
+
   /// The call code, such as `01234 56789 01234 56789 01234 56789`. People who see the same
   /// one share the same keys. Null until there are keys.
   final String? code;
@@ -246,6 +264,9 @@ class CallState {
 
   /// Whether a priority speaker talks, so that everyone else is quieter on this device.
   final bool isPriorityHeard;
+
+  /// Set beside [notice] when the call ended because of its encryption.
+  final CallTrouble? trouble;
 
   /// Why the last share ended by itself. Null once there is another one.
   final String? shareNotice;

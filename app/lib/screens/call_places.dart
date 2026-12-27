@@ -1,0 +1,236 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../state/priority_speakers.dart';
+import '../state/session.dart';
+import '../theme/palette.dart';
+import 'call_bar.dart';
+import 'parts.dart';
+
+/// Leads from the windows about a call to the rest of the app.
+class CallPlaces extends InheritedWidget {
+  const CallPlaces({
+    super.key,
+    required this.session,
+    required this.priority,
+    required this.openCall,
+    required this.openVerified,
+    required super.child,
+  });
+
+  final Session session;
+  final PrioritySpeakers priority;
+
+  /// Shows the channel of the call.
+  final VoidCallback openCall;
+
+  /// Shows everyone that the person verified.
+  final VoidCallback openVerified;
+
+  static CallPlaces of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CallPlaces>()!;
+
+  @override
+  bool updateShouldNotify(CallPlaces old) => session != old.session;
+}
+
+/// Opens a window that can use [CallPlaces], in place of the open one if [replaces].
+Future<void> showCallWindow(
+  BuildContext context,
+  Widget window, {
+  bool replaces = false,
+}) {
+  final places = CallPlaces.of(context);
+  final navigator = Navigator.of(context, rootNavigator: true);
+  void leave(VoidCallback open) {
+    navigator.popUntil((route) => route.isFirst);
+    open();
+  }
+
+  if (replaces) navigator.pop();
+  return showDialog<void>(
+    context: navigator.context,
+    builder: (_) => CallPlaces(
+      session: places.session,
+      priority: places.priority,
+      openCall: () => leave(places.openCall),
+      openVerified: () => leave(places.openVerified),
+      child: window,
+    ),
+  );
+}
+
+/// A window about the call. On a phone it fills the screen, above the call's buttons.
+class CallWindow extends StatelessWidget {
+  const CallWindow({
+    super.key,
+    required this.title,
+    required this.children,
+    this.close,
+    this.before,
+    this.actions = const [],
+    this.width = 480,
+  });
+
+  final String title;
+  final List<Widget> children;
+
+  /// What the button that only closes this is called. A phone has the arrow for it.
+  final String? close;
+
+  /// A button that stands apart from [actions].
+  final Widget? before;
+
+  /// The one to press is the last.
+  final List<Widget> actions;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final heading = Semantics(
+      header: true,
+      child: Text(title, style: windowTitle),
+    );
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: children,
+    );
+    if (MediaQuery.sizeOf(context).width < phoneWidth) {
+      final places = CallPlaces.of(context);
+      final buttons = [...actions.reversed, ?before];
+      final all = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: buttons,
+      );
+      // Large text needs the room for what is above.
+      final scrolls = hasLargeText(context);
+      return Dialog.fullscreen(
+        backgroundColor: palette.main,
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    IconButton(
+                      tooltip: 'Back',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.arrow_back),
+                    ),
+                    Expanded(child: heading),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    body,
+                    if (scrolls && buttons.isNotEmpty) ...[
+                      const SizedBox(height: 24),
+                      all,
+                    ],
+                  ],
+                ),
+              ),
+              if (!scrolls && buttons.isNotEmpty)
+                Padding(padding: const EdgeInsets.all(20), child: all),
+              ListenableBuilder(
+                listenable: places.session,
+                builder: (_, _) => CallBar(
+                  session: places.session,
+                  priority: places.priority,
+                  onOpen: places.openCall,
+                  isPhone: true,
+                  isCallOpen: false,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    final right = [
+      if (close case final close?)
+        OutlinedButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(close),
+        ),
+      ...actions,
+    ];
+    // Behind another window, its edges would look like part of that one.
+    return Visibility.maintain(
+      visible: ModalRoute.isCurrentOf(context) ?? true,
+      child: AlertDialog(
+        scrollable: true,
+        title: Row(
+          spacing: 12,
+          children: [
+            Expanded(child: heading),
+            IconButton(
+              tooltip: 'Close',
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close),
+            ),
+          ],
+        ),
+        content: SizedBox(width: width, child: body),
+        actions: before == null && right.isEmpty
+            ? null
+            : [
+                SizedBox(
+                  width: width,
+                  child: Wrap(
+                    alignment: before == null
+                        ? WrapAlignment.end
+                        : WrapAlignment.spaceBetween,
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      ?before,
+                      Wrap(spacing: 10, runSpacing: 10, children: right),
+                    ],
+                  ),
+                ),
+              ],
+      ),
+    );
+  }
+}
+
+/// Text with some of it in bold: [Strong] parts among plain ones.
+class MixedText extends StatelessWidget {
+  const MixedText(this.parts, {super.key, this.style});
+
+  /// Each is a [String] or a [Strong].
+  final List<Object> parts;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      children: [
+        for (final part in parts)
+          switch (part) {
+            Strong(:final text) => TextSpan(
+              text: text,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            _ => TextSpan(text: '$part'),
+          },
+      ],
+    ),
+    style: style ?? const TextStyle(fontSize: 16, height: 1.5),
+  );
+}
+
+class Strong {
+  const Strong(this.text);
+
+  final String text;
+}

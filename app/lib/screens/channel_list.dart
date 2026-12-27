@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call/call_key_link.dart';
+import '../call/call_service.dart';
+import '../call/encryption_status.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
@@ -14,6 +17,7 @@ import 'parts.dart';
 import 'priority_parts.dart';
 import '../soundboard/soundboard_scope.dart';
 import 'server_dialogs.dart';
+import 'trust_sign.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -89,6 +93,40 @@ class ChannelList extends StatelessWidget {
       (id, session.nameOf(id), caller),
   ]..sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
 
+  /// What stands beside someone in this person's own call. That is about their most
+  /// doubtful device, because all of them are one row here. Nothing means that nothing was
+  /// found, and the window about the call has the rest.
+  _CallerSign? _signOf(Channel channel, String userId) {
+    if (channel.id != session.callChannel?.id || userId == session.account.id) {
+      return null;
+    }
+    final state = session.calls.state.value;
+    // Nothing is known about anyone yet.
+    if (state.phase == CallPhase.idle || state.phase == CallPhase.joining) {
+      return null;
+    }
+    final checks = session.codeChecks;
+    final person = checks.sorted
+        .where((person) => person.userId == userId)
+        .firstOrNull;
+    if (person == null) {
+      return (trust: null, isBlocked: false, words: 'Connecting');
+    }
+    final isBlocked = EncryptionStatus.of(state).blocked
+        .any((one) => !one.isShare && one.id.split(':').first == userId);
+    final trust = checks.trustOf(person);
+    final hasSign = standsOut(trust);
+    if (!hasSign && !isBlocked) return null;
+    return (
+      trust: hasSign ? trust : null,
+      isBlocked: isBlocked,
+      words: [
+        if (isBlocked) soundBlocked,
+        if (hasSign) trustWords(checks, person),
+      ].join('. '),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -151,41 +189,38 @@ class ChannelList extends StatelessWidget {
           makers: makers(group),
         ),
         for (final (id, name, caller) in _callersOf(channel))
-          if (channel.id == session.callChannel?.id)
-            ValueListenableBuilder(
-              valueListenable: session.calls.state,
-              builder: (_, state, _) => _CallerRow(
-                id: id,
-                name: name,
-                colour: palette.roleOnList(session.colourRoleOf(id)?.color),
-                caller: caller,
-                channel: channel,
-                isQuieter:
-                    id != session.account.id &&
-                    state.isPriorityHeard &&
-                    !caller.isPriority,
-                sound:
-                    state.people.any(
-                      (person) =>
-                          person.userId == id &&
-                          person.isPlayingSound &&
-                          person.volume > 0,
-                    )
-                    ? (id == session.account.id
-                              ? SoundboardScope.of(context)?.playing?.name
-                              : null) ??
-                          'Playing a sound'
-                    : null,
-              ),
-            )
-          else
-            _CallerRow(
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              session.codeChecks,
+              session.calls.state,
+            ]),
+            builder: (_, _) => _CallerRow(
               id: id,
               name: name,
               colour: palette.roleOnList(session.colourRoleOf(id)?.color),
               caller: caller,
               channel: channel,
+              isQuieter:
+                  id != session.account.id &&
+                  channel.id == session.callChannel?.id &&
+                  session.calls.state.value.isPriorityHeard &&
+                  !caller.isPriority,
+              sound:
+                  channel.id == session.callChannel?.id &&
+                      session.calls.state.value.people.any(
+                        (person) =>
+                            person.userId == id &&
+                            person.isPlayingSound &&
+                            person.volume > 0,
+                      )
+                  ? (id == session.account.id
+                            ? SoundboardScope.of(context)?.playing?.name
+                            : null) ??
+                        'Playing a sound'
+                  : null,
+              sign: _signOf(channel, id),
             ),
+          ),
       ],
     );
 
@@ -358,6 +393,8 @@ class _ChannelRow extends StatelessWidget {
   }
 }
 
+typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
+
 /// Someone in the call in a voice channel.
 class _CallerRow extends StatelessWidget {
   const _CallerRow({
@@ -368,6 +405,7 @@ class _CallerRow extends StatelessWidget {
     required this.channel,
     this.isQuieter = false,
     this.sound,
+    this.sign,
   });
 
   final String id;
@@ -384,6 +422,9 @@ class _CallerRow extends StatelessWidget {
   /// What to say while their soundboard plays.
   final String? sound;
 
+  /// Null outside this person's own call.
+  final _CallerSign? sign;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -398,6 +439,7 @@ class _CallerRow extends StatelessWidget {
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
         if (sound != null) 'playing a sound',
+        ?this.sign?.words,
         if (caller.isSharing) 'sharing a screen',
         if (caller.isMuted) 'muted by a moderator',
         if (isLeaving) 'not yet removed',
@@ -410,13 +452,41 @@ class _CallerRow extends StatelessWidget {
           children: [
             Avatar(id: id, name: name, size: 22),
             Expanded(
-              child: Text(
-                isLeaving ? '$name, not yet removed' : name,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 15,
-                  color: colour ?? palette.listMuted,
-                ),
+              child: Row(
+                spacing: 6,
+                children: [
+                  Flexible(
+                    child: Text(
+                      isLeaving ? '$name, not yet removed' : name,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: colour ?? palette.listMuted,
+                      ),
+                    ),
+                  ),
+                  if (this.sign
+                      case (:final trust, :final isBlocked, :final words)?)
+                    if (trust == null && !isBlocked)
+                      Text(
+                        words,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: palette.listMuted,
+                        ),
+                      )
+                    else
+                      Tooltip(
+                        message: words,
+                        child: isBlocked || trust == null
+                            ? Icon(
+                                Icons.warning_amber_rounded,
+                                size: 16,
+                                color: palette.listDanger,
+                              )
+                            : TrustIcon(trust, place: SignPlace.list, size: 16),
+                      ),
+                ],
               ),
             ),
             if (sound case final sound?)

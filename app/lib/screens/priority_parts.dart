@@ -55,7 +55,7 @@ class PriorityNote extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
         child: Note(
           icon: Icons.star_outline,
-          isActionBelow: MediaQuery.sizeOf(context).width < 760,
+          isBelow: MediaQuery.sizeOf(context).width < 760,
           text:
               '$name is a priority speaker. While $name talks, the others are '
               'quieter for you.',

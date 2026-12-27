@@ -168,7 +168,7 @@ other screens, and the full call screen has a large hold-to-talk button.
 | Volume for each person | Kept on the device |
 | "Encrypted" | Every check in [call keys](../call-keys.md) passing, never a fixed label |
 | Call code, opened from the window behind "Encrypted" | All six groups of five digits |
-| "Tess joined", "Tess is back" or a warning that "Tess is on a new device" | Changes to the encryption group, and the device keys seen in this call |
+| "Tess joined", "Tess is back" or "Tess joined on a new device" | Changes to the encryption group, and the device keys seen in this call |
 | Join, move and leave | A call access token, and a clear reason when refused |
 
 ![Desktop call with the call code open and a message about a new device](desktop-call-privacy.png)
@@ -306,10 +306,8 @@ People start from a ready-made theme and change it with a live preview. The
   sound from the call, because that sound may not come from the person shown. Share is
   disabled. The only ways on are to join again or leave. There is no way to continue
   without encryption.
-- **Microphone blocked:** the person can still listen, and is muted. The button asks again,
-  or opens the system's settings where that is not possible. Once the microphone is allowed,
-  they unmute without joining again. Nothing opens it for them. The same screen says when no
-  microphone is connected.
+- **Microphone blocked:** the person can still listen. The button opens the system's
+  settings, and the microphone works as soon as it is allowed, without joining again.
 - **Screen capture refused:** the call goes on. "Try again" opens the choice once more.
   Closing the system's window counts as cancelling and is not treated as a fault.
 - **No permission:** names the channel or action, and says to ask someone who manages the
