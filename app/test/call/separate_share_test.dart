@@ -266,6 +266,24 @@ void main() {
     });
   });
 
+  test('gets no key of the next group before its place', () {
+    run((time) {
+      connect(time);
+      askForPlace = () async => null;
+      program.heard.clear();
+      final next = keysOf('watch:h', 9);
+      share.use(next);
+      time.elapse(const Duration(seconds: 3));
+      expect(program.commands.map(nameOf), isNot(contains('key')));
+      askForPlace = () async => _place;
+      time.elapse(const Duration(seconds: 1));
+      expect(program.commands.map(nameOf).last, 'connect');
+      expect(program.commands.map(nameOf), contains('key'));
+      next.clear();
+      time.flushMicrotasks();
+    });
+  });
+
   test('uses only the newest group when they change quickly', () {
     run((time) {
       connect(time);

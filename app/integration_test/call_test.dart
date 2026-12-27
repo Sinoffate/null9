@@ -381,7 +381,24 @@ void main() {
       final source = (await a.shareSources()).firstWhere(
         (source) => source.kind == ShareKind.screen,
       );
-      await a.startShare(source, frameRate: 30);
+      final share = await GatedScreen.open(
+        ScreenShareCaptureOptions(sourceId: source.id, maxFrameRate: 30),
+        () => false,
+      );
+      addTearDown(share.stop);
+      final ofShare = a.encryption!.sendWith(
+        'watch:g',
+        onChanged: () {},
+        onFailed: () {},
+      );
+      a.encryption!.useFor(share, ofShare);
+      await a.room!.localParticipant!.publishVideoTrack(
+        share,
+        publishOptions: const VideoPublishOptions(
+          videoCodec: 'vp8',
+          simulcast: false,
+        ),
+      );
       await expectNothing('a share', 3);
       final rebuilt = a.room!.createListener().waitFor<RoomReconnectedEvent>(
         duration: const Duration(seconds: 20),
@@ -391,6 +408,7 @@ void main() {
       await expectNothing('a rebuilt connection', 3);
 
       a.encryption!.keys!.load(0, keys(0));
+      ofShare.keys.load(0, keys(50, ['watch:g']));
       await _until('it sends once there is a key', () => a.me!.isEncrypted);
       expect(await sent(), greaterThan(0));
     });
@@ -532,23 +550,12 @@ void main() {
       expect(b.state.value.overdue, isEmpty);
     });
 
-    testWidgets('hears and sees people again who come back', (tester) async {
+    // Their shares have keys of their own. `watch_share_test.dart` has the same for those.
+    testWidgets('hears people again who come back', (tester) async {
       await a.join(_access(0));
       for (var i = 0; i < 3; i++) {
         await b.join(_access(1));
         await _until('a hears b', () => a.other?.isEncrypted ?? false);
-        final source = (await b.shareSources()).firstWhere(
-          (source) => source.kind == ShareKind.screen,
-        );
-        for (var j = 0; j < 2; j++) {
-          await b.startShare(source, frameRate: 30);
-          await _until(
-            'a sees share $j of visit $i',
-            () => a.state.value.shares.any((share) => share.isEncrypted),
-          );
-          await b.stopShare();
-          await _until('the share ends', () => a.state.value.shares.isEmpty);
-        }
         await b.leave();
         await _until('b is gone', () => a.other == null);
       }

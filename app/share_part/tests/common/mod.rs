@@ -385,6 +385,17 @@ impl Viewer {
         count
     }
 
+    /// What the pictures of the share part are called.
+    pub fn names(&self) -> Vec<String> {
+        self.room
+            .remote_participants()
+            .get(&NAME.to_string().into())
+            .iter()
+            .flat_map(|person| person.track_publications().into_values())
+            .map(|publication| publication.name())
+            .collect()
+    }
+
     pub fn sees_the_share(&self) -> bool {
         self.room.remote_participants().contains_key(&NAME.to_string().into())
     }
