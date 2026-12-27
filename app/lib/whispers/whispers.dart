@@ -259,7 +259,12 @@ class Whispers extends ChangeNotifier {
   // While a key is held
 
   /// The whisper whose key is down, or may be.
-  SavedWhisper? get held => find(state.heldKey ?? '');
+  /// One that was deleted meanwhile still keeps the microphone closed.
+  SavedWhisper? get held => switch (state.heldKey) {
+    null => null,
+    final id =>
+      find(id) ?? SavedWhisper(id: id, serverId: '', name: 'a deleted whisper'),
+  };
 
   bool _wasHeard = false;
 
@@ -352,7 +357,8 @@ class Whispers extends ChangeNotifier {
     switch (sign) {
       case HeldSign.down:
         // A second key waits until the first one is up.
-        if (_down != null && _down != id && !state.isLost) return;
+        final other = state.heldKey;
+        if (other != null && other != id && !state.isLost) return;
         if (find(id)?.serverId != _session.callServerId) return;
         _down = id;
         _wasHeard = _isWarned = false;
@@ -402,6 +408,9 @@ class Whispers extends ChangeNotifier {
         }
         _wasHeard = true;
         _isWarned = false;
+        _warning?.cancel();
+        _warning = null;
+      } else if (state.phase == CallPhase.idle) {
         _warning?.cancel();
         _warning = null;
       } else if (_down != null && !_isWarned) {

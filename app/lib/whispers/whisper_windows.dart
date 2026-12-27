@@ -159,6 +159,14 @@ class _Whisper extends StatelessWidget {
           ),
         if (away.isNotEmpty)
           Text('Not available: ${namesInWords(away)}', style: muted),
+        if (away.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => unawaited(whispers.askAgain()),
+              child: const Text('Ask again about devices I left out'),
+            ),
+          ),
         if (whispers.cut.contains(whisper.id))
           const Note(
             text:

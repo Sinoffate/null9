@@ -264,6 +264,20 @@ void main() {
       expect(it.calls.whisperLog.last, 'stop');
     });
 
+    testDesktop('also after the whisper was deleted', (tester) async {
+      await open(tester);
+      await whisper(tester);
+      final deleted = it.settings.whispersOf('ann').single;
+      await openPage(tester);
+      await tapOn(tester, find.text('Edit'));
+      await tapOn(tester, find.text('Delete whisper'));
+      expect(it.settings.whispersOf('ann'), isNot(contains(deleted)));
+      await say(tester, HeldSign.unsure);
+      await show(tester, const CallWhispers(heldKey: 'raid', isLost: true));
+      await tapOn(tester, find.text('Open my microphone'));
+      expect(it.calls.whisperLog.last, 'stop');
+    });
+
     testDesktop('it is over at once when the microphone would stay closed', (
       tester,
     ) async {
