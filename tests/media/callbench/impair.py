@@ -20,12 +20,47 @@ class Impairment:
     seed: int = 0
 
 
+class Resends:
+    """Compares each sound or video packet that is sent again with the first copy.
+
+    Both must be the same encrypted sound. Encrypting something else for the same place
+    in the stream could give both away.
+    """
+
+    # The signature at the end also covers the header, which may change. It has 16 bytes
+    # with the newer of the two ciphers that WebRTC uses, and 10 with the older one.
+    _SIGNATURE = 16
+
+    def __init__(self):
+        self._payloads = {}
+        self.same = 0
+        self.changed = 0
+
+    def add(self, packet):
+        is_media = len(packet) >= 12 and packet[0] >> 6 == 2 and not 192 <= packet[1] <= 223
+        if not is_media:
+            return
+        start = 12 + 4 * (packet[0] & 0x0F)
+        if packet[0] & 0x10:
+            start += 4 + 4 * int.from_bytes(packet[start + 2 : start + 4])
+        payload = packet[start : -self._SIGNATURE]
+        # The number of the packet, and the stream it belongs to.
+        first = self._payloads.setdefault((packet[2:4], packet[8:12]), payload)
+        if first is payload:
+            return
+        if first == payload:
+            self.same += 1
+        else:
+            self.changed += 1
+
+
 class _Direction:
     """Decides the fate of each packet going one way for one client."""
 
     def __init__(self, impairment, seed):
         self._impairment = impairment
         self._random = random.Random(seed)
+        self.resends = Resends()
         self._losing = False
         self._last_due = 0.0
 
@@ -84,6 +119,11 @@ class UdpRelay(asyncio.DatagramProtocol):
     def address(self):
         return self._transport.get_extra_info("sockname")
 
+    def resent(self):
+        """How many packets were sent again unchanged, and how many changed."""
+        counts = [way.resends for _, *ways in self._clients.values() for way in ways]
+        return sum(c.same for c in counts), sum(c.changed for c in counts)
+
     def connection_made(self, transport):
         self._transport = transport
 
@@ -94,11 +134,11 @@ class UdpRelay(asyncio.DatagramProtocol):
         if addr not in self._clients:
             self._clients[addr] = self._open(addr)
         opening, up, _ = self._clients[addr]
-        self._pass_on(up, lambda: self._send_up(opening, data))
+        self._pass_on(up, data, lambda: self._send_up(opening, data))
 
     def from_server(self, addr, data):
         _, _, down = self._clients[addr]
-        self._pass_on(down, lambda: self._transport.sendto(data, addr))
+        self._pass_on(down, data, lambda: self._transport.sendto(data, addr))
 
     async def close(self):
         for opening, _, _ in self._clients.values():
@@ -128,8 +168,9 @@ class UdpRelay(asyncio.DatagramProtocol):
             lambda done: None if done.cancelled() else done.result()[0].sendto(data)
         )
 
-    def _pass_on(self, direction, send):
+    def _pass_on(self, direction, data, send):
         self.received += 1
+        direction.resends.add(data)
         if direction.drops():
             self.dropped += 1
             return

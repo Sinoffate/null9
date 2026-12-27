@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_service.dart';
 import '../call/microphone_test.dart';
 import '../call/noise_removal.dart';
+import '../ui/device_watch.dart';
 import 'voice_settings.dart';
 
 /// The microphone, the speaker, a test of both, and what opens the microphone.
@@ -46,8 +47,12 @@ class SoundSettings extends StatefulWidget {
 }
 
 class _SoundSettingsState extends State<SoundSettings> {
-  List<AudioDevice> _microphones = const [];
-  List<AudioDevice> _speakers = const [];
+  late final _microphones = DeviceWatch(() => widget.microphones(), _onDevices);
+  late final _speakers = DeviceWatch(() => widget.speakers(), _onDevices);
+
+  /// The devices that the test plays through. It ends when one of them is gone, because
+  /// the system may go on with another one.
+  List<(AudioDevice, DeviceWatch)> _tested = const [];
   StreamSubscription<double>? _callLevel;
   Timer? _testLevel;
   final _level = ValueNotifier<double>(0);
@@ -58,7 +63,8 @@ class _SoundSettingsState extends State<SoundSettings> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadDevices());
+    _microphones;
+    _speakers;
     _followCall();
   }
 
@@ -74,6 +80,8 @@ class _SoundSettingsState extends State<SoundSettings> {
   void dispose() {
     unawaited(_callLevel?.cancel());
     _testLevel?.cancel();
+    _microphones.dispose();
+    _speakers.dispose();
     unawaited(widget.test.stop());
     _level.dispose();
     super.dispose();
@@ -85,22 +93,41 @@ class _SoundSettingsState extends State<SoundSettings> {
     _callLevel = widget.callLevel?.listen((level) => _level.value = level);
   }
 
-  Future<void> _loadDevices() async {
-    final (microphones, speakers) = await (
-      widget.microphones(),
-      widget.speakers(),
-    ).wait;
-    if (!mounted) return;
-    setState(() {
-      _microphones = microphones;
-      _speakers = speakers;
-    });
+  void _onDevices() {
+    for (final (device, watch) in _tested) {
+      if (!_isTesting || device.isIn(watch.devices)) continue;
+      _stopTest();
+      _problem = '${device.realName} was unplugged, so the test stopped.';
+      break;
+    }
+    setState(() {});
   }
 
-  AudioDevice? _find(List<AudioDevice> devices, String? id) =>
-      devices.where((device) => device.id == id).firstOrNull;
+  AudioDevice? _find(DeviceWatch watch, String? id) =>
+      watch.devices.where((device) => device.id == id).firstOrNull;
 
   void _startTest() {
+    final VoiceSettings(:microphoneId, :speakerId) = widget.settings;
+    for (final (id, watch, name) in [
+      (microphoneId, _microphones, 'microphone'),
+      (speakerId, _speakers, 'speaker'),
+    ]) {
+      if (id == null || _find(watch, id) != null) continue;
+      // The test would use another one without saying so.
+      return setState(
+        () => _problem = 'Your $name is not connected. Choose another one.',
+      );
+    }
+    _tested = [
+      for (final (id, watch) in [
+        (microphoneId, _microphones),
+        (speakerId, _speakers),
+      ])
+        // The system's choice is the first one.
+        if (id == null ? watch.devices.firstOrNull : _find(watch, id)
+            case final device?)
+          (device, watch),
+    ];
     // The timer also marks that the test runs, so set it before any waiting.
     _testLevel = Timer.periodic(const Duration(milliseconds: 50), (
       timer,
@@ -140,6 +167,7 @@ class _SoundSettingsState extends State<SoundSettings> {
 
   /// For what the test only looks at when it starts.
   void _changeAndStopTest(VoiceSettings settings) {
+    setState(() => _problem = null);
     // Start the test again by hand, so nobody is surprised by the new speaker.
     if (_isTesting) _stopTest();
     _change(settings);
@@ -155,13 +183,13 @@ class _SoundSettingsState extends State<SoundSettings> {
       children: [
         _DeviceMenu(
           label: 'Microphone',
-          devices: _microphones,
+          devices: _microphones.devices,
           chosen: settings.microphoneId,
           onChosen: (id) => _changeAndStopTest(settings.withMicrophone(id)),
         ),
         _DeviceMenu(
           label: 'Speaker',
-          devices: _speakers,
+          devices: _speakers.devices,
           chosen: settings.speakerId,
           onChosen: (id) => _changeAndStopTest(settings.withSpeaker(id)),
         ),
@@ -315,8 +343,11 @@ class _DeviceMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isHere = devices.any((device) => device.id == chosen);
+    final isHere =
+        chosen == null || devices.any((device) => device.id == chosen);
     return DropdownMenu<String?>(
+      // The menu does not notice a new name for the same choice.
+      key: ValueKey(isHere),
       label: Text(label),
       // Null is a choice of its own here, so an unplugged device shows as such.
       initialSelection: chosen,
@@ -326,8 +357,9 @@ class _DeviceMenu extends StatelessWidget {
       dropdownMenuEntries: [
         const DropdownMenuEntry(value: null, label: "The system's choice"),
         for (final device in devices)
-          DropdownMenuEntry(value: device.id, label: device.name),
-        if (chosen != null && !isHere)
+          if (!device.isSystemChoice)
+            DropdownMenuEntry(value: device.id, label: device.name),
+        if (!isHere)
           DropdownMenuEntry(value: chosen, label: 'Not connected now'),
       ],
     );

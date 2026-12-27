@@ -163,6 +163,104 @@ void main() {
         calls.microphoneList = all;
         async.elapse(VoiceInput.deviceCheck);
         expect(calls.microphone?.id, 'm2');
+        expect(input.notice, 'Headset microphone is connected again.');
+        expect(calls.state.value.isMuted, isTrue);
+      });
+    });
+
+    test('unplugging mutes before another microphone is used', () {
+      run(headset, (async) {
+        join(async);
+        calls.level.add(0.9);
+        expect(calls.isMicrophoneOpen, isTrue);
+        calls.microphoneList = [calls.microphoneList.first];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.state.value.isMuted, isTrue);
+        expect(
+          input.notice,
+          'Headset microphone was unplugged, so you are muted. '
+          'Unmute to use Desk microphone.',
+        );
+      });
+    });
+
+    test("unplugging the system's choice mutes too", () {
+      run(const VoiceSettings(), (async) {
+        join(async);
+        calls.microphoneList = [calls.microphoneList.last];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.state.value.isMuted, isTrue);
+        expect(calls.microphone?.id, 'm2');
+      });
+    });
+
+    test('a new default on Linux mutes nobody', () {
+      run(const VoiceSettings(), (async) {
+        AudioDevice named(String name) => AudioDevice(id: name, name: name);
+        calls.microphoneList = [
+          for (final name in ['default: A', 'A', 'B']) named(name),
+        ];
+        join(async);
+        calls.microphoneList = [
+          for (final name in ['default: B', 'A', 'B']) named(name),
+        ];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.state.value.isMuted, isFalse);
+        calls.microphoneList = [
+          for (final name in ['default: B', 'B']) named(name),
+        ];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.state.value.isMuted, isTrue);
+        expect(input.notice, startsWith('A was unplugged'));
+        expect(input.notice, endsWith('Unmute to use B.'));
+      });
+    });
+
+    test('unplugging one of two with the same name mutes', () {
+      run(const VoiceSettings(microphoneId: 'x'), (async) {
+        calls.microphoneList = const [
+          AudioDevice(id: 'y', name: 'USB microphone'),
+          AudioDevice(id: 'x', name: 'USB microphone'),
+        ];
+        join(async);
+        calls.microphoneList = [calls.microphoneList.first];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.state.value.isMuted, isTrue);
+      });
+    });
+
+    test('a first microphone does not open by itself', () {
+      run(const VoiceSettings(), (async) {
+        final all = calls.microphoneList;
+        calls.microphoneList = const [];
+        join(async);
+        expect(input.notice, isNull);
+        calls.microphoneList = all;
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.state.value.isMuted, isTrue);
+      });
+    });
+
+    test('joining without the chosen microphone mutes', () {
+      run(const VoiceSettings(microphoneId: 'gone'), (async) {
+        join(async);
+        expect(calls.state.value.isMuted, isTrue);
+        expect(input.notice, startsWith('Your microphone was not connected'));
+      });
+    });
+
+    test('a held key has to be pressed again after unplugging', () {
+      run(talkKey.withMicrophone('m2'), (async) {
+        join(async);
+        watcher.hold(true);
+        expect(calls.isMicrophoneOpen, isTrue);
+        calls.microphoneList = [calls.microphoneList.first];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.isMicrophoneOpen, isFalse);
+        expect(calls.state.value.isMuted, isFalse);
+        watcher.hold(false);
+        watcher.hold(true);
+        expect(calls.isMicrophoneOpen, isTrue);
       });
     });
 
@@ -171,7 +269,12 @@ void main() {
         join(async);
         calls.microphoneList = const [];
         async.elapse(VoiceInput.deviceCheck);
-        expect(input.notice, 'No microphone is connected.');
+        expect(input.notice, 'No microphone is connected, so you are muted.');
+        calls.microphoneList = const [
+          AudioDevice(id: 'm9', name: 'New microphone'),
+        ];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.state.value.isMuted, isTrue);
       });
     });
   });
