@@ -1,14 +1,19 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 
+/// Lets a connection use every address. On Windows and Linux the media library starts each
+/// connection with the settings of the last one, so after a [SteadyRecording] every other
+/// connection has to ask for this, or it never gets through.
+const anyAddress = {'iceTransportPolicy': 'all'};
+
 /// Keeps WebRTC recording while the microphone of a call is closed.
 ///
 /// WebRTC stops recording once every microphone track in the app is closed. Then nothing
 /// measures how loud someone is, so their voice can't open the microphone again, and the
 /// first half second after they press their talk key gets lost.
 ///
-/// So this has a second track, which stays open in a connection that leads nowhere. It never
-/// learns of another end or gets a way out, so WebRTC neither encodes nor sends anything
+/// So this has a second track, which stays open in a connection that leads nowhere. It has
+/// no address and never learns of another end, so WebRTC neither encodes nor sends anything
 /// of it.
 class SteadyRecording {
   SteadyRecording._(this._stream, this._connection);
@@ -21,28 +26,32 @@ class SteadyRecording {
 
   /// [stream] has to be one of its own, because closing a track closes it everywhere.
   static Future<SteadyRecording> start(rtc.MediaStream stream) async {
-    final connection = await rtc.createPeerConnection(const {
-      'iceServers': <Object>[],
-      // Without a relay to use, it has no address at all.
-      'iceTransportPolicy': 'relay',
-    });
-    final recording = SteadyRecording._(stream, connection);
+    rtc.RTCPeerConnection? connection;
     try {
+      connection = await rtc.createPeerConnection(const {
+        'iceServers': <Object>[],
+        'iceTransportPolicy': 'none',
+      });
       await connection.addTrack(stream.getAudioTracks().single, stream);
       // WebRTC counts the track from here on.
       await connection.setLocalDescription(await connection.createOffer());
+      return SteadyRecording._(stream, connection);
     } catch (_) {
-      await recording.stop();
+      await _close(stream, connection);
       rethrow;
     }
-    return recording;
   }
 
-  Future<void> stop() async {
-    await _connection.dispose();
-    for (final track in _stream.getTracks()) {
+  Future<void> stop() => _close(_stream, _connection);
+
+  static Future<void> _close(
+    rtc.MediaStream stream,
+    rtc.RTCPeerConnection? connection,
+  ) async {
+    await connection?.dispose();
+    for (final track in stream.getTracks()) {
       await track.stop();
     }
-    await _stream.dispose();
+    await stream.dispose();
   }
 }

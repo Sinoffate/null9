@@ -1,9 +1,12 @@
 // Plays the machine's real microphone back. See ../README.md.
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:integration_test/integration_test.dart';
 import 'package:null9/call/microphone_test.dart';
+import 'package:null9/call/steady_recording.dart';
 
 import 'two_microphones.dart';
 
@@ -35,6 +38,23 @@ void main() {
     await test.stop();
     expect(await test.level(), 0);
     await expectMicrophoneFree();
+  });
+
+  // On Windows and Linux a new connection starts with the settings of the last one.
+  testWidgets('hears the microphone after a call has ended', (_) async {
+    final recording = await SteadyRecording.start(
+      await rtc.navigator.mediaDevices.getUserMedia({'audio': true}),
+    );
+    await recording.stop();
+    final test = LoopbackMicrophoneTest();
+    addTearDown(test.stop);
+    await test.start();
+    var loudest = 0.0;
+    for (var i = 0; i < 50; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      loudest = max(loudest, await test.level());
+    }
+    expect(loudest, greaterThan(0.01));
   });
 
   testWidgets('records from the chosen microphone', (_) async {

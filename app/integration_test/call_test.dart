@@ -801,6 +801,33 @@ void main() {
     expect(await microphonesInUse(), isEmpty);
   });
 
+  // The kit's own numbers. The app takes a sound that stands still for a broken one.
+  testWidgets('a closed microphone still counts as giving sound', (_) async {
+    await a.join(_access(0));
+    // ignore: invalid_use_of_internal_member
+    final sending = a.room!.engine.publisher!.pc;
+    Future<num> given() async => [
+      for (final report in await sending.getStats())
+        if (report.type == 'media-source' && report.values['kind'] == 'audio')
+          report.values['totalSamplesDuration'] as num? ?? 0,
+    ].single;
+    await a.setMicrophoneOpen(false);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    for (var i = 0; i < 3; i++) {
+      final before = await given();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(await given(), greaterThan(before + 0.5));
+    }
+  });
+
+  testWidgets('leaving and joining again connects', (_) async {
+    for (var i = 0; i < 3; i++) {
+      await bothJoin();
+      await a.leave();
+      await b.leave();
+    }
+  });
+
   testWidgets('what keeps the recording going sends nothing', (tester) async {
     final stream = await rtc.navigator.mediaDevices.getUserMedia({
       'audio': true,
