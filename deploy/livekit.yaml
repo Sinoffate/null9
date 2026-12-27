@@ -22,3 +22,7 @@ turn:
   deny_peer_cidrs: ["0.0.0.0/0", "::/0"]
 logging:
   level: info
+  # The Null9 server asks who is in the calls every second. Without this, those lines hide
+  # everything else.
+  component_levels:
+    api: warn
