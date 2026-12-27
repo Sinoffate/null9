@@ -1,8 +1,9 @@
 import '../call/call_key_link.dart';
+import 'device_keys.dart';
 import 'session_store.dart';
 import 'settings.dart';
 
-/// Keeps the device key of the sign-in on this device.
+/// Keeps the device keys of this device, as [DeviceKeys] writes them.
 ///
 /// The normal settings note that there is one, and nothing more about it. A key store that
 /// lost the key looks the same as one that never had it.

@@ -72,6 +72,7 @@ class Session extends ChangeNotifier {
     DeviceKeyStore? deviceKey,
   }) {
     _callDevices = CallDevices(
+      accountId: account.id,
       store: deviceKey,
       onProblem: (problem) => _sayOfCall(switch (problem) {
         DeviceKeyProblem.lost =>

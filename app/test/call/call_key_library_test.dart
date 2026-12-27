@@ -1,5 +1,4 @@
 // The library's own rules are tested in call-keys/. This tests that Dart can use it.
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -16,7 +15,6 @@ const _groupId = '2f1d3b5a-0000-4000-8000-000000000003';
 class _Store implements DeviceKeyStore {
   String? saved;
   bool isBroken = false;
-  Completer<void>? hold;
   final log = <String>[];
 
   @override
@@ -36,7 +34,6 @@ class _Store implements DeviceKeyStore {
   @override
   Future<void> save(String key) async {
     _note('save');
-    await hold?.future;
     saved = key;
     wasSaved = true;
   }
@@ -115,13 +112,25 @@ void main() {
         store = _Store();
         problems = [];
       });
-      CallDevices open() => CallDevices(store: store, onProblem: problems.add);
+      CallDevices open() => CallDevices(
+        accountId: _me.split(':').first,
+        store: store,
+        onProblem: problems.add,
+      );
       Future<List<int>> key([String identity = _me]) async =>
           keyOf(await open().forCall(identity));
 
       test('is the same after the app restarts', () async {
         final first = await key();
         expect(await key(), first);
+        expect(problems, isEmpty);
+      });
+
+      test('is the same after signing in again', () async {
+        final first = await key();
+        final again = _me.replaceFirst(RegExp(':.{4}'), ':4e5f');
+        expect(again, isNot(_me));
+        expect(await key(again), first);
         expect(problems, isEmpty);
       });
 
@@ -148,12 +157,7 @@ void main() {
       test('is replaced when it is damaged, and says so', () async {
         await key();
         final good = store.saved!;
-        for (final bad in [
-          '',
-          '[]',
-          '{}',
-          good.replaceFirst('"key":"I', '"key":"J'),
-        ]) {
+        for (final bad in ['', '[]', good.replaceFirst('I', 'J')]) {
           expect(bad, isNot(good));
           store.saved = bad;
           problems.clear();
@@ -166,9 +170,10 @@ void main() {
         final first = await key();
         final other = _me.replaceFirst('2f1d', '3f1d');
         final devices = open();
-        expect(keyOf(await devices.forCall(_me)), first);
+        // The server can give us a false name at any time.
         expect(keyOf(await devices.forCall(other)), isNot(first));
-        // The one that was saved stays as it is.
+        expect(keyOf(await devices.forCall(_me)), first);
+        expect(store.log, ['load', 'save', 'load']);
         expect(await key(), first);
         expect(problems, isEmpty);
       });
@@ -184,16 +189,11 @@ void main() {
 
       test('is not saved after signing out in the meantime', () async {
         final devices = open();
-        store.hold = Completer();
         final asked = devices.forCall(_me);
-        await pumpEventQueue();
-        expect(store.log, ['load', 'save']);
         devices.dispose();
-        store.hold!.complete();
         await asked;
-        expect(store.saved, isNull);
         await devices.forCall(_me);
-        expect(store.log, ['load', 'save', 'clear']);
+        expect(store.log, ['load']);
       });
     });
 

@@ -11,6 +11,7 @@ import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
 import '../voice_input/voice_input.dart';
 import 'call_volumes.dart';
+import 'device_keys.dart';
 import 'session.dart';
 import 'session_store.dart';
 import 'settings.dart';
@@ -28,13 +29,13 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
-    this.deviceKey,
-  });
+    DeviceKeyStore? deviceKey,
+  }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey);
 
   final SessionStore store;
 
   /// Null keeps this device's key in memory only.
-  final DeviceKeyStore? deviceKey;
+  final DeviceKeys? _deviceKeys;
 
   /// Every call goes through this, so that the microphone starts closed.
   final VoiceInput voice;
@@ -49,6 +50,7 @@ class AppModel extends ChangeNotifier {
   final Settings settings;
 
   bool isStarting = true;
+  bool _isSigningOut = false;
 
   /// Whether the key store holds a session.
   bool _isSaved = false;
@@ -122,8 +124,6 @@ class AppModel extends ChangeNotifier {
     }();
     api.token = token;
     notice = null;
-    // One could be left from a sign-in that ended badly. This one gets its own.
-    await _eraseDeviceKey();
     try {
       await store.save(SavedSession(address, token, account));
       _isSaved = true;
@@ -145,17 +145,19 @@ class AppModel extends ChangeNotifier {
       connectLive: () => connectLive(address, token),
       voice: voice,
       onEnded: _onEnded,
-      deviceKey: deviceKey,
+      deviceKey: _deviceKeys?.of(address, account.id),
     );
     opened.start();
   }
 
   void _onEnded(SessionEnd end) {
+    // The server may say so before it answers, and the person asked for more than that.
+    if (_isSigningOut) return;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
     }
     unawaited(
-      _close(switch (end) {
+      _close(isByPerson: end == SessionEnd.deleted, switch (end) {
         SessionEnd.signedOut => 'You were signed out. Sign in to go on.',
         SessionEnd.deleted =>
           'Your account was deleted. Removing your messages and files can take '
@@ -170,13 +172,16 @@ class AppModel extends ChangeNotifier {
     final api = session?.api;
     // This device forgets the session whatever the answer is.
     api?.onSignedOut = null;
+    _isSigningOut = true;
     var hasEnded = true;
     try {
       await api?.signOut();
     } on ApiException catch (error) {
       hasEnded = error.problem == ApiProblem.signedOut;
+    } finally {
+      _isSigningOut = false;
     }
-    final isErased = await _close(null);
+    final isErased = await _close(null, isByPerson: true);
     if (!hasEnded && !isErased) {
       notice =
           'The server could not be reached, and the session could not be erased '
@@ -186,16 +191,16 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  /// Answers whether no session is left on this device.
-  Future<bool> _close(String? reason) async {
+  /// Answers whether no session is left on this device. Only the person can end it for
+  /// good, so only then does the device forget its key.
+  Future<bool> _close(String? reason, {required bool isByPerson}) async {
     final closing = session;
     if (closing == null) return true;
     session = null;
     notice = reason;
     notifyListeners();
     closing.dispose();
-    final isKeyErased = await _eraseDeviceKey();
-    if (!isKeyErased) {
+    if (isByPerson && !await _eraseDeviceKey(closing)) {
       notice = [
         ?reason,
         "This device's key could not be erased from the system's key store.",
@@ -211,13 +216,13 @@ class AppModel extends ChangeNotifier {
     return !_isSaved;
   }
 
-  /// Answers whether no device key is left on this device.
-  Future<bool> _eraseDeviceKey() async {
+  /// Answers whether this device has no key of that account any more.
+  Future<bool> _eraseDeviceKey(Session of) async {
     try {
-      await deviceKey?.clear();
+      await _deviceKeys?.of(of.address, of.account.id).clear();
       return true;
     } on DeviceKeyStoreException {
-      return !(deviceKey?.wasSaved ?? false);
+      return false;
     }
   }
 
