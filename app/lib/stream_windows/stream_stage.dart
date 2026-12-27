@@ -73,7 +73,8 @@ class _StreamStageState extends State<StreamStage> {
       autofocus: true,
       child: Material(
         color: Colors.black,
-        textStyle: const TextStyle(color: Colors.white, fontSize: 16),
+        textStyle: Theme.of(context).textTheme.bodyLarge
+            ?.copyWith(color: Colors.white),
         child: MouseRegion(
           cursor: _areControlsShown
               ? SystemMouseCursors.basic

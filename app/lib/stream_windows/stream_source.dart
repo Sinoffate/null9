@@ -57,8 +57,9 @@ class CallShareSource implements StreamSource {
   @override
   String? get waiting {
     if (_share?.isEncrypted ?? false) return null;
-    return _state.phase == CallPhase.reconnecting
-        ? 'Reconnecting'
+    if (_state.phase == CallPhase.reconnecting) return 'Reconnecting';
+    return _state.overdue.contains(id)
+        ? 'Screen off, encryption not confirmed'
         : 'Checking encryption on what $name shares';
   }
 

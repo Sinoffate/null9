@@ -196,6 +196,14 @@ void main() {
       find.text('Checking encryption on what Mako shares'),
       findsOneWidget,
     );
+    calls.state.value = CallState(
+      phase: CallPhase.inCall,
+      shares: calls.state.value.shares,
+      overdue: const {'s'},
+    );
+    await tester.pump();
+    expect(picture, findsNothing);
+    expect(find.text('Screen off, encryption not confirmed'), findsOneWidget);
   });
 
   testWidgets('a stream that ends while its window opens leaves none', (
