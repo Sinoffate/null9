@@ -203,7 +203,7 @@ of it. Otherwise only the owner and administrators still see them.
 | Request | Body |
 | --- | --- |
 | `POST /servers/{server}/roles` | `name`, `permissions`? |
-| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `position`? |
+| `PATCH /servers/{server}/roles/{role}` | `name`?, `permissions`?, `expected_permissions`?, `position`? |
 | `DELETE /servers/{server}/roles/{role}` | |
 | `PUT` or `DELETE /servers/{server}/members/{user}/roles/{role}` | |
 | `GET /ready-made-roles` | |
@@ -211,6 +211,11 @@ of it. Otherwise only the owner and administrators still see them.
 `GET /ready-made-roles` lists roles to offer as a starting point, each with `name` and
 `permissions`. For now that is "Moderator". Adding one is an ordinary `POST`, after which
 it can be changed like any other role.
+
+`permissions` replaces the whole list. So that two people do not undo each other's
+changes, apps always send `expected_permissions` with it: the list as it was when they
+loaded the role. If the role allows something else by now, the answer is `409` and nothing
+in the request is saved. Load the server again and show the role as it is.
 
 Everything else here needs `manage_roles`. Permissions are lists of names:
 
