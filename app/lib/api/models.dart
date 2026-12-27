@@ -75,6 +75,7 @@ class ServerDetails extends ServerSummary {
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
     this.screenLimits = const ScreenLimits(),
+    this.maxViewers,
   });
 
   ServerDetails.fromJson(super.json)
@@ -91,6 +92,7 @@ class ServerDetails extends ServerSummary {
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      maxViewers = json['max_viewers'] as int?,
       super.fromJson();
 
   final String? ownerId;
@@ -114,6 +116,10 @@ class ServerDetails extends ServerSummary {
   final int mentionedThreads;
   final ScreenLimits screenLimits;
 
+  /// How many devices outside the call may watch one shared screen. Null if this server is
+  /// too old for that.
+  final int? maxViewers;
+
   ServerDetails withChannels(List<Channel> channels) => ServerDetails(
     id: id,
     name: name,
@@ -128,6 +134,7 @@ class ServerDetails extends ServerSummary {
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
     screenLimits: screenLimits,
+    maxViewers: maxViewers,
   );
 }
 
