@@ -30,11 +30,12 @@ the encoder, with Windows' own encoder on the processor.
    [Hardware share run of `main`](https://github.com/Sinoffate/null9/actions/workflows/hw-share.yml?query=branch%3Amain+event%3Apush)
    (sign in to GitHub first). Do not take it from any other run: that one can hold a program
    that an outsider wrote. It is not signed, so Windows may warn about it.
-2. Run `hw-share-test.exe` in a terminal. It takes about a minute, opens no window and sends
+2. Run `hw-share-test.exe` in a terminal. It takes one to two minutes, opens no window and sends
    nothing. Copy what it prints. The last line says whether everything is
    right.
 
 For each card it checks that every picture arrives whole and in order, that key frames and the
 bitrate follow what is asked, and that Windows sees the card's video part at work. It prints
-the processor time for 1080p, 1440p and 4K at 60 frames a second, and for the same 1080p on
-the processor. With NVENC, it also prints the quality of each preset at the same bitrate.
+the processor time for 1080p and 4K at 60 frames a second, and for the same 1080p on
+the processor. It also prints how good text and a moving landscape
+look at the same bitrate, for every preset of NVENC.

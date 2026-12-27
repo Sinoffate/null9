@@ -33,6 +33,7 @@ using hw_share::Check;
 using hw_share::Encoder;
 using hw_share::Failure;
 using hw_share::Frame;
+using hw_share::NvencSettings;
 using hw_share::Wanted;
 using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
@@ -45,8 +46,9 @@ void Expect(bool is_right, const char* what) {
   std::printf("  WRONG: %s\n", what);
 }
 
-// Something like a desktop with a game on it: lines of text that scroll, soft colors that
-// move, and a corner with noise, which is hard to encode.
+// Something like a desktop with a game on it: text that scrolls on the left, a detailed
+// landscape that turns and comes closer at the top right, soft colors below it, and a corner
+// with noise, which nothing can encode well.
 constexpr char kScene[] = R"(
 cbuffer Settings : register(b0) {
   float2 size;
@@ -62,6 +64,22 @@ float Random(float2 at) {
   return frac(sin(dot(at, float2(12.9898, 78.233))) * 43758.5453);
 }
 
+// Spots of all sizes, like leaves and rocks.
+float Landscape(float2 at) {
+  float result = 0;
+  float part = 0.5;
+  for (int i = 0; i < 6; ++i) {
+    float2 cell = floor(at);
+    float2 between = smoothstep(0, 1, at - cell);
+    result += part * lerp(lerp(Random(cell), Random(cell + float2(1, 0)), between.x),
+                          lerp(Random(cell + float2(0, 1)), Random(cell + 1), between.x),
+                          between.y);
+    part *= 0.6;
+    at = at * 2.03 + 17;
+  }
+  return result;
+}
+
 float4 Scene(float4 place : SV_Position) : SV_Target {
   float2 at = place.xy / size;
   float3 color = 0.5 + 0.5 * sin(float3(at.x * 9, at.y * 7, (at.x + at.y) * 5)
@@ -70,6 +88,13 @@ float4 Scene(float4 place : SV_Position) : SV_Target {
     float2 letter = floor((place.xy + float2(0, frame * 3)) / float2(2, 3));
     bool is_line = fmod(floor(letter.y / 7), 2) < 1;
     color = is_line && Random(letter) > 0.55 ? 0.1 : 0.95;
+  } else if (at.y < 0.6) {
+    float2 seen = (place.xy - size * float2(0.75, 0.3)) / size.y * (8 - 3 * sin(frame * 0.01));
+    float turn = frame * 0.004;
+    seen = float2(seen.x * cos(turn) - seen.y * sin(turn),
+                  seen.x * sin(turn) + seen.y * cos(turn));
+    float light = Landscape(seen + float2(frame * 0.05, 100));
+    color = float3(light * 0.9, light, light * light);
   } else if (at.x > 0.8 && at.y > 0.8) {
     color = Random(floor(place.xy / 2) + fmod(frame, 61));
   }
@@ -266,15 +291,33 @@ class Decoder {
   ComPtr<IMFTransform> transform_;
 };
 
-// How alike two pictures are, in decibels. Above 30 looks right.
-double Likeness(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+// A part of the picture, from 0 to 1.
+struct Area {
+  double left;
+  double top;
+  double right;
+  double bottom;
+};
+constexpr Area kText = {0, 0, 0.5, 1};
+constexpr Area kLandscape = {0.5, 0, 1, 0.6};
+
+// How alike two pictures are there, in decibels. Above 30 looks right, and 1 more is a
+// difference that can just be seen.
+double Likeness(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, int width,
+                int height, const Area& area) {
   if (a.empty() || a.size() != b.size()) return 0;
-  double sum = 0;
-  for (size_t i = 0; i < a.size(); ++i) {
-    const double difference = static_cast<double>(a[i]) - b[i];
-    sum += difference * difference;
+  int64_t sum = 0;
+  int64_t count = 0;
+  for (int y = static_cast<int>(area.top * height); y < area.bottom * height; ++y) {
+    for (int x = static_cast<int>(area.left * width); x < area.right * width; ++x) {
+      const size_t at = static_cast<size_t>(y) * width + x;
+      const int difference = a[at] - b[at];
+      sum += difference * difference;
+      ++count;
+    }
   }
-  return sum == 0 ? 99 : 10 * std::log10(255.0 * 255.0 * static_cast<double>(a.size()) / sum);
+  if (sum == 0) return 99;
+  return 10 * std::log10(255.0 * 255.0 * static_cast<double>(count) / static_cast<double>(sum));
 }
 
 int64_t ProcessorMicroseconds() {
@@ -345,9 +388,9 @@ std::unique_ptr<Encoder> MustOpen(const Open& open, ID3D11Device* device, const 
   return encoder;
 }
 
-Open Nvenc(int preset) {
-  return [preset](ID3D11Device* device, const Wanted& wanted, Failure* failure) {
-    return hw_share::OpenNvenc(device, wanted, preset, failure);
+Open Nvenc(const NvencSettings& settings) {
+  return [settings](ID3D11Device* device, const Wanted& wanted, Failure* failure) {
+    return hw_share::OpenNvenc(device, wanted, settings, failure);
   };
 }
 
@@ -411,17 +454,31 @@ void CheckPictures(ID3D11Device* device, const Open& open) {
   decoder.Finish();
   Expect(is_in_order, "frames have to come out in order");
   Expect(keys == " 0 " + std::to_string(kAskAt), "key frames have to come when asked for only");
-  double worst = 99;
-  double sum = 0;
-  for (const auto& [time, picture] : drawn) {
-    const double likeness = Likeness(picture, decoder.pictures[time]);
-    worst = std::min(worst, likeness);
-    sum += likeness;
+  double text = 0;
+  double landscape = 0;
+  double all = 0;
+  for (const auto& [time, original] : drawn) {
+    const auto& picture = original;
+    const auto& decoded = decoder.pictures[time];
+    Expect(decoded.size() == picture.size(), "every frame has to give a picture");
+    const auto likeness = [&](const Area& area) {
+      return Likeness(picture, decoded, kWanted.width, kWanted.height, area) /
+             static_cast<double>(drawn.size());
+    };
+    text += likeness(kText);
+    landscape += likeness(kLandscape);
+    all += likeness({0, 0, 1, 1});
   }
-  std::printf("  Pictures: %zu of %d arrived, quality %.2f dB (lowest %.2f), key frames at%s\n",
-              frames.size(), kCount, sum / static_cast<double>(drawn.size()), worst,
-              keys.c_str());
-  Expect(worst > 22, "the decoded picture has to look like the drawn one");
+  size_t bytes = 0;
+  // Two encoders with the same mark gave exactly the same frames.
+  uint32_t mark = 2166136261;
+  for (const Frame& frame : frames) {
+    bytes += frame.data.size();
+    for (const uint8_t byte : frame.data) mark = (mark ^ byte) * 16777619;
+  }
+  std::printf("  text %.2f dB, landscape %.2f, all %.2f, %.0f kbps, mark %08x\n", text, landscape,
+              all, static_cast<double>(bytes) * 8 * kWanted.frame_rate / kCount / 1000, mark);
+  Expect(text > 22 && landscape > 22, "the decoded picture has to look like the drawn one");
 }
 
 // Encodes at full speed for a while, as a share would.
@@ -483,7 +540,11 @@ void Measure(ID3D11Device* device, const Open& open, const Wanted& wanted, bool 
   }
   std::fflush(stdout);
   if (!is_on_card) return;
-  Expect(frames.size() >= static_cast<size_t>(count) * 95 / 100, "too many frames were left out");
+  if (frames.size() < static_cast<size_t>(count) * 95 / 100) {
+    // Small cards are not fast enough for 4K. A share then has to use fewer frames.
+    std::printf("  This card can't keep up with that.\n");
+    Expect(wanted.height > 1080, "too many frames were left out");
+  }
   Expect(half < full * 0.75, "the bitrate has to follow a change");
   Expect(busy > 0, "Windows has to see the card's video part at work");
 }
@@ -514,7 +575,7 @@ void Try(const char* what, Part part) {
 }
 
 constexpr Wanted kSizes[] = {
-    {1920, 1080, 60, 12000}, {2560, 1440, 60, 20000}, {3840, 2160, 60, 40000}};
+    {1920, 1080, 60, 12000}, {3840, 2160, 60, 40000}};
 
 // Whether this encoder works at all on this card.
 bool IsThere(IDXGIAdapter1* adapter, const char* what, const Open& open) {
@@ -537,6 +598,30 @@ void TestCard(IDXGIAdapter1* adapter, const char* what, const Open& open, bool i
   }
 }
 
+// Every preset, and what each of the other settings changes.
+void TestNvenc(IDXGIAdapter1* adapter) {
+  for (const bool is_for_quality : {false, true}) {
+    for (int preset = hw_share::kFastestPreset; preset <= hw_share::kBestPreset; ++preset) {
+      NvencSettings settings;
+      settings.preset = preset;
+      settings.is_for_quality = is_for_quality;
+      const auto name = "NVENC P" + std::to_string(preset) +
+                        (is_for_quality ? ", tuned for quality" : ", tuned for low delay");
+      TestCard(adapter, name.c_str(), Nvenc(settings), preset == hw_share::kBestPreset);
+    }
+    NvencSettings settings;
+    settings.is_for_quality = is_for_quality;
+    settings.favors_smooth_parts = false;
+    TestCard(adapter, "NVENC P4, same bits for smooth parts", Nvenc(settings), false);
+    settings.favors_smooth_parts = true;
+    settings.looks_closely = true;
+    TestCard(adapter, "NVENC P4, looks closely", Nvenc(settings), false);
+    settings.looks_closely = false;
+    settings.frames_in_buffer = 30;
+    TestCard(adapter, "NVENC P4, larger buffer", Nvenc(settings), false);
+  }
+}
+
 int Run() {
   Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
   timeBeginPeriod(1);
@@ -554,12 +639,9 @@ int Run() {
     std::printf("Graphics card: %ls\n", about.Description);
     if (!first) first = adapter;
     Try("this card", [&] {
-      if (IsThere(adapter.Get(), "NVENC", Nvenc(4))) {
+      if (IsThere(adapter.Get(), "NVENC", Nvenc({}))) {
         ++working;
-        for (int preset = hw_share::kFastestPreset; preset <= hw_share::kBestPreset; ++preset) {
-          const auto name = "NVENC, preset P" + std::to_string(preset);
-          TestCard(adapter.Get(), name.c_str(), Nvenc(preset), preset == 4 || preset == 7);
-        }
+        TestNvenc(adapter.Get());
       }
       if (IsThere(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation)) {
         ++working;

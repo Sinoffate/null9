@@ -65,11 +65,24 @@ class Encoder {
 constexpr int kFastestPreset = 1;
 constexpr int kBestPreset = 7;
 
+struct NvencSettings {
+  int preset = 4;
+  // Tuned for quality instead of a low delay. We leave out what would delay frames, so this
+  // only changes how the encoder searches and spends bits.
+  bool is_for_quality = false;
+  // Takes bits from busy parts, where errors are hard to see, for smooth ones.
+  bool favors_smooth_parts = true;
+  // Looks at the whole picture first at full size, not at a quarter of it.
+  bool looks_closely = false;
+  // How many frames' worth of bits one frame may use.
+  int frames_in_buffer = 3;
+};
+
 // Both open the encoder of the graphics card that `device` is on, or return nullptr if it has
 // none that works. `failure` then says why, if there was one at all. `device` must be
 // protected for use from several threads.
-std::unique_ptr<Encoder> OpenNvenc(ID3D11Device* device, const Wanted& wanted, int preset,
-                                   Failure* failure);
+std::unique_ptr<Encoder> OpenNvenc(ID3D11Device* device, const Wanted& wanted,
+                                   const NvencSettings& settings, Failure* failure);
 std::unique_ptr<Encoder> OpenMediaFoundation(ID3D11Device* device, const Wanted& wanted,
                                              Failure* failure);
 
