@@ -56,7 +56,7 @@ class _MarkPainter extends CustomPainter {
 }
 
 /// A coloured square with someone's first letter. Empty for a deleted account, so that
-/// nobody takes it for a person.
+/// nobody takes it for a person. `PersonPicture` shows the picture that someone chose.
 class Avatar extends StatelessWidget {
   const Avatar({
     super.key,
@@ -68,6 +68,10 @@ class Avatar extends StatelessWidget {
   final String id;
   final String name;
   final double size;
+
+  /// The rounding of a picture of this size.
+  static BorderRadius cornersOf(double size) =>
+      BorderRadius.circular(size * 0.28);
 
   static const _colours = [
     Color(0xFFFF9F80),
@@ -93,7 +97,7 @@ class Avatar extends StatelessWidget {
           color: isGone
               ? context.palette.line
               : _colours[sum % _colours.length],
-          borderRadius: BorderRadius.circular(size * 0.28),
+          borderRadius: cornersOf(size),
         ),
         child: Text(
           isGone ? '' : name.characters.firstOrNull?.toUpperCase() ?? '?',
@@ -118,6 +122,7 @@ class LabelledField extends StatelessWidget {
     this.hint,
     this.help,
     this.button,
+    this.lines = 1,
     this.isSecret = false,
     this.isEnabled = true,
     this.autofocus = false,
@@ -136,6 +141,9 @@ class LabelledField extends StatelessWidget {
 
   /// Shown at the end of the field.
   final Widget? button;
+
+  /// How many lines of text it has room for.
+  final int lines;
   final bool isSecret;
   final bool isEnabled;
   final bool autofocus;
@@ -159,11 +167,15 @@ class LabelledField extends StatelessWidget {
           enabled: isEnabled,
           autofocus: autofocus,
           obscureText: isSecret,
+          minLines: lines,
+          maxLines: lines,
           autocorrect: false,
           enableSuggestions: !isSecret,
           keyboardType: keyboardType,
           autofillHints: autofillHints,
-          textInputAction: onSubmitted == null
+          textInputAction: lines > 1
+              ? TextInputAction.newline
+              : onSubmitted == null
               ? TextInputAction.next
               : TextInputAction.done,
           onChanged: onChanged,
