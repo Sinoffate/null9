@@ -24,6 +24,8 @@ The first version of the app, for testing calls between a few people.
 - Put headings, lines and gaps between channels to sort a long list.
 - Give a channel an emoji and its icon a color. You can hide them for yourself.
 - Make private channels, and put channels in groups that share their permissions.
+- Choose the bitrate of a voice channel, and whether it is for talking or for music. It is
+  in the advanced settings of a new channel, and you can change it later.
 - Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
@@ -40,6 +42,9 @@ The first version of the app, for testing calls between a few people.
 - Click a voice channel to join it, and click another one to move there, as muted as you
   were. A right click, or a long press on a phone, opens it without joining.
 - Stay in a voice channel while you read and write elsewhere.
+- Pick a profile picture, still or moving, and write a few words about yourself. Click
+  someone's picture or their name in the people list to see their profile. Moving pictures
+  play when you point at them, always or never, as you choose.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
