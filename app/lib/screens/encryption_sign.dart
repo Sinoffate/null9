@@ -93,6 +93,7 @@ class _EncryptionSignState extends State<EncryptionSign> {
         Icons.warning_amber_rounded,
         palette.listDanger,
       ),
+      EncryptionStep.waiting ||
       EncryptionStep.ready => (Icons.lock_outline, palette.listMuted),
       EncryptionStep.encrypted => (Icons.lock_outline, palette.listText),
     };

@@ -14,8 +14,11 @@ use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::capture::Source;
+use crate::obs::receiver::{self, News};
 use crate::process;
-use crate::protocol::{Command, LONGEST_LINE, Message, Reader, Report, Settings, Token, Why};
+use crate::protocol::{
+    Command, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream, Token, Why,
+};
 use crate::share::{Ended, Share};
 
 /// How long the app may say nothing. It says that it is still there every second.
@@ -66,6 +69,8 @@ impl Session {
         let mut lines = Lines::new(from_app);
         let mut reader = Reader::default();
         let mut source = Some(source);
+        // Set while we may still be told where to wait for OBS.
+        let mut may_open = false;
         loop {
             let message = match lines.next(SILENCE)? {
                 Ok(line) => reader.read(&line),
@@ -82,6 +87,21 @@ impl Session {
                     return Some(Why::Stopped);
                 }
                 (Command::Start(settings), None) => self.start(settings, source.take()?),
+                (Command::Receive(Stream { name, limits }), None) => {
+                    // The password comes next, and no desktop looks at us here.
+                    process::hide_memory();
+                    let _ = self.share.set(Share::of_stream(name, limits, self.reporter()));
+                    may_open = true;
+                }
+                (Command::Open { port, password }, Some(_)) if may_open => {
+                    may_open = false;
+                    self.open(port, password);
+                }
+                (Command::Hold(is_held), Some(share)) => {
+                    if !share.hold(is_held) {
+                        return Some(Why::NotUnderstood);
+                    }
+                }
                 (Command::Connect { address, token }, Some(share)) if share.has_picture() => {
                     self.connect(address, token);
                 }
@@ -104,10 +124,34 @@ impl Session {
         }
     }
 
-    fn start(self: &Arc<Self>, settings: Settings, source: impl Source) {
+    fn reporter(self: &Arc<Self>) -> Box<dyn Fn(Report) + Send + Sync> {
         let session = self.clone();
-        let report = Box::new(move |report| session.tell(&report));
-        let _ = self.share.set(Share::new(settings.clone(), report));
+        Box::new(move |report| session.tell(&report))
+    }
+
+    /// Waits for OBS, and gives its stream on.
+    fn open(self: &Arc<Self>, port: u16, password: Password) {
+        let session = self.clone();
+        thread::spawn(move || {
+            let hears = session.clone();
+            let tell = Arc::new(move |news| match news {
+                News::Picture { frame, size, follows, time } => {
+                    let share = hears.share.get();
+                    let why = share.and_then(|share| share.pass(&frame, size, follows, time));
+                    if why.is_some() {
+                        hears.finish(why);
+                    }
+                }
+                News::Problem(what) => hears.tell(&Report::Problem { what }),
+            });
+            let why = receiver::run(port, &password, tell);
+            session.finish(Some(why));
+        });
+    }
+
+    fn start(self: &Arc<Self>, settings: Settings, source: impl Source) {
+        let share = Share::new(settings.name.clone(), settings.limits, self.reporter());
+        let _ = self.share.set(share);
         let session = self.clone();
         thread::spawn(move || {
             let shown = session.clone();

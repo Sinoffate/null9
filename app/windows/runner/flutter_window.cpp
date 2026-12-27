@@ -44,6 +44,8 @@ bool FlutterWindow::OnCreate() {
         SetForegroundWindow(GetHandle());
         result->Success();
       });
+  stream_windows_ = std::make_unique<StreamWindows>(
+      flutter_controller_->engine(), GetHandle());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -59,6 +61,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  stream_windows_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

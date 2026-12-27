@@ -118,6 +118,27 @@ void main() {
     expect(requests[2].$3, {'after': null});
   });
 
+  test('makes, changes and deletes spacers', () async {
+    await api.createSpacer(
+      's1',
+      const SpacerChange(
+        style: SpacerStyle.line,
+        kind: ChannelKind.text,
+        after: (id: null),
+      ),
+    );
+    await api.saveSpacer('s1', 'x', const SpacerChange(group: (id: null)));
+    await api.deleteSpacer('s1', 'x');
+    expect(requests[0].$2, '/servers/s1/spacers');
+    expect(requests[0].$3, {'style': 'line', 'kind': 'text', 'after': null});
+    expect(requests[1].$2, '/servers/s1/spacers/x');
+    expect(requests[1].$3, {'group_id': null});
+    expect(
+      (requests[2].$1, requests[2].$2),
+      ('DELETE', '/servers/s1/spacers/x'),
+    );
+  });
+
   test('reads overrides, reasons and previews', () async {
     answer = [
       {

@@ -32,6 +32,9 @@ const logActions = {
   'group_created': 'Groups made',
   'group_updated': 'Groups renamed',
   'group_deleted': 'Groups deleted',
+  'spacer_created': 'Spacers made',
+  'spacer_updated': 'Spacers changed',
+  'spacer_deleted': 'Spacers deleted',
   'invite_created': 'Invites made',
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
@@ -106,6 +109,9 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the group $from to $to',
       null => 'changed the group $place',
     },
+    'spacer_created' => 'made ${_spacer(details)} in the channel list',
+    'spacer_deleted' => 'deleted ${_spacer(details)} from the channel list',
+    'spacer_updated' => _spacerChange(details),
     'invite_created' =>
       switch (details['max_uses']) {
             final int uses => 'made an invite for ${peopleText(uses)}',
@@ -174,6 +180,24 @@ String _words(Iterable<String> names, {required bool isHere}) => listed([
       final known => (isHere ? known.here : known.onServer).toLowerCase(),
     },
 ]);
+
+String _spacer(Json details) => switch (details) {
+  {'style': 'heading', 'text': final String text} => 'the heading $text',
+  {'style': 'line'} => 'a line',
+  _ => 'a gap',
+};
+
+String _spacerChange(Json details) {
+  if (details['moved'] != null) {
+    return 'moved ${_spacer(details)} to another place in the channel list';
+  }
+  return switch ((_change(details, 'style'), _change(details, 'text'))) {
+    (null, (final from, final to)) => 'changed the heading $from to $to',
+    (_, (final from, '')) => 'made the heading $from a line or a gap',
+    (_, ('', final to)) => 'made a spacer the heading $to',
+    _ => 'changed a spacer in the channel list',
+  };
+}
 
 String _roleChange(Session session, LogEntry entry) {
   final details = entry.details;
