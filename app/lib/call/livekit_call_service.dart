@@ -16,6 +16,7 @@ import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'join_problem.dart';
 import 'key_agreement.dart';
+import 'lost_tracks.dart';
 import 'microphone_access.dart';
 import 'system_microphone.dart';
 import 'noise_removal.dart';
@@ -490,6 +491,13 @@ class LiveKitCallService implements CallService {
     on<RoomReconnectedEvent>((_) {
       _refresh(CallPhase.inCall);
       _receiveAll(room, isNew: true);
+      unawaited(
+        recoverLostTracks(
+          room,
+          isWanted: _isWanted,
+          isCurrent: () => _room == room,
+        ),
+      );
       _onTracksChanged(room);
     });
     on<RoomDisconnectedEvent>(
@@ -521,13 +529,8 @@ class LiveKitCallService implements CallService {
   }
 
   void _receive(RemoteTrackPublication publication) {
-    final isWanted =
-        publication.source == TrackSource.microphone ||
-        // A test call has no keys for each share.
-        publication.source == TrackSource.screenShareVideo && _keys == null;
-    if (isWanted && publication.encryptionType != EncryptionType.kNone) {
-      unawaited(publication.subscribe());
-    }
+    final isWanted = _isWanted(publication);
+    if (isWanted) unawaited(publication.subscribe());
     _refresh();
     if (!isWanted) _onSharesChanged();
   }
@@ -536,6 +539,13 @@ class LiveKitCallService implements CallService {
   void _onSharesChanged() {
     if (_received != null) watching.callChanged();
   }
+
+  /// Pictures are not wanted here: [_received] asks for those that someone watches.
+  bool _isWanted(RemoteTrackPublication publication) =>
+      publication.encryptionType != EncryptionType.kNone &&
+      (publication.source == TrackSource.microphone ||
+          // A test call has no keys for each share.
+          publication.source == TrackSource.screenShareVideo && _keys == null);
 
   Future<void> _onReceiving(Room room, TrackSubscribedEvent event) async {
     _onTracksChanged(room);
