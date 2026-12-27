@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
-import 'package:null9/call/call_key_link.dart';
 import 'package:null9/state/app_model.dart';
+import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/device_keys.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
@@ -14,35 +14,10 @@ import 'package:null9/state/settings.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
+import '../fake_secret_store.dart';
 import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
-
-class _DeviceKey implements DeviceKeyStore {
-  bool isBroken = false;
-
-  @override
-  bool wasSaved = false;
-
-  String? saved;
-
-  @override
-  Future<String?> load() async =>
-      isBroken ? throw const DeviceKeyStoreException() : saved;
-
-  @override
-  Future<void> save(String key) async {
-    saved = key;
-    wasSaved = true;
-  }
-
-  @override
-  Future<void> clear() async {
-    if (isBroken) throw const DeviceKeyStoreException();
-    saved = null;
-    wasSaved = false;
-  }
-}
 
 void main() {
   late FakeNull9Api api;
@@ -50,7 +25,8 @@ void main() {
   late AppModel app;
   late FakeLive live;
   late Settings settings;
-  late _DeviceKey deviceKey;
+  late FakeSecretStore deviceKey;
+  late FakeSecretStore list;
   final address = ServerAddress.parse('voice.example.org');
 
   setUp(() {
@@ -58,10 +34,12 @@ void main() {
     store = FakeSessionStore();
     live = FakeLive();
     settings = Settings(FakeSettingsStore());
-    deviceKey = _DeviceKey();
+    deviceKey = FakeSecretStore();
+    list = FakeSecretStore();
     app = AppModel(
       store: store,
       deviceKey: deviceKey,
+      knownDevices: KnownDevices(list, shapesOf: (name) => {name}),
       voice: voiceFor(FakeCallService()),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
@@ -245,6 +223,98 @@ void main() {
       deviceKey.isBroken = true;
       await app.signOut();
       expect(app.notice, contains('key could not be erased'));
+    });
+  });
+
+  group('the list of verified people', () {
+    Future<void> signIn() async {
+      await app.signIn(address, username: 'ann', password: 'long enough');
+      await pumpEventQueue();
+    }
+
+    Future<void> verifyBen() => app.knownDevices.verify(
+      userId: 'ben',
+      deviceKey: 'b',
+      name: 'Ben',
+      username: 'ben',
+    );
+
+    setUp(() async {
+      await app.start();
+      await signIn();
+      await verifyBen();
+    });
+
+    test('goes when the person signs out', () async {
+      await app.signOut();
+      expect(list.saved, isNull);
+      expect(app.notice, isNull);
+    });
+
+    test('also when the server is quicker to say so than to answer', () async {
+      api.onSignOut = () {
+        live.drop(4001);
+        return pumpEventQueue();
+      };
+      await app.signOut();
+      expect(app.session, isNull);
+      expect(list.saved, isNull);
+    });
+
+    test('of another account takes the key of that account with it', () async {
+      final keys = DeviceKeys(deviceKey);
+      await keys.of(address, 'ann').save('anns');
+      await keys.of(address, 'ben').save('bens');
+      live.drop(4001);
+      await pumpEventQueue();
+      api.account = const Account(
+        id: 'ben',
+        username: 'ben',
+        displayName: 'Ben',
+        isAdmin: false,
+      );
+      await signIn();
+      await app.knownDevices.deleteLeftBehind(
+        app.knownDevices.leftBehind.single,
+      );
+      expect(await keys.of(address, 'ann').load(), isNull);
+      expect(await keys.of(address, 'ben').load(), 'bens');
+    });
+
+    test('goes when the person deletes the account here', () async {
+      await app.session!.deleteAccount('long enough');
+      await pumpEventQueue();
+      expect(app.session, isNull);
+      expect(list.saved, isNull);
+    });
+
+    test('stays when the server ends the session', () async {
+      live.drop(4001);
+      await pumpEventQueue();
+      expect(app.session, isNull);
+      await signIn();
+      expect(app.knownDevices.verified, hasLength(1));
+    });
+
+    test('stays when only the server says the account is gone', () async {
+      live.drop(4002);
+      await pumpEventQueue();
+      expect(list.saved, isNotNull);
+      expect(app.notice, contains('keeps the list of people you verified'));
+    });
+
+    test('stays, unused, when the server gives another account', () async {
+      api.account = const Account(id: 'zoe', username: 'z', displayName: 'Z');
+      app.session!.start();
+      await pumpEventQueue();
+      expect(app.knownDevices.verified, isEmpty);
+      expect(app.knownDevices.leftBehind.single.username, 'ann');
+    });
+
+    test('is not left behind without a word', () async {
+      list.isBroken = true;
+      await app.signOut();
+      expect(app.notice, contains('people you verified could not be erased'));
     });
   });
 

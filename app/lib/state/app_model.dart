@@ -14,6 +14,7 @@ import '../hotkeys/hotkeys.dart';
 import '../voice_input/voice_input.dart';
 import 'call_volumes.dart';
 import 'device_keys.dart';
+import 'known_devices.dart';
 import 'session.dart';
 import 'session_store.dart';
 import 'settings.dart';
@@ -33,8 +34,13 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
-    DeviceKeyStore? deviceKey,
-  }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey);
+    SecretStore? deviceKey,
+    KnownDevices? knownDevices,
+  }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
+       knownDevices = knownDevices ?? KnownDevices(null) {
+    this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
+        _erase(_deviceKeys?.of(ServerAddress.parse(server), accountId));
+  }
 
   final SessionStore store;
 
@@ -43,7 +49,10 @@ class AppModel extends ChangeNotifier {
 
   /// Where the key of whoever signed in is. The server can change its mind about who that
   /// is, but that does not change this.
-  DeviceKeyStore? _deviceKey;
+  SecretStore? _deviceKey;
+
+  /// Whom each account verified on this device.
+  final KnownDevices knownDevices;
 
   /// Every call goes through this, so that the microphone starts closed.
   final VoiceInput voice;
@@ -177,6 +186,7 @@ class AppModel extends ChangeNotifier {
       voice: voice,
       onEnded: _onEnded,
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
+      knownDevices: knownDevices,
     );
     opened.start();
   }
@@ -193,6 +203,9 @@ class AppModel extends ChangeNotifier {
         SessionEnd.deleted =>
           'Your account was deleted. Removing your messages and files can take '
               'a while if there are many.',
+        SessionEnd.deletedElsewhere when knownDevices.verified.isNotEmpty =>
+          'The server says that this account was deleted. Null9 cannot check '
+              'that, so it keeps the list of people you verified on this device.',
         SessionEnd.deletedElsewhere => 'This account was deleted.',
         SessionEnd.perhapsDeleted => perhapsDeleted,
       }),
@@ -222,8 +235,9 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  /// Answers whether no session is left on this device. Only the person can end it for
-  /// good, so only then does the device forget its key.
+  /// Answers whether no session is left on this device. Only what the person does here
+  /// [isByPerson]. A server could otherwise make the app forget its key and whom they
+  /// verified.
   Future<bool> _close(String? reason, {required bool isByPerson}) async {
     final closing = session;
     if (closing == null) return true;
@@ -231,11 +245,15 @@ class AppModel extends ChangeNotifier {
     notice = reason;
     notifyListeners();
     closing.dispose();
-    if (isByPerson && !await _eraseDeviceKey()) {
-      notice = [
-        ?reason,
+    final left = [
+      if (isByPerson && !await _erase(_deviceKey))
         "This device's key could not be erased from the system's key store.",
-      ].join(' ');
+      if (isByPerson && !await knownDevices.delete())
+        "The list of people you verified could not be erased from the system's key "
+            'store.',
+    ];
+    if (left.isNotEmpty) {
+      notice = [?reason, ...left].join(' ');
       notifyListeners();
     }
     try {
@@ -247,12 +265,12 @@ class AppModel extends ChangeNotifier {
     return !_isSaved;
   }
 
-  /// Answers whether this device has no key of that account any more.
-  Future<bool> _eraseDeviceKey() async {
+  /// Answers whether nothing is left there.
+  static Future<bool> _erase(SecretStore? deviceKey) async {
     try {
-      await _deviceKey?.clear();
+      await deviceKey?.clear();
       return true;
-    } on DeviceKeyStoreException {
+    } on SecretStoreException {
       return false;
     }
   }

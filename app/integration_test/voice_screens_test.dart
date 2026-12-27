@@ -158,7 +158,6 @@ void main() {
     // The call.
     await other.join(await otherPerson.access());
     await tap(find.text('talk'));
-    await tap(find.text('Join call'));
     CallPerson? heard() =>
         other.state.value.people.where((person) => !person.isMe).firstOrNull;
     await until('the other sees them', () => heard()?.isEncrypted ?? false);

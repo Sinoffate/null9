@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/priority_speakers.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/settings.dart';
@@ -8,6 +9,7 @@ import 'package:null9/state/settings.dart';
 import '../fake_call_service.dart';
 import '../fake_live.dart';
 import '../fake_null9_api.dart';
+import '../fake_secret_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
 
@@ -25,6 +27,7 @@ void main() {
     calls = FakeCallService();
     final voice = voiceFor(calls);
     session = Session(
+      knownDevices: KnownDevices(FakeSecretStore(), shapesOf: (name) => {name}),
       address: ServerAddress.parse('voice.example.org'),
       api: api,
       account: api.account,

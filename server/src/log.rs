@@ -50,8 +50,8 @@ impl Entry {
     }
 
     /// Hides the entry from people who cannot see this channel or group.
-    pub fn place(mut self, place: Place) -> Self {
-        self.place = Some(place);
+    pub fn place(mut self, place: impl Into<Option<Place>>) -> Self {
+        self.place = place.into();
         self
     }
 
