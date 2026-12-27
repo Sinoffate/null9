@@ -235,7 +235,7 @@ jobs:
           mkdir out
           test -x app/build/linux/x64/release/bundle/null9-share
           # Only the Android app uses this one. It needs Java, so install.sh would refuse on
-          # every computer without it. This machine has Java, so the step below can't tell.
+          # every computer without it.
           rm app/build/linux/x64/release/bundle/lib/libdartjni.so
           cp release/linux/install.sh app/icon/null9.svg app/build/linux/x64/release/bundle/
           tar -C app/build/linux/x64/release --transform 's/^bundle/null9/' \
@@ -245,6 +245,15 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/unpacked"
           tar -C "$RUNNER_TEMP/unpacked" -xf out/null9-linux-x64.tar.gz
+          # This machine has more than most, such as Java. So each library must come from the
+          # archive or the system's own folder, not from a folder that only exists here.
+          cd "$RUNNER_TEMP/unpacked/null9"
+          LD_LIBRARY_PATH=$PWD/lib ldd null9 null9-share lib/*.so > "$RUNNER_TEMP/libraries"
+          if grep '=>' "$RUNNER_TEMP/libraries" |
+              grep -vE "=> ($PWD/|(/usr)?/lib/x86_64-linux-gnu/)"; then
+            echo "::error::Other computers may not have these libraries."
+            exit 1
+          fi
           # Twice, because people also update with it.
           "$RUNNER_TEMP/unpacked/null9/install.sh"
           "$RUNNER_TEMP/unpacked/null9/install.sh"
