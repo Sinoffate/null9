@@ -2383,6 +2383,109 @@ void main() {
       expect(find.text('off-topic'), findsNWidgets(2));
     });
 
+    group('makes a channel', () {
+      const staff = Group(
+        id: 'staff',
+        name: 'Staff',
+        permissions: {'manage_channels'},
+      );
+      void serve({
+        Set<String> permissions = const {},
+        List<Channel>? channels,
+      }) {
+        final old = api.serverList.first;
+        api.serverList = [
+          ServerDetails(
+            id: old.id,
+            name: old.name,
+            seq: old.seq,
+            channels: channels ?? old.channels,
+            permissions: permissions,
+            groups: const [
+              staff,
+              Group(id: 'open', name: 'Open', permissions: {'view_channel'}),
+            ],
+          ),
+        ];
+      }
+
+      Future<void> name(WidgetTester tester, String name) async {
+        await tester.enterText(field('Channel name'), name);
+        await tapOn(tester, button('Make channel'));
+      }
+
+      _testDesktop('of the kind beside whose heading they press', (
+        tester,
+      ) async {
+        serve(permissions: {'manage_channels'}, channels: const []);
+        await open(tester);
+        await tapOn(tester, find.byTooltip('Make a text channel'));
+        await name(tester, 'plans');
+        expect(api.log, contains('create plans text'));
+        await tapOn(tester, find.byTooltip('Make a voice channel'));
+        await name(tester, 'raids');
+        expect(api.log, contains('create raids voice'));
+        // Made, not joined.
+        expect(api.log.where((line) => line.startsWith('call')), isEmpty);
+      });
+
+      _testDesktop('in the group that they may manage, and nowhere else', (
+        tester,
+      ) async {
+        serve();
+        await open(tester);
+        expect(find.byTooltip('Make a voice channel'), findsNothing);
+        expect(find.byTooltip('Make a channel in Open'), findsNothing);
+        await tapOn(tester, find.byTooltip('Make a channel in Staff'));
+        await name(tester, 'desk');
+        expect(api.permissions.madeWith!.$1, 'staff');
+
+        await tester.tap(find.text('Staff'), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tapOn(tester, find.text('Make a text channel in Staff'));
+        await name(tester, 'notes');
+        expect(api.log, contains('create notes text'));
+        expect(api.permissions.madeWith!.$1, 'staff');
+
+        await tester.tap(find.text('netcode').first, buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Make a text channel'), findsNothing);
+      });
+
+      _testDesktop('with a right click anywhere in the list', (tester) async {
+        serve(permissions: {'manage_channels'});
+        await open(tester);
+        Future<void> rightClick(Offset where) async {
+          await tester.tapAt(where, buttons: kSecondaryButton);
+          await tester.pumpAndSettle();
+        }
+
+        await rightClick(tester.getCenter(find.text('releases')));
+        expect(find.text('Make a text channel'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await rightClick(tester.getCenter(find.text('Workshop')));
+        expect(find.text('Open without joining'), findsOneWidget);
+        expect(find.text('Make a voice channel'), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        await rightClick(const Offset(150, 850));
+        await tapOn(tester, find.text('Make a voice channel'));
+        await name(tester, 'raids');
+        expect(api.log, contains('create raids voice'));
+      });
+
+      testWidgets('with a long press on a phone', (tester) async {
+        serve(permissions: {'manage_channels'});
+        await open(tester, size: _phone);
+        await tester.longPress(find.text('Text'));
+        await tester.pumpAndSettle();
+        await tapOn(tester, find.text('Make a text channel'));
+        await name(tester, 'plans');
+        expect(api.log, contains('create plans text'));
+      });
+    });
+
     for (final size in [_desktop, _phone]) {
       testWidgets('has readable text and named buttons at $size', (
         tester,

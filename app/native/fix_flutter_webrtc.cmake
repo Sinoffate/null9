@@ -1,5 +1,6 @@
 # Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive, and
-# adds what the soundboard and recording need.
+# keeps the full range of voices on Windows. It also adds what the soundboard and recording
+# need.
 #
 # This compiles changed copies of four files, and leaves the package as it is. With any
 # other version of those files, the build stops here. Then check whether flutter_webrtc
@@ -451,4 +452,26 @@ replace_code([[
                                     "ms_per_loss_percent:@MS_PER_LOST_PERCENT@"));
   if (field_trials.empty()) {
 ]])
+
+# Windows' own echo removal would record at 16 kHz. own_echo_removal.h explains it.
+if(WIN32)
+  replace_code([[
+#include "rtc_field_trials.h"
+]] [[
+#include "rtc_field_trials.h"
+
+#include "own_echo_removal.h"
+]])
+  replace_code([[
+  factory_ = LibWebRTC::CreateRTCPeerConnectionFactory();
+  factory_->Initialize();
+]] [[
+  {
+    null9::OwnEchoRemoval own_echo_removal;
+    factory_ = LibWebRTC::CreateRTCPeerConnectionFactory();
+    factory_->Initialize();
+  }
+]])
+  target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+endif()
 compile_instead(flutter_webrtc_base.cc)

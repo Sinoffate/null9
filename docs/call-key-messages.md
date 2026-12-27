@@ -374,8 +374,8 @@ groups that one device listens to. Devices over the last two limits are not invi
 
 ## Watching a share
 
-The messages behind [watch-keys.md](watch-keys.md). The server's half is built, in
-`server/src/keys/watch.rs`. If the two disagree, `watch-keys.md` wins.
+The messages behind [watch-keys.md](watch-keys.md). The server's half is in
+`server/src/keys/watch.rs`, and the app's in `app/lib/call/watch_agreement.dart`. If the two disagree, `watch-keys.md` wins.
 
 Everything under "How messages travel" and "Group settings" applies here too, with these
 differences:

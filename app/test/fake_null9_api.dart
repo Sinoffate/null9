@@ -437,9 +437,12 @@ class FakeNull9Api implements Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    bool addsToGroup = false,
   }) async {
     _check('create $name ${kind.name}');
-    permissions.madeWith = (groupId, overrides);
+    permissions
+      ..madeWith = (groupId, overrides)
+      ..addedToGroup = addsToGroup;
     serverList = [
       for (final server in serverList)
         if (server.id == serverId)
@@ -683,6 +686,12 @@ class FakeNull9Api implements Null9Api {
   Future<WhisperGrant> whisperTo(String channelId) async {
     _check('whisper $channelId');
     return WhisperGrant(url: grant.url, token: grant.token);
+  }
+
+  @override
+  Future<ShareGrant> shareInCall(String channelId) async {
+    _check('share $channelId');
+    return const ShareGrant(url: 'wss://share.example', token: 'share token');
   }
 
   NotificationSettings notifications = const NotificationSettings();

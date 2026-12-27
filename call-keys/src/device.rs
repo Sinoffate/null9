@@ -42,7 +42,8 @@ impl Device {
         let device =
             Self { identity, signer: Arc::new(signer), provider: OpenMlsRustCrypto::default() };
         // Only MLS signs with this key, so the check is a key package that nobody gets.
-        let package = device.for_call().key_package()?;
+        // It can't be made when the private half has the wrong length.
+        let package = device.for_call().key_package().map_err(|_| Error::Invalid)?;
         check_key_package(device.provider.crypto(), identity, &package)?;
         Ok(device)
     }
