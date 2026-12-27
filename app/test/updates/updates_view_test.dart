@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,10 +23,15 @@ class _FakeSource implements ReleaseSource {
   List<Release> releases = const [];
   UpdateCheckException? error;
   int checks = 0;
+  bool? withTests;
 
   @override
-  Future<List<Release>> fetch({AppVersion? downTo}) async {
+  Future<List<Release>> fetch({
+    AppVersion? downTo,
+    bool withTests = false,
+  }) async {
     checks++;
+    this.withTests = withTests;
     if (error case final error?) throw error;
     return releases;
   }
@@ -218,5 +224,110 @@ void main() {
     expect(find.text('Install update'), findsOneWidget);
     expect(find.textContaining('Open it again'), findsOneWidget);
     expect(find.textContaining('estart'), findsNothing);
+  });
+
+  group('choosing between stable and test versions', () {
+    late UpdateChecks checks;
+    late FakeDownload download;
+
+    Future<void> openAs(WidgetTester tester, String changelog) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMessageHandler('flutter/assets', (message) async {
+        final key = utf8.decode(message!.buffer.asUint8List());
+        return key == 'CHANGELOG.md'
+            ? ByteData.sublistView(utf8.encode(changelog))
+            : null;
+      });
+      addTearDown(
+        () => messenger.setMockMessageHandler('flutter/assets', null),
+      );
+      download = FakeDownload();
+      checks = UpdateChecks(Settings(FakeSettingsStore()), source: source)
+        ..updater = Updater(
+          installed: parseChangelog(changelog).first.version,
+          download: download,
+          installer: FakeInstaller(),
+          calls: FakeCallService().state,
+          quit: () async {},
+          source: source,
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UpdateScope(
+            checks: checks,
+            child: Scaffold(body: UpdatesView(source: source)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    const stable = '## 0.3.0 - 2027-01-31\n\n- A.\n';
+    const test = '## 0.3.1-test.7 - 2027-02-01\n\n- B.\n\n$stable';
+    Future<void> toggle(WidgetTester tester) async {
+      await tester.tap(find.text('Get test versions'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('warns before the first test version', (tester) async {
+      await openAs(tester, stable);
+      await toggle(tester);
+      expect(find.textContaining('less protected'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await check(tester);
+      expect(source.withTests, isFalse);
+      await toggle(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Get test versions'));
+      await tester.pumpAndSettle();
+      source.releases = [_release('0.3.1-test.9', 'A change')];
+      await check(tester);
+      expect(source.withTests, isTrue);
+      expect(find.text('Null9 0.3.1-test.9 is out'), findsOneWidget);
+      await tester.tap(find.text('Update'));
+      await tester.pumpAndSettle();
+      expect(source.withTests, isTrue);
+      expect(download.backTo, isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('waits for the next stable version, or goes back', (
+      tester,
+    ) async {
+      source.releases = [_release('0.3.0', 'A change')];
+      await openAs(tester, test);
+      await toggle(tester);
+      await check(tester);
+      expect(source.withTests, isFalse);
+      expect(find.textContaining('You keep this test version'), findsOneWidget);
+      await tester.tap(find.text('Go back to 0.3.0 now'));
+      await tester.pumpAndSettle();
+      expect(download.asked, isNull);
+      await tester.tap(find.text('Go back'));
+      await tester.pumpAndSettle();
+      expect(download.backTo, const AppVersion(0, 3, 0));
+      expect(find.text('Restart to update'), findsOneWidget);
+      // Not while this one waits to be installed.
+      final tile = tester.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, 'Get test versions'),
+      );
+      expect(tile.onChanged, isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('does not offer a stable version that is too old', (
+      tester,
+    ) async {
+      source.releases = [_release('0.2.0', 'A change')];
+      await openAs(tester, test);
+      await toggle(tester);
+      await check(tester);
+      expect(find.textContaining('You keep this test version'), findsOneWidget);
+      expect(find.textContaining('Go back'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+    testWidgets('explains on Android why it cannot switch', (tester) async {
+      await openAs(tester, test);
+      expect(find.textContaining('You get test versions'), findsOneWidget);
+      expect(find.byType(SwitchListTile), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 }

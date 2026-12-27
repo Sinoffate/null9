@@ -24,8 +24,9 @@ class UpdateCheckException implements Exception {
 
 abstract interface class ReleaseSource {
   /// The latest published versions, newest first. With [downTo], goes on until
-  /// it has every version after that one.
-  Future<List<Release>> fetch({AppVersion? downTo});
+  /// it has every version after that one. Test versions are left out unless
+  /// [withTests] asks for them.
+  Future<List<Release>> fetch({AppVersion? downTo, bool withTests = false});
 }
 
 /// Reads the project's public releases. The request says nothing about the
@@ -45,13 +46,16 @@ class GitHubReleases implements ReleaseSource {
   final Duration _timeout;
 
   @override
-  Future<List<Release>> fetch({AppVersion? downTo}) async {
+  Future<List<Release>> fetch({
+    AppVersion? downTo,
+    bool withTests = false,
+  }) async {
     final client = HttpClient()..userAgent = 'Null9';
     try {
       final releases = <Release>[];
       for (var page = 1; page <= _maxPages; page++) {
         final body = await _download(client, page).timeout(_timeout);
-        final (found, isLast) = _parse(body);
+        final (found, isLast) = _parse(body, withTests);
         releases.addAll(found);
         if (isLast ||
             downTo == null ||
@@ -110,7 +114,7 @@ class GitHubReleases implements ReleaseSource {
   }
 
   /// The releases, and whether there are no more pages.
-  static (List<Release>, bool) _parse(String body) {
+  static (List<Release>, bool) _parse(String body, bool withTests) {
     final json = jsonDecode(body);
     if (json is! List) throw const FormatException('Expected a list');
     final releases = <Release>[];
@@ -118,10 +122,12 @@ class GitHubReleases implements ReleaseSource {
       if (entry case {
         'tag_name': final String tag,
         'draft': false,
-        'prerelease': false,
+        'prerelease': final bool isPrerelease,
       }) {
         final version = AppVersion.tryParse(tag);
-        if (version == null) continue;
+        // GitHub's own mark has to agree with the name.
+        if (version == null || version.isTest != isPrerelease) continue;
+        if (version.isTest && !withTests) continue;
         releases.add(
           Release(
             version: version,
