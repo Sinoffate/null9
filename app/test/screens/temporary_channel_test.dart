@@ -260,6 +260,16 @@ void main() {
       expect(it.permissions.madeWith!.$1, 'games');
     });
 
+    testDesktop('take no part in arranging the list', (tester) async {
+      await it.open(tester);
+      await tester.tap(find.text('Match 2').first, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Rename'), findsOneWidget);
+      expect(find.text('Rename Match 2'), findsNothing);
+      expect(find.textContaining('Move Match 2'), findsNothing);
+      expect(find.text('Delete Match 2'), findsOneWidget);
+    });
+
     testDesktop('are not offered without the permission', (tester) async {
       it.api.serverList = [_games(held: all, onServer: all)];
       await it.open(tester);

@@ -3,14 +3,16 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../theme/palette.dart';
 import 'confirm_change.dart';
 import 'models.dart';
 import 'navigation.dart';
 import 'parts.dart';
 import 'ranks.dart';
 
-Future<void> makeGroup(BuildContext context, Session session) async {
-  final open = ServerNavigation.of(context);
+/// Asks for the name of a new group. Answers with its place, once it is there and the
+/// person can see it.
+Future<Place?> makeGroup(BuildContext context, Session session) async {
   String? groupId;
   await askName(
     context,
@@ -27,7 +29,62 @@ Future<void> makeGroup(BuildContext context, Session session) async {
     },
   );
   final place = groupId == null ? null : Place.group(groupId!);
-  if (session.manageablePlaces.contains(place)) open(ChannelsPlace(place));
+  return session.nameOfPlace(place ?? const Place.group('')) == null
+      ? null
+      : place;
+}
+
+/// Following shows who can get in, so it takes seeing the group.
+bool mayFollow(Channel channel, Group group) =>
+    channel.may('manage_roles') && group.permissions.contains('view_channel');
+
+/// Asks where to move [channel], and says who that affects before it is saved. Answers
+/// with what was done.
+Future<ChannelChange?> moveToGroup(
+  BuildContext context,
+  Session session,
+  Channel channel,
+) async {
+  final change = await showDialog<ChannelChange>(
+    context: context,
+    builder: (_) => _MoveDialog(session: session, channel: channel),
+  );
+  if (change == null || !context.mounted) return null;
+  final api = session.api.permissions;
+  final group = session.groupOf(change.groupId)?.name;
+  final isSaved = await confirmChange(
+    context,
+    session,
+    title: group == null
+        ? 'Take ${channel.name} out of its group?'
+        : 'Move ${channel.name} to $group?',
+    attempt: () => api.tryChannel(channel.id, change),
+    save: (check) => api.saveChannel(channel.id, change, check: check),
+  );
+  if (!isSaved) return null;
+  await session.reload();
+  return change;
+}
+
+/// True once [place] is deleted.
+Future<bool> deletePlace(BuildContext context, Session session, Place place) {
+  final serverId = session.serverId!;
+  return askFirst(
+    context,
+    session,
+    title: 'Delete ${session.nameOfPlace(place)}?',
+    text: place.isGroup
+        ? 'Its channels stay, with the permissions they have now.'
+        : 'Everything in it is deleted for everyone. This cannot be undone.',
+    action: place.isGroup ? 'Delete group' : 'Delete channel',
+    onAction: () async {
+      final api = session.api.permissions;
+      await (place.isGroup
+          ? api.deleteGroup(serverId, place.id)
+          : api.deleteChannel(place.id));
+      await session.reload();
+    },
+  );
 }
 
 /// Renaming, moving and deleting a channel or group.
@@ -61,46 +118,9 @@ class PlaceMenu extends StatelessWidget {
     );
   }
 
-  Future<void> _move(BuildContext context, Channel channel) async {
-    final change = await showDialog<ChannelChange>(
-      context: context,
-      builder: (_) => _MoveDialog(session: session, channel: channel),
-    );
-    if (change == null || !context.mounted) return;
-    final api = session.api.permissions;
-    final group = session.groupOf(change.groupId)?.name;
-    final isSaved = await confirmChange(
-      context,
-      session,
-      title: group == null
-          ? 'Take ${channel.name} out of its group?'
-          : 'Move ${channel.name} to $group?',
-      attempt: () => api.tryChannel(channel.id, change),
-      save: (check) => api.saveChannel(channel.id, change, check: check),
-    );
-    if (isSaved) await session.reload();
-  }
-
-  Future<void> _delete(BuildContext context, String name) async {
+  Future<void> _delete(BuildContext context) async {
     final open = ServerNavigation.of(context);
-    final serverId = session.serverId!;
-    final isDone = await askFirst(
-      context,
-      session,
-      title: 'Delete $name?',
-      text: place.isGroup
-          ? 'Its channels stay, with the permissions they have now.'
-          : 'Everything in it is deleted for everyone. This cannot be undone.',
-      action: place.isGroup ? 'Delete group' : 'Delete channel',
-      onAction: () async {
-        final api = session.api.permissions;
-        await (place.isGroup
-            ? api.deleteGroup(serverId, place.id)
-            : api.deleteChannel(place.id));
-        await session.reload();
-      },
-    );
-    if (isDone) open(const ChannelsPlace());
+    if (await deletePlace(context, session, place)) open(const ChannelsPlace());
   }
 
   @override
@@ -120,11 +140,15 @@ class PlaceMenu extends StatelessWidget {
             channel.temporary == null &&
             session.server!.groups.isNotEmpty)
           MenuItemButton(
-            onPressed: () => _move(context, channel),
+            onPressed: () => moveToGroup(context, session, channel),
             child: const Text('Move to a group'),
           ),
+        const Divider(),
         MenuItemButton(
-          onPressed: () => _delete(context, name),
+          style: MenuItemButton.styleFrom(
+            foregroundColor: context.palette.danger,
+          ),
+          onPressed: () => _delete(context),
           child: const Text('Delete'),
         ),
       ],
@@ -199,11 +223,7 @@ class _MoveDialogState extends State<_MoveDialog> {
     final channel = widget.channel;
     final isMoved = _groupId != channel.groupId;
     final group = session.groupOf(_groupId);
-    // Following shows who can get in, so it takes seeing the group.
-    final mayFollow =
-        group != null &&
-        channel.may('manage_roles') &&
-        group.permissions.contains('view_channel');
+    final follows = group != null && mayFollow(channel, group);
     return AlertDialog(
       title: Text('Move ${channel.name}'),
       scrollable: true,
@@ -236,7 +256,7 @@ class _MoveDialogState extends State<_MoveDialog> {
                   ],
                 ),
               ),
-              if (isMoved && mayFollow)
+              if (isMoved && follows)
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _follows,
@@ -244,7 +264,7 @@ class _MoveDialogState extends State<_MoveDialog> {
                   title: Text('Follow the permissions of ${group.name}'),
                 ),
               Muted(
-                isMoved && mayFollow && _follows
+                isMoved && follows && _follows
                     ? 'Its own permissions are dropped. You see who that '
                           'affects before anything is saved.'
                     : 'The channel keeps the permissions it has now.',
@@ -264,7 +284,7 @@ class _MoveDialogState extends State<_MoveDialog> {
                   context,
                   ChannelChange.move(
                     _groupId,
-                    followsGroup: mayFollow && _follows ? true : null,
+                    followsGroup: follows && _follows ? true : null,
                   ),
                 )
               : null,

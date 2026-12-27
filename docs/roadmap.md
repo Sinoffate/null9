@@ -55,6 +55,8 @@ starts alongside step 2.
   ([#80](https://github.com/Sinoffate/null9/issues/80)).
 - **App screens:** settings, the theme maker, making channels, search and followed
   threads ([#92](https://github.com/Sinoffate/null9/issues/92)).
+- **Profiles:** a picture that can move, and a few words about yourself
+  ([#312](https://github.com/Sinoffate/null9/issues/312)).
 - **Updates:** patch notes in the app, asking whether to check for new versions
   ([#100](https://github.com/Sinoffate/null9/issues/100)), signed releases
   ([#102](https://github.com/Sinoffate/null9/issues/102)) and installing updates from the app
@@ -93,7 +95,7 @@ The [plan](plans/step-4-gaming-voice.md) says who builds what, and in which orde
   sent there too, so search runs on each device. `security-engineer` designs this before
   it is built.
 - Cameras in calls, and sharing a screen from Android
-- Profile pictures, and a status people write themselves
+- A status people write themselves
 - Pinned messages, voice messages, custom emoji and polls
 - Link previews. `security-engineer` first picks a way to fetch them that exposes neither
   the reader's address nor the server's private network.
