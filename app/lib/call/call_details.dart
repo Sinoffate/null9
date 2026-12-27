@@ -77,8 +77,13 @@ class CallMeter {
   Duration? _lastAt;
   final _steps = Queue<_Step>();
 
-  /// Takes the newest reports about all connections of the call.
-  CallDetails read(List<StatsReport> reports, Duration now) {
+  /// Takes the newest reports about all connections of the call. The tracks in [notVoice],
+  /// such as the sound of a shared screen, do not count.
+  CallDetails read(
+    List<StatsReport> reports,
+    Duration now, {
+    Set<String> notVoice = const {},
+  }) {
     final byId = {for (final report in reports) report.id: report.values};
     final counts = <String, _Counts>{};
     final received = _Sum(), sent = _Sum();
@@ -89,6 +94,9 @@ class CallMeter {
       if (values['kind'] != 'audio' || !isMine && type != 'inbound-rtp') {
         continue;
       }
+      // What we send names its track only in the report about where it comes from.
+      final source = isMine ? byId[values['mediaSourceId']] : values;
+      if (notVoice.contains(source?['trackIdentifier'])) continue;
       num count(String name) => values[name] as num? ?? 0;
       // What the media server says about the voice we send.
       final answer = isMine

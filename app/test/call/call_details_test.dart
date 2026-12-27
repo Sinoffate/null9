@@ -110,6 +110,37 @@ void main() {
     expect(details.sent.lost, closeTo(0.08, 0.001));
   });
 
+  test('the sound of a shared screen is not a voice', () {
+    List<StatsReport> withShares(int second) => [
+      ..._after(second),
+      _report('film', 'inbound-rtp', {
+        'kind': 'audio',
+        'trackIdentifier': 'theirs',
+        'packetsReceived': 50 * second,
+        'packetsLost': 50 * second,
+        'bytesReceived': 90000 * second,
+      }),
+      _report('source', 'media-source', {'trackIdentifier': 'mine'}),
+      _report('game', 'outbound-rtp', {
+        'kind': 'audio',
+        'mediaSourceId': 'source',
+        'packetsSent': 50 * second,
+        'bytesSent': 90000 * second,
+      }),
+    ];
+    final meter = CallMeter();
+    late CallDetails details;
+    for (var second = 0; second < 5; second++) {
+      details = meter.read(
+        withShares(second),
+        Duration(seconds: second),
+        notVoice: {'mine', 'theirs'},
+      );
+    }
+    expect((details.received.kbps, details.received.lost), (128, 0));
+    expect(details.sent.kbps, 64);
+  });
+
   test('something that only came late is not lost', () {
     final details = _measure(3, (second) => _after(second, lost: 9 - second));
     expect(details.received.lost, 0);

@@ -1426,7 +1426,7 @@ class LiveKitCallService implements CallService {
     try {
       final reports = await reportsOf(room);
       if (_room != room) return;
-      _measure(reports);
+      _measure(room, reports);
       final volumes = {
         for (final person in room.remoteParticipants.values)
           for (final publication in person.audioTrackPublications)
@@ -1448,14 +1448,26 @@ class LiveKitCallService implements CallService {
     }
   }
 
-  void _measure(List<rtc.StatsReport> reports) {
+  void _measure(Room room, List<rtc.StatsReport> reports) {
     final now = _clock.elapsed;
     if (state.value.phase != CallPhase.inCall ||
         now - _measuredAt < const Duration(seconds: 1)) {
       return;
     }
     _measuredAt = now;
-    connection.value = _meter.read(reports, now);
+    connection.value = _meter.read(
+      reports,
+      now,
+      notVoice: {
+        for (final person in <Participant>[
+          ?room.localParticipant,
+          ...room.remoteParticipants.values,
+        ])
+          for (final publication in person.audioTrackPublications)
+            if (_isShareSound(publication))
+              ?publication.track?.mediaStreamTrack.id,
+      },
+    );
   }
 
   /// Old numbers say nothing about the connection that comes next.
