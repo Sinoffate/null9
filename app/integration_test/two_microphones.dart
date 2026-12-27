@@ -99,6 +99,17 @@ Future<List<List<String>>> _list(String what) async => [
     if (line.isNotEmpty) line.split('\t'),
 ];
 
+/// Stops the default microphone or speaker while [during] runs, as a device that stalls.
+Future<void> withStalled(String kind, Future<void> Function() during) async {
+  final device = await _pactl(['get-default-$kind']);
+  await _pactl(['suspend-$kind', device, '1']);
+  try {
+    await during();
+  } finally {
+    await _pactl(['suspend-$kind', device, '0']);
+  }
+}
+
 Future<String> _pactl(List<String> arguments) async {
   final result = await Process.run('pactl', arguments);
   expect(result.exitCode, 0, reason: '${result.stderr}');

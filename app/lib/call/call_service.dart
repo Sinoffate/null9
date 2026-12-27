@@ -241,6 +241,7 @@ class CallPerson {
     this.isConnected = true,
     this.deviceKey,
     this.isTalking = false,
+    this.isSilent = false,
     this.volume = 1,
   });
 
@@ -255,6 +256,12 @@ class CallPerson {
   /// The media server works this out from loudness, without hearing anything. It is only
   /// shown for the person whose keys the sound uses.
   final bool isTalking;
+
+  /// Whether their encryption can't be checked yet because nothing arrives from them, or
+  /// this device's own microphone gives no sound. This never means that they are encrypted.
+  /// It is no sign of a problem with the encryption either: with voice activation, nothing
+  /// is sent until someone talks.
+  final bool isSilent;
 
   /// How loud they are on this device. 1 is normal.
   final double volume;

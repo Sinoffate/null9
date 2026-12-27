@@ -503,6 +503,43 @@ void main() {
     }
   });
 
+  testWidgets('someone sees that they share while the keys begin anew', (
+    tester,
+  ) async {
+    final sharer = await inCall();
+    final viewer = await person();
+    await sharer.share();
+    await viewer.watch(sharer, call.channel);
+    final state = sharer.service.state;
+    bool isListed() => state.value.shares.any((one) => one.isMine);
+    var wasMissing = false;
+    void look() => wasMissing |= !isListed();
+    state.addListener(look);
+    String group() =>
+        sharer.session.callers(call.channel)[sharer.id]!.watchGroups.single;
+    final before = group();
+    void loseGroup() => sharer.socket!.pretend({
+      'type': 'watch_ended',
+      'group_id': group(),
+      'reason': 'gone',
+    });
+    loseGroup();
+    await until('there is a new group', () => group() != before);
+    await viewer.sees(sharer);
+    state.removeListener(look);
+    expect(wasMissing, isFalse);
+
+    // They can also stop it right then, and it does not come back.
+    loseGroup();
+    await Future<void>.delayed(Duration.zero);
+    await sharer.service.stopShare();
+    expect(isListed(), isFalse);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(isListed(), isFalse);
+    expect(sharer.own, isNull);
+    expect(sharer.service.room!.localParticipant!.videoTrackPublications, []);
+  });
+
   testWidgets('a share ends with the call of whoever shares', (tester) async {
     final sharer = await inCall();
     final viewer = await person();

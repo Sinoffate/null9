@@ -22,9 +22,30 @@ pub struct Checks {
     works: bool,
     is_announced: bool,
     waiting_since: Option<Instant>,
+    /// Set for a stream. Then the proof is due only once there was something to encrypt.
+    is_stream: bool,
+    /// The key frames that were given on while there was no proof.
+    keys: u32,
 }
 
 impl Checks {
+    /// For a stream, whose key frames can be seconds apart.
+    pub fn of_stream() -> Self {
+        Self { is_stream: true, ..Self::default() }
+    }
+
+    /// A key frame of a stream goes to the media library now.
+    pub fn gave_key_frame(&mut self, now: Instant) {
+        if !self.may_send() || self.works {
+            return;
+        }
+        self.keys += 1;
+        // The library can drop the first one while it is still getting ready.
+        if self.keys == 2 {
+            self.waiting_since = Some(now);
+        }
+    }
+
     /// The slot that the app wants us to use, for this connection and the ones after it.
     /// Like the other two, it returns whether the app should now hear that pictures go out
     /// encrypted.
@@ -47,7 +68,7 @@ impl Checks {
 
     /// The connection is gone. All checks start again with the next one.
     pub fn disconnected(&mut self) {
-        *self = Self { slot: self.slot, ..Self::default() };
+        *self = Self { slot: self.slot, is_stream: self.is_stream, ..Self::default() };
     }
 
     /// The slot to encrypt with. Nothing means the one without a key.
@@ -67,9 +88,12 @@ impl Checks {
 
     fn changed(&mut self, now: Instant) -> bool {
         if self.may_send() && !self.works {
-            self.waiting_since.get_or_insert(now);
+            if !self.is_stream {
+                self.waiting_since.get_or_insert(now);
+            }
         } else {
             self.waiting_since = None;
+            self.keys = 0;
         }
         let was_announced = self.is_announced;
         self.is_announced = self.may_send() && self.works;
@@ -196,6 +220,31 @@ mod tests {
         checks.use_slot(Some(4), late);
         assert!(!checks.failed(late + PATIENCE));
         assert!(checks.failed(late + PATIENCE * 2));
+    }
+
+    #[test]
+    fn a_stream_needs_no_proof_before_its_second_key_frame() {
+        let now = Instant::now();
+        let much_later = now + PATIENCE * 10;
+        let mut checks = Checks::of_stream();
+        checks.use_slot(Some(3), now);
+        checks.gave_key_frame(now);
+        checks.may_start(now);
+        assert!(!checks.failed(much_later));
+        checks.gave_key_frame(now);
+        assert!(!checks.failed(much_later));
+        checks.gave_key_frame(now);
+        assert!(!checks.failed(now + PATIENCE));
+        assert!(checks.failed(much_later));
+        // More of them give it no more time.
+        checks.gave_key_frame(much_later);
+        assert!(checks.failed(much_later));
+        assert!(checks.reported(true, much_later));
+        assert!(!checks.failed(much_later + PATIENCE * 2));
+
+        checks.disconnected();
+        checks.may_start(now);
+        assert!(!checks.failed(much_later));
     }
 
     #[test]

@@ -4,6 +4,7 @@ import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../state/app_model.dart';
 import '../state/settings.dart';
+import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import '../updates/update_checks.dart';
 import '../updates/update_question.dart';
@@ -19,12 +20,16 @@ class Null9 extends StatelessWidget {
     required this.settings,
     required this.updates,
     required this.notifications,
+    this.streamWindows,
   });
 
   final AppModel app;
   final Settings settings;
   final UpdateChecks updates;
   final AppNotifications notifications;
+
+  /// Null keeps every stream inside the app.
+  final StreamWindows? streamWindows;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -48,7 +53,10 @@ class Null9 extends StatelessWidget {
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
         ),
-        child: child!,
+        child: switch (streamWindows) {
+          final windows? => StreamWindowsLayer(windows: windows, child: child!),
+          null => child!,
+        },
       ),
       home: ListenableBuilder(
         listenable: app,
