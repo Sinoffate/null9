@@ -5,10 +5,16 @@ import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/steady_recording.dart';
 
 class _FakeTrack extends Fake implements rtc.MediaStreamTrack {
+  @override
+  bool enabled = true;
   bool isStopped = false;
+  bool wasOpenWhenStopped = false;
 
   @override
-  Future<void> stop() async => isStopped = true;
+  Future<void> stop() async {
+    wasOpenWhenStopped = enabled;
+    isStopped = true;
+  }
 }
 
 class _FakeStream extends Fake implements rtc.MediaStream {
@@ -39,6 +45,8 @@ void main() {
     final stream = _FakeStream();
     await expectLater(SteadyRecording.start(stream), throwsA(anything));
     expect(stream.track.isStopped, isTrue);
+    // WebRTC would go on recording if it was still open.
+    expect(stream.track.wasOpenWhenStopped, isFalse);
     expect(stream.isDisposed, isTrue);
   });
 
