@@ -16,6 +16,7 @@ import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'join_problem.dart';
 import 'key_agreement.dart';
+import 'lost_tracks.dart';
 import 'microphone_access.dart';
 import 'system_microphone.dart';
 import 'noise_removal.dart';
@@ -497,6 +498,13 @@ class LiveKitCallService implements CallService {
     on<RoomReconnectedEvent>((_) {
       _refresh(CallPhase.inCall);
       _receiveAll(room);
+      unawaited(
+        recoverLostTracks(
+          room,
+          isWanted: _isWanted,
+          isCurrent: () => _room == room,
+        ),
+      );
       _onTracksChanged(room);
     });
     on<RoomDisconnectedEvent>(
@@ -538,20 +546,22 @@ class LiveKitCallService implements CallService {
 
   void _receive(RemoteTrackPublication publication) {
     if (_isOwnShare(publication.participant)) return;
-    final isWanted = Whisper.isName(publication.name)
-        ? publication.source == TrackSource.microphone &&
-              (_encryption?.isReceiving(
-                    publication.name,
-                    sender: publication.participant.identity,
-                  ) ??
-                  false)
-        : publication.source == TrackSource.microphone ||
-              publication.source == TrackSource.screenShareVideo;
-    if (isWanted && publication.encryptionType != EncryptionType.kNone) {
-      unawaited(_subscribe(publication));
-    }
+    if (_isWanted(publication)) unawaited(_subscribe(publication));
     _refresh();
   }
+
+  bool _isWanted(RemoteTrackPublication publication) =>
+      !_isOwnShare(publication.participant) &&
+      publication.encryptionType != EncryptionType.kNone &&
+      (Whisper.isName(publication.name)
+          ? publication.source == TrackSource.microphone &&
+                (_encryption?.isReceiving(
+                      publication.name,
+                      sender: publication.participant.identity,
+                    ) ??
+                    false)
+          : publication.source == TrackSource.microphone ||
+                publication.source == TrackSource.screenShareVideo);
 
   Future<void> _onReceiving(Room room, TrackSubscribedEvent event) async {
     _onTracksChanged(room);
