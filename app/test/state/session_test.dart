@@ -737,6 +737,114 @@ void main() {
       expect(calls.leaveCount, 1);
     });
 
+    group('that someone moves to', () {
+      setUp(() async {
+        api.addLounge();
+        await start();
+        await session.joinCall(channel('workshop'));
+      });
+
+      test('are joined as muted as they were', () async {
+        await calls.setMuted(true);
+        await session.joinCall(channel('lounge'));
+        expect(session.callChannel!.id, 'lounge');
+        expect(calls.state.value.isMuted, isTrue);
+        await calls.setMuted(false);
+        await session.joinCall(channel('workshop'));
+        expect(calls.state.value.isMuted, isFalse);
+      });
+
+      test('are joined as deafened as they were', () async {
+        await calls.setDeafened(true);
+        await session.joinCall(channel('lounge'));
+        expect(calls.state.value.isDeafened, isTrue);
+        expect(calls.state.value.isMuted, isTrue);
+        await session.leaveCall();
+        await session.joinCall(channel('lounge'));
+        expect(calls.state.value.isDeafened, isFalse);
+        expect(calls.state.value.isMuted, isFalse);
+      });
+
+      test('keep a mute from while the server was asked', () async {
+        final hold = api.holdCall = Completer();
+        final moving = session.joinCall(channel('lounge'));
+        await pumpEventQueue();
+        expect(session.isJoining(channel('lounge')), isTrue);
+        expect(session.canJoin(channel('lounge')), isFalse);
+        expect(session.callChannel!.id, 'workshop');
+        await calls.setMuted(true);
+        hold.complete();
+        await moving;
+        expect(calls.state.value.isMuted, isTrue);
+      });
+
+      test('keep a mute when they change their mind on the way', () async {
+        await calls.setMuted(true);
+        final hold = calls.holdJoin = Completer();
+        final first = session.joinCall(channel('lounge'));
+        await pumpEventQueue();
+        expect(calls.state.value.phase, CallPhase.joining);
+        calls.holdJoin = null;
+        await session.joinCall(channel('workshop'));
+        hold.complete();
+        await first;
+        expect(session.callChannel!.id, 'workshop');
+        expect(calls.state.value.phase, CallPhase.inCall);
+        expect(calls.state.value.isMuted, isTrue);
+      });
+
+      test('leave them in the old one when the server refuses', () async {
+        api.failure = const ApiException(ApiProblem.refused, 'Lounge is full.');
+        await session.joinCall(channel('lounge'));
+        expect(session.callNotice, 'Lounge is full.');
+        expect(session.callChannel!.id, 'workshop');
+        expect(calls.state.value.phase, CallPhase.inCall);
+        expect(session.channelBefore, isNull);
+        expect(session.isJoining(channel('lounge')), isFalse);
+      });
+
+      test('let them go back when joining fails', () async {
+        await calls.setMuted(true);
+        calls.joinError = const CallException('No connection.');
+        await session.joinCall(channel('lounge'));
+        expect(session.callNotice, 'No connection.');
+        expect(session.callChannel, isNull);
+        expect(session.channelBefore!.id, 'workshop');
+        calls.joinError = null;
+        await session.goBack();
+        expect(session.callChannel!.id, 'workshop');
+        expect(session.channel!.id, 'workshop');
+        expect(calls.state.value.isMuted, isTrue);
+        expect(session.callNotice, isNull);
+        expect(session.channelBefore, isNull);
+      });
+
+      test('forget the mute once the person has given up', () async {
+        await calls.setMuted(true);
+        calls.joinError = const CallException('No connection.');
+        await session.joinCall(channel('lounge'));
+        calls.joinError = null;
+        session.dismissCallNotice();
+        expect(session.channelBefore, isNull);
+        await session.joinCall(channel('lounge'));
+        expect(calls.state.value.isMuted, isFalse);
+      });
+
+      test('say nothing of one that was given up for another', () async {
+        final hold = api.holdCall = Completer();
+        final first = session.joinCall(channel('lounge'));
+        await pumpEventQueue();
+        api.holdCall = null;
+        await session.joinCall(channel('workshop'));
+        hold.completeError(
+          const ApiException(ApiProblem.refused, 'Lounge is full.'),
+        );
+        await first;
+        expect(session.callNotice, isNull);
+        expect(session.callChannel!.id, 'workshop');
+      });
+    });
+
     test('are over when the call service says so', () async {
       await start();
       await session.joinCall(channel('workshop'));

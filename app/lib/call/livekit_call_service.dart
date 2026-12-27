@@ -123,13 +123,15 @@ class LiveKitCallService implements CallService {
     CallAccess access, {
     bool microphoneOpen = true,
     bool isMuted = false,
+    bool isDeafened = false,
   }) async {
     if (state.value.phase != CallPhase.idle) {
       throw const CallException('You are already in a call.');
     }
     state.value = const CallState(phase: CallPhase.joining);
-    _isMuted = isMuted;
-    _isDeafened = false;
+    _isMuted = isMuted || isDeafened;
+    _isDeafened = isDeafened;
+    _wasMutedBeforeDeafened = isMuted;
     _isMicrophoneOpen = microphoneOpen;
     _microphoneInUse = null;
     _problem = null;

@@ -61,6 +61,33 @@ it, but not who is talking. Speech activity says a lot about a conversation, and
 the server would have to collect it and pass it on. The project owner can overrule
 this.
 
+### Joining a voice channel
+
+**Decided by the project owner, 2026-12-27:** a click on a voice channel joins it.
+
+| A click, a tap or Enter on | Does | Tooltip and screen reader |
+| --- | --- | --- |
+| A voice channel | Joins the call and shows the channel | "Join Workshop" |
+| Another one during a call | Moves there at once | "Move to Lounge" |
+| The channel of the call, also while joining | Only shows it, so a double click is harmless | "Show Workshop" |
+| A channel this person may not join | Shows it with the reason | "Show Workshop" |
+
+- **Only looking:** a right click, a long press on a phone, or the menu key on the channel
+  offers "Open without joining". Screen readers have it as an action of the channel. The
+  hotkeys for the next and previous channel also join nothing, and neither does moving the
+  focus or scrolling.
+- **Muted and deafened** stay so after a move. Someone who was deafened is also muted after
+  undeafening, until they unmute. Nothing opens a microphone that the person closed.
+- **A share asks first,** and nothing else does: "Stop sharing and move to Lounge?", with
+  "Move" and "Stay here". Enter stands for "Stay here", and a click beside the question
+  does nothing, so that neither a double click nor a second Enter answers it.
+- **If the server refuses,** the person stays in the call they are in and reads why. If the
+  move fails after that call was left, the message offers "Go back to Workshop".
+- The page of a channel keeps its "Join call" button for people who only look, or who left
+  the call.
+
+![The question before a move ends a share](desktop-move-while-sharing.png)
+
 ## People list
 
 ![People who are online and offline, in a sidebar on the right](desktop-people.png)
@@ -262,7 +289,12 @@ People start from a ready-made theme and change it with a live preview. The
 
 - **New server:** opens on the text channel "general" beside the voice channel "Lounge",
   and offers to make an invite. It starts with one use and seven days.
-- **Making a channel:** the window says that voice or text cannot be changed later.
+- **Making a channel:** the window says that voice or text cannot be changed later. Whoever
+  may manage channels has a + beside every heading, also an empty one. It opens the window
+  with that kind or that group chosen, so a name is enough. A right click or a long press on
+  a heading, a channel or the empty part of the list offers both kinds for that place, and
+  so does the menu key on a channel. Someone who may only manage one group gets this there
+  and nowhere else.
 - **No channels left:** if all of them were deleted, the screen offers to make the first
   one. Someone who may not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay

@@ -17,6 +17,8 @@ The first version of the app, for testing calls between a few people.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
 - Ask why someone can or cannot do something, and see the channel list as they do.
+- Make a channel with the + beside a heading in the list of channels, or with a right click
+  there. A name is enough.
 - Make private channels, and put channels in groups that share their permissions.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
@@ -30,6 +32,8 @@ The first version of the app, for testing calls between a few people.
   disturb. Your choices follow you to your other devices.
 - Get them on Android too, even with the app closed. This needs no Google services and is
   off until you turn it on. A locked phone shows no names or text unless you want it to.
+- Click a voice channel to join it, and click another one to move there, as muted as you
+  were. A right click, or a long press on a phone, opens it without joining.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.

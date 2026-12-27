@@ -78,15 +78,21 @@ class VoiceInput extends ChangeNotifier {
   ///
   /// Leaving before the call service knows of the call can't cancel it there, so
   /// [isCancelled] is asked again before that. Someone who joins [isMuted] stays so
-  /// until they unmute themselves.
+  /// until they unmute themselves, and likewise if they join [isDeafened].
   Future<void> join(
     CallAccess access, {
     bool Function()? isCancelled,
     bool isMuted = false,
+    bool isDeafened = false,
   }) async {
     await test.stop();
     if (isCancelled?.call() ?? false) return;
-    await calls.join(access, microphoneOpen: false, isMuted: isMuted);
+    await calls.join(
+      access,
+      microphoneOpen: false,
+      isMuted: isMuted,
+      isDeafened: isDeafened,
+    );
   }
 
   /// Says whether the person holds the button on the screen.

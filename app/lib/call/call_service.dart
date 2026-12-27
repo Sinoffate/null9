@@ -20,10 +20,13 @@ abstract interface class CallService {
   ///
   /// With [isMuted] the person joins muted, and stays so until they unmute.
   /// Someone who may not speak always does, and their microphone stays off.
+  ///
+  /// With [isDeafened] nothing of the call is heard either, from the start.
   Future<void> join(
     CallAccess access, {
     bool microphoneOpen = true,
     bool isMuted = false,
+    bool isDeafened = false,
   });
   Future<void> leave();
 
