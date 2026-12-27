@@ -82,6 +82,10 @@ class KnownDevices extends ChangeNotifier {
   Map<_Owner, _DeviceList> _lists = {};
   _Owner? _owner;
 
+  /// Runs when the person deletes what another account left here, so that everything else of
+  /// that account can go too. Answers whether it is gone.
+  Future<bool> Function(String server, String accountId)? onLeftBehindDeleted;
+
   /// Whether [_lists] has everything that is in the store. Saving would otherwise erase
   /// the rest.
   bool _isRead = false;
@@ -352,8 +356,11 @@ class KnownDevices extends ChangeNotifier {
   }
 
   Future<void> deleteLeftBehind(LeftBehind list) async {
+    final (:server, :account) = list._owner;
     _lists.remove(list._owner);
-    await _change();
+    final isSaved = await _tryChange();
+    final isRestGone = await onLeftBehindDeleted?.call(server, account) ?? true;
+    if (!isSaved || !isRestGone) _onProblem(KnownDevicesProblem.notKept);
   }
 
   /// Deletes the list of this account. Answers whether nothing of it is left.

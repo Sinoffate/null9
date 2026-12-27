@@ -96,6 +96,7 @@ class Session extends ChangeNotifier {
     );
     unawaited(knownDevices.open(address, account));
     _callDevices = CallDevices(
+      accountId: account.id,
       store: deviceKey,
       onProblem: (problem) => _sayOfCall(switch (problem) {
         DeviceKeyProblem.lost =>

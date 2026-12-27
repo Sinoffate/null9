@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_library.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/api.dart';
+import 'package:null9/state/device_keys.dart';
 import 'package:null9/state/system_secret.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
@@ -30,7 +32,12 @@ void main() {
 
     // Each time as after a restart of the app.
     Future<List<int>> key() async {
-      final devices = CallDevices(store: store, onProblem: problems.add);
+      final devices = CallDevices(
+        accountId: _me.split(':').first,
+        store: DeviceKeys(store)
+            .of(ServerAddress.parse('voice.example.org'), _me.split(':').first),
+        onProblem: problems.add,
+      );
       final device = await devices.forCall(_me);
       final group = CallGroup.create(
         device: device,
