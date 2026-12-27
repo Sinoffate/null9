@@ -78,6 +78,7 @@ The first version of the app, for testing calls between a few people.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud a share is for them. Windows needs version 2004 or newer.
+- Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See who runs a server, how to reach them and its youngest age before you make an account.
