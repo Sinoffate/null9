@@ -304,6 +304,10 @@ class WatchingShares implements Watching, WatchHost {
     return watch == null ? null : _receiverOf(watch)?.trackOf(watch);
   }
 
+  /// What the shares of a channel come over while we are not in its call.
+  @visibleForTesting
+  ShareConnection? connectionTo(String channelId) => _alone[channelId];
+
   void _changed() {
     onKeysChanged?.call();
     _connections();

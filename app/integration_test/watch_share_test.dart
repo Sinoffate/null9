@@ -5,17 +5,21 @@
 @Timeout(Duration(minutes: 3))
 library;
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:livekit_client/livekit_client.dart' show RemoteTrack;
+import 'package:livekit_client/livekit_client.dart'
+    show RemoteTrack, RemoteTrackPublication, Room, TrackType;
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/watch_connection.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/call/watching_shares.dart';
 import 'package:null9/state/known_devices.dart';
@@ -39,12 +43,71 @@ Future<void> _until(
   }
 }
 
+/// Something that the media library counts about a track that arrives.
+Future<num> _count(RemoteTrack? track, String name) async {
+  final reports = await track?.receiver?.getStats() ?? const [];
+  return reports
+              .where((report) => report.type == 'inbound-rtp')
+              .firstOrNull
+              ?.values[name]
+          as num? ??
+      0;
+}
+
+/// Subscribes to everything of one kind in a room, as a changed app could, and gives the
+/// first such track.
+Future<RemoteTrack> _force(Room room, TrackType kind) async {
+  Iterable<RemoteTrackPublication> all() => room.remoteParticipants.values
+      .expand((person) => person.trackPublications.values)
+      .where((one) => one.kind == kind);
+  await _until('there is one', () => all().isNotEmpty);
+  await all().first.subscribe();
+  await _until('it arrives', () => all().first.track != null);
+  return all().first.track!;
+}
+
+Future<void> _untilMoreThan(RemoteTrack track, String what, num before) async {
+  for (var i = 0; i < 100; i++) {
+    if (await _count(track, what) > before) return;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+  fail('$what stays at ${await _count(track, what)}');
+}
+
 /// The share part with a made-up picture. Its README says how to build it.
 final _sharePart = Platform.environment['NULL9_SHARE_PART'];
+
+/// The connection to the Null9 server, which can lie and break.
+class _Socket implements LiveSocket {
+  _Socket(this._real) {
+    _real.messages.listen(_messages.add, onDone: _messages.close);
+  }
+
+  final LiveSocket _real;
+  final _messages = StreamController<String>();
+
+  /// Acts as if the server had sent [message].
+  void pretend(Map<String, Object?> message) =>
+      _messages.add(jsonEncode(message));
+
+  @override
+  Stream<String> get messages => _messages.stream;
+  @override
+  int? get closeCode => _real.closeCode;
+  @override
+  void send(String message) => _real.send(message);
+  @override
+  void close() => _real.close();
+}
 
 /// One person with the whole app but its screens.
 class _Person {
   _Person(this.session, this.service);
+
+  _Socket? socket;
+
+  /// While this is false, there is no Null9 server for this person.
+  bool hasServer = true;
 
   final Session session;
   final LiveKitCallService service;
@@ -58,9 +121,9 @@ class _Person {
     session.server!.channels.firstWhere((one) => one.id == channel),
   );
 
-  Future<void> share() async {
+  Future<void> share({int? maxKbps}) async {
     final source = (await service.shareSources()).first;
-    await service.startShare(source, frameRate: 30);
+    await service.startShare(source, frameRate: 30, maxKbps: maxKbps);
     await _until(
       'the share is sent',
       () => service.state.value.shares.any((one) => one.isEncrypted),
@@ -89,16 +152,10 @@ class _Person {
       .join(', ');
 
   /// How many pictures of the share this person has decoded.
-  Future<num> pictures() async {
-    final track = watching.trackOf(watched);
-    final reports = await (track as RemoteTrack?)?.receiver?.getStats() ?? [];
-    return reports
-                .where((report) => report.type == 'inbound-rtp')
-                .firstOrNull
-                ?.values['framesDecoded']
-            as num? ??
-        0;
-  }
+  Future<num> pictures() => incoming('framesDecoded');
+
+  Future<num> incoming(String name) =>
+      _count(watching.trackOf(watched) as RemoteTrack?, name);
 
   /// Waits until this person sees something new.
   Future<void> expectPictures() async {
@@ -154,16 +211,20 @@ void main() {
         : LiveKitCallService();
     final address = ServerAddress.parse('http://$testServer');
     final api = HttpNull9Api(address)..token = made.token;
+    late final _Person person;
     final session = Session(
       knownDevices: KnownDevices(null),
       address: address,
       api: api,
       account: await api.me(),
-      connectLive: () => connectLive(address, made.token),
+      connectLive: () async {
+        if (!person.hasServer) throw const SocketException('No server');
+        return person.socket = _Socket(await connectLive(address, made.token));
+      },
       voice: voiceFor(service, settings: const VoiceSettings(threshold: 0)),
       onEnded: (end) => fail('$end'),
     );
-    final person = _Person(session, service);
+    person = _Person(session, service);
     people.add(person);
     session.start();
     await _until(
@@ -281,6 +342,72 @@ void main() {
     );
   }
 
+  testWidgets('1, 2. nobody can open what is not for them', (tester) async {
+    final sharer = await inCall();
+    final inside = await inCall();
+    final outside = await person();
+    await sharer.share();
+    await outside.watch(sharer, call.channel);
+
+    // The app itself asks for nothing else.
+    final alone =
+        (outside.watching.connectionTo(call.channel)! as WatchConnection).room!;
+    Iterable<RemoteTrackPublication> got(Room room, TrackType kind) => room
+        .remoteParticipants
+        .values
+        .expand((person) => person.trackPublications.values)
+        .where((one) => one.kind == kind && one.subscribed);
+    expect(got(alone, TrackType.AUDIO), isEmpty);
+    expect(got(inside.service.room!, TrackType.VIDEO), isEmpty);
+
+    final voice = await _force(alone, TrackType.AUDIO);
+    await _untilMoreThan(voice, 'packetsReceived', 200);
+    expect(await _count(voice, 'totalAudioEnergy'), 0);
+    final heard = got(inside.service.room!, TrackType.AUDIO).first.track!;
+    await _untilMoreThan(heard, 'totalAudioEnergy', 0);
+
+    final picture = await _force(inside.service.room!, TrackType.VIDEO);
+    await _untilMoreThan(picture, 'packetsReceived', 100);
+    expect(await _count(picture, 'framesDecoded'), 0);
+    await outside.expectPictures();
+  });
+
+  testWidgets('10. the picture goes on while the Null9 server is away', (
+    tester,
+  ) async {
+    final sharer = await inCall();
+    final inside = await inCall();
+    final outside = await person();
+    await sharer.share();
+    await inside.watch(sharer, call.channel);
+    await outside.watch(sharer, call.channel);
+    for (final one in [sharer, inside, outside]) {
+      one
+        ..hasServer = false
+        ..socket!.close();
+    }
+    await Future<void>.delayed(const Duration(seconds: 4));
+    await inside.expectPictures();
+    await outside.expectPictures();
+    for (final one in [sharer, inside, outside]) {
+      one.hasServer = true;
+    }
+    await _until(
+      'everyone is back',
+      () => [
+        sharer,
+        inside,
+        outside,
+      ].every((one) => one.session.liveStatus.value.isConnected),
+    );
+    await Future<void>.delayed(const Duration(seconds: 3));
+    await inside.sees(sharer);
+    await outside.sees(sharer);
+    expect(sharer.viewersOfOwn, {inside.id, outside.id});
+    final late = await person();
+    await late.watch(sharer, call.channel);
+  });
+
   testWidgets('someone in another call watches too', (tester) async {
     final sharer = await inCall();
     final attic = await call.anotherChannel();
@@ -312,5 +439,103 @@ void main() {
     );
     expect(viewer.watched.hasPicture, isFalse);
     expect(sharer.own, isNull);
+  });
+
+  group('the share part', () {
+    late _Person viewer;
+    late _Person sharer;
+
+    void testShare(String name, Future<void> Function() body) =>
+        testWidgets(name, (tester) async {
+          viewer = await inCall();
+          sharer = await inCall(withSharePart: true);
+          await sharer.share();
+          await viewer.watch(sharer, call.channel);
+          await body();
+        }, skip: _sharePart == null);
+
+    Future<int> program() async {
+      final found = await Process.run('pgrep', [
+        '-P',
+        '$pid',
+        '-f',
+        _sharePart!,
+      ]);
+      return int.parse((found.stdout as String).trim());
+    }
+
+    bool isRunning(int program) => Directory('/proc/$program').existsSync();
+    bool isOver() =>
+        viewer.watched.end == WatchEnd.over && !viewer.watched.hasPicture;
+
+    testShare('can share again, and shows the person once', () async {
+      for (final one in [viewer, sharer]) {
+        expect(one.service.state.value.people, hasLength(2));
+      }
+      await sharer.service.stopShare();
+      expect(sharer.service.state.value.shares, isEmpty);
+      expect(sharer.service.state.value.shareNotice, isNull);
+      await _until('it is gone', isOver, viewer._describe);
+      await sharer.share();
+      await viewer.watch(sharer, call.channel);
+    });
+
+    testShare('keeps to the speed that was chosen', () async {
+      await sharer.service.stopShare();
+      await _until('it is gone', isOver, viewer._describe);
+      await sharer.share(maxKbps: 400);
+      await viewer.watch(sharer, call.channel);
+      const time = Duration(seconds: 6);
+      final before = await viewer.incoming('bytesReceived');
+      await Future<void>.delayed(time);
+      final bytes = await viewer.incoming('bytesReceived') - before;
+      expect(bytes * 8 / time.inMilliseconds, inInclusiveRange(50, 550));
+    });
+
+    testShare('stops while there are no keys, and comes back', () async {
+      sharer.socket!.pretend({
+        'type': 'call_rejoin',
+        'channel_id': call.channel,
+        'reason': 'out_of_step',
+      });
+      await _until(
+        'it has stopped',
+        () => !sharer.service.state.value.shares.single.isEncrypted,
+      );
+      await _until(
+        'it is back',
+        () =>
+            sharer.service.state.value.isPrivate &&
+            sharer.service.state.value.shares.single.isEncrypted,
+      );
+      await viewer.sees(sharer);
+    });
+
+    testShare('ends with the call', () async {
+      final running = await program();
+      await sharer.session.leaveCall();
+      expect(isRunning(running), isFalse);
+      await _until('it is gone', isOver, viewer._describe);
+    });
+
+    testShare('ends when a moderator removes the person', () async {
+      final running = await program();
+      await call.moderate('PUT', sharer.id, 'removal');
+      await _until('it is gone', isOver, viewer._describe);
+      await _until('the program has ended', () => !isRunning(running));
+    });
+
+    testShare('is ended when it hangs, and the person is told', () async {
+      final running = await program();
+      Process.killPid(running, ProcessSignal.sigstop);
+      await _until('it has ended', () => !isRunning(running));
+      await _until(
+        'they are told',
+        () => sharer.service.state.value.shareNotice != null,
+      );
+      expect(sharer.service.state.value.shares, isEmpty);
+      expect(sharer.service.state.value.isPrivate, isTrue);
+      await _until('it is gone', isOver, viewer._describe);
+    });
   });
 }
