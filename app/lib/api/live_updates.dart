@@ -85,6 +85,7 @@ sealed class LiveUpdate {
         final Json message => Message.fromJson(message),
         _ => null,
       },
+      userId: json['user_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -209,12 +210,16 @@ class LiveEvent extends LiveUpdate {
     required this.seq,
     required this.kind,
     this.message,
+    this.userId,
   });
 
   final String serverId;
   final int seq;
   final String kind;
   final Message? message;
+
+  /// Whom it is about, if it is about someone.
+  final String? userId;
 }
 
 /// Too much was missed: load the server again.

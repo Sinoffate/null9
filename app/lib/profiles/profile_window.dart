@@ -1,0 +1,164 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../api/null9_api.dart';
+import '../permissions/ranks.dart';
+import '../screens/parts.dart';
+import '../state/session.dart';
+import '../theme/palette.dart';
+import 'person_picture.dart';
+
+/// Whether there is something to show about this person: they are on the server on screen.
+bool hasProfile(Session session, String userId) =>
+    session.memberOf(userId) != null;
+
+/// Shows what someone says about themselves.
+Future<void> showProfile(BuildContext context, String userId) {
+  final session = context
+      .getInheritedWidgetOfExactType<ProfileScope>()!
+      .notifier!;
+  return showDialog<void>(
+    context: context,
+    builder: (_) => ProfileWindow(session: session, userId: userId),
+  );
+}
+
+class ProfileWindow extends StatefulWidget {
+  const ProfileWindow({super.key, required this.session, required this.userId});
+
+  final Session session;
+  final String userId;
+
+  @override
+  State<ProfileWindow> createState() => _ProfileWindowState();
+}
+
+class _ProfileWindowState extends State<ProfileWindow> {
+  late final StreamSubscription<String> _changes;
+  Profile? _profile;
+  ApiException? _problem;
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = widget.session.profileChanges.listen((userId) {
+      if (userId == widget.userId) unawaited(_load());
+    });
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_changes.cancel());
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _problem = null);
+    Profile? profile;
+    ApiException? problem;
+    try {
+      profile = await widget.session.api.profile(widget.userId);
+    } on ApiException catch (error) {
+      problem = error;
+    }
+    if (!mounted) return;
+    setState(() {
+      _problem = problem;
+      _profile = profile ?? _profile;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.session,
+    builder: (context, _) {
+      final ProfileWindow(:session, :userId) = widget;
+      final palette = context.palette;
+      final muted = TextStyle(fontSize: 16, color: palette.muted);
+      final name = session.nameOf(userId);
+      final isMe = userId == session.account.id;
+      final username = _profile?.username ?? session.memberOf(userId)?.username;
+      final roles = session.rolesOf(userId);
+      return AlertDialog(
+        scrollable: true,
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 16,
+                children: [
+                  PersonPicture(
+                    id: userId,
+                    name: name,
+                    size: 96,
+                    isLarge: true,
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 2,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            isMe ? '$name (you)' : name,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: palette.roleOnMain(
+                                session.colourRoleOf(userId)?.color,
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Nobody else can have it, unlike the name and the picture.
+                        if (username != null) Text('@$username', style: muted),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (_profile case Profile(:final about) when about.isNotEmpty)
+                SelectableText(about, style: const TextStyle(fontSize: 16)),
+              if (_problem case final problem?)
+                // An older server has no profiles, and that is no problem.
+                if (problem.problem != ApiProblem.notFound)
+                  Note(
+                    text: problem.message,
+                    isBelow: true,
+                    action: OutlinedButton(
+                      onPressed: _load,
+                      child: const Text('Try again'),
+                    ),
+                  ),
+              if (roles.isNotEmpty)
+                Text(
+                  '${roles.length == 1 ? 'Role' : 'Roles'}: '
+                  '${[for (final role in roles) role.name].join(', ')}',
+                  style: muted,
+                ),
+              if (isMe)
+                Text(
+                  'You can change this in the settings, under Account.',
+                  style: muted,
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      );
+    },
+  );
+}
