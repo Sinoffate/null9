@@ -2,8 +2,9 @@
 
 How someone can stream their screen without joining the voice channel, where people find
 streams, and how a stream gets a chat. This is the design for
-[#322](https://github.com/Sinoffate/null9/issues/322). Nothing of it is built yet. It
-builds on [watch keys](watch-keys.md), so read that first.
+[#322](https://github.com/Sinoffate/null9/issues/322). The server keeps the list of streams
+and their chats. Nothing else of it is built yet. It builds on [watch keys](watch-keys.md), so
+read that first.
 
 ## What people get
 
@@ -28,7 +29,7 @@ builds on [watch keys](watch-keys.md), so read that first.
 
 ![Watching on Android](design/android-stream-chat.png)
 
-The project owner asked for this and has not agreed to the look yet.
+The project owner asked for this and agreed to the look on 27 December 2026.
 
 ## A stream belongs to a voice channel
 
