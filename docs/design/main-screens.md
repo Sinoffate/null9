@@ -118,8 +118,9 @@ other screens, and the full call screen has a large hold-to-talk button.
 
 - The call code vouches only for people who have compared it. The text beside it says
   so, and says that comparing outside Null9 is safer than reading it aloud.
-- The app remembers devices between calls too, as [verify-screens.md](verify-screens.md)
-  shows.
+- In step 2 the new-device warning covers changes during one call. From roadmap step 3
+  the app remembers devices between calls too. [Screens for verifying
+  people](verify-screens.md) shows that, and replaces the sign beside "Encrypted".
 - "Encrypted" and "code compared" are two signs, each with its own icon and words. No
   single sign stands for both, because an impostor's call is encrypted too.
 - Every device in the call has its own row, here and in the list of people. Two devices
