@@ -82,3 +82,9 @@ Everything above can be used in a project under any licence we are likely to cho
 The fonts may be shipped with the app but not sold alone.
 Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
 to publish any changes to its own files.
+
+The app shows the notices under **Settings > Updates > Licences of the parts in Null9**.
+Flutter collects those of the Dart packages. `scripts/rust_notices.py` collects those of the
+Rust code, from each `Cargo.lock` and Rust's standard library, into `app/licenses/rust.txt`.
+Run it after changing a crate or the Rust version. A check fails if you forget. It stops at a
+crate that comes without its licence, and says what to do.
