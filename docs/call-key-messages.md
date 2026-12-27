@@ -371,6 +371,108 @@ The sizes under "Limits" apply. Besides those: 10 groups for each speaking devic
 most 4 channels besides those it is in, 100 devices in a group with the speaker, and 50
 groups that one device listens to. Devices over the last two limits are not invited.
 
+## Watching a share
+
+The messages behind [watch-keys.md](watch-keys.md). The server's half is built, in
+`server/src/keys/watch.rs`. If the two disagree, `watch-keys.md` wins.
+
+Everything under "How messages travel" and "Group settings" applies here too, with these
+differences:
+
+- Every message carries `group_id`, and no other id unless it is listed. The sharer's app
+  makes up the `group_id`: a random UUID, never used before.
+- `watch_start` goes over the connection that speaks for the device in its call. After a lost
+  connection, `call_resume` goes first. A viewer needs no call. The connection that last sent
+  `watch_ask` or `watch_resume` speaks for it.
+- The sharer makes the group with the `server_key` of its call.
+
+A device is written as `<user id>:<session id>`, as in its credential.
+
+### Watching: from the app
+
+| `type` | Carries | Who and when |
+| --- | --- | --- |
+| `watch_start` | `channel_id`, `group_info`, `without`?: user ids | The sharer made a group, alone in it. `without` has those whom the person took out of this share before |
+| `watch_ask` | `key_package` | Someone wants to watch, or can't follow the group any more. Always a new key package |
+| `watch_let_in` | `packages`: a list | The sharer's app checked these offered key packages |
+| `watch_take_out` | `user_id` | The person who shares takes someone out, with all their devices |
+| `watch_commit` | `epoch`, `commit`, `welcome`? | The sharer, when `commit_now` is `true` |
+| `watch_ready` | `epoch` | A viewer can use this epoch |
+| `watch_sending` | `epoch` | The sharer's picture uses the key of this epoch from now on |
+| `watch_leave` | | The sharer ends the share. A viewer stops watching, or stops asking |
+| `watch_resume` | `epoch`, `confirmation_tag` | Everyone in the group, on a new connection |
+
+### Watching: from the server
+
+| `type` | Carries | What the app does |
+| --- | --- | --- |
+| `watch_started` | | The sharer's group is in use |
+| `watch_offer` | `device`, `key_package` | The sharer's app checks it as `watch-keys.md` says, and then sends `watch_let_in` |
+| `watch_offer_ended` | `device` | Stop asking the person about this device |
+| `watch_proposals` | `epoch`, `proposals`, `commit_now`, `taken_out` | Only for the sharer. See below |
+| `watch_commit` | `epoch`, `commit`, `proposals` | Take in the proposals, then the commit. The sharer gets its own back once it is accepted |
+| `watch_welcome` | `epoch`, `confirmation_tag`, `welcome`, `sharer`: a device, `server_key` | Join, and then make the checks below |
+| `watch_everyone_ready` | `epoch` | To the sharer: everyone who watched before can use this epoch, or is gone |
+| `watch_sending` | `epoch` | To those who joined with this epoch or before, once: subscribe to the picture |
+| `watch_resumed` | `epoch` | As for whispers |
+| `watch_ended` | `reason` | Stop sending or showing the picture, and forget the keys |
+| `watch_refused` | `about`, `code` | See "Refused messages about watching" |
+
+### How a share runs
+
+- The `group_id` of each share is in [`presence`](server-api.md#live-updates).
+- "Letting someone in" and what "Changing the group" says about lists apply as for whispers.
+  An offer stays until the viewer stops asking or loses the connection.
+- **A viewer's app checks the welcome.** `sharer` and `server_key` are only the server's word.
+  The first member must be `sharer`, must have signed the welcome, and must belong to the
+  person whose share the viewer chose. If the viewer is in a call, `server_key` must be that
+  of the call. Otherwise the app sends `watch_leave` and shows nothing.
+- **When `taken_out` is `true`,** someone in the list may not watch any more. The sharer uses
+  the new key as soon as the server has accepted the commit. Otherwise it waits for
+  `watch_everyone_ready`, for 2 seconds at most.
+- The server proposes a removal like that at once. All other changes wait until 2 seconds after
+  the last commit, unless they can go along with such a removal.
+- **When someone can't use a commit or a welcome,** or missed something, their app sends
+  `watch_ask` again. The server has the device removed first, and then added. If the sharer's
+  app can't go on, it starts a new group. The server then ends the old one.
+- If a change is not committed within 10 seconds, the server ends the group.
+- A device has 30 seconds to come back after a lost connection. If it is the sharer, the group
+  ends.
+- After a restart of the server, every watch group is gone, because they are only kept in
+  memory. The server never logs who watches what, or when.
+
+### Shares that end
+
+| `reason` | Meaning | What the app does |
+| --- | --- | --- |
+| `over` | To a viewer: the share ended | Say so |
+| `gone` | The group is gone, or this device can't be in it any more. The share may go on | A sharer starts a new group. A viewer asks again, with the newest group of that person in `presence` |
+| `full` | No place is free for someone outside the call, or in the group | Say so |
+| `taken_out` | The person who shares took this one out | Say so |
+| `removed` | To a viewer: they may not watch. To the sharer: they may not share there | Say so |
+| `not_in_call` | To the sharer: they are not in the call any more | Stop the share |
+
+`gone` is also the answer to asking for a share that does not exist, or that is in a channel
+the person can't see. The app treats a reason that it does not know as `removed`. It tries
+again by itself at most three times a minute, and gives up when a viewer has seen no new group
+for 10 seconds.
+
+### Refused messages about watching
+
+| `code` | Meaning |
+| --- | --- |
+| `not_in_call` | To `watch_start`: this connection does not speak for a device in the group of that call |
+| `forbidden` | No permission to share there, or no such voice channel |
+| `stale` | Made for an earlier epoch or list, or the sender has no such part in a group with that id |
+| `invalid`, `too_large`, `slow_down`, `unavailable` | As in a call |
+| `full` | The device watches 4 shares already, or 1000 people have been taken out |
+
+### Limits for watching
+
+The sizes under "Limits" apply. Besides those: one share for each device, 100 devices in a group
+with the sharer, and 4 shares that one device watches. The host sets how many devices outside
+the call may watch a share, with `max_viewers`. Those who still wait to be let in count too.
+
 ## An example
 
 Ann is alone in a call when Bob joins. `channel_id` and `group_id` are left out.

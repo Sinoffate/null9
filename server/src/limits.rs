@@ -68,6 +68,8 @@ pub struct Limits {
     call_changes: Bucket<Uuid>,
     whisper_messages: Bucket<Uuid>,
     whisper_changes: Bucket<Uuid>,
+    watch_messages: Bucket<Uuid>,
+    watch_changes: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -93,6 +95,9 @@ impl Default for Limits {
             // Someone may have to set up 10 groups at once, or answer 50 invites.
             whisper_messages: Bucket::new(200.0, 5.0),
             whisper_changes: Bucket::new(30.0, 0.2),
+            // A sharer may have to let in 99 people at once, one by one.
+            watch_messages: Bucket::new(200.0, 5.0),
+            watch_changes: Bucket::new(30.0, 0.2),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -170,6 +175,15 @@ impl Limits {
 
     pub fn whisper_message(&self, session: Uuid) -> Result<()> {
         self.whisper_messages.take(session)
+    }
+
+    pub fn watch_message(&self, session: Uuid) -> Result<()> {
+        self.watch_messages.take(session)
+    }
+
+    /// For messages that make others in a watch group do work.
+    pub fn watch_change(&self, session: Uuid) -> Result<()> {
+        self.watch_changes.take(session)
     }
 
     /// For messages that make others in a whisper group do work.
