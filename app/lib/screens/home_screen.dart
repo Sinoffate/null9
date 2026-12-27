@@ -27,6 +27,7 @@ import 'call_bar.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
+import 'channel_settings.dart';
 import 'join_call.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
@@ -475,6 +476,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 store: widget.notifications.store,
                 serverId: server.id,
                 channelId: channel.id,
+              ),
+            if (channel.may('manage_channels'))
+              IconButton(
+                tooltip: 'Channel settings',
+                onPressed: () => unawaited(
+                  showChannelSettings(
+                    context,
+                    session,
+                    channel,
+                    open: _openServer,
+                  ),
+                ),
+                icon: const Icon(Icons.settings_outlined),
               ),
           ],
         ),
