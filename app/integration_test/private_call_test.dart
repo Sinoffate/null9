@@ -299,6 +299,8 @@ void main() {
     final a = await joinWithApp();
     final b = await joinWithApp();
     final (ofA, ofB) = (a.codeChecks, b.codeChecks);
+    bool isVerified(CodeChecks one) =>
+        one.others.every((other) => one.trustOf(other) == DeviceTrust.verified);
     PersonCheck? check(CodeChecks one) => one.checkOf(one.others.single);
     await _until(
       'they share a code of their own',
@@ -311,22 +313,22 @@ void main() {
     expect(check(ofA)!.code, isNot(ofA.code));
     final old = check(ofA)!;
     expect(await ofA.confirm(old), isTrue);
-    expect(ofA.isAllVerified, isTrue);
+    expect(isVerified(ofA), isTrue);
     // Each app remembers only what its own person did.
-    expect(ofB.isAllVerified, isFalse);
+    expect(isVerified(ofB), isFalse);
 
     final channel = b.callChannel!;
     await b.leaveCall();
     await _until('b is out', () => ofA.others.isEmpty);
     await b.joinCall(channel);
     await _until('b is back', () => ofA.others.length == 1);
-    expect(ofA.isAllVerified, isTrue);
+    expect(isVerified(ofA), isTrue);
     expect(check(ofA)!.code, isNot(old.code));
     expect(await ofA.confirm(old), isFalse);
 
     await joinWithApp();
     await _until('a third is in', () => ofA.others.length == 2);
-    expect(ofA.isAllVerified, isFalse);
+    expect(isVerified(ofA), isFalse);
     expect(ofA.others.map(ofA.trustOf).toSet(), {
       DeviceTrust.verified,
       DeviceTrust.notVerified,
