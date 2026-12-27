@@ -289,12 +289,12 @@ impl Live {
         self.0.send(Message::text(message.to_string())).await.unwrap();
     }
 
-    /// The next message, or the close code as a number. Skips who is present, which can
-    /// arrive at any time.
+    /// The next message, or the close code as a number. Skips who is present
+    /// and who is talking, which can arrive at any time.
     pub async fn next(&mut self) -> Value {
         loop {
             let message = self.next_of_any().await;
-            if message["type"] != "presence" {
+            if message["type"] != "presence" && message["type"] != "talking" {
                 return message;
             }
         }
@@ -314,6 +314,32 @@ impl Live {
         };
         let done = tokio::time::timeout(std::time::Duration::from_secs(15), wait).await;
         assert!(done.is_ok(), "wanted {wanted}, last was {last}");
+    }
+
+    pub async fn next_presence(&mut self) -> Value {
+        loop {
+            let message = self.next_of_any().await;
+            if message["type"] == "presence" {
+                return message;
+            }
+        }
+    }
+
+    /// Waits for the next news about who is talking.
+    pub async fn next_talking(&mut self) -> Value {
+        loop {
+            let message = self.next_of_any().await;
+            if message["type"] == "talking" {
+                return message;
+            }
+        }
+    }
+
+    /// Like `next_talking`, but there must be none for a second.
+    pub async fn hears_of_no_talking(&mut self) {
+        let wait = std::time::Duration::from_secs(1);
+        let news = tokio::time::timeout(wait, self.next_talking()).await;
+        assert!(news.is_err(), "{news:?}");
     }
 
     async fn next_of_any(&mut self) -> Value {

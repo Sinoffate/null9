@@ -10,6 +10,8 @@ The first version of the app, for testing calls between a few people.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
+- See who is typing in a channel or thread. If you don't want others to see when you are,
+  turn it off in Null9 settings, under Account.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
@@ -22,6 +24,8 @@ The first version of the app, for testing calls between a few people.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
 - Put headings, lines and gaps between channels to sort a long list.
+- Change everything about a channel in one window: its name, what it is for, its look, its
+  group and its sound. It is in the channel's menu and at the top of the open channel.
 - Give a channel an emoji and its icon a color. You can hide them for yourself.
 - Make private channels, and put channels in groups that share their permissions.
 - Choose the bitrate of a voice channel, and whether it is for talking or for music. It is
@@ -47,6 +51,10 @@ The first version of the app, for testing calls between a few people.
   play when you point at them, always or never, as you choose.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
+- Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
+  night city or northern lights. Change the scene and its color, or turn it off.
+- Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
+  same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
@@ -73,20 +81,38 @@ The first version of the app, for testing calls between a few people.
   and lists, headers and the call page are tighter. If you like it wider, choose "Roomy"
   under "Spacing" in the look settings.
 - Give roles a color. People's names have the color of their highest role that has one.
-- See who is in each voice channel, and who shares a screen there.
-- See who is talking, and change how loud each person is for you.
+- See who is in each voice channel, who is talking, and who shares a screen there, without
+  joining. You hear them only once you join.
+- Change how loud each person in a call is for you.
+- Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
+  watches is on a list that all of them can see, and you can take someone out of your share.
+- Stream your screen without joining voice: Streams, at the top of the list of channels, shows
+  who streams and starts a stream of your own. You hear nobody, and your microphone stays off.
+  You can join and leave voice meanwhile. A stream has no sound yet.
+- Every stream has a chat beside the picture, also in a window of its own. It stays open when
+  the stream ends, and you find it later under Ended streams.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- Stream from OBS into a voice channel on Windows and Linux: choose it in the share window, and
+  enter the address and token from there in OBS once. Your stream is encrypted on your
+  computer, and OBS's picture goes out as it is.
+- Share sound too: switch it on in the share window. With a window, viewers hear only its
+  program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
+  how loud a share is for them. Windows needs version 2004 or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
+- See how the connection of a stream does, and who watches it: hold the mouse over the icon
+  above the picture, or press it. It also says what to look at when a stream stutters.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- Choose on the Updates page whether you get stable versions, or test versions with the newest
+  changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
 
 ### For people who run a server

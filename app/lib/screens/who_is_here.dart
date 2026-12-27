@@ -10,6 +10,7 @@ import 'call_places.dart';
 import 'encryption_sign.dart';
 import 'parts.dart';
 import 'trust_sign.dart';
+import 'trust_words.dart';
 import 'verify_person.dart';
 
 /// Shows every device in the call, and what the app knows about it.
@@ -75,33 +76,6 @@ class TrustNote extends StatelessWidget {
 
   final CodeChecks checks;
 
-  List<Object> _words(CallPerson person) {
-    final name = checks.nameOf(person);
-    final before = checks.verifiedInstead(person)?.name ?? 'someone else';
-    return switch (checks.trustOf(person)) {
-      DeviceTrust.wrongPerson => [
-        Strong('$name is using a device that you verified as $before.'),
-        " Don't trust either name until you have asked $before. $name can't be "
-            'verified on it.',
-      ],
-      DeviceTrust.removed => [
-        Strong('$name is using a device that you removed.'),
-        ' You took it off your verified people. Verify it again only if you are '
-            'sure who has it now.',
-      ],
-      DeviceTrust.otherDevice => [
-        Strong("This is not the device of $name's that you verified."),
-        ' $name may have signed in again, or someone else may be using the name.',
-      ],
-      DeviceTrust.sameName => [
-        Strong('This may not be $before.'),
-        ' The name $name looks like $before, whom you verified, but it is a '
-            'different account.',
-      ],
-      _ => const [],
-    };
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: checks,
@@ -154,7 +128,11 @@ class TrustNote extends StatelessWidget {
                     TrustIcon(trust, place: SignPlace.window, size: 24),
                     Expanded(
                       child: MixedText(
-                        _words(person),
+                        trustWarning(
+                          checks,
+                          person,
+                          name: checks.nameOf(person),
+                        ),
                         style: TextStyle(fontSize: 16, color: palette.text),
                       ),
                     ),
@@ -259,6 +237,11 @@ class _WhoIsHere extends StatelessWidget {
                 ),
                 _Check("The server isn't given the keys.", passes: hasKeys),
               ],
+            ),
+            Text(
+              'This is about sound and pictures. The server can read what you '
+              'write in channels, the chat of a stream and its title.',
+              style: TextStyle(fontSize: 14, height: 1.5, color: palette.muted),
             ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -469,14 +452,22 @@ class _Closer extends StatelessWidget {
   Widget build(BuildContext context) {
     final places = CallPlaces.of(context);
     final checks = places.session.codeChecks;
+    final watching = places.session.calls.watching.state;
     return ListenableBuilder(
-      listenable: checks,
+      listenable: Listenable.merge([checks, watching]),
       builder: (context, _) {
-        final now = checks.others
+        final inCall = checks.others
             .where(
               (one) => one.id == person.id && one.deviceKey == person.deviceKey,
             )
             .firstOrNull;
+        // Someone who watches a share, or asks to, may not be in the call.
+        final own = watching.value.own;
+        final isWatching = [...?own?.viewers, ...?own?.questions].any(
+          (one) =>
+              one.identity == person.id && one.deviceKey == person.deviceKey,
+        );
+        final now = inCall ?? (isWatching ? person : null);
         if (now == null) {
           return CallWindow(
             title: 'Is this ${person.name}?',
@@ -498,7 +489,8 @@ class _Closer extends StatelessWidget {
                 )
               : null,
           actions: [
-            if (trust != DeviceTrust.wrongPerson &&
+            if (inCall != null &&
+                trust != DeviceTrust.wrongPerson &&
                 trust != DeviceTrust.verified)
               FilledButton(
                 onPressed: checks.checkOf(now) == null

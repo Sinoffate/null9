@@ -88,7 +88,7 @@ void playOnPulseAudio(Int16List samples, int rate, String? speaker) {
       'Null9'.toNativeUtf8(allocator: arena),
       _playback,
       sink?.toNativeUtf8(allocator: arena) ?? nullptr,
-      'Mute and unmute'.toNativeUtf8(allocator: arena),
+      'Call sounds'.toNativeUtf8(allocator: arena),
       spec,
       nullptr,
       nullptr,

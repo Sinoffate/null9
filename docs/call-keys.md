@@ -238,9 +238,10 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
 
 ### Its key
 
-- For each epoch, the app works out one more 32-byte key for each device: MLS exporter label
-  `null9 share v1`, context the device's identity. Everyone in the group can work it out,
-  as with the voice keys. This is built: `share_key` in `call-keys/`.
+- It gets the key of the share's own group, as for every share. [Watch keys](watch-keys.md)
+  says who is in that group. The app names the track after the group, `watch:<group id>`.
+- `share_key` in `call-keys/`, with the label `null9 share v1`, was an earlier key for this,
+  which everyone in the call could work out. No app uses it any more.
 - The share part never encrypts with the voice key. Two connections that encrypt with one
   key could use the same nonce twice, which breaks AES-GCM. It also means that a share can
   never pass for a voice, or a voice for a share.
@@ -255,15 +256,11 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
   device's first connection if both had one name.
 - **It is not a member of the group.** Other apps accept media from it only if the group has
   the device `<user id>:<session id>`. They accept pictures only, and decrypt them only with
-  that device's share key. They never try a voice key on them, or a share key on anything
-  from another connection.
+  the key of a share that this device started. They never try a voice key on them.
 - Apps show the share under the device it belongs to, and never list the connection as
   someone in the call. If its device is not in the group, they play nothing from it.
-- A share from the Flutter kit, as on Windows, stays on the device's own connection and
-  uses its voice key as today.
-
-[Watch keys](watch-keys.md) is the design for watching a share without joining the call. Once
-it is built, every share uses the key described there, and not one of the call's.
+- A share from the Flutter kit, as on Windows, stays on the device's own connection. It has
+  the same kind of key, and never the voice key.
 
 ### Its token
 
@@ -333,8 +330,8 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | --- | --- |
 | App | Start: its name in the call, size and speed limits. The desktop then asks the person |
 | App | Or, for [a stream from OBS](obs-streams.md): the same, then the port and the password to wait with |
-| App | Connect: address and token. The first time, and again after the connection broke |
-| App | A key for a slot. Use this slot, or the one without a key. Overwrite this slot |
+| App | Connect: address and token, and for a stream with sound the name of its track. The first time, and again after the connection broke |
+| App | A key for a slot, and for a stream with sound another one for that. Use this slot, or the one without a key. Overwrite this slot |
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
 | Share part | Did what the message with this number asked |
@@ -685,6 +682,8 @@ The server must:
   sizes. LiveKit reads a loudness value from each audio packet, so turning off quiet
   detection would not hide this. The app sends voice at a constant bitrate, which hides
   what packet sizes reveal. See [voice settings](voice-settings.md).
+- **People who can see the channel** can see who is in its call and who is talking, also
+  without joining. They can't hear it. The Null9 server passes this on and keeps none of it.
 - **A member faking another member.** Everyone in a call can work out every sender's
   key, so someone who also controls the media server could fake another member's audio
   or share.

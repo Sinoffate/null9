@@ -81,6 +81,10 @@ abstract class ListenerGroup implements RustOpaqueInterface {
     required List<Uint8List> proposals,
   });
 
+  /// The key for the sound of a share in this epoch. A whisper has none. Overwrite it
+  /// after use.
+  Uint8List soundKey();
+
   void stop();
 }
 
@@ -148,6 +152,10 @@ abstract class SpeakerGroup implements RustOpaqueInterface {
     required PlatformInt64 epoch,
     required List<Uint8List> proposals,
   });
+
+  /// The key for the sound of a share in this epoch. A whisper has none. Overwrite it
+  /// after use.
+  Uint8List soundKey();
 
   void stop();
 

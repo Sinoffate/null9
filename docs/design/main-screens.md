@@ -81,13 +81,15 @@ the first screen.
 | Voice channels and text channels | Kind, name and order of each, and only those this person may see |
 | People inside each voice channel | Live joins and leaves, sent to anyone allowed to see that channel |
 | Who is sharing a screen | Live start and stop |
-| Who is talking | Your own call only, measured by the app |
+| Who is talking | In your own call, measured by the app. In other calls, live news from the talker's own app, sent to anyone allowed to see that channel |
 | Unread text channels and mentions | Unread state and mention count, the same on every device |
 
-**Decided by `security-engineer`, 2026-12-26:** people outside a call see who is in
-it, but not who is talking. Speech activity says a lot about a conversation, and
-the server would have to collect it and pass it on. The project owner can overrule
-this.
+**Decided by the project owner, 2026-12-27:** people outside a call also see who is
+talking in it, but hear nothing until they join. A ring around the person's picture shows
+it, the same as inside the call. A screen reader says it when it reads that person's row,
+and doesn't announce it by itself. This replaces the choice of `security-engineer` from
+2026-12-26. The server passes on only who is talking, to people who can see the channel, and
+keeps none of it. [Who is talking](../voice-settings.md#who-is-talking) has the rest.
 
 ### Arranging channels
 
@@ -116,6 +118,25 @@ Screen readers have the same actions on each channel and heading.
 - **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
+### Channel settings
+
+![The settings of a voice channel in one window](desktop-channel-settings.png)
+
+Whoever manages a channel changes everything about it in one window: its name, what it is
+for, its [look](#the-look-of-a-channel), its group and, for a voice channel, its sound. It
+opens with "Settings for" in the channel's menu, with the button at the top of the open
+channel, and from "Channel permissions" in the server's settings.
+
+- **Save** saves the name, topic, look and sound together, and is off until something
+  changed. Only what this person changed is sent, so it does not undo what someone else
+  changed meanwhile.
+- **Moving to another group** asks its own question about who gains and loses access, and is
+  done at once. What was typed in the window stays.
+- **Who can see and use it** has a page of its own, "Channel permissions", because it has
+  roles, people and exceptions. The button is there for whoever may change them. It waits
+  until other changes are saved, so that none get lost.
+- Whether it is a voice or a text channel cannot change.
+
 ### Spacers
 
 ![Lines and headings between the channels](desktop-spacers.png)
@@ -141,8 +162,8 @@ Whoever may manage channels adds one with "Add a spacer below" in the menu of a 
 
 ![Channels with an emoji, and icons with a color](desktop-channel-looks.png)
 
-Whoever manages a channel can give it an emoji and its icon a color, with "Change the look"
-in its menu.
+Whoever manages a channel can give it an emoji and its icon a color, in the
+[settings of the channel](#channel-settings).
 
 - **An emoji** takes the place of the # of a text channel. On a voice channel it stands after
   the speaker, because that says that a click joins a call.
@@ -177,6 +198,21 @@ in its menu.
   move fails after that call was left, the message offers "Go back to Workshop".
 - The page of a channel keeps its "Join call" button for people who only look, or who left
   the call.
+
+### Sounds for joining
+
+**Asked for by the project owner, 2026-12-27:** one sound when the person joins a call, and
+another when someone else does, each with its own volume. They are on Windows and Linux,
+under "Voice and sound" in the settings, with the same choices as the sounds for muting.
+
+- **Each can be off** by itself, with its volume all the way down. Only the sounds for muting
+  and deafening have a lowest volume, because half of those would mislead.
+- **A lost connection is not joining.** The person's own sound does not play again when their
+  connection comes back, and neither does the other for anyone who is back within 15 seconds.
+- **Several people at once** are one sound: after it, or after the person's own, nobody is
+  announced for 2 seconds.
+- **While deafened,** the person hears nobody join, because they asked for silence.
+- Leaving has no sound.
 
 ![The question before a move ends a share](desktop-move-while-sharing.png)
 
@@ -319,9 +355,50 @@ text channel can stay open beside it, and people choose which one.
   checked. When the stream ends it says so, and closes after 10 seconds. When the person
   leaves the call, it closes at once.
 - Messages in the app stay unread while someone uses such a window.
+- The window of a [stream](../streams.md) has its chat and viewers beside the picture. A
+  button hides them. They start hidden in full screen, and a window under 700 pixels wide has
+  no room for them. The chat is the same one as in the app, whatever the app itself shows.
+  In the chat an F is only a letter, and a press on the picture gives it the keys back.
 - The window is another view of the same app. It shows the picture that the call has already
   decrypted, joins nothing and gets no key.
 - Phones have full screen only.
+
+### Streams without voice
+
+[Streams](../streams.md) has the pictures and the rules. What the screens do:
+
+- "Streams" stands above "Threads" in the list of channels, and says how many are live. An
+  older server has no streams, and then the entry is not there.
+- The page lists the streams that run, then those that ended. A stream of a channel that the
+  person may see but not join has its chat and no "Watch".
+- Starting one asks for a title, the voice channel, and what to share. It says who will see
+  the title and the chat, and that the microphone stays off.
+- The picture has the chat beside it, and the viewers behind a tab there. On a phone the
+  chat is below the picture. The keyboard takes the place of the picture if it must.
+- While this device streams, a panel above the call bar says so on every screen, with
+  "Stop streaming". Its chat stays beside the channel that the person reads.
+- "Encrypted" stands with the picture only. Above the chat it says that the server can read
+  the chat and the title.
+
+### The details of a stream
+
+![The connection of a stream and who watches it](desktop-stream-details.png)
+
+An icon beside the buttons for the window and the full screen opens a panel. It says how the
+stream does on its way between this device and the media server, and who watches. It is also
+in the window, in full screen, and in the call panel of the person who shares.
+
+- The panel opens while the mouse is on the icon or the keyboard is there. A press keeps it
+  open, which is also the way on a phone. Escape or a press somewhere else closes it.
+- The first sentence says what to look at if the stream stutters: lost packets, a connection
+  or device that is too slow, or a long delay. Otherwise it says that this end looks fine.
+- The numbers are about the last 4 seconds. The app measures only while the panel is open.
+- It measures on this device and tells nobody. The panel shows no network addresses, and
+  nothing about the connections of other people.
+- For the person who shares under Wayland, the panel shows the viewers but no numbers yet,
+  because a program of its own sends that share.
+- A viewer can't see the losses between the person who shares and the server. So the panel
+  sends them to that person when their own end looks fine.
 
 ### Choosing what to share
 
@@ -380,6 +457,7 @@ People start from a ready-made theme and change it with a live preview. The
 | Shows | Needs |
 | --- | --- |
 | Colours for the list, background, text and talking | Four chosen colours. The app works out the rest |
+| A drawing behind the messages, and its colour | App only. "None" turns it off |
 | Side of the channel list, spacing, corners, text size | App only |
 | Whether names have the colour of a role | App only, and not part of a theme |
 | A warning when text would be hard to read | App only |
@@ -394,8 +472,26 @@ People start from a ready-made theme and change it with a live preview. The
   shown as plain text.
 - Mute, deafen, leave, the call sign and security warnings always show, with a
   minimum contrast that no theme can lower.
+- A backdrop is one of ten drawings that ship with the app. A theme names one and gives it a
+  colour, and it can never bring a picture of its own.
+- A backdrop stands still, so it costs nothing while a game runs. The app picks how strong it
+  is, so that text on it keeps at least the contrast it needs. It is left out when the
+  system asks for more contrast.
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
+
+![The ten ready-made themes with a backdrop, taken from the app](desktop-themes.png)
+
+Ten ready-made themes have a backdrop: Neon grid, Code rain, Deep space, Night city,
+Northern lights, Dragon forge, Deep sea, Cherry blossom, Field map and Arctic day. The plain
+ones stay, and Null9 dark is still what everyone starts with.
+
+![Nostalgia, a green theme with raised edges, taken from the app](desktop-nostalgia.png)
+
+Nostalgia looks like the green game launchers of the early 2000s. It uses the "Raised"
+corners, which are square and give buttons a light and a dark edge, as if they stand out.
+Anyone can choose those corners for a theme of their own. The app does not use another
+product's name or logo for it.
 
 ## When something is missing or wrong
 

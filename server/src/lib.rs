@@ -58,10 +58,12 @@ pub mod setup;
 mod sound;
 mod spacers;
 mod streams;
+mod talking;
 mod temporary;
 pub mod text;
 mod threads;
 mod timeouts;
+mod typing;
 mod upload_test;
 mod version;
 mod voice;
@@ -85,12 +87,16 @@ pub struct Shared {
     batches: batches::Batches,
     upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
+    typing: broadcast::Sender<typing::Typing>,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
     seats: temporary::Seats,
     old_whispers: calls::OldWhispers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
+    talking: talking::Talking,
+    talkers: watch::Sender<Arc<talking::Everywhere>>,
+    started: Instant,
 }
 
 impl Deref for App {
@@ -108,6 +114,8 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             presence: watch::Sender::default(),
+            talking: talking::Talking::default(),
+            talkers: watch::Sender::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             config,
@@ -118,7 +126,9 @@ impl App {
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
+            typing: broadcast::Sender::new(256),
             erase: Notify::new(),
+            started: Instant::now(),
         }))
     }
 
@@ -140,6 +150,7 @@ pub async fn serve(
         tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
         tokio::spawn(events::clean_up(app.db.clone())),
         tokio::spawn(presence::watch(app.clone())),
+        tokio::spawn(talking::watch(app.clone())),
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),

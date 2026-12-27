@@ -524,6 +524,7 @@ time, because saying it only sometimes would give a hidden channel away.
     one whose device signed out, or has had no
     [watch group](call-key-messages.md#watching-a-share) in that channel for a minute. Apps
     hear of the end with `message_updated`.
+  - The answer to `POST` also has the `server_key` for that watch group.
   - `GET` lists the `running` streams and those that `ended`, the newest first, in the
     channels that the person can see. Page with the `seq` of the last one in `ended`.
   - Deleting the message of a running stream answers `409`.
@@ -653,10 +654,11 @@ see inside encrypted video. Setting `screen_limits` replaces all three.
 
 `POST /channels/{channel}/share` lets the device send its screen from a separate program,
 as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It returns `url`,
-`room` and `token`.
+`room`, `token` and `screen_limits`.
 
 - It needs `connect` and `share_screen`, or it answers `403`. It answers `409` unless this
-  device is in the call and has its keys.
+  device is in the call and has its keys, or has the watch group of a
+  [stream](streams.md) that needs no call.
 - The token lasts 5 minutes and allows sending `screen_share` only. It does not allow
   hearing or seeing anyone.
 - With `?sound=true` it also allows `screen_share_audio`, if the person has `speak`. Without
@@ -692,7 +694,9 @@ call with what they may do now:
 - Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
   LiveKit tells the app about its new permissions. Getting one back works the same way.
 - A share from a separate program ends with its device's place in the call, whatever the
-  reason. It also ends when its owner loses `share_screen`, or when it may do anything
+  reason, or with the watch group of its stream if that needs no call. After a restart of
+  the Null9 server, a stream that was running has 30 seconds to start a new group. A share
+  also ends when its owner loses `share_screen`, or when it may do anything
   other than what its token allowed. Its rights are never changed.
 - Someone who only watches is disconnected when they leave the watch group, lose `connect` or
   `view_channel`, or could do anything other than receive. After a restart of the Null9
@@ -730,7 +734,8 @@ They hold for every device of that person, and for the one voice channel.
   `whisper` in every channel of the server. It lasts until a
   moderator ends it, also after leaving the call or the server.
 - **Removal.** Disconnects the person and takes away `connect`. It lasts until a moderator
-  lets them back in, or the call has been empty for 30 seconds. No live update tells them
+  lets them back in, or the call has been empty for 30 seconds with nobody else streaming
+  in that channel. No live update tells them
   that the call is over.
 - **Move.** Works only if the person is in the call and may `connect` to the other
   channel. The server disconnects them, and their app joins the other call. They may go
@@ -816,6 +821,8 @@ start from now. The server then sends:
 | `joined` | The person joined `server_id` | Load it |
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
+| `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
+| `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
@@ -850,7 +857,8 @@ start from now. The server then sends:
   "type": "presence",
   "server_id": "<server id>",
   "online": ["<user id>"],
-  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "watch_groups": ["<group id>"] } } }
+  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "watch_groups": ["<group id>"] } } },
+  "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } }
 }
 ```
 
@@ -862,6 +870,8 @@ start from now. The server then sends:
   watches and so nothing is sent.
 - `watch_groups` has the group of each share that others can ask to watch. It is left out
   when there is none. It says nothing about who watches.
+- `streams` has the streams that others can ask to watch, whether the person is in the call or
+  not. It is left out when there are none. Only `calls` says who is in the call.
 - `muted` means muted by a moderator. The server does not know who muted themselves.
 - `being_removed` means that the person has a device that may not be in the call any more,
   but may still hear it: the media server has not disconnected it, or the call's keys have
@@ -874,6 +884,25 @@ start from now. The server then sends:
   app shows who can listen from the call's own member list, as in
   [call-keys.md](call-keys.md).
 
+### Who is typing
+
+While someone writes, their app sends this over the same connection:
+
+```json
+{ "type": "typing", "channel_id": "<channel id>", "root_id": "<message id>", "typing": true }
+```
+
+- `root_id` is the message that started a thread, and is left out for the channel itself.
+- Send it when they start, and again at most every 4 seconds while they go on. Send it once
+  with `typing` set to `false` when they send the message, empty the box or go elsewhere.
+- Never send anything about the text, not even its length.
+- Send nothing if the person turned this off. Null9's app has a switch for it, for each device.
+- The server passes it on, with their `user_id`, to everyone else who can see the channel. It
+  keeps and logs nothing.
+- It needs `send_messages`. In a voice channel it works only with the `root_id` of a stream,
+  for its chat. Anything else is ignored without an answer.
+- Stop showing someone after 8 seconds without news, or when their message arrives.
+
 | Close code | Meaning |
 | --- | --- |
 | 1012 | The server is restarting. Connect again |
@@ -881,6 +910,40 @@ start from now. The server then sends:
 | 4000 | The first message was not a valid `resume` |
 | 4001 | The session has ended. Sign in again |
 | 4002 | The account was deleted |
+
+### Talking
+
+While a device is in a call, its app says over the same connection when the others in that
+call start and stop hearing its microphone:
+
+```json
+{ "type": "talking", "channel_id": "<channel id>", "talking": true }
+```
+
+- Say it again every few seconds for as long as it goes on. The server forgets it after 10
+  seconds, when the live connection ends, and once the device is no longer in the call.
+- The server ignores it from a device that is not in that call, and shows nothing for someone
+  who is muted by a moderator or being removed. There is no answer. Someone who says it more
+  than 5 times a second for long is not heard.
+- Never say it about a whisper, or while the microphone is muted or closed. It says nothing
+  about loudness.
+
+The server tells everyone who can see the channel, in the call or not:
+
+```json
+{
+  "type": "talking",
+  "server_id": "<server id>",
+  "channels": { "<channel id>": ["<user id>"] }
+}
+```
+
+- It always holds everyone who is talking in that server, at most 4 times a second, and only
+  when something changed. Channels that the person cannot see are left out.
+- After `ready`, take nobody to be talking until the first one arrives. While nobody talks,
+  none arrives.
+- For the call that the app is in, use its own measurement instead.
+- The server keeps this in memory only. It is never stored or logged.
 
 ## Limits
 
@@ -894,6 +957,7 @@ start from now. The server then sends:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
 | Reactions added or removed by one person | 20, then 1 a second |
+| News about typing from one device | 10, then 1 a second |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |

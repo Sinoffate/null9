@@ -4,7 +4,10 @@ import 'package:flutter/widgets.dart';
 import 'call_access.dart';
 import 'noise_removal.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
+import 'streaming.dart';
 import 'voice_sound.dart';
+import 'watching.dart';
 
 /// Everything the app needs from a call.
 ///
@@ -87,12 +90,31 @@ abstract interface class CallService {
   /// Shares at most [height] lines, or the full size if that is null. Sends at most
   /// [maxKbps] kilobits per second, if that is given. Where the desktop offers what to
   /// share, this completes once the person has chosen.
+  ///
+  /// With [withSound], what the computer plays goes along: only the program of a shared
+  /// window, or else everything but Null9 itself. If that does not work, the picture goes
+  /// on alone, and [CallState.shareNotice] says why.
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
     int? height,
     int? maxKbps,
+    bool withSound = false,
   });
+
+  /// Waits for OBS on this computer, which has to know the [password], and then shares its
+  /// stream with its sound. Completes once it has begun, with false if [stopShare] came
+  /// first. [onProblem] says what to change in OBS meanwhile. Later,
+  /// [CallState.shareNotice] does.
+  Future<bool> startStream({
+    required String password,
+    required void Function(String problem) onProblem,
+  });
+
+  /// Where OBS has to send to.
+  static const streamPort = 47009;
+  static const streamAddress = 'http://127.0.0.1:$streamPort/obs';
+
   Future<void> stopShare();
 
   /// Sets the server's limits, for this share and later ones.
@@ -100,6 +122,17 @@ abstract interface class CallService {
 
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
+
+  /// Measures a [CallShare] while someone listens. It gives null while nothing goes over
+  /// the network. Null instead of a stream where this device can't measure it.
+  Stream<StreamDetails?>? detailsOf(CallShare share);
+
+  /// What this device shares and watches through a Null9 server, in the call or not.
+  Watching get watching;
+
+  /// Streams through a Null9 server, in the call or not. This and [startShare] exclude
+  /// each other, because a device has one share at most.
+  Streaming get streaming;
 }
 
 /// Something went wrong in a call. [message] is for the user.
@@ -176,6 +209,8 @@ class CallState {
     this.notice,
     this.trouble,
     this.shareNotice,
+    this.isSharingSound = false,
+    this.isStreaming = false,
   });
 
   final CallPhase phase;
@@ -198,6 +233,9 @@ class CallState {
   /// How long a packet takes to reach the server and come back, once known.
   final Duration? delay;
   final List<CallPerson> people;
+
+  /// What this person shares. In a test call also what the others share. Through a Null9
+  /// server, those are only seen by who opens them, in [CallService.watching].
   final List<CallShare> shares;
 
   /// The [CallPerson.id] and [CallShare.id] of what should be open, but stays closed for
@@ -219,8 +257,14 @@ class CallState {
   /// Set beside [notice] when the call ended because of its encryption.
   final CallTrouble? trouble;
 
-  /// Why the last share ended by itself. Null once there is another one.
+  /// Why the last share ended by itself, or lost its sound. Null once there is another one.
   final String? shareNotice;
+
+  /// Whether the sound goes along with what this person shares.
+  final bool isSharingSound;
+
+  /// Whether what this person shares comes from OBS.
+  final bool isStreaming;
 }
 
 @immutable
@@ -318,11 +362,18 @@ class AudioDevice {
   int get hashCode => Object.hash(id, name);
 }
 
-enum ShareKind { screen, window }
+enum ShareKind { screen, window, stream }
 
 @immutable
 class ShareSource {
   const ShareSource({required this.id, required this.name, required this.kind});
+
+  /// What OBS sends. See [CallService.startStream].
+  static const obs = ShareSource(
+    id: 'obs',
+    name: 'Stream from OBS',
+    kind: ShareKind.stream,
+  );
 
   final String id;
   final String name;

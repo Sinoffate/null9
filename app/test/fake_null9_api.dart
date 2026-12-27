@@ -458,6 +458,56 @@ class FakeNull9Api implements Null9Api {
     );
   }
 
+  /// What a page of ended streams holds at most.
+  int streamPage = 50;
+
+  /// Whether the server is too old for streams.
+  bool hasNoStreams = false;
+  List<int>? serverKey = const [9];
+
+  @override
+  Future<StreamList> streams(String serverId, {int? before}) async {
+    // Every load asks for them, so the log leaves them out.
+    if (failure case final failure?) throw failure;
+    if (hasNoStreams) {
+      throw const ApiException(ApiProblem.notFound, 'That was not found.');
+    }
+    final all = posted.where((m) => m.isStream).toList().reversed;
+    final ended = all
+        .where((m) => m.streamEndedAt != null && m.seq < (before ?? 1 << 40))
+        .toList();
+    return StreamList(
+      running: [...all.where((m) => m.streamEndedAt == null)],
+      ended: ended.take(streamPage).toList(),
+      hasMore: ended.length > streamPage,
+    );
+  }
+
+  @override
+  Future<StartedStream> startStream(
+    String channelId, {
+    required String title,
+    required String nonce,
+  }) async {
+    _check('stream $title in $channelId');
+    final message = Message(
+      id: 'stream-$nonce',
+      channelId: channelId,
+      seq: ++seq,
+      authorId: account.id,
+      authorName: account.displayName,
+      body: title,
+      nonce: nonce,
+      createdAt: DateTime.now(),
+      isStream: true,
+    );
+    posted.add(message);
+    return StartedStream(message, serverKey: serverKey);
+  }
+
+  @override
+  Future<void> endStream(String streamId) async => _check('end $streamId');
+
   @override
   Future<void> follow(String rootId, {required bool isFollowing}) async {
     _check('follow $rootId $isFollowing');
@@ -741,9 +791,24 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
-  Future<ShareGrant> shareInCall(String channelId) async {
-    _check('share $channelId');
+  Future<ShareGrant> shareInCall(
+    String channelId, {
+    bool withSound = false,
+  }) async {
+    _check('share $channelId${withSound ? ' with sound' : ''}');
     return const ShareGrant(url: 'wss://share.example', token: 'share token');
+  }
+
+  @override
+  Future<ShareGrant> watchCall(String channelId) async {
+    _check('watch $channelId');
+    return const ShareGrant(url: 'wss://watch.example', token: 'watch token');
+  }
+
+  @override
+  Future<String> sessionId() async {
+    _check('session id');
+    return 'this-session';
   }
 
   NotificationSettings notifications = const NotificationSettings();

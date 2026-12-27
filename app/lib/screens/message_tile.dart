@@ -14,6 +14,7 @@ import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
 import '../state/session.dart';
+import '../state/streams.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
 import 'mentions.dart';
@@ -256,7 +257,12 @@ class MessageContent extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 6,
     children: [
-      if (message.body.isNotEmpty)
+      if (message.isStream)
+        Text(
+          'Stream: ${streamTitle(message)}',
+          style: const TextStyle(fontSize: 16),
+        )
+      else if (message.body.isNotEmpty)
         _Readable(
           child: MessageBody(text: message.body, mentionName: session.nameOf),
         ),

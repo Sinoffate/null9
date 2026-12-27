@@ -17,9 +17,11 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/screens/account_page.dart';
 import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
+import 'package:null9/screens/typing_sign.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
@@ -1940,6 +1942,57 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('in Workshop')), findsNothing);
     });
 
+    void talking(List<String> people) => live.push({
+      'type': 'talking',
+      'server_id': 's1',
+      'channels': {if (people.isNotEmpty) 'workshop': people},
+    });
+
+    _testDesktop('shows who is talking, also from outside the call', (
+      tester,
+    ) async {
+      await open(tester);
+      presence();
+      talking([benId]);
+      await tester.pumpAndSettle();
+      final ben = find.bySemanticsLabel(
+        'Ben, in Workshop, talking, sharing a screen',
+      );
+      expect(ben, findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Ann, .*talking')), findsNothing);
+      final place = tester.getRect(find.text('Ben').first);
+      talking([]);
+      await tester.pumpAndSettle();
+      expect(ben, findsNothing);
+      expect(tester.getRect(find.text('Ben').first), place);
+    });
+
+    _testDesktop('trusts only this app about their own call', (tester) async {
+      await open(tester);
+      presence();
+      await app.session!.joinCall(
+        app.session!.server!.channels.firstWhere((c) => c.id == 'workshop'),
+      );
+      talking(['ann']);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [
+          CallPerson(
+            id: '$benId:1',
+            name: 'Ben',
+            isMe: false,
+            isMuted: false,
+            isEncrypted: true,
+            isTalking: true,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('^Ben, .*talking')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Ann, .*talking')), findsNothing);
+    });
+
     for (final isModerator in [true, false]) {
       _testDesktop('${isModerator ? 'tells' : 'does not tell'} '
           '${isModerator ? 'moderators' : 'others'} who is not yet removed', (
@@ -2533,6 +2586,108 @@ void main() {
     });
   });
 
+  group('typing', () {
+    Finder writing([String hint = 'Message netcode']) => find.descendant(
+      of: find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.hintText == hint,
+      ),
+      matching: find.byType(EditableText),
+    );
+    List<Json> told() => [
+      for (final message in live.socket.sent.cast<Json>())
+        if (message['type'] == 'typing') message,
+    ];
+    void push(String userId, {bool isTyping = true, String? rootId}) =>
+        live.push({
+          'type': 'typing',
+          'channel_id': 'netcode',
+          'root_id': ?rootId,
+          'user_id': userId,
+          'typing': isTyping,
+        });
+
+    testWidgets('shows others by name, and moves nothing', (tester) async {
+      await open(tester);
+      final before = tester.getRect(writing());
+      push(benId);
+      await tester.pumpAndSettle();
+      expect(find.text('Ben is typing'), findsOneWidget);
+      expect(tester.getRect(writing()), before);
+      push(benId, isTyping: false);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('typing'), findsNothing);
+    });
+
+    testWidgets('ends when the message arrives', (tester) async {
+      await open(tester);
+      push(benId);
+      await tester.pumpAndSettle();
+      live.event('message_created', 101, message: api.post('netcode', 'Hello'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('typing'), findsNothing);
+    });
+
+    testWidgets('tells others while writing, until it is sent', (tester) async {
+      await open(tester);
+      await tester.enterText(writing(), 'Hel');
+      await tester.enterText(writing(), 'Hello');
+      expect(told(), [
+        {'type': 'typing', 'channel_id': 'netcode', 'typing': true},
+      ]);
+      await tapOn(tester, find.byTooltip('Send'));
+      expect(told(), hasLength(2));
+      expect(told().last['typing'], isFalse);
+    });
+
+    testWidgets('ends when another channel opens', (tester) async {
+      await open(tester);
+      await tester.enterText(writing(), 'Hello');
+      await tapOn(tester, find.text('releases'));
+      expect(told().last, {
+        'type': 'typing',
+        'channel_id': 'netcode',
+        'typing': false,
+      });
+      // The draft that waits there is not typing.
+      await tapOn(tester, find.text('netcode'));
+      expect(told(), hasLength(2));
+    });
+
+    testWidgets('can be kept to oneself', (tester) async {
+      await open(tester);
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      final shared = find.text('Show others when you are typing');
+      await tester.scrollUntilVisible(
+        shared,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(AccountPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tapOn(tester, shared);
+      expect(settings.sharesTyping, isFalse);
+      await tapOn(tester, find.text('nullHybrid'));
+      await tester.enterText(writing(), 'Hello');
+      expect(told(), isEmpty);
+    });
+
+    test('names a few people and counts the rest', () {
+      expect(typingText(['Ann', 'Ben']), 'Ann and Ben are typing');
+      expect(typingText(['A', 'B', 'C']), 'A, B and C are typing');
+      expect(
+        typingText(['A', 'B', 'C', 'D']),
+        'A, B, C and 1 other are typing',
+      );
+      expect(
+        typingText(['A', 'B', 'C', 'D', 'E']),
+        'A, B, C and 2 others are typing',
+      );
+    });
+  });
+
   group('the account', () {
     Future<void> openAccount(
       WidgetTester tester, {
@@ -2555,6 +2710,9 @@ void main() {
             )
             .first,
       );
+      // It can be there and still be below the edge of the screen.
+      await tester.ensureVisible(button('Delete account'));
+      await tester.pumpAndSettle();
       await tapOn(tester, button('Delete account'));
     }
 

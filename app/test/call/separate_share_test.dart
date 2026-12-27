@@ -21,30 +21,35 @@ void main() {
   late Future<SharePlace?> Function() askForPlace;
   late int asked;
   late int changes;
+  late List<String> problems;
 
   /// How it ended: what to tell the person, or 'nothing'. Null while it runs.
   String? end;
+
+  /// The keys of a watch group.
+  MediaKeys keysOf(String name, int key) => MediaKeys(
+    me: name,
+    write: (_, _, _) async {},
+    use: (_) async {},
+    onFailed: () => fail('A key was refused.'),
+  )..load(0, {name: Uint8List(32)..[0] = key});
 
   void run(void Function(FakeAsync time) test) => fakeAsync((time) {
     program = FakeProgram();
     asked = changes = 0;
     end = null;
+    problems = [];
     askForPlace = () async => _place;
-    keys = MediaKeys(
-      me: 'me',
-      write: (_, _, _) async {},
-      use: (_) async {},
-      onFailed: () => fail('A key was refused.'),
-    )..load(0, {'me': Uint8List(32), 'me:share': Uint8List(32)..[0] = 7});
+    keys = keysOf('watch:g', 7);
     share = SeparateShare(
       name: 'me:share',
       part: SharePart(program),
-      keys: keys,
       askForPlace: () {
         asked++;
         return askForPlace();
       },
       onChanged: () => changes++,
+      onProblem: problems.add,
     );
     share.ended.then((why) => end = why ?? 'nothing');
     time.flushMicrotasks();
@@ -56,7 +61,7 @@ void main() {
   });
 
   void choose(FakeAsync time) {
-    share.start(_limits).ignore();
+    share.start(_limits).then((_) => share.use(keys)).ignore();
     program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
     time.flushMicrotasks();
   }
@@ -74,17 +79,20 @@ void main() {
 
   test('asks the server for a place only once something is chosen', () {
     run((time) {
-      var hasStarted = false;
-      share.start(_limits).then((_) => hasStarted = true);
+      bool? hasChosen;
+      share.start(_limits).then((chosen) => hasChosen = chosen);
       time.flushMicrotasks();
       expect(program.commands.map(nameOf), ['start']);
       expect(asked, 0);
       expect(share.height, isNull);
       program.say({'is': 'chosen', 'width': 1920, 'height': 1440});
       time.flushMicrotasks();
-      expect(asked, 1);
       expect(share.height, 1440);
-      expect(hasStarted, isTrue);
+      expect(hasChosen, isTrue);
+      expect(program.commands.map(nameOf), ['start']);
+      share.use(keys);
+      time.flushMicrotasks();
+      expect(asked, 1);
       final commands = program.commands.map(nameOf).toList();
       expect(commands, unorderedEquals(['start', 'key', 'use', 'connect']));
       expect(commands.indexOf('use'), greaterThan(commands.indexOf('key')));
@@ -92,10 +100,113 @@ void main() {
         program.commands,
         contains(
           equals({
-            'connect': {'address': 'wss://a.example', 'token': 'token'},
+            'connect': {
+              'address': 'wss://a.example',
+              'token': 'token',
+              'track': 'watch:g',
+            },
           }),
         ),
       );
+    });
+  });
+
+  group('a stream from OBS', () {
+    /// Waits for it, and then lets it begin.
+    void stream(FakeAsync time, {bool begins = true}) {
+      share
+          .receive(_limits, port: 47009, password: 'p')
+          .then((_) => share.use(keys, sound: 'watch-sound:g'))
+          .ignore();
+      time.flushMicrotasks();
+      if (!begins) return;
+      program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+      time.flushMicrotasks();
+      program
+        ..say({'is': 'connected'})
+        ..say({'is': 'encrypted'});
+      time.flushMicrotasks();
+    }
+
+    test('connects once it has begun, with its sound', () {
+      run((time) {
+        stream(time, begins: false);
+        expect(share.isStream, isTrue);
+        expect(asked, 0);
+        expect(program.commands.map(nameOf), ['receive', 'open']);
+        stream(time);
+        expect(share.height, 1080);
+        expect(share.isEncrypted, isTrue);
+        expect('${program.commands}', contains('sound: watch-sound:g'));
+      });
+    });
+
+    test('says what to change in OBS, and goes on', () {
+      run((time) {
+        stream(time, begins: false);
+        for (final (what, words) in [
+          ('password', 'Bearer Token'),
+          ('settings', 'H.264'),
+          ('key_frames', 'Keyframe Interval'),
+        ]) {
+          program.say({'is': 'problem', 'what': what});
+          time.flushMicrotasks();
+          expect(problems.last, contains(words));
+        }
+        expect(end, isNull);
+      });
+    });
+
+    test('says why it ended, unless the person ended it in OBS', () {
+      for (final (why, words) in [
+        ('stream_ended', 'nothing'),
+        ('port_taken', 'Another program'),
+        ('too_tall', '720 lines'),
+        ('too_fast', '30 frames'),
+        ('too_much_data', '8000 kilobits'),
+        ('not_understood', 'takes your stream'),
+      ]) {
+        run((time) {
+          stream(time);
+          share.limit(const PartLimits(frameRate: 30, height: 720, kbps: 8000));
+          program
+            ..say({'is': 'ended', 'why': why})
+            ..end();
+          time.flushMicrotasks();
+          expect(end, contains(words));
+        });
+      }
+    });
+
+    test('pauses and goes on', () {
+      run((time) {
+        stream(time);
+        program.heard.clear();
+        for (final isHeld in [false, true, true, false]) {
+          share.hold(isHeld: isHeld);
+        }
+        time.flushMicrotasks();
+        expect(program.commands, [
+          {'hold': true},
+          {'hold': false},
+        ]);
+      });
+    });
+
+    test('connects again when more is allowed', () {
+      run((time) {
+        stream(time);
+        program.heard.clear();
+        share.connectAgain();
+        time.flushMicrotasks();
+        expect(asked, 2);
+        expect(program.commands.map(nameOf), ['connect']);
+        share
+          ..stop()
+          ..connectAgain();
+        time.flushMicrotasks();
+        expect(asked, 2);
+      });
     });
   });
 
@@ -117,9 +228,80 @@ void main() {
       connect(time);
       keys.clear();
       expect(share.isEncrypted, isFalse);
-      keys.load(0, {'me': Uint8List(32), 'me:share': Uint8List(32)});
+      keys.load(0, {'watch:g': Uint8List(32)});
       time.flushMicrotasks();
       expect(share.isEncrypted, isTrue);
+      keys.isLendingPaused = true;
+      expect(share.isEncrypted, isFalse);
+    });
+  });
+
+  test('goes on in the next group with nothing left of the last one', () {
+    run((time) {
+      connect(time);
+      program.heard.clear();
+      keys.clear();
+      share.use(null);
+      expect(share.isEncrypted, isFalse);
+      time.flushMicrotasks();
+      expect(program.commands.map(nameOf).toSet(), {'use', 'forget'});
+      expect(program.commands.first, {
+        'use': {'slot': null},
+      });
+      expect(nameOf(program.commands.last), 'forget');
+      program.heard.clear();
+      final next = keysOf('watch:h', 9);
+      share.use(next);
+      time.flushMicrotasks();
+      final commands = program.commands.map(nameOf).toList();
+      expect(commands, unorderedEquals(['key', 'use', 'connect']));
+      expect(commands.indexOf('use'), greaterThan(commands.indexOf('key')));
+      expect('${program.commands}', contains('track: watch:h'));
+      expect(share.isEncrypted, isFalse);
+      program.say({'is': 'encrypted'});
+      time.flushMicrotasks();
+      expect(share.isEncrypted, isTrue);
+      next.clear();
+      time.flushMicrotasks();
+    });
+  });
+
+  test('gets no key of the next group before its place', () {
+    run((time) {
+      connect(time);
+      askForPlace = () async => null;
+      program.heard.clear();
+      final next = keysOf('watch:h', 9);
+      share.use(next);
+      time.elapse(const Duration(seconds: 3));
+      expect(program.commands.map(nameOf), isNot(contains('key')));
+      askForPlace = () async => _place;
+      time.elapse(const Duration(seconds: 1));
+      expect(program.commands.map(nameOf).last, 'connect');
+      expect(program.commands.map(nameOf), contains('key'));
+      next.clear();
+      time.flushMicrotasks();
+    });
+  });
+
+  test('uses only the newest group when they change quickly', () {
+    run((time) {
+      connect(time);
+      program.heard.clear();
+      final skipped = keysOf('watch:h', 8);
+      final next = keysOf('watch:i', 9);
+      share
+        ..use(skipped)
+        ..use(next);
+      time.flushMicrotasks();
+      expect(
+        program.commands.where((one) => nameOf(one) == 'connect').toString(),
+        allOf(contains('watch:i'), isNot(contains('watch:h'))),
+      );
+      expect(asked, 2);
+      next.clear();
+      skipped.clear();
+      time.flushMicrotasks();
     });
   });
 
@@ -227,12 +409,12 @@ void main() {
       final next = SharePart(FakeProgram());
       share.stop();
       time.flushMicrotasks();
-      expect(() => keys.lend(next, 'me:share'), throwsStateError);
+      expect(() => keys.lend(next, 'x'), throwsStateError);
       program.end();
       time.flushMicrotasks();
       expect(end, 'nothing');
       keys
-        ..lend(next, 'me:share')
+        ..lend(next, 'x')
         ..takeBack(next);
       next.stop();
       time.elapse(const Duration(seconds: 3));

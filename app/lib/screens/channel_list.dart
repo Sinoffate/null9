@@ -11,6 +11,7 @@ import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/models.dart';
+import '../permissions/navigation.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
@@ -21,9 +22,11 @@ import 'arrange_channels.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
 import 'parts.dart' show flatIconButton;
+import 'channel_settings.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
 import 'trust_sign.dart';
+import 'watch_parts.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -67,9 +70,11 @@ class ChannelList extends StatefulWidget {
     required this.onSelected,
     required this.onShown,
     required this.onThreads,
+    required this.onStreams,
     required this.onSettings,
     this.onPeople,
     this.isInThreads = false,
+    this.isInStreams = false,
     this.showSelection = true,
   });
 
@@ -84,12 +89,16 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
 
+  /// Opens the list of streams.
+  final VoidCallback onStreams;
+
   /// Opens the settings of the server.
   final VoidCallback onSettings;
 
   /// Shows who is on the server. Null where another button does that.
   final VoidCallback? onPeople;
   final bool isInThreads;
+  final bool isInStreams;
   final bool showSelection;
 
   @override
@@ -280,16 +289,23 @@ class _ChannelListState extends State<ChannelList> {
       Group? group,
     ) => [
       if (channel.may('manage_channels')) ...[
+        (
+          'Settings for ${channel.name}',
+          () => unawaited(
+            showChannelSettings(
+              context,
+              session,
+              channel,
+              open: ServerNavigation.of(context),
+            ),
+          ),
+        ),
         ...arrangers(Place.channel(channel.id), channel.name),
         if (server.groups.isNotEmpty)
           (
             'Move ${channel.name} to a group',
             () => _arrange((it) => it.chooseGroup(channel)),
           ),
-        (
-          'Change the look of ${channel.name}',
-          () => unawaited(showChannelLook(context, session, channel)),
-        ),
       ],
       ...makers(group),
       if (maySpace(group))
@@ -382,6 +398,7 @@ class _ChannelListState extends State<ChannelList> {
                 isSelected:
                     widget.showSelection &&
                     !widget.isInThreads &&
+                    !widget.isInStreams &&
                     channel.id == session.channel?.id,
                 isInCall: channel.id == session.callChannel?.id,
                 isJoining: session.isJoining(channel),
@@ -398,14 +415,16 @@ class _ChannelListState extends State<ChannelList> {
                 ListenableBuilder(
                   listenable: Listenable.merge([
                     session.codeChecks,
-                    session.calls.state,
+                    session.talking,
                   ]),
                   builder: (_, _) => _CallerRow(
+                    session: session,
                     id: id,
                     name: name,
                     colour: palette.roleOnList(session.colourRoleOf(id)?.color),
                     caller: caller,
                     channel: channel,
+                    isTalking: session.isTalkingIn(channel.id, id),
                     sign: _signOf(channel, id),
                   ),
                 ),
@@ -535,6 +554,28 @@ class _ChannelListState extends State<ChannelList> {
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
         SizedBox(height: palette.headingTop / 2),
+        // An older server has none.
+        if (session.streams.of(server.id) case StreamList(:final running))
+          ListButton(
+            icon: Icons.podcasts,
+            text: 'Streams',
+            label: [
+              'Streams',
+              if (running.isNotEmpty) '${running.length} live',
+            ].join(', '),
+            isBold: widget.isInStreams || running.isNotEmpty,
+            isSelected: widget.isInStreams,
+            colour: widget.isInStreams || running.isNotEmpty
+                ? palette.listText
+                : palette.listMuted,
+            trailing: running.isEmpty
+                ? null
+                : Text(
+                    '${running.length} live',
+                    style: TextStyle(fontSize: 13, color: palette.listMuted),
+                  ),
+            onTap: widget.onStreams,
+          ),
         ListButton(
           icon: Icons.forum_outlined,
           text: 'Threads',
@@ -766,14 +807,17 @@ typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
 /// Someone in the call in a voice channel.
 class _CallerRow extends StatelessWidget {
   const _CallerRow({
+    required this.session,
     required this.id,
     required this.name,
     required this.colour,
     required this.caller,
     required this.channel,
+    required this.isTalking,
     this.sign,
   });
 
+  final Session session;
   final String id;
   final String name;
 
@@ -781,6 +825,7 @@ class _CallerRow extends StatelessWidget {
   final Color? colour;
   final Caller caller;
   final Channel channel;
+  final bool isTalking;
 
   /// Null outside this person's own call.
   final _CallerSign? sign;
@@ -791,11 +836,12 @@ class _CallerRow extends StatelessWidget {
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
     Widget sign(IconData icon) =>
         Icon(icon, size: 16, color: palette.listMuted);
-    return Semantics(
+    final about = Semantics(
       container: true,
       label: [
         name,
         'in ${channel.name}',
+        if (isTalking) 'talking',
         ?this.sign?.words,
         if (caller.isSharing) 'sharing a screen',
         if (caller.isMuted) 'muted by a moderator',
@@ -803,11 +849,24 @@ class _CallerRow extends StatelessWidget {
       ].join(', '),
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(38, 2, 12, 2),
+        padding: const EdgeInsets.fromLTRB(35, 0, 8, 0),
         child: Row(
-          spacing: 8,
+          spacing: 5,
           children: [
-            PersonPicture(id: id, name: name, size: 22),
+            // The ring takes its room all the time, so that nothing moves.
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border.all(
+                  width: 2,
+                  color: isTalking ? palette.listAccent : Colors.transparent,
+                ),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: PersonPicture(id: id, name: name, size: 22),
+              ),
+            ),
             Expanded(
               child: Row(
                 spacing: 6,
@@ -849,11 +908,22 @@ class _CallerRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (caller.isSharing) sign(Icons.screen_share_outlined),
             if (caller.isMuted) sign(Icons.mic_off_outlined),
           ],
         ),
       ),
+    );
+    return Row(
+      children: [
+        Expanded(child: about),
+        WatchButton(
+          session: session,
+          channelId: channel.id,
+          userId: id,
+          place: SignPlace.list,
+        ),
+        const SizedBox(width: 12),
+      ],
     );
   }
 }

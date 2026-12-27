@@ -1,0 +1,223 @@
+import 'dart:async';
+
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+import 'package:livekit_client/livekit_client.dart';
+
+import 'call_encryption.dart';
+import 'incoming_tracks.dart';
+import 'share_connection.dart';
+import 'watch_agreement.dart';
+
+/// Receives shares.
+abstract interface class ShareReceiver {
+  /// Receives these shares, and no others. Call this whenever their keys have changed.
+  void update(Iterable<Watch> watches);
+
+  /// The picture of a share, once it can be shown.
+  VideoTrack? trackOf(Watch watch);
+
+  /// Whether a share comes with sound that can be heard.
+  bool hasSound(Watch watch);
+
+  /// Plays the sound of each share as loud as its [Watch.volume] says now.
+  void applyVolumes();
+}
+
+/// A connection that only receives shares.
+abstract interface class ShareConnection implements ShareReceiver {
+  Future<void> close();
+}
+
+/// The shares that come in over one connection to a media server. Nothing else is asked
+/// for: not a share that nobody opened, and not the voices.
+class ReceivedShares implements ShareReceiver {
+  /// Sound stays off while [_isDeafened].
+  ReceivedShares(this._room, this._encryption, {this._isDeafened = _never});
+
+  static bool _never() => false;
+
+  final Room _room;
+  final CallEncryption _encryption;
+  final bool Function() _isDeafened;
+  final _open = <(Watch, WatchTrack), _Received>{};
+
+  /// Call this also when the media server has something else.
+  @override
+  void update(Iterable<Watch> watches) {
+    final wanted = {
+      for (final watch in watches)
+        if (watch.mayReceive)
+          for (final track in WatchTrack.values) (watch, track),
+    };
+    for (final MapEntry(:key, value: received) in _open.entries.toList()) {
+      if (wanted.contains(key) && received.group == key.$1.group) continue;
+      _open.remove(key);
+      _encryption.stopReceiving(received.name);
+    }
+    for (final (watch, track) in wanted) {
+      _ask(watch, track);
+    }
+    // It can arrive after we no longer want it.
+    final kept = {...publications};
+    for (final person in _room.remoteParticipants.values) {
+      for (final publication in person.trackPublications.values.toList()) {
+        if (publication.subscribed &&
+            !kept.contains(publication) &&
+            _isOfShare(publication)) {
+          publication.unsubscribe().ignore();
+        }
+      }
+    }
+    show();
+  }
+
+  /// Any picture is of a share, whatever the media server calls it. For sound this can
+  /// go by the name, because anything with another one is never opened with a share's key.
+  static bool _isOfShare(RemoteTrackPublication publication) =>
+      publication.kind == TrackType.VIDEO ||
+      publication.name.startsWith(WatchTrack.sound.prefix);
+
+  void _ask(Watch watch, WatchTrack track) {
+    final group = watch.group!;
+    final name = group.nameOf(track);
+    final found = _find(name, watch.sharer!.identity, _sources[track]!);
+    if (found == null) return;
+    final (person, publication) = found;
+    final before = _open[(watch, track)];
+    final hasKeys =
+        before != null &&
+        before.sender == person &&
+        _encryption.isReceiving(name);
+    if (hasKeys && before.publication == publication) return;
+    if (!hasKeys && publication.subscribed) {
+      // It is on its way out from before. This runs again once it has gone.
+      publication.unsubscribe().ignore();
+      return;
+    }
+    if (!hasKeys) {
+      // It gets its keys when it arrives, so they have to be there first.
+      group.giveKeysTo(
+        _encryption.receiveWith(name, sender: person, source: _sources[track]!),
+        track,
+      );
+    }
+    _open[(watch, track)] = _Received(group, name, person, publication);
+    unawaited(publication.subscribe());
+  }
+
+  static const _sources = {
+    WatchTrack.picture: TrackSource.screenShareVideo,
+    WatchTrack.sound: TrackSource.screenShareAudio,
+  };
+
+  /// Asks for everything once more, because the connection was rebuilt.
+  void askAgain() {
+    for (final received in _open.values) {
+      unawaited(received.publication.subscribe());
+    }
+  }
+
+  /// Shows and plays each share for as long as its encryption works, and hides it
+  /// otherwise.
+  void show() {
+    applyVolumes();
+    for (final MapEntry(key: (watch, track), value: received)
+        in _open.entries) {
+      final media = received.publication.track?.mediaStreamTrack;
+      if (media is! IncomingTrack) continue;
+      media.isOpen = switch (track) {
+        WatchTrack.picture => hasPicture(watch),
+        WatchTrack.sound => hasSound(watch) && !_isDeafened(),
+      };
+    }
+  }
+
+  bool hasPicture(Watch watch) => trackOf(watch) != null;
+
+  @override
+  VideoTrack? trackOf(Watch watch) {
+    final track = _workingTrack(watch, WatchTrack.picture);
+    return track is VideoTrack ? track : null;
+  }
+
+  @override
+  bool hasSound(Watch watch) =>
+      _workingTrack(watch, WatchTrack.sound) is RemoteAudioTrack;
+
+  Track? _workingTrack(Watch watch, WatchTrack track) {
+    final publication = _open[(watch, track)]?.publication;
+    return publication != null &&
+            watch.mayReceive &&
+            _encryption.isWorkingOn(publication)
+        ? publication.track
+        : null;
+  }
+
+  @override
+  void applyVolumes() {
+    for (final MapEntry(key: (watch, track), value: received)
+        in _open.entries) {
+      final media = received.publication.track?.mediaStreamTrack;
+      if (track != WatchTrack.sound || media == null) continue;
+      final played = (media.id, watch.volume);
+      if (played == received.played) continue;
+      received.played = played;
+      rtc.Helper.setVolume(watch.volume, media).onError((_, _) {
+        // It is too new, or gone. The next look tries again.
+        if (received.played == played) received.played = null;
+      });
+    }
+  }
+
+  Iterable<TrackPublication> get publications => [
+    for (final received in _open.values) received.publication,
+  ];
+
+  /// The media server only helps to find it. With a false one there is nothing to see,
+  /// because it does not have the key.
+  (String, RemoteTrackPublication)? _find(
+    String name,
+    String sharer,
+    TrackSource source,
+  ) {
+    for (final person in [sharer, shareConnectionOf(sharer)]) {
+      for (final publication
+          in _room
+                  .getParticipantByIdentity(person)
+                  ?.trackPublications
+                  .values
+                  .toList() ??
+              const <TrackPublication>[]) {
+        if (publication is RemoteTrackPublication &&
+            publication.name == name &&
+            publication.source == source &&
+            publication.encryptionType != EncryptionType.kNone) {
+          return (person, publication);
+        }
+      }
+    }
+    return null;
+  }
+}
+
+/// Whether [track], as the media server names it, is announced as the sound of a share.
+bool isShareSoundIn(Room room, String track) =>
+    room.remoteParticipants.values.any(
+      (person) =>
+          person.trackPublications[track]?.name.startsWith(
+            WatchTrack.sound.prefix,
+          ) ??
+          false,
+    );
+
+class _Received {
+  _Received(this.group, this.name, this.sender, this.publication);
+
+  final WatchGroup group;
+  final String name;
+  final String sender;
+  final RemoteTrackPublication publication;
+
+  /// The track that has its volume, and which.
+  (String?, double)? played;
+}

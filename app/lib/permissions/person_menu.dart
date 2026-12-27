@@ -46,7 +46,9 @@ List<Widget> personActions(
         onPressed: () => showRolesDialog(context, session, userId),
         child: const Text('Roles'),
       ),
-    if (canOpen && session.mayOpen(WhyPlace(userId: userId)))
+    if (canOpen &&
+        ServerNavigation.maybeOf(context) != null &&
+        session.mayOpen(WhyPlace(userId: userId)))
       MenuItemButton(
         leadingIcon: const Icon(Icons.help_outline),
         onPressed: () => ServerNavigation.of(context)(WhyPlace(userId: userId)),

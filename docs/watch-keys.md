@@ -2,22 +2,23 @@
 
 How someone can watch a shared screen without joining the voice channel, and how everyone
 who watches is on a list that no server can keep someone off. This is the security design
-for [#269](https://github.com/Sinoffate/null9/issues/269). The library, the server's half and
-the app's agreement on the keys are built. The app does not use them for shares yet. This
-builds on [call keys](call-keys.md) and [whisper keys](whisper-keys.md), so read those first.
+for [#269](https://github.com/Sinoffate/null9/issues/269). All of it
+is built, and every share uses these keys. An app from before that can't open such a share,
+so everyone in a call needs a newer one. This builds on [call keys](call-keys.md) and [whisper keys](whisper-keys.md), so read those first.
 
 ## What people get
 
 - Anyone who may join a voice channel can watch what is shared in it without joining. They
-  hear nobody, nobody hears them, and they are not shown as someone in the call.
+  hear nobody, nobody hears them, and they are not shown as someone in the call. If the
+  sharer sends sound, they hear that.
 - Everyone who watches a share is in its **viewers list**, in the call or not. The person
   who shares and all viewers see the same list.
 - Someone can be in one call and watch a share in another channel.
 
 ## The idea
 
-Today a share is encrypted with a key that everyone in the call can work out. Giving
-someone outside the call's group would also give them the key to every voice.
+A key that everyone in the call can work out does not fit a share. Giving it to someone
+outside the call would also give them the key to every voice.
 
 So each share gets a small MLS group of its own, the **watch group**. It holds the device
 that shares, the **sharer**, and every device that watches, the **viewers**. People in the
@@ -78,7 +79,8 @@ of its own, so the app decides by what it knows:
 | Would get one of the warnings in "What the app shows" in call keys | Asks once, with the warning. Without an answer it stays out |
 | Any other | Lets it in, and the list says "Code not compared" behind the name |
 
-The last row is the same trust as in a call: a dishonest server can bring in an impostor
+A sharer who [streams without being in the call](streams.md) doesn't know the call's group,
+so only the last three rows apply. The last row is the same trust as in a call: a dishonest server can bring in an impostor
 there too, but not without everyone seeing a name for it. A person who wants more can
 compare codes.
 
@@ -108,6 +110,11 @@ The server gathers those who come and those who leave by themselves, for up to 2
 each time. So quick changes can't use up the 16 slots for keys. It never gathers the second
 and third row of the table.
 
+Someone who closes a share and opens it again at once is still in the group. The server then
+has them removed first, and passes on their new key package after that. The sharer's app
+forgets everything that a device offered when it takes that device out, so an offer from
+before would be of no use.
+
 ### When the sharer uses a new key
 
 - **After a commit that takes someone out,** as in the second and third row: at once. The server marks
@@ -121,8 +128,8 @@ and third row of the table.
   app says when that is, with `watch_sending`. The viewer's app subscribes 3 seconds after its
   welcome at the latest, because that message is only a hint. In a trial with the Flutter kit
   on one machine, the first picture came 109 to 170 ms after the change, with one key frame.
-  Subscribing before the change took 115 to 432 ms and two key frames. The share part has not
-  been tried yet.
+  Subscribing before the change took 115 to 432 ms and two key frames. The share part gives
+  the same picture as the Flutter kit, see [what was measured](#what-was-measured).
 
 A new viewer sees the picture from the change on, and cannot decrypt anything sent before.
 
@@ -131,19 +138,44 @@ A new viewer sees the picture from the change on, and cannot decrypt anything se
 - For each epoch, 32 bytes from the MLS exporter: label `null9 watch v1`, context the
   channel id (16 bytes) followed by the sharer's identity, as for whispers.
 - **It replaces the voice key for every share,** also for people in the call. A picture is
-  never opened with a call key, and sound never with a watch key.
+  never opened with a call key, and a voice never with a watch key.
 - It goes to the kit's key provider under `watch:<group id>`. The app attaches that name to
   the track itself, and checks it before it sends or shows anything.
 - On Linux under Wayland, the [share part](call-keys.md#sharing-from-a-separate-part) gets
-  this key instead of `null9 share v1`. All its other rules stay. When the sharer's app
+  this key and no other. When the sharer's app
   can't go on with a group, it starts a new one with `watch_start`. Before that, it waits
   until the share part has confirmed that it stopped, or has ended.
 - Each group has its own set of slots, and its own waits. The kit starts new tracks on the
   slot that was written last, whichever group it was for. So every track starts on the slot
   without a key, and the app moves it from there.
 - Slots, overwriting old keys, the hourly change and "Failing safely" work as in a call.
-- **Sound of a share** is not sent today. When it is, viewers hear it, because it is part of
-  the share. It then needs a label of its own, and `security-engineer` checks it first.
+
+### The sound of a share
+
+The sharer can send what their computer plays. It is part of the share, so every viewer
+hears it, in the call or not.
+
+- **It has a key of its own**, from the same group and for the same epoch, with the same
+  context and the label `null9 watch sound v1`. Two tracks never use one key.
+- The key and the track are both named `watch-sound:<group id>`. A viewer's app plays a track
+  with that name only if it comes from the sharer of that group, and only as the sound of a
+  screen. Without its key it stays silent. It is never opened with another key.
+- It starts, changes keys, waits and stops together with the picture. It is off until the
+  person switches it on.
+- **The call is never in it.** Someone who only watches has no key of the call, so the call
+  must not reach them this way. The app records what other programs play and leaves out
+  everything that Null9 and the programs it started play. Where the system can't do that,
+  there is no sound. How, and the limit, is in
+  [the recorder's README](../app/native/share_sound/README.md).
+- With a shared window, only the sound of its program is recorded. If the app can't tell
+  which one that is, there is no sound, and never that of everything. Under Wayland the
+  desktop does not say which window was chosen, so all programs are recorded there, and the
+  share window says so.
+- It has a constant bitrate of 160 kbps and no pauses, so the media server can't tell from
+  the packets what is played, or whether anything is. An answer from the server that asks for
+  pauses is corrected first.
+- It needs the permission to speak as well as the one to share. When a moderator mutes the
+  person, it ends. It never counts as someone talking.
 
 ## The connection
 
@@ -158,7 +190,9 @@ Someone who is not in the call connects to the channel's room as
   the shares it watches, and to nothing else. People in the call also get only the shares
   that they opened.
 - Someone who is in a call and watches a share elsewhere has two connections, and the picture
-  could squeeze the voice. The app then limits the share, not the voice.
+  could squeeze the voice. When the voice of the call suffers, the app pauses the picture,
+  because a share has only one quality to choose from. It tries again after 15 seconds, and
+  waits longer each time that this does not help, up to 2 minutes.
 - The server's check every second disconnects a watch connection that is in no watch group,
   whose owner may not watch, or that has any other right. It never changes the rights to
   fit, so the connection can't grow into one that sends.
@@ -200,7 +234,7 @@ then neither watch nor join until they are let back in, or the call is over.
 
 | From | Message | Meaning |
 | --- | --- | --- |
-| Sharer | `watch_start` | A new group, alone in it |
+| Sharer | `watch_start` | A new group, alone in it. For a stream, also which one |
 | Viewer | `watch_ask` | Which group, and a new key package. Also to begin again, when they can't follow it |
 | Server | `watch_offer` | To the sharer: this device asks, with its key package |
 | Server | `watch_offer_ended` | To the sharer: this device stopped asking, so a question about it goes away |
@@ -257,8 +291,40 @@ With real media, and with a changed server for the first four:
 10. The Null9 server restarts during a share, and is away for a while.
 11. The time from "Watch" to the first picture is measured, for the first viewer and for the
     tenth.
-12. The size of a key frame at 1080p and 1440p is measured, and whether it makes the sharer's
+12. Another program and Null9 play different tones while someone shares sound. Only the
+    program is in what viewers get, in the call or not, and the program is not in the voice.
+13. The size of a key frame at 1080p and 1440p is measured, and whether it makes the sharer's
     voice choppy on a small upload.
+
+### What was measured
+
+With `integration_test/watch_delay_test.dart`, on one computer that ran the servers and
+every app, with a 1080p screen, on 27 December 2026. Each line is one run.
+
+| | From "Watch" to the picture: first viewer, then four more | While one viewer came and went 5 times in 20 seconds: time between two pictures for another |
+| --- | --- | --- |
+| Flutter kit | 0.9 s, then 1.2 to 2.3 s | Median 58 ms, longest 98 ms |
+| Flutter kit, and one more viewer loses 5% of the packets | 0.6 s, then 1.4 to 2.7 s | Median 58 ms, longest 91 ms |
+| Share part | 0.5 s, then 2.3 to 2.8 s | Median 59 ms, longest 94 ms |
+
+- With nobody coming or going, the longest time between two pictures was 71 to 83 ms. So
+  others notice nothing.
+- There was one key frame for each time that someone came, and none when they left.
+- Later viewers wait for the 2 seconds in which the server gathers changes. Someone who
+  opens a share again right after closing it waits twice, 1.8 to 4.6 seconds in all.
+
+The sound was measured with `integration_test/watch_share_test.dart` on Linux the same day,
+with the Flutter kit and with the share part. The program's two tones arrived on their own
+sides, at 100% of their level. Nothing of the voices was in the share, or of the program in
+the voice, down to 0.01%. `app/native/share_sound/` tests the recording alone, also on
+Windows.
+
+A whole call on a GitHub Windows machine with a virtual sound cable gave the same: both tones
+on their own sides within 1% of their level, and 0.01% or less of the voices, for a viewer in
+the call and for one outside it. It has not been tried with a real sound card.
+
+Not measured yet: ten viewers, 1440p, the size of the key frames, and a sharer with a small
+upload (part of 7, 11 and 13). That needs several real computers.
 
 ## In which order it is built
 

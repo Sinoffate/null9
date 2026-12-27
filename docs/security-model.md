@@ -11,6 +11,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
+| Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 
 ## Who we defend against
 
@@ -60,7 +61,7 @@ their author.
 
 The app talks to the servers a person joins. The one other place is GitHub, for the
 list of released versions. It asks when someone presses "Check for updates", and at most
-once a day at start if they said yes to that. The app asks once, sends nothing before the
+once a day at start if they said yes to that, or once an hour with test versions. The app asks once, sends nothing before the
 answer, and has a switch in its settings. GitHub then sees their internet address, as any
 website does. The request does not say which version they have or anything about them or
 their server.
@@ -73,6 +74,10 @@ so that strangers can't look for old ones.
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
+
+People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
+itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
+never gets one unless the person turns that on.
 
 ## Choosing what to share
 

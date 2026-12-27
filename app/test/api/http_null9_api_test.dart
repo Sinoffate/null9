@@ -106,6 +106,36 @@ void main() {
     return uploader;
   }
 
+  test('lists, starts and ends streams', () async {
+    final message = {..._message, 'is_stream': true};
+    answer = (request, _) => reply(request, 200, {
+      'running': [message],
+      'ended': [
+        {...message, 'id': 'm0', 'stream_ended_at': '2026-12-26T11:00:00Z'},
+      ],
+      'has_more': true,
+    });
+    final list = await api.streams('s1', before: 7);
+    expect(requests.last.$2, endsWith('/servers/s1/streams?before=7'));
+    expect(list.running.single.isStream, isTrue);
+    expect(list.running.single.streamEndedAt, isNull);
+    expect(list.ended.single.streamEndedAt, isNotNull);
+    expect(list.hasMore, isTrue);
+
+    answer = (request, _) => reply(request, 201, {
+      ...message,
+      'server_key': base64Encode([9]),
+    });
+    final started = await api.startStream('c1', title: 'Hills', nonce: 'n');
+    expect(requests.last.$2, endsWith('/channels/c1/streams'));
+    expect(requests.last.$3, {'title': 'Hills', 'nonce': 'n'});
+    expect(started.serverKey, [9]);
+
+    answer = (request, _) => reply(request, 204);
+    await api.endStream('m1');
+    expect(requests.last.$2, endsWith('/streams/m1/end'));
+  });
+
   group('uploading', () {
     test('reads who can see a channel', () async {
       answer = (request, _) => reply(request, 200, ['u1', 'u2']);
@@ -452,6 +482,7 @@ void main() {
         },
         '/api/v1/servers/s1/channels' => {'id': 'c9', 'name': 'Lounge'},
         '/api/v1/messages/m1' => _message,
+        '/api/v1/channels/c1/share' => {'url': 'wss://x', 'token': 't'},
         _ => null,
       },
     );
@@ -469,6 +500,9 @@ void main() {
     expect(id, 'c9');
     expect((await api.message('m1')).seq, 7);
     await api.follow('m1', isFollowing: false);
+    for (final withSound in [false, true]) {
+      await api.shareInCall('c1', withSound: withSound);
+    }
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
@@ -481,6 +515,8 @@ void main() {
         ),
         ('GET', '/api/v1/messages/m1', 'null'),
         ('PUT', '/api/v1/messages/m1/follow', '{following: false}'),
+        ('POST', '/api/v1/channels/c1/share', 'null'),
+        ('POST', '/api/v1/channels/c1/share?sound=true', 'null'),
       ],
     );
   });
@@ -747,6 +783,23 @@ void main() {
         ('PUT', '/api/v1/servers/s1/owner', '{user_id: u2}'),
         ('DELETE', '/api/v1/servers/s1', 'null'),
       ],
+    );
+  });
+
+  test('asks for a place to watch, and which sign-in this is', () async {
+    answer = (request, _) => reply(request, 200, switch (request.method) {
+      'POST' => {'url': 'wss://a.example', 'room': 'c1', 'token': 't'},
+      _ => [
+        {'id': 'x', 'current': false},
+        {'id': 'y', 'current': true},
+      ],
+    });
+    final grant = await api.watchCall('c1');
+    expect((grant.url, grant.token), ('wss://a.example', 't'));
+    expect(await api.sessionId(), 'y');
+    expect(
+      [for (final (method, path, _, _) in requests) (method, path)],
+      [('POST', '/api/v1/channels/c1/watch'), ('GET', '/api/v1/me/sessions')],
     );
   });
 

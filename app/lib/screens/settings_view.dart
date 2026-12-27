@@ -51,7 +51,7 @@ final settingsPages = [
   SettingsPage(
     'Account',
     Icons.person_outline,
-    (_, session, _) => AccountPage(session: session),
+    (settings, session, _) => AccountPage(session: session, settings: settings),
   ),
   SettingsPage(
     'Look',

@@ -2,9 +2,9 @@
 
 How someone can stream their screen without joining the voice channel, where people find
 streams, and how a stream gets a chat. This is the design for
-[#322](https://github.com/Sinoffate/null9/issues/322). The server keeps the list of streams
-and their chats. Nothing else of it is built yet. It builds on [watch keys](watch-keys.md), so
-read that first.
+[#322](https://github.com/Sinoffate/null9/issues/322). It is
+built, apart from the sound of a stream. It builds on
+[watch keys](watch-keys.md), so read that first.
 
 ## What people get
 
@@ -12,8 +12,8 @@ read that first.
   person may see, and starts one. Nobody has to be in voice for either.
 - **Streaming without voice.** The person hears nobody, nobody hears them, and their
   microphone stays off. They can join and leave voice meanwhile, and the stream goes on.
-- **A chat for each stream,** next to the picture, in the window of its own and on phones.
-  It can still be read and written in after the stream has ended.
+- **A chat for each stream,** next to the picture, also in a window of its own, and on
+  phones. It can still be read and written in after the stream has ended.
 
 ![The streams page](design/desktop-streams.png)
 
@@ -64,8 +64,8 @@ A share's group already holds people outside the call. Only its sharer had to be
 Now the sharer may be outside too:
 
 - `watch_start` is accepted from a device that is in the call, over the connection that
-  speaks for it there, as before. It is also accepted from a device that is **not in the
-  call**, if it may share in that channel. Then the connection that sends it speaks for the
+  speaks for it there, as before. It is also accepted **for a stream that this device started
+  in that channel,** in the call or not, if it may share there. Then the connection that sends it speaks for the
   group.
 - **Joining or leaving voice changes nothing in the group.** It is the same device with the
   same key. When the call's group changes, both sides compare the two groups as they do for
@@ -73,6 +73,10 @@ Now the sharer may be outside too:
 - **Who lets viewers in, the viewers list, the keys and taking someone out** stay as they
   are. For a sharer outside the call, the viewer's app does what the sharer's app does for a
   viewer outside: verified, a warning that asks first, or "Code not compared".
+- **The server's public key,** which the group has to name, comes with the answer to making the
+  stream. Someone in a call has it from there.
+- A streamer outside the call doesn't know the call's group. So a viewer in the call shows as
+  "Code not compared" for them, unless they verified that device before.
 - The key is still the watch key. A streamer outside the call never gets a key of the call.
 - The streamer's token has no right to send a microphone. So a fault in the app can't turn it
   on.
@@ -87,17 +91,19 @@ The streamer sends over the connection that the separate share part uses today,
   `screen_limits`.
 - The check every second ends that connection when neither is true, when the person may not
   share there any more, or when it has any other right. It never changes the rights to fit.
-- After a restart the server knows no groups. For the first 30 seconds it lets a share of
-  someone outside the call go on, if their permissions are right. The app starts a new group
-  in that time.
+- After a restart the server knows no groups. For the first 30 seconds it lets the share of a
+  stream that was running before go on, if the permissions are right. The app starts a new
+  group in that time. Nobody gets a token this way: that always needs a group.
+- When a group ends for any other reason, the connection ends with it, within about a second.
+  The app starts a new group first, and then asks for a new token.
 - A share started from the call's own button keeps using the call's connection where it does
   today, and ends when the person leaves voice. A stream started from the streams page always
   has the connection of its own, also when the person is in voice.
 
 ## Which streams are running
 
-`presence` lists those who share in a channel without being in its call as `streaming`, with
-the ids of their watch groups. As for shares, it says nothing about who watches.
+`presence` lists the streams of each channel that can be watched, with who streams and the id
+of the watch group. As for shares, it says nothing about who watches.
 
 Each stream, and each share in a call, also has a row on the server: the channel, who streams, their
 session, the title, and when it started and ended. The app makes it with

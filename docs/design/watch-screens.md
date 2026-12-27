@@ -1,8 +1,7 @@
 # Screens for watching a share without joining voice
 
-**Status:** Proposals for release 0.3.0
-([#269](https://github.com/Sinoffate/null9/issues/269)). The project owner asked for this,
-and has not seen the screens yet.
+**Status:** Built for release 0.3.0
+([#269](https://github.com/Sinoffate/null9/issues/269)). The project owner asked for this, and has not seen the screens yet.
 
 Who may watch, and how the app knows who does, is in the security design for the same
 issue. This page says how it looks. The rules from [main screens](main-screens.md) and
@@ -18,7 +17,8 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
   channel's page. It never joins voice. The channel's own row does that.
 - Someone who may not join the channel gets no button.
 - For someone in that call, the button does the same, and they stay in the call.
-- People outside the call still don't see who is talking in it, also while they watch.
+- People outside the call see who is talking in it, in the list of channels, also while they
+  watch. They don't hear it.
 - A screen reader says "Watch Mako's screen".
 
 ## Watching
@@ -34,6 +34,9 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 | "Stop watching" | Closes the picture. The person is off the list within about 4 seconds |
 | "4 viewers" above the picture | Shows or hides the list. Whether it is open is remembered |
 
+- **Volume** stands below the picture while the share has sound: a button that silences it, and
+  a slider up to 200%. It changes only what this person hears. On a phone it is at the top of
+  the list of viewers.
 - **The list** has one row for each device, with "In voice" or "Only watching". "Only
   watching" is also right for someone who is in another call.
 - It counts the viewers, the person themselves included, and not the one who shares.
@@ -42,7 +45,8 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 - The list takes the place of a chat, thread or list of people that is open on that side.
   That comes back when the list is closed.
 - In full screen and in a window of its own, the number of viewers stays with the other
-  controls.
+  controls. It opens the list together with [the details of the
+  stream](main-screens.md#the-details-of-a-stream).
 - With several shares, each one is a tab with a list of its own.
 
 ![Watching a share in one channel while talking in another](desktop-watch-other-call.png)
@@ -74,6 +78,7 @@ Someone in another call keeps it. The call panel says what they watch and whom t
 | The share ended | "Mako stopped sharing" | Close. It closes by itself after 10 seconds |
 | The person lost access, or a moderator took them out | "You can't watch this any more" | Close |
 | The key changes, or the connection is lost for a moment | "Reconnecting", over the last picture, which is made dark | Stop watching |
+| The voice of the call suffers from the picture | "Paused, so that your call stays clear". It comes back by itself | Stop watching |
 
 - "Not available" gives both possible reasons, because the app can't tell them apart. It
   never says that Mako refused, and Mako is not told that someone tried.
@@ -89,6 +94,12 @@ Someone in another call keeps it. The call panel says what they watch and whom t
 ![The share window says who can watch](desktop-watch-before-sharing.png)
 
 - The window says this each time, before sharing starts, with the name of the channel.
+
+- **"Share sound too"** is a switch in the same window. It is off at first, and later as the
+  person left it. Below it stands whose sound viewers hear: that of the window's program, or of
+  everything but Null9. Someone who may not speak does not get the switch.
+- While sound goes along, the call panel says "You share your screen and sound". If it stops
+  working, the share goes on without it and a message says so.
 
 ![The number of viewers in the call panel, and the list](desktop-watch-viewers.png)
 

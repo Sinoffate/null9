@@ -12,7 +12,6 @@ import 'package:livekit_client/livekit_client.dart';
 import 'media_gate.dart';
 import 'media_keys.dart';
 import 'readable.dart';
-import 'share_connection.dart';
 
 /// Encrypts everything sent, decrypts everything received, and checks both.
 ///
@@ -57,11 +56,9 @@ class CallEncryption extends E2EEManager {
         );
         if (!isSet) throw StateError('The media library refused a key.');
       },
-      use: (slot) async {
-        await _sendWith(made, slot);
-        onUsing?.call(slot);
-      },
+      use: (slot) => _sendWith(made, slot),
       onFailed: onFailed,
+      onUsing: onUsing,
     );
   }
 
@@ -75,16 +72,18 @@ class CallEncryption extends E2EEManager {
   // track is published under the name of its keys.
 
   /// How the names of such tracks begin. They are never opened with a key of the call.
-  static const _ownKeys = ['watch:', 'whisper:'];
+  static const _ownKeys = ['watch:', 'watch-sound:', 'whisper:'];
 
   final _sentWith = <LocalTrack, SentKeys>{};
   final _receivedWith =
       <String, ({String sender, TrackSource source, MediaKeys keys})>{};
 
   /// Makes a place for keys that we send something with. [onChanged] runs when new ones
-  /// are in use, and [onFailed] when something cannot be encrypted.
+  /// are in use, and [onFailed] when something cannot be encrypted. Another program that
+  /// sends with them can send [sound] too.
   SentKeys sendWith(
     String name, {
+    String? sound,
     required void Function() onChanged,
     required void Function() onFailed,
   }) {
@@ -100,6 +99,7 @@ class CallEncryption extends E2EEManager {
         },
       ),
       onFailed,
+      sound,
     );
   }
 
@@ -122,6 +122,9 @@ class CallEncryption extends E2EEManager {
     return keys;
   }
 
+  /// Whether [receiveWith] still holds for the track [name].
+  bool isReceiving(String name) => _receivedWith.containsKey(name);
+
   /// Closes the track [name], and tells the media server to send no more of it. To open it
   /// again, it has to be asked for again, because a track gets its keys when it arrives.
   void stopReceiving(String name) {
@@ -142,14 +145,13 @@ class CallEncryption extends E2EEManager {
   /// the wrong keys, there is nothing to hear or see.
   ({String name, MediaKeys keys})? _keysFor(TrackSubscribedEvent event) {
     final sender = event.participant.identity;
-    // A share can never pass for a voice. Its key is only for pictures.
-    if (isShareConnection(sender) && event.track is! RemoteVideoTrack) {
-      return null;
-    }
     final name = event.publication.name;
     if (!_ownKeys.any(name.startsWith)) {
       final call = keys;
-      return call == null ? null : (name: sender, keys: call);
+      // The key of the call is only for voices. A share always has keys of its own.
+      return call == null || event.track is! RemoteAudioTrack
+          ? null
+          : (name: sender, keys: call);
     }
     final own = _receivedWith[name];
     final isIt =
@@ -157,16 +159,25 @@ class CallEncryption extends E2EEManager {
         own.sender == sender &&
         own.source == event.publication.source &&
         // The server says what the source is, but not what kind of track this is.
-        (own.source == TrackSource.microphone) ==
-            (event.track is RemoteAudioTrack);
+        _isSound(own.source) == (event.track is RemoteAudioTrack);
     return isIt ? (name: name, keys: own.keys) : null;
   }
+
+  static bool _isSound(TrackSource source) =>
+      source == TrackSource.microphone ||
+      source == TrackSource.screenShareAudio;
 
   /// Whether what we send on [track] has the keys that it should have.
   bool _hasRightKeys(Track track) =>
       track is! LocalTrack ||
       keys == null ||
-      _own[track]?.keys == (_sentWith[track]?.keys ?? keys);
+      _own[track]?.keys == (_sentWith[track]?.keys ?? _voiceKeys(track));
+
+  /// The keys of the call, if [track] is a microphone. A share always has its own.
+  MediaKeys? _voiceKeys(LocalTrack track) =>
+      track is LocalAudioTrack && track.source == TrackSource.microphone
+      ? keys
+      : null;
 
   Future<void> _sendWith(MediaKeys keys, int slot) async {
     for (final sender in _senders.values.toList()) {
@@ -442,10 +453,15 @@ class CallEncryption extends E2EEManager {
     rtc.MediaStreamTrack track,
   ) async {
     if (_isStopped) throw StateError('The call has ended.');
+    // The media library would crash.
+    if (sender.track == null) throw StateError('The track is gone already.');
     final own = _sentWith.entries
         .where((one) => one.key.mediaStreamTrack.id == track.id)
         .firstOrNull
         ?.value;
+    if (own == null && this.keys != null && track.kind != 'audio') {
+      throw StateError('A picture never goes out with the key of the call.');
+    }
     final keys = own?.keys ?? this.keys;
     final cryptor = _Cryptor(
       await rtc.frameCryptorFactory.createFrameCryptorForRtpSender(
@@ -580,12 +596,15 @@ class CallEncryption extends E2EEManager {
 
 /// Keys that some of our tracks are sent with, in place of those of the call.
 class SentKeys {
-  SentKeys._(this.name, this.keys, this._onFailed);
+  SentKeys._(this.name, this.keys, this._onFailed, this.sound);
 
   /// What such a track must be called.
   final String name;
   final MediaKeys keys;
   final void Function() _onFailed;
+
+  /// The name of the sound that goes along, and of its key, if [keys] has that too.
+  final String? sound;
   int? _slot;
 
   /// Whether the media library has switched to the key of [epoch].

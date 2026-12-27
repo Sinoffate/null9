@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/share_check/upload_check.dart';
 import 'package:null9/ui/share_dialog.dart';
 
@@ -40,7 +41,12 @@ void main() {
     throw const ApiException(ApiProblem.notFound, 'Not found.');
   }
 
-  Future<void> open(WidgetTester tester, {SendTest? sendTest}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    SendTest? sendTest,
+    bool? startsWithSound,
+    bool offersStream = false,
+  }) async {
     hold = Completer<void>();
     tester.view.physicalSize = const Size(1200, 1200);
     tester.view.devicePixelRatio = 1;
@@ -53,7 +59,12 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () async => choice = await showDialog<ShareChoice>(
               context: context,
-              builder: (_) => ShareDialog(calls: calls, sendTest: sendTest),
+              builder: (_) => ShareDialog(
+                calls: calls,
+                startsWithSound: startsWithSound,
+                offersStream: offersStream,
+                sendTest: sendTest,
+              ),
             ),
             child: const Text('Open'),
           ),
@@ -166,5 +177,91 @@ void main() {
     expect(textOf(tester, 'Frames per second'), '30');
     await share(tester);
     expect(choice?.maxKbps, 1400);
+  });
+
+  group('sound', () {
+    const title = 'Share sound too';
+    Finder about(String words) => find.textContaining(words);
+
+    testWidgets('is off until it is switched on, and says what is heard', (
+      tester,
+    ) async {
+      await open(tester, startsWithSound: false);
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        isFalse,
+      );
+      expect(about('everything that this computer plays'), findsOneWidget);
+      await tester.tap(find.text('Notes'));
+      await tester.pumpAndSettle();
+      expect(about('the program of this window'), findsOneWidget);
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+      await share(tester);
+      expect(choice?.withSound, isTrue);
+    });
+
+    testWidgets('starts as it was left', (tester) async {
+      await open(tester, startsWithSound: true);
+      await share(tester);
+      expect(choice?.withSound, isTrue);
+    });
+
+    testWidgets('of a window is everything where the desktop offers it', (
+      tester,
+    ) async {
+      calls = FakeCallService(
+        shareSupport: const ShareSupport(
+          screens: true,
+          windows: true,
+          desktopOffers: true,
+          sound: true,
+        ),
+      )..state.value = const CallState(phase: CallPhase.inCall);
+      await open(tester, startsWithSound: true);
+      await tester.tap(find.text('Notes'));
+      await tester.pumpAndSettle();
+      expect(about('everything that this computer plays'), findsOneWidget);
+    });
+
+    testWidgets('is not offered where it can not be sent', (tester) async {
+      await open(tester);
+      expect(find.text(title), findsNothing);
+      await share(tester);
+      expect(choice?.withSound, isNull);
+    });
+
+    testWidgets('is not offered to someone who may not speak', (tester) async {
+      await open(tester, startsWithSound: true);
+      expect(find.text(title), findsOneWidget);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        maySpeak: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsNothing);
+      await share(tester);
+      expect(choice?.withSound, isNull);
+    });
+  });
+
+  testWidgets('leaves everything to OBS for a stream', (tester) async {
+    await open(tester, startsWithSound: true, offersStream: true);
+    expect(field('Picture height'), findsOneWidget);
+    await tester.tap(find.text('Stream from OBS'));
+    await tester.pumpAndSettle();
+    expect(field('Picture height'), findsNothing);
+    expect(find.text('Share sound too'), findsNothing);
+    expect(find.textContaining('Recommended'), findsNothing);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(choice?.source, ShareSource.obs);
+    // Without a check of the upload, there is nothing to advise.
+    expect(choice?.maxKbps, isNull);
+  });
+
+  testWidgets('offers no stream where OBS can not send one', (tester) async {
+    await open(tester);
+    expect(find.text('Stream from OBS'), findsNothing);
   });
 }

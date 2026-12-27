@@ -1998,11 +1998,13 @@ dependencies = [
  "rcgen",
  "serde",
  "serde_json",
+ "socket2",
  "str0m",
  "str0m-rust-crypto",
  "subtle",
  "tokio",
  "tungstenite",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

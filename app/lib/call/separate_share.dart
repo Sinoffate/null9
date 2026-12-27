@@ -10,13 +10,14 @@ import 'share_part.dart';
 class SeparateShare {
   /// Takes over a program that has just started. [_askForPlace] gives null when the server
   /// has no place for it right now, and throws a [CallException] when this person may not
-  /// share. [_onChanged] runs when [isEncrypted] or [height] may have changed.
+  /// share. [_onChanged] runs when [isEncrypted] or [height] may have changed, and
+  /// [_onProblem] with what to change in OBS.
   SeparateShare({
     required this.name,
     required this._part,
-    required this._keys,
     required this._askForPlace,
     required this._onChanged,
+    this._onProblem,
   }) {
     _part.reports.listen(_onReport);
     unawaited(_part.ended.then(_onEnd));
@@ -27,12 +28,22 @@ class SeparateShare {
   /// How long to try to connect before the share ends.
   static const _longestBreak = Duration(seconds: 30);
 
-  /// What the media server must call it, and the name of its key.
+  /// What the media server must call it.
   final String name;
   final SharePart _part;
-  final MediaKeys _keys;
+
+  /// What it sends with now. They belong to its watch group.
+  MediaKeys? _keys;
+
+  /// The name of the sound that goes along.
+  String? _sound;
+
+  /// Those that it has got.
+  MediaKeys? _lent;
+  Future<void> _work = Future.value();
   final Future<SharePlace?> Function() _askForPlace;
   final void Function() _onChanged;
+  final void Function(String problem)? _onProblem;
 
   final _ended = Completer<String?>();
   PartLimits? _limits;
@@ -40,31 +51,95 @@ class SeparateShare {
   Timer? _giveUp;
   bool _isStopping = false;
   bool _isSending = false;
+  bool _isStream = false;
+  bool _isHeld = false;
 
   /// Why we stopped it, in words for the person.
   String? _problem;
 
-  /// How many lines the chosen screen or window has. Null until there is one.
+  /// Whether it passes on what OBS sends.
+  bool get isStream => _isStream;
+
+  /// How many lines the chosen screen or window, or the stream has. Null until there is
+  /// one.
   int? get height => _height;
   int? _height;
 
   /// Whether pictures go out, encrypted. The program has seen that itself.
-  bool get isEncrypted => _isSending && _keys.slot != null;
+  bool get isEncrypted {
+    final keys = _keys;
+    return _isSending &&
+        keys != null &&
+        keys.slot != null &&
+        !keys.isLendingPaused;
+  }
 
   /// Completes once the program has ended, with what to tell the person. That is null when
   /// they ended it themselves.
   Future<String?> get ended => _ended.future;
 
-  /// Lets the person choose, and connects. Completes once it has a place in the call, or
-  /// has ended.
-  Future<void> start(PartLimits limits) async {
+  /// Lets the person choose. False if they chose nothing, or it was stopped meanwhile. It
+  /// sends nothing before [use].
+  Future<bool> start(PartLimits limits) async {
     _limits = limits;
-    final chosen = await _part.choose(name, limits);
-    if (chosen == null || _isStopping) return;
+    return _begin(await _part.choose(name, limits));
+  }
+
+  /// Waits for OBS to stream to this [port] with this [password]. False if it was stopped
+  /// first. It sends nothing before [use].
+  Future<bool> receive(
+    PartLimits limits, {
+    required int port,
+    required String password,
+  }) async {
+    _limits = limits;
+    _isStream = true;
+    return _begin(
+      await _part.receive(name, limits, port: port, password: password),
+    );
+  }
+
+  bool _begin((int, int)? chosen) {
+    if (chosen == null || _isStopping) return false;
     _height = chosen.$2;
-    unawaited(_keys.lend(_part, name));
     _onChanged();
-    await _connect();
+    return true;
+  }
+
+  /// From now on, the picture goes out under the name of [keys] and with nothing else. With
+  /// null, nothing goes out. The sound of a stream goes out under the name [sound].
+  void use(MediaKeys? keys, {String? sound}) {
+    final before = _keys;
+    if (keys == before) return;
+    _keys = keys;
+    _sound = sound;
+    _isSending = false;
+    _nextTry?.cancel();
+    _work = _work.then((_) async {
+      if (before != null) {
+        // The same slots come next, so nothing of the old keys may be left to do.
+        await before.clear();
+        before.takeBack(_part);
+      }
+      if (_isStopping || keys == null || _keys != keys) return;
+      await _connect(keys);
+    });
+  }
+
+  /// Connects anew, because the server now allows more than before.
+  void connectAgain() {
+    final keys = _keys;
+    if (keys == null || _isStopping) return;
+    _work = _work.then((_) async {
+      if (_keys == keys && !_isStopping) await _connect(keys);
+    });
+  }
+
+  /// Leaves out all pictures of a stream, or goes on.
+  void hold({required bool isHeld}) {
+    if (isHeld == _isHeld) return;
+    _isHeld = isHeld;
+    unawaited(_part.hold(isHeld: isHeld));
   }
 
   void limit(PartLimits limits) {
@@ -75,13 +150,14 @@ class SeparateShare {
 
   /// Completes once the program has ended.
   Future<void> stop() {
+    if (_isStopping) return ended;
     _isStopping = true;
     _stopTrying();
     unawaited(_part.stop());
     return ended;
   }
 
-  Future<void> _connect() async {
+  Future<void> _connect(MediaKeys keys) async {
     _giveUp ??= Timer(
       _longestBreak,
       () => _stopFor('Your share ended, because its connection was lost.'),
@@ -94,14 +170,27 @@ class SeparateShare {
     } on CallAccessException catch (error) {
       return _stopFor(error.message);
     }
-    if (_isStopping) return;
+    if (_isStopping || _keys != keys) return;
     if (place == null) return _tryAgain();
-    await _part.connect(address: place.server, token: place.token);
+    // Not before, because it could still send over the connection of the last group.
+    if (_lent != keys) {
+      _lent = keys;
+      await keys.lend(_part, keys.me, sound: _sound);
+      if (_isStopping || _keys != keys) return;
+    }
+    await _part.connect(
+      address: place.server,
+      token: place.token,
+      track: keys.me,
+      sound: _sound,
+    );
   }
 
   void _tryAgain() {
     _nextTry?.cancel();
-    _nextTry = Timer(_tryAgainAfter, _connect);
+    final keys = _keys;
+    if (keys == null) return;
+    _nextTry = Timer(_tryAgainAfter, () => _connect(keys));
   }
 
   void _stopTrying() {
@@ -126,6 +215,21 @@ class SeparateShare {
       case ShareReport.lost:
         _isSending = false;
         _tryAgain();
+      case ShareReport.wrongPassword:
+        _onProblem?.call(
+          'OBS tried to connect with another token. Copy the one here into its '
+          'Bearer Token.',
+        );
+      case ShareReport.wrongSettings:
+        _onProblem?.call(
+          'Null9 can only pass on H.264. In OBS, choose an H.264 encoder, the '
+          'color format NV12, and no simulcast.',
+        );
+      case ShareReport.fewKeyFrames:
+        _onProblem?.call(
+          'New viewers wait long for the picture. In OBS, set Keyframe '
+          'Interval to 1 s.',
+        );
     }
     _onChanged();
   }
@@ -134,16 +238,30 @@ class SeparateShare {
     _isStopping = true;
     _isSending = false;
     _stopTrying();
-    _keys.takeBack(_part);
+    _keys?.takeBack(_part);
     _ended.complete(switch (end) {
       ShareEnd.stopped ||
       ShareEnd.nothingChosen ||
-      ShareEnd.captureEnded => _problem,
+      ShareEnd.captureEnded ||
+      ShareEnd.streamEnded => _problem,
+      ShareEnd.portTaken =>
+        'Another program uses the address for OBS. Close it, and then try '
+            'again.',
+      ShareEnd.tooTall =>
+        'Your stream ended, because this server allows at most '
+            '${_limits?.height} lines. In OBS, lower the output resolution.',
+      ShareEnd.tooFast =>
+        'Your stream ended, because this server allows at most '
+            '${_limits?.frameRate} frames per second. Lower them in OBS.',
+      ShareEnd.tooMuchData =>
+        'Your stream ended, because this server allows at most '
+            '${_limits?.kbps} kilobits per second. In OBS, lower the bitrate.',
       ShareEnd.notEncrypted =>
         'Your share ended, because its encryption did not work.',
       ShareEnd.broken || ShareEnd.crashed =>
         _problem ??
-            'Your share ended, because the program that captures your screen '
+            'Your share ended, because the program that '
+                '${_isStream ? 'takes your stream' : 'captures your screen'} '
                 'stopped working.',
     });
   }

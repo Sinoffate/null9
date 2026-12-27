@@ -56,6 +56,15 @@ enum ShareReport {
 
   /// The connection broke, and nothing is sent. It needs a new token.
   lost,
+
+  /// OBS has another password.
+  wrongPassword,
+
+  /// OBS makes a kind of picture that we can't pass on.
+  wrongSettings,
+
+  /// There is too much time between the key frames of OBS.
+  fewKeyFrames,
 }
 
 /// Why a share ended.
@@ -69,6 +78,17 @@ enum ShareEnd {
   /// The shared window was closed, or the desktop ended the share.
   captureEnded,
 
+  /// OBS stopped streaming.
+  streamEnded,
+
+  /// Another program uses the port for OBS.
+  portTaken,
+
+  /// The stream has more than the server allows: lines, frames or data.
+  tooTall,
+  tooFast,
+  tooMuchData,
+
   /// The encryption did not work, so nothing was sent.
   notEncrypted,
 
@@ -79,8 +99,9 @@ enum ShareEnd {
   crashed,
 }
 
-/// The program that shares a screen or window on Linux under Wayland, and what we say to
-/// it. See "Sharing from a separate part" in `docs/call-keys.md`.
+/// The program that shares a screen or window on Linux under Wayland, or passes on a stream
+/// from OBS, and what we say to it. See "Sharing from a separate part" in
+/// `docs/call-keys.md`, and `docs/obs-streams.md`.
 ///
 /// Every command completes once the program has confirmed it, or has ended. Either way it
 /// is true from then on, because a program that has ended sends nothing.
@@ -102,15 +123,16 @@ class SharePart implements KeyHolder {
   /// Where the program is, next to the app itself. We never look for it anywhere else.
   /// Null where the app comes without it.
   static String? installed() {
-    if (!Platform.isLinux) return null;
+    if (!Platform.isLinux && !Platform.isWindows) return null;
+    final name = Platform.isWindows ? 'null9-share.exe' : 'null9-share';
     final program = File(
-      '${File(Platform.resolvedExecutable).parent.path}/null9-share',
+      '${File(Platform.resolvedExecutable).parent.path}/$name',
     );
     return program.existsSync() ? program.path : null;
   }
 
-  /// Starts [program], which belongs to the app. It gets only what the desktop needs from
-  /// our environment.
+  /// Starts [program], which belongs to the app. It gets only what the system needs from our
+  /// environment.
   static Future<SharePart> start(String program) async => SharePart(
     await Process.start(
       program,
@@ -126,6 +148,7 @@ class SharePart implements KeyHolder {
     'DBUS_SESSION_BUS_ADDRESS',
     'HOME',
     'LANG',
+    'SystemRoot', // Windows has no network without it.
     'WAYLAND_DISPLAY',
     'XDG_CURRENT_DESKTOP',
     'XDG_RUNTIME_DIR',
@@ -172,20 +195,53 @@ class SharePart implements KeyHolder {
     return _chosen.future;
   }
 
-  /// Connects to the media server, also again after the connection was lost.
-  Future<void> connect({required String address, required String token}) =>
-      _say({
-        'connect': {'address': address, 'token': token},
-      });
+  /// Waits for a stream from OBS on this [port] of this computer. OBS must know the
+  /// [password]. Gives the size of its picture once it begins, or null if it never does.
+  Future<(int, int)?> receive(
+    String name,
+    PartLimits limits, {
+    required int port,
+    required String password,
+  }) {
+    _say({
+      'receive': {'name': name, 'limits': limits},
+    });
+    _say({
+      'open': {'port': port, 'password': password},
+    });
+    return _chosen.future;
+  }
 
-  @override
-  Future<void> setKey(int slot, Uint8List key) => _say({
-    'key': {
-      'slot': slot,
-      'key': [for (final byte in key) byte.toRadixString(16).padLeft(2, '0')]
-          .join(),
+  /// Leaves out all pictures of a stream, or goes on.
+  Future<void> hold({required bool isHeld}) => _say({'hold': isHeld});
+
+  /// Connects to the media server, also again after the connection was lost. The picture
+  /// goes out under the name [track], and the sound of a stream under the name [sound].
+  Future<void> connect({
+    required String address,
+    required String token,
+    required String track,
+    String? sound,
+  }) => _say({
+    'connect': {
+      'address': address,
+      'token': token,
+      'track': track,
+      'sound': ?sound,
     },
   });
+
+  @override
+  Future<void> setKey(int slot, Uint8List key, [Uint8List? sound]) => _say({
+    'key': {
+      'slot': slot,
+      'key': _digits(key),
+      if (sound != null) 'sound': _digits(sound),
+    },
+  });
+
+  static String _digits(Uint8List key) =>
+      [for (final byte in key) byte.toRadixString(16).padLeft(2, '0')].join();
 
   @override
   Future<void> forget(int slot) => _say({
@@ -268,11 +324,22 @@ class SharePart implements KeyHolder {
         _reports.add(ShareReport.encrypted);
       case {'is': 'lost'}:
         _reports.add(ShareReport.lost);
+      case {'is': 'problem', 'what': 'password'}:
+        _reports.add(ShareReport.wrongPassword);
+      case {'is': 'problem', 'what': 'settings'}:
+        _reports.add(ShareReport.wrongSettings);
+      case {'is': 'problem', 'what': 'key_frames'}:
+        _reports.add(ShareReport.fewKeyFrames);
       case {'is': 'ended', 'why': final String why}:
         _why = switch (why) {
           'stopped' => ShareEnd.stopped,
           'nothing_chosen' => ShareEnd.nothingChosen,
           'capture_ended' => ShareEnd.captureEnded,
+          'stream_ended' => ShareEnd.streamEnded,
+          'port_taken' => ShareEnd.portTaken,
+          'too_tall' => ShareEnd.tooTall,
+          'too_fast' => ShareEnd.tooFast,
+          'too_much_data' => ShareEnd.tooMuchData,
           'not_encrypted' => ShareEnd.notEncrypted,
           'cannot_capture' ||
           'wrong_codec' ||

@@ -25,6 +25,7 @@ import 'join_call.dart';
 import 'microphone_note.dart';
 import 'parts.dart';
 import 'trust_sign.dart';
+import 'watch_parts.dart';
 import 'who_is_here.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
@@ -118,6 +119,26 @@ class _Join extends StatelessWidget {
                   ),
                 ),
               ],
+              for (final MapEntry(key: id, value: caller)
+                  in session.callers(channel.id).entries)
+                if (caller.isSharing || caller.watchGroups.isNotEmpty)
+                  Row(
+                    spacing: 11,
+                    children: [
+                      Avatar(id: id, name: session.nameOf(id)),
+                      Expanded(
+                        child: Text(
+                          '${session.nameOf(id)} shares a screen',
+                          style: const TextStyle(fontSize: 16),
+                        ),
+                      ),
+                      WatchButton(
+                        session: session,
+                        channelId: channel.id,
+                        userId: id,
+                      ),
+                    ],
+                  ),
               CallLimits(session: session, channel: channel),
             ],
           ),
@@ -670,6 +691,13 @@ class _Person extends StatelessWidget {
                   Center(child: picture),
                   const SizedBox(height: 4),
                   ...words,
+                  Center(
+                    child: WatchButton(
+                      session: session,
+                      channelId: channel.id,
+                      userId: person.userId,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -689,6 +717,11 @@ class _Person extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: words,
             ),
+          ),
+          WatchButton(
+            session: session,
+            channelId: channel.id,
+            userId: person.userId,
           ),
           ?menu,
         ],

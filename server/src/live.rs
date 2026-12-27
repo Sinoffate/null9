@@ -31,6 +31,8 @@ use crate::{
     messages::Message,
     presence::Present,
     reactions,
+    talking::{self, Talkers},
+    typing::{self, News, Typing},
 };
 
 type State = axum::extract::State<App>;
@@ -85,6 +87,14 @@ enum ToApp {
         server_id: Uuid,
         #[serde(flatten)]
         present: Arc<Present>,
+    },
+    /// Everyone talking in the calls of this server, replacing what was sent before.
+    Talking { server_id: Uuid, channels: Arc<Talkers> },
+    /// Someone else is typing, or stopped.
+    Typing {
+        user_id: Uuid,
+        #[serde(flatten)]
+        news: News,
     },
 }
 
@@ -176,6 +186,8 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut presence = app.presence.subscribe();
+    let mut talkers = app.talkers.subscribe();
+    let mut typing = app.typing.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -187,6 +199,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         cursors: HashMap::new(),
         access: HashMap::new(),
         present: HashMap::new(),
+        talkers: HashMap::new(),
     };
     let Some(FromApp::Resume { cursors }) = hello else {
         feed.wire.close(BAD_HELLO).await;
@@ -228,15 +241,23 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                 Ok(()) = presence.changed() => {
                     feed.update_presence().await?;
                 }
+                Ok(()) = talkers.changed() => {
+                    feed.update_talkers().await?;
+                }
                 frame = incoming.next() => match frame {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
                     Some(Ok(frame)) => {
                         heard = time::Instant::now();
-                        if let Frame::Text(text) = frame {
+                        if let Frame::Text(text) = frame
+                            && !talking::receive(&app, &feed.wire.caller, &text)
+                            && !typing::receive(&app, &feed.wire.caller, &text).await
+                        {
                             keys::receive(&app, &mut line, &text).await;
                         }
                     }
                 },
+                // Whoever is too slow for some of these misses nothing that lasts.
+                Ok(news) = typing.recv() => feed.show_typing(news).await?,
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
@@ -253,6 +274,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         }
     };
     let ended: Result<(), End> = work.await;
+    app.talking.forget(feed.wire.caller.session_id);
     keys::disconnect(&app, line).await;
     if let Err(End::Close(reason)) = ended {
         feed.wire.close(reason).await;
@@ -267,6 +289,9 @@ struct Feed {
     /// What the person may do in each server, as of the event in `cursors` or later.
     access: HashMap<Uuid, Arc<Access>>,
     present: HashMap<Uuid, Shown>,
+    /// Who the app was last told is talking in each server: all of them, and the part
+    /// that this person may see.
+    talkers: HashMap<Uuid, (Arc<Talkers>, Arc<Talkers>)>,
 }
 
 /// What an app was last told about who is present in a server.
@@ -306,7 +331,8 @@ impl Feed {
         for server_id in servers.into_keys() {
             self.update(server_id, None).await?;
         }
-        self.update_presence().await
+        self.update_presence().await?;
+        self.update_talkers().await
     }
 
     /// Tells the app who is present, in each server where that changed.
@@ -337,6 +363,56 @@ impl Feed {
             return Ok(());
         }
         self.wire.send(&ToApp::Presence { server_id, present: seen }).await
+    }
+
+    /// Tells the app who is talking, in each server where that changed. This happens far
+    /// too often to look up each time what the person may see.
+    async fn update_talkers(&mut self) -> Result<(), End> {
+        let everywhere = Arc::clone(&self.app.talkers.borrow());
+        let servers: Vec<Uuid> = self.cursors.keys().copied().collect();
+        for id in servers {
+            let all = everywhere.get(&id).cloned().unwrap_or_default();
+            let is_same = match self.talkers.get(&id) {
+                Some((before, _)) => Arc::ptr_eq(before, &all) || before == &all,
+                None => all.is_empty(),
+            };
+            if is_same {
+                continue;
+            }
+            let access = match self.access.get(&id) {
+                Some(access) => Arc::clone(access),
+                // They have just joined. `update` hears of every later change.
+                None => {
+                    let Some(access) = self.find_access(id).await? else { continue };
+                    let access = Arc::new(access);
+                    self.access.insert(id, Arc::clone(&access));
+                    access
+                }
+            };
+            self.show_talkers(all, &access).await?;
+        }
+        Ok(())
+    }
+
+    async fn show_talkers(&mut self, all: Arc<Talkers>, access: &Access) -> Result<(), End> {
+        let server_id = access.server_id;
+        let seen = Arc::new(talking::seen_by(&all, access));
+        let before = self.talkers.insert(server_id, (all, Arc::clone(&seen)));
+        if before.unwrap_or_default().1 == seen {
+            return Ok(());
+        }
+        self.wire.send(&ToApp::Talking { server_id, channels: seen }).await
+    }
+
+    /// Goes to whoever would get the message, apart from the person's own devices.
+    async fn show_typing(&mut self, typing: Typing) -> Result<(), End> {
+        let Typing { server_id, user_id, news } = typing;
+        let can_view =
+            self.access.get(&server_id).is_some_and(|access| access.can_view(typing.channel_id()));
+        if user_id == self.wire.caller.user_id || !can_view {
+            return Ok(());
+        }
+        self.wire.send(&ToApp::Typing { user_id, news }).await
     }
 
     /// The newest event and the oldest one kept, for each server the person is in.
@@ -440,6 +516,9 @@ impl Feed {
             if recheck && let Some(shown) = self.present.get(&server_id) {
                 self.show_presence(Arc::clone(&shown.all), &access).await?;
             }
+            if recheck && let Some((all, _)) = self.talkers.get(&server_id) {
+                self.show_talkers(Arc::clone(all), &access).await?;
+            }
             if !batch.is_full() {
                 return Ok(());
             }
@@ -463,11 +542,13 @@ impl Feed {
         self.cursors.insert(server_id, seq);
         self.wire.send(&ToApp::Joined { server_id, seq }).await?;
         // It may have been looked at already, before the person had joined.
-        self.update_presence().await
+        self.update_presence().await?;
+        self.update_talkers().await
     }
 
     async fn leave(&mut self, server_id: Uuid) -> Result<(), End> {
         self.present.remove(&server_id);
+        self.talkers.remove(&server_id);
         self.access.remove(&server_id);
         self.cursors.remove(&server_id);
         self.wire.send(&ToApp::Removed { server_id }).await

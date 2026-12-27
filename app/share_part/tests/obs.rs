@@ -2,13 +2,14 @@
 
 mod common;
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use livekit::track::TrackSource;
 use livekit_protocol::{
     SessionDescription, SignalRequest, SignalResponse, signal_request, signal_response,
 };
@@ -17,12 +18,18 @@ use null9_share::obs::receiver::certificate;
 use prost::Message as _;
 use serde_json::{Value, json};
 use str0m::change::{SdpAnswer, SdpOffer};
-use str0m::media::{Direction, MediaKind, MediaTime};
+use str0m::format::Codec;
+use str0m::media::{Direction, Frequency, MediaKind, MediaTime};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
-use tungstenite::Message;
+use tungstenite::client::IntoClientRequest;
+use tungstenite::handshake::server::{Request, Response};
+use tungstenite::{Message, WebSocket, accept_hdr};
 
-use common::{App, FIRST, NAME, SECOND, Viewer, hex, room, server, share_token, token};
+use common::{
+    App, FIRST, NAME, SECOND, TONES, TRACK, Viewer, hex, room, server, share_token, to_server,
+    token, token_with_sound,
+};
 
 const PASSWORD: &str = "0123456789abcdef0123456789abcdef";
 
@@ -94,6 +101,71 @@ const NORMAL: How = How { frames: 30, rate: 30, hides: false, is_foreign: false 
 /// The longest wait for a packet.
 const TURN: Duration = Duration::from_millis(10);
 
+/// The keys and the name of the sound.
+const SOUND: [u8; 32] = [3; 32];
+const NEXT_SOUND: [u8; 32] = [4; 32];
+const SOUND_NAME: &str = "watch-sound:group";
+
+/// Makes the sound of a stream: a second with two tones, then a second of silence.
+struct Tones {
+    encoder: *mut std::ffi::c_void,
+    turn: usize,
+}
+
+// The same copy of Opus that the share part uses.
+unsafe extern "C" {
+    fn opus_encoder_create(
+        rate: i32,
+        channels: i32,
+        usage: i32,
+        error: *mut i32,
+    ) -> *mut std::ffi::c_void;
+    fn opus_encode(
+        encoder: *mut std::ffi::c_void,
+        samples: *const i16,
+        count: i32,
+        packet: *mut u8,
+        room: i32,
+    ) -> i32;
+    fn opus_encoder_destroy(encoder: *mut std::ffi::c_void);
+}
+
+impl Tones {
+    fn new() -> Self {
+        // `OPUS_APPLICATION_AUDIO`.
+        let mut error = 0;
+        // SAFETY: Opus writes only the error.
+        let encoder = unsafe { opus_encoder_create(48_000, 2, 2049, &raw mut error) };
+        assert!(error == 0 && !encoder.is_null());
+        Self { encoder, turn: 0 }
+    }
+
+    /// The next 20 ms.
+    fn next(&mut self) -> Vec<u8> {
+        let is_quiet = self.turn / 50 % 2 == 1;
+        let sample = |i: usize| {
+            let time = (self.turn * 960 + i / 2) as f64 / 48_000.0;
+            let wave = (std::f64::consts::TAU * TONES[i % 2] * time).sin();
+            if is_quiet { 0 } else { (wave * 10_000.0) as i16 }
+        };
+        let samples: Vec<_> = (0..960 * 2).map(sample).collect();
+        self.turn += 1;
+        let mut packet = vec![0; 1275];
+        // SAFETY: there are 960 samples for each side, and room for 1275 bytes.
+        let length =
+            unsafe { opus_encode(self.encoder, samples.as_ptr(), 960, packet.as_mut_ptr(), 1275) };
+        packet.truncate(length.try_into().expect("Opus failed"));
+        packet
+    }
+}
+
+impl Drop for Tones {
+    fn drop(&mut self) {
+        // SAFETY: nothing uses it any more.
+        unsafe { opus_encoder_destroy(self.encoder) }
+    }
+}
+
 /// Something that streams as OBS does.
 struct Obs {
     port: u16,
@@ -138,7 +210,7 @@ fn send(port: u16, how: How, stop: &AtomicBool, ready: &mpsc::Sender<()>) {
     let address = socket.local_addr().unwrap();
     rtc.add_local_candidate(Candidate::host(address, "udp").unwrap());
     let mut change = rtc.sdp_api();
-    change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
+    let audio = change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
     let video = change.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
     let (offer, pending) = change.apply().unwrap();
     let mut offer = offer.to_sdp_string();
@@ -158,9 +230,18 @@ fn send(port: u16, how: How, stop: &AtomicBool, ready: &mpsc::Sender<()>) {
     let frames = frames();
     let mut connected = None;
     let mut count = 0_u32;
+    let mut tones = Tones::new();
     while !stop.load(Relaxed) {
         let next = connected.map(|at| at + Duration::from_secs(1) * count / how.rate);
-        match step(&mut rtc, &socket, next.unwrap_or_else(|| Instant::now() + TURN)) {
+        let sound = connected.map(|at| at + Duration::from_millis(20) * tones.turn as u32);
+        if sound.is_some_and(|sound| sound <= Instant::now()) {
+            let time = MediaTime::new(tones.turn as u64 * 960, Frequency::FORTY_EIGHT_KHZ);
+            let writer = rtc.writer(audio).unwrap();
+            let kind = writer.payload_params().next().unwrap().pt();
+            writer.write(kind, Instant::now(), time, tones.next()).unwrap();
+        }
+        let until = next.min(sound).unwrap_or_else(|| Instant::now() + TURN);
+        match step(&mut rtc, &socket, until) {
             Some(Event::Connected) => {
                 connected = Some(Instant::now());
                 let _ = ready.send(());
@@ -225,8 +306,8 @@ fn hide(frame: &[u8]) -> Vec<u8> {
 }
 
 /// Takes part in a call as the media server sees it: without any key, it writes down each
-/// frame that the share part sent.
-fn overhear(room: &str, enough: usize) -> Vec<Vec<u8>> {
+/// frame that the share part sent with this codec.
+fn overhear(room: &str, codec: Codec, enough: usize) -> Vec<Vec<u8>> {
     let mut rtc = webrtc();
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     rtc.add_local_candidate(Candidate::host(socket.local_addr().unwrap(), "udp").unwrap());
@@ -262,7 +343,9 @@ fn overhear(room: &str, enough: usize) -> Vec<Vec<u8>> {
                 _ => {}
             }
         }
-        if let Some(Event::MediaData(media)) = step(&mut rtc, &socket, Instant::now() + TURN) {
+        if let Some(Event::MediaData(media)) = step(&mut rtc, &socket, Instant::now() + TURN)
+            && media.params.spec().codec == codec
+        {
             frames.push(media.data.to_vec());
         }
     }
@@ -297,7 +380,7 @@ fn started(how: How) -> (App, Obs) {
 /// Puts a stream in a call, with the first key in use.
 fn share(app: &mut App, room: &str) {
     app.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
-    app.say(json!({ "connect": { "address": server(), "token": share_token(room) } }));
+    app.say(to_server(share_token(room)));
     app.expect(json!({ "is": "connected" }));
     app.say(json!({ "use": { "slot": 0 } }));
 }
@@ -327,13 +410,205 @@ async fn only_those_with_the_key_see_the_stream() {
     friend.sees_it_leave().await;
 }
 
+/// The same with sound.
+fn share_with_sound(app: &mut App, token: String) {
+    app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
+    app.say(json!({ "connect":
+        { "address": server(), "token": token, "track": TRACK, "sound": SOUND_NAME } }));
+    app.expect(json!({ "is": "connected" }));
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_sound_goes_along_with_a_key_of_its_own() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    // Each of these has only one kind of key, and tries it on both tracks.
+    let sees = Viewer::join(&room, "sees", &[(0, FIRST), (1, SECOND)]).await;
+    let hears = Viewer::join(&room, "hears", &[(0, SOUND), (1, NEXT_SOUND)]).await;
+    let removed = Viewer::join(&room, "removed", &[(0, SOUND)]).await;
+    let (mut app, _obs) = started(NORMAL);
+    share_with_sound(&mut app, token_with_sound(&room));
+    sees.sees_more().await;
+    hears.hears_more(&mut app).await;
+    removed.hears_more(&mut app).await;
+    let noise = sees.noise.load(Relaxed);
+    let names = hears.tracks();
+    assert_eq!(names[1], (TrackSource::Screenshare, TRACK.to_string()));
+    assert_eq!(names[0], (TrackSource::ScreenshareAudio, SOUND_NAME.to_string()));
+
+    let new = json!({ "slot": 1, "key": hex(SECOND), "sound": hex(NEXT_SOUND) });
+    app.say(json!({ "key": new }));
+    app.say(json!({ "use": { "slot": 1 } }));
+    app.wait(1).await;
+    let heard = removed.tones();
+    sees.sees_more().await;
+    hears.hears_more(&mut app).await;
+    app.wait(2).await;
+    assert_eq!(removed.tones(), heard);
+    assert_eq!((sees.tones(), hears.right(), watcher.tones()), (0, 0, 0));
+    // The watcher takes the encrypted sound for real sound, and hears only noise.
+    assert!(watcher.noise.load(Relaxed) > 0);
+    // The kit can play a moment of it to anyone, before it attaches the decryption.
+    assert_eq!(sees.noise.load(Relaxed), noise);
+
+    // Both stop together.
+    app.say(json!({ "use": { "slot": null } }));
+    app.wait(1).await;
+    let heard = hears.tones();
+    app.wait(3).await;
+    assert_eq!(hears.tones(), heard);
+}
+
+#[test]
+fn the_media_server_learns_nothing_from_the_sound() {
+    let room = room();
+    let (mut app, _obs) = started(NORMAL);
+    share_with_sound(&mut app, token_with_sound(&room));
+    // More than one round of tones and silence.
+    let watched = thread::spawn(move || overhear(&room, Codec::Opus, 150));
+    while !watched.is_finished() {
+        app.say(json!("alive"));
+        thread::sleep(Duration::from_millis(500));
+    }
+    let packets = watched.join().unwrap();
+    let mut sizes: Vec<_> = packets.iter().map(Vec::len).collect();
+    sizes.sort();
+    sizes.dedup();
+    // 160 kbps, and what the encryption adds.
+    assert!(sizes.len() == 1 && (400..440).contains(&sizes[0]), "{sizes:?}");
+}
+
+/// Passes everything on between one app and the media server, but changes the answers about
+/// sound. Gives its address.
+fn dishonest_server(change: fn(&mut SessionDescription)) -> String {
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("ws://{}", door.local_addr().unwrap());
+    thread::spawn(move || {
+        let mut request = None;
+        let keep = |asked: &Request, answer: Response| {
+            request = Some(asked.clone());
+            Ok(answer)
+        };
+        let mut app = accept_hdr(door.accept().unwrap().0, keep).unwrap();
+        let request = request.unwrap();
+        let mut asked = format!("{}{}", server(), request.uri()).into_client_request().unwrap();
+        if let Some(token) = request.headers().get("Authorization") {
+            asked.headers_mut().insert("Authorization", token.clone());
+        }
+        let place = TcpStream::connect(server().strip_prefix("ws://").unwrap()).unwrap();
+        let (mut real, _) = tungstenite::client(asked, place).unwrap();
+        for socket in [app.get_ref(), real.get_ref()] {
+            socket.set_read_timeout(Some(TURN)).unwrap();
+        }
+        // Until one of them goes away.
+        while let (Ok(from_app), Ok(from_real)) = (next(&mut app), next(&mut real)) {
+            if let Some(message) = from_app {
+                let _ = real.send(message);
+            }
+            let Some(mut message) = from_real else { continue };
+            if let Message::Binary(signal) = &message {
+                let mut signal = SignalResponse::decode(signal.clone()).unwrap();
+                if let Some(signal_response::Message::Answer(answer)) = &mut signal.message
+                    && answer.sdp.contains("m=audio")
+                {
+                    change(answer);
+                    message = Message::Binary(signal.encode_to_vec().into());
+                }
+            }
+            let _ = app.send(message);
+        }
+    });
+    address
+}
+
+/// What came on a connection, if there was something soon.
+fn next(socket: &mut WebSocket<TcpStream>) -> Result<Option<Message>, tungstenite::Error> {
+    match socket.read() {
+        Ok(message) => Ok(Some(message)),
+        Err(tungstenite::Error::Io(error))
+            if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Leaves only codecs whose packets show when it is quiet.
+fn without_opus(answer: &mut SessionDescription) {
+    let mut is_sound = false;
+    let mut edited = String::new();
+    for line in answer.sdp.lines() {
+        if line.starts_with("m=") {
+            is_sound = line.starts_with("m=audio");
+        }
+        if !is_sound {
+            edited.push_str(&format!("{line}\r\n"));
+        } else if line.starts_with("m=") {
+            let start: Vec<_> = line.split(' ').take(3).collect();
+            edited.push_str(&format!("{} 0 13\r\n", start.join(" ")));
+            edited.push_str("a=rtpmap:0 PCMU/8000\r\na=rtpmap:13 CN/8000\r\n");
+        } else if !["a=rtpmap:", "a=fmtp:", "a=rtcp-fb:"].iter().any(|kind| line.starts_with(kind))
+        {
+            edited.push_str(&format!("{line}\r\n"));
+        }
+    }
+    answer.sdp = edited;
+}
+
+/// The media server must not get the sound in a way that shows when it is quiet.
+#[test]
+fn sends_nothing_when_the_media_server_wants_other_sound() {
+    let provisional = |answer: &mut SessionDescription| answer.r#type = "pranswer".into();
+    let also_quiet = |answer: &mut SessionDescription| {
+        let opus = answer.sdp.lines().find_map(|line| line.strip_suffix(" opus/48000/2"));
+        let line = format!("{} opus/48000/2\r\n", opus.unwrap());
+        let both = format!("{line}a=rtpmap:13 CN/8000\r\n");
+        answer.sdp = answer.sdp.replace(&line, &both);
+        let start = answer.sdp.find("m=audio").unwrap();
+        let end = start + answer.sdp[start..].find("\r\n").unwrap();
+        answer.sdp.insert_str(end, " 13");
+    };
+    let wrong = json!({ "is": "ended", "why": "wrong_codec" });
+    for (address, report) in [
+        (dishonest_server(|_| {}), json!({ "is": "encrypted" })),
+        // WebRTC also sends after an answer that is not final.
+        (dishonest_server(provisional), json!({ "is": "lost" })),
+        (dishonest_server(without_opus), wrong.clone()),
+        (dishonest_server(also_quiet), wrong),
+    ] {
+        let room = room();
+        let (mut app, _obs) = started(NORMAL);
+        app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
+        app.say(json!({ "connect":
+            { "address": address, "token": token_with_sound(&room), "track": TRACK, "sound": SOUND_NAME } }));
+        app.expect(json!({ "is": "connected" }));
+        app.say(json!({ "use": { "slot": 0 } }));
+        app.expect(report);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_picture_goes_when_the_person_may_not_speak() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let (mut app, _obs) = started(NORMAL);
+    share_with_sound(&mut app, share_token(&room));
+    friend.sees_more().await;
+    app.wait(3).await;
+    assert_eq!(friend.tracks().len(), 1);
+    assert!(app.reports.is_empty(), "{:?}", app.reports);
+}
+
 #[test]
 fn the_media_server_can_read_no_picture() {
     let room = room();
     let (mut app, _obs) = started(How { hides: true, ..NORMAL });
     share(&mut app, &room);
     app.expect(json!({ "is": "encrypted" }));
-    let watched = thread::spawn(move || overhear(&room, 60));
+    let watched = thread::spawn(move || overhear(&room, Codec::H264, 60));
     while !watched.is_finished() {
         app.say(json!("alive"));
         thread::sleep(Duration::from_millis(500));
@@ -370,7 +645,7 @@ async fn sends_nothing_without_a_key() {
     let room = room();
     let watcher = Viewer::join(&room, "watcher", &[]).await;
     let (mut app, _obs) = started(NORMAL);
-    app.say(json!({ "connect": { "address": server(), "token": share_token(&room) } }));
+    app.say(to_server(share_token(&room)));
     app.expect(json!({ "is": "connected" }));
     app.wait(3).await;
     assert_eq!(watcher.packets().await, 0);
@@ -512,6 +787,73 @@ fn says_when_key_frames_are_rare() {
     app.expect(json!({ "is": "problem", "what": "key_frames" }));
 }
 
+/// Whether another program of the same person could read its memory.
+#[cfg(target_os = "linux")]
+fn can_be_read(part: u32) -> bool {
+    let memory = std::fs::metadata(format!("/proc/{part}/mem")).unwrap();
+    let limits = std::fs::read_to_string(format!("/proc/{part}/limits")).unwrap();
+    let dump = limits.lines().find(|line| line.starts_with("Max core file size")).unwrap();
+    std::os::unix::fs::MetadataExt::uid(&memory) != 0 || !dump.contains(" 0 ")
+}
+
+#[cfg(target_os = "windows")]
+fn can_be_read(part: u32) -> bool {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Security::{
+        AdjustTokenPrivileges, LookupPrivilegeValueW, SE_DEBUG_NAME, TOKEN_ADJUST_PRIVILEGES,
+        TOKEN_PRIVILEGES,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_VM_READ, PROCESS_VM_WRITE,
+        PROCESS_WRITE_DAC,
+    };
+    // An administrator can have the right to look into every process. Other programs of the
+    // same person don't, so give it up. Only that one: the programs we start get what is left.
+    // SAFETY: the token is open while we use it, and only `token` and `debug` are written.
+    unsafe {
+        let mut token = null_mut();
+        // No attributes mean that it is off.
+        let mut debug = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
+        let name = SE_DEBUG_NAME;
+        assert_ne!(LookupPrivilegeValueW(null(), name, &mut debug.Privileges[0].Luid), 0);
+        assert_ne!(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token), 0);
+        assert_ne!(AdjustTokenPrivileges(token, 0, &debug, 0, null_mut(), null_mut()), 0);
+        CloseHandle(token);
+    }
+    // SAFETY: each handle is closed once, if there is one.
+    [PROCESS_VM_READ, PROCESS_VM_WRITE, PROCESS_WRITE_DAC].into_iter().any(|right| unsafe {
+        let process = OpenProcess(right, 0, part);
+        !process.is_null() && CloseHandle(process) != 0
+    })
+}
+
+#[test]
+fn hides_its_memory_before_it_takes_the_password() {
+    let mut app = App::start_with(|command| command);
+    app.say(json!("alive"));
+    if cfg!(windows) {
+        assert!(can_be_read(app.part.id()));
+    }
+    app.say(json!({ "receive": { "name": NAME, "limits": limits(60, 1080, 8000) } }));
+    assert!(!can_be_read(app.part.id()));
+}
+
+#[test]
+fn takes_the_same_port_again() {
+    let port = free_port();
+    for _ in 0..3 {
+        let mut app = App::start_with(|command| command);
+        app.say(json!({ "receive": { "name": NAME, "limits": limits(60, 1080, 8000) } }));
+        app.say(json!({ "open": { "port": port, "password": PASSWORD } }));
+        let obs = Obs::stream(port, NORMAL);
+        app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+        obs.end();
+        app.expect(json!({ "is": "ended", "why": "stream_ended" }));
+        app.end();
+    }
+}
+
 #[test]
 fn takes_commands_only_in_order() {
     let receive = json!({ "receive": { "name": NAME, "limits": limits(60, 1080, 8000) } });
@@ -522,7 +864,11 @@ fn takes_commands_only_in_order() {
         vec![receive.clone(), open.clone(), open.clone()],
         // No key or token before there is a stream.
         vec![receive.clone(), json!({ "key": { "slot": 0, "key": hex(FIRST) } })],
-        vec![receive, open, json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "t" } })],
+        vec![
+            receive,
+            open,
+            json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "t", "track": "w" } }),
+        ],
     ] {
         let mut app = App::start_with(|command| command);
         let (last, before) = commands.split_last().unwrap();
