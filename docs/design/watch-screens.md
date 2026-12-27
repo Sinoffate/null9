@@ -59,16 +59,29 @@ Someone in another call keeps it. The call panel says what they watch and whom t
 
 ![The same on Android](android-watch-not-available.png)
 
+![The share is full](desktop-watch-full.png)
+
+![The same on Android](android-watch-full.png)
+
+![The person who shares took them out](desktop-watch-taken-out.png)
+
 | When | It says | It offers |
 | --- | --- | --- |
 | No picture yet | "Checking encryption", as in the picture | Cancel |
 | Not let in after 10 seconds | "This share is not available", as in the picture | Try again, Join voice, Close |
+| No place is free for people outside the call | "This share is full", as in the picture | Try again, Join voice, Close |
+| The person who shares took them out | "Mako took you out of this share", as in the picture | Close |
 | The share ended | "Mako stopped sharing" | Close. It closes by itself after 10 seconds |
 | The person lost access, or a moderator took them out | "You can't watch this any more" | Close |
 | The key changes, or the connection is lost for a moment | "Reconnecting", over the last picture, which is made dark | Stop watching |
 
 - "Not available" gives both possible reasons, because the app can't tell them apart. It
   never says that Mako refused, and Mako is not told that someone tried.
+- Someone who leaves the call while the share is full gets "This share is full" in place of
+  the picture. The app does not ask before they leave. "Join voice" brings the picture back.
+- After being taken out, "Watch" beside Mako becomes the word "Sharing" until a new share
+  starts. Someone in the call stays in it, and the message leaves out "You can still join
+  voice".
 - "Join voice" shows only to those who are not in that call.
 
 ## The person who shares
@@ -83,6 +96,17 @@ Someone in another call keeps it. The call panel says what they watch and whom t
   opens the list.
 - Someone who starts to watch makes no sound and no message. Only the number changes, and a
   screen reader does not read it out.
+
+- "Take out" stands on each row, and a screen reader says "Take Dax out of this share". On
+  phones it is the same list, with buttons 48 high.
+
+![The question before a viewer is taken out](desktop-watch-take-out.png)
+
+- The question comes first, because it can't be undone during the share. Enter never presses
+  "Take out", and Cancel goes back to the list.
+- For someone in the call it adds "Dax stays in voice".
+- The row says "Taking out" until they are out, and then goes away. The app sends no picture
+  to anyone in that time, so the others see "Reconnecting" if it takes longer than a moment.
 
 ![A question about a device with a warning](desktop-watch-question.png)
 
