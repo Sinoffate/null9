@@ -67,13 +67,17 @@ class _ChannelSettingsState extends State<_ChannelSettings> {
     final topic = _topic.text.trim();
     final hasName = name != old.name;
     final hasTopic = topic != old.topic;
-    final hasLook = _look != (emoji: old.emoji, color: old.color);
+    final hasEmoji = _look.emoji != old.emoji;
+    final hasColour = _look.color != old.color;
     final hasSound = _sound != old.sound;
-    if (!hasName && !hasTopic && !hasLook && !hasSound) return null;
+    if (![hasName, hasTopic, hasEmoji, hasColour, hasSound].contains(true)) {
+      return null;
+    }
     return ChannelChange(
       name: hasName ? name : null,
       topic: hasTopic ? topic : null,
-      look: hasLook ? _look : null,
+      emoji: hasEmoji ? (text: _look.emoji) : null,
+      color: hasColour ? (value: _look.color) : null,
       sound: hasSound ? _sound : null,
     );
   }

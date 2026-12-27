@@ -106,6 +106,17 @@ void main() {
     expect(sent().last, 'save null text {"emoji":null,"color":null}');
   });
 
+  testDesktop('a new color leaves the emoji to others', (tester) async {
+    app.api.serverList = [_server(emoji: '🎮')];
+    await app.open(tester);
+    await tester.tap(row('games'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Settings for games'));
+    await tapOn(tester, find.byTooltip('Sky'));
+    await tapOn(tester, button('Save'));
+    expect(sent(), ['save null text {"color":"#7fd4ff"}']);
+  });
+
   testDesktop('only who manages the channel can choose it', (tester) async {
     app.api.serverList = [
       _server(emoji: '🎮', held: {'view_channel', 'connect'}),
