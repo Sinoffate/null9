@@ -196,7 +196,8 @@ async fn it_always_follows_its_group(db: PgPool) {
     s.ann.put(&format!("{one}/overrides/members/{}", s.cat.id), limit.clone()).await.ok(409);
     s.ann.patch(&one, json!({ "follows_group": false })).await.ok(409);
     s.ann.patch(&one, json!({ "group_id": null })).await.ok(409);
-    s.ann.patch(&one, json!({ "position": 1, "group_id": s.group })).await.ok(204);
+    s.ann.patch(&one, json!({ "after": null })).await.ok(409);
+    s.ann.patch(&one, json!({ "group_id": s.group })).await.ok(204);
     s.set_everyone(limit).await;
     let may = s.seen(&s.cat, &channel).await["permissions"].clone();
     let may = may.as_array().unwrap();

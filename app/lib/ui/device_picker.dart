@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../call/call_service.dart';
+import 'device_watch.dart';
 
 /// A menu of microphones or speakers. Shows nothing when there is no choice.
 class DevicePicker extends StatefulWidget {
@@ -20,31 +21,32 @@ class DevicePicker extends StatefulWidget {
 }
 
 class _DevicePickerState extends State<DevicePicker> {
-  List<AudioDevice> _devices = const [];
+  late final _watch = DeviceWatch(() => widget.load(), () => setState(() {}));
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _watch;
   }
 
-  // Runs again each time the menu opens, for devices plugged in since.
-  Future<void> _load() async {
-    final devices = await widget.load();
-    if (mounted) setState(() => _devices = devices);
+  @override
+  void dispose() {
+    _watch.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_devices.isEmpty) return const SizedBox.shrink();
+    final devices = _watch.devices;
+    if (devices.isEmpty) return const SizedBox.shrink();
     return MenuAnchor(
-      onOpen: _load,
       menuChildren: [
-        for (final device in _devices)
-          MenuItemButton(
-            onPressed: () => widget.onPicked(device),
-            child: Text(device.name),
-          ),
+        for (final device in devices)
+          if (!device.isSystemChoice)
+            MenuItemButton(
+              onPressed: () => widget.onPicked(device),
+              child: Text(device.name),
+            ),
       ],
       builder: (context, menu, _) => OutlinedButton(
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),

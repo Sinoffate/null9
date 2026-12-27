@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")"
 
+lk_server=$(sed -n 's/^ *image: \(livekit.*\)/\1/p' compose.yaml)
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
 if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e settings.env ]; then
@@ -34,7 +35,17 @@ passed=false
 clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
+    twins del || true
     rm -rf .env secrets files settings.env "$work"
+}
+# Two network interfaces with one address, which nothing else uses.
+twins() {
+    # shellcheck disable=SC2016
+    docker run --rm --network host --cap-add NET_ADMIN --entrypoint sh "$lk_server" -c '
+        for name in null9-twin-a null9-twin-b; do
+            ip link "$0" "$name" type bridge || exit 1
+            [ "$0" = del ] || { ip addr add 192.0.2.10/32 dev "$name" && ip link set "$name" up; } || exit 1
+        done' "$1" 2>/dev/null
 }
 trap clean_up EXIT
 trap 'exit 1' INT TERM
@@ -137,6 +148,10 @@ if ./setup.sh localhost < /dev/null | grep -q NULL9_HOST_CONTACT || [ "$answers"
     echo "FAIL: setup.sh did not keep the answers" >&2
     exit 1
 fi
+# Unraid can give a second interface the machine's own address. The media server must still
+# start.
+docker pull -q "$lk_server" >/dev/null
+twins add || { echo "FAIL: could not add two interfaces with one address" >&2; exit 1; }
 docker compose up -d --build --quiet-pull --wait --wait-timeout 120
 
 # "localhost" gets a certificate from Caddy's own test authority.
@@ -148,7 +163,7 @@ until docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/
     [ "$tries" -lt 30 ] || { echo "FAIL: the server did not start in 30 seconds" >&2; exit 1; }
     sleep 1
 done
-echo "ok: starts with HTTPS"
+echo "ok: starts with HTTPS, also when two network interfaces have the same address"
 
 curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
