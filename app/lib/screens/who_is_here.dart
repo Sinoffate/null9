@@ -238,6 +238,11 @@ class _WhoIsHere extends StatelessWidget {
                 _Check("The server isn't given the keys.", passes: hasKeys),
               ],
             ),
+            Text(
+              'This is about sound and pictures. The server can read what you '
+              'write in channels, the chat of a stream and its title.',
+              style: TextStyle(fontSize: 14, height: 1.5, color: palette.muted),
+            ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

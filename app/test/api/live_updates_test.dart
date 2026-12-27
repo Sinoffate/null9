@@ -131,8 +131,16 @@ void main() {
           'ben': <String, Object?>{},
         },
       },
+      'streams': {
+        'c': {
+          'm1': {'user_id': 'cleo', 'watch_group': 'i'},
+        },
+      },
     });
     await tester.pump();
+    expect((updates.last as LivePresence).streams, {
+      'c': {'m1': (userId: 'cleo', watchGroup: 'i')},
+    });
     final calls = (updates.last as LivePresence).calls['c']!;
     expect(calls['ann']!.watchGroups, ['g', 'h']);
     expect(calls['ben']!.watchGroups, isEmpty);

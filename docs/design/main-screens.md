@@ -328,6 +328,23 @@ text channel can stay open beside it, and people choose which one.
   decrypted, joins nothing and gets no key.
 - Phones have full screen only.
 
+### Streams without voice
+
+[Streams](../streams.md) has the pictures and the rules. What the screens do:
+
+- "Streams" stands above "Threads" in the list of channels, and says how many are live. An
+  older server has no streams, and then the entry is not there.
+- The page lists the streams that run, then those that ended. A stream of a channel that the
+  person may see but not join has its chat and no "Watch".
+- Starting one asks for a title, the voice channel, and what to share. It says who will see
+  the title and the chat, and that the microphone stays off.
+- The picture has the chat beside it, and the viewers behind a tab there. On a phone the
+  chat is below the picture. The keyboard takes the place of the picture if it must.
+- While this device streams, a panel above the call bar says so on every screen, with
+  "Stop streaming". Its chat stays beside the channel that the person reads.
+- "Encrypted" stands with the picture only. Above the chat it says that the server can read
+  the chat and the title.
+
 ### The details of a stream
 
 ![The connection of a stream and who watches it](desktop-stream-details.png)

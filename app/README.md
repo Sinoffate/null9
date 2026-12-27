@@ -135,6 +135,9 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   `people_in_call.dart` says who is who, by the keys that each sound uses.
   `microphone_access.dart` asks the system whether Null9 may use the microphone. On Windows,
   `windows_microphone.dart` opens it for a moment to find out.
+- `lib/call/stream_sender.dart` sends a stream, over a connection of its own that is not part
+  of any call. `lib/state/streams.dart` knows the streams of each server and tells it about
+  ours. The chat of a stream is a thread, so `timeline.dart` holds it.
 - `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
@@ -288,7 +291,7 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Six tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+Seven tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
@@ -302,6 +305,8 @@ with `null9-server create-admin ann` first.
   It needs the same as `private_call_test.dart`, and a screen of 1920 by 1080 with something
   that moves. All of it signs up more people than a Null9 server allows at once, so parts of
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
+- `stream_test.dart` streams without joining voice, and joins and leaves voice meanwhile. It
+  needs the same as `watch_share_test.dart`.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
   picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
   the packets, which needs root and `iptables`.
