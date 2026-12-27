@@ -26,6 +26,7 @@ mod spacers;
 mod streams;
 mod talking;
 mod temporary;
+mod themes;
 mod timeouts;
 mod typing;
 mod upload_test;
