@@ -33,6 +33,7 @@ using hw_share::Check;
 using hw_share::Encoder;
 using hw_share::Failure;
 using hw_share::Frame;
+using hw_share::Look;
 using hw_share::NvencSettings;
 using hw_share::Wanted;
 using Microsoft::WRL::ComPtr;
@@ -47,8 +48,8 @@ void Expect(bool is_right, const char* what) {
 }
 
 // Something like a desktop with a game on it: text that scrolls on the left, a detailed
-// landscape that turns and comes closer at the top right, soft colors below it, and a corner
-// with noise, which nothing can encode well.
+// landscape that turns and comes closer at the top right, with leaves flying over it, and soft
+// colors below.
 constexpr char kScene[] = R"(
 cbuffer Settings : register(b0) {
   float2 size;
@@ -68,13 +69,13 @@ float Random(float2 at) {
 float Landscape(float2 at) {
   float result = 0;
   float part = 0.5;
-  for (int i = 0; i < 6; ++i) {
+  for (int i = 0; i < 7; ++i) {
     float2 cell = floor(at);
     float2 between = smoothstep(0, 1, at - cell);
     result += part * lerp(lerp(Random(cell), Random(cell + float2(1, 0)), between.x),
                           lerp(Random(cell + float2(0, 1)), Random(cell + 1), between.x),
                           between.y);
-    part *= 0.6;
+    part *= 0.7;
     at = at * 2.03 + 17;
   }
   return result;
@@ -93,10 +94,10 @@ float4 Scene(float4 place : SV_Position) : SV_Target {
     float turn = frame * 0.004;
     seen = float2(seen.x * cos(turn) - seen.y * sin(turn),
                   seen.x * sin(turn) + seen.y * cos(turn));
-    float light = Landscape(seen + float2(frame * 0.05, 100));
+    float light = saturate(Landscape(seen + float2(frame * 0.15, 100)) * 0.7);
+    float leaf = Landscape(seen * 1.5 + float2(50 - frame * 0.25, frame * 0.17));
+    if (leaf > 1.05) light = saturate((leaf - 0.8) * 1.5);
     color = float3(light * 0.9, light, light * light);
-  } else if (at.x > 0.8 && at.y > 0.8) {
-    color = Random(floor(place.xy / 2) + fmod(frame, 61));
   }
   return float4(color, 1);
 }
@@ -419,6 +420,7 @@ void CheckPictures(ID3D11Device* device, const Open& open) {
   constexpr int kAskAt = 45;
   Scene scene(device, kWanted.width, kWanted.height);
   const auto encoder = MustOpen(open, device, kWanted);
+  std::printf("  %ls\n", encoder->name().c_str());
 
   std::map<int64_t, std::vector<uint8_t>> drawn;
   std::vector<Frame> frames;
@@ -456,7 +458,8 @@ void CheckPictures(ID3D11Device* device, const Open& open) {
   Expect(keys == " 0 " + std::to_string(kAskAt), "key frames have to come when asked for only");
   double text = 0;
   double landscape = 0;
-  double all = 0;
+  // Just after the start, when everything is new.
+  double first_text = -1;
   for (const auto& [time, original] : drawn) {
     const auto& picture = original;
     const auto& decoded = decoder.pictures[time];
@@ -465,19 +468,25 @@ void CheckPictures(ID3D11Device* device, const Open& open) {
       return Likeness(picture, decoded, kWanted.width, kWanted.height, area) /
              static_cast<double>(drawn.size());
     };
-    text += likeness(kText);
+    const double part = likeness(kText);
+    if (first_text < 0) first_text = part * static_cast<double>(drawn.size());
+    text += part;
     landscape += likeness(kLandscape);
-    all += likeness({0, 0, 1, 1});
   }
   size_t bytes = 0;
+  size_t largest = 0;
   // Two encoders with the same mark gave exactly the same frames.
   uint32_t mark = 2166136261;
   for (const Frame& frame : frames) {
     bytes += frame.data.size();
+    largest = std::max(largest, frame.data.size());
     for (const uint8_t byte : frame.data) mark = (mark ^ byte) * 16777619;
   }
-  std::printf("  text %.2f dB, landscape %.2f, all %.2f, %.0f kbps, mark %08x\n", text, landscape,
-              all, static_cast<double>(bytes) * 8 * kWanted.frame_rate / kCount / 1000, mark);
+  std::printf("  text %.2f dB (at first %.2f), landscape %.2f, %.0f kbps, largest frame %zu KB, "
+              "mark %08x\n",
+              text, first_text, landscape,
+              static_cast<double>(bytes) * 8 * kWanted.frame_rate / kCount / 1000,
+              largest / 1000, mark);
   Expect(text > 22 && landscape > 22, "the decoded picture has to look like the drawn one");
 }
 
@@ -605,21 +614,27 @@ void TestNvenc(IDXGIAdapter1* adapter) {
       NvencSettings settings;
       settings.preset = preset;
       settings.is_for_quality = is_for_quality;
-      const auto name = "NVENC P" + std::to_string(preset) +
-                        (is_for_quality ? ", tuned for quality" : ", tuned for low delay");
-      TestCard(adapter, name.c_str(), Nvenc(settings), preset == hw_share::kBestPreset);
+      TestCard(adapter, is_for_quality ? "For quality" : "For a low delay", Nvenc(settings),
+               preset == hw_share::kBestPreset && is_for_quality);
     }
-    NvencSettings settings;
-    settings.is_for_quality = is_for_quality;
-    settings.favors_smooth_parts = false;
-    TestCard(adapter, "NVENC P4, same bits for smooth parts", Nvenc(settings), false);
-    settings.favors_smooth_parts = true;
-    settings.looks_closely = true;
-    TestCard(adapter, "NVENC P4, looks closely", Nvenc(settings), false);
-    settings.looks_closely = false;
-    settings.frames_in_buffer = 30;
-    TestCard(adapter, "NVENC P4, larger buffer", Nvenc(settings), false);
   }
+  const auto change = [&](const std::string& what, auto apply) {
+    NvencSettings settings;
+    apply(settings);
+    TestCard(adapter, what.c_str(), Nvenc(settings), false);
+  };
+  for (const int frames : {1, 3, 15, 30, 60}) {
+    change("Buffer of " + std::to_string(frames) + " frames",
+           [&](NvencSettings& settings) { settings.frames_in_buffer = frames; });
+  }
+  change("No look", [](NvencSettings& settings) { settings.look = Look::kNone; });
+  change("Look at a quarter", [](NvencSettings& settings) { settings.look = Look::kAtQuarter; });
+  change("Look at the whole", [](NvencSettings& settings) { settings.look = Look::kAtWhole; });
+  change("Favors smooth parts",
+         [](NvencSettings& settings) { settings.favors_smooth_parts = true; });
+  change("Favors still parts",
+         [](NvencSettings& settings) { settings.favors_still_parts = true; });
+  change("4 references", [](NvencSettings& settings) { settings.references = 4; });
 }
 
 int Run() {
@@ -645,7 +660,7 @@ int Run() {
       }
       if (IsThere(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation)) {
         ++working;
-        TestCard(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation, true);
+        TestCard(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation, false);
       }
     });
   }

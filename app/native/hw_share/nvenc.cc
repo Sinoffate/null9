@@ -4,7 +4,9 @@
 #include <array>
 #include <chrono>
 #include <condition_variable>
+#include <cwchar>
 #include <deque>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -184,6 +186,16 @@ class Nvenc : public Encoder {
                                              tuning, &found),
             "NvEncGetEncodePresetConfigEx");
     config_ = found.presetCfg;
+    const auto& theirs = config_.encodeCodecConfig.h264Config;
+    swprintf(about_preset_, std::size(about_preset_),
+             L"look %d, smooth %d, still %d, ahead %d, P every %d, references %d, transform %d, "
+             L"entropy %d",
+             static_cast<int>(config_.rcParams.multiPass), config_.rcParams.enableAQ,
+             config_.rcParams.enableTemporalAQ, config_.rcParams.enableLookahead,
+             config_.frameIntervalP, theirs.maxNumRefFrames,
+             static_cast<int>(theirs.adaptiveTransformMode),
+             static_cast<int>(theirs.entropyCodingMode));
+    name_ += L" (" + std::wstring(about_preset_) + L")";
 
     settings_.version = NV_ENC_INITIALIZE_PARAMS_VER;
     settings_.encodeGUID = NV_ENC_CODEC_H264_GUID;
@@ -202,16 +214,21 @@ class Nvenc : public Encoder {
     config_.gopLength = NVENC_INFINITE_GOPLENGTH;
     config_.frameIntervalP = 1;
     config_.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
-    config_.rcParams.multiPass = chosen_.looks_closely
-                                     ? NV_ENC_TWO_PASS_FULL_RESOLUTION
-                                     : NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
+    constexpr NV_ENC_MULTI_PASS kLooks[] = {
+        NV_ENC_MULTI_PASS_DISABLED, NV_ENC_MULTI_PASS_DISABLED,
+        NV_ENC_TWO_PASS_QUARTER_RESOLUTION, NV_ENC_TWO_PASS_FULL_RESOLUTION};
+    if (chosen_.look != Look::kOfPreset) {
+      config_.rcParams.multiPass = kLooks[static_cast<int>(chosen_.look)];
+    }
     config_.rcParams.enableAQ = chosen_.favors_smooth_parts;
+    config_.rcParams.enableTemporalAQ = chosen_.favors_still_parts;
     config_.rcParams.enableLookahead = 0;
     config_.rcParams.zeroReorderDelay = 1;
     SetRate(wanted.kbps);
     auto& h264 = config_.encodeCodecConfig.h264Config;
     h264.idrPeriod = NVENC_INFINITE_GOPLENGTH;
     h264.repeatSPSPPS = 1;
+    if (chosen_.references) h264.maxNumRefFrames = chosen_.references;
     h264.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_DISABLED;
     // What the shaders make, and what the viewers' side expects.
     auto& about = h264.h264VUIParameters;
@@ -339,7 +356,8 @@ class Nvenc : public Encoder {
   }
 
   const NV_ENCODE_API_FUNCTION_LIST& nv_;
-  const std::wstring name_;
+  std::wstring name_;
+  wchar_t about_preset_[160] = {};
   const NvencSettings chosen_;
   void* encoder_ = nullptr;
   NV_ENC_CONFIG config_ = {};
