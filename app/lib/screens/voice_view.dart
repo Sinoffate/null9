@@ -6,10 +6,11 @@ import '../api/models.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../permissions/call_moderation.dart';
-import '../permissions/parts.dart' show attempt;
+import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
+import '../profiles/person_picture.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
@@ -99,6 +100,7 @@ class _Join extends StatelessWidget {
                 )
               // The error about this call has the button.
               else if (!_hasError) ...[
+                if (channel.sound.isForMusic) const _ForMusic(),
                 const Text(
                   'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
@@ -123,6 +125,14 @@ class _Join extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ForMusic extends StatelessWidget {
+  const _ForMusic();
+
+  @override
+  Widget build(BuildContext context) =>
+      const Muted('Music channel. Noise removal is off here.');
 }
 
 /// The call while this person is in it, or on their way in.
@@ -154,7 +164,7 @@ class _InCall extends StatelessWidget {
           child: Row(
             spacing: 19,
             children: [
-              Avatar(id: id, name: name),
+              PersonPicture(id: id, name: name, opensProfile: true),
               Expanded(
                 child: MergeSemantics(
                   child: Column(
@@ -246,6 +256,7 @@ class _InCall extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
+          if (state.isForMusic) const _ForMusic(),
           if (isJoining)
             const CallMessage(
               isError: false,
@@ -355,6 +366,8 @@ class _CallRoom extends StatelessWidget {
 
   /// Makes someone's row, or their tile.
   final Widget Function(int index, {required bool isTile}) person;
+
+  /// Stands above everything, so that nobody has to look for it.
   final Widget? above;
   final Widget below;
 
@@ -374,6 +387,26 @@ class _CallRoom extends StatelessWidget {
     builder: (context, box) {
       final width = box.maxWidth, height = box.maxHeight;
       if (pictures.isEmpty) return _tiles(width, height);
+      if (above case final above?) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: _gap,
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: height / 2),
+              child: SingleChildScrollView(child: above),
+            ),
+            Expanded(
+              child: _CallRoom(
+                people: people,
+                pictures: pictures,
+                person: person,
+                below: below,
+              ),
+            ),
+          ],
+        );
+      }
       final perRow = max(1, width ~/ _besideWidth);
       final rowHeight = 40 + MediaQuery.textScalerOf(context).scale(20);
       final belowHeight = min(height / 3, (people / perRow).ceil() * rowHeight);
@@ -400,7 +433,7 @@ class _CallRoom extends StatelessWidget {
                 screens,
                 SizedBox(
                   width: _besideWidth,
-                  child: ListView(children: [?above, ...rows, below]),
+                  child: ListView(children: [...rows, below]),
                 ),
               ],
             )
@@ -413,7 +446,6 @@ class _CallRoom extends StatelessWidget {
                   height: belowHeight,
                   child: ListView(
                     children: [
-                      ?above,
                       Wrap(children: rows),
                       below,
                     ],
@@ -533,10 +565,11 @@ class _Person extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.all(5),
-        child: Avatar(
+        child: PersonPicture(
           id: person.userId,
           name: person.name,
           size: isTile ? 64 : 38,
+          opensProfile: true,
         ),
       ),
     );

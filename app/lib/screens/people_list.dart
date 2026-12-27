@@ -3,11 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../permissions/models.dart';
 import '../permissions/ranks.dart';
+import '../profiles/person_picture.dart';
+import '../profiles/profile_window.dart';
 import '../state/channel_people.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
-import 'parts.dart';
 
 /// Who is on the server on screen, or who of them can see [channel]: first who is online,
 /// then who is not.
@@ -245,6 +246,7 @@ class _Person extends StatelessWidget {
         ? palette.roleOnList(role?.color) ?? palette.listText
         : palette.roleOnMain(role?.color) ?? palette.text;
     final isShort = palette.hasShortRows;
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
     final name = isMe ? '${member.displayName} (you)' : member.displayName;
     final username = '@${member.username}';
     // Says the role in words too, for whoever cannot tell the colours apart.
@@ -257,54 +259,65 @@ class _Person extends StatelessWidget {
     Widget line(String text, TextStyle style) =>
         Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
     final row = MergeSemantics(
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: isShort ? 3 : 5),
-        child: Row(
-          spacing: isShort ? 9 : 11,
-          children: [
-            // Only the picture, so that the name stays easy to read.
-            Opacity(
-              opacity: isDim ? 0.45 : 1,
-              child: Avatar(
-                id: member.id,
-                name: member.displayName,
-                size: isShort ? 24 : 30,
-              ),
-            ),
-            Expanded(
-              child: isShort
-                  ? Row(
-                      spacing: 6,
-                      children: [
-                        Expanded(
-                          child: Row(
-                            spacing: 6,
-                            children: [
-                              Flexible(flex: 3, child: line(name, big)),
-                              // Someone could take the name of another person,
-                              // but not their username.
-                              if (member.displayName.toLowerCase() !=
-                                  member.username.toLowerCase())
-                                Flexible(flex: 2, child: line(username, small)),
-                            ],
-                          ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: palette.corners,
+          onTap: () => showProfile(context, member.id),
+          child: Container(
+            constraints: BoxConstraints(minHeight: isTouch ? 48 : 0),
+            padding: EdgeInsets.symmetric(vertical: isShort ? 3 : 5),
+            child: Row(
+              spacing: isShort ? 9 : 11,
+              children: [
+                // Only the picture, so that the name stays easy to read.
+                Opacity(
+                  opacity: isDim ? 0.45 : 1,
+                  child: PersonPicture(
+                    id: member.id,
+                    name: member.displayName,
+                    size: isShort ? 24 : 30,
+                  ),
+                ),
+                Expanded(
+                  child: isShort
+                      ? Row(
+                          spacing: 6,
+                          children: [
+                            Expanded(
+                              child: Row(
+                                spacing: 6,
+                                children: [
+                                  Flexible(flex: 3, child: line(name, big)),
+                                  // Someone could take the name of another person,
+                                  // but not their username.
+                                  if (member.displayName.toLowerCase() !=
+                                      member.username.toLowerCase())
+                                    Flexible(
+                                      flex: 2,
+                                      child: line(username, small),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (role case final role?)
+                              ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 88),
+                                child: line(role.name, small),
+                              ),
+                          ],
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(name, style: big),
+                            Text(about, style: small),
+                          ],
                         ),
-                        if (role case final role?)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 88),
-                            child: line(role.name, small),
-                          ),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(name, style: big),
-                        Text(about, style: small),
-                      ],
-                    ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/screens/microphone_note.dart';
 import 'package:null9/screens/timeline_view.dart';
 import 'package:null9/stream_windows/stream_picture.dart';
 import 'package:null9/theme/look.dart';
@@ -150,10 +151,12 @@ void main() {
       WidgetTester tester, {
       String? talking,
       bool isShared = false,
+      MicrophoneProblem? problem,
     }) async {
       it.calls.state.value = CallState(
         phase: CallPhase.inCall,
         notPrivate: null,
+        microphoneProblem: problem,
         people: [
           for (final (id, name) in [
             ('ann', 'Ann'),
@@ -208,6 +211,34 @@ void main() {
       expect(find.text('Talking'), findsOneWidget);
       expect(tester.getRect(menu), before);
     });
+
+    for (final size in const [
+      Size(1280, 720),
+      Size(1440, 900),
+      Size(3440, 1400),
+    ]) {
+      testDesktop(
+        'a blocked microphone and people show with a screen at ${size.width}',
+        (tester) async {
+          await open(tester, size);
+          await call(
+            tester,
+            isShared: true,
+            problem: MicrophoneProblem.blocked,
+          );
+          final screen = tester.getRect(find.byType(StreamPicture));
+          expect(screen.height, greaterThan(150));
+          // In view, or a click would miss.
+          for (final button in [find.text('Open settings'), menu]) {
+            expect(button.hitTestable(), findsOneWidget);
+          }
+          expect(
+            tester.getRect(find.byType(MicrophoneNote)).bottom,
+            lessThan(screen.top),
+          );
+        },
+      );
+    }
 
     for (final (size, isBeside) in [
       (const Size(3440, 1400), true),

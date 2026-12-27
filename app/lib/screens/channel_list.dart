@@ -14,12 +14,13 @@ import '../permissions/models.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
+import '../profiles/person_picture.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'arrange_channels.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
-import 'parts.dart';
+import 'parts.dart' show flatIconButton;
 import 'server_dialogs.dart';
 import 'spacers.dart';
 import 'trust_sign.dart';
@@ -806,7 +807,7 @@ class _CallerRow extends StatelessWidget {
         child: Row(
           spacing: 8,
           children: [
-            Avatar(id: id, name: name, size: 22),
+            PersonPicture(id: id, name: name, size: 22),
             Expanded(
               child: Row(
                 spacing: 6,

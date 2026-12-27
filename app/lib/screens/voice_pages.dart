@@ -40,6 +40,7 @@ class _SoundPageState extends State<SoundPage> {
 
   /// Kept, because every new one would start listening again.
   Stream<double>? _level;
+  bool _isForMusic = false;
 
   @override
   void didChangeDependencies() {
@@ -58,9 +59,13 @@ class _SoundPageState extends State<SoundPage> {
   }
 
   void _onCall() {
-    final isInCall = _calls!.state.value.phase != CallPhase.idle;
-    if (isInCall == (_level != null)) return;
-    setState(() => _level = isInCall ? _calls!.microphoneLevel : null);
+    final state = _calls!.state.value;
+    final isInCall = state.phase != CallPhase.idle;
+    if (isInCall == (_level != null) && state.isForMusic == _isForMusic) return;
+    setState(() {
+      _isForMusic = state.isForMusic;
+      _level = isInCall ? _level ?? _calls!.microphoneLevel : null;
+    });
   }
 
   @override
@@ -75,6 +80,7 @@ class _SoundPageState extends State<SoundPage> {
         speakers: voice.calls.speakers,
         test: voice.test,
         callLevel: _level,
+        isForMusic: _isForMusic,
         sounds: TonePlayer.forThisSystem(),
         usesButton: voice.usesButton,
       ),
