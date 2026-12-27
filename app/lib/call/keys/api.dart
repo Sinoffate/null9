@@ -17,8 +17,20 @@ abstract class CallDevice implements RustOpaqueInterface {
 
   Uint8List keyPackage();
 
+  /// The device that [`CallDevice::save`] was called on. Refuses a damaged key.
+  static CallDevice load({
+    required String identity,
+    required List<int> saved,
+  }) => RustLib.instance.api.crateApiCallDeviceLoad(
+    identity: identity,
+    saved: saved,
+  );
+
   factory CallDevice({required String identity}) =>
       RustLib.instance.api.crateApiCallDeviceNew(identity: identity);
+
+  /// The device key, for the system's key store and nothing else. Overwrite it after use.
+  Uint8List save();
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CallGroup>>
@@ -62,6 +74,9 @@ abstract class CallGroup implements RustOpaqueInterface {
   Uint8List mediaKey({required String sender});
 
   List<CallMember> members();
+
+  /// Twelve groups of five digits that only this device and `other` can compare.
+  Uint32List personCode({required String other});
 
   CommitResult receiveCommit({
     required PlatformInt64 epoch,

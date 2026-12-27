@@ -6,6 +6,7 @@ use std::sync::Arc;
 use flutter_rust_bridge::frb;
 use null9_call_keys::{Call, Device, Error, Group, Identity, Outcome, Welcome};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 /// Why a message was refused, as far as the app has to know.
 #[derive(Debug, PartialEq, Eq)]
@@ -69,6 +70,19 @@ impl CallDevice {
     #[frb(sync)]
     pub fn new(identity: String) -> Result<Self, CallKeyError> {
         Ok(Self(Arc::new(Device::new(identity.parse::<Identity>()?)?)))
+    }
+
+    /// The device that [`CallDevice::save`] was called on. Refuses a damaged key.
+    #[frb(sync)]
+    pub fn load(identity: String, saved: Vec<u8>) -> Result<Self, CallKeyError> {
+        let saved = Zeroizing::new(saved);
+        Ok(Self(Arc::new(Device::load(identity.parse::<Identity>()?, &saved)?)))
+    }
+
+    /// The device key, for the system's key store and nothing else. Overwrite it after use.
+    #[frb(sync)]
+    pub fn save(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.0.save()?.to_vec())
     }
 
     /// The same device and key for one call, without anything from other calls.
@@ -183,6 +197,12 @@ impl CallGroup {
     #[frb(sync)]
     pub fn call_code(&self) -> Result<Vec<u32>, CallKeyError> {
         Ok(self.group.call_code()?.to_vec())
+    }
+
+    /// Twelve groups of five digits that only this device and `other` can compare.
+    #[frb(sync)]
+    pub fn person_code(&self, other: String) -> Result<Vec<u32>, CallKeyError> {
+        Ok(self.group.person_code(other.parse()?)?.to_vec())
     }
 
     #[frb(sync)]
