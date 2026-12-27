@@ -20,6 +20,7 @@ import 'arrange_channels.dart';
 import 'channel_drag.dart';
 import 'parts.dart';
 import 'server_dialogs.dart';
+import 'spacers.dart';
 import 'trust_sign.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
@@ -55,7 +56,7 @@ List<ChannelSection> channelSections(ServerDetails server) {
   ];
 }
 
-/// The channels of the server on screen, voice first. Groups come last, each
+/// The channels and spacers of the server on screen, voice first. Groups come last, each
 /// under its own name.
 class ChannelList extends StatefulWidget {
   const ChannelList({
@@ -97,18 +98,23 @@ class _ChannelListState extends State<ChannelList> {
   late final _drag = ChannelDrag(
     server: () => session.server,
     onDropped: (place, spot) => _arrange(
-      (it) => it.put(place, groupId: spot.groupId, after: spot.after),
+      (it) => it.put(
+        place,
+        groupId: spot.groupId,
+        after: spot.after,
+        kind: spot.kind,
+      ),
     ),
   );
 
-  /// The channel or group whose name is a text field now.
-  Place? _renamed;
+  /// The channel, group or heading whose name is a text field now.
+  Movable? _renamed;
 
   /// The last one, which gets the focus back afterwards.
-  Place? _wasRenamed;
+  Movable? _wasRenamed;
   final _renamedFocus = FocusNode();
 
-  FocusNode? _focusOf(Place place) =>
+  FocusNode? _focusOf(Movable place) =>
       place == _wasRenamed ? _renamedFocus : null;
 
   void _closeName({required bool keepsFocus}) {
@@ -209,9 +215,36 @@ class _ChannelListState extends State<ChannelList> {
           maker(group == null ? '' : ' in ${group.name}', kind, group),
     ];
 
-    /// What can be done with a channel or group itself.
-    List<(String, VoidCallback)> arrangers(Place place, String name) => [
-      ('Rename $name', () => setState(() => _renamed = place)),
+    (String, VoidCallback) spacerMaker(
+      String text,
+      ChannelKind kind,
+      Group? group,
+      String? after,
+    ) => (
+      text,
+      () => unawaited(
+        showNewSpacer(
+          context,
+          session,
+          kind: kind,
+          groupId: group?.id,
+          after: after,
+        ),
+      ),
+    );
+
+    // Someone who cannot see a group would not see its spacers either.
+    bool maySpace(Group? group) =>
+        mayMakeIn(group) &&
+        (group?.permissions.contains('view_channel') ?? true);
+
+    /// What can be done with a channel, a spacer or a group itself.
+    List<(String, VoidCallback)> arrangers(
+      Movable place,
+      String name, {
+      bool hasName = true,
+    }) => [
+      if (hasName) ('Rename $name', () => setState(() => _renamed = place)),
       for (final (text, isUp) in [('up', true), ('down', false)])
         if (stepAfter(server, place, isUp: isUp) != null)
           (
@@ -221,10 +254,17 @@ class _ChannelListState extends State<ChannelList> {
     ];
     (String, VoidCallback) deleter(Place place, String name) =>
         ('Delete $name', () => unawaited(deletePlace(context, session, place)));
-    List<(String, VoidCallback)> groupActions(Group? group) => [
+
+    /// [kind] and [after] say where a new spacer goes.
+    List<(String, VoidCallback)> groupActions(
+      Group? group,
+      ChannelKind kind, {
+      String? after,
+    }) => [
       if (group != null && mayMakeIn(group))
         ...arrangers(Place.group(group.id), group.name),
       ...makers(group),
+      if (maySpace(group)) spacerMaker('Add a spacer', kind, group, after),
       if (server.permissions.contains('manage_channels'))
         ('Make a group', () => unawaited(makeGroup(context, session))),
     ];
@@ -245,15 +285,24 @@ class _ChannelListState extends State<ChannelList> {
           ),
       ],
       ...makers(group),
+      if (maySpace(group))
+        spacerMaker(
+          'Add a spacer below ${channel.name}',
+          channel.kind,
+          group,
+          channel.id,
+        ),
     ];
 
     /// The same with keys, while something in [child] has the focus.
-    Widget keys(Place? place, {required Widget child}) => place == null
+    Widget keys(Movable? place, {required Widget child, bool hasName = true}) =>
+        place == null
         ? child
         : CallbackShortcuts(
             bindings: {
-              const SingleActivator(LogicalKeyboardKey.f2): () =>
-                  setState(() => _renamed = place),
+              if (hasName)
+                const SingleActivator(LogicalKeyboardKey.f2): () =>
+                    setState(() => _renamed = place),
               for (final (key, isUp) in const [
                 (LogicalKeyboardKey.arrowUp, true),
                 (LogicalKeyboardKey.arrowDown, false),
@@ -269,9 +318,10 @@ class _ChannelListState extends State<ChannelList> {
       Object item, {
       required String? groupId,
       required String name,
-      required Place? place,
+      required Movable? place,
       required Widget child,
       bool isLast = false,
+      bool hasName = true,
     }) => ArrangeItem(
       key: ValueKey(item),
       drag: _drag,
@@ -283,17 +333,18 @@ class _ChannelListState extends State<ChannelList> {
       child: place != null && _renamed == place
           ? _NameField(
               name: name,
+              maxLength: place is SpacerPlace ? longestHeading : 60,
               onSaved: (name) => Arranger(context, session).rename(place, name),
               onClosed: _closeName,
             )
-          : keys(place, child: child),
+          : keys(place, hasName: hasName, child: child),
     );
 
-    Widget heading(String text, [Group? group]) => Semantics(
+    Widget heading(String text, ChannelKind kind, Group? group) => Semantics(
       header: true,
       customSemanticsActions: {
         for (final (text, action) in [
-          ...groupActions(group),
+          ...groupActions(group, kind),
           ?groupDeleter(group),
         ])
           CustomSemanticsAction(label: text): action,
@@ -306,69 +357,137 @@ class _ChannelListState extends State<ChannelList> {
         ),
       ),
     );
-    Widget row(Channel channel, Group? group, {required bool isLast}) => item(
-      Place.channel(channel.id),
-      groupId: channel.groupId,
-      name: channel.name,
-      place: channel.may('manage_channels') ? Place.channel(channel.id) : null,
-      isLast: isLast,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _ChannelRow(
-            focusNode: _focusOf(Place.channel(channel.id)),
-            channel: channel,
-            isSelected:
-                widget.showSelection &&
-                !widget.isInThreads &&
-                channel.id == session.channel?.id,
-            isInCall: channel.id == session.callChannel?.id,
-            isJoining: session.isJoining(channel),
-            joins: session.canJoin(channel),
-            moves: session.callChannel != null,
-            onTap: () => widget.onSelected(channel),
-            onShown: () => widget.onShown(channel),
-            actions: channelActions(channel, group),
-            deleter: channel.may('manage_channels')
-                ? deleter(Place.channel(channel.id), channel.name)
-                : null,
-          ),
-          for (final (id, name, caller) in _callersOf(channel))
-            ListenableBuilder(
-              listenable: Listenable.merge([
-                session.codeChecks,
-                session.calls.state,
-              ]),
-              builder: (_, _) => _CallerRow(
-                id: id,
-                name: name,
-                colour: palette.roleOnList(session.colourRoleOf(id)?.color),
-                caller: caller,
+    Widget channelRow(Channel channel, Group? group, {required bool isLast}) =>
+        item(
+          Place.channel(channel.id),
+          groupId: channel.groupId,
+          name: channel.name,
+          place: channel.may('manage_channels')
+              ? Place.channel(channel.id)
+              : null,
+          isLast: isLast,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _ChannelRow(
+                focusNode: _focusOf(Place.channel(channel.id)),
                 channel: channel,
-                sign: _signOf(channel, id),
+                isSelected:
+                    widget.showSelection &&
+                    !widget.isInThreads &&
+                    channel.id == session.channel?.id,
+                isInCall: channel.id == session.callChannel?.id,
+                isJoining: session.isJoining(channel),
+                joins: session.canJoin(channel),
+                moves: session.callChannel != null,
+                onTap: () => widget.onSelected(channel),
+                onShown: () => widget.onShown(channel),
+                actions: channelActions(channel, group),
+                deleter: channel.may('manage_channels')
+                    ? deleter(Place.channel(channel.id), channel.name)
+                    : null,
+              ),
+              for (final (id, name, caller) in _callersOf(channel))
+                ListenableBuilder(
+                  listenable: Listenable.merge([
+                    session.codeChecks,
+                    session.calls.state,
+                  ]),
+                  builder: (_, _) => _CallerRow(
+                    id: id,
+                    name: name,
+                    colour: palette.roleOnList(session.colourRoleOf(id)?.color),
+                    caller: caller,
+                    channel: channel,
+                    sign: _signOf(channel, id),
+                  ),
+                ),
+            ],
+          ),
+        );
+
+    Widget spacerRow(
+      ChannelSpacer spacer,
+      Group? group, {
+      required bool isLast,
+    }) {
+      final place = SpacerPlace(spacer.id);
+      final name = spacerName(spacer);
+      final isHeading = spacer.style == SpacerStyle.heading;
+      final (String, VoidCallback)? deleter = mayMakeIn(group)
+          ? ('Delete $name', () => _arrange((it) => it.deleteSpacer(spacer)))
+          : null;
+      final actions = [
+        if (mayMakeIn(group)) ...[
+          // The window changes what it says, and F2 does so in place.
+          ...arrangers(place, name, hasName: false),
+          (
+            'Change $name',
+            () => unawaited(
+              showSpacer(
+                context,
+                session,
+                spacer,
+                mayMoveTo: [
+                  if (server.permissions.contains('manage_channels') ||
+                      group == null)
+                    null,
+                  for (final group in server.groups)
+                    if (maySpace(group)) group.id,
+                ],
               ),
             ),
+          ),
+          spacerMaker('Add a spacer below', spacer.kind, group, spacer.id),
         ],
-      ),
-    );
+      ];
+      return item(
+        place,
+        groupId: spacer.groupId,
+        name: isHeading
+            ? spacer.text
+            : spacer.style == SpacerStyle.line
+            ? 'Line'
+            : 'Gap',
+        place: mayMakeIn(group) ? place : null,
+        isLast: isLast,
+        hasName: isHeading,
+        child: ActionMenu(
+          hasKeys: true,
+          actions: actions,
+          deleter: deleter,
+          builder: (_) => SpacerRow(
+            spacer: spacer,
+            actions: [...actions, ?deleter],
+            focusNode: _focusOf(place),
+          ),
+        ),
+      );
+    }
 
     List<Widget> section(ChannelSection section) {
-      final (:title, :kind, :group, :channels) = section;
+      final (:title, :kind, :group, channels: _) = section;
+      final all = group == null
+          ? server.rowsOf(kind, null)
+          : rowsIn(server, group.id);
+      final rows = mayMakeIn(group) ? all : withoutDoubles(all);
+      // Where something would go that comes first here.
+      final first = rows.firstOrNull?.kind ?? kind;
       return [
         if (mayMakeIn(group))
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
             name: title,
-            isLast: channels.isEmpty,
+            isLast: rows.isEmpty,
             place: group == null ? null : Place.group(group.id),
             child: ActionMenu(
               hasKeys: true,
-              actions: groupActions(group),
+              actions: groupActions(group, first),
               deleter: groupDeleter(group),
               builder: (_) => Row(
                 children: [
-                  Expanded(child: heading(title, group)),
+                  Expanded(child: heading(title, first, group)),
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
                     child: IconButton(
@@ -387,17 +506,20 @@ class _ChannelListState extends State<ChannelList> {
               ),
             ),
           )
-        else if (channels.isNotEmpty)
+        else if (rows.isNotEmpty)
           item(
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
             name: title,
-            isLast: channels.isEmpty,
+            isLast: rows.isEmpty,
             place: null,
-            child: heading(title, group),
+            child: heading(title, first, group),
           ),
-        for (final channel in channels)
-          row(channel, group, isLast: channel == channels.last),
+        for (final row in rows)
+          if (row is Channel)
+            channelRow(row, group, isLast: row == rows.last)
+          else if (row is ChannelSpacer)
+            spacerRow(row, group, isLast: row == rows.last),
       ];
     }
 
@@ -470,7 +592,14 @@ class _ChannelListState extends State<ChannelList> {
           ),
       ],
     );
-    return ActionMenu(actions: groupActions(null), builder: (_) => list);
+    return ActionMenu(
+      actions: groupActions(
+        null,
+        ChannelKind.text,
+        after: server.rowsOf(ChannelKind.text, null).lastOrNull?.id,
+      ),
+      builder: (_) => list,
+    );
   }
 }
 
@@ -547,15 +676,17 @@ class _ChannelRow extends StatelessWidget {
   }
 }
 
-/// The name of a channel or group while someone changes it, in its place in the list.
+/// The name of a channel, group or heading while someone changes it, in its place in the list.
 class _NameField extends StatefulWidget {
   const _NameField({
     required this.name,
+    required this.maxLength,
     required this.onSaved,
     required this.onClosed,
   });
 
   final String name;
+  final int maxLength;
 
   /// Answers with whether that worked. If not, the field stays open.
   final Future<bool> Function(String name) onSaved;
@@ -604,7 +735,7 @@ class _NameFieldState extends State<_NameField> {
         controller: _text,
         focusNode: _focus,
         autofocus: true,
-        maxLength: 60,
+        maxLength: widget.maxLength,
         style: TextStyle(fontSize: 16, color: context.palette.text),
         decoration: InputDecoration(
           labelText: 'New name for ${widget.name}',
