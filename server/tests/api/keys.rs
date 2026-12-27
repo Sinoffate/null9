@@ -101,6 +101,10 @@ impl Phone {
         self.ready().await;
     }
 
+    pub async fn leave(&mut self) {
+        self.say("call_leave", json!({})).await;
+    }
+
     pub async fn wait_for_welcome(&mut self) {
         self.group = self.hear_of("call_wait").await["group_id"].clone();
         let welcome = self.hear_of("call_welcome").await;
