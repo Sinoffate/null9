@@ -4,6 +4,7 @@ import '../call/watching.dart';
 import '../state/session.dart';
 import '../stream_details/stream_details_button.dart';
 import '../stream_windows/stream_source.dart';
+import 'share_volume.dart';
 import 'stream_view.dart';
 import 'watching_view.dart';
 
@@ -50,6 +51,8 @@ class WatchedShareSource implements StreamSource {
 
   @override
   List<Widget> controls({ValueChanged<bool>? onHold}) => [
+    if (_share case final share? when share.hasSound)
+      ShareVolumeButton(session: _session, share: share, onHold: onHold),
     StreamDetailsButton(
       sharer: name,
       measure: () => _watching.detailsOf(_opened),

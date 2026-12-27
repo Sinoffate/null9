@@ -45,6 +45,7 @@ import 'timeline_view.dart';
 import 'voice_pages.dart';
 import 'verified_page.dart';
 import 'voice_view.dart';
+import 'watched_tiles.dart';
 import 'watching_view.dart';
 import 'share_viewers.dart';
 import 'who_is_here.dart';
@@ -88,7 +89,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// The stream on screen, as it was when it was opened. Null for the list of them.
   Message? _openedStream;
 
-  /// The share on screen, of those that this person watches. Null for the newest one.
+  /// The share that is large, of those that this person watches. Null for none of them.
   int? _watchedId;
 
   Session get _session => widget.session;
@@ -137,6 +138,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final hasSome = _watching.state.value.watched.isNotEmpty;
     if (_pane == _Pane.watching) {
       setState(() => _pane = hasSome ? _Pane.watching : _Pane.channel);
+    } else if (_shownStream case final stream?) {
+      _watching.prefer(watchedStream(_session, stream.id));
     }
   }
 
@@ -247,26 +250,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         one.channelId == channelId &&
         one.userId == userId &&
         one.phase != WatchPhase.ended;
-    if (!_watching.state.value.watched.any(isIt)) {
+    // Another one comes beside those that are open.
+    if (_watching.state.value.watched.where(isIt).firstOrNull
+        case final share?) {
+      _enlarge(share);
+    } else {
       _watching.watch(channelId, userId);
     }
-    setState(() {
-      _watchedId = _watching.state.value.watched.where(isIt).firstOrNull?.id;
-      _pane = _Pane.watching;
-    });
+    _show(_Pane.watching);
   }
 
-  void _openWatched() => setState(() {
-    _watchedId = null;
-    _pane = _Pane.watching;
-  });
+  void _openWatched() {
+    _enlarge(null);
+    _show(_Pane.watching);
+  }
 
-  /// The share on screen. Null while it shows something else.
+  /// Makes [share] large, or shows all at the same size.
+  void _enlarge(WatchedShare? share) {
+    setState(() => _watchedId = share?.id);
+    _watching.prefer(share);
+  }
+
+  /// The only share on screen, or the large one. Null while it shows something else, or
+  /// all of them.
   WatchedShare? get _shownShare {
     if (_pane != _Pane.watching) return null;
     final all = _watching.state.value.watched;
     return all.where((one) => one.id == _watchedId).firstOrNull ??
-        all.lastOrNull;
+        all.singleOrNull;
   }
 
   void _showStreams() => setState(() {
@@ -274,10 +285,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _openedStream = null;
   });
 
-  void _openStream(Message stream) => setState(() {
-    _pane = _Pane.streams;
-    _openedStream = stream;
-  });
+  void _openStream(Message stream) {
+    setState(() {
+      _pane = _Pane.streams;
+      _openedStream = stream;
+    });
+    _watching.prefer(watchedStream(_session, stream.id));
+  }
 
   void _watchStream(Message stream) {
     final share = watchedStream(_session, stream.id);
@@ -681,6 +695,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         settings: widget.settings,
         stream: stream,
         onList: _showStreams,
+        onSelected: (share) {
+          _enlarge(share);
+          _show(_Pane.watching);
+        },
+        onShowAll: _openWatched,
         onBack: isPhone ? _back : null,
       );
     }
@@ -690,7 +709,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         session: _session,
         settings: widget.settings,
         share: share,
-        onSelected: (other) => setState(() => _watchedId = other.id),
+        onSelected: _enlarge,
+        onShowAll: () => _enlarge(null),
+        onBack: isPhone ? _back : null,
+      );
+    }
+    final watched = _watching.state.value.watched;
+    if (_pane == _Pane.watching && watched.isNotEmpty) {
+      return WatchedTiles(
+        session: _session,
+        shares: watched,
+        onLarge: _enlarge,
         onBack: isPhone ? _back : null,
       );
     }
@@ -878,7 +907,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final mayHavePeople =
         _session.server != null &&
         // The viewers stand there.
-        !(_pane == _Pane.watching && areViewersShown(widget.settings)) &&
+        !(_pane == _Pane.watching &&
+            // The tiles need all the room.
+            (_shownShare == null || areViewersShown(widget.settings))) &&
         _shownStream == null &&
         _pane != _Pane.settings &&
         _pane != _Pane.server &&

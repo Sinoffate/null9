@@ -17,6 +17,7 @@ import 'streams_view.dart';
 import 'timeline_view.dart';
 import 'watch_parts.dart';
 import 'watched_share_source.dart';
+import 'watched_tiles.dart';
 import 'watching_view.dart';
 
 const _side = 'stream.side';
@@ -40,6 +41,8 @@ class StreamPage extends StatefulWidget {
     required this.settings,
     required this.stream,
     required this.onList,
+    required this.onSelected,
+    required this.onShowAll,
     this.onBack,
   });
 
@@ -51,6 +54,12 @@ class StreamPage extends StatefulWidget {
 
   /// Leads to the list of all streams.
   final VoidCallback onList;
+
+  /// Called to look at something else that this person watches.
+  final void Function(WatchedShare share) onSelected;
+
+  /// Shows everything that they watch at once.
+  final VoidCallback onShowAll;
 
   /// Leads back on a phone.
   final VoidCallback? onBack;
@@ -161,6 +170,10 @@ class _StreamPageState extends State<StreamPage> {
       final isEnded = stream.streamEndedAt != null;
       final share = isEnded ? null : watchedStream(_session, stream.id);
       final source = share == null ? null : WatchedShareSource(_session, share);
+      final others = [
+        for (final other in _session.calls.watching.state.value.watched)
+          if (other.streamId != stream.id) other,
+      ];
       final isPhone = widget.onBack != null;
       final channel = _session.loadedChannel(stream.channelId);
       final isSideOpen =
@@ -173,8 +186,8 @@ class _StreamPageState extends State<StreamPage> {
         if (isEnded) 'Ended ${endedAt(context, stream)}',
       ].join('. ');
       final heading = Container(
-        constraints: const BoxConstraints(minHeight: 64),
-        padding: EdgeInsets.fromLTRB(isPhone ? 8 : 22, 8, 12, 8),
+        constraints: BoxConstraints(minHeight: palette.headerHeight),
+        padding: EdgeInsets.fromLTRB(isPhone ? 8 : palette.inset, 2, 12, 2),
         child: Row(
           children: [
             if (widget.onBack case final onBack?)
@@ -193,8 +206,8 @@ class _StreamPageState extends State<StreamPage> {
                       streamTitle(stream),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 20,
+                      style: TextStyle(
+                        fontSize: palette.titleSize,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -206,6 +219,8 @@ class _StreamPageState extends State<StreamPage> {
                 ],
               ),
             ),
+            if (others.isNotEmpty)
+              ShowAllButton(onPressed: widget.onShowAll, isSmall: true),
             if (!isPhone && !isSideOpen)
               TextButton.icon(
                 onPressed: () => widget.settings.setChoice(_side, null),
@@ -288,7 +303,14 @@ class _StreamPageState extends State<StreamPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     heading,
-                    Expanded(child: picture),
+                    Expanded(
+                      child: WithSmallTiles(
+                        session: _session,
+                        shares: others,
+                        onLarge: widget.onSelected,
+                        child: picture,
+                      ),
+                    ),
                   ],
                 ),
               ),

@@ -1588,17 +1588,18 @@ class LiveKitCallService implements CallService {
     final sent = await _report(_microphone, 'outbound-rtp');
     final heard = await _report(_microphone, 'remote-inbound-rtp');
     final lost = (heard?['packetsLost'] as num? ?? 0).toInt();
-    final hadPaused = _streamPauses.isPaused;
+    final hadPaused = _streamPauses.paused > 0;
     _streamPauses.look(
       now: _clock.elapsed,
       delay: delay,
       received: (sent?['packetsSent'] as num? ?? 0).toInt() - lost,
       lost: lost,
-      isWatching: share?.height != null,
+      pictures: share?.height == null ? 0 : 1,
     );
     if (share == null || _separateShare != share) return;
-    share.hold(isHeld: _streamPauses.isPaused);
-    if (_streamPauses.isPaused && !hadPaused) {
+    final isPaused = _streamPauses.paused > 0;
+    share.hold(isHeld: isPaused);
+    if (isPaused && !hadPaused) {
       _shareNotice =
           'Your stream paused, because your voice did not get through well. If '
           'this happens often, lower the bitrate in OBS.';

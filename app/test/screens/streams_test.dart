@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -268,6 +269,52 @@ void main() {
       find.textContaining('Your app checks that, not the server.'),
       findsOneWidget,
     );
+  });
+
+  _testDesktop('several at once, with the chat of the large one', (
+    tester,
+  ) async {
+    WatchedShare one(int id, String stream) => WatchedShare(
+      id: id,
+      channelId: 'workshop',
+      userId: 'mako',
+      streamId: stream,
+      name: 'Mako',
+      phase: WatchPhase.watching,
+      sharer: _device('mako'),
+      viewers: [_device('ann')],
+      hasPicture: true,
+    );
+    api.posted.addAll([
+      stream('hills', 102),
+      stream('boss', 103, title: 'Last boss'),
+      reply('r1', 104, 'boss', 'Dodge left'),
+    ]);
+    await open(tester);
+    await present(tester, ['hills', 'boss']);
+    await openList(tester);
+    await tapOn(tester, button('Watch').first);
+    final first = calls.watching.asked.single.endsWith('hills') ? 1 : 2;
+    await show(tester, [one(first, first == 1 ? 'hills' : 'boss')]);
+    // The one that they look at is the last to pause.
+    expect(calls.watching.preferred, first);
+    await show(tester, [one(1, 'hills'), one(2, 'boss')]);
+    expect(find.text('picture 1'), findsOneWidget);
+    expect(find.text('picture 2'), findsOneWidget);
+    expect(find.byType(StreamSide), findsOneWidget);
+
+    await tapOn(tester, find.byTooltip('Show all'));
+    expect(calls.watching.preferred, isNull);
+    expect(find.byType(StreamSide), findsNothing);
+    expect(find.textContaining('Last boss in Workshop'), findsOneWidget);
+    await tester.tap(find.text('picture 2'));
+    await tester.pumpAndSettle(kDoubleTapTimeout);
+    expect(calls.watching.preferred, 2);
+    expect(find.text('Dodge left'), findsOneWidget);
+    await tapOn(tester, find.text('picture 1'));
+    expect(calls.watching.preferred, 1);
+    expect(find.text('Dodge left'), findsNothing);
+    expect(chatField, findsOneWidget);
   });
 
   _testDesktop('the chat stays when the stream ends', (tester) async {

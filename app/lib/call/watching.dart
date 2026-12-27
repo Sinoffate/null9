@@ -70,6 +70,10 @@ abstract interface class Watching {
   /// It is in [WatchPhase.asking] until then.
   void watchAnyway(WatchedShare share);
 
+  /// Says which share matters most to the person, or none. When some have to pause for the
+  /// voice of a call, that one is the last.
+  void prefer(WatchedShare? share);
+
   /// Stops watching, or puts away the message about how it ended.
   void close(WatchedShare share);
   Widget pictureOf(WatchedShare share);
@@ -200,6 +204,7 @@ class WatchedShare {
     this.hasPicture = false,
     this.hasSound = false,
     this.volume = 1,
+    this.volumeBefore = 1,
     this.isPaused = false,
     this.streamId,
   });
@@ -229,7 +234,10 @@ class WatchedShare {
   /// How loud that is on this device. 1 is normal.
   final double volume;
 
-  /// Whether the picture waits because the voice of another call would suffer from it. It
+  /// The last [volume] that could be heard, to go back to after silence.
+  final double volumeBefore;
+
+  /// Whether the picture waits because the voice of the call would suffer from it. It
   /// comes back by itself.
   final bool isPaused;
 
@@ -237,6 +245,7 @@ class WatchedShare {
   final String? streamId;
 
   (
+    Object?,
     Object?,
     Object?,
     Object?,
@@ -261,6 +270,7 @@ class WatchedShare {
     hasPicture,
     hasSound,
     volume,
+    volumeBefore,
     isPaused,
     streamId,
   );

@@ -6,9 +6,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/palette.dart';
 
-/// An icon that opens a panel while the mouse is over it or the keyboard is on it. A press
+/// An icon that opens a panel while the mouse is over either or the keyboard is in either. A press
 /// keeps the panel open, which is also the way for a finger. Escape, another press, or a
-/// press somewhere else closes it.
+/// press somewhere else closes it. A press inside the panel keeps it open too, so that a
+/// slider can be dragged past the edge.
 class HoverPanel extends StatefulWidget {
   const HoverPanel({
     super.key,
@@ -129,44 +130,47 @@ class _HoverPanelState extends State<HoverPanel> {
   Widget build(BuildContext context) => TapRegion(
     groupId: this,
     onTapOutside: _isOpen ? (_) => _close() : null,
-    child: OverlayPortal.overlayChildLayoutBuilder(
-      controller: _panel,
-      overlayChildBuilder: _place,
-      child: MouseRegion(
-        onEnter: (_) => _enter(),
-        onExit: (_) => _exit(),
-        child: Semantics(
-          expanded: _isOpen,
-          child: Focus(
-            canRequestFocus: false,
-            skipTraversal: true,
-            onFocusChange: _focus,
-            child: IconButton(
-              color: widget.colour,
-              iconSize: widget.isSmall ? 16 : null,
-              style: widget.isSmall
-                  ? IconButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      minimumSize: const Size(28, 28),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    )
-                  : null,
-              onPressed: _press,
-              icon: Builder(
-                builder: (context) => Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    Icon(widget.icon, semanticLabel: widget.label),
-                    if (widget.text case final text?)
-                      Text(
-                        text,
-                        style: TextStyle(
-                          fontSize: widget.isSmall ? 14 : 15,
-                          color: IconTheme.of(context).color,
+    // Tab goes from the icon into the panel, and only then to what comes next.
+    child: FocusTraversalGroup(
+      child: Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onFocusChange: _focus,
+        child: OverlayPortal.overlayChildLayoutBuilder(
+          controller: _panel,
+          overlayChildBuilder: _place,
+          child: MouseRegion(
+            onEnter: (_) => _enter(),
+            onExit: (_) => _exit(),
+            child: Semantics(
+              expanded: _isOpen,
+              child: IconButton(
+                color: widget.colour,
+                iconSize: widget.isSmall ? 16 : null,
+                style: widget.isSmall
+                    ? IconButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(28, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      )
+                    : null,
+                onPressed: _press,
+                icon: Builder(
+                  builder: (context) => Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      Icon(widget.icon, semanticLabel: widget.label),
+                      if (widget.text case final text?)
+                        Text(
+                          text,
+                          style: TextStyle(
+                            fontSize: widget.isSmall ? 14 : 15,
+                            color: IconTheme.of(context).color,
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -201,22 +205,25 @@ class _HoverPanelState extends State<HoverPanel> {
         child: MouseRegion(
           onEnter: (_) => _enter(),
           onExit: (_) => _exit(),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: max(0, isBelow ? below : icon.top - _margin),
-            ),
-            child: Material(
-              color: palette.panel,
-              textStyle: Theme.of(context).textTheme.bodyLarge
-                  ?.copyWith(color: palette.text),
-              elevation: 6,
-              shape: RoundedRectangleBorder(
-                borderRadius: palette.corners,
-                side: BorderSide(color: palette.line),
+          child: Listener(
+            onPointerDown: (_) => _isPinned = true,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: max(0, isBelow ? below : icon.top - _margin),
               ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: widget.builder(context),
+              child: Material(
+                color: palette.panel,
+                textStyle: Theme.of(context).textTheme.bodyLarge
+                    ?.copyWith(color: palette.text),
+                elevation: 6,
+                shape: RoundedRectangleBorder(
+                  borderRadius: palette.corners,
+                  side: BorderSide(color: palette.line),
+                ),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: widget.builder(context),
+                ),
               ),
             ),
           ),

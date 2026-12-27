@@ -152,6 +152,57 @@ void main() {
     expect(panel, findsNothing);
   });
 
+  testWidgets('something inside can be used', (tester) async {
+    var value = 0.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: Palette.of(Look.standard).theme,
+        home: Scaffold(
+          body: Row(
+            children: [
+              HoverPanel(
+                label: 'Details',
+                icon: Icons.info_outline,
+                builder: (_) => StatefulBuilder(
+                  builder: (_, setState) => Slider(
+                    value: value,
+                    onChanged: (now) => setState(() => value = now),
+                  ),
+                ),
+              ),
+              TextButton(onPressed: () {}, child: const Text('next')),
+            ],
+          ),
+        ),
+      ),
+    );
+    final slider = find.byType(Slider);
+    // With the keyboard, before what stands beside the icon.
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(slider, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(value, greaterThan(0));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(slider, findsNothing);
+
+    // With a mouse that leaves the panel while it drags.
+    final pointer = await mouse(tester);
+    await pointer.moveTo(tester.getCenter(icon));
+    await tester.pumpAndSettle();
+    await pointer.moveTo(tester.getCenter(slider));
+    await pointer.down(tester.getCenter(slider));
+    await pointer.moveTo(const Offset(790, 590));
+    await tester.pump(const Duration(seconds: 1));
+    expect(slider, findsOneWidget);
+    expect(value, 1);
+    await pointer.up();
+  });
+
   for (final at in [
     Alignment.topLeft,
     Alignment.topRight,

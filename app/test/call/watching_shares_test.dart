@@ -276,6 +276,9 @@ void main() {
     server.shares['ben'] = ['g2'];
     watching.watch('here', 'ben');
     expect(shown().volume, 0.5);
+    // Silence never makes it forget how loud it was.
+    watching.setVolume(shown(), 0);
+    expect((shown().volume, shown().volumeBefore), (0, 0.5));
   });
 
   testWatching('uses the connection of the call, and goes on after it', (
@@ -349,6 +352,76 @@ void main() {
     watching.useCall(here);
     expect(here.receiver.watches, hasLength(1));
     expect(shown().isPaused, isFalse);
+  });
+
+  testWatching('pauses some of several, and the preferred one last', (
+    tester,
+  ) async {
+    server.shares = {
+      'ben': ['g', 'g2', 'g3'],
+    };
+    final call = _Call('here');
+    watching.useCall(call);
+    for (final id in ['g', 'g2', 'g3']) {
+      watching.watch('here', 'ben');
+      await tester.pump();
+      for (final (type, more) in [
+        (
+          'watch_welcome',
+          {
+            'confirmation_tag': _bytes,
+            'welcome': _bytes,
+            'sharer': _ben,
+            'server_key': base64Encode([9]),
+          },
+        ),
+        ('watch_sending', <String, Object?>{}),
+      ]) {
+        server.fromServer.add({
+          'type': type,
+          'group_id': id,
+          'epoch': 1,
+          ...more,
+        });
+      }
+    }
+    List<bool> paused() => [
+      for (final one in watching.state.value.watched) one.isPaused,
+    ];
+    expect(call.receiver.watches, hasLength(3));
+
+    var (now, received, lost) = (Duration.zero, 0, 0);
+    void hear(int looks, {required int losing}) {
+      for (var i = 0; i < looks; i++) {
+        now += const Duration(seconds: 2);
+        received += 100 - losing;
+        lost += losing;
+        watching.lookAtVoice(
+          now: now,
+          delay: const Duration(milliseconds: 30),
+          received: received,
+          lost: lost,
+        );
+      }
+    }
+
+    hear(3, losing: 0);
+    hear(2, losing: 30);
+    expect(paused(), [false, false, true]);
+    expect(call.receiver.watches, hasLength(2));
+    // The large one takes the place of another at once.
+    watching.prefer(watching.state.value.watched.last);
+    expect(paused(), [false, true, false]);
+    hear(2, losing: 30);
+    // The first one of the call never pauses.
+    expect(paused(), [true, true, false]);
+    hear(4, losing: 30);
+    expect(paused(), [true, true, false]);
+    expect(server.sent, isNot(contains('watch_leave')));
+    watching.close(watching.state.value.watched.last);
+    expect(paused(), [false, true]);
+    watching.useCall(null);
+    expect(paused(), [false, false]);
   });
 
   testWatching('closes a share that is over by itself, after a while', (

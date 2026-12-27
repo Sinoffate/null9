@@ -94,6 +94,9 @@ The first version of the app, for testing calls between a few people.
   along, without the call.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams.
+- Watch up to four shared screens and streams at once. Click one to make it large, or open
+  each in a window of its own. If your connection is too slow for all of them, some pause so
+  that your call stays clear.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
@@ -104,7 +107,8 @@ The first version of the app, for testing calls between a few people.
   Intel graphics. Choose the encoder and the NVENC preset in the share window.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
-  how loud a share is for them. Windows needs version 2004 or newer.
+  how loud each share is for them, with the speaker icon above it. Windows needs version 2004
+  or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.

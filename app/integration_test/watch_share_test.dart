@@ -34,6 +34,15 @@ String _inWords(StreamDetails one) =>
     '${one.skipped}, ${one.codec}, hardware ${one.usesHardware}, '
     '${one.trouble}';
 
+/// The voice that a test makes up.
+class _Heard {
+  Duration now = const Duration(hours: 1);
+  int received = 1000000;
+  int lost = 0;
+}
+
+final _heard = _Heard();
+
 /// Plays one tone on the left and one on the right until the test ends, from another
 /// program or from one that belongs to Null9.
 Future<void> _play(
@@ -513,6 +522,74 @@ void main() {
     // Nobody hears more than their own call.
     expect(viewer.service.state.value.people, hasLength(1));
     expect(sharer.service.state.value.people, hasLength(1));
+  });
+
+  testWidgets('someone in the call watches three shares at once', (
+    tester,
+  ) async {
+    final viewer = await inCall();
+    final sharers = [for (var i = 0; i < 3; i++) await inCall()];
+    for (final sharer in sharers) {
+      await sharer.share(maxKbps: 1000);
+      await until(
+        'there is something to watch',
+        () => viewer.watching.canWatch(call.channel, sharer.id),
+      );
+      viewer.watching.watch(call.channel, sharer.id);
+    }
+    List<WatchedShare> open() => viewer.watching.state.value.watched;
+    Future<num> decoded(WatchedShare share) => countOf(
+      viewer.watching.trackOf(share) as RemoteTrack?,
+      'framesDecoded',
+    );
+
+    /// All of them get new pictures.
+    Future<void> allMove(int count) async {
+      await until(
+        'there are $count pictures',
+        () => open().where((one) => one.hasPicture).length == count,
+        viewer.describe,
+      );
+      final moving = open().where((one) => one.hasPicture).toList();
+      final before = [for (final one in moving) await decoded(one)];
+      await Future<void>.delayed(const Duration(seconds: 5));
+      for (final (i, one) in moving.indexed) {
+        final now = await decoded(one);
+        debugPrint('${one.name}: ${now - before[i]} pictures in 5 seconds');
+        expect(now, greaterThan(before[i] + 5));
+      }
+    }
+
+    await allMove(3);
+    expect(viewer.service.state.value.isPrivate, isTrue);
+
+    // Far ahead of the real clock, so that the real looks change nothing.
+    void hear(int looks, {required int losing}) {
+      for (var i = 0; i < looks; i++) {
+        _heard.now += const Duration(seconds: 2);
+        _heard.received += 1000 - losing;
+        _heard.lost += losing;
+        viewer.watching.lookAtVoice(
+          now: _heard.now,
+          delay: null,
+          received: _heard.received,
+          lost: _heard.lost,
+        );
+      }
+    }
+
+    hear(3, losing: 0);
+    hear(2, losing: 300);
+    expect([for (final one in open()) one.isPaused], [false, false, true]);
+    await allMove(2);
+    hear(8, losing: 0);
+    expect(open().any((one) => one.isPaused), isFalse);
+    await allMove(3);
+
+    // One that is closed leaves the others alone.
+    viewer.watching.close(open()[1]);
+    await until('they are off the list', () => sharers[1].viewersOfOwn.isEmpty);
+    await allMove(2);
   });
 
   testWidgets('people see a share again of someone who comes back', (

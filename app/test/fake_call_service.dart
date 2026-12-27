@@ -41,6 +41,9 @@ class FakeWatching implements Watching {
   void watchAnyway(WatchedShare share) => asked.add('anyway ${share.id}');
   @override
   void close(WatchedShare share) => asked.add('close ${share.id}');
+  int? preferred;
+  @override
+  void prefer(WatchedShare? share) => preferred = share?.id;
   @override
   Widget pictureOf(WatchedShare share) => Text('picture ${share.id}');
 

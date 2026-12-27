@@ -21,7 +21,7 @@ import '../theme/palette.dart';
 import 'arrange_channels.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
-import 'parts.dart' show flatIconButton;
+import 'parts.dart' show flatIconButton, hasLargeText;
 import 'channel_settings.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
@@ -929,15 +929,26 @@ class _CallerRow extends StatelessWidget {
         ),
       ),
     );
+    final watch = WatchButton(
+      session: session,
+      channelId: channel.id,
+      userId: id,
+      place: SignPlace.list,
+    );
+    // Large text leaves no room for the name beside it.
+    if (hasLargeText(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          about,
+          Padding(padding: const EdgeInsets.only(left: 35), child: watch),
+        ],
+      );
+    }
     return Row(
       children: [
         Expanded(child: about),
-        WatchButton(
-          session: session,
-          channelId: channel.id,
-          userId: id,
-          place: SignPlace.list,
-        ),
+        watch,
         const SizedBox(width: 12),
       ],
     );

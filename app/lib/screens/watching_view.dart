@@ -10,10 +10,10 @@ import '../theme/palette.dart';
 import 'encryption_sign.dart';
 import 'join_call.dart';
 import 'parts.dart';
-import 'share_volume.dart';
 import 'trust_words.dart';
 import 'watch_parts.dart';
 import 'watched_share_source.dart';
+import 'watched_tiles.dart';
 
 const _open = 'viewers.open';
 
@@ -87,7 +87,8 @@ WatchNote? noteOf(WatchedShare share, {required bool isInCall}) {
   if (share.isPaused) {
     return note(
       'Paused, so that your call stays clear',
-      'Your connection is too slow for both. The picture comes back by itself.',
+      'Your connection is too slow for all of it. The picture comes back by '
+          'itself.',
     );
   }
   return null;
@@ -101,7 +102,8 @@ String watchStatus(WatchedShare share) => switch (share.phase) {
   _ => 'Checking encryption',
 };
 
-/// The shares that this person watches, one at a time, with everyone who can see them.
+/// One share, large, with everyone who can see it. Others that this person watches stand
+/// small beside it.
 class WatchingView extends StatelessWidget {
   const WatchingView({
     super.key,
@@ -109,6 +111,7 @@ class WatchingView extends StatelessWidget {
     required this.settings,
     required this.share,
     required this.onSelected,
+    required this.onShowAll,
     this.onBack,
   });
 
@@ -120,6 +123,9 @@ class WatchingView extends StatelessWidget {
 
   /// Called to look at another one.
   final void Function(WatchedShare share) onSelected;
+
+  /// Shows all of them, each as large as the others.
+  final VoidCallback onShowAll;
 
   /// Leads back to the channels on a phone.
   final VoidCallback? onBack;
@@ -139,17 +145,11 @@ class WatchingView extends StatelessWidget {
         builder: (context, box) {
           final isShown = areViewersShown(settings);
           final hasRoomBeside = box.maxWidth >= 640;
-          final isBelow = !isEnded && (isPhone || isShown) && !hasRoomBeside;
-          final viewers = _Viewers(
-            session: session,
-            share: share,
-            // Large text leaves no other room for it there.
-            hasVolume: isBelow && share.hasSound,
-          );
+          final viewers = _Viewers(session: session, share: share);
           final place = _channel == null ? '' : 'in ${_channel!.name}';
           final heading = Container(
-            constraints: const BoxConstraints(minHeight: 64),
-            padding: EdgeInsets.fromLTRB(isPhone ? 8 : 22, 8, 12, 8),
+            constraints: BoxConstraints(minHeight: palette.headerHeight),
+            padding: EdgeInsets.fromLTRB(isPhone ? 8 : palette.inset, 2, 12, 2),
             child: Row(
               children: [
                 if (onBack case final onBack?)
@@ -160,39 +160,65 @@ class WatchingView extends StatelessWidget {
                   ),
                 Expanded(
                   child: Wrap(
-                    spacing: 14,
-                    crossAxisAlignment: WrapCrossAlignment.end,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          screenOf(share),
-                          style: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
+                      Wrap(
+                        spacing: 14,
+                        crossAxisAlignment: WrapCrossAlignment.end,
+                        children: [
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              screenOf(share),
+                              style: TextStyle(
+                                fontSize: palette.titleSize,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
                           ),
-                        ),
+                          Text(
+                            place,
+                            style: TextStyle(
+                              fontSize: 15,
+                              color: palette.muted,
+                            ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        place,
-                        style: TextStyle(fontSize: 15, color: palette.muted),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (all.length > 1)
+                            ShowAllButton(
+                              onPressed: onShowAll,
+                              isSmall: isPhone || box.maxWidth < 900,
+                            ),
+                          if (!isEnded && !isPhone)
+                            TextButton.icon(
+                              onPressed: () => settings.setChoice(
+                                _open,
+                                isShown ? false : null,
+                              ),
+                              icon: const Icon(
+                                Icons.visibility_outlined,
+                                size: 18,
+                              ),
+                              label: Text(
+                                viewersInWords(share.viewers.length),
+                                semanticsLabel:
+                                    '${viewersInWords(share.viewers.length)}, '
+                                    '${isShown ? 'hide' : 'show'} the list',
+                              ),
+                            ),
+                          if (!isEnded && !isPhone)
+                            StreamButtons(source: source),
+                        ],
                       ),
                     ],
                   ),
                 ),
-                if (!isEnded && !isPhone)
-                  TextButton.icon(
-                    onPressed: () =>
-                        settings.setChoice(_open, isShown ? false : null),
-                    icon: const Icon(Icons.visibility_outlined, size: 18),
-                    label: Text(
-                      viewersInWords(share.viewers.length),
-                      semanticsLabel:
-                          '${viewersInWords(share.viewers.length)}, '
-                          '${isShown ? 'hide' : 'show'} the list',
-                    ),
-                  ),
-                if (!isEnded && !isPhone) StreamButtons(source: source),
               ],
             ),
           );
@@ -224,30 +250,10 @@ class WatchingView extends StatelessWidget {
               ),
             ),
           );
-          final tabs = all.length < 2
-              ? null
-              : SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Row(
-                    spacing: 6,
-                    children: [
-                      for (final other in all)
-                        Semantics(
-                          selected: other.id == share.id,
-                          child: TextButton(
-                            style: TextButton.styleFrom(
-                              backgroundColor: other.id == share.id
-                                  ? palette.panel
-                                  : null,
-                            ),
-                            onPressed: () => onSelected(other),
-                            child: Text(screenOf(other)),
-                          ),
-                        ),
-                    ],
-                  ),
-                );
+          final others = [
+            for (final other in all)
+              if (other.id != share.id) other,
+          ];
           // Large text leaves no room for the picture, so all of it scrolls.
           if (isPhone && !isEnded && hasLargeText(context)) {
             return SingleChildScrollView(
@@ -255,14 +261,15 @@ class WatchingView extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   heading,
-                  ?tabs,
                   AspectRatio(aspectRatio: 16 / 9, child: picture),
-                  _Viewers(
-                    session: session,
-                    share: share,
-                    hasVolume: share.hasSound,
-                    scrolls: false,
-                  ),
+                  if (others.isNotEmpty)
+                    SmallTiles(
+                      session: session,
+                      shares: others,
+                      onLarge: onSelected,
+                      direction: Axis.horizontal,
+                    ),
+                  _Viewers(session: session, share: share, scrolls: false),
                 ],
               ),
             );
@@ -271,11 +278,17 @@ class WatchingView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               heading,
-              ?tabs,
-              Expanded(flex: 3, child: picture),
-              if (share.hasSound && !isBelow)
-                ShareVolume(session: session, share: share),
-              if (isBelow) Expanded(flex: 2, child: viewers),
+              Expanded(
+                flex: 3,
+                child: WithSmallTiles(
+                  session: session,
+                  shares: others,
+                  onLarge: onSelected,
+                  child: picture,
+                ),
+              ),
+              if (!isEnded && (isPhone || isShown) && !hasRoomBeside)
+                Expanded(flex: 2, child: viewers),
             ],
           );
           return Row(
@@ -303,12 +316,10 @@ class _Viewers extends StatelessWidget {
     required this.session,
     required this.share,
     this.scrolls = true,
-    required this.hasVolume,
   });
 
   final Session session;
   final WatchedShare share;
-  final bool hasVolume;
 
   /// False inside something that scrolls.
   final bool scrolls;
@@ -319,7 +330,6 @@ class _Viewers extends StatelessWidget {
     shrinkWrap: !scrolls,
     physics: scrolls ? null : const NeverScrollableScrollPhysics(),
     children: [
-      if (hasVolume) ShareVolume(session: session, share: share),
       Semantics(
         header: true,
         child: Text(
@@ -343,7 +353,7 @@ class _Viewers extends StatelessWidget {
   );
 }
 
-/// The picture of a share, or what stands in its place.
+/// The picture of a share, or what stands in its place, with the buttons for it.
 class WatchedPicture extends StatelessWidget {
   const WatchedPicture({super.key, required this.session, required this.share});
 
@@ -608,92 +618,113 @@ class WatchPanel extends StatelessWidget {
             ),
           );
         }
+        // It says "Encrypted" only when that holds for all of them.
+        final shown = now.firstWhere(
+          (one) => !one.hasPicture,
+          orElse: () => first,
+        );
         final isWaiting =
-            first.phase == WatchPhase.checking ||
-            first.phase == WatchPhase.asking;
-        final status = watchStatus(first);
+            shown.phase == WatchPhase.checking ||
+            shown.phase == WatchPhase.asking;
+        final status = watchStatus(shown);
         return Semantics(
           container: true,
           explicitChildNodes: true,
           label: 'What you watch',
           child: Material(
             color: palette.bar,
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 10,
-                children: [
-                  opener,
-                  Row(
-                    spacing: 6,
+            // With large text, it would push the rest off a phone.
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+              ),
+              child: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 10,
                     children: [
-                      if (first.hasPicture)
-                        Icon(
-                          Icons.lock_outline,
-                          size: 16,
-                          color: palette.listText,
-                        )
-                      else
-                        CheckingRing(colour: palette.listText, size: 16),
-                      Flexible(
-                        child: Text(
-                          status,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: palette.listText,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    now.any((one) => one.hasSound)
-                        ? 'You are not in voice. You hear only what is shared, '
-                              'and nobody hears you.'
-                        : 'You are not in voice. You hear nobody, and nobody '
-                              'hears you.',
-                    style: TextStyle(fontSize: 14, color: palette.listMuted),
-                  ),
-                  Row(
-                    spacing: 8,
-                    children: [
-                      if (place != null && session.canJoin(place))
-                        Expanded(
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: palette.selection,
-                              foregroundColor: palette.listText,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
+                      opener,
+                      Row(
+                        spacing: 6,
+                        children: [
+                          if (shown.hasPicture)
+                            Icon(
+                              Icons.lock_outline,
+                              size: 16,
+                              color: palette.listText,
+                            )
+                          else
+                            CheckingRing(colour: palette.listText, size: 16),
+                          Flexible(
+                            child: Text(
+                              status,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: palette.listText,
                               ),
-                              minimumSize: const Size(48, 48),
-                            ),
-                            onPressed: () => joinCall(context, session, place),
-                            child: const Text(
-                              'Join voice',
-                              textAlign: TextAlign.center,
                             ),
                           ),
+                        ],
+                      ),
+                      Text(
+                        now.any((one) => one.hasSound)
+                            ? 'You are not in voice. You hear only what is '
+                                  'shared, and nobody hears you.'
+                            : 'You are not in voice. You hear nobody, and '
+                                  'nobody hears you.',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: palette.listMuted,
                         ),
-                      Expanded(
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: palette.leave,
-                            foregroundColor: palette.onLeave,
-                            padding: const EdgeInsets.symmetric(horizontal: 6),
-                            minimumSize: const Size(48, 48),
+                      ),
+                      Row(
+                        spacing: 8,
+                        children: [
+                          if (place != null && session.canJoin(place))
+                            Expanded(
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: palette.selection,
+                                  foregroundColor: palette.listText,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                onPressed: () =>
+                                    joinCall(context, session, place),
+                                child: const Text(
+                                  'Join voice',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ),
+                          Expanded(
+                            child: FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: palette.leave,
+                                foregroundColor: palette.onLeave,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                ),
+                                minimumSize: const Size(48, 48),
+                              ),
+                              onPressed: stop,
+                              child: Text(
+                                isWaiting && now.length == 1
+                                    ? 'Cancel'
+                                    : 'Stop watching',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
                           ),
-                          onPressed: stop,
-                          child: Text(
-                            isWaiting ? 'Cancel' : 'Stop watching',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
+                        ],
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

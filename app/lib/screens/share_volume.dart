@@ -3,39 +3,43 @@ import 'package:material_ui/material_ui.dart';
 import '../call/watching.dart';
 import '../state/call_volumes.dart';
 import '../state/session.dart';
+import '../stream_details/hover_panel.dart';
 import '../theme/palette.dart';
 
-/// How loud the sound of a share is for this person alone.
-class ShareVolume extends StatefulWidget {
-  const ShareVolume({super.key, required this.session, required this.share});
+/// Opens how loud the sound of a share is for this person alone.
+class ShareVolumeButton extends StatelessWidget {
+  const ShareVolumeButton({
+    super.key,
+    required this.session,
+    required this.share,
+    this.onHold,
+  });
 
   final Session session;
   final WatchedShare share;
 
-  @override
-  State<ShareVolume> createState() => _ShareVolumeState();
-}
-
-class _ShareVolumeState extends State<ShareVolume> {
-  /// What it goes back to after being silenced here.
-  double _before = 1;
+  /// Hears whether the panel is open.
+  final ValueChanged<bool>? onHold;
 
   static String _inWords(double volume) => '${(volume * 100).round()}%';
 
   @override
   Widget build(BuildContext context) {
-    final ShareVolume(:session, :share) = widget;
-    final calls = session.calls;
-    void change(double volume) => calls.watching.setVolume(share, volume);
+    void change(double volume) =>
+        session.calls.watching.setVolume(share, volume);
     return ValueListenableBuilder(
-      valueListenable: calls.state,
+      valueListenable: session.calls.state,
       builder: (context, call, _) {
         final isDeafened =
             call.isDeafened && session.callChannel?.id == share.channelId;
-        final isSilent = isDeafened || share.volume == 0;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Wrap(
+        final icon = isDeafened || share.volume == 0
+            ? Icons.volume_off_outlined
+            : Icons.volume_up_outlined;
+        return HoverPanel(
+          label: "Volume of ${share.name}'s screen",
+          icon: icon,
+          onOpen: onHold,
+          builder: (context) => Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
             children: [
@@ -43,16 +47,9 @@ class _ShareVolumeState extends State<ShareVolume> {
                 tooltip: share.volume == 0
                     ? 'Hear this share'
                     : 'Silence this share',
-                onPressed: () {
-                  if (share.volume == 0) return change(_before);
-                  _before = share.volume;
-                  change(0);
-                },
-                icon: Icon(
-                  isSilent
-                      ? Icons.volume_off_outlined
-                      : Icons.volume_up_outlined,
-                ),
+                onPressed: () =>
+                    change(share.volume == 0 ? share.volumeBefore : 0),
+                icon: Icon(icon),
               ),
               SizedBox(
                 width: 200,

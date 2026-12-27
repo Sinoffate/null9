@@ -34,9 +34,11 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 | "Stop watching" | Closes the picture. The person is off the list within about 4 seconds |
 | "4 viewers" above the picture | Shows or hides the list. Whether it is open is remembered |
 
-- **Volume** stands below the picture while the share has sound: a button that silences it, and
-  a slider up to 200%. It changes only what this person hears. On a phone it is at the top of
-  the list of viewers.
+- **Volume** is an icon beside the other buttons of the picture while the share has sound. It
+  opens like [the details](main-screens.md#the-details-of-a-stream), with a button that
+  silences the share and a slider up to 200%. It changes only what this person hears.
+- It is also in full screen and in a window of its own. The volume is kept for the person who
+  shares, so it holds for their next share too.
 - **The list** has one row for each device, with "In voice" or "Only watching". "Only
   watching" is also right for someone who is in another call.
 - It counts the viewers, the person themselves included, and not the one who shares.
@@ -47,11 +49,40 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 - In full screen and in a window of its own, the number of viewers stays with the other
   controls. It opens the list together with [the details of the
   stream](main-screens.md#the-details-of-a-stream).
-- With several shares, each one is a tab with a list of its own.
+- With several shares, the list belongs to the one that is large.
 
 ![Watching a share in one channel while talking in another](desktop-watch-other-call.png)
 
 Someone in another call keeps it. The call panel says what they watch and whom they hear.
+
+## Watching several at once
+
+![Three shared screens at once, each as large as the others](desktop-watch-several.png)
+
+![One of them large, with the others small below it](desktop-watch-one-large.png)
+
+![Two shared screens on Android, one below the other](android-watch-several.png)
+
+The project owner asked for this, and has not seen these screens yet. Up to four shares and
+streams can be open, from one channel or several. The Null9 server sets that limit.
+
+- "Watch" adds one to those that are open. With two or more, all show at once, as large as
+  the space allows. They stay in the order in which they were opened, and never move because
+  someone talks.
+- A click on a picture makes it large. The others stand small below it, or to its right if
+  that leaves the large one larger. A click on a small one swaps them, and "Show all" goes
+  back.
+- The viewers, or the chat of a stream, stand only beside the large one. Everywhere else the
+  viewers are behind [the icon for the details](main-screens.md#the-details-of-a-stream).
+- Each has its own volume above its picture, so that one can be silent while another is heard.
+- One that is in a window of its own leaves its room to the others. A line above them says
+  where it is, with "Show it here".
+- On a phone they stand below each other. A stream with its chat has no room for the small
+  ones there, so only "Show all" leads to them. With large text, all of it scrolls.
+- The panel says "Encrypted" only when that holds for all of them. "Stop watching" there
+  closes all, and the cross above a picture closes that one.
+- When the voice of the call suffers, pictures pause one after another, and the large one is
+  the last. The rules are in [watch keys](../watch-keys.md#the-connection).
 
 ## Waiting, and when it does not work
 

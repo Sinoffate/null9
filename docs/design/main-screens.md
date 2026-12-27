@@ -429,7 +429,8 @@ stream does on its way between this device and the media server, and who watches
 in the window, in full screen, and in the call panel of the person who shares.
 
 - The panel opens while the mouse is on the icon or the keyboard is there. A press keeps it
-  open, which is also the way on a phone. Escape or a press somewhere else closes it.
+  open, which is also the way on a phone. Tab goes on into the panel if something in it can be
+  used. Escape or a press somewhere else closes it.
 - The first sentence says what to look at if the stream stutters: lost packets, a connection
   or device that is too slow, or a long delay. Otherwise it says that this end looks fine.
 - The numbers are about the last 4 seconds. The app measures only while the panel is open.
