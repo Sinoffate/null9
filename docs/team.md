@@ -66,7 +66,8 @@ review for security-engineer" with no open "must fix" finding, stands in for the
 security approval. When `qc-reviewer` wrote the change, `security-engineer` does the
 same with a separate QC sub-agent. An author's own approval never counts.
 
-A [second reviewer](#second-reviewers) can give an approval in place of the lead.
+For some pull requests, a [second reviewer](#second-reviewers) can give an approval in
+place of the lead.
 
 Merge the exact commit both reviewers named, by passing its hash to GitHub, so that
 a late push is refused. A new commit needs a fresh look from both reviewers.
@@ -82,12 +83,15 @@ reviewer)" after the role name. The same words from any other account count for 
 
 ### Second reviewers
 
-When reviews pile up, `qc-reviewer` and `security-engineer` can each have a second
-reviewer, who works in a thread of their own. Their approval counts like the lead's when
-all of these are true:
+The owner agreed to this once, to clear the reviews that had piled up on 2026-12-27. Using
+it for later pull requests needs the owner's new agreement.
 
+`qc-reviewer` and `security-engineer` each have a second reviewer, who works in a thread of
+their own. Their approval counts like the lead's when all of these are true:
+
+- The pull request was opened before 2026-12-27 07:10 UTC.
 - The lead gave them this pull request, in a comment on it from the owner's account.
-- They took no part in writing the change.
+- Neither they nor their helpers took part in writing the change.
 - The change does not touch call keys, encryption, sign-in, the signing of releases, the
   checks or the rules for reviews. The lead reviews those.
 - The approval starts with this line, with the full hash of the commit:
