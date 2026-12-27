@@ -111,6 +111,7 @@ class ArrangeItem extends StatelessWidget {
     required this.name,
     required this.child,
     this.place,
+    this.isLast = false,
   });
 
   final ChannelDrag drag;
@@ -122,11 +123,16 @@ class ArrangeItem extends StatelessWidget {
   final String? groupId;
   final String name;
   final Place? place;
+
+  /// Whether it ends its group.
+  final bool isLast;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final corners = palette.corners;
+    final isHeading = item == (groupId == null ? null : Place.group(groupId!));
     final marked = ListenableBuilder(
       listenable: drag,
       builder: (context, child) {
@@ -142,6 +148,11 @@ class ArrangeItem extends StatelessWidget {
             color: groupId != null && spot?.groupId == groupId
                 ? palette.selection.withValues(alpha: 0.4)
                 : null,
+            // The rows of a group are lit as one area.
+            borderRadius: BorderRadius.vertical(
+              top: isHeading ? corners.topLeft : Radius.zero,
+              bottom: isLast ? corners.bottomLeft : Radius.zero,
+            ),
           ),
           child: DecoratedBox(
             position: DecorationPosition.foreground,

@@ -85,6 +85,7 @@ Screen readers have the same actions on each channel and heading.
   have the same rules, nothing is asked.
 - **After a move** a message says the new place and offers "Undo" for 10 seconds. It is
   missing when a channel gave up its own permissions, because they cannot be brought back.
+- **Deleting** is last in each menu, behind a line and in the warning color.
 - **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
 
 ### Joining a voice channel

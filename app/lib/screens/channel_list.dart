@@ -189,9 +189,11 @@ class _ChannelListState extends State<ChannelList> {
       ...makers(group),
       if (server.permissions.contains('manage_channels'))
         ('Make a group', () => unawaited(makeGroup(context, session))),
-      if (group != null && mayMakeIn(group))
-        deleter(Place.group(group.id), group.name),
     ];
+    (String, VoidCallback)? groupDeleter(Group? group) =>
+        group != null && mayMakeIn(group)
+        ? deleter(Place.group(group.id), group.name)
+        : null;
     List<(String, VoidCallback)> channelActions(
       Channel channel,
       Group? group,
@@ -205,8 +207,6 @@ class _ChannelListState extends State<ChannelList> {
           ),
       ],
       ...makers(group),
-      if (channel.may('manage_channels'))
-        deleter(Place.channel(channel.id), channel.name),
     ];
 
     /// The same with keys, while something in [child] has the focus.
@@ -233,6 +233,7 @@ class _ChannelListState extends State<ChannelList> {
       required String name,
       required Place? place,
       required Widget child,
+      bool isLast = false,
     }) => ArrangeItem(
       key: ValueKey(item),
       drag: _drag,
@@ -240,6 +241,7 @@ class _ChannelListState extends State<ChannelList> {
       groupId: groupId,
       name: name,
       place: _renamed == item ? null : place,
+      isLast: isLast,
       child: place != null && _renamed == place
           ? _NameField(
               name: name,
@@ -252,7 +254,10 @@ class _ChannelListState extends State<ChannelList> {
     Widget heading(String text, [Group? group]) => Semantics(
       header: true,
       customSemanticsActions: {
-        for (final (text, action) in groupActions(group))
+        for (final (text, action) in [
+          ...groupActions(group),
+          ?groupDeleter(group),
+        ])
           CustomSemanticsAction(label: text): action,
       },
       child: Padding(
@@ -263,11 +268,12 @@ class _ChannelListState extends State<ChannelList> {
         ),
       ),
     );
-    Widget row(Channel channel, Group? group) => item(
+    Widget row(Channel channel, Group? group, {required bool isLast}) => item(
       Place.channel(channel.id),
       groupId: channel.groupId,
       name: channel.name,
       place: channel.may('manage_channels') ? Place.channel(channel.id) : null,
+      isLast: isLast,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -285,6 +291,9 @@ class _ChannelListState extends State<ChannelList> {
             onTap: () => widget.onSelected(channel),
             onShown: () => widget.onShown(channel),
             actions: channelActions(channel, group),
+            deleter: channel.may('manage_channels')
+                ? deleter(Place.channel(channel.id), channel.name)
+                : null,
           ),
           for (final (id, name, caller) in _callersOf(channel))
             _CallerRow(
@@ -306,10 +315,12 @@ class _ChannelListState extends State<ChannelList> {
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
             name: title,
+            isLast: channels.isEmpty,
             place: group == null ? null : Place.group(group.id),
             child: ActionMenu(
               hasKeys: true,
               actions: groupActions(group),
+              deleter: groupDeleter(group),
               builder: (_) => Row(
                 children: [
                   Expanded(child: heading(title, group)),
@@ -336,10 +347,12 @@ class _ChannelListState extends State<ChannelList> {
             group == null ? kind : Place.group(group.id),
             groupId: group?.id,
             name: title,
+            isLast: channels.isEmpty,
             place: null,
             child: heading(title, group),
           ),
-        for (final channel in channels) row(channel, group),
+        for (final channel in channels)
+          row(channel, group, isLast: channel == channels.last),
       ];
     }
 
@@ -427,6 +440,7 @@ class _ChannelRow extends StatelessWidget {
     required this.onTap,
     required this.onShown,
     required this.actions,
+    this.deleter,
     this.focusNode,
   });
 
@@ -443,6 +457,7 @@ class _ChannelRow extends StatelessWidget {
 
   /// What someone who manages channels can do here.
   final List<(String, VoidCallback)> actions;
+  final (String, VoidCallback)? deleter;
   final FocusNode? focusNode;
 
   @override
@@ -480,6 +495,7 @@ class _ChannelRow extends StatelessWidget {
                 ? 'Move to'
                 : 'Join'} ${channel.name}',
       menu: [if (joins) ('Open without joining', onShown), ...actions],
+      deleter: deleter,
       focusNode: focusNode,
       onTap: onTap,
     );
@@ -653,10 +669,14 @@ class ActionMenu extends StatelessWidget {
     super.key,
     required this.actions,
     required this.builder,
+    this.deleter,
     this.hasKeys = false,
   });
 
   final List<(String, VoidCallback)> actions;
+
+  /// Last and set apart, so that nobody presses it by accident.
+  final (String, VoidCallback)? deleter;
   final bool hasKeys;
   final WidgetBuilder builder;
 
@@ -675,6 +695,13 @@ class ActionMenu extends StatelessWidget {
       items: [
         for (final (text, action) in actions)
           PopupMenuItem(value: action, child: Text(text)),
+        if (deleter case (final text, final action)) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(
+            value: action,
+            child: Text(text, style: TextStyle(color: context.palette.danger)),
+          ),
+        ],
       ],
     );
     if (context.mounted) action?.call();
@@ -731,6 +758,7 @@ class ListButton extends StatelessWidget {
     this.trailing,
     this.tip,
     this.menu = const [],
+    this.deleter,
     this.focusNode,
   });
 
@@ -747,12 +775,15 @@ class ListButton extends StatelessWidget {
 
   /// What else can be done, behind a right click, a long press, or the menu key.
   final List<(String, VoidCallback)> menu;
+
+  /// As in [ActionMenu].
+  final (String, VoidCallback)? deleter;
   final FocusNode? focusNode;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) =>
-      ActionMenu(actions: menu, hasKeys: true, builder: _row);
+      ActionMenu(actions: menu, deleter: deleter, hasKeys: true, builder: _row);
 
   Widget _row(BuildContext context) {
     final palette = context.palette;
@@ -765,7 +796,7 @@ class ListButton extends StatelessWidget {
       excludeSemantics: true,
       onTap: onTap,
       customSemanticsActions: {
-        for (final (text, action) in menu)
+        for (final (text, action) in [...menu, ?deleter])
           CustomSemanticsAction(label: text): action,
       },
       child: Material(

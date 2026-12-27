@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../theme/palette.dart';
 import 'confirm_change.dart';
 import 'models.dart';
 import 'navigation.dart';
@@ -140,7 +141,11 @@ class PlaceMenu extends StatelessWidget {
             onPressed: () => moveToGroup(context, session, channel),
             child: const Text('Move to a group'),
           ),
+        const Divider(),
         MenuItemButton(
+          style: MenuItemButton.styleFrom(
+            foregroundColor: context.palette.danger,
+          ),
           onPressed: () => _delete(context),
           child: const Text('Delete'),
         ),
