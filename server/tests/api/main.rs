@@ -27,6 +27,7 @@ mod streams;
 mod talking;
 mod temporary;
 mod timeouts;
+mod typing;
 mod upload_test;
 mod version;
 mod voice;

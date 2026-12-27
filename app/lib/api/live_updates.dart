@@ -132,6 +132,12 @@ sealed class LiveUpdate {
           in (json['channels'] as Json).entries)
         channelId: {for (final id in people as List) id as String},
     }),
+    'typing' => LiveTyping(
+      channelId: json['channel_id'] as String,
+      rootId: json['root_id'] as String?,
+      userId: json['user_id'] as String,
+      isTyping: json['typing'] as bool,
+    ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
     'call_removed' => _moderated(json, CallModeration.takenOut),
@@ -271,6 +277,21 @@ class LiveChannelRead extends LiveUpdate {
   final int seq;
 }
 
+/// Someone else is typing in a channel, or in the thread [rootId] there, or stopped.
+class LiveTyping extends LiveUpdate {
+  const LiveTyping({
+    required this.channelId,
+    required this.userId,
+    required this.isTyping,
+    this.rootId,
+  });
+
+  final String channelId;
+  final String? rootId;
+  final String userId;
+  final bool isTyping;
+}
+
 /// Another device changed a notification setting.
 class LiveNotificationsChanged extends LiveUpdate {
   const LiveNotificationsChanged();
@@ -339,8 +360,8 @@ class LiveUpdates {
     _socket = null;
   }
 
-  /// Sends something about a call. Without a connection it is lost, and the call catches up
-  /// after the next [LiveReady].
+  /// Sends something about a call, or about typing. Without a connection it is lost, and a
+  /// call catches up after the next [LiveReady].
   void send(Json message) {
     if (status.value.isConnected) _socket?.send(jsonEncode(message));
   }
