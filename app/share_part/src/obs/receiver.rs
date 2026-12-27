@@ -1,7 +1,7 @@
 //! Takes the stream of one OBS on this computer, and gives its frames on.
 
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -18,6 +18,7 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig}
 
 use super::door::{self, Refusal, Request, Tries};
 use super::h264::{Frame, Rebuilder};
+use crate::process;
 use crate::protocol::{Password, Problem, Why};
 
 /// How long OBS may be gone. It connects again by itself when it lost the connection.
@@ -62,7 +63,7 @@ impl Drop for Stream {
 /// Waits for OBS, and takes its stream until that has ended.
 pub fn run(port: u16, password: &Password, tell: Tell) -> Why {
     // Nothing outside this computer can reach this address.
-    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)) else {
+    let Ok(listener) = process::listen(port) else {
         return Why::PortTaken;
     };
     if listener.set_nonblocking(true).is_err() {

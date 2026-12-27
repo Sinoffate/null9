@@ -45,11 +45,18 @@ pub fn server() -> &'static str {
         // Another program can take a port before the server does. Then it ends at once.
         let (server, port) = (0..5).find_map(|_| start_server()).expect("no media server");
         // It must not outlive the tests, however they end.
-        Command::new("sh")
-            .args(["-c", "while kill -0 $1 2>/dev/null; do sleep 0.5; done; kill -9 $2", "sh"])
-            .args([std::process::id().to_string(), server.id().to_string()])
-            .spawn()
-            .unwrap();
+        let ids = [std::process::id().to_string(), server.id().to_string()];
+        let mut end = if cfg!(windows) {
+            let mut end = Command::new("powershell");
+            end.args(["-Command", &format!("Wait-Process {}; Stop-Process {}", ids[0], ids[1])]);
+            end
+        } else {
+            let mut end = Command::new("sh");
+            let wait = "while kill -0 $1 2>/dev/null; do sleep 0.5; done; kill -9 $2";
+            end.args(["-c", wait, "sh"]).args(ids);
+            end
+        };
+        end.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         format!("ws://127.0.0.1:{port}")
     })
 }
