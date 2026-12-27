@@ -43,6 +43,7 @@ mod media;
 mod members;
 mod messages;
 mod notifications;
+mod order;
 mod overrides;
 mod permissions;
 mod phones;
