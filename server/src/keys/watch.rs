@@ -146,6 +146,11 @@ impl Watching {
         self.groups.values().any(|s| s.channel_id == channel_id && s.is_watching(device))
     }
 
+    /// True while this device has a group of its own in this channel, as the sharer.
+    pub fn is_sharer(&self, device: Device, channel_id: Uuid) -> bool {
+        self.groups.values().any(|s| s.channel_id == channel_id && s.sharer == device)
+    }
+
     /// The channel, user and group of everyone who shares.
     pub fn shares(&self) -> Vec<(Uuid, Uuid, Uuid)> {
         self.groups.iter().map(|(id, s)| (s.channel_id, s.sharer.user, *id)).collect()
