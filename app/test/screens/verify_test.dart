@@ -188,6 +188,51 @@ void main() {
       expect(words('Optional:'), findsOneWidget);
     });
 
+    _testDesktop('explains whose sound it waits for', (tester) async {
+      CallPerson silent(CallPerson one) => CallPerson(
+        id: one.id,
+        name: one.name,
+        isMe: one.isMe,
+        isMuted: false,
+        isEncrypted: false,
+        isSilent: true,
+        deviceKey: one.deviceKey,
+      );
+      await open(tester);
+      await join(tester, [silent(tess), vee]);
+      await tapOn(tester, find.text('Waiting for sound'));
+      expect(
+        words(
+          "No sound has come yet from Tess, so Null9 can't check it. It does "
+          'so as soon as they talk.',
+        ),
+        findsOneWidget,
+      );
+      expect(words('Your microphone gives no sound, so'), findsNothing);
+
+      show([silent(tess), silent(device('tess:2', 'Tess')), silent(vee)]);
+      await tester.pumpAndSettle();
+      expect(words('No sound has come yet from 2 people'), findsOneWidget);
+
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        people: [silent(FakeCallService.me), tess],
+        code: '1',
+        notPrivate: null,
+      );
+      await tester.pumpAndSettle();
+      expect(words('No sound has come yet'), findsNothing);
+      expect(
+        words('Your microphone gives no sound, so there is nothing to check'),
+        findsOneWidget,
+      );
+
+      show([tess]);
+      await tester.pumpAndSettle();
+      expect(find.text('This call is encrypted'), findsOneWidget);
+      expect(words('no sound'), findsNothing);
+    });
+
     _testDesktop('has those who are still connecting', (tester) async {
       await open(tester);
       await join(tester, [

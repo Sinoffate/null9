@@ -15,7 +15,7 @@ class VoiceSettings {
     this.microphoneId,
     this.speakerId,
     this.mode = VoiceMode.voiceActivation,
-    this.threshold = 0.05,
+    this.threshold = 0.02,
     this.talkKey,
     this.pressesOnce = false,
     this.noise = NoiseSuppression.strong,
@@ -27,7 +27,11 @@ class VoiceSettings {
   /// damaged file never keeps someone out of a call.
   factory VoiceSettings.fromJson(Map<String, Object?> json) {
     const defaults = VoiceSettings();
-    final threshold = json['threshold'];
+    // Earlier versions saved their default, 0.05, along with any other choice. It was too
+    // high for quiet microphones.
+    final threshold =
+        json['opensAt'] ??
+        (json['threshold'] == 0.05 ? null : json['threshold']);
     final talkKey = json['talkKey'];
     final tones = json['tones'];
     return VoiceSettings(
@@ -115,7 +119,7 @@ class VoiceSettings {
     'microphone': microphoneId,
     'speaker': speakerId,
     'mode': mode.name,
-    'threshold': threshold,
+    'opensAt': threshold,
     'talkKey': talkKey?.id,
     'pressesOnce': pressesOnce,
     'noise': noise.name,

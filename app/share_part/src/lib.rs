@@ -1,10 +1,13 @@
-//! The share part of Null9: captures a screen or window, and sends it into a call.
+//! The share part of Null9: captures a screen or window, or takes a stream from OBS, and sends
+//! it into a call.
 //!
 //! The app starts it as a process of its own and talks to it through its input and output.
-//! See "Sharing from a separate part" in docs/call-keys.md.
+//! See "Sharing from a separate part" in docs/call-keys.md,
+//! and docs/obs-streams.md.
 
 pub mod capture;
 pub mod checks;
+pub mod obs;
 mod process;
 pub mod protocol;
 pub mod run;
