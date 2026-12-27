@@ -81,6 +81,9 @@ class WatchingShares implements Watching, WatchHost {
   /// How loud the shares of a person are, also the next ones.
   final _volumes = <String, double>{};
 
+  /// The same, without silence.
+  final _heard = <String, double>{};
+
   /// The groups of shares that this device was taken out of.
   final _takenOutOf = <String>{};
   int _count = 0;
@@ -106,6 +109,7 @@ class WatchingShares implements Watching, WatchHost {
     }
     _opened.clear();
     _volumes.clear();
+    _heard.clear();
     _takenOutOf.clear();
     _connections();
     _device?.dispose();
@@ -417,6 +421,7 @@ class WatchingShares implements Watching, WatchHost {
     final opened = _find(share);
     if (opened == null) return;
     _volumes[opened.userId] = volume;
+    if (volume > 0) _heard[opened.userId] = volume;
     for (final watch in _agreement?.watches ?? const <Watch>[]) {
       if (watch.userId != opened.userId) continue;
       watch.volume = volume;
@@ -568,6 +573,7 @@ class WatchingShares implements Watching, WatchHost {
       hasPicture: watch != null && _receiverOf(watch)?.trackOf(watch) != null,
       hasSound: watch != null && (_receiverOf(watch)?.hasSound(watch) ?? false),
       volume: _volumes[one.userId] ?? 1,
+      volumeBefore: _heard[one.userId] ?? 1,
       isPaused: isPaused,
     );
   }

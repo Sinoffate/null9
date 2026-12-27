@@ -204,6 +204,7 @@ class WatchedShare {
     this.hasPicture = false,
     this.hasSound = false,
     this.volume = 1,
+    this.volumeBefore = 1,
     this.isPaused = false,
     this.streamId,
   });
@@ -232,6 +233,9 @@ class WatchedShare {
 
   /// How loud that is on this device. 1 is normal.
   final double volume;
+
+  /// The last [volume] that could be heard, to go back to after silence.
+  final double volumeBefore;
 
   /// Whether the picture waits because the voice of the call would suffer from it. It
   /// comes back by itself.
@@ -265,6 +269,7 @@ class WatchedShare {
     hasPicture,
     hasSound,
     volume,
+    volumeBefore,
     isPaused,
     streamId,
   );

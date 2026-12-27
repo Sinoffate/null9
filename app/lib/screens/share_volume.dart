@@ -7,7 +7,7 @@ import '../stream_details/hover_panel.dart';
 import '../theme/palette.dart';
 
 /// Opens how loud the sound of a share is for this person alone.
-class ShareVolumeButton extends StatefulWidget {
+class ShareVolumeButton extends StatelessWidget {
   const ShareVolumeButton({
     super.key,
     required this.session,
@@ -21,29 +21,12 @@ class ShareVolumeButton extends StatefulWidget {
   /// Hears whether the panel is open.
   final ValueChanged<bool>? onHold;
 
-  @override
-  State<ShareVolumeButton> createState() => _ShareVolumeButtonState();
-}
-
-class _ShareVolumeButtonState extends State<ShareVolumeButton> {
-  /// What it goes back to after being silenced here. It outlives the panel.
-  double _before = 1;
-
   static String _inWords(double volume) => '${(volume * 100).round()}%';
-
-  void _change(double volume) =>
-      widget.session.calls.watching.setVolume(widget.share, volume);
-
-  void _silence() {
-    final now = widget.share.volume;
-    if (now == 0) return _change(_before);
-    _before = now;
-    _change(0);
-  }
 
   @override
   Widget build(BuildContext context) {
-    final ShareVolumeButton(:session, :share) = widget;
+    void change(double volume) =>
+        session.calls.watching.setVolume(share, volume);
     return ValueListenableBuilder(
       valueListenable: session.calls.state,
       builder: (context, call, _) {
@@ -55,7 +38,7 @@ class _ShareVolumeButtonState extends State<ShareVolumeButton> {
         return HoverPanel(
           label: "Volume of ${share.name}'s screen",
           icon: icon,
-          onOpen: widget.onHold,
+          onOpen: onHold,
           builder: (context) => Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
@@ -64,7 +47,8 @@ class _ShareVolumeButtonState extends State<ShareVolumeButton> {
                 tooltip: share.volume == 0
                     ? 'Hear this share'
                     : 'Silence this share',
-                onPressed: _silence,
+                onPressed: () =>
+                    change(share.volume == 0 ? share.volumeBefore : 0),
                 icon: Icon(icon),
               ),
               SizedBox(
@@ -78,7 +62,7 @@ class _ShareVolumeButtonState extends State<ShareVolumeButton> {
                       divisions: 20,
                       label: _inWords(share.volume),
                       semanticFormatterCallback: _inWords,
-                      onChanged: _change,
+                      onChanged: change,
                     ),
                   ),
                 ),

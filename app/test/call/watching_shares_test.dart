@@ -276,6 +276,9 @@ void main() {
     server.shares['ben'] = ['g2'];
     watching.watch('here', 'ben');
     expect(shown().volume, 0.5);
+    // Silence never makes it forget how loud it was.
+    watching.setVolume(shown(), 0);
+    expect((shown().volume, shown().volumeBefore), (0, 0.5));
   });
 
   testWatching('uses the connection of the call, and goes on after it', (

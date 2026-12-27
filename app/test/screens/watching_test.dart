@@ -185,6 +185,7 @@ void main() {
     bool hasPicture = true,
     bool hasSound = false,
     double volume = 1,
+    double volumeBefore = 1,
     bool isPaused = false,
     int id = 1,
     String user = 'mako',
@@ -204,6 +205,7 @@ void main() {
     hasPicture: hasPicture,
     hasSound: hasSound,
     volume: volume,
+    volumeBefore: volumeBefore,
     isPaused: isPaused,
   );
 
@@ -307,9 +309,7 @@ void main() {
       expect(watching().asked.last, 'volume 1 1.0');
 
       // Never louder than it was.
-      await show(tester, [share(hasSound: true, volume: 0.2)]);
-      await tapOn(tester, find.byTooltip('Silence this share'));
-      await show(tester, [share(hasSound: true, volume: 0)]);
+      await show(tester, [share(hasSound: true, volume: 0, volumeBefore: 0.2)]);
       await tapOn(tester, find.byTooltip('Hear this share'));
       expect(watching().asked.last, 'volume 1 0.2');
       handle.dispose();
