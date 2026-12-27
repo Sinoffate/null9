@@ -16,8 +16,8 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/run.rs` | Does what the app says, and ends the program |
 | `src/share.rs` | The keys, the encryption and the connection to the media server |
 | `src/checks.rs` | What must be true before a picture may leave |
-| `src/capture.rs` | Pictures of what the person chose |
-| `src/process.rs` | Pipes, and keeping other programs out of its memory |
+| `src/capture/` | Pictures of what the person chose. Only on Linux |
+| `src/process/` | Pipes, the port for OBS, and keeping other programs out of its memory, for each system |
 | `src/obs/door.rs` | Reads the web requests from OBS, and refuses all others |
 | `src/obs/receiver.rs` | Takes the stream from OBS |
 | `src/obs/h264.rs` | Rebuilds each frame from the parts that may leave |
@@ -28,8 +28,9 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 
 ## Build and test it
 
-You need Linux, Rust, clang 21 or newer, the GLib headers (`libglib2.0-dev`), and a LiveKit
-server for the tests.
+You need Rust and a LiveKit server for the tests. On Linux you also need clang 21 or newer and
+the GLib headers (`libglib2.0-dev`), and on Windows Visual Studio's C++ tools. The two `CC` and
+`CXX` below are for Linux only.
 
 ```sh
 python3 -I prepare_kit.py
@@ -38,7 +39,8 @@ export LIVEKIT_SERVER=/path/to/livekit-server
 cargo test
 ```
 
-The tests start the server themselves and run real calls. They use a program with a made-up
+The tests start the server themselves and run real calls. Those in `tests/calls.rs` run on Linux
+only, because they share a screen. They use a program with a made-up
 picture, `examples/made_up_picture.rs`, because a test can't choose something in the
 desktop's window. `cargo test --test calls` or `--test obs` alone does not build that program
 again after a change, so run `cargo build --examples` first.

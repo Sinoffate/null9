@@ -1,0 +1,195 @@
+#include "stream_windows.h"
+
+#include <epoxy/egl.h>
+
+#include <cstring>
+#include <map>
+#include <utility>
+
+namespace {
+
+struct StreamWindows {
+  FlEngine* engine;
+  int64_t main_view;
+  FlMethodChannel* channel;
+  FlBasicMessageChannel* lifecycle;
+  std::map<int64_t, GtkWidget*> open;
+};
+
+// Under X11, GTK and Flutter use graphics contexts of different kinds, and
+// neither gets its own while the other's is in use on this thread. Flutter
+// needs one here to prepare to draw a view, and to clean up after it.
+template <typename Action>
+void with_free_context(Action action) {
+  gdk_gl_context_clear_current();
+  action();
+  if (EGLDisplay display = eglGetCurrentDisplay()) {
+    eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+  }
+}
+
+void tell(StreamWindows* self, const char* method, GtkWidget* window,
+          FlValue* has_focus) {
+  for (const auto& entry : self->open) {
+    if (entry.second != window) continue;
+    g_autoptr(FlValue) about = fl_value_new_map();
+    fl_value_set_string_take(about, "view", fl_value_new_int(entry.first));
+    if (has_focus != nullptr) {
+      fl_value_set_string(about, "hasFocus", has_focus);
+    }
+    fl_method_channel_invoke_method(self->channel, method, about, nullptr,
+                                    nullptr, nullptr);
+    return;
+  }
+}
+
+// The app stops drawing in the view first, and then asks to close the window.
+gboolean delete_cb(GtkWidget* window, GdkEvent* event, gpointer data) {
+  tell(static_cast<StreamWindows*>(data), "closing", window, nullptr);
+  return TRUE;
+}
+
+gboolean focus_cb(GtkWidget* window, GdkEventFocus* event, gpointer data) {
+  g_autoptr(FlValue) has_focus = fl_value_new_bool(event->in);
+  tell(static_cast<StreamWindows*>(data), "focus", window, has_focus);
+  return FALSE;
+}
+
+// The keyboard is back in the app's own window.
+gboolean main_focus_cb(GtkWidget* window, GdkEventFocus* event, gpointer data) {
+  auto* self = static_cast<StreamWindows*>(data);
+  g_autoptr(FlValue) about = fl_value_new_map();
+  fl_value_set_string_take(about, "view", fl_value_new_int(self->main_view));
+  fl_value_set_string_take(about, "hasFocus", fl_value_new_bool(TRUE));
+  fl_method_channel_invoke_method(self->channel, "focus", about, nullptr,
+                                  nullptr, nullptr);
+  return FALSE;
+}
+
+// Flutter looks only at the main window. While that is hidden, it would draw
+// nothing in the others either.
+gboolean main_window_state_cb(GtkWidget* window, GdkEventWindowState* event,
+                              gpointer data) {
+  auto* self = static_cast<StreamWindows*>(data);
+  constexpr int kHidden =
+      GDK_WINDOW_STATE_ICONIFIED | GDK_WINDOW_STATE_WITHDRAWN;
+  if ((event->new_window_state & kHidden) != 0 && !self->open.empty()) {
+    g_autoptr(FlValue) state =
+        fl_value_new_string("AppLifecycleState.inactive");
+    fl_basic_message_channel_send(self->lifecycle, state, nullptr, nullptr,
+                                  nullptr);
+  }
+  return FALSE;
+}
+
+int64_t open_window(StreamWindows* self, GtkWindow* main_window,
+                    const char* title, bool is_full_screen) {
+  GtkWidget* window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+  gtk_window_set_title(GTK_WINDOW(window), title);
+  gtk_window_set_default_size(GTK_WINDOW(window), 960, 540);
+  if (is_full_screen) {
+    // On the same screen as the app.
+    GdkWindow* main_surface = gtk_widget_get_window(GTK_WIDGET(main_window));
+    GdkDisplay* display = gdk_window_get_display(main_surface);
+    GdkMonitor* wanted =
+        gdk_display_get_monitor_at_window(display, main_surface);
+    int monitor = 0;
+    for (int i = 0; i < gdk_display_get_n_monitors(display); i++) {
+      if (gdk_display_get_monitor(display, i) == wanted) monitor = i;
+    }
+    gtk_window_fullscreen_on_monitor(
+        GTK_WINDOW(window), gdk_window_get_screen(main_surface), monitor);
+  }
+
+  FlView* view = fl_view_new_for_engine(self->engine);
+  gtk_widget_show(GTK_WIDGET(view));
+  gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(view));
+  const int64_t id = fl_view_get_id(view);
+  self->open[id] = window;
+  g_signal_connect(window, "delete-event", G_CALLBACK(delete_cb), self);
+  g_signal_connect(window, "focus-in-event", G_CALLBACK(focus_cb), self);
+  g_signal_connect(window, "focus-out-event", G_CALLBACK(focus_cb), self);
+  gtk_widget_realize(window);
+  with_free_context([view] { gtk_widget_realize(GTK_WIDGET(view)); });
+  gtk_widget_show(window);
+  gtk_widget_grab_focus(GTK_WIDGET(view));
+  return id;
+}
+
+void call_cb(FlMethodChannel* channel, FlMethodCall* call, gpointer data) {
+  auto* main_window = GTK_WINDOW(data);
+  auto* self = static_cast<StreamWindows*>(
+      g_object_get_data(G_OBJECT(main_window), "stream-windows"));
+  const char* method = fl_method_call_get_name(call);
+  FlValue* about = fl_method_call_get_args(call);
+  g_autoptr(FlMethodResponse) response = nullptr;
+
+  if (strcmp(method, "open") == 0) {
+    const int64_t view = open_window(
+        self, main_window,
+        fl_value_get_string(fl_value_lookup_string(about, "title")),
+        fl_value_get_bool(fl_value_lookup_string(about, "isFullScreen")));
+    g_autoptr(FlValue) result = fl_value_new_int(view);
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+    fl_method_call_respond(call, response, nullptr);
+    return;
+  }
+
+  auto found =
+      self->open.find(fl_value_get_int(fl_value_lookup_string(about, "view")));
+  if (found != self->open.end()) {
+    GtkWidget* window = found->second;
+    if (strcmp(method, "close") == 0) {
+      self->open.erase(found);
+      with_free_context([window] { gtk_widget_destroy(window); });
+    } else if (strcmp(method, "setFullScreen") == 0) {
+      if (fl_value_get_bool(fl_value_lookup_string(about, "isFullScreen"))) {
+        gtk_window_fullscreen(GTK_WINDOW(window));
+      } else {
+        gtk_window_unfullscreen(GTK_WINDOW(window));
+      }
+    }
+  }
+  response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  fl_method_call_respond(call, response, nullptr);
+}
+
+void main_destroyed_cb(GtkWidget* main_window, gpointer data) {
+  auto* self = static_cast<StreamWindows*>(data);
+  auto open = std::move(self->open);
+  self->open.clear();
+  for (const auto& entry : open) gtk_widget_destroy(entry.second);
+}
+
+void free_cb(gpointer data) {
+  auto* self = static_cast<StreamWindows*>(data);
+  g_object_unref(self->channel);
+  g_object_unref(self->lifecycle);
+  g_object_unref(self->engine);
+  delete self;
+}
+
+}  // namespace
+
+void stream_windows_start(GtkWindow* main_window, FlView* main_view) {
+  auto* self = new StreamWindows();
+  self->engine = FL_ENGINE(g_object_ref(fl_view_get_engine(main_view)));
+  self->main_view = fl_view_get_id(main_view);
+  FlBinaryMessenger* messenger = fl_engine_get_binary_messenger(self->engine);
+  g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
+  self->channel = fl_method_channel_new(messenger, "null9/stream_windows",
+                                        FL_METHOD_CODEC(codec));
+  g_autoptr(FlStringCodec) text = fl_string_codec_new();
+  self->lifecycle = fl_basic_message_channel_new(messenger, "flutter/lifecycle",
+                                                 FL_MESSAGE_CODEC(text));
+  g_object_set_data_full(G_OBJECT(main_window), "stream-windows", self,
+                         free_cb);
+  fl_method_channel_set_method_call_handler(self->channel, call_cb, main_window,
+                                            nullptr);
+  g_signal_connect(main_window, "destroy", G_CALLBACK(main_destroyed_cb), self);
+  g_signal_connect(main_window, "focus-in-event", G_CALLBACK(main_focus_cb),
+                   self);
+  // After Flutter's own look at the same event.
+  g_signal_connect_after(main_window, "window-state-event",
+                         G_CALLBACK(main_window_state_cb), self);
+}

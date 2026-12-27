@@ -144,6 +144,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
+  closed, so that a voice can open it again.
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
@@ -306,6 +308,11 @@ ours has, but not `--node-ip 127.0.0.1`: it doesn't listen there, so
 livekit-server --dev --bind 127.0.0.1 --config-body 'rtc: {allow_tcp_fallback: false}'
 export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 ```
+
+`integration_test/stream_windows_test.dart` opens a stream in real windows, on Windows or on
+Linux with X11. It needs a sound system, but no server. The windows for streams in
+`windows/runner` use two functions that Flutter does not document yet. Run this test on
+Windows after every change of the Flutter version.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

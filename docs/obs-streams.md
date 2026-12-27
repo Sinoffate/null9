@@ -79,9 +79,13 @@ It is part of the share part, and runs only while the person has chosen Stream f
   request that had the password.
 - Nothing about a request is logged or passed on, apart from which of a few known problems it had.
 
+- On Windows, the program takes the port for itself alone, as another could otherwise listen on it
+  too. No other program of the same person may read its memory.
+
 **What this does not stop:** another program running as the same person can often read the key
 store and OBS's settings, so it could stream as them while the receiver is open. It can already
-record their screen. While Null9 is closed, a program could listen on our port, and OBS would send
+record their screen. On Windows, a program that runs as an administrator can also read the memory
+of the share part, as it can of any other. While Null9 is closed, a program could listen on our port, and OBS would send
 it the password and the stream. The person has to press Start Streaming for that.
 
 ## Picture

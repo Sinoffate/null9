@@ -13,17 +13,17 @@ class ChannelDrag extends ChangeNotifier {
 
   /// The server as it is now, which can change during a drag.
   final ServerDetails? Function() server;
-  final void Function(Place place, DropSpot spot) onDropped;
+  final void Function(Movable item, DropSpot spot) onDropped;
 
-  Place? _place;
+  Movable? _place;
   DropSpot? _spot;
   _StoppableDrag? _drag;
   EdgeDraggingAutoScroller? _scroller;
 
-  Place? get place => _place;
+  Movable? get place => _place;
   DropSpot? get spot => _spot;
 
-  Drag? _start(Place place, Drag? Function() start) {
+  Drag? _start(Movable place, Drag? Function() start) {
     final inner = start();
     if (inner == null) return null;
     _place = place;
@@ -100,7 +100,7 @@ class ChannelDrag extends ChangeNotifier {
   }
 }
 
-/// One heading or channel of the list. Something can be dropped on it, and with [place]
+/// One heading, channel or spacer of the list. Something can be dropped on it, and with [place]
 /// it can be dragged itself.
 class ArrangeItem extends StatelessWidget {
   const ArrangeItem({
@@ -122,7 +122,7 @@ class ArrangeItem extends StatelessWidget {
   /// The group it belongs to, or that it is the heading of.
   final String? groupId;
   final String name;
-  final Place? place;
+  final Movable? place;
 
   /// Whether it ends its group.
   final bool isLast;
@@ -139,10 +139,11 @@ class ArrangeItem extends StatelessWidget {
         final spot = drag.spot;
         final isHere = spot?.item == item;
         final line = BorderSide(color: palette.accent, width: 3);
-        final isDragged =
-            drag.place != null &&
-            (drag.place == item ||
-                (drag.place!.isGroup && drag.place!.id == groupId));
+        final isDragged = switch (drag.place) {
+          null => false,
+          Place(isGroup: true, :final id) => id == groupId,
+          final place => place == item,
+        };
         return DecoratedBox(
           decoration: BoxDecoration(
             color: groupId != null && spot?.groupId == groupId
@@ -169,7 +170,7 @@ class ArrangeItem extends StatelessWidget {
       child: child,
     );
     final place = this.place;
-    return DragTarget<Place>(
+    return DragTarget<Movable>(
       onMove: (details) => drag._over(context, item, details.offset),
       onLeave: (_) => drag._leave(),
       onAcceptWithDetails: (_) => drag._drop(),
@@ -219,10 +220,10 @@ class _Feedback extends StatelessWidget {
 
 /// Drags with a mouse only, because a finger scrolls the list and opens menus. Starts
 /// late, so that a hand that slips during a click still clicks.
-class _MouseDraggable extends Draggable<Place> {
+class _MouseDraggable extends Draggable<Movable> {
   const _MouseDraggable({
     required this.drag,
-    required Place super.data,
+    required Movable super.data,
     required super.feedback,
     required super.child,
   }) : super(
