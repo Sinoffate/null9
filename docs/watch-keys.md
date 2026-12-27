@@ -2,9 +2,9 @@
 
 How someone can watch a shared screen without joining the voice channel, and how everyone
 who watches is on a list that no server can keep someone off. This is the security design
-for [#269](https://github.com/Sinoffate/null9/issues/269). The library, the server's half and
-the app's agreement on the keys are built. The app does not use them for shares yet. This
-builds on [call keys](call-keys.md) and [whisper keys](whisper-keys.md), so read those first.
+for [#269](https://github.com/Sinoffate/null9/issues/269). All of it
+is built, and every share uses these keys. An app from before that can't open such a share,
+so everyone in a call needs a newer one. This builds on [call keys](call-keys.md) and [whisper keys](whisper-keys.md), so read those first.
 
 ## What people get
 
@@ -16,8 +16,8 @@ builds on [call keys](call-keys.md) and [whisper keys](whisper-keys.md), so read
 
 ## The idea
 
-Today a share is encrypted with a key that everyone in the call can work out. Giving
-someone outside the call's group would also give them the key to every voice.
+A key that everyone in the call can work out does not fit a share. Giving it to someone
+outside the call would also give them the key to every voice.
 
 So each share gets a small MLS group of its own, the **watch group**. It holds the device
 that shares, the **sharer**, and every device that watches, the **viewers**. People in the
@@ -108,6 +108,11 @@ The server gathers those who come and those who leave by themselves, for up to 2
 each time. So quick changes can't use up the 16 slots for keys. It never gathers the second
 and third row of the table.
 
+Someone who closes a share and opens it again at once is still in the group. The server then
+has them removed first, and passes on their new key package after that. The sharer's app
+forgets everything that a device offered when it takes that device out, so an offer from
+before would be of no use.
+
 ### When the sharer uses a new key
 
 - **After a commit that takes someone out,** as in the second and third row: at once. The server marks
@@ -121,8 +126,8 @@ and third row of the table.
   app says when that is, with `watch_sending`. The viewer's app subscribes 3 seconds after its
   welcome at the latest, because that message is only a hint. In a trial with the Flutter kit
   on one machine, the first picture came 109 to 170 ms after the change, with one key frame.
-  Subscribing before the change took 115 to 432 ms and two key frames. The share part has not
-  been tried yet.
+  Subscribing before the change took 115 to 432 ms and two key frames. The share part gives
+  the same picture as the Flutter kit, see [what was measured](#what-was-measured).
 
 A new viewer sees the picture from the change on, and cannot decrypt anything sent before.
 
@@ -135,7 +140,7 @@ A new viewer sees the picture from the change on, and cannot decrypt anything se
 - It goes to the kit's key provider under `watch:<group id>`. The app attaches that name to
   the track itself, and checks it before it sends or shows anything.
 - On Linux under Wayland, the [share part](call-keys.md#sharing-from-a-separate-part) gets
-  this key instead of `null9 share v1`. All its other rules stay. When the sharer's app
+  this key and no other. When the sharer's app
   can't go on with a group, it starts a new one with `watch_start`. Before that, it waits
   until the share part has confirmed that it stopped, or has ended.
 - Each group has its own set of slots, and its own waits. The kit starts new tracks on the
@@ -158,7 +163,9 @@ Someone who is not in the call connects to the channel's room as
   the shares it watches, and to nothing else. People in the call also get only the shares
   that they opened.
 - Someone who is in a call and watches a share elsewhere has two connections, and the picture
-  could squeeze the voice. The app then limits the share, not the voice.
+  could squeeze the voice. When the voice of the call suffers, the app pauses the picture,
+  because a share has only one quality to choose from. It tries again after 15 seconds, and
+  waits longer each time that this does not help, up to 2 minutes.
 - The server's check every second disconnects a watch connection that is in no watch group,
   whose owner may not watch, or that has any other right. It never changes the rights to
   fit, so the connection can't grow into one that sends.
@@ -259,6 +266,26 @@ With real media, and with a changed server for the first four:
     tenth.
 12. The size of a key frame at 1080p and 1440p is measured, and whether it makes the sharer's
     voice choppy on a small upload.
+
+### What was measured
+
+With `integration_test/watch_delay_test.dart`, on one computer that ran the servers and
+every app, with a 1080p screen, on 27 December 2026. Each line is one run.
+
+| | From "Watch" to the picture: first viewer, then four more | While one viewer came and went 5 times in 20 seconds: time between two pictures for another |
+| --- | --- | --- |
+| Flutter kit | 0.9 s, then 1.2 to 2.3 s | Median 58 ms, longest 98 ms |
+| Flutter kit, and one more viewer loses 5% of the packets | 0.6 s, then 1.4 to 2.7 s | Median 58 ms, longest 91 ms |
+| Share part | 0.5 s, then 2.3 to 2.8 s | Median 59 ms, longest 94 ms |
+
+- With nobody coming or going, the longest time between two pictures was 71 to 83 ms. So
+  others notice nothing.
+- There was one key frame for each time that someone came, and none when they left.
+- Later viewers wait for the 2 seconds in which the server gathers changes. Someone who
+  opens a share again right after closing it waits twice, 1.8 to 4.6 seconds in all.
+
+Not measured yet: ten viewers, 1440p, the size of the key frames, and a sharer with a small
+upload (part of 7, 11 and 12). That needs several real computers.
 
 ## In which order it is built
 

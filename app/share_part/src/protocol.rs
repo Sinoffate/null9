@@ -27,8 +27,9 @@ pub struct Message {
 pub enum Command {
     /// Let the person choose what to share.
     Start(Settings),
-    /// Connect to the media server and share, or connect again with a new token.
-    Connect { address: String, token: Token },
+    /// Connect to the media server and share, or connect again with a new token. The picture
+    /// gets the name `track`, which tells the viewers which key it uses.
+    Connect { address: String, token: Token, track: String },
     /// Put a key in a slot.
     Key { slot: u8, key: Key },
     /// Encrypt with this slot from now on, or with none, and then nothing is sent.
@@ -53,7 +54,8 @@ impl Command {
             Command::Key { slot, .. } | Command::Forget { slot } => *slot < KEY_SLOTS,
             Command::Use { slot } => slot.is_none_or(|slot| slot < KEY_SLOTS),
             Command::Limit(limits) => limits.make_sense(),
-            Command::Connect { .. } | Command::Alive | Command::Stop => true,
+            Command::Connect { track, .. } => !track.is_empty(),
+            Command::Alive | Command::Stop => true,
         }
     }
 }
@@ -216,8 +218,14 @@ mod tests {
         let settings = Settings { name: "a:b:share".into(), cursor: true, limits };
         assert_eq!(read(&start), Ok(Command::Start(settings)));
         assert_eq!(
-            read(r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t"}}}"#),
-            Ok(Command::Connect { address: "wss://a.example".into(), token: Token("t".into()) })
+            read(
+                r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w"}}}"#
+            ),
+            Ok(Command::Connect {
+                address: "wss://a.example".into(),
+                token: Token("t".into()),
+                track: "w".into()
+            })
         );
         let key = Key(std::array::from_fn(|i| i as u8));
         assert_eq!(
@@ -240,6 +248,7 @@ mod tests {
             r#"{"n":1,"do":"stop","more":1}"#,
             r#"{"n":1,"do":"stop"} {"n":2,"do":"stop"}"#,
             r#"{"n":1,"do":{"use":{}}}"#,
+            r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t"}}}"#,
             r#"{"n":1,"do":{"start":{"name":"a"}}}"#,
         ] {
             assert_eq!(read(line), Err(Refused), "{line}");
@@ -249,6 +258,7 @@ mod tests {
     #[test]
     fn refuses_values_that_make_no_sense() {
         for line in [
+            r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":""}}}"#,
             r#"{"n":1,"do":{"use":{"slot":16}}}"#,
             r#"{"n":1,"do":{"forget":{"slot":16}}}"#,
             &format!(r#"{{"n":1,"do":{{"key":{{"slot":16,"key":"{KEY}"}}}}}}"#),
@@ -301,7 +311,11 @@ mod tests {
 
     #[test]
     fn never_shows_a_key_or_token() {
-        let connect = Command::Connect { address: "a".into(), token: Token("secret".into()) };
+        let connect = Command::Connect {
+            address: "a".into(),
+            token: Token("secret".into()),
+            track: "w".into(),
+        };
         assert!(!format!("{connect:?}").contains("secret"));
         assert_eq!(format!("{:?}", Key([7; 32])), "Key");
     }

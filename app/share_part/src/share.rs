@@ -151,11 +151,12 @@ impl Share {
         frame_rate
     }
 
-    /// Connects, and sends until the connection ends or `closing` says so.
+    /// Connects, and sends a picture called `track` until the connection ends or `closing` says so.
     pub async fn connect(
         &self,
         address: &str,
         token: &Token,
+        track: &str,
         mut closing: oneshot::Receiver<()>,
     ) -> Ended {
         let mut options = RoomOptions::default();
@@ -174,7 +175,7 @@ impl Share {
             _ = &mut closing => return Ended::Closed,
         };
         let ended = tokio::select! {
-            ended = self.send(&room, events) => ended,
+            ended = self.send(&room, track, events) => ended,
             _ = &mut closing => Ended::Closed,
         };
         {
@@ -188,14 +189,19 @@ impl Share {
         ended
     }
 
-    async fn send(&self, room: &Room, mut events: UnboundedReceiver<RoomEvent>) -> Ended {
+    async fn send(
+        &self,
+        room: &Room,
+        name: &str,
+        mut events: UnboundedReceiver<RoomEvent>,
+    ) -> Ended {
         // Our key is stored under our name, so a wrong one would only ever send nothing.
         if room.local_participant().identity().as_str() != self.name {
             return Ended::Wrong(Why::NotEncrypted);
         }
         (self.report)(Report::Connected);
         let track = tokio::select! {
-            published = self.publish(room) => match published {
+            published = self.publish(room, name) => match published {
                 Ok(track) => track,
                 Err(end) => return end,
             },
@@ -226,7 +232,7 @@ impl Share {
 
     /// Adds our track. Its encryption begins on the slot without a key, and moves to the
     /// real one here, once every check has passed.
-    async fn publish(&self, room: &Room) -> Result<LocalVideoTrack, Ended> {
+    async fn publish(&self, room: &Room, name: &str) -> Result<LocalVideoTrack, Ended> {
         let (size, limits) = {
             let state = self.state();
             (state.size.unwrap_or((1280, 720)), state.limits)
@@ -235,7 +241,7 @@ impl Share {
         // Until the first real picture, it makes black ones. The encryption drops those.
         let source = NativeVideoSource::new(VideoResolution { width, height }, true);
         let track =
-            LocalVideoTrack::create_video_track("share", RtcVideoSource::Native(source.clone()));
+            LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source.clone()));
         let options = TrackPublishOptions {
             source: TrackSource::Screenshare,
             video_codec: VideoCodec::VP8,

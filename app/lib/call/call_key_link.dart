@@ -228,6 +228,9 @@ class CallKeyLink {
   KeyPhase get phase => _keys.phase;
   String? get reason => _keys.reason;
 
+  /// The key of the Null9 server, while there are keys.
+  Uint8List? get serverKey => _keys.serverKey;
+
   /// Everyone who has the keys, as LiveKit names them.
   Iterable<String> get people => _keys.members.map((member) => member.identity);
 

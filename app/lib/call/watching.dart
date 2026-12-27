@@ -1,0 +1,227 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import 'call_access.dart';
+import 'call_key_link.dart';
+import 'watch_agreement.dart';
+
+export 'watch_agreement.dart' show WatchEnd, WatchPhase;
+
+/// What watching needs from the Null9 server that the person is signed in to.
+abstract interface class WatchServer {
+  /// Everything from the server whose type starts with `watch_`.
+  Stream<Map<String, Object?>> get messages;
+
+  /// Fires when there is a new connection after one was lost, once the call has heard of it.
+  Stream<void> get reconnections;
+
+  /// Fires when [sharesOf] or [isInCall] may have changed.
+  Stream<void> get presences;
+
+  /// Says when [trustOf] may have changed.
+  Listenable get trustChanges;
+
+  /// Without a connection the message is lost.
+  void send(Map<String, Object?> message);
+
+  /// Our device keys on that server.
+  CallDevices get devices;
+
+  /// The name of this device: `<user id>:<session id>`.
+  Future<String> identity();
+
+  /// The groups of the shares of someone in a channel, as the server says.
+  List<String> sharesOf(String channelId, String userId);
+  bool isInCall(String channelId, String userId);
+  DeviceTrust trustOf(String userId, String deviceKey);
+  String nameOf(String channelId, String userId);
+
+  /// Asks for a connection that only receives shares. Null if there is none right now.
+  Future<SharePlace?> askToWatch(String channelId);
+}
+
+/// Watching shares, and who watches ours. See `docs/watch-keys.md`.
+abstract interface class Watching {
+  ValueListenable<WatchState> get state;
+
+  /// From now on, everything goes through [server]. Null ends all of it.
+  void use(WatchServer? server);
+
+  /// Opens what someone shares in a voice channel, also without being in its call. A
+  /// person with several shares gets the next one that is not open.
+  void watch(String channelId, String userId);
+
+  /// Whether someone shares something there that this device was not taken out of. The
+  /// Null9 server decides who may ask for it.
+  bool canWatch(String channelId, String userId);
+
+  /// Asks once more for a share that has ended for us.
+  void tryAgain(WatchedShare share);
+
+  /// Shows a share in spite of the warning about the device that sends it.
+  /// It is in [WatchPhase.asking] until then.
+  void watchAnyway(WatchedShare share);
+
+  /// Stops watching, or puts away the message about how it ended.
+  void close(WatchedShare share);
+  Widget pictureOf(WatchedShare share);
+
+  /// Answers a question in [OwnShareState.questions].
+  void answer(ShareDevice device, {required bool mayWatch});
+
+  /// Keeps someone out of our share for as long as it goes on.
+  void takeOut(String userId);
+
+  /// The code to compare with a device that is in the same share, or null.
+  String? personCode(ShareDevice device);
+}
+
+@immutable
+class WatchState {
+  const WatchState({this.own, this.watched = const []});
+
+  /// What this device shares.
+  final OwnShareState? own;
+
+  /// What this device watches, in the order in which it was opened.
+  final List<WatchedShare> watched;
+
+  // The same again tells nobody anything, and this is made anew several times a second.
+  @override
+  bool operator ==(Object other) =>
+      other is WatchState &&
+      other.own == own &&
+      listEquals(other.watched, watched);
+  @override
+  int get hashCode => Object.hash(own, Object.hashAll(watched));
+}
+
+/// A device that shares or watches.
+@immutable
+class ShareDevice {
+  const ShareDevice({
+    required this.identity,
+    required this.deviceKey,
+    required this.name,
+    required this.trust,
+    this.isMe = false,
+    this.isInCall = false,
+  });
+
+  /// `<user id>:<session id>`.
+  final String identity;
+
+  /// Its public key, as text.
+  final String deviceKey;
+  final String name;
+  final DeviceTrust trust;
+  final bool isMe;
+
+  /// Whether they are in the call of that channel too. Otherwise they are only watching.
+  final bool isInCall;
+
+  String get userId => identity.split(':').first;
+
+  (String, String, String, DeviceTrust, bool, bool) get _all =>
+      (identity, deviceKey, name, trust, isMe, isInCall);
+  @override
+  bool operator ==(Object other) => other is ShareDevice && other._all == _all;
+  @override
+  int get hashCode => _all.hashCode;
+}
+
+@immutable
+class OwnShareState {
+  const OwnShareState({
+    required this.channelId,
+    this.viewers = const [],
+    this.questions = const [],
+    this.takingOut = const {},
+  });
+
+  final String channelId;
+
+  /// Everyone who can see it. The server can't leave anyone out of this list.
+  final List<ShareDevice> viewers;
+
+  /// Devices with a warning. They stay out until the person lets them in.
+  final List<ShareDevice> questions;
+
+  /// The ids of those who were taken out and are not gone yet.
+  final Set<String> takingOut;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OwnShareState &&
+      other.channelId == channelId &&
+      listEquals(other.viewers, viewers) &&
+      listEquals(other.questions, questions) &&
+      setEquals(other.takingOut, takingOut);
+  @override
+  int get hashCode => Object.hash(
+    channelId,
+    Object.hashAll(viewers),
+    Object.hashAll(questions),
+    Object.hashAllUnordered(takingOut),
+  );
+}
+
+@immutable
+class WatchedShare {
+  const WatchedShare({
+    required this.id,
+    required this.channelId,
+    required this.userId,
+    required this.name,
+    required this.phase,
+    this.end,
+    this.sharer,
+    this.viewers = const [],
+    this.hasPicture = false,
+    this.isPaused = false,
+  });
+
+  /// Tells it apart from others on this device, for as long as it is open.
+  final int id;
+  final String channelId;
+  final String userId;
+
+  /// Who shares.
+  final String name;
+  final WatchPhase phase;
+
+  /// Why it ended. Null before that.
+  final WatchEnd? end;
+  final ShareDevice? sharer;
+
+  /// Everyone who can see it, this device too.
+  final List<ShareDevice> viewers;
+
+  /// Whether there is a picture now, and it is encrypted.
+  final bool hasPicture;
+
+  /// Whether the picture waits because the voice of another call would suffer from it. It
+  /// comes back by itself.
+  final bool isPaused;
+
+  (
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+  )
+  get _all =>
+      (id, channelId, userId, name, phase, end, sharer, hasPicture, isPaused);
+  @override
+  bool operator ==(Object other) =>
+      other is WatchedShare &&
+      other._all == _all &&
+      listEquals(other.viewers, viewers);
+  @override
+  int get hashCode => Object.hash(_all, Object.hashAll(viewers));
+}
