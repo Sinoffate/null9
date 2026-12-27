@@ -145,6 +145,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
   another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/call/steady_recording.dart` keeps WebRTC recording while the microphone of a call is
+  closed, so that a voice can open it again.
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
