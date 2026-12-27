@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../profiles/person_picture.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -130,7 +131,11 @@ class _LogViewState extends State<LogView> {
               size: 28,
             )
           else
-            Avatar(id: actorId, name: _session.nameOf(actorId), size: 28),
+            PersonPicture(
+              id: actorId,
+              name: _session.nameOf(actorId),
+              size: 28,
+            ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

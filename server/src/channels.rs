@@ -16,6 +16,7 @@ use crate::{
     overrides::{self, Override, Place},
     permissions::Permissions,
     previews::{self, Trial},
+    sound::Sound,
     spacers::{self, Spacer},
     temporary::{self, Temporary},
     text,
@@ -56,6 +57,9 @@ pub struct Channel {
     /// Its place among the channels and spacers that this person sees, for the same reason.
     pub position: i32,
     kind: Kind,
+    /// Only voice channels use it.
+    #[sqlx(flatten)]
+    sound: Sound,
     /// Shown with the name in the list.
     emoji: Option<String>,
     /// The color of its icon in the list.
@@ -96,6 +100,8 @@ pub struct Create {
     /// Left out: follows the group, if there is one. With overrides, or when this is
     /// false, the channel starts with a copy of the group's overrides, changed by these.
     follows_group: Option<bool>,
+    /// Left out: the normal one. Only for a voice channel that stays.
+    sound: Option<Sound>,
     /// Makes a voice channel that goes away by itself.
     temporary: Option<temporary::Create>,
 }
@@ -116,6 +122,8 @@ pub struct Update {
     /// True drops the channel's own overrides for those of its group. False copies the
     /// group's, and stops following.
     follows_group: Option<bool>,
+    /// Only for a voice channel.
+    sound: Option<Sound>,
     /// Left out: no change. Null: none.
     #[serde(default, deserialize_with = "present")]
     emoji: Option<Option<String>>,
@@ -159,6 +167,7 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
     let ids = access.visible_channels(&mut *db).await?;
     let mut channels: Vec<Channel> = sqlx::query_as(
         "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind, c.emoji, c.color,
+             c.sound_mode, c.sound_kbps,
              c.follows_group,
              read.seq AS read_seq, unread.count AS unread, mentioned.count AS mentions
          FROM channels c
@@ -244,12 +253,18 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<Channel>)> {
     let name = text::name("The channel name", &body.name, 60)?;
     let topic = text::line("The topic", &body.topic, 250)?;
+    if body.sound.is_some() {
+        require_voice(body.kind)?;
+    }
+    let sound = body.sound.unwrap_or_default().check()?;
     if body.temporary.is_some() {
         app.limits.temporary_channel(caller.user_id)?;
         let plain = body.overrides.is_empty() && body.follows_group != Some(false);
+        // A higher bitrate costs the host more, so only who manages channels chooses it.
+        let plain = plain && body.sound.is_none();
         if body.kind != Kind::Voice || body.group_id.is_none() || !plain || !topic.is_empty() {
             return invalid(
-                "A temporary channel is a voice channel that follows a group. It has no topic.",
+                "A temporary channel is a voice channel that follows a group. It has no topic or sound of its own.",
             );
         }
     }
@@ -297,8 +312,9 @@ pub async fn create(
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO channels
-             (id, server_id, group_id, name, topic, position, kind, follows_group)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+             (id, server_id, group_id, name, topic, position, kind, follows_group,
+              sound_mode, sound_kbps)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(id)
     .bind(server_id)
@@ -308,6 +324,8 @@ pub async fn create(
     .bind(position)
     .bind(body.kind)
     .bind(in_group)
+    .bind(sound.mode())
+    .bind(sound.kbps())
     .execute(&mut *tx)
     .await?;
     let mut entry = Entry::new("channel_created").place(Place::Channel(id)).detail("name", &name);
@@ -338,6 +356,7 @@ pub async fn create(
         topic,
         position: seen.iter().find(|c| c.id == id).map_or(0, |c| c.position),
         kind: body.kind,
+        sound,
         emoji: None,
         color: None,
         follows_group: in_group && !own,
@@ -362,8 +381,14 @@ pub async fn update(
     let name = body.name.map(|n| text::name("The channel name", &n, 60)).transpose()?;
     let emoji = body.emoji.map(|e| e.map(|e| one_emoji(&e)).transpose()).transpose()?;
     let topic = body.topic.map(|t| text::line("The topic", &t, 250)).transpose()?;
+    let sound = body.sound.map(Sound::check).transpose()?;
     let mut tx = app.db.begin().await?;
     let access = manage_one(&mut tx, channel_id, caller, Permissions::MANAGE_CHANNELS).await?;
+    let (kind, old_sound) = kind_and_sound(&mut tx, channel_id).await?;
+    if sound.is_some() {
+        require_voice(kind)?;
+    }
+    let sound = sound.unwrap_or(old_sound);
     let server_id = access.server_id;
     let (old_name, old_topic, old_group, followed): (String, String, Option<Uuid>, bool) =
         sqlx::query_as("SELECT name, topic, group_id, follows_group FROM channels WHERE id = $1")
@@ -417,7 +442,9 @@ pub async fn update(
              follows_group = $5,
              position = coalesce($6, position),
              emoji = $7,
-             color = $8
+             color = $8,
+             sound_mode = $9,
+             sound_kbps = $10
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -428,6 +455,8 @@ pub async fn update(
     .bind(last)
     .bind(&emoji)
     .bind(color)
+    .bind(sound.mode())
+    .bind(sound.kbps())
     .execute(&mut *tx)
     .await?;
     if let Some(after) = body.after {
@@ -445,6 +474,8 @@ pub async fn update(
         .change("color", old_color, color)
         .change("moved", false, moved)
         .change("follows_group", followed, follow)
+        .change("sound_mode", old_sound.mode(), sound.mode())
+        .change("sound_kbps", old_sound.kbps(), sound.kbps())
         .add_if_changed(&mut tx, &access)
         .await?;
     events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;
@@ -483,6 +514,28 @@ pub async fn remove(
     sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *db).await?;
     events::emit(db, server_id, Event::ChannelsChanged).await?;
     Ok(())
+}
+
+fn require_voice(kind: Kind) -> Result<()> {
+    if kind != Kind::Voice {
+        return invalid("Only voice channels have sound.");
+    }
+    Ok(())
+}
+
+async fn kind_and_sound(db: &mut PgConnection, channel_id: Uuid) -> Result<(Kind, Sound)> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        kind: Kind,
+        #[sqlx(flatten)]
+        sound: Sound,
+    }
+    let row: Row =
+        sqlx::query_as("SELECT kind, sound_mode, sound_kbps FROM channels WHERE id = $1")
+            .bind(channel_id)
+            .fetch_one(db)
+            .await?;
+    Ok((row.kind, row.sound))
 }
 
 pub async fn name(db: &mut PgConnection, channel_id: Uuid) -> Result<String> {

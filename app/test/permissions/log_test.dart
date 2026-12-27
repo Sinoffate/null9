@@ -90,6 +90,23 @@ void main() {
         details: change('follows_group', false, true),
       ): 'made Staff room follow its group',
       entry(
+        'channel_updated',
+        channel: 'room',
+        details: {
+          ...change('sound_mode', 'voice', 'music'),
+          ...change('sound_kbps', 96, 192),
+        },
+      ): 'set the sound of Staff room to music and set the bitrate of Staff '
+          'room to 192 kbps',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: {
+          ...change('emoji', null, '🎮'),
+          ...change('color', '#7fd4ff', null),
+        },
+      ): 'gave Staff room the emoji 🎮 and took the color of Staff room away',
+      entry(
         'group_updated',
         group: 'staff',
         details: change('name', 'Crew', 'Staff'),

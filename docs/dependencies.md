@@ -78,6 +78,7 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   changed copies of three of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The third one
   only sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again).
+  Windows has a fourth, for [shares of HDR screens](../app/native/hdr_share/README.md).
   The builds stop when
   a new version changes those files. Then check whether each fix is still needed.
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
