@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
+import '../call/voice_sound.dart';
 
 /// Permissions stay the names that the server uses, so that one this version of
 /// the app does not know survives a change to the others.
@@ -238,7 +239,7 @@ class Preview {
 
 /// An edit to a channel. What is left out stays as it is.
 class ChannelChange {
-  const ChannelChange({this.name, this.topic, this.followsGroup})
+  const ChannelChange({this.name, this.topic, this.followsGroup, this.sound})
     : isMove = false,
       groupId = null;
 
@@ -246,11 +247,13 @@ class ChannelChange {
   const ChannelChange.move(this.groupId, {this.followsGroup})
     : isMove = true,
       name = null,
-      topic = null;
+      topic = null,
+      sound = null;
 
   final String? name;
   final String? topic;
   final bool? followsGroup;
+  final VoiceSound? sound;
   final bool isMove;
   final String? groupId;
 
@@ -259,6 +262,7 @@ class ChannelChange {
     'topic': ?topic,
     if (isMove) 'group_id': groupId,
     'follows_group': ?followsGroup,
+    'sound': ?sound?.toJson(),
   };
 }
 

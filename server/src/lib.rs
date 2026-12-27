@@ -50,6 +50,7 @@ mod previews;
 mod reactions;
 mod roles;
 mod servers;
+mod sound;
 mod temporary;
 pub mod text;
 mod threads;

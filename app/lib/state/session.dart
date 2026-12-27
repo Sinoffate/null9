@@ -11,6 +11,7 @@ import '../call/call_access.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
+import '../call/voice_sound.dart';
 import '../permissions/models.dart';
 import '../voice_input/voice_input.dart';
 import 'code_checks.dart';
@@ -332,7 +333,12 @@ class Session extends ChangeNotifier {
         final old = _details[serverId];
         _details[serverId] = details;
         _watchTimeout(details);
-        if (serverId == _callServerId) _limitShare(details.screenLimits);
+        if (serverId == _callServerId) {
+          _limitShare(details.screenLimits);
+          if (callChannel case final channel?) {
+            unawaited(calls.setSound(channel.sound));
+          }
+        }
         _threads[serverId] = threads.threads;
         servers = [
           for (final server in servers)
@@ -633,6 +639,7 @@ class Session extends ChangeNotifier {
     ChannelKind kind, {
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
   }) async {
     final serverId = _serverId!;
     final id = await api.createChannel(
@@ -641,6 +648,7 @@ class Session extends ChangeNotifier {
       kind: kind,
       groupId: groupId,
       overrides: overrides,
+      sound: sound,
     );
     await _load(serverId);
     if (_isDisposed || _serverId != serverId) return;
@@ -1077,6 +1085,8 @@ class Session extends ChangeNotifier {
     _callServerId = serverId;
     _callChannelId = channel.id;
     _limitShare(grant.screenLimits);
+    // It can have changed since the person saw it.
+    unawaited(calls.setSound(callChannel!.sound));
     final join = _runningJoin = Object();
     notifyListeners();
     try {

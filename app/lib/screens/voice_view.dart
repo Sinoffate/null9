@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../call/call_service.dart';
 import '../permissions/call_moderation.dart';
-import '../permissions/parts.dart' show attempt;
+import '../permissions/parts.dart' show Muted, attempt;
 import '../permissions/person_menu.dart';
 import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
@@ -96,6 +96,7 @@ class _JoinState extends State<_Join> {
                   style: TextStyle(fontSize: 16),
                 )
               else ...[
+                if (widget.channel.sound.isForMusic) const _ForMusic(),
                 const Text(
                   'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
@@ -118,6 +119,14 @@ class _JoinState extends State<_Join> {
       ),
     );
   }
+}
+
+class _ForMusic extends StatelessWidget {
+  const _ForMusic();
+
+  @override
+  Widget build(BuildContext context) =>
+      const Muted('Music channel. Noise removal is off here.');
 }
 
 class _InCall extends StatelessWidget {
@@ -170,6 +179,7 @@ class _InCall extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
         children: [
+          if (state.isForMusic) const _ForMusic(),
           if (state.phase == CallPhase.reconnecting)
             const Note(
               text:

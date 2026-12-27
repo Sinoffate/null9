@@ -230,6 +230,10 @@ String _channelChange(Json details, String place) {
       follows == true
           ? 'made $place follow its group'
           : 'gave $place its own settings',
+    if (_change(details, 'sound_mode') case (_, final mode))
+      'set the sound of $place to ${mode == 'music' ? 'music' : 'voice'}',
+    if (_change(details, 'sound_kbps') case (_, final kbps))
+      'set the bitrate of $place to $kbps kbps',
   ];
   return parts.isEmpty ? 'changed the channel $place' : listed(parts);
 }

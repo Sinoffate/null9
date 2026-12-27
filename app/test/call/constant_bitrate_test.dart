@@ -35,6 +35,18 @@ void main() {
     expect(withConstantBitrate(asked), asked);
   });
 
+  test('asks for music when the channel is for it', () {
+    final server = answer.replaceFirst('minptime=10', 'stereo=0;usedtx=1');
+    expect(
+      withConstantBitrate(server, isForMusic: true),
+      answer
+          .replaceFirst('minptime=10;', '')
+          .replaceFirst(opus, '${opus}a=fmtp:111 cbr=1;stereo=1\r\n'),
+    );
+    // For voice, the server decides these.
+    expect(withConstantBitrate(server), contains('stereo=0;usedtx=1'));
+  });
+
   group('a server cannot switch it off', () {
     for (final (trick, extra) in [
       ('another spelling of the number', 'a=fmtp:0111 cbr=0\r\n'),

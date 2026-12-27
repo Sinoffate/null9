@@ -5,6 +5,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/voice_sound.dart';
 
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
@@ -37,6 +38,7 @@ class FakeCallService implements CallService {
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
+  VoiceSound sound = const VoiceSound();
   final volumes = <String, double>{};
   List<AudioDevice> microphoneList = const [
     AudioDevice(id: 'm1', name: 'Desk microphone'),
@@ -69,6 +71,7 @@ class FakeCallService implements CallService {
       isMuted: isMuted || microphoneProblem != null,
       microphoneProblem: microphoneProblem,
       isMicrophoneOpen: microphoneOpen && !isMuted && microphoneProblem == null,
+      isForMusic: sound.isForMusic,
       people: const [me],
       notPrivate: null,
     );
@@ -114,6 +117,7 @@ class FakeCallService implements CallService {
       maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
+      isForMusic: sound.isForMusic,
       delay: old.delay,
       people: people ?? old.people,
       shares: shares ?? old.shares,
@@ -173,6 +177,12 @@ class FakeCallService implements CallService {
             other,
       ],
     );
+  }
+
+  @override
+  Future<void> setSound(VoiceSound sound) async {
+    this.sound = sound;
+    _change();
   }
 
   @override

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
 
@@ -386,6 +387,7 @@ class FakeNull9Api implements Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
   }) async {
     _check('create $name ${kind.name}');
     permissions.madeWith = (groupId, overrides);
@@ -394,7 +396,13 @@ class FakeNull9Api implements Null9Api {
         if (server.id == serverId)
           server.withChannels([
             ...server.channels,
-            Channel(id: name, name: name, kind: kind, permissions: everything),
+            Channel(
+              id: name,
+              name: name,
+              kind: kind,
+              sound: sound ?? const VoiceSound(),
+              permissions: everything,
+            ),
           ])
         else
           server,

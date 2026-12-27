@@ -17,6 +17,7 @@ class SoundSettings extends StatefulWidget {
     required this.speakers,
     required this.test,
     this.callLevel,
+    this.isForMusic = false,
     this.hasSounds = true,
     this.usesButton = false,
   });
@@ -30,6 +31,9 @@ class SoundSettings extends StatefulWidget {
   /// How loud the microphone is in the current call, or null outside a call. The
   /// test is off during a call, because it would play over the other people.
   final Stream<double>? callLevel;
+
+  /// Whether the channel of the current call is for music, so that no noise is taken out.
+  final bool isForMusic;
 
   /// Whether this system can play the sounds for muting and deafening.
   final bool hasSounds;
@@ -178,6 +182,11 @@ class _SoundSettingsState extends State<SoundSettings> {
           onSelectionChanged: (choices) =>
               _changeAndStopTest(settings.withNoise(choices.first)),
         ),
+        if (widget.isForMusic)
+          const Text(
+            'Off in this call, because the channel is for music. Your choice '
+            'counts again in other channels.',
+          ),
         Text(
           'This happens on your device, before anything is sent. Removing most '
           'uses more of your processor. Where that does not work, such as on '

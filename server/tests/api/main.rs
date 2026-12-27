@@ -18,6 +18,7 @@ mod presence;
 mod previews;
 mod reactions;
 mod shares;
+mod sound;
 mod temporary;
 mod timeouts;
 mod upload_test;
