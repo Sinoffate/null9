@@ -36,6 +36,11 @@ pub const SECOND: [u8; 32] = [2; 32];
 /// The two tones of a stream's sound, one for each side, in hertz.
 pub const TONES: [f64; 2] = [400.0, 1000.0];
 
+/// The keys and the name of the sound.
+pub const SOUND: [u8; 32] = [3; 32];
+pub const NEXT_SOUND: [u8; 32] = [4; 32];
+pub const SOUND_NAME: &str = "watch-sound:group";
+
 /// Three free ports, so that several files of tests can run at once. The last one is for UDP.
 fn ports() -> [u16; 3] {
     let [first, second] = [(); 2].map(|()| TcpListener::bind("127.0.0.1:0").unwrap());
@@ -129,6 +134,16 @@ fn token_for(room: &str, sources: &[&str]) -> String {
     token(room, NAME, grants)
 }
 
+/// Connects with a picture and sound, with the first keys in use.
+pub fn share_with_sound(app: &mut App, token: String) {
+    app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
+    app.say(json!({ "connect":
+        { "address": server(), "token": token, "track": TRACK, "sound": SOUND_NAME } }));
+    app.expect(json!({ "is": "connected" }));
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+}
+
 pub fn hex(key: [u8; 32]) -> String {
     key.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -145,6 +160,7 @@ pub struct App {
     pub reports: VecDeque<Value>,
     pub everything: Vec<String>,
     n: u64,
+    has_answered: bool,
 }
 
 impl App {
@@ -167,7 +183,15 @@ impl App {
             }
         });
         let to_part = part.stdin.take();
-        Self { part, to_part, from_part, reports: [].into(), everything: vec![], n: 0 }
+        Self {
+            part,
+            to_part,
+            from_part,
+            reports: [].into(),
+            everything: vec![],
+            n: 0,
+            has_answered: false,
+        }
     }
 
     /// Starts the share part and waits until something is chosen.
@@ -220,12 +244,15 @@ impl App {
     fn is_confirmed(&mut self, command: &Value) -> bool {
         let _ = self.try_to_write(command);
         let done = json!({ "is": "done", "n": self.n });
-        let deadline = Instant::now() + Duration::from_secs(1);
+        // As in share_part.dart: only its first answer may take long.
+        let patience = if self.has_answered { 1 } else { 10 };
+        let deadline = Instant::now() + Duration::from_secs(patience);
         while !self.reports.contains(&done) {
             if !self.read(deadline) {
                 return false;
             }
         }
+        self.has_answered = true;
         self.reports.retain(|report| *report != done);
         true
     }

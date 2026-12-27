@@ -10,5 +10,6 @@ pub mod checks;
 pub mod obs;
 mod process;
 pub mod protocol;
+mod recorder;
 pub mod run;
 pub mod share;

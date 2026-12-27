@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
@@ -90,6 +91,7 @@ void main() {
         _limits,
         source: (id: 65552, isWindow: true),
         encoder: const EncoderChoice(ShareEncoder.nvenc, 4),
+        withSound: true,
       );
       time.flushMicrotasks();
       expect(program.commands, [
@@ -101,6 +103,8 @@ void main() {
             'what': {'window': 65552},
             'encoder': 'nvenc',
             'preset': 4,
+            // Us, because we play the call.
+            'sound_without': pid,
           },
         },
       ]);
@@ -303,9 +307,11 @@ void main() {
         ..say({'is': 'problem', 'what': 'password'})
         ..say({'is': 'problem', 'what': 'settings'})
         ..say({'is': 'problem', 'what': 'key_frames'})
-        ..say({'is': 'encoded_by', 'encoder': 'nvenc'});
+        ..say({'is': 'encoded_by', 'encoder': 'nvenc'})
+        ..say({'is': 'no_sound', 'why': 'is_ours'});
       time.flushMicrotasks();
       expect(reports, ShareReport.values);
+      expect(part.whyNoSound, WhyNoSound.isOurs);
     });
   });
 
@@ -333,6 +339,7 @@ void main() {
       '{"is":"done","n":9}\n',
       '{"is":"ended","why":"boredom"}\n',
       '{"is":"problem","what":"boredom"}\n',
+      '{"is":"no_sound","why":"boredom"}\n',
       '{"is":"chosen","width":-1,"height":2}\n',
       '[]\n',
       '{' * 2000,

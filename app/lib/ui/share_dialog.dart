@@ -55,7 +55,6 @@ class ShareDialog extends StatefulWidget {
     this.channelName,
     this.startsWithSound,
     this.startsWithEncoder,
-    this.encodesWithSound = true,
     this.maySpeak,
     this.offersStream = false,
     this.sendTest,
@@ -79,9 +78,6 @@ class ShareDialog extends StatefulWidget {
 
   /// The encoder that is chosen at first. Null in a test call, which can't choose.
   final EncoderChoice? startsWithEncoder;
-
-  /// Whether the graphics card can encode what has sound.
-  final bool encodesWithSound;
 
   /// Whether the person may send sound there. Null for the call that they are in.
   final bool? maySpeak;
@@ -177,13 +173,8 @@ class _ShareDialogState extends State<ShareDialog> {
       ? _encoder
       : ShareEncoder.automatic;
 
-  /// Whether the processor has to do it, because the sound goes along.
-  bool get _soundRulesOutCard =>
-      !widget.encodesWithSound && _offersSound && _withSound;
-
   /// What will encode the share if all goes well.
   ShareEncoder get _expectedEncoder => switch (_chosenEncoder) {
-    _ when _soundRulesOutCard => ShareEncoder.processor,
     ShareEncoder.automatic => _encoders.firstOrNull ?? ShareEncoder.processor,
     final chosen => chosen,
   };
@@ -396,10 +387,7 @@ class _ShareDialogState extends State<ShareDialog> {
                 title: const Text('Share sound too'),
                 subtitle: Text(_aboutSound),
                 value: _withSound,
-                onChanged: (isOn) => setState(() {
-                  _withSound = isOn;
-                  _advise();
-                }),
+                onChanged: (isOn) => setState(() => _withSound = isOn),
               ),
             if (!isStream) ...[
               const SizedBox(height: 12),
@@ -444,13 +432,7 @@ class _ShareDialogState extends State<ShareDialog> {
                       'Such as 1080 or 1440. Leave empty for full size.',
                 ),
               ),
-              if (_encoders.isNotEmpty && _soundRulesOutCard) ...[
-                const SizedBox(height: 16),
-                const Text(
-                  'With sound, the processor encodes a stream. The graphics card '
-                  'can only do it without sound for now.',
-                ),
-              ] else if (_encoders.isNotEmpty) ...[
+              if (_encoders.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 DropdownButtonFormField<ShareEncoder>(
                   isExpanded: true,

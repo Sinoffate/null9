@@ -18,6 +18,7 @@ import 'separate_share.dart';
 import 'share_allowance.dart';
 import 'share_connection.dart';
 import 'share_part.dart';
+import 'share_sound.dart';
 import 'share_sound_sender.dart';
 import 'share_support.dart';
 import 'streaming.dart';
@@ -101,7 +102,7 @@ class StreamSender implements Streaming {
       if (stream.isOver) return;
       final hasChosen = _support.desktopOffers
           ? await _choose(stream)
-          : (withSound ? null : await _chooseOnCard(stream, source, encoder)) ??
+          : await _chooseOnCard(stream, source, encoder) ??
                 await _capture(stream, source);
       if (stream.isOver) return;
       if (!hasChosen) return await _end(stream, null);
@@ -112,7 +113,12 @@ class StreamSender implements Streaming {
       if (keys == null) throw const CallException('Could not share that.');
       stream.keys = keys;
       if (stream.part case final part?) {
-        stream.own = _ownShare(stream, stream.encryption!, _PartPicture(part));
+        stream.own = _ownShare(
+          stream,
+          stream.encryption!,
+          _PartPicture(part),
+          isWithSound: stream.wantsSound,
+        );
       } else {
         // The kit takes the publication away with a lost connection, before we hear of it.
         unawaited(stream.track!.keepWhile(() => _run(stream, keys)));
@@ -254,15 +260,29 @@ class StreamSender implements Streaming {
     final share = stream.part = SeparateShare(
       name: shareConnectionOf(_watching.identity!),
       part: part,
-      askForPlace: () async =>
-          switch (await stream.server.askForPlace(withSound: false)) {
-            final place? => CallAccess.checked(place),
-            null => null,
-          },
+      askForPlace: () async => switch (await stream.server.askForPlace(
+        withSound: stream.wantsSound,
+      )) {
+        final place? => CallAccess.checked(place),
+        null => null,
+      },
       onChanged: () {
         if (stream.isOver) return;
         _limitPart();
         _refresh();
+      },
+      onNoSound: (why) {
+        if (stream.isOver || !stream.wantsSound) return;
+        stream
+          ..wantsSound = false
+          ..soundNotice = switch (why) {
+            WhyNoSound.failed => withoutSound(ShareSoundAnswer.failed),
+            WhyNoSound.isOurs => withoutSound(ShareSoundAnswer.isOurs),
+            WhyNoSound.unknownWindow => withoutSound(
+              ShareSoundAnswer.unknownWindow,
+            ),
+            WhyNoSound.notAllowed => _mayNotSpeak,
+          };
       },
     );
     unawaited(
@@ -279,7 +299,12 @@ class StreamSender implements Streaming {
       return false;
     }
     stream.encryption = encryption;
-    return share.start(_partLimits(stream), source: source, encoder: encoder);
+    return share.start(
+      _partLimits(stream),
+      source: source,
+      encoder: encoder,
+      withSound: stream.wantsSound,
+    );
   }
 
   PartLimits _partLimits(_Stream stream) {
@@ -304,13 +329,15 @@ class StreamSender implements Streaming {
   OwnShare _ownShare(
     _Stream stream,
     CallEncryption encryption,
-    ShareOutput picture,
-  ) {
+    ShareOutput picture, {
+    bool isWithSound = false,
+  }) {
     late final OwnShare own;
     return own = OwnShare(
       keys: stream.keys!,
       encryption: encryption,
       picture: picture,
+      isWithSound: isWithSound,
       onChanged: _refresh,
       onFailed: () {
         // One of a connection that is gone has nothing to encrypt any more.
@@ -318,6 +345,9 @@ class StreamSender implements Streaming {
       },
     );
   }
+
+  static const _mayNotSpeak =
+      'You stream without sound now, because you may not speak there.';
 
   static const _notEncrypted =
       'Your stream ended, because its encryption did not work.';
@@ -481,8 +511,7 @@ class StreamSender implements Streaming {
       // Not even once they may speak again: they were told that nobody hears it.
       stream
         ..wantsSound = false
-        ..soundNotice =
-            'You stream without sound now, because you may not speak there.';
+        ..soundNotice = _mayNotSpeak;
       return _refresh();
     }
     late final ShareSoundSender sound;
@@ -591,7 +620,9 @@ class StreamSender implements Streaming {
       encoder: _support.encodesOnCard
           ? stream.part?.encoder ?? ShareEncoder.processor
           : null,
-      hasSound: stream.sound != null,
+      hasSound: stream.part == null
+          ? stream.sound != null
+          : stream.wantsSound && isLive,
       soundNotice: stream.soundNotice,
     );
   }
@@ -656,12 +687,12 @@ String? whyStreamEnded(OwnShareEnd end) => switch (end) {
   OwnShareEnd.failed => 'Your stream ended, because it could not get its keys.',
 };
 
-/// A picture that a program of its own captures and sends.
+/// A picture that a program of its own captures and sends, with its sound if it has any.
 class _PartPicture implements ShareOutput {
   _PartPicture(this._share);
 
   final SeparateShare _share;
 
   @override
-  void use(SentKeys? keys) => _share.use(keys?.keys);
+  void use(SentKeys? keys) => _share.use(keys?.keys, sound: keys?.sound);
 }

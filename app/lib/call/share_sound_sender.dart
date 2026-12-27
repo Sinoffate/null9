@@ -9,6 +9,19 @@ import 'incoming_tracks.dart';
 import 'own_share.dart';
 import 'share_sound.dart';
 
+/// What to tell someone whose sound can't be recorded.
+String withoutSound(ShareSoundAnswer why) {
+  final problem = switch (why) {
+    ShareSoundAnswer.started || ShareSoundAnswer.failed =>
+      'Null9 could not record what this computer plays.',
+    ShareSoundAnswer.isOurs =>
+      'The sound of this window can\'t be told apart from the call.',
+    ShareSoundAnswer.unknownWindow =>
+      'Null9 could not find out which program this window belongs to.',
+  };
+  return 'You share without sound. $problem';
+}
+
 /// Records the sound of what we share and sends it, on a track of its own beside the
 /// picture.
 class ShareSoundSender implements ShareOutput {
@@ -51,17 +64,8 @@ class ShareSoundSender implements ShareOutput {
   /// the shared window, or null for everything that this computer plays.
   Future<void> start({String? window}) async {
     final answer = await _sound.start(window: window);
-    final problem = switch (answer) {
-      ShareSoundAnswer.started => null,
-      ShareSoundAnswer.failed =>
-        'Null9 could not record what this computer plays.',
-      ShareSoundAnswer.isOurs =>
-        'The sound of this window can\'t be told apart from the call.',
-      ShareSoundAnswer.unknownWindow =>
-        'Null9 could not find out which program this window belongs to.',
-    };
-    if (problem != null) {
-      throw CallException('You share without sound. $problem');
+    if (answer != ShareSoundAnswer.started) {
+      throw CallException(withoutSound(answer));
     }
   }
 

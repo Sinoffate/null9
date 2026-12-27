@@ -22,4 +22,5 @@ sudo install -m 644 "$key" /etc/apt/trusted.gpg.d/llvm.asc
 echo "deb https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-$version main" |
   sudo tee /etc/apt/sources.list.d/llvm.list
 sudo apt-get update
-sudo apt-get install -y "clang-$version" pkg-config libglib2.0-dev
+sudo apt-get install -y "clang-$version" pkg-config libglib2.0-dev \
+  libpulse-dev libxcb1-dev

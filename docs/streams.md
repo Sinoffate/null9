@@ -47,9 +47,9 @@ permissions that are there already:
 - **Sound** is off until the person switches it on in the start window. It works like
   [the sound of a share](watch-keys.md#the-sound-of-a-share), with the same keys and
   recorder. Who loses `speak` streams on without sound, and the app says so. The sound does
-  not come back by itself. Under Wayland a stream has no sound yet.
-  On Windows a stream with sound uses the Flutter kit and the processor, also with an encoder
-  on the graphics card, because the share part sends no sound outside a call.
+  not come back by itself. If the
+  [share part](call-keys.md#sharing-from-a-separate-part) captures the picture, it records and
+  sends the sound too, over the one connection that a stream has.
 - **The server's limits** on shares hold: resolution, frame rate, bitrate, and how many
   devices outside the call may watch. While the voice channel is empty, that last one counts
   every viewer. The default is 25.

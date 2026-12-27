@@ -17,6 +17,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -55,9 +57,23 @@ NVENC_URL = (
 NVENC_SHA256 = "808db2a21232839ee8a6057601f1964e90b20385f6dbf080f3cd33f6470c66c4"
 
 
-def download(url: str, sha256: str) -> bytes:
+def fetch(url: str) -> bytes:
+    """Tries again when the server is busy, as GitHub's now and then is."""
+    for wait in (5, 20, 60):
+        try:
+            with urllib.request.urlopen(url, timeout=300) as answer:
+                return answer.read()
+        except urllib.error.HTTPError as error:
+            if error.code < 500:
+                raise
+            print(f"{url} answers {error.code}. Trying again in {wait} s.")
+        time.sleep(wait)
     with urllib.request.urlopen(url, timeout=300) as answer:
-        data = answer.read()
+        return answer.read()
+
+
+def download(url: str, sha256: str) -> bytes:
+    data = fetch(url)
     found = hashlib.sha256(data).hexdigest()
     if found != sha256:
         sys.exit(f"{url} has the hash {found}, not {sha256}.")

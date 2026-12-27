@@ -53,11 +53,7 @@ Future<Message?> startStream(
           limitsInWords: limitsInWords(server.screenLimits),
           sendTest: session.api.testUpload,
           startsWithEncoder: encoderIn(settings),
-          encodesWithSound: false,
-          // The program that shares under Wayland sends no sound outside a call yet.
-          startsWithSound: session.calls.shareSupport.desktopOffers
-              ? null
-              : sharesSound(settings),
+          startsWithSound: sharesSound(settings),
           maySpeak: channel.may('speak'),
           title: 'Start a stream',
           button: 'Start streaming',

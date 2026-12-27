@@ -11,14 +11,16 @@ import 'share_support.dart';
 class SeparateShare {
   /// Takes over a program that has just started. [_askForPlace] gives null when the server
   /// has no place for it right now, and throws a [CallException] when this person may not
-  /// share. [_onChanged] runs when [isEncrypted], [height] or [encoder] may have changed, and
-  /// [_onProblem] with what to change in OBS.
+  /// share. [_onChanged] runs when [isEncrypted], [height] or [encoder] may have changed,
+  /// [_onProblem] with what to change in OBS, and [_onNoSound] when the picture goes out
+  /// without the sound that we asked for.
   SeparateShare({
     required this.name,
     required this._part,
     required this._askForPlace,
     required this._onChanged,
     this._onProblem,
+    this._onNoSound,
   }) {
     _part.reports.listen(_onReport);
     unawaited(_part.ended.then(_onEnd));
@@ -45,6 +47,7 @@ class SeparateShare {
   final Future<SharePlace?> Function() _askForPlace;
   final void Function() _onChanged;
   final void Function(String problem)? _onProblem;
+  final void Function(WhyNoSound why)? _onNoSound;
 
   final _ended = Completer<String?>();
   PartLimits? _limits;
@@ -83,16 +86,23 @@ class SeparateShare {
   Future<String?> get ended => _ended.future;
 
   /// Captures [source] and encodes it with [encoder]. Without a source, it lets the person
-  /// choose. False if there is nothing to share, or it was stopped meanwhile. It sends
+  /// choose. With [withSound], it records the sound too. False if there is nothing to share, or it was stopped meanwhile. It sends
   /// nothing before [use].
   Future<bool> start(
     PartLimits limits, {
     PartSource? source,
     EncoderChoice? encoder,
+    bool withSound = false,
   }) async {
     _limits = limits;
     return _begin(
-      await _part.choose(name, limits, source: source, encoder: encoder),
+      await _part.choose(
+        name,
+        limits,
+        source: source,
+        encoder: encoder,
+        withSound: withSound,
+      ),
     );
   }
 
@@ -118,7 +128,7 @@ class SeparateShare {
   }
 
   /// From now on, the picture goes out under the name of [keys] and with nothing else. With
-  /// null, nothing goes out. The sound of a stream goes out under the name [sound].
+  /// null, nothing goes out. The sound goes out under the name [sound].
   void use(MediaKeys? keys, {String? sound}) {
     final before = _keys;
     if (keys == before) return;
@@ -241,6 +251,8 @@ class SeparateShare {
           'New viewers wait long for the picture. In OBS, set Keyframe '
           'Interval to 1 s.',
         );
+      case ShareReport.noSound:
+        _onNoSound?.call(_part.whyNoSound!);
       case ShareReport.otherEncoder:
         break;
     }

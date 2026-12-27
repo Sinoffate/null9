@@ -5,6 +5,7 @@ on:
     paths: &paths
       - "app/native/hdr_share/**"
       - "app/native/hw_share/**"
+      - "app/native/share_sound/**"
       - "app/share_part/**"
       - ".github/workflows/share-part.yml"
   push:
@@ -53,6 +54,11 @@ jobs:
         run: python3 -I prepare_kit.py
       - name: Check for mistakes
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Start a sound server
+        run: |
+          sudo apt-get install --yes --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=test
       - name: Test
         run: cargo test --locked
 
