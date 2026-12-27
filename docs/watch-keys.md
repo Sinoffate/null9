@@ -49,12 +49,15 @@ differences:
 | Who asks | The speaker chooses listeners | Each viewer asks to watch |
 | Where the others are | In the call of the channel | Anywhere, if they may join that channel |
 | The sharer or speaker loses the Null9 server | No whispers | The share goes on, as voice does. Nobody new can watch |
-| A viewer leaves by themselves | Nothing is sent until they are out | The picture goes on. They are out within about 2 seconds |
+| A viewer leaves by themselves | Nothing is sent until they are out | The picture goes on. They are out within about 4 seconds |
 
 - Each share has a new group. It ends with the share. One device has at most one share.
-- At most 100 devices are in a group, with the sharer. One device watches at most 4 shares.
+- The media server sends the picture to each viewer separately, so many viewers need a lot of
+  its upload. The host sets how many devices may watch one share, next to the other limits
+  for shares. The default is 25, and the most is 99. One device watches at most 4 shares.
 - Until the server has accepted the group, and while nobody else is in it, the sharer sends
-  nothing. A lost group is never a reason to use the key of the call.
+  nothing. The share still counts as going on, and stays in the channel list with "Watch".
+- A lost group is never a reason to use the key of the call.
 
 ### Who the sharer's app lets in
 
@@ -87,10 +90,24 @@ compare codes.
 | They are kicked, banned, timed out, signed out, taken out by a moderator, or lose `connect` | The same, and the server disconnects them from the media server at once |
 | They move from watching to being in the call, or back | They stay in the group. It is the same device |
 
-After a commit that removes someone, the sharer uses the new key at once. After one that
-only adds people, it waits 500 ms, so that nobody's picture stops while the new key is on
-its way. A new viewer sees the picture from that moment, and cannot decrypt anything sent
-before.
+The server gathers those who come and those who leave by themselves, for up to 2 seconds
+each time. So quick changes can't use up the 16 slots for keys. It never gathers the second
+row of the table.
+
+### When the sharer uses a new key
+
+- **After a commit that takes someone out,** as in the second row: at once. The server marks
+  these, because the commits look the same. Only an honest one does, which is the limit on
+  removals that a call has too.
+- **After any other:** as soon as everyone who watched before reports that they are ready,
+  and after 2 seconds at most, as in a call. Nobody waits for the new viewers, who have no
+  picture to lose. So a slow viewer can only delay the picture of a new one.
+- **A key frame must follow the change.** One that a new viewer asked for before it has the
+  old key, which they can't use. Either the sharer makes one right after the change, or the
+  viewer's app subscribes only once the new key is in use. A trial with the Flutter kit and
+  the share part decides which, before the messages are fixed.
+
+A new viewer sees the picture from the change on, and cannot decrypt anything sent before.
 
 ## The key
 
@@ -101,7 +118,13 @@ before.
 - It goes to the kit's key provider under `watch:<group id>`. The app attaches that name to
   the track itself, and checks it before it sends or shows anything.
 - On Linux under Wayland, the [share part](call-keys.md#sharing-from-a-separate-part) gets
-  this key instead of `null9 share v1`. All its other rules stay.
+  this key instead of `null9 share v1`. All its other rules stay, and the one about the
+  messages of the call goes for this group too: before `watch_rejected` or
+  `watch_out_of_step`, the app waits until the share part has confirmed that it stopped, or
+  has ended.
+- Each group has its own set of slots, and its own waits. The kit starts new tracks on the
+  slot that was written last, whichever group it was for. So every track starts on the slot
+  without a key, and the app moves it from there.
 - Slots, overwriting old keys, the hourly change and "Failing safely" work as in a call.
 - **Sound of a share** is not sent today. When it is, viewers hear it, because it is part of
   the share. It then needs a label of its own, and `security-engineer` checks it first.
@@ -115,7 +138,11 @@ Someone who is not in the call connects to the channel's room as
   that is in a watch group of that channel. It allows receiving and nothing else: no tracks,
   no data, no changes to its name or details. It lasts 5 minutes, which only limits
   connecting.
-- The app subscribes to the tracks of the shares it watches, and to nothing else.
+- The connection starts with automatic subscribing off. The app subscribes to the tracks of
+  the shares it watches, and to nothing else. People in the call also get only the shares
+  that they opened.
+- Someone who is in a call and watches a share elsewhere has two connections, and the picture
+  could squeeze the voice. The app then limits the share, not the voice.
 - The server's check every second disconnects a watch connection that is in no watch group,
   whose owner may not watch, or that has any other right. It never changes the rights to
   fit, so the connection can't grow into one that sends.
@@ -137,6 +164,8 @@ then neither watch nor join until they are let back in, or the call is over.
 
 - **In the channel list and on the voice channel's page,** someone who shares has a sign, and
   "Watch" next to it. Joining stays a separate button.
+- **In the call too,** a share opens when someone presses "Watch". Until then the app does not
+  receive it, and says nothing about its encryption.
 - **The viewers list** is next to the picture. Those who are not in the call are marked "Not
   in voice". A viewer sees themselves in it.
 - **The sharer** sees the number of viewers all the time in the call controls, and the list
@@ -160,6 +189,8 @@ with the exact fields before the server's half is reviewed. In short:
 | Server | `watch_offer` | To the sharer: this device asks, with its key package |
 | Sharer | `watch_let_in` | These key packages passed the checks |
 | Server | `watch_proposals`, `watch_commit`, `watch_welcome` | As for whispers |
+| Viewer | `watch_ready` | They can use the new key |
+| Server | `watch_everyone_ready` | To the sharer: everyone who watched before is ready |
 | Anyone in it | `watch_leave`, `watch_rejected`, `watch_out_of_step`, `watch_resume` | As for whispers |
 
 - `presence` gains the ids of the watch groups of each person who shares, so that an app
@@ -197,12 +228,17 @@ With real media, and with a changed server for the first four:
 5. A viewer who closed the share, one who was kicked, and one who was timed out can't
    decrypt what comes after, also with a changed app and their old token.
 6. A watch connection never gains a right to send, also after permissions change.
-7. Viewers come and go every second. The picture of the others never stops for more than a
-   moment, which is measured.
+7. Viewers come and go every second, one of them on a connection that loses 5% of its
+   packets. The key frames are counted, and how long the picture of the others stops is
+   measured.
 8. A viewer joins the call and leaves it again. They watch on, and are on the list once.
 9. A viewer is not in `presence`, takes no place in a temporary channel, and does not keep
    it alive.
 10. The Null9 server restarts during a share, and is away for a while.
+11. The time from "Watch" to the first picture is measured, for the first viewer and for the
+    tenth.
+12. The size of a key frame at 1080p and 1440p is measured, and whether it makes the sharer's
+    voice choppy on a small upload.
 
 ## In which order it is built
 
