@@ -1573,6 +1573,16 @@ void main() {
 
     _testDesktop('needs the permission', (tester) async {
       await join(tester, mayBeOne: false);
+      await tapOn(tester, find.text('More'));
+      expect(find.text('Soundboard'), findsOneWidget);
+      expect(find.text('Priority speaker'), findsNothing);
+    });
+
+    _testDesktop('leaves out "More" when there is nothing in it', (
+      tester,
+    ) async {
+      calls.canPlaySounds = false;
+      await join(tester, mayBeOne: false);
       expect(find.text('More'), findsNothing);
     });
 
