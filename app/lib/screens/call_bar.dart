@@ -451,9 +451,12 @@ class MicrophoneSign extends StatelessWidget {
   final CallState state;
   final bool isCallOpen;
 
+  static const noSound = 'Your microphone gives no sound';
+
   String get _text {
     if (state.microphoneProblem case final problem?) return problem.short;
     if (state.isMuted) return 'You are muted';
+    if (_isSilent) return noSound;
     if (state.isMicrophoneOpen) return 'Others hear you';
     final settings = voice.settings;
     if (settings.mode == VoiceMode.voiceActivation) {
@@ -472,6 +475,9 @@ class MicrophoneSign extends StatelessWidget {
     };
   }
 
+  bool get _isSilent =>
+      state.people.any((person) => person.isMe && person.isSilent);
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: voice,
@@ -479,7 +485,7 @@ class MicrophoneSign extends StatelessWidget {
       final now = _line(
         context,
         _text,
-        isOpen: state.isMicrophoneOpen && !state.isMuted,
+        isOpen: state.isMicrophoneOpen && !state.isMuted && !_isSilent,
       );
       if (!voice.usesButton) return now;
       // Keeps the room of the longest, or the button to talk would move under the finger

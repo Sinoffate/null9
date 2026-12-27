@@ -114,6 +114,62 @@ void main() {
     expect(talking.isTalking('mine'), isFalse);
   });
 
+  group('silent', () {
+    bool hears(String type, Map<String, Object> values) => talking.hear([
+      StatsReport('x', type, 0, {
+        'kind': 'audio',
+        'trackIdentifier': 't',
+        ...values,
+      }),
+    ], volumeOf: (_) => 1);
+
+    test('is someone from whom nothing has arrived', () {
+      expect(talking.isSilent('t'), isFalse, reason: 'not known yet');
+      expect(hears('inbound-rtp', {'packetsReceived': 0}), isTrue);
+      expect(talking.isSilent('t'), isTrue);
+      expect(hears('inbound-rtp', {'packetsReceived': 1}), isTrue);
+      expect(talking.isSilent('t'), isFalse);
+    });
+
+    test('is someone from whom nothing arrives for 2 seconds', () {
+      hears('inbound-rtp', {'packetsReceived': 6});
+      for (var i = 0; i < 13; i++) {
+        expect(hears('inbound-rtp', {'packetsReceived': 6}), isFalse);
+      }
+      expect(talking.isSilent('t'), isFalse);
+      expect(hears('inbound-rtp', {'packetsReceived': 6}), isTrue);
+      expect(talking.isSilent('t'), isTrue);
+      expect(hears('inbound-rtp', {'packetsReceived': 7}), isTrue);
+      expect(talking.isSilent('t'), isFalse);
+    });
+
+    test('is a received track that the library does not report yet', () {
+      bool look() =>
+          talking.hear(const [], volumeOf: (_) => 1, received: ['t', null]);
+      expect(look(), isTrue);
+      expect(talking.isSilent('t'), isTrue);
+      expect(look(), isFalse);
+      expect(hears('inbound-rtp', {'packetsReceived': 1}), isTrue);
+      expect(talking.isSilent('t'), isFalse);
+    });
+
+    test('is a microphone that gives no sound for 2 seconds', () {
+      bool mine(double seconds) =>
+          hears('media-source', {'totalSamplesDuration': seconds});
+      mine(1);
+      expect(talking.isSilent('t'), isFalse);
+      for (var i = 0; i < 13; i++) {
+        mine(1);
+      }
+      expect(talking.isSilent('t'), isFalse);
+      expect(mine(1), isTrue);
+      expect(talking.isSilent('t'), isTrue);
+      expect(mine(1), isFalse);
+      expect(mine(1.1), isTrue);
+      expect(talking.isSilent('t'), isFalse);
+    });
+  });
+
   test('forgets tracks that are gone', () {
     look();
     look();

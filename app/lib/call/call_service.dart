@@ -284,6 +284,7 @@ class CallPerson {
     this.deviceKey,
     this.isTalking = false,
     this.isPlayingSound = false,
+    this.isSilent = false,
     this.volume = 1,
   });
 
@@ -302,6 +303,12 @@ class CallPerson {
   /// Whether a sound comes from their soundboard. Their app marks it, and a changed app
   /// or the media server could leave that out.
   final bool isPlayingSound;
+
+  /// Whether their encryption can't be checked yet because nothing arrives from them, or
+  /// this device's own microphone gives no sound. This never means that they are encrypted.
+  /// It is no sign of a problem with the encryption either: with voice activation, nothing
+  /// is sent until someone talks.
+  final bool isSilent;
 
   /// How loud they are on this device. 1 is normal.
   final double volume;
