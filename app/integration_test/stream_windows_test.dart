@@ -1,0 +1,89 @@
+// Opens real windows with a moving picture in them, on Windows and on Linux with X11.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:livekit_client/livekit_client.dart' as kit;
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/stream_windows/stream_picture.dart';
+import 'package:null9/stream_windows/stream_source.dart';
+import 'package:null9/stream_windows/stream_windows.dart';
+import 'package:null9/stream_windows/window_system.dart';
+
+/// This computer's own screen, as if someone shared it.
+class _OwnScreen extends ChangeNotifier implements StreamSource {
+  _OwnScreen(this._track);
+
+  final kit.LocalVideoTrack _track;
+  @override
+  StreamEnd? end;
+  @override
+  Object get id => 'screen';
+  @override
+  String get name => 'Mako';
+  @override
+  Listenable get changes => this;
+  @override
+  String? get waiting => null;
+  @override
+  Widget picture() => kit.VideoTrackRenderer(_track);
+
+  void finish() {
+    end = const StreamEnd.now();
+    notifyListeners();
+  }
+}
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('a stream moves to a window of its own and back', (tester) async {
+    final screens = await rtc.desktopCapturer.getSources(
+      types: [rtc.SourceType.Screen],
+    );
+    final track = await kit.LocalVideoTrack.createScreenShareTrack(
+      kit.ScreenShareCaptureOptions(sourceId: screens.first.id),
+    );
+    final source = _OwnScreen(track);
+    final windows = StreamWindows(DesktopWindows.forThisSystem());
+
+    Future<void> wait(int seconds) async {
+      for (var i = 0; i < seconds * 20; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        builder: (_, child) =>
+            StreamWindowsLayer(windows: windows, child: child!),
+        home: Scaffold(body: StreamPicture(source: source)),
+      ),
+    );
+    await wait(2);
+    final views = tester.platformDispatcher.views.length;
+
+    await tester.tap(find.byTooltip('Open in its own window'));
+    await wait(2);
+    expect(tester.platformDispatcher.views.length, views + 1);
+    expect(find.text('Show it here'), findsOneWidget);
+    await wait(int.parse(Platform.environment['NULL9_TEST_HOLD'] ?? '0'));
+
+    await tester.tap(find.text('Show it here'));
+    await wait(1);
+    expect(tester.platformDispatcher.views.length, views);
+
+    await tester.tap(find.byTooltip('Full screen'));
+    await wait(2);
+    final size = tester.platformDispatcher.views.last.physicalSize;
+    final display = tester.platformDispatcher.views.last.display.size;
+    expect(size, display);
+
+    source.finish();
+    await wait(1);
+    expect(tester.platformDispatcher.views.length, views);
+    await track.stop();
+  });
+}
