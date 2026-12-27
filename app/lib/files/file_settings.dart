@@ -14,13 +14,13 @@ class FileSettings extends InheritedNotifier<Settings> {
     required super.child,
   }) : super(notifier: settings);
 
+  /// The person's own choices. Null outside of [FileSettings].
+  static Settings? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<FileSettings>()?.notifier;
+
   /// Whether pictures in the chat load by themselves.
   static bool loadsPictures(BuildContext context) =>
-      context
-          .dependOnInheritedWidgetOfExactType<FileSettings>()
-          ?.notifier
-          ?.choice<bool>(_loadsPictures) ??
-      true;
+      of(context)?.choice<bool>(_loadsPictures) ?? true;
 
   /// Whether photos lose their place, time and camera before they are sent. For use
   /// when something happens, not while building.
@@ -72,7 +72,7 @@ class FilesPage extends StatelessWidget {
                 title: 'Load pictures by themselves',
                 about:
                     'When this is off, each picture shows its name and size '
-                    'until you ask for it.',
+                    'until you ask for it. So does each theme.',
               ),
               _choice(
                 context,

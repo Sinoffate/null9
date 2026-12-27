@@ -126,6 +126,23 @@ class Settings extends ChangeNotifier {
     _changed();
   }
 
+  /// Keeps a [theme] from someone else, under another name if one that is already here
+  /// has the same. Answers with the theme as it is kept.
+  Look keepTheme(Look theme) {
+    final known = [...Look.readyMade, ..._themes];
+    final name = theme.name;
+    for (var n = 2; !known.contains(theme); n++) {
+      if (known.every((other) => other.name != theme.name)) {
+        saveTheme(theme);
+        break;
+      }
+      theme = theme.copyWith(
+        name: '${String.fromCharCodes(name.runes.take(34)).trimRight()} ($n)',
+      );
+    }
+    return theme;
+  }
+
   void deleteTheme(Look theme) {
     _themes = [
       for (final old in _themes)

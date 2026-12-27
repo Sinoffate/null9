@@ -48,6 +48,18 @@ void main() {
         drawn,
       );
 
+  test('names a file so that every system takes it', () {
+    expect(
+      [
+        'Night train',
+        '../Zoë: 夜',
+        '夜',
+        '--',
+      ].map((name) => themeFileName(mine.copyWith(name: name))),
+      ['night-train', 'zo', 'theme', 'theme'],
+    );
+  });
+
   test('reads back what it wrote', () {
     for (final look in [
       mine,

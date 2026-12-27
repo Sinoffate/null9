@@ -521,6 +521,22 @@ People start from a ready-made theme and change it with a live preview. The
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
 
+### Themes in the chat
+
+![Two themes in a channel, each with a preview and a button to use it](desktop-theme-card.png)
+
+"Post in a channel" sends the theme as it is now, with a message if someone wants to add one.
+It lists the text channels of the open server where they may send files.
+
+- The chat shows a theme as a small preview, drawn with the parts of the look settings.
+- Nothing changes until someone presses "Use this theme". That puts it among their own
+  themes, under another name if theirs has the same one. "Undo" takes both back.
+- "In use" stands on the button of the theme that someone has now.
+- With "Load pictures by themselves" off, a theme waits for "Show" too.
+- A file that is not a theme inside shows as any other file, and says so.
+
+### Ready-made themes
+
 ![The ten ready-made themes with a backdrop, taken from the app](desktop-themes.png)
 
 Ten ready-made themes have a backdrop: Neon grid, Code rain, Deep space, Night city,

@@ -7,6 +7,9 @@ import 'look.dart';
 const largestThemeFile = 64 * 1024;
 const longestThemeName = 40;
 
+/// What the name of a theme file ends with.
+const themeEnding = 'null9theme';
+
 /// Why a theme was refused. [message] is for the user.
 class ThemeFileException implements Exception {
   const ThemeFileException(this.message);
@@ -50,6 +53,15 @@ Map<String, Object> themeToJson(Look look) => {
       'color': writeColour(look.sceneColour),
     },
 };
+
+/// A name for a theme file, without its ending, that works on every system.
+String themeFileName(Look look) {
+  final name = look.name
+      .toLowerCase()
+      .replaceAll(RegExp('[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-|-$'), '');
+  return name.isEmpty ? 'theme' : name;
+}
 
 /// Collects a theme file, and stops as soon as it is too large.
 Future<List<int>> readThemeBytes(Stream<List<int>> parts) async {

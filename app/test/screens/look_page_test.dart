@@ -203,6 +203,21 @@ void main() {
     expect(settings.look, mine);
   });
 
+  testWidgets('keeps one copy of a theme that is imported twice', (
+    tester,
+  ) async {
+    settings.saveTheme(ember.copyWith(name: 'Mine'));
+    await open(tester);
+    files.picked = utf8.encode(
+      writeTheme(Look.standard.copyWith(name: 'Mine')),
+    );
+    for (var i = 0; i < 2; i++) {
+      await tapOn(tester, find.text('Import a file'));
+      expect(settings.themes, hasLength(2));
+      expect(settings.look.name, 'Mine (2)');
+    }
+  });
+
   testWidgets('changes nothing when a file is refused', (tester) async {
     settings.look = ember;
     await tester.pump();

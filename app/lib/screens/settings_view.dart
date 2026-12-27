@@ -56,7 +56,7 @@ final settingsPages = [
   SettingsPage(
     'Look',
     Icons.palette_outlined,
-    (settings, _, _) => LookPage(settings: settings),
+    (settings, session, _) => LookPage(settings: settings, session: session),
   ),
   SettingsPage(
     'Notifications',
