@@ -374,3 +374,24 @@ async fn a_role_is_not_saved_over_a_change_by_someone_else(db: PgPool) {
     });
     bob.patch(&path, again).await.ok(200);
 }
+
+#[sqlx::test]
+async fn an_administrator_who_is_not_the_owner_makes_channels(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let channels = format!("/servers/{id}/channels");
+    let lounge = json!({ "name": "Raids", "kind": "voice" });
+    bob.post(&channels, lounge.clone()).await.ok(403);
+
+    ann.give_role(&id, &bob, json!(["administrator"])).await;
+    // The app offers it to whoever has this.
+    let held = bob.get(&format!("/servers/{id}")).await.ok(200)["permissions"].clone();
+    assert!(held.as_array().unwrap().contains(&json!("manage_channels")));
+    bob.post(&channels, lounge).await.ok(201);
+    let group = bob.post(&format!("/servers/{id}/groups"), json!({ "name": "Staff" })).await;
+    let group = group.ok(201);
+    let notes = json!({ "name": "notes", "kind": "text", "group_id": group["id"] });
+    bob.post(&channels, notes).await.ok(201);
+}

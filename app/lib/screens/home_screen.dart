@@ -166,7 +166,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // The list of channels is not there, and changes in progress would be lost.
     if (_pane == _Pane.settings || _pane == _Pane.server) return;
     final channels = [
-      for (final (_, channels) in channelSections(server)) ...channels,
+      for (final section in channelSections(server)) ...section.channels,
     ];
     if (channels.isEmpty) return;
     final open = channels.indexWhere(

@@ -257,7 +257,12 @@ People start from a ready-made theme and change it with a live preview. The
 
 - **New server:** opens on the text channel "general" beside the voice channel "Lounge",
   and offers to make an invite. It starts with one use and seven days.
-- **Making a channel:** the window says that voice or text cannot be changed later.
+- **Making a channel:** the window says that voice or text cannot be changed later. Whoever
+  may manage channels has a + beside every heading, also an empty one. It opens the window
+  with that kind or that group chosen, so a name is enough. A right click or a long press on
+  a heading, a channel or the empty part of the list offers both kinds for that place, and
+  so does the menu key on a channel. Someone who may only manage one group gets this there
+  and nowhere else.
 - **No channels left:** if all of them were deleted, the screen offers to make the first
   one. Someone who may not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay
