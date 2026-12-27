@@ -89,9 +89,15 @@ def on_terminal(command, answers, env):
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), output
 
 
+def ed25519():
+    """What to add so that the installed minisign makes the kind of key the app knows."""
+    shown = subprocess.run(["minisign", "-v"], check=True, capture_output=True, text=True).stdout
+    return ["-E"] if int(re.match(r"minisign (\d+)", shown)[1]) >= 2 else []
+
+
 def make_update_key(folder, name):
     code, output = on_terminal(
-        ["minisign", "-G", "-p", str(folder / f"{name}.pub"), "-s", str(folder / f"null9-{name}.key")],
+        ["minisign", "-G", *ed25519(), "-p", str(folder / f"{name}.pub"), "-s", str(folder / f"null9-{name}.key")],
         [("Password: ", PASSWORD), (r"Password \(one more time\): ", PASSWORD)],
         os.environ,
     )
@@ -207,7 +213,7 @@ class SignTest(unittest.TestCase):
                 ("to go on: ", replace),
                 ("to sign it: ", confirm),
                 ("Keystore password for signer #1: ", PASSWORD),
-                ("Password: ", PASSWORD),
+                (r"Password( \([^)]*\.key\))?: ", PASSWORD),
                 ("in the draft release: ", "yes"),
             ],
             env,
@@ -432,6 +438,41 @@ class TestBuildsTest(unittest.TestCase):
     def calls(self, *start):
         lines = (self.home / "calls").read_text().splitlines()
         return [call for call in map(json.loads, lines) if call[:len(start)] == list(start)]
+
+    def pretend_minisign(self, version, kind_by_default):
+        """Makes keys of the new kind, marked "SL", unless -E asks for the one the app knows."""
+        file = self.home / "bin/minisign"
+        file.write_text(f"""#!/usr/bin/env python3
+import base64, subprocess, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args == ["-v"]:
+    sys.exit(print("minisign {version}"))
+known = "-E" in args
+if known:
+    args.remove("-E")
+if "-G" in args:
+    args += {ed25519()!r}
+done = subprocess.run([{shutil.which("minisign")!r}, *args]).returncode
+if "-G" in args and not known and {kind_by_default!r} == "SL":
+    public = Path(args[args.index("-p") + 1])
+    comment, key = public.read_text().splitlines()
+    key = base64.b64encode(b"SL" + base64.b64decode(key)[2:]).decode()
+    public.write_text(comment + "\\n" + key + "\\n")
+sys.exit(done)
+""")
+        file.chmod(0o755)
+
+    def test_asks_new_minisign_for_a_key_that_the_app_knows(self):
+        self.pretend_minisign("2.0.1", "SL")
+        self.make_keys()
+
+    def test_stores_nothing_when_the_app_could_not_use_the_key(self):
+        self.pretend_minisign("1.0", "SL")
+        done = self.run_script("make_test_keys.py")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Nothing was stored", done.stderr)
+        self.assertEqual(self.calls("secret"), [])
 
     def make_keys(self):
         done = self.run_script("make_test_keys.py")

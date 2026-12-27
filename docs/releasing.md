@@ -31,38 +31,45 @@ Sign in to GitHub once with `gh auth login`.
 You do this once, before the first release. In these commands, `KEYS` is a folder on
 the removable drive and `BACKUP` is one on the other drive.
 
-1. Make the main update key. It asks for a new password:
+1. Run `minisign -v`. From version 2 on, minisign makes a new kind of key that the app can't
+   use, unless you add `-E`. The commands below have it. Leave it out with 0.11 and 0.12,
+   which don't know it.
+
+2. Make the main update key. It asks for a new password:
 
    ```sh
-   minisign -G -p KEYS/main.pub -s KEYS/null9-main.key
+   minisign -G -E -p KEYS/main.pub -s KEYS/null9-main.key
    ```
 
-2. Make the backup update key:
+3. Make the backup update key:
 
    ```sh
-   minisign -G -p BACKUP/backup.pub -s BACKUP/null9-backup.key
+   minisign -G -E -p BACKUP/backup.pub -s BACKUP/null9-backup.key
    ```
 
-3. Make the Android key. It asks for a new password:
+   The last line of both `.pub` files has to start with `RW`. If not, make them again with
+   `-E`.
+
+4. Make the Android key. It asks for a new password:
 
    ```sh
    keytool -genkeypair -keystore KEYS/null9-android.p12 -storetype PKCS12 -alias null9 -keyalg RSA -keysize 4096 -validity 10000 -dname CN=Null9
    ```
 
-4. Show the Android key's fingerprint, and copy the line that starts with `SHA256:`:
+5. Show the Android key's fingerprint, and copy the line that starts with `SHA256:`:
 
    ```sh
    keytool -list -v -keystore KEYS/null9-android.p12
    ```
 
-5. Copy `null9-android.p12` to the other drive too. If this key is lost, everyone has to
+6. Copy `null9-android.p12` to the other drive too. If this key is lost, everyone has to
    uninstall the Android app and install it again.
-6. Copy `backup.pub` to `KEYS`, so that both public keys are there. The signing script
+7. Copy `backup.pub` to `KEYS`, so that both public keys are there. The signing script
    compares them with the ones in the app.
-7. Read `release/sign.py`, and copy it to `KEYS`. You always run this copy. Someone who
+8. Read `release/sign.py`, and copy it to `KEYS`. You always run this copy. Someone who
    took over your GitHub account could change the one in the repository so that it takes
    your keys.
-8. Hand over `main.pub`, `backup.pub` and the fingerprint. These three are public. They go
+9. Hand over `main.pub`, `backup.pub` and the fingerprint. These three are public. They go
    in `app/release-keys/` through a pull request, as `main.pub`, `backup.pub` and
    `android.sha256`. The last one holds only the fingerprint, in small letters and without
    colons.

@@ -66,6 +66,22 @@ def protect():
         )
 
 
+def make_update_key(folder):
+    """The public half. The app knows only Ed25519 keys, so nothing else will do."""
+    # From version 2 on, minisign makes another kind unless told otherwise. Older ones don't
+    # know -E.
+    found = re.match(r"minisign (\d+)\.", run("minisign", "-v"))
+    if not found:
+        raise Refused("minisign does not say its version.")
+    kind = ["-E"] if int(found[1]) >= 2 else []
+    # Without a password, because it would have to lie beside the key in GitHub anyway.
+    run("minisign", "-G", *kind, "-W", "-p", folder / "test.pub", "-s", folder / "test.key")
+    public = (folder / "test.pub").read_text(encoding="utf-8").strip().splitlines()[-1]
+    if not re.fullmatch(r"RW[A-Za-z0-9+/]{54}", public):
+        raise Refused(f"Nothing was stored. The app can't use this kind of public key: {public!a}")
+    return public
+
+
 def keep_secret(name, value):
     # Through the input, for the same reason as the password below.
     run("gh", "secret", "set", name, "--env", ENVIRONMENT, "-R", REPO, text=value)
@@ -78,8 +94,7 @@ def main():
     protect()
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
-        # Without a password, because it would have to lie beside the key in GitHub anyway.
-        run("minisign", "-G", "-W", "-p", folder / "test.pub", "-s", folder / "test.key")
+        public = make_update_key(folder)
         password = secrets.token_hex(32)
         run(
             "keytool", "-genkeypair", "-keystore", folder / "test.p12", "-storetype", "PKCS12",
@@ -92,9 +107,6 @@ def main():
         keep_secret(
             "TEST_ANDROID_KEY", base64.b64encode((folder / "test.p12").read_bytes()).decode())
         keep_secret("TEST_ANDROID_PASSWORD", password)
-        public = (folder / "test.pub").read_text(encoding="utf-8").strip().splitlines()[-1]
-    if not re.fullmatch(r"RW[A-Za-z0-9+/]{54}", public):
-        raise Refused("minisign made a public key that looks wrong. Run this again.")
     print("Done. The secret keys are in GitHub, and no copy is left on this computer.")
     print("Hand over this line. It is public:")
     print(public)
