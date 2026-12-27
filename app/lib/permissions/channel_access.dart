@@ -119,13 +119,21 @@ class ChannelAccess {
 
 const _view = 'view_channel';
 
+/// Those whom nothing can shut out.
+const _always = 'the owner and administrators';
+
 extension on ChannelKind {
   /// The permission to do what the channel is for.
   String get use => this == ChannelKind.voice ? 'connect' : 'send_messages';
 
   String get useWords =>
-      this == ChannelKind.voice ? 'join its calls' : 'send messages';
+      this == ChannelKind.voice ? 'join it' : 'send messages';
 }
+
+/// Whether the server's default role gives [permission] to everyone.
+bool _isOpen(Session session, String permission) => session.server!.roles.any(
+  (role) => role.isEveryone && role.permissions.contains(permission),
+);
 
 /// Whether this person may choose who has [permission] in a new channel in [groupId].
 bool _maySet(Session session, String? groupId, String permission) {
@@ -202,9 +210,12 @@ class AdvancedChannelSettings extends StatelessWidget {
   String get _summary {
     if (value.viewers == null && value.users == null) {
       final group = session.groupOf(value.groupId)?.name;
-      return group == null
-          ? "Open to the server's default role"
-          : 'The same permissions as $group';
+      if (group != null) return 'Same as the group $group';
+      return switch ((_isOpen(session, _view), _isOpen(session, kind.use))) {
+        (true, true) => 'Everyone can see it and ${kind.useWords}',
+        (true, false) => 'Everyone can see it',
+        _ => 'Set by the roles of the server',
+      };
     }
     return [
       if (value.viewers case final viewers?)
@@ -214,9 +225,8 @@ class AdvancedChannelSettings extends StatelessWidget {
     ].join('. ');
   }
 
-  String _names(List<Subject> allowed) => allowed.isEmpty
-      ? 'administrators'
-      : listed(allowed.map(session.nameOfSubject));
+  String _names(List<Subject> allowed) =>
+      allowed.isEmpty ? _always : listed(allowed.map(session.nameOfSubject));
 
   @override
   Widget build(BuildContext context) {
@@ -226,7 +236,7 @@ class AdvancedChannelSettings extends StatelessWidget {
       type: MaterialType.transparency,
       child: ExpansionTile(
         tilePadding: EdgeInsets.zero,
-        childrenPadding: const EdgeInsets.only(bottom: 8),
+        childrenPadding: const EdgeInsets.only(top: 16, bottom: 8),
         shape: const Border(),
         title: const Text('Advanced settings'),
         subtitle: Muted(_summary),
@@ -349,25 +359,27 @@ class _Choice extends StatelessWidget {
   Widget build(BuildContext context) {
     final roles = session.server!.roles;
     final group = this.group;
-    final isOpen = roles.any(
-      (role) => role.isEveryone && role.permissions.contains(permission),
-    );
     final (usual, detail) = switch (group) {
       final group? => ('The same as in $group', null),
-      null when isOpen => ('Everyone', "The server's default role"),
+      null when _isOpen(session, permission) => (
+        'Everyone',
+        "The server's default role",
+      ),
       null => ('Whoever may do so in the whole server', null),
     };
+    // Looks like the label of a text field.
+    final heading = Text(title, style: const TextStyle(fontSize: 15));
     if (!mayChoose) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: [Muted(title), Text('$usual. You may not change this here.')],
+        children: [heading, Text('$usual. You may not change this here.')],
       );
     }
     final chosen = this.chosen;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Muted(title),
+        heading,
         RadioGroup<bool>(
           groupValue: chosen != null,
           onChanged: (isLimited) => onChanged(isLimited! ? const [] : null),
@@ -387,6 +399,11 @@ class _Choice extends StatelessWidget {
             ],
           ),
         ),
+        if (chosen != null && chosen.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Muted('Nobody chosen yet. Only $_always can $doing.'),
+          ),
         if (chosen != null)
           Wrap(
             spacing: 8,

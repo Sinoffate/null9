@@ -315,11 +315,11 @@ void main() {
 
     testDesktop('keeps the choices out of the way until asked', (tester) async {
       await start(tester);
-      expect(find.text("Open to the server's default role"), findsOneWidget);
+      expect(find.text('Everyone can see it and join it'), findsOneWidget);
       expect(find.text('Who can see it'), findsNothing);
       await openAdvanced(tester);
       expect(find.text('Who can see it'), findsOneWidget);
-      expect(find.text('Who can join its calls'), findsOneWidget);
+      expect(find.text('Who can join it'), findsOneWidget);
       await chooseText(tester);
       expect(find.text('Who can send messages'), findsOneWidget);
     });
@@ -328,9 +328,14 @@ void main() {
       await start(tester);
       await openAdvanced(tester);
       await tapOn(tester, only(0));
-      expect(find.text('Only administrators can see it'), findsOneWidget);
+      expect(
+        find.text('Only the owner and administrators can see it'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Nobody chosen yet'), findsOneWidget);
       await tapOn(tester, chip('Builder', 0));
       expect(find.text('Only Builder can see it'), findsOneWidget);
+      expect(find.textContaining('Nobody chosen yet'), findsNothing);
       await tapOn(tester, button('Make channel'));
       expect(made(), {
         'all': [
@@ -413,7 +418,7 @@ void main() {
       await chooseText(tester);
       await tapOn(tester, find.text('No group'));
       await tapOn(tester, find.text('Staff').last);
-      expect(find.text('The same permissions as Staff'), findsOneWidget);
+      expect(find.text('Same as the group Staff'), findsOneWidget);
       await openAdvanced(tester);
       await tapOn(tester, only(1));
       await tapOn(tester, chip('Builder', 0));
@@ -457,7 +462,7 @@ void main() {
       await openAdvanced(tester);
       await tapOn(tester, only(1));
       expect(
-        find.textContaining('not be able to join its calls yourself'),
+        find.textContaining('not be able to join it yourself'),
         findsOneWidget,
       );
       await tapOn(tester, only(0));
