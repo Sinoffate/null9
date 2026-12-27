@@ -17,6 +17,7 @@ import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/raise_window.dart';
@@ -587,7 +588,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
           _notices(),
-          Expanded(child: page),
+          Expanded(child: Backdrop(child: page)),
           CallBar(
             session: _session,
             onOpen: _openCall,
@@ -664,11 +665,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         children: [
           _notices(),
           Expanded(
-            child:
-                pane ??
-                (hasThread && !isThreadBeside
-                    ? _threadView(isPhone: false)
-                    : _channelView(isPhone: false)),
+            child: Backdrop(
+              child:
+                  pane ??
+                  (hasThread && !isThreadBeside
+                      ? _threadView(isPhone: false)
+                      : _channelView(isPhone: false)),
+            ),
           ),
         ],
       ),

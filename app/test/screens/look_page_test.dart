@@ -48,7 +48,7 @@ void main() {
 
   Future<void> open(WidgetTester tester) async {
     tester.view
-      ..physicalSize = const Size(1200, 1700)
+      ..physicalSize = const Size(1200, 2600)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -154,6 +154,29 @@ void main() {
       expect(settings.look, look);
     },
   );
+
+  testWidgets('puts a backdrop behind the messages, and takes it away', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(find.text('Backdrop color'), findsNothing);
+    Future<void> choose(String name) async {
+      await tapOn(tester, find.byType(DropdownButtonFormField<Scene>));
+      await tapOn(tester, find.text(name).last);
+    }
+
+    await choose('Night city');
+    expect(settings.look.scene, Scene.city);
+    await tester.ensureVisible(find.text('Backdrop color'));
+    await tapOn(tester, find.text('Backdrop color'));
+    await tester.enterText(find.byType(TextField), '#102030');
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Use it'));
+    expect(settings.look.sceneColour, const Color(0xFF102030));
+    await choose('None');
+    expect(settings.look.scene, Scene.none);
+    expect(find.text('Backdrop color'), findsNothing);
+  });
 
   testWidgets('warns about colours that are hard to read', (tester) async {
     await open(tester);
