@@ -266,7 +266,7 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
 ### Its token
 
 The app asks the Null9 server for it once the person has chosen what to share, and not
-before.
+before. The request is in [server-api.md](server-api.md#calls).
 
 - The server gives one only to a signed-in device that is in the group of that call now
   and has `share_screen`. There is one share part for each device.

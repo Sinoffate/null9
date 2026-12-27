@@ -16,6 +16,7 @@ mod phones;
 mod presence;
 mod previews;
 mod reactions;
+mod shares;
 mod timeouts;
 mod voice;
 mod whispers;
