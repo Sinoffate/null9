@@ -90,7 +90,9 @@ class _AwayQuestionState extends State<_AwayQuestion> {
           ], style: const TextStyle(fontSize: 16, height: 1.5)),
         ),
         Text(
-          'Speak, click or press any key to stay.',
+          widget.watch.maySpeak
+              ? 'Speak, click or press any key to stay.'
+              : 'Click or press any key to stay.',
           style: TextStyle(fontSize: 15, color: context.palette.muted),
         ),
       ],

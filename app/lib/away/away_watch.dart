@@ -42,6 +42,14 @@ class AwayWatch extends ChangeNotifier {
   /// Where to, and after how many minutes.
   ({Channel to, int minutes})? get plan => session.awayPlan;
 
+  /// Whether speaking is an answer. Nobody hears someone who is muted.
+  bool get maySpeak {
+    final state = session.calls.state.value;
+    return state.maySpeak &&
+        !state.isMuted &&
+        !(session.callChannel?.isMutedHere ?? false);
+  }
+
   Timer? _ticks;
   String? _callId;
 

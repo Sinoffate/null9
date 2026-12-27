@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/voice_input/voice_settings.dart';
 
 import '../notifications/fake_phone.dart';
 import '../permissions/open_app.dart';
@@ -72,6 +73,11 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(find.text('Speak, click or press any key to stay.'), findsOneWidget);
+    // Nobody hears a muted person, so that is no answer.
+    await it.calls.setMuted(true);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Click or press any key to stay.'), findsOneWidget);
     await tapOn(tester, button("I'm here"));
     expect(question, findsNothing);
     await beQuiet(tester);
@@ -112,7 +118,9 @@ void main() {
     await tester.pumpAndSettle();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await beQuiet(tester);
-    expect(it.notices.visible.values.single.title, 'Are you still there?');
+    final notice = it.notices.visible.values.single;
+    expect(notice.title, 'Are you still there?');
+    expect(notice.body, endsWith('Turn on the screen or speak to stay.'));
     await beQuiet(tester, minutes: 1);
     expect(it.session.callChannel!.name, 'Away');
     expect(it.notices.visible, isEmpty);
@@ -121,6 +129,33 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
   });
+
+  for (final (who, silence) in <(String, Future<void> Function(OpenApp))>[
+    ('who is muted', (it) => it.calls.setMuted(true)),
+    (
+      'who holds a button to talk',
+      (it) => it.voice.change(const VoiceSettings(mode: VoiceMode.pushToTalk)),
+    ),
+  ]) {
+    testWidgets('does not tell someone $who to speak to a dark phone', (
+      tester,
+    ) async {
+      it.phone = FakePhone();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await it.open(tester, size: phone);
+      await it.session.joinCall(it.session.server!.channels.first);
+      await silence(it);
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await beQuiet(tester);
+      expect(
+        it.notices.visible.values.single.body,
+        endsWith('Turn on the screen to stay.'),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    });
+  }
 
   testDesktop('closes only itself when another window is on top', (
     tester,

@@ -134,20 +134,20 @@ void main() {
     test('is asked with a notification that is gone after', () async {
       final notifications = await start();
       await go(AppLifecycleState.paused);
-      notifications.stillThere(isAsking: true);
+      notifications.stillThere(isAsking: true, isHeard: true);
       await pumpEventQueue();
       final notice = system.visible.values.single;
       expect(notice.title, 'Are you still there?');
       // The lock screen shows it as it is.
       expect(notice.isPrivate, isFalse);
-      notifications.stillThere(isAsking: false);
+      notifications.stillThere(isAsking: false, isHeard: true);
       await pumpEventQueue();
       expect(system.visible, isEmpty);
     });
 
     test('is asked only in the window while Null9 is on screen', () async {
       final notifications = await start();
-      notifications.stillThere(isAsking: true);
+      notifications.stillThere(isAsking: true, isHeard: true);
       await pumpEventQueue();
       expect(system.visible, isEmpty);
     });

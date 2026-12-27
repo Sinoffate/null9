@@ -224,6 +224,8 @@ overlay, and a short sound plays, because the person is looking at a game.
 - The warning also plays a short sound and shows in the overlay. On Android it is a
   notification, unless Null9 is on screen. Turning on the screen answers it, so it has no
   button. It names no channel, so that a locked phone can show it.
+- The question says that speaking is an answer only to someone whom others would hear, and not
+  to someone who is muted.
 - The person arrives muted. Going back leaves them muted too, as after any move.
 - If the away channel is deleted, the setting turns off and its page says why.
 - Someone who plays without talking uses neither Null9 nor their microphone, so the app also

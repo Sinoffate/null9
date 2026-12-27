@@ -161,13 +161,16 @@ class AppNotifications {
   }
 
   /// Follows whether the app asks someone if they are still there. A phone needs a
-  /// notification for that while Null9 is not on screen.
-  void stillThere({required bool isAsking}) {
+  /// notification for that while Null9 is not on screen. [isHeard] is whether others would
+  /// hear them now.
+  void stillThere({required bool isAsking, required bool isHeard}) {
     if (phone == null || isAsking == _asksStillThere) return;
     if (isAsking && _isInFront()) return;
     _asksStillThere = isAsking;
     unawaited(
-      isAsking ? _notifier!.askStillThere() : _notifier!.clearStillThere(),
+      isAsking
+          ? _notifier!.askStillThere(isHeard: isHeard)
+          : _notifier!.clearStillThere(),
     );
   }
 

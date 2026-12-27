@@ -22,6 +22,7 @@ import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/raise_window.dart';
 import '../updates/update_checks.dart';
+import '../voice_input/voice_settings.dart';
 import 'call_bar.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
@@ -112,7 +113,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _onAway() {
     final isAsking = _away!.secondsLeft != null;
-    widget.notifications.stillThere(isAsking: isAsking);
+    widget.notifications.stillThere(
+      isAsking: isAsking,
+      // Whoever holds a button to talk can't reach it on a dark phone.
+      isHeard:
+          _away!.maySpeak &&
+          (_session.voice.settings.mode == VoiceMode.voiceActivation ||
+              _session.calls.state.value.isMicrophoneOpen),
+    );
     if (_isAsking || !isAsking) return;
     _isAsking = true;
     unawaited(

@@ -158,15 +158,15 @@ class Notifier {
   static const _stillThereId = -2;
 
   /// Asks someone who has been away from a call whether they are still there. Turning the
-  /// screen on is an answer, so this needs no button.
-  Future<void> askStillThere() => _inOrder(
+  /// screen on is an answer, so this needs no button. [isHeard] is whether speaking is one.
+  Future<void> askStillThere({required bool isHeard}) => _inOrder(
     () => _system.show(
-      const Notice(
+      Notice(
         id: _stillThereId,
         title: 'Are you still there?',
         body:
             'You have been quiet in a call, and will be moved to the away channel in a '
-            'minute. Turn on the screen or speak to stay.',
+            'minute. Turn on the screen ${isHeard ? 'or speak ' : ''}to stay.',
         isPrivate: false,
       ),
     ),
