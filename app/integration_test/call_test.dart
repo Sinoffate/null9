@@ -763,6 +763,29 @@ void main() {
     });
   });
 
+  testWidgets('hears someone who joined while the connection was away', (
+    tester,
+  ) async {
+    await a.join(_access(0));
+    // The socket drops just as the server announces their sound.
+    // ignore: invalid_use_of_internal_member
+    final signals = a.room!.engine.signalClient.events;
+    var isCut = false;
+    // ignore: invalid_use_of_internal_member
+    final stop = signals.on<SignalOfferEvent>((event) {
+      if (isCut || !event.sd.sdp!.contains('m=audio')) return;
+      isCut = true;
+      unawaited(a.room!.sendSimulateScenario(signalReconnect: true));
+    });
+    await b.join(_access(1));
+    await _until(
+      'both hear each other',
+      () => (a.other?.isEncrypted ?? false) && (b.other?.isEncrypted ?? false),
+    );
+    expect(isCut, isTrue);
+    await stop();
+  });
+
   testWidgets('a rebuilt connection is checked again', (tester) async {
     await bothJoin();
     await a.room!.sendSimulateScenario(fullReconnect: true);

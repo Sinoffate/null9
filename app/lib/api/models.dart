@@ -1,6 +1,9 @@
+import 'dart:ui';
+
 import 'package:flutter/foundation.dart';
 
 import '../permissions/models.dart';
+import '../theme/theme_file.dart';
 
 /// What the Null9 server sends. See `docs/server-api.md`.
 typedef Json = Map<String, Object?>;
@@ -273,6 +276,8 @@ class Channel implements ListRow {
     required this.id,
     required this.name,
     required this.kind,
+    this.emoji,
+    this.color,
     this.topic = '',
     this.groupId,
     this.position = 0,
@@ -289,6 +294,11 @@ class Channel implements ListRow {
     : id = json['id'] as String,
       name = json['name'] as String,
       kind = ChannelKind.values.byName(json['kind'] as String),
+      emoji = json['emoji'] as String?,
+      color = switch (json['color']) {
+        final String code => readColour(code),
+        _ => null,
+      },
       topic = json['topic'] as String,
       groupId = json['group_id'] as String?,
       position = json['position'] as int? ?? 0,
@@ -305,6 +315,10 @@ class Channel implements ListRow {
   final String name;
   @override
   final ChannelKind kind;
+
+  /// How it looks in the list, if someone chose that.
+  final String? emoji;
+  final Color? color;
   final String topic;
   @override
   final String? groupId;
@@ -330,6 +344,8 @@ class Channel implements ListRow {
     id: id,
     name: name,
     kind: kind,
+    emoji: emoji,
+    color: color,
     topic: topic,
     groupId: groupId,
     position: position,
