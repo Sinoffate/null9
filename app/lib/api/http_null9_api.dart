@@ -7,6 +7,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
+import '../profiles/picture_format.dart';
 import '../permissions/permission_api.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
@@ -46,6 +47,9 @@ class HttpNull9Api implements Null9Api {
 
   /// The app asks this of servers that the person has not joined.
   static const _largestAbout = 16 * 1024;
+
+  /// A little more than the server allows for sending one.
+  static const _longestPicture = Duration(seconds: 40);
 
   Future<Object?> _ask(
     String method,
@@ -279,6 +283,33 @@ class HttpNull9Api implements Null9Api {
 
   @override
   Future<Account> me() => readAnswer(_ask('GET', '/me'), Account.fromJson);
+
+  @override
+  Future<Account> updateMe({String? displayName, String? about}) => readAnswer(
+    _ask('PATCH', '/me', body: {'display_name': ?displayName, 'about': ?about}),
+    Account.fromJson,
+  );
+
+  @override
+  Future<Account> setPicture(Uint8List picture) => readAnswer(() async {
+    final (status, text) = await _guard((request) async {
+      final response = await request(
+        'PUT',
+        '/me/picture',
+        content: (size: picture.length, parts: Stream.value(picture)),
+      ).timeout(_longestPicture);
+      return (response.statusCode, await _read(response).timeout(timeout));
+    });
+    return _answer(status, text);
+  }(), Account.fromJson);
+
+  @override
+  Future<Account> removePicture() =>
+      readAnswer(_ask('DELETE', '/me/picture'), Account.fromJson);
+
+  @override
+  Future<Profile> profile(String userId) =>
+      readAnswer(_ask('GET', '/users/$userId'), Profile.fromJson);
 
   @override
   Future<ServerVersion?> serverVersion() async {
@@ -601,9 +632,16 @@ class HttpNull9Api implements Null9Api {
   Future<void> cancelFile(String fileId) => _ask('DELETE', '/files/$fileId');
 
   @override
-  Future<Uint8List> readFile(String fileId, {required int limit}) async {
+  Future<Uint8List> readFile(String fileId, {required int limit}) =>
+      _readAll('/files/$fileId', limit);
+
+  @override
+  Future<Uint8List> readPicture(String pictureId) =>
+      _readAll('/pictures/$pictureId', maxPictureBytes);
+
+  Future<Uint8List> _readAll(String path, int limit) async {
     final bytes = BytesBuilder(copy: false);
-    await _receive(fileId, (parts) async {
+    await _receive(path, (parts) async {
       await for (final part in parts) {
         bytes.add(part);
         if (bytes.length > limit) {
@@ -623,7 +661,7 @@ class HttpNull9Api implements Null9Api {
     File target, {
     required int size,
     void Function(int received)? onProgress,
-  }) => _receive(fileId, (parts) async {
+  }) => _receive('/files/$fileId', (parts) async {
     var received = 0;
     final file = await target.open(mode: FileMode.write);
     try {
@@ -644,13 +682,13 @@ class HttpNull9Api implements Null9Api {
     }
   });
 
-  /// Has [take] receive a shared file. It may take long, as long as something keeps
+  /// Has [take] receive a file. It may take long, as long as something keeps
   /// coming.
   Future<void> _receive(
-    String fileId,
+    String path,
     Future<void> Function(Stream<List<int>> parts) take,
   ) => _guard((request) async {
-    final response = await request('GET', '/files/$fileId').timeout(timeout);
+    final response = await request('GET', path).timeout(timeout);
     if (response.statusCode != HttpStatus.ok) {
       final text = await _read(response).timeout(timeout);
       _answer(response.statusCode, text);
