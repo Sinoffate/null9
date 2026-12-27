@@ -286,6 +286,8 @@ class _PageHeadingState extends State<PageHeading> {
 /// Below this width, the app looks as it does on a phone.
 const phoneWidth = 760.0;
 
+const windowTitle = TextStyle(fontSize: 24, fontWeight: FontWeight.bold);
+
 /// Such as "3 December".
 String dayInWords(DateTime day, {bool withYear = false}) {
   const months = [

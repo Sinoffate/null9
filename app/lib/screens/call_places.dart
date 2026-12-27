@@ -85,10 +85,7 @@ class CallWindow extends StatelessWidget {
     final palette = context.palette;
     final heading = Semantics(
       header: true,
-      child: Text(
-        title,
-        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-      ),
+      child: Text(title, style: windowTitle),
     );
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

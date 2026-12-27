@@ -26,13 +26,16 @@ What counts as verified, and when the app warns, is decided in
 
 - In the list of channels, the sign stands beside the name of everyone in the person's own
   call. A tooltip and the screen reader have the words. The window shows them in full.
-- Nobody goes without a sign. An empty place would look as if all was well.
+- Nobody goes without a sign. An empty place would look as if all was well. Someone the
+  server lists, but who has no device in the call's encryption, shows "Connecting" in the
+  muted color.
 - Every device has its own row, as before. The window sorts warnings first, then new
   devices, not verified, and verified last.
 - Someone verified under another name shows both: "Verified as Vee, now called Vee K".
 
-**One sign for the whole call** stands beside "Encrypted" and opens this window. The first
-line that fits wins:
+**One sign for the whole call** stands beside "Encrypted" and opens this window. The rest of
+the call panel still opens the call, and a screen reader does that with the name of the
+call. The first line that fits wins:
 
 | When | It says |
 | --- | --- |
@@ -55,7 +58,11 @@ line that fits wins:
 - The name, the username and the code are what `checkOf` gave. "Codes match" passes exactly
   that to `confirm`.
 - A screen reader reads the code digit by digit, with its twelve groups as separate stops.
-- After "Codes match", the window says "Tess is verified on this device. Tess has to
+- "Codes match" is disabled for the first second after a code appears. Otherwise a double
+  click on "Verify" or "Show the new code" could confirm a code that nobody read.
+- The window opens over "Who is in this call", which is hidden meanwhile and comes back
+  afterwards. So several people can be verified one after another.
+- After "Codes match", the window says "This device of Tess's is verified. Tess has to
   confirm too, for their app to know you." Focus goes to "Done".
 - Without a username or a code, for example while reconnecting, "Verify" is disabled and
   says "Not possible right now".
@@ -96,7 +103,7 @@ line that fits wins:
 
 | Warning | It says | It offers |
 | --- | --- | --- |
-| `otherDevice` | As in the picture, with the day of the last verification | Compare codes |
+| `otherDevice` | As in the picture, with the day of the last verification. The harmless reason is "Vee signed out and in again, has a new device, or uses more than one" | Compare codes |
 | `sameName` | "You verified a Tess with the username tess.l. This is tess_l, another account." | Compare codes |
 | `removed` | "You removed this device from your verified people." | Compare codes |
 | `wrongPerson` | "You verified this device as Dax. Only one of the two can be right. Ask Dax some other way." | Nothing to verify |
@@ -111,6 +118,8 @@ A page in the settings, also outside a call.
 
 - One entry for each person, by name, with one line for each device. The app does not know
   what kind of device it is, so the day tells them apart.
+- The question before removing a device says that it "no longer shows as verified, and Null9
+  warns you if it comes back".
 - If the key store refuses to remove everyone, the page says so and keeps showing the list.
 - "Remove everyone" asks first, too. It says that this also forgets which devices were
   seen or removed, so no warning comes for them.
@@ -130,7 +139,8 @@ A page in the settings, also outside a call.
   sign-in.
 - It never shows who is on the list. If the list has only seen or removed devices, it says
   "a list of devices it met in calls" instead of a number.
-- "Delete the list" is not the button that Enter presses.
+- "Delete the list" is not the button that Enter presses. On Android, "Keep the list" is
+  first and "Delete the list" last, each as wide as the window.
 - A list that was kept can be deleted later: the last line of the "Verified people" page is
   "1 list from another account is kept on this device", with "Delete". `kept` has
   these lists.

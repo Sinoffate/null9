@@ -60,8 +60,9 @@ class ChannelList extends StatelessWidget {
   ]..sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
 
   /// What the app knows about someone in this person's own call, and in words. That is
-  /// about their most doubtful device, because all of them are one row here.
-  (DeviceTrust, String)? _trustOf(Channel channel, String userId) {
+  /// about their most doubtful device, because all of them are one row here. Without a
+  /// device in the call's encryption there is nothing to know yet.
+  (DeviceTrust?, String)? _trustOf(Channel channel, String userId) {
     if (channel.id != session.callChannel?.id || userId == session.account.id) {
       return null;
     }
@@ -70,7 +71,7 @@ class ChannelList extends StatelessWidget {
         .where((person) => person.userId == userId)
         .firstOrNull;
     return person == null
-        ? (DeviceTrust.notVerified, 'Not verified')
+        ? (null, 'Connecting')
         : (checks.trustOf(person), trustWords(checks, person));
   }
 
@@ -263,7 +264,7 @@ class _CallerRow extends StatelessWidget {
   final Channel channel;
 
   /// Null outside this person's own call.
-  final (DeviceTrust, String)? trust;
+  final (DeviceTrust?, String)? trust;
 
   @override
   Widget build(BuildContext context) {
@@ -300,10 +301,23 @@ class _CallerRow extends StatelessWidget {
                     ),
                   ),
                   if (trust case (final trust, final words)?)
-                    Tooltip(
-                      message: words,
-                      child: TrustIcon(trust, place: SignPlace.list, size: 16),
-                    ),
+                    if (trust == null)
+                      Text(
+                        words,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: palette.listMuted,
+                        ),
+                      )
+                    else
+                      Tooltip(
+                        message: words,
+                        child: TrustIcon(
+                          trust,
+                          place: SignPlace.list,
+                          size: 16,
+                        ),
+                      ),
                 ],
               ),
             ),

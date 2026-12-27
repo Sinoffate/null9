@@ -452,8 +452,8 @@ class _Closer extends StatelessWidget {
                 ]),
                 MixedText([
                   const Strong('There can be a harmless reason:'),
-                  ' $name signed out and in again, or has a new computer or '
-                      'phone. Only comparing codes with $name tells you.',
+                  ' $name signed out and in again, has a new device, or uses more '
+                      'than one. Only comparing codes with $name tells you.',
                 ]),
                 MixedText([
                   Strong('If $name lost the old device,'),

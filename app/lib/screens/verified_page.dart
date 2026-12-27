@@ -169,7 +169,7 @@ Future<bool> _confirm(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: Text(title),
+        title: Text(title, style: windowTitle),
         content: SizedBox(
           width: 440,
           child: Column(
@@ -395,10 +395,32 @@ class _LeftBehindDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final isNarrow = MediaQuery.sizeOf(context).width < phoneWidth;
+    final buttons = [
+      OutlinedButton(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: palette.danger,
+          side: BorderSide(color: palette.danger),
+        ),
+        onPressed: () => Navigator.pop(context, false),
+        child: const Text('Delete the list'),
+      ),
+      OutlinedButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Ask me later'),
+      ),
+      FilledButton(
+        autofocus: true,
+        onPressed: () => Navigator.pop(context, true),
+        child: const Text('Keep the list'),
+      ),
+    ];
     return AlertDialog(
       scrollable: true,
-      actionsOverflowButtonSpacing: 10,
-      title: const Text('Keep a list from another account?'),
+      title: const Text(
+        'Keep a list from another account?',
+        style: windowTitle,
+      ),
       content: SizedBox(
         width: 480,
         child: Column(
@@ -438,25 +460,18 @@ class _LeftBehindDialog extends StatelessWidget {
           ],
         ),
       ),
-      actions: [
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: palette.danger,
-            side: BorderSide(color: palette.danger),
-          ),
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Delete the list'),
-        ),
-        OutlinedButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Ask me later'),
-        ),
-        FilledButton(
-          autofocus: true,
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Keep the list'),
-        ),
-      ],
+      actions: isNarrow
+          ? [
+              SizedBox(
+                width: double.maxFinite,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 10,
+                  children: [...buttons.reversed],
+                ),
+              ),
+            ]
+          : buttons,
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
@@ -224,9 +225,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.bySemanticsLabel('Vee, in Workshop, Verified'), findsOneWidget);
-    // The server says so, and the call knows nothing about them.
+    // The server lists them, but they are not in the encryption.
     expect(
-      find.bySemanticsLabel('Dax, in Workshop, Not verified'),
+      find.bySemanticsLabel('Dax, in Workshop, Connecting'),
       findsOneWidget,
     );
     expect(find.bySemanticsLabel('Ann, in Workshop'), findsOneWidget);
@@ -249,14 +250,14 @@ void main() {
       expect(find.bySemanticsLabel('1 1 0 0 0'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
       await tapOn(tester, button('Codes match'));
-      expect(words('Tess is verified on this device.'), findsOneWidget);
+      expect(words("This device of Tess's is verified."), findsOneWidget);
       final saved = known.verified.single;
       expect(saved.userId, 'tess');
       expect(saved.deviceKey, 'key of tess:1');
       // Enter closes it, because the focus is there.
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(words('is verified on this device'), findsNothing);
+      expect(words("This device of Tess's"), findsNothing);
       expect(find.text('Everyone verified'), findsOneWidget);
     });
 
@@ -500,6 +501,26 @@ void main() {
       show([]);
       await tester.pumpAndSettle();
       expect(find.text('Orrin left the call.'), findsOneWidget);
+    });
+
+    _testDesktop('about a removed device ends when codes match', (
+      tester,
+    ) async {
+      await open(tester);
+      await verified('orrin', 'Orrin', 'key of orrin:1');
+      await known.remove(known.verified.single);
+      await join(tester, [orrin]);
+      await tapOn(tester, button('Look closer'));
+      await tapOn(tester, button('Compare codes'));
+      await tester.pump(const Duration(seconds: 1));
+      await tapOn(tester, button('Codes match'));
+      await tapOn(tester, button('Done'));
+      expect(find.text('Everyone verified'), findsOneWidget);
+      expect(words('a device that you removed'), findsNothing);
+      // Also for the next start of the app.
+      final later = knownDevices();
+      await later.open(server, api.account);
+      expect(later.trustOf('orrin', 'key of orrin:1'), DeviceTrust.verified);
     });
 
     _testDesktop('about a new device leads to comparing', (tester) async {

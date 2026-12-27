@@ -269,7 +269,7 @@ class _VerifyPersonState extends State<_VerifyPerson> {
           Semantics(
             liveRegion: true,
             child: MixedText([
-              Strong('$_name is verified on this device.'),
+              Strong("This device of $_name's is verified."),
               ' $_name has to confirm too, for their app to know you.',
             ]),
           ),
