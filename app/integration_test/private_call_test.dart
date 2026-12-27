@@ -123,7 +123,14 @@ Future<int> _shareProcess() async {
 }
 
 /// How many pictures of the share this person has decoded.
-Future<num> _pictures(LiveKitCallService who) async {
+Future<num> _pictures(LiveKitCallService who) =>
+    _incoming(who, 'framesDecoded');
+
+/// How many bytes of the share this person has received.
+Future<num> _pictureBytes(LiveKitCallService who) =>
+    _incoming(who, 'bytesReceived');
+
+Future<num> _incoming(LiveKitCallService who, String name) async {
   final track = who.room!.remoteParticipants.values
       .expand((person) => person.videoTrackPublications)
       .firstOrNull
@@ -132,7 +139,7 @@ Future<num> _pictures(LiveKitCallService who) async {
   return reports
               .where((report) => report.type == 'inbound-rtp')
               .firstOrNull
-              ?.values['framesDecoded']
+              ?.values[name]
           as num? ??
       0;
 }
@@ -206,9 +213,9 @@ void main() {
         who.state.value.shares.length == 1 &&
         who.state.value.shares.single.isEncrypted;
 
-    Future<void> share() async {
+    Future<void> share({int? maxKbps}) async {
       final source = (await b.shareSources()).single;
-      await b.startShare(source, frameRate: 30);
+      await b.startShare(source, frameRate: 30, maxKbps: maxKbps);
       await _until('both see the share', () => isShown(a) && isShown(b));
     }
 
@@ -247,6 +254,18 @@ void main() {
       await _until('it is gone', () => a.state.value.shares.isEmpty);
       await share();
       await expectPictures(a);
+    });
+
+    testShare('it keeps to the speed that was chosen', () async {
+      await b.stopShare();
+      await _until('it is gone', () => a.state.value.shares.isEmpty);
+      await share(maxKbps: 400);
+      await expectPictures(a);
+      const time = Duration(seconds: 6);
+      final before = await _pictureBytes(a);
+      await Future<void>.delayed(time);
+      final kbps = (await _pictureBytes(a) - before) * 8 / time.inMilliseconds;
+      expect(kbps, inInclusiveRange(50, 550));
     });
 
     testShare('it goes on while people come and go', () async {
