@@ -79,6 +79,23 @@ class FakeNull9Api implements Null9Api {
       ],
     ),
   ];
+
+  /// A second voice channel beside Workshop.
+  void addLounge({Set<String> permissions = everything}) {
+    final server = serverList.first;
+    serverList = [
+      server.withChannels([
+        ...server.channels,
+        Channel(
+          id: 'lounge',
+          name: 'Lounge',
+          kind: ChannelKind.voice,
+          permissions: permissions,
+        ),
+      ]),
+    ];
+  }
+
   List<Member> memberList = const [
     Member(id: 'ann', username: 'ann', displayName: 'Ann'),
     Member(id: benId, username: 'ben', displayName: 'Ben'),

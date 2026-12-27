@@ -30,6 +30,8 @@ The first version of the app, for testing calls between a few people.
   disturb. Your choices follow you to your other devices.
 - Get them on Android too, even with the app closed. This needs no Google services and is
   off until you turn it on. A locked phone shows no names or text unless you want it to.
+- Click a voice channel to join it, and click another one to move there, as muted as you
+  were. A right click, or a long press on a phone, opens it without joining.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
