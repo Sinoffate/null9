@@ -53,13 +53,15 @@ the first screen.
 | Voice channels and text channels | Kind, name and order of each, and only those this person may see |
 | People inside each voice channel | Live joins and leaves, sent to anyone allowed to see that channel |
 | Who is sharing a screen | Live start and stop |
-| Who is talking | Your own call only, measured by the app |
+| Who is talking | In your own call, measured by the app. In other calls, live news from the talker's own app, sent to anyone allowed to see that channel |
 | Unread text channels and mentions | Unread state and mention count, the same on every device |
 
-**Decided by `security-engineer`, 2026-12-26:** people outside a call see who is in
-it, but not who is talking. Speech activity says a lot about a conversation, and
-the server would have to collect it and pass it on. The project owner can overrule
-this.
+**Decided by the project owner, 2026-12-27:** people outside a call also see who is
+talking in it, but hear nothing until they join. A ring around the person's picture shows
+it, the same as inside the call. A screen reader says it when it reads that person's row,
+and doesn't announce it by itself. This replaces the choice of `security-engineer` from
+2026-12-26. The server passes on only who is talking, to people who can see the channel, and
+keeps none of it. [Who is talking](../voice-settings.md#who-is-talking) has the rest.
 
 ### Arranging channels
 

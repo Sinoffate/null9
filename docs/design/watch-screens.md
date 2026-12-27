@@ -17,7 +17,8 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
   channel's page. It never joins voice. The channel's own row does that.
 - Someone who may not join the channel gets no button.
 - For someone in that call, the button does the same, and they stay in the call.
-- People outside the call still don't see who is talking in it, also while they watch.
+- People outside the call see who is talking in it, in the list of channels, also while they
+  watch. They don't hear it.
 - A screen reader says "Watch Mako's screen".
 
 ## Watching
