@@ -17,6 +17,7 @@ use crate::{
 };
 
 const MEDIA_LABEL: &str = "null9 media v1";
+const SHARE_LABEL: &str = "null9 share v1";
 const CODE_LABEL: &str = "null9 call code v1";
 const PERSON_LABEL: &str = "null9 person code v1";
 
@@ -247,10 +248,20 @@ impl Group {
 
     /// The key for what `sender` sends in this epoch.
     pub fn media_key(&self, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.export_for(MEDIA_LABEL, sender)
+    }
+
+    /// The key for the screen that `sender` shares in this epoch from a separate program.
+    /// That is another connection, and two of them must never encrypt with one key.
+    pub fn share_key(&self, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.export_for(SHARE_LABEL, sender)
+    }
+
+    fn export_for(&self, label: &str, sender: Identity) -> Result<Zeroizing<[u8; 32]>, Error> {
         if !self.members()?.iter().any(|person| person.identity == sender) {
             return Err(Error::NotInGroup);
         }
-        self.export(MEDIA_LABEL, sender.to_string().as_bytes())
+        self.export(label, sender.to_string().as_bytes())
     }
 
     /// Six groups of five digits. Two people who see the same code share this group.

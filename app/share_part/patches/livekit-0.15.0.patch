@@ -1,0 +1,84 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -13,6 +13,7 @@
+ // limitations under the License.
+ 
+ #![doc = include_str!("../README.md")]
++#![allow(warnings)] // Null9: as Cargo does for crates that it downloads.
+ 
+ mod plugin;
+ pub mod proto;
+--- a/src/room/e2ee/manager.rs
++++ b/src/room/e2ee/manager.rs
+@@ -191,6 +191,11 @@
+             return;
+         }
+ 
++        // Null9: `protect_sender` has done this already, before anything was agreed.
++        if self.inner.lock().frame_cryptors.contains_key(&(identity.clone(), publication.sid())) {
++            return;
++        }
++
+         let frame_cryptor = self.setup_rtp_sender(&identity, sender);
+         if let Some(handler) = packet_trailer_handler.as_ref() {
+             frame_cryptor.set_packet_trailer_handler(handler);
+@@ -201,6 +206,24 @@
+         inner.frame_cryptors.insert((identity, publication.sid()), frame_cryptor.clone());
+     }
+ 
++    /// Null9: attaches encryption to a new sender before it can send. It starts on the last
++    /// slot, which Null9 never gives a key.
++    pub(crate) fn protect_sender(
++        &self,
++        identity: ParticipantIdentity,
++        sid: TrackSid,
++        sender: RtpSender,
++    ) {
++        let last_slot = match self.key_provider() {
++            Some(keys) => keys.handle.key_ring_size() - 1,
++            None => return,
++        };
++        let frame_cryptor = self.setup_rtp_sender(&identity, sender);
++        frame_cryptor.set_key_index(last_slot);
++        self.setup_cryptor(&frame_cryptor);
++        self.inner.lock().frame_cryptors.insert((identity, sid), frame_cryptor);
++    }
++
+     fn setup_cryptor(&self, frame_cryptor: &FrameCryptor) {
+         let state_changed = self.state_changed.clone();
+         frame_cryptor.on_state_change(Some(Box::new(move |participant_identity, state| {
+--- a/src/room/participant/local_participant.rs
++++ b/src/room/participant/local_participant.rs
+@@ -544,10 +544,17 @@
+         let (req, encodings) =
+             prepare_publish(&track, &options, self.local.encryption_type, video_send_encodings);
+         let track_info = self.inner.rtc_engine.add_track(req).await?;
++        let sid = TrackSid::try_from(track_info.sid.clone())
++            .map_err(|_| RoomError::Internal("the server gave no track id".into()))?;
+ 
+         let transceiver =
+             self.inner.rtc_engine.create_sender(track.clone(), options.clone(), encodings).await?;
+-        track.set_transceiver(Some(transceiver));
++        track.set_transceiver(Some(transceiver.clone()));
++
++        // Null9: before anything is agreed that this sender could send.
++        if let Some(e2ee) = self.inner.rtc_engine.session().e2ee_manager() {
++            e2ee.protect_sender(self.identity(), sid, transceiver.sender());
++        }
+ 
+         self.inner.rtc_engine.publisher_negotiation_needed();
+ 
+--- a/src/room/track/local_video_track.rs
++++ b/src/room/track/local_video_track.rs
+@@ -335,6 +335,11 @@
+         self.inner.events.lock().unmuted.replace(Box::new(f));
+     }
+ 
++    /// Null9: what sends this track, to check its codec and change its data limit.
++    pub fn sender(&self) -> Option<libwebrtc::rtp_sender::RtpSender> {
++        self.transceiver().map(|transceiver| transceiver.sender())
++    }
++
+     pub(crate) fn transceiver(&self) -> Option<RtpTransceiver> {
+         self.inner.info.read().transceiver.clone()
+     }

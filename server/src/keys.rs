@@ -11,7 +11,7 @@ use std::{
     collections::{HashMap, HashSet, hash_map::Entry},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -58,6 +58,8 @@ pub struct Calls {
     /// could be used after a newer one.
     looking_up: tokio::sync::Mutex<()>,
     next_line: AtomicU64,
+    /// Whether every call from before the last restart has been read.
+    is_complete: AtomicBool,
 }
 
 /// One live connection, as the calls see it.
@@ -105,6 +107,19 @@ impl Calls {
     pub fn is_in_call(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
         let device = Device { user, session };
         self.whispers.as_ref().is_some_and(|all| lock(all).is_in_call(device, channel_id))
+    }
+
+    /// True if this device is in the group of that call, and not only on its way in.
+    pub fn is_member(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
+        let device = Device { user, session };
+        self.whispers.as_ref().is_some_and(|all| lock(all).is_member(device, channel_id))
+    }
+
+    /// True if this device is not a member of that call. False while that is not known,
+    /// because this server has only just started.
+    pub fn is_no_member(&self, device: (Uuid, Uuid), channel_id: Uuid) -> bool {
+        // In this order, or a call that is read in between would be missed.
+        self.is_complete.load(Ordering::Acquire) && !self.is_member(device, channel_id)
     }
 
     /// Changes something about the whispers, and sends what follows from it. The messages
@@ -530,11 +545,16 @@ pub async fn watch(app: App) {
         }
         let calls: Vec<(Uuid, Loaded)> =
             lock(&app.keys.calls).iter().map(|(id, call)| (*id, Arc::clone(call))).collect();
+        let mut all_read = looked;
         for (channel_id, call) in calls {
             let mut call = call.lock().await;
             if let Err(error) = tick(&app, &server, &mut call, channel_id).await {
+                all_read = false;
                 tracing::warn!(?error, "could not check a call, trying again");
             }
+        }
+        if all_read {
+            app.keys.is_complete.store(true, Ordering::Release);
         }
         app.keys.tidy();
         app.keys.whisper(|all| all.tick(Instant::now()));

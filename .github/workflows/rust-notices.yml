@@ -6,6 +6,7 @@ on:
     paths: &paths
       - "call-keys/**"
       - "app/packages/voice_cleaner/rust/**"
+      - "app/share_part/**"
       - "app/licenses/**"
       - "scripts/rust_notices.py"
       - ".github/workflows/rust-notices.yml"
@@ -30,5 +31,7 @@ jobs:
         run: |
           rustup toolchain install
           rustup component add rust-src
+      - name: Get the parts of the share part that Cargo doesn't fetch
+        run: python3 -I app/share_part/prepare_kit.py
       - name: Compare the notices with the code that we ship
         run: python3 -I scripts/rust_notices.py --check

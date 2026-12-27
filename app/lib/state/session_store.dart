@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/models.dart';
@@ -57,31 +56,72 @@ abstract interface class SessionStore {
   Future<void> clear();
 }
 
-/// Keeps the session in the system's own key store.
-class SystemSessionStore implements SessionStore {
-  static const _storage = FlutterSecureStorage();
-  static const _key = 'session';
+/// One entry in the system's own key store.
+///
+/// Entries do not stand alone. On Windows and Linux all of them are kept as one, and a
+/// store that can't be read may come back empty.
+class SystemKeyEntry {
+  const SystemKeyEntry(this._name);
 
-  Future<T> _use<T>(Future<T> Function() action) async {
+  final String _name;
+
+  // The plugin would otherwise erase what it can't read, and say nothing.
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(resetOnError: false),
+  );
+
+  static Future<T> _use<T>(Future<T> Function() action) async {
     try {
       return await action();
-    } on PlatformException {
-      throw const SessionStoreException();
-    } on MissingPluginException {
+    } on Exception {
+      // Each system's plugin has exceptions of its own.
       throw const SessionStoreException();
     }
   }
 
+  Future<String?> read() => _use(() => _storage.read(key: _name));
+
+  Future<void> write(String value) =>
+      _use(() => _storage.write(key: _name, value: value));
+
+  Future<void> delete() => _use(() => _storage.delete(key: _name));
+
+  /// The same, but empties a store that can neither be read nor written, because nothing
+  /// in it is of use any more.
+  Future<void> writeAnew(String value) async {
+    try {
+      await write(value);
+    } on SessionStoreException {
+      if (await _isReadable()) rethrow;
+      await _use(_storage.deleteAll);
+      await write(value);
+    }
+  }
+
+  static Future<bool> _isReadable() async {
+    try {
+      await _use(_storage.readAll);
+      return true;
+    } on SessionStoreException {
+      return false;
+    }
+  }
+}
+
+/// Keeps the session in the system's own key store.
+class SystemSessionStore implements SessionStore {
+  static const _entry = SystemKeyEntry('session');
+
   @override
-  Future<SavedSession?> load() => _use(() async {
-    final text = await _storage.read(key: _key);
+  Future<SavedSession?> load() async {
+    final text = await _entry.read();
     return text == null ? null : SavedSession.decode(text);
-  });
+  }
+
+  // Someone just signed in again, so a store that is beyond repair starts empty.
+  @override
+  Future<void> save(SavedSession session) => _entry.writeAnew(session.encode());
 
   @override
-  Future<void> save(SavedSession session) =>
-      _use(() => _storage.write(key: _key, value: session.encode()));
-
-  @override
-  Future<void> clear() => _use(() => _storage.delete(key: _key));
+  Future<void> clear() => _entry.delete();
 }
