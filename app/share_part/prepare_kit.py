@@ -10,6 +10,7 @@ Run it before the first build, and after a change here or in patches/.
 
 import hashlib
 import io
+import platform
 import shutil
 import subprocess
 import sys
@@ -31,11 +32,17 @@ CRATES = {
 
 # The version that webrtc-sys names in WEBRTC_TAG, as downloaded on 2026-12-27.
 WEBRTC_TAG = "webrtc-a6e4448"
-WEBRTC_URL = (
-    "https://github.com/livekit/rust-sdks/releases/download/"
-    f"{WEBRTC_TAG}/webrtc-linux-x64-release.zip"
-)
-WEBRTC_SHA256 = "f132b5744dc5b3d0a4a5cf5e06b8331a0a71fc955e73901cacb9f0ca027031fa"
+WEBRTC_URL = f"https://github.com/livekit/rust-sdks/releases/download/{WEBRTC_TAG}"
+WEBRTC = {
+    "Linux": (
+        "linux-x64-release",
+        "f132b5744dc5b3d0a4a5cf5e06b8331a0a71fc955e73901cacb9f0ca027031fa",
+    ),
+    "Windows": (
+        "win-x64-release",
+        "464c2aff2ff84f78e08c205a21cff82ef093a2532cf0bd800bb34347a0f0360c",
+    ),
+}
 
 
 def download(url: str, sha256: str) -> bytes:
@@ -83,15 +90,17 @@ def get_crate(name: str, version: str, sha256: str) -> None:
 def main() -> None:
     KIT.mkdir(exist_ok=True)
 
+    webrtc, webrtc_sha256 = WEBRTC[platform.system()]
+
     def fill_webrtc(folder: Path) -> Path:
-        data = download(WEBRTC_URL, WEBRTC_SHA256)
+        data = download(f"{WEBRTC_URL}/webrtc-{webrtc}.zip", webrtc_sha256)
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             archive.extractall(folder)
-        return folder / "linux-x64-release"
+        return folder / webrtc
 
     for name, (version, sha256) in CRATES.items():
         get_crate(name, version, sha256)
-    replace("webrtc", WEBRTC_SHA256, fill_webrtc)
+    replace("webrtc", webrtc_sha256, fill_webrtc)
 
 
 if __name__ == "__main__":

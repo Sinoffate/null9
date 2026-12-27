@@ -10,12 +10,19 @@ import 'incoming_tracks.dart';
 /// Makes a room that sends voice at a constant bitrate, and in which everything
 /// received stays silent until [IncomingTrack.isOpen] says otherwise.
 ///
+/// Voice is sent as music while [isForMusic] says so. A change counts from the next time
+/// that both sides agree on what is sent. See [agreeAgain].
+///
 /// Connect it with [callConnection].
-Room callRoom(RoomOptions options, CallConnections connections) {
+Room callRoom(
+  RoomOptions options,
+  CallConnections connections, {
+  bool Function()? isForMusic,
+}) {
   final engine = Engine(
     connectOptions: callConnection,
     roomOptions: options,
-    signalClient: ConstantBitrateSignals(),
+    signalClient: ConstantBitrateSignals(isForMusic: isForMusic),
     peerConnectionCreate: connections.connect,
   );
   // After a network cut the kit holds back the server's new addresses, sometimes until
@@ -25,6 +32,10 @@ Room callRoom(RoomOptions options, CallConnections connections) {
   connections.beforeAddress = () => engine.subscriber?.restartingIce = false;
   return Room(roomOptions: options, engine: engine);
 }
+
+/// Has both sides agree again on how to send what is being sent. Nothing is taken off the
+/// connection for it, so its encryption stays in place.
+Future<void> agreeAgain(Room room) => room.engine.negotiate();
 
 /// Whether the connection of [room] was ended for good, by us or by the server.
 bool hasEnded(Room room) => room.engine.isClosed;

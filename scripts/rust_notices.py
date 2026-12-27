@@ -27,7 +27,7 @@ PHONES = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-andr
 LIBRARIES = {
     "call-keys/bridge": COMPUTERS + PHONES,
     "app/packages/voice_cleaner/rust": COMPUTERS,
-    "app/share_part": ["x86_64-unknown-linux-gnu"],
+    "app/share_part": COMPUTERS,
 }
 # What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.
 KIT = ROOT / "app/share_part/kit"

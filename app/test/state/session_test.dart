@@ -6,6 +6,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
 
@@ -1110,6 +1111,47 @@ void main() {
       await pumpEventQueue();
       expect(calls.shareLimits.maxFrameRate, 20);
       expect(calls.shareLimits.maxHeight, isNull);
+    });
+
+    test('uses the sound of the channel, and changes it at once', () async {
+      void set(VoiceSound sound) {
+        final old = api.serverList.first;
+        api.serverList = [
+          old.withChannels([
+            for (final channel in old.channels)
+              channel.id == 'workshop'
+                  ? Channel(
+                      id: channel.id,
+                      name: channel.name,
+                      kind: channel.kind,
+                      permissions: channel.permissions,
+                      sound: sound,
+                    )
+                  : channel,
+          ]),
+        ];
+      }
+
+      const music = VoiceSound(mode: SoundMode.music, kbps: 192);
+      set(music);
+      await start();
+      expect(calls.sound, const VoiceSound());
+      await session.joinCall(channel('workshop'));
+      expect(calls.sound, music);
+      set(const VoiceSound(kbps: 32));
+      live.event('channels_changed', 101);
+      await pumpEventQueue();
+      expect(calls.sound, const VoiceSound(kbps: 32));
+      expect(session.callNotice, contains('for voice now'));
+      session.dismissCallNotice();
+      set(const VoiceSound(kbps: 64));
+      live.event('channels_changed', 102);
+      await pumpEventQueue();
+      expect(session.callNotice, isNull);
+      set(music);
+      live.event('channels_changed', 103);
+      await pumpEventQueue();
+      expect(session.callNotice, contains('others also hear the room'));
     });
 
     /// Joins while an older call, still closing, sets the state to idle.

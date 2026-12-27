@@ -326,6 +326,19 @@ targets.
 - On Linux with Wayland, the system shows its own window for choosing a screen. The
   app then asks only about quality and sound.
 
+## Finding the settings
+
+**Asked for by the project owner, 2026-12-27:** the settings of the app are easy to find,
+not behind a menu.
+
+- They open with one click on "Settings" at the right end of the top bar, beside the
+  person's own picture. The button shows when they are open, and a second click closes them.
+- The word stands beside the gear, because a server has a gear of its own. On Android and
+  with large text there is only the gear.
+- The page and the button's tooltip say "Null9 settings". A server's settings carry the
+  server's name.
+- The menu behind the person's picture keeps the account's name and "Sign out".
+
 ## Look settings
 
 ![Settings with ready-made themes, colours, layout and a live preview](desktop-look-settings.png)
@@ -398,6 +411,14 @@ product's name or logo for it.
   a heading, a channel or the empty part of the list offers both kinds for that place, and
   so does the menu key on a channel. Someone who may only manage one group gets this there
   and nowhere else.
+- **Sound of a voice channel:** the last part of the closed "Advanced settings" has two
+  menus, for the codec and the bitrate. The closed line says what is set, such as "Opus for
+  voice, 96 kbps". A line under each menu says what the choice does and what it costs. The same menus are under "Change
+  sound" in the channel's menu, for whoever manages it, and people in the call switch at once.
+  "Music channel. Noise removal is off here." stands at the top of the channel. The
+  call panel and the settings for noise removal say so during the call. If someone switches
+  a channel between voice and music, the people in its call get a message, because it
+  changes what others hear of their room.
 - **No channels left:** if all of them were deleted, the screen offers to make the first
   one. Someone who may not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay
