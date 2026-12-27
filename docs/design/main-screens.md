@@ -324,6 +324,10 @@ text channel can stay open beside it, and people choose which one.
   checked. When the stream ends it says so, and closes after 10 seconds. When the person
   leaves the call, it closes at once.
 - Messages in the app stay unread while someone uses such a window.
+- The window of a [stream](../streams.md) has its chat and viewers beside the picture. A
+  button hides them. They start hidden in full screen, and a window under 700 pixels wide has
+  no room for them. The chat is the same one as in the app, whatever the app itself shows.
+  In the chat an F is only a letter, and a press on the picture gives it the keys back.
 - The window is another view of the same app. It shows the picture that the call has already
   decrypted, joins nothing and gets no key.
 - Phones have full screen only.

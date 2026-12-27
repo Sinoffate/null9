@@ -27,6 +27,10 @@ abstract interface class StreamSource {
   /// What stands beside the buttons for the window and the full screen. While someone uses
   /// one of them, it calls [onHold] with true, so that the controls stay on screen.
   List<Widget> controls({ValueChanged<bool>? onHold});
+
+  /// What stands beside the picture in a window, with a way to close it. Null if there is
+  /// nothing.
+  Widget? side({required VoidCallback onClose});
 }
 
 class StreamEnd {
@@ -93,4 +97,7 @@ class CallShareSource implements StreamSource {
         onHold: onHold,
       ),
   ];
+
+  @override
+  Widget? side({required VoidCallback onClose}) => null;
 }

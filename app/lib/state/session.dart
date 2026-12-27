@@ -202,6 +202,11 @@ class Session extends ChangeNotifier {
   /// the message that started them.
   final Map<String, Timeline> _closedThreads = {};
 
+  /// The streams whose chat is open in a window of their own, by the message that started
+  /// them, once for each place that shows it. It is among [_closedThreads] unless it is
+  /// [thread] too.
+  final _inWindows = <String>[];
+
   Iterable<Timeline> get _open => [
     ..._timelines.values,
     ?thread,
@@ -575,6 +580,26 @@ class Session extends ChangeNotifier {
     openThread(stream);
   }
 
+  /// Keeps the chat of [stream] open for a window, whatever the app itself shows.
+  Timeline openInWindow(Message stream) {
+    _inWindows.add(stream.id);
+    final open = chatInWindow(stream.id);
+    if (open != null) return open;
+    final chat = _closedThreads[stream.id] = Timeline.thread(api, stream);
+    unawaited(chat.load());
+    return chat;
+  }
+
+  /// Null when its channel is gone.
+  Timeline? chatInWindow(String streamId) =>
+      thread?.root?.id == streamId ? thread : _closedThreads[streamId];
+
+  /// The window with the chat of this stream is gone.
+  void leaveWindow(String streamId) {
+    if (_isDisposed || !_inWindows.remove(streamId)) return;
+    _forgetClosed();
+  }
+
   /// Puts the chat of a stream away, unless this device streams it.
   void leaveStream(String streamId) {
     if (_isDisposed || thread?.root?.id != streamId || _isOwnStreamOpen) return;
@@ -650,9 +675,16 @@ class Session extends ChangeNotifier {
   void _closeThread() {
     if (thread case final closing?) _closedThreads[closing.root!.id] = closing;
     thread = null;
+    _forgetClosed();
+  }
+
+  void _forgetClosed() {
     final done = [
       for (final MapEntry(:key, :value) in _closedThreads.entries)
-        if (value.pending.isEmpty && value.draft.trim().isEmpty) key,
+        if (!_inWindows.contains(key) &&
+            value.pending.isEmpty &&
+            value.draft.trim().isEmpty)
+          key,
     ];
     _disposeLater([for (final id in done) _closedThreads.remove(id)!]);
   }
@@ -707,6 +739,9 @@ class Session extends ChangeNotifier {
         if (serverId == _serverId) unawaited(thread?.load());
         for (final open in [?thread, ..._closedThreads.values]) {
           if (channels.any((channel) => channel.id == open.channelId)) {
+            if (open != thread && _inWindows.contains(open.root!.id)) {
+              unawaited(open.load());
+            }
             unawaited(_reloadRoot(open));
           }
         }
@@ -915,7 +950,9 @@ class Session extends ChangeNotifier {
     _wasReady = true;
     for (final timeline in _open) {
       // A closed thread loads when it is opened again.
-      final isClosed = _closedThreads.containsValue(timeline);
+      final isClosed =
+          _closedThreads.containsValue(timeline) &&
+          !_inWindows.contains(timeline.root!.id);
       if (timeline.needsLoad && !isClosed) unawaited(timeline.load());
       unawaited(timeline.sendWaiting());
     }

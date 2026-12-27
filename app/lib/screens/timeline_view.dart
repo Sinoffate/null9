@@ -27,6 +27,7 @@ class TimelineView extends StatefulWidget {
     required this.timeline,
     required this.channel,
     this.whenEmpty,
+    this.isInWindow = false,
   });
 
   final Session session;
@@ -35,6 +36,9 @@ class TimelineView extends StatefulWidget {
 
   /// Shown instead of messages while there are none.
   final Widget? whenEmpty;
+
+  /// Whether it stands beside a stream in a window of its own.
+  final bool isInWindow;
 
   @override
   State<TimelineView> createState() => _TimelineViewState();
@@ -77,10 +81,14 @@ class _TimelineViewState extends State<TimelineView>
   /// Whether the person is looking at the newest message.
   bool get _isAtNewest {
     final state = WidgetsBinding.instance.lifecycleState;
-    final isLooking =
-        (state == null || state == AppLifecycleState.resumed) &&
-        // Someone who watches a stream in its own window may not see this one.
-        !(StreamWindows.maybeOf(context)?.hasFocus ?? false);
+    final windows = StreamWindows.maybeOf(context);
+    final isInStream = windows?.hasFocus ?? false;
+    final isLooking = widget.isInWindow
+        // A phone has no windows, and fills its screen with the stream.
+        ? isInStream || !(windows?.isSupported ?? false)
+        : (state == null || state == AppLifecycleState.resumed) &&
+              // Someone who watches a stream in its own window may not see this one.
+              !isInStream;
     return isLooking && _heldAt == null && !_timeline.hasNewer && _isLow;
   }
 

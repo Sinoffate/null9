@@ -314,11 +314,15 @@ class StreamSide extends StatefulWidget {
     super.key,
     required this.session,
     required this.stream,
+    this.isInWindow = false,
     this.onClose,
   });
 
   final Session session;
   final Message stream;
+
+  /// Whether it stands in the stream's own window. The app itself can then show anything.
+  final bool isInWindow;
   final VoidCallback? onClose;
 
   @override
@@ -327,6 +331,20 @@ class StreamSide extends StatefulWidget {
 
 class _StreamSideState extends State<StreamSide> {
   bool _showsViewers = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isInWindow) widget.session.openInWindow(widget.stream);
+  }
+
+  @override
+  void dispose() {
+    final (session, id) = (widget.session, widget.stream.id);
+    // The messages still listen to it now.
+    if (widget.isInWindow) scheduleMicrotask(() => session.leaveWindow(id));
+    super.dispose();
+  }
 
   Widget _tab(String text, {required bool isOpen, VoidCallback? onPressed}) =>
       Semantics(
@@ -345,7 +363,9 @@ class _StreamSideState extends State<StreamSide> {
 
   Widget _chat() {
     final session = widget.session;
-    final thread = session.thread;
+    final thread = widget.isInWindow
+        ? session.chatInWindow(widget.stream.id)
+        : session.thread;
     final channel = session.loadedChannel(widget.stream.channelId);
     if (thread?.root?.id != widget.stream.id || channel == null) {
       return const Center(child: Text('Loading messages…'));
@@ -355,15 +375,17 @@ class _StreamSideState extends State<StreamSide> {
       session: session,
       timeline: thread!,
       channel: channel,
+      isInWindow: widget.isInWindow,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final session = widget.session;
-    return ValueListenableBuilder(
-      valueListenable: session.calls.watching.state,
-      builder: (context, state, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([session, session.calls.watching.state]),
+      builder: (context, _) {
+        final state = session.calls.watching.state.value;
         final isOwn = state.own?.streamId == widget.stream.id;
         final share = watchedStream(session, widget.stream.id);
         final viewers = isOwn
