@@ -177,6 +177,17 @@ class HttpPermissionApi implements PermissionApi {
       _ask('PATCH', '/servers/$serverId/groups/$groupId', body: {'name': name});
 
   @override
+  Future<void> moveGroup(
+    String serverId,
+    String groupId, {
+    required String? after,
+  }) => _ask(
+    'PATCH',
+    '/servers/$serverId/groups/$groupId',
+    body: {'after': after},
+  );
+
+  @override
   Future<void> deleteGroup(String serverId, String groupId) =>
       _ask('DELETE', '/servers/$serverId/groups/$groupId');
 
