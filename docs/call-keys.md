@@ -218,7 +218,7 @@ Set LiveKit up like this:
 | Shared key | Off | Each sender needs their own key |
 | Key derivation | HKDF | The default is for passwords and slow on phones. Our keys are already random. In the Flutter kit this needs the lower-level key provider options |
 | Ratchet window | 0 (the kit's default is 16) | MLS already changes the keys, and guessing ahead wastes effort on bad packets |
-| Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded |
+| Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded. Sound is only decoded while it is played, so a speaker that stalls says nothing about the keys. The app then keeps what it knew before |
 | Video codec | VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row |
 | Dynacast and backup codecs | Off | They start extra streams that the app does not control |
 | Drop frames while encryption is not ready | On | Otherwise they could pass unencrypted |

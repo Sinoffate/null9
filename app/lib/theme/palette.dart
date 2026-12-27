@@ -144,6 +144,13 @@ class Palette extends ThemeExtension<Palette> {
       scaffoldBackgroundColor: main,
       dividerColor: line,
       dialogTheme: DialogThemeData(backgroundColor: panel, shape: shape),
+      popupMenuTheme: PopupMenuThemeData(color: panel, shape: shape),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(panel),
+          shape: WidgetStatePropertyAll(shape),
+        ),
+      ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
         fillColor: panel,

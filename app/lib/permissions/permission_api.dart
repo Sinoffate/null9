@@ -70,7 +70,22 @@ abstract interface class PermissionApi {
   /// Answers with the new group's id.
   Future<String> createGroup(String serverId, String name);
   Future<void> renameGroup(String serverId, String groupId, String name);
+
+  /// Puts a group right after another one, or first when [after] is null.
+  Future<void> moveGroup(
+    String serverId,
+    String groupId, {
+    required String? after,
+  });
   Future<void> deleteGroup(String serverId, String groupId);
+
+  Future<void> createSpacer(String serverId, SpacerChange spacer);
+  Future<void> saveSpacer(
+    String serverId,
+    String spacerId,
+    SpacerChange change,
+  );
+  Future<void> deleteSpacer(String serverId, String spacerId);
 
   /// Why one person can or cannot do each thing in a channel.
   Future<Reasons> reasons(String channelId, String userId);
