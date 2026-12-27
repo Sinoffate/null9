@@ -59,6 +59,59 @@ void main() {
     await closing;
   });
 
+  // Without the fix, this usually crashes.
+  testWidgets('a stream gains and loses pictures while the app shows it', (
+    _,
+  ) async {
+    const count = 20;
+    final from = await rtc.createPeerConnection({});
+    final to = await rtc.createPeerConnection({});
+    final renderer = rtc.RTCVideoRenderer();
+    await renderer.initialize();
+    addTearDown(from.dispose);
+    addTearDown(to.dispose);
+    addTearDown(renderer.dispose);
+    final tracks = [
+      for (var i = 0; i < count; i++)
+        await from.addTransceiver(
+          kind: rtc.RTCRtpMediaType.RTCRtpMediaTypeVideo,
+        ),
+    ];
+    rtc.MediaStream? shared;
+    to.onTrack = (event) => shared = event.streams.single;
+
+    var isDone = false;
+    Future<void> showAll() async {
+      while (!isDone) {
+        await Future.wait([
+          for (var i = 0; i < 50; i++) renderer.setSrcObject(stream: shared),
+        ]);
+      }
+    }
+
+    final showing = showAll();
+    for (var i = 0; i < 40; i++) {
+      // The first one stays, so it is the same stream all the time.
+      for (final track in tracks.skip(1)) {
+        await track.setDirection(
+          i.isEven
+              ? rtc.TransceiverDirection.SendOnly
+              : rtc.TransceiverDirection.Inactive,
+        );
+      }
+      final offer = await from.createOffer();
+      await from.setLocalDescription(offer);
+      offer.sdp = offer.sdp!.replaceAll('a=msid:- ', 'a=msid:shared ');
+      await to.setRemoteDescription(offer);
+      final answer = await to.createAnswer();
+      await to.setLocalDescription(answer);
+      await from.setRemoteDescription(answer);
+    }
+    isDone = true;
+    await showing;
+    expect(shared!.id, 'shared');
+  });
+
   // Without the fix, this freezes the app.
   testWidgets('microphones close while another one records', (_) async {
     for (var i = 0; i < 5; i++) {

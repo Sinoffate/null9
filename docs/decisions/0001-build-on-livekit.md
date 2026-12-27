@@ -40,8 +40,8 @@ ourselves, on every system.
 - LiveKit encrypts media end to end, but key handling is ours to build.
 - The Rust part joins the call as a second connection. The person needs a second call
   token, and the member list must still show them once.
-- The Rust part needs the call keys. How it gets them must be added to
-  [call keys](../call-keys.md) and approved by `security-engineer` before it is built.
+- The Rust part needs a call key. "Sharing from a separate part" in
+  [call keys](../call-keys.md) says which one, and how it gets there.
 - Our Linux build gains a Rust part, which needs Clang 21 or newer, and the CUDA and libva
   headers for hardware encoding.
 - **Still open:** who shares the screen on Windows, until hardware encoding is tested

@@ -6,17 +6,18 @@ use std::{
 use axum::{Json, Router, extract::State, http::StatusCode, routing::post};
 use serde_json::{Value, json};
 use sqlx::PgPool;
+use tokio::sync::Notify;
 
 use crate::common::{Client, TestServer, text};
 
 /// Stands in for LiveKit. Holds the participants of each room, or nothing when it is
 /// failing. Disconnecting a device takes as long as the second part says.
 #[derive(Clone, Default)]
-pub struct Media(Arc<Mutex<Option<Value>>>, Arc<Mutex<Duration>>);
+pub struct Media(Arc<Mutex<Option<Value>>>, Arc<Mutex<Duration>>, Arc<Notify>);
 
 impl Media {
     pub async fn start() -> (Self, String) {
-        let media = Self(Arc::new(Mutex::new(Some(json!({})))), Arc::default());
+        let media = Self(Arc::new(Mutex::new(Some(json!({})))), Arc::default(), Arc::default());
         let rooms = async |State(media): State<Media>| {
             let rooms = media.0.lock().unwrap().clone().ok_or(StatusCode::BAD_GATEWAY)?;
             let names = rooms.as_object().unwrap().keys().map(|name| json!({ "name": name }));
@@ -31,6 +32,7 @@ impl Media {
             }
         };
         let remove = async |State(media): State<Media>, Json(body): Json<Value>| {
+            media.2.notify_one();
             let delay = *media.1.lock().unwrap();
             tokio::time::sleep(delay).await;
             media.edit(&body, |people, at| drop(people.remove(at)))
@@ -54,8 +56,18 @@ impl Media {
         *self.0.lock().unwrap() = Some(rooms);
     }
 
+    /// The devices in a room at this moment.
+    pub fn now(&self, room: &str) -> Value {
+        self.0.lock().unwrap().as_ref().unwrap()[room].clone()
+    }
+
     pub fn slow_down(&self, delay: Duration) {
         *self.1.lock().unwrap() = delay;
+    }
+
+    /// Waits until the server asks to disconnect someone.
+    pub async fn wait_until_removing(&self) {
+        tokio::time::timeout(Duration::from_secs(5), self.2.notified()).await.unwrap();
     }
 
     pub fn fail(&self) {
@@ -112,6 +124,7 @@ pub async fn device(person: &Client, tracks: Value) -> Value {
     let current = sessions.as_array().unwrap().iter().find(|s| s["current"] == true).unwrap();
     let identity = format!("{}:{}", person.id, text(&current["id"]));
     let permission = json!({
+        "can_subscribe": true,
         "can_publish": true,
         "can_publish_sources": ["MICROPHONE", "SCREEN_SHARE", "SCREEN_SHARE_AUDIO"],
     });

@@ -354,10 +354,10 @@ class Session extends ChangeNotifier {
       _sinceLoad[serverId] = [];
       try {
         final needsMembers = !_members.containsKey(serverId);
-        final (details, members, threads) = await (
+        final (details, threads, _) = await (
           api.server(serverId),
-          needsMembers ? api.members(serverId) : Future.value(null),
           api.threads(serverId),
+          needsMembers ? _loadMembers(serverId) : Future<void>.value(),
         ).wait;
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
         final old = _details[serverId];
@@ -375,7 +375,6 @@ class Session extends ChangeNotifier {
           for (final channel in old?.channels ?? const <Channel>[])
             if (_channel(details, channel.id) == null) channel.id,
         });
-        if (members != null) _setMembers(serverId, members);
         for (final message in _sinceLoad.remove(serverId)!) {
           if (message.seq > details.seq) _count(serverId, message);
         }
@@ -383,7 +382,7 @@ class Session extends ChangeNotifier {
       } on ParallelWaitError {
         _sinceLoad.remove(serverId);
         if (_isDisposed) return;
-        if (_cursors.containsKey(serverId)) {
+        if (_cursors.containsKey(serverId) && !_loadAgain.contains(serverId)) {
           _loadLater[serverId] = Timer(_pause, () => _load(serverId));
         }
       }
@@ -392,16 +391,41 @@ class Session extends ChangeNotifier {
     } while (_loadAgain.contains(serverId));
   }
 
-  void _setMembers(String serverId, List<Member> members) =>
-      _members[serverId] = {for (final member in members) member.id: member};
+  final Map<String, Future<void>> _loadingMembers = {};
+  final Set<String> _loadMembersAgain = {};
+  final Map<String, Timer> _loadMembersLater = {};
 
-  Future<void> _loadMembers(String serverId) async {
-    try {
-      _setMembers(serverId, await api.members(serverId));
-      notifyListeners();
-    } on ApiException {
-      // Names stay as they were.
+  /// Loads the members of a server, in the same way as [_load].
+  Future<void> _loadMembers(String serverId) {
+    _loadMembersLater.remove(serverId)?.cancel();
+    if (_loadingMembers[serverId] case final loading?) {
+      _loadMembersAgain.add(serverId);
+      return loading;
     }
+    return _loadingMembers[serverId] = _loadMembersNow(serverId)
+        .whenComplete(() {
+          _loadingMembers.remove(serverId);
+        });
+  }
+
+  Future<void> _loadMembersNow(String serverId) async {
+    do {
+      _loadMembersAgain.remove(serverId);
+      try {
+        final members = await api.members(serverId);
+        if (_isDisposed || !_cursors.containsKey(serverId)) return;
+        _members[serverId] = {for (final member in members) member.id: member};
+        notifyListeners();
+      } on ApiException {
+        if (_isDisposed || !_cursors.containsKey(serverId)) return;
+        if (_loadMembersAgain.contains(serverId)) continue;
+        // Names stay as they were until then.
+        _loadMembersLater[serverId] = Timer(
+          _pause,
+          () => _loadMembers(serverId),
+        );
+      }
+    } while (_loadMembersAgain.contains(serverId));
   }
 
   /// Drops what is no longer there, and opens a channel if none is.
@@ -825,31 +849,27 @@ class Session extends ChangeNotifier {
     ]);
   }
 
-  /// The person has seen the newest message of the open channel, and of the
-  /// open thread.
-  void markRead() {
-    if (_isDisposed) return;
+  /// The person has seen the newest message of [timeline].
+  void markRead(Timeline timeline) {
+    final newest = timeline.messages.lastOrNull;
+    if (_isDisposed || newest == null) return;
+    if (timeline.root case final root?) {
+      if (newest.seq <= (_threadReads[root.id] ?? 0)) return;
+      _threadReads[root.id] = newest.seq;
+      _reads.add(ReadMark(root.id, newest.seq));
+      _ignoreProblems(api.markThreadRead(root.id, newest.seq));
+      return;
+    }
     final open = channel;
-    final newest = timeline?.messages.lastOrNull;
-    if (open != null &&
-        newest != null &&
-        (newest.seq > open.readSeq || open.unread > 0)) {
-      _replaceChannel(
-        _serverId!,
-        open.withRead(readSeq: max(newest.seq, open.readSeq)),
-      );
-      _reads.add(ReadMark(open.id, newest.seq));
-      _ignoreProblems(api.markRead(open.id, newest.seq));
-      notifyListeners();
-    }
-    final reply = thread?.messages.lastOrNull;
-    if (reply == null) return;
-    final rootId = thread!.root!.id;
-    if (reply.seq > (_threadReads[rootId] ?? 0)) {
-      _threadReads[rootId] = reply.seq;
-      _reads.add(ReadMark(rootId, reply.seq));
-      _ignoreProblems(api.markThreadRead(rootId, reply.seq));
-    }
+    if (open == null || open.id != timeline.channelId) return;
+    if (newest.seq <= open.readSeq && open.unread == 0) return;
+    _replaceChannel(
+      _serverId!,
+      open.withRead(readSeq: max(newest.seq, open.readSeq)),
+    );
+    _reads.add(ReadMark(open.id, newest.seq));
+    _ignoreProblems(api.markRead(open.id, newest.seq));
+    notifyListeners();
   }
 
   /// The newest reply that was marked as read in each thread.
@@ -871,6 +891,7 @@ class Session extends ChangeNotifier {
     ];
     _cursors.remove(serverId);
     _loadLater.remove(serverId)?.cancel();
+    _loadMembersLater.remove(serverId)?.cancel();
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _online.remove(serverId);
@@ -1254,6 +1275,7 @@ class Session extends ChangeNotifier {
     _live.stop();
     for (final timer in [
       ..._loadLater.values,
+      ..._loadMembersLater.values,
       ..._loadingSoon.values,
       ..._timeouts.values,
     ]) {

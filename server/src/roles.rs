@@ -39,6 +39,8 @@ pub struct Create {
 pub struct Update {
     name: Option<String>,
     permissions: Option<Permissions>,
+    /// What the role allowed when the person started changing it.
+    expected_permissions: Option<Permissions>,
     position: Option<i32>,
 }
 
@@ -135,6 +137,10 @@ pub async fn update(
     access.require_above(role.position)?;
     let old = role.clone();
 
+    // First, because the other checks compare with what the role allows now.
+    if body.expected_permissions.is_some_and(|expected| expected != role.permissions) {
+        return Err(Error::Conflict("Someone else changed what this role allows."));
+    }
     if let Some(name) = body.name {
         role.name = text::name("The role name", &name, 40)?;
     }
