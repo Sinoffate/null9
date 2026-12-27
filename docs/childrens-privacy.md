@@ -48,6 +48,8 @@ the host keeps them. People's own devices keep what they saved, and a host canno
 - **Safe settings first.** Whatever shares more about a person starts turned off. One
   exception, chosen by the project owner on 2026-12-27: people who can see a channel also see
   who is typing there, unless that person turns it off. The server keeps nothing of it.
+  [Which game someone plays](security-model.md#which-game-someone-plays) follows the rule: it
+  starts turned off, and the server keeps nothing of it either.
 - **Direct messages** must let people choose who may write to them and block someone, from
   the first version.
 

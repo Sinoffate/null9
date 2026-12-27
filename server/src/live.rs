@@ -23,6 +23,7 @@ use uuid::Uuid;
 use crate::{
     App,
     access::Access,
+    activity,
     auth::Caller,
     batches::Batch,
     error::{Error, Result},
@@ -206,6 +207,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
         return;
     };
 
+    let connection = Uuid::new_v4();
     let (mut line, mut calls) =
         feed.app.keys.connect(feed.wire.caller.user_id, feed.wire.caller.session_id);
     let app = feed.app.clone();
@@ -250,6 +252,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                         heard = time::Instant::now();
                         if let Frame::Text(text) = frame
                             && !talking::receive(&app, &feed.wire.caller, &text)
+                            && !activity::receive(&app, &feed.wire.caller, connection, &text)
                             && !typing::receive(&app, &feed.wire.caller, &text).await
                         {
                             keys::receive(&app, &mut line, &text).await;
@@ -275,6 +278,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     };
     let ended: Result<(), End> = work.await;
     app.talking.forget(feed.wire.caller.session_id);
+    app.activities.forget(feed.wire.caller.session_id, connection);
     keys::disconnect(&app, line).await;
     if let Err(End::Close(reason)) = ended {
         feed.wire.close(reason).await;

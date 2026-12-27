@@ -3,6 +3,9 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../activity/activity_news.dart';
+import '../activity/game_activity.dart';
+import '../activity/game_sharing.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
@@ -101,6 +104,7 @@ class Session extends ChangeNotifier {
     required this.knownDevices,
     this.asksAboutLists = false,
     bool Function()? sharesTyping,
+    this.games,
     SecretStore? deviceKey,
   }) {
     knownDevices.listen(
@@ -141,6 +145,7 @@ class Session extends ChangeNotifier {
       personCodeOf: calls.personCode,
     );
     typing = Typing(send: _live.send, isShared: sharesTyping ?? () => true);
+    if (games case final games?) _activity = ActivityNews(games, _live.send);
     calls.state.addListener(_onCallState);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
@@ -161,6 +166,10 @@ class Session extends ChangeNotifier {
   /// person has just signed in.
   bool asksAboutLists;
   late final Typing typing;
+
+  /// The games on this computer. Null on a phone.
+  final GameSharing? games;
+  ActivityNews? _activity;
   late final channelPeople = ChannelPeople(api);
   late final _talking = TalkingNews(_live.send);
   late final pictures = ProfilePictures(api);
@@ -728,6 +737,7 @@ class Session extends ChangeNotifier {
         _notificationChanges.add(null);
         _onReady(cursors);
         _talking.reconnected();
+        _activity?.reconnected();
         _callConnections.add(null);
         // A share needs its call to be known on the new connection first.
         _watchConnections.add(null);
@@ -763,6 +773,7 @@ class Session extends ChangeNotifier {
         :final online,
         :final calls,
         :final streams,
+        :final activities,
       ):
         if (!_cursors.containsKey(serverId)) return;
         final wasOnline = _online[serverId];
@@ -771,8 +782,11 @@ class Session extends ChangeNotifier {
         _calls[serverId] = calls;
         final before = _liveStreams[serverId];
         _liveStreams[serverId] = streams;
+        final played = _activities[serverId];
+        _activities[serverId] = activities;
         final isSame =
             old != null &&
+            mapEquals(played, activities) &&
             setEquals(wasOnline, online) &&
             before != null &&
             _areEqual(old, calls) &&
@@ -902,7 +916,13 @@ class Session extends ChangeNotifier {
 
   final Map<String, Set<String>> _online = {};
 
+  /// By server, then person.
+  final Map<String, Map<String, GameActivity>> _activities = {};
+
   bool isOnline(String userId) => _online[_serverId]?.contains(userId) ?? false;
+
+  /// What someone on the server on screen plays, if they want others to know.
+  GameActivity? activityOf(String userId) => _activities[_serverId]?[userId];
 
   /// How many members of the server on screen are online. Null until the server
   /// said so.
@@ -949,6 +969,7 @@ class Session extends ChangeNotifier {
     _calls.clear();
     _liveStreams.clear();
     _online.clear();
+    _activities.clear();
     for (final MapEntry(key: serverId, value: seq) in cursors.entries) {
       // It may have been joined on another device in the meantime.
       if (!_cursors.containsKey(serverId)) unawaited(_join(serverId, seq));
@@ -1144,6 +1165,7 @@ class Session extends ChangeNotifier {
     _calls.remove(serverId);
     _liveStreams.remove(serverId);
     _online.remove(serverId);
+    _activities.remove(serverId);
     streams.forget(serverId);
     _talking.hear(serverId, const {});
     _loadingSoon.remove(serverId)?.cancel();
@@ -1796,6 +1818,7 @@ class Session extends ChangeNotifier {
     if (_isDisposed) return;
     if (_isCallOpen) unawaited(leaveCall());
     // While it can still say so.
+    _activity?.dispose();
     streams
       ..removeListener(notifyListeners)
       ..dispose();

@@ -21,6 +21,7 @@ use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 pub mod about;
 mod access;
 pub mod accounts;
+mod activity;
 pub mod auth;
 mod away;
 mod batches;
@@ -95,6 +96,7 @@ pub struct Shared {
     old_whispers: calls::OldWhispers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
     talking: talking::Talking,
+    activities: activity::Said,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     started: Instant,
 }
@@ -115,6 +117,7 @@ impl App {
             old_whispers: calls::OldWhispers::default(),
             presence: watch::Sender::default(),
             talking: talking::Talking::default(),
+            activities: activity::Said::default(),
             talkers: watch::Sender::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),

@@ -62,6 +62,7 @@ pub struct Limits {
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
     typing: Bucket<Uuid>,
+    activity: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
@@ -90,6 +91,7 @@ impl Default for Limits {
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
             typing: Bucket::new(10.0, 1.0),
+            activity: Bucket::new(5.0, 0.25),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
@@ -159,6 +161,11 @@ impl Limits {
 
     pub fn typing(&self, session: Uuid) -> Result<()> {
         self.typing.take(session)
+    }
+
+    /// Every app that shares a server with this person hears of it.
+    pub fn activity(&self, session: Uuid) -> Result<()> {
+        self.activity.take(session)
     }
 
     pub fn search(&self, user: Uuid) -> Result<()> {

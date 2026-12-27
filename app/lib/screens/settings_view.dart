@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../activity/activity_page.dart';
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
 import '../notifications/notifications_page.dart';
@@ -32,6 +33,13 @@ final hotkeysPage = SettingsPage(
   'Hotkeys',
   Icons.keyboard_outlined,
   (_, _, _) => const HotkeysPage(),
+);
+
+/// Only where the app can see which games run.
+final activityPage = SettingsPage(
+  'Activity',
+  Icons.sports_esports_outlined,
+  (_, session, _) => ActivityPage(games: session.games!),
 );
 
 final verifiedPage = SettingsPage(
@@ -79,6 +87,7 @@ final settingsPages = [
     (_, _, _) => const SoundPage(),
   ),
   hotkeysPage,
+  activityPage,
   verifiedPage,
   updatesPage,
 ];
@@ -89,10 +98,12 @@ class SettingsList extends StatelessWidget {
     super.key,
     required this.onSelected,
     required this.hasHotkeys,
+    required this.hasGames,
     this.selected,
   });
 
   final bool hasHotkeys;
+  final bool hasGames;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -117,7 +128,8 @@ class SettingsList extends StatelessWidget {
           ),
         ),
         for (final page in settingsPages)
-          if (page != hotkeysPage || hasHotkeys)
+          if ((page != hotkeysPage || hasHotkeys) &&
+              (page != activityPage || hasGames))
             ListButton(
               icon: page.icon,
               text: page.title,

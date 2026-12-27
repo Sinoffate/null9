@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../activity/game_activity.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -126,6 +127,11 @@ sealed class LiveUpdate {
               ),
           },
       },
+      activities: {
+        for (final MapEntry(key: userId, value: activity)
+            in (json['activities'] as Json? ?? const {}).entries)
+          userId: GameActivity.fromJson(activity as Json),
+      },
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
@@ -169,6 +175,7 @@ class LivePresence extends LiveUpdate {
     required this.online,
     required this.calls,
     this.streams = const {},
+    this.activities = const {},
   });
 
   final String serverId;
@@ -177,6 +184,9 @@ class LivePresence extends LiveUpdate {
 
   /// By channel, and then by the id of the stream.
   final Map<String, Map<String, LiveStream>> streams;
+
+  /// Which game people play, of those who want others to know.
+  final Map<String, GameActivity> activities;
 }
 
 /// Who is talking in each call of a server, by channel.
@@ -360,7 +370,7 @@ class LiveUpdates {
     _socket = null;
   }
 
-  /// Sends something about a call, or about typing. Without a connection it is lost, and a
+  /// Sends something about a call, typing or a game. Without a connection it is lost, and a
   /// call catches up after the next [LiveReady].
   void send(Json message) {
     if (status.value.isConnected) _socket?.send(jsonEncode(message));

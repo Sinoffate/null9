@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../activity/activity_text.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../permissions/ranks.dart';
@@ -125,6 +126,8 @@ class _ProfileWindowState extends State<ProfileWindow> {
                   ),
                 ],
               ),
+              if (session.activityOf(userId) case final activity?)
+                ActivityPanel(activity: activity),
               if (_profile case Profile(:final about) when about.isNotEmpty)
                 SelectableText(about, style: const TextStyle(fontSize: 16)),
               if (_problem case final problem?)
