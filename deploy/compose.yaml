@@ -22,6 +22,7 @@ services:
       LIVEKIT_API_KEY_FILE: /run/secrets/livekit-api-key
       LIVEKIT_API_SECRET_FILE: /run/secrets/livekit-api-secret
       NULL9_CALL_SIGNING_KEY_FILE: /run/secrets/call-signing-key
+      NULL9_SETUP_CODE_FILE: /run/secrets/setup-code
       NULL9_FILES_DIR: /files
     volumes:
       - database-socket:/run/postgresql
@@ -30,6 +31,7 @@ services:
       - {type: bind, source: ./secrets/livekit-api-key, target: /run/secrets/livekit-api-key, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/livekit-api-secret, target: /run/secrets/livekit-api-secret, read_only: true, bind: *existing}
       - {type: bind, source: ./secrets/call-signing-key, target: /run/secrets/call-signing-key, read_only: true, bind: *existing}
+      - {type: bind, source: ./secrets/setup-code, target: /run/secrets/setup-code, read_only: true, bind: *existing}
     depends_on:
       database: {condition: service_healthy}
     read_only: true
