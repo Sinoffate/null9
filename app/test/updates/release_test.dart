@@ -29,11 +29,35 @@ void main() {
     expect(v('0.3.1'), v('0.3.1'));
   });
 
-  test('accepts only three plain numbers as a version', () {
+  test('orders test versions before the stable one they lead to', () {
+    AppVersion v(String text) => AppVersion.tryParse(text)!;
+    final sorted = [
+      for (final text in [
+        '0.3.0-test.9',
+        '0.3.0-test.10',
+        '0.3.0',
+        '0.3.1-test.2',
+        '0.3.1',
+      ])
+        v(text),
+    ];
+    expect([...sorted.reversed]..sort(), sorted);
+    expect('${v('0.3.0-test.10')}', '0.3.0-test.10');
+    expect(v('0.3.0-test.1').isTest, isTrue);
+    expect(v('0.3.0').isTest, isFalse);
+    expect(v('0.3.0-test.1'), isNot(v('0.3.0')));
+  });
+
+  test('accepts only its own two forms as a version', () {
     for (final text in [
       'v0.3.0',
       '0.3',
       '0.3.0-beta',
+      '0.3.0-test',
+      '0.3.0-test.',
+      '0.3.0-test.1.2',
+      '0.3.0-test.1\n',
+      '0.3.0-test.999999',
       '0.3.0\n',
       ' 0.3.0',
       '999999.0.0',

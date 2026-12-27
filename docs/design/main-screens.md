@@ -412,6 +412,13 @@ Ten ready-made themes have a backdrop: Neon grid, Code rain, Deep space, Night c
 Northern lights, Dragon forge, Deep sea, Cherry blossom, Field map and Arctic day. The plain
 ones stay, and Null9 dark is still what everyone starts with.
 
+![Nostalgia, a green theme with raised edges, taken from the app](desktop-nostalgia.png)
+
+Nostalgia looks like the green game launchers of the early 2000s. It uses the "Raised"
+corners, which are square and give buttons a light and a dark edge, as if they stand out.
+Anyone can choose those corners for a theme of their own. The app does not use another
+product's name or logo for it.
+
 ## When something is missing or wrong
 
 ![A new server with Lounge and general, asking for an invite](desktop-new-server.png)
