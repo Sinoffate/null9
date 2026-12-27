@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
+import '../profiles/person_picture.dart';
 import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
@@ -57,10 +58,21 @@ class Null9 extends StatelessWidget {
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
         ),
-        child: switch (streamWindows) {
-          final windows? => StreamWindowsLayer(windows: windows, child: child!),
-          null => child!,
-        },
+        child: ListenableBuilder(
+          listenable: app,
+          child: switch (streamWindows) {
+            final windows? => StreamWindowsLayer(
+              windows: windows,
+              child: child!,
+            ),
+            null => child!,
+          },
+          builder: (_, child) => ProfileScope(
+            session: app.session,
+            motion: settings.pictureMotion,
+            child: child!,
+          ),
+        ),
       ),
       home: ListenableBuilder(
         listenable: app,
