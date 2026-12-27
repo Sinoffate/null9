@@ -1,0 +1,276 @@
+use std::{collections::HashMap, sync::Arc};
+
+use openmls::prelude::Proposal;
+use openmls_rust_crypto::RustCrypto;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::{
+    device::Device,
+    group::{Commit, Group, Outcome, Person, Welcome, first},
+    rules::{Call, Error, Identity, check_key_package},
+};
+
+const MEDIA_LABEL: &str = "null9 whisper v1";
+const CODE_LABEL: &str = "null9 whisper code v1";
+
+/// What the speaker and the listeners of a whisper have in common.
+struct Whisper {
+    group: Group,
+    /// Where the listeners are.
+    channel: Uuid,
+    speaker: Identity,
+}
+
+impl Whisper {
+    /// The key for what the speaker sends in this epoch. Nobody else ever sends.
+    fn media_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        let context = [self.channel.as_bytes(), self.speaker.to_string().as_bytes()].concat();
+        self.group.export(MEDIA_LABEL, &context)
+    }
+
+    fn code(&self) -> Result<[u32; 6], Error> {
+        self.group.code::<30, 6>(CODE_LABEL, b"")
+    }
+}
+
+/// The speaker's place in one whisper group. Only devices that the app let in can get in.
+pub struct Whispering {
+    whisper: Whisper,
+    /// Every key package that was ever offered, by its reference.
+    packages: HashMap<Vec<u8>, Package>,
+    /// Those that the server's list for this epoch adds.
+    adding: Vec<Vec<u8>>,
+    /// Whether that list removes someone.
+    removing: bool,
+}
+
+/// How far a key package has come. Each is used at most once.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Package {
+    Offered(Identity),
+    LetIn(Identity),
+    Withdrawn,
+    Used,
+}
+
+/// A device that could listen, once the app lets it in.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// The `KeyPackageRef` of the key package.
+    pub reference: Vec<u8>,
+    pub device_key: Vec<u8>,
+}
+
+impl Whispering {
+    /// Starts a group for listeners in one voice channel, alone in it. Also returns the
+    /// group information for the server.
+    pub fn create(
+        device: Arc<Device>,
+        call: Call,
+        channel: Uuid,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        let speaker = device.identity();
+        let (group, info) = Group::create(device, call)?;
+        let whisper = Whisper { group, channel, speaker };
+        Ok((Self { whisper, packages: HashMap::new(), adding: vec![], removing: false }, info))
+    }
+
+    /// Checks a key package that the server passed on from `owner`. It lets nobody in yet.
+    pub fn offer(&mut self, owner: Identity, key_package: &[u8]) -> Result<Offer, Error> {
+        let crypto = RustCrypto::default();
+        let package = check_key_package(&crypto, owner, key_package)?;
+        let reference = package.hash_ref(&crypto).map_err(|_| Error::Internal)?;
+        let reference = reference.as_slice().to_vec();
+        self.packages.entry(reference.clone()).or_insert(Package::Offered(owner));
+        let device_key = package.leaf_node().signature_key().as_slice().to_vec();
+        Ok(Offer { reference, device_key })
+    }
+
+    /// Lets in one key package from [`Whispering::offer`]. It can be used once.
+    pub fn let_in(&mut self, reference: &[u8]) -> Result<(), Error> {
+        match self.packages.get_mut(reference) {
+            Some(package @ &mut Package::Offered(owner)) => {
+                *package = Package::LetIn(owner);
+                Ok(())
+            }
+            Some(Package::LetIn(_)) => Ok(()),
+            Some(Package::Withdrawn) => Err(Error::Withdrawn),
+            _ => Err(Error::NotAllowed),
+        }
+    }
+
+    /// Takes back everything that a device offered or was let in with. This does not
+    /// remove it if it listens already.
+    pub fn withdraw(&mut self, device: Identity) {
+        for package in self.packages.values_mut() {
+            if matches!(*package, Package::Offered(owner) | Package::LetIn(owner) if owner == device)
+            {
+                *package = Package::Withdrawn;
+            }
+        }
+    }
+
+    /// The same as [`Group::set_proposals`], and refuses to add anyone who was not let in.
+    pub fn set_proposals(&mut self, epoch: u64, proposals: &[Vec<u8>]) -> Result<(), Error> {
+        let (mut adding, mut removing) = (None, false);
+        let crypto = RustCrypto::default();
+        let packages = &self.packages;
+        let taken = self.whisper.group.set_proposals_if(epoch, proposals, |proposal| {
+            let adding = adding.get_or_insert_with(Vec::new);
+            if let Proposal::Add(add) = proposal {
+                let reference = add.key_package().hash_ref(&crypto).map_err(|_| Error::Internal)?;
+                check(packages, reference.as_slice())?;
+                adding.push(reference.as_slice().to_vec());
+            } else {
+                removing = true;
+            }
+            Ok(())
+        });
+        // Not if it is the same list as before.
+        if let Some(adding) = adding {
+            self.adding = if taken.is_ok() { adding } else { vec![] };
+            self.removing = removing && taken.is_ok();
+        } else if proposals.is_empty() {
+            self.adding.clear();
+            self.removing = false;
+        }
+        taken?;
+        self.check_adding()
+    }
+
+    /// A commit of every listed proposal, or only new keys if there are none.
+    pub fn commit(&mut self) -> Result<Commit, Error> {
+        self.check_adding()?;
+        self.whisper.group.commit()
+    }
+
+    /// Takes our own commit back, once the server accepted it.
+    pub fn receive_commit(&mut self, epoch: u64, commit: &[u8]) -> Result<Outcome, Error> {
+        let before = self.members()?;
+        let outcome = self.whisper.group.receive_commit(epoch, commit)?;
+        if outcome == Outcome::NewEpoch {
+            self.removing = false;
+            for reference in self.adding.drain(..) {
+                self.packages.insert(reference, Package::Used);
+            }
+            let after = self.members()?;
+            for gone in before.iter().filter(|person| !after.contains(person)) {
+                self.withdraw(gone.identity);
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// Whether the server's list for this epoch removes someone. The app must not whisper
+    /// until that commit is accepted. After an error from [`Whispering::set_proposals`] this
+    /// is not known.
+    pub fn is_removing(&self) -> bool {
+        self.removing
+    }
+
+    fn check_adding(&self) -> Result<(), Error> {
+        self.adding.iter().try_for_each(|reference| check(&self.packages, reference))
+    }
+
+    pub fn epoch(&self) -> Result<u64, Error> {
+        self.whisper.group.epoch()
+    }
+
+    pub fn confirmation_tag(&self) -> Result<Vec<u8>, Error> {
+        self.whisper.group.confirmation_tag()
+    }
+
+    /// Everyone in the group. The first is this device, and the others hear the whisper.
+    pub fn members(&self) -> Result<Vec<Person>, Error> {
+        self.whisper.group.members()
+    }
+
+    /// The key to encrypt the whisper with.
+    pub fn media_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.whisper.media_key()
+    }
+
+    /// Six groups of five digits, the same for everyone in this group.
+    pub fn code(&self) -> Result<[u32; 6], Error> {
+        self.whisper.code()
+    }
+
+    /// Forgets the group's secrets.
+    pub fn stop(&mut self) {
+        self.whisper.group.stop();
+    }
+}
+
+fn check(packages: &HashMap<Vec<u8>, Package>, reference: &[u8]) -> Result<(), Error> {
+    match packages.get(reference) {
+        Some(Package::LetIn(_)) => Ok(()),
+        Some(Package::Withdrawn) => Err(Error::Withdrawn),
+        _ => Err(Error::NotAllowed),
+    }
+}
+
+/// A listener's place in one whisper group.
+pub struct Listening(Whisper);
+
+impl Listening {
+    /// Joins with a welcome. Refuses it unless `speaker` made the group and signed the
+    /// welcome. Whether the speaker's device key is the right one is for the app to check.
+    pub fn join(
+        device: Arc<Device>,
+        call: Call,
+        channel: Uuid,
+        speaker: Identity,
+        welcome: &Welcome,
+    ) -> Result<Self, Error> {
+        let mut group = Group::join_if(device, call, welcome, |staged| {
+            let maker = staged.members().find(|member| member.index == first());
+            let made_it = maker
+                .is_some_and(|maker| Identity::from_credential(&maker.credential) == Ok(speaker));
+            if made_it && staged.welcome_sender_index() == first() {
+                Ok(())
+            } else {
+                Err(Error::NotAllowed)
+            }
+        })?;
+        group.follow_only_the_first();
+        Ok(Self(Whisper { group, channel, speaker }))
+    }
+
+    pub fn set_proposals(&mut self, epoch: u64, proposals: &[Vec<u8>]) -> Result<(), Error> {
+        self.0.group.set_proposals(epoch, proposals)
+    }
+
+    /// Takes a commit that the server accepted. Refuses it from anyone but the speaker.
+    pub fn receive_commit(&mut self, epoch: u64, commit: &[u8]) -> Result<Outcome, Error> {
+        self.0.group.receive_commit(epoch, commit)
+    }
+
+    pub fn epoch(&self) -> Result<u64, Error> {
+        self.0.group.epoch()
+    }
+
+    pub fn confirmation_tag(&self) -> Result<Vec<u8>, Error> {
+        self.0.group.confirmation_tag()
+    }
+
+    /// The speaker, and then everyone who hears it in this channel.
+    pub fn members(&self) -> Result<Vec<Person>, Error> {
+        self.0.group.members()
+    }
+
+    /// The key to decrypt the whisper with.
+    pub fn media_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.0.media_key()
+    }
+
+    /// Six groups of five digits, the same for everyone in this group.
+    pub fn code(&self) -> Result<[u32; 6], Error> {
+        self.0.code()
+    }
+
+    /// Forgets the group's secrets.
+    pub fn stop(&mut self) {
+        self.0.group.stop();
+    }
+}

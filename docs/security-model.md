@@ -47,6 +47,14 @@ When someone presses Update, the app also downloads the new version from GitHub,
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
 
+## Choosing what to share
+
+While the window for sharing a screen is open, and at no other time, the app tests how fast
+it can send to the Null9 server. The person who runs the server can see that person's upload
+speed and that they opened the window. The test holds only random filler, which the server
+throws away, and nothing from the screen. The result stays in the app's memory until the
+window closes. It is not saved, logged or sent anywhere.
+
 ## Notifications
 
 No other company passes notifications on, so none can see them, or that there are any.

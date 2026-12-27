@@ -8,10 +8,11 @@ use crate::{
     App,
     access::Access,
     auth::Caller,
+    away::{self, Away},
     channels::{self, Channel, Group},
     error::{Error, Result, invalid},
     events::{self, Event},
-    extract::{Json, Path},
+    extract::{Json, Path, present},
     log::Entry,
     permissions::Permissions,
     roles::{self, Role},
@@ -79,6 +80,8 @@ pub struct Details {
     threads: threads::Summary,
     /// The largest file that can be shared, or null when file sharing is off.
     max_file_bytes: Option<i64>,
+    /// Where idle people's apps move to, or null when this is off.
+    away: Option<Away>,
 }
 
 #[derive(Deserialize)]
@@ -91,6 +94,9 @@ pub struct Update {
     name: Option<String>,
     /// Replaces all three limits. Those left out are lifted.
     screen_limits: Option<ScreenLimits>,
+    /// Left out: no change. Null: turn it off.
+    #[serde(default, deserialize_with = "present")]
+    away: Option<Option<away::Set>>,
 }
 
 #[derive(Deserialize)]
@@ -174,6 +180,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     let groups = channels::groups(&mut db, &access, &channels).await?;
     let max_file_bytes = app.files.as_ref().map(|store| store.config.max_file_bytes);
     let roles = roles::all(&mut db, id).await?;
+    let away = away::seen_by(&mut db, &access).await?;
     Ok(Details {
         server,
         permissions: access.server,
@@ -183,6 +190,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         channels,
         threads,
         max_file_bytes,
+        away,
     })
 }
 
@@ -231,6 +239,9 @@ pub async fn update(
         .await?;
     }
     entry.add_if_changed(&mut tx, &access).await?;
+    if let Some(away) = body.away {
+        away::change(&mut tx, &access, away).await?;
+    }
     events::emit(&mut tx, id, Event::ServerUpdated).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

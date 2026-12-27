@@ -1,0 +1,170 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/share_check/upload_check.dart';
+import 'package:null9/ui/share_dialog.dart';
+
+import '../fake_call_service.dart';
+
+void main() {
+  late FakeCallService calls;
+  late List<int> sent;
+
+  /// Holds back the server's answers until it completes.
+  late Completer<void> hold;
+  late bool isStopped;
+  ShareChoice? choice;
+
+  setUp(() {
+    calls = FakeCallService();
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    sent = [];
+    isStopped = false;
+    choice = null;
+  });
+
+  Future<void> send(
+    int size,
+    Stream<List<int>> content, {
+    required Future<void> stopped,
+  }) async {
+    sent.add(size);
+    unawaited(stopped.then((_) => isStopped = true));
+    await Future.any([
+      hold.future,
+      stopped.then((_) => throw ApiException.offline),
+    ]);
+    throw const ApiException(ApiProblem.notFound, 'Not found.');
+  }
+
+  Future<void> open(WidgetTester tester, {SendTest? sendTest}) async {
+    hold = Completer<void>();
+    tester.view.physicalSize = const Size(1200, 1200);
+    tester.view.devicePixelRatio = 1;
+    tester.view.display.size = const Size(2560, 1440);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.view.display.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => choice = await showDialog<ShareChoice>(
+              context: context,
+              builder: (_) => ShareDialog(calls: calls, sendTest: sendTest),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+  }
+
+  Finder field(String label) => find.widgetWithText(TextField, label);
+  String textOf(WidgetTester tester, String label) =>
+      tester.widget<TextField>(field(label)).controller!.text;
+
+  Future<void> share(WidgetTester tester) async {
+    await tester.tap(find.text('Notes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share Notes'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('offers safe settings at once and shares without waiting', (
+    tester,
+  ) async {
+    await open(tester, sendTest: send);
+    expect(find.textContaining('Checking your upload speed'), findsOneWidget);
+    expect(textOf(tester, 'Frames per second'), '30');
+    expect(textOf(tester, 'Picture height'), '1080');
+    await share(tester);
+    expect(
+      (choice?.source.id, choice?.frameRate, choice?.height),
+      ('7', 30, 1080),
+    );
+    expect(choice?.maxKbps, 8000);
+  });
+
+  testWidgets('closing the window stops the check', (tester) async {
+    await open(tester, sendTest: send);
+    expect(sent, [0]);
+    expect(isStopped, isFalse);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(isStopped, isTrue);
+    await tester.pump(const Duration(seconds: 10));
+    expect(sent, [0]);
+  });
+
+  testWidgets('a call in trouble stops the check', (tester) async {
+    await open(tester, sendTest: send);
+    calls.state.value = const CallState(phase: CallPhase.reconnecting);
+    await tester.pumpAndSettle();
+    expect(isStopped, isTrue);
+    expect(find.textContaining('could not be checked'), findsOneWidget);
+  });
+
+  testWidgets('keeps what the person typed, until they want the advice', (
+    tester,
+  ) async {
+    await open(tester, sendTest: send);
+    expect(find.text('Use recommended'), findsNothing);
+    await tester.enterText(field('Frames per second'), '144');
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('could not be checked'), findsOneWidget);
+    await tester.tap(find.text('Sharp text, for code and documents'));
+    await tester.pumpAndSettle();
+    expect(textOf(tester, 'Frames per second'), '144');
+
+    await tester.tap(find.text('Use recommended'));
+    await tester.pumpAndSettle();
+    expect(textOf(tester, 'Frames per second'), isNot('144'));
+
+    await tester.enterText(field('Frames per second'), '144');
+    await share(tester);
+    expect(choice?.frameRate, 144);
+    expect(choice?.maxKbps, isNull);
+  });
+
+  testWidgets('checks again only when asked', (tester) async {
+    await open(tester, sendTest: send);
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Check again'))
+          .onPressed,
+      isNull,
+    );
+    hold.complete();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(minutes: 5));
+    expect(sent, [0]);
+    await tester.tap(find.text('Check again'));
+    await tester.pumpAndSettle();
+    expect(sent, [0, 0]);
+  });
+
+  testWidgets('a slow upload lowers the settings', (tester) async {
+    var tests = 0;
+    await open(
+      tester,
+      // Three to learn the distance, and one at 2 Mbps.
+      sendTest: (size, content, {required stopped}) async {
+        if (++tests > 4) {
+          throw const ApiException(ApiProblem.tooFast, 'Slow down.');
+        }
+      },
+    );
+    expect(find.textContaining('at least 2.0 Mbps'), findsOneWidget);
+    expect(find.textContaining('room to spare'), findsOneWidget);
+    expect(textOf(tester, 'Picture height'), '360');
+    expect(textOf(tester, 'Frames per second'), '30');
+    await share(tester);
+    expect(choice?.maxKbps, 1400);
+  });
+}

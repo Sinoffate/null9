@@ -5,7 +5,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::Serialize;
@@ -18,6 +18,7 @@ use crate::{
     calls,
     error::Result,
     media::{Device, Media, Rooms},
+    temporary,
 };
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -128,7 +129,7 @@ pub async fn watch(app: App) {
 }
 
 /// Corrects what people may do in calls, unless the media server is away, and finds who
-/// has to go.
+/// has to go. Then deletes the temporary channels that nobody uses any more.
 async fn correct(
     app: &App,
     media: Option<&Media>,
@@ -141,13 +142,20 @@ async fn correct(
     if let Ok(fixes) = &fixes {
         *removing = calls::being_removed(fixes);
     }
-    let Some(media) = media else { return fixes.map(|_| ()) };
+    let Some(media) = media else {
+        app.seats.forget();
+        return fixes.map(|_| ());
+    };
     let enforced = match fixes {
         Ok(fixes) => calls::enforce(media, fixes).await,
         Err(error) => Err(error),
     };
     let whispers = calls::end_whispers(app, media, &rooms.whispering).await;
-    enforced.and(whispers).and(calls::end_removals(app, seen, devices).await)
+    let tidied = async {
+        calls::end_removals(app, seen, devices).await?;
+        temporary::delete_empty(app, seen, Instant::now()).await
+    };
+    enforced.and(whispers).and(tidied.await)
 }
 
 /// Everyone in a call. `removing` and `keyed` have to go: the first are still on the

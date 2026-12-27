@@ -18,6 +18,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/microphone_access.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
@@ -227,6 +228,37 @@ Future<List<({int packets, int bytes})>> _voiceSent(
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
   return sent;
+}
+
+class _FakeAccess implements MicrophoneAccess {
+  MicrophoneProblem? problem;
+
+  /// What the person answers, if not what is already known.
+  MicrophoneProblem? onAsk;
+  Completer<void>? holdAsk;
+  var askCount = 0;
+  var settingsCount = 0;
+  var canOpenSettings = true;
+
+  @override
+  Future<MicrophoneProblem?> ask() async {
+    askCount++;
+    await holdAsk?.future;
+    if (onAsk case final answer?) {
+      problem = answer;
+      onAsk = null;
+    }
+    return problem;
+  }
+
+  @override
+  Future<MicrophoneProblem?> look() async => problem;
+
+  @override
+  Future<bool> openSettings() async {
+    settingsCount++;
+    return canOpenSettings;
+  }
 }
 
 void main() {
@@ -802,6 +834,110 @@ void main() {
       expect(a.room, isNull, reason: 'after $wait ms');
     }
     await _until('b sees nobody', () => b.other == null);
+  });
+
+  group('without a microphone,', () {
+    late _FakeAccess access;
+    setUp(() {
+      access = _FakeAccess();
+      a = LiveKitCallService(microphoneAccess: access);
+    });
+
+    /// b hears a once a unmutes, and not before.
+    Future<void> unmute() async {
+      expect(a.state.value.isMuted, isTrue);
+      expect(a.state.value.isMicrophoneOpen, isFalse);
+      expect(b.other!.isMuted, isTrue);
+      await a.setMuted(false);
+      await _until(
+        'b hears a',
+        () => !b.other!.isMuted && b.other!.isEncrypted && b.other!.isTalking,
+      );
+    }
+
+    for (final problem in MicrophoneProblem.values) {
+      testWidgets('someone can listen: ${problem.name}', (tester) async {
+        access.problem = problem;
+        await a.join(_access(0));
+        await b.join(_access(1));
+        expect(a.state.value.phase, CallPhase.inCall);
+        expect(a.state.value.microphoneProblem, problem);
+        await _until(
+          'a hears b',
+          () => (a.other?.isEncrypted ?? false) && a.other!.isTalking,
+        );
+        expect(a.room!.localParticipant!.trackPublications, isEmpty);
+        await expectLater(
+          a.setMuted(false),
+          throwsA(
+            isA<CallException>().having(
+              (error) => error.message,
+              'message',
+              problem.message,
+            ),
+          ),
+        );
+        expect(a.state.value.isMuted, isTrue);
+
+        access.problem = null;
+        await _until(
+          'a notices',
+          () => a.state.value.microphoneProblem == null,
+        );
+        await unmute();
+      });
+    }
+
+    testWidgets('someone is asked again, or sent to the settings', (
+      tester,
+    ) async {
+      access.problem = MicrophoneProblem.refused;
+      await a.join(_access(0));
+      await b.join(_access(1));
+      await _until('b sees a', () => b.other != null);
+      final asked = access.askCount;
+      access.onAsk = MicrophoneProblem.blocked;
+      await a.fixMicrophone();
+      expect(access.askCount, asked + 1);
+      expect(a.state.value.microphoneProblem, MicrophoneProblem.blocked);
+      await a.fixMicrophone();
+      expect(access.askCount, asked + 1);
+      expect(access.settingsCount, 1);
+      access.canOpenSettings = false;
+      await expectLater(a.fixMicrophone(), throwsA(isA<CallException>()));
+      access.problem = null;
+      await _until('a notices', () => a.state.value.microphoneProblem == null);
+      await unmute();
+    });
+
+    testWidgets('taken away during the call: nothing is sent', (tester) async {
+      await bothJoin();
+      access.problem = MicrophoneProblem.blocked;
+      await _until(
+        'a notices',
+        () => a.state.value.microphoneProblem == MicrophoneProblem.blocked,
+      );
+      expect(a.state.value.isMuted, isTrue);
+      await _until(
+        'the microphone is gone',
+        () => a.room!.localParticipant!.trackPublications.isEmpty,
+      );
+      access.problem = null;
+      await _until('a notices', () => a.state.value.microphoneProblem == null);
+      await _until('b sees a muted', () => b.other!.isMuted);
+      await unmute();
+    });
+
+    testWidgets('leaving while the system asks opens nothing', (tester) async {
+      access.holdAsk = Completer();
+      final joining = a.join(_access(0));
+      await _until('the system asks', () => access.askCount == 1);
+      await a.leave();
+      access.holdAsk!.complete();
+      await joining;
+      expect(a.state.value.phase, CallPhase.idle);
+      expect(a.room, isNull);
+    });
   });
 
   testWidgets('leaving before the microphone opens closes it again', (

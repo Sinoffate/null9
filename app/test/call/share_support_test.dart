@@ -112,6 +112,17 @@ void main() {
     }
   });
 
+  test('a share sends no more than the connection or the server allows', () {
+    int at({int? own, int? server}) =>
+        ShareLimits(maxKbps: server)
+            .apply(frameRate: 30, sourceHeight: 1080, mostKbps: own)
+            .bitrate;
+    expect(at(own: 3000), 3000000);
+    expect(at(own: 3000, server: 2000), 2000000);
+    expect(at(own: 3000, server: 5000), 3000000);
+    expect(at(own: 50000), 8000000);
+  });
+
   test('limits lower the rate, the data and the size', () {
     final share = const ShareLimits(
       maxFrameRate: 30,

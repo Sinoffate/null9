@@ -411,8 +411,9 @@ Encryption must be proved by the app, never assumed or taken from the server's w
 - Never log keys, key packages, welcomes or tokens. Log only epoch numbers and error
   types.
 
-The app shows "encrypted" only while all of these checks pass. That is separate from "code
-compared", because an impostor's call is encrypted too. No single sign may stand for both.
+The app checks all of this by itself and shows "encrypted" only while every check passes.
+That never means "verified" or "code compared", because an impostor's call is encrypted
+too. The window behind the sign says so.
 
 ## Spotting a hidden listener or an impostor
 
@@ -547,10 +548,14 @@ All of it is in the key store, for one account on one server, and is never sent 
 | A verified device's key, under another user id | The same warning, and never "verified" |
 | The name matches a verified person, but no verified key does | A warning that this may not be that person |
 | A key whose verification was removed, coming back | A warning that a removed device is back |
-| Same user id and same key as seen before, never verified | "Not verified" |
-| Same user id, another key, for someone seen before but never verified | "On a new device", and "Not verified" |
-| Never seen, neither the person nor the key | "Not verified" |
+| Same user id and same key as seen before, never verified | "Code not compared" |
+| Same user id, another key, for someone seen before but never verified | "On a new device", and "Code not compared" |
+| Never seen, neither the person nor the key | "Code not compared" |
 
+- The app looks all of this up by itself when someone connects and whenever a device joins,
+  and shows a warning at once. It never asks anyone to compare codes in a normal call.
+- "Code not compared" always stands in the window behind "Encrypted", one press away. Lists
+  outside that window may leave it out, but never a warning.
 - When more than one row fits, the most serious warning wins. "Verified" shows only when no
   row warns.
 - "Seen before" means before this call. Otherwise the sign goes away as soon as the device
@@ -561,12 +566,11 @@ All of it is in the key store, for one account on one server, and is never sent 
   verified, and gets the same warning.
 - **The name match** compares the device's display name and username, ignoring case, spaces
   and look-alike letters, against both the name saved at verifying and the one shown now. A
-  server can hand a new user id the name of someone verified, so a bare "not verified" is
-  not enough. The warning never turns into "verified"; only comparing a code does that.
+  server can hand a new user id the name of someone verified, so a bare "code not compared"
+  is not enough. The warning never turns into "verified"; only comparing a code does that.
 - If the server now gives a verified person another name, the app shows the name they were
   verified under as well.
-- One person's devices are verified one by one. A sign for the whole call says "verified"
-  only when every other device in the group is.
+- One person's devices are verified one by one. No sign says "verified" for a whole call.
 - Only the person can make something verified. The app never does that by itself, and
   nothing that a server sends can.
 - The person can see everyone they verified, and remove each one. If someone says that they

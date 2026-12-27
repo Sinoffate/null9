@@ -719,6 +719,28 @@ void main() {
       expect(calls.state.value.isMicrophoneOpen, isFalse);
     });
 
+    test('go on without a microphone, and say when it works', () async {
+      await start();
+      calls.microphoneProblem = MicrophoneProblem.refused;
+      await session.joinCall(channel('workshop'));
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callNotice, isNull);
+      calls.findMicrophone(MicrophoneProblem.blocked);
+      expect(session.callNotice, isNull);
+
+      calls.findMicrophone(null);
+      expect(calls.state.value.isMuted, isTrue);
+      expect(session.callNotice, contains('Unmute when you are ready'));
+    });
+
+    test('say nothing of the microphone once they are over', () async {
+      await start();
+      calls.microphoneProblem = MicrophoneProblem.refused;
+      await session.joinCall(channel('workshop'));
+      await session.leaveCall();
+      expect(session.callNotice, isNull);
+    });
+
     test('say why they could not be joined', () async {
       await start();
       calls.joinError = const CallException('No microphone.');
