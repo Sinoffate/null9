@@ -4,8 +4,7 @@ How the people in a call agree on keys that no server sees. The choice of MLS an
 OpenMLS is in [decision 0002](decisions/0002-call-keys-with-mls.md). The rules
 for groups and commits, and the app's side of a group, are in `call-keys/`. The app and
 the Null9 server use them for every call. The app keeps its device key until the person
-signs out or the app closes. Whoever comes back with a new one is announced as being on a
-new device.
+signs out. Whoever comes back with a new one is announced as being on a new device.
 
 ## The idea
 
@@ -226,8 +225,8 @@ Set LiveKit up like this:
 
 ## Sharing from a separate part
 
-Not finished: the app can't share this way yet. This is the design for
-[#216](https://github.com/Sinoffate/null9/issues/216). On Linux under Wayland, a small
+This is the design for [#216](https://github.com/Sinoffate/null9/issues/216). The program is
+in [app/share_part](../app/share_part/README.md). The app and the server don't use it yet. On Linux under Wayland, a small
 program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
 kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
 device that is in the call already.
@@ -264,7 +263,8 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
 
 ### Its token
 
-The app asks the Null9 server for it when the person starts to share, and not before.
+The app asks the Null9 server for it once the person has chosen what to share, and not
+before.
 
 - The server gives one only to a signed-in device that is in the group of that call now
   and has `share_screen`. There is one share part for each device.
@@ -303,7 +303,9 @@ delay and losses of the voice, and lowers the limit during the share when those 
 - They talk only through the pipes that the app gives it when it starts. The key and the
   token never go in its arguments, in environment variables, in a file or over a socket that
   others can open.
-- The share part writes no log of its own and leaves no memory dump. What it reports has
+- The share part writes no log of its own and leaves no memory dump. Once the
+  person has chosen, it also stops other programs of the same person from reading its
+  memory. It takes no key or token before that. What it reports has
   states and error types only. The Rust kit's own messages can hold tokens and addresses, so
   they are dropped.
 - **When the pipe closes, it stops at once and ends.** So a share never outlives the app,
@@ -314,18 +316,25 @@ delay and losses of the voice, and lowers the limit during the share when those 
   of the slot change, or for that end, so that a frozen share part can't keep sending with an
   old key after someone was removed. The closed pipe covers a crashed app; this covers a
   frozen one.
-- **The share part stops by itself** if it hears nothing from the app for a few seconds.
+- **The share part stops by itself** if it hears nothing from the app for 4 seconds. So the
+  app says that it is still there every second.
 - Each side checks the length and form of every message, and takes anything unknown as a
   reason to stop.
 
 | From | Message |
 | --- | --- |
-| App | Start: address, token, size and speed limits |
-| App | A key for a slot. Use this slot. Overwrite this slot |
-| App | A new data limit. A new token, to connect again |
-| App | Stop |
-| Share part | The person chose something, or closed the window to choose |
-| Share part | Connected. Encrypted and sending. Not encrypted. Ended, and why |
+| App | Start: its name in the call, size and speed limits. The desktop then asks the person |
+| App | Connect: address and token. The first time, and again after the connection broke |
+| App | A key for a slot. Use this slot, or the one without a key. Overwrite this slot |
+| App | New size and speed limits. Still here. Stop |
+| Share part | Did what the message with this number asked |
+| Share part | The person chose something, and its size |
+| Share part | Connected. Encrypted and sending. The connection broke |
+| Share part | Ended, and why, such as nothing chosen, or not encrypted |
+
+The app asks for the token only after the person chose something, because choosing can take
+longer than the token lasts. The share part also stops if the media server gives it another
+name than the app did.
 
 ### Failing safely in the share part
 
@@ -454,19 +463,31 @@ Not built yet. This is the design for
 
 ### How long a device key lives
 
-Each sign-in has a device key of its own, made for its first call. The app never uses one
-key on two Null9 servers or for two accounts, so that nobody can link them.
+Each account on a device has a device key of its own, made for its first call. The app never
+uses one key on two Null9 servers or for two accounts, so that nobody can link them.
 
 | What happens | The device key | Who this person verified |
 | --- | --- | --- |
 | The app closes, or the device restarts | Stays | Stays |
 | The person signs out, or deletes the account | Deleted | Deleted |
-| The server ends the sign-in, also from another device or after 30 days without use | Deleted | Stays, kept for this account alone |
+| The server ends the sign-in, also from another device or after 30 days without use | Stays, kept for this account alone | Stays, kept for this account alone |
 | The app is installed again without its key store | Gone | Gone |
 
-After signing in again, the device has a new key, so others see a new device and verify it
-again. That is on purpose: a key that outlives its sign-in could be used by whoever has the
-device next. A server cannot make the app forget whom the person verified.
+After signing out and in again, the device has a new key, so others see a new device and
+verify it again. That is on purpose: whoever has the device next should not be able to use
+the old one.
+
+**A server can end a sign-in, but it can't make the app forget its key or whom the person
+verified.** It could otherwise make everyone verify this device again and again, until they
+stop looking closely, and then put its own device there. So when the same account signs in
+again on this device, others see the device that they know. The name that the server gives
+the app for a call does not matter either: if it is not the account that signed in, the app
+uses a key for that call only, and leaves the saved one alone.
+
+That has a price. Ending the sign-in of a lost device from another one does not delete the key
+on it. The key is of no use without signing in to the account again, but someone who can do
+that would look like the verified device. So people should also tell others to remove a lost
+device from their lists.
 
 The list of verified and seen devices is deleted only when the person signs out, deletes
 the account in this app, or clears it by hand. A message from the server is never enough: if

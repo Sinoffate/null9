@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/state/session.dart';
 
@@ -13,6 +14,20 @@ import '../fake_null9_api.dart';
 import '../fake_voice.dart';
 import '../voice_input/fake_microphone.dart';
 
+/// A key store that is locked, or that has lost the key.
+class _DeviceKey extends Fake implements DeviceKeyStore {
+  _DeviceKey({required this.isLocked});
+
+  final bool isLocked;
+
+  @override
+  bool get wasSaved => true;
+
+  @override
+  Future<String?> load() async =>
+      isLocked ? throw const DeviceKeyStoreException() : null;
+}
+
 void main() {
   late FakeNull9Api api;
   late FakeLive live;
@@ -21,7 +36,8 @@ void main() {
   late Session session;
   final ended = <SessionEnd>[];
 
-  Session make() => Session(
+  Session make({DeviceKeyStore? deviceKey}) => Session(
+    deviceKey: deviceKey,
     address: ServerAddress.parse('voice.example.org'),
     api: api,
     account: FakeNull9Api.ann,
@@ -654,6 +670,25 @@ void main() {
       expect(calls.state.value.phase, CallPhase.inCall);
       await session.leaveCall();
       expect(session.callChannel, isNull);
+    });
+
+    test('say why others will see this device as a new one', () async {
+      for (final (isLocked, text) in [
+        (true, "can't be used"),
+        (false, 'gone'),
+      ]) {
+        session.dispose();
+        session = make(deviceKey: _DeviceKey(isLocked: isLocked));
+        await start();
+        await session.joinCall(channel('workshop'));
+        expect(session.callNotice, isNull);
+        // The library that makes the key is not loaded here.
+        await calls.joined!.keys!.devices
+            .forCall(calls.joined!.identity)
+            .then<void>((_) {}, onError: (_) {});
+        expect(session.callNotice, contains(text));
+        await session.leaveCall();
+      }
     });
 
     test('agree on keys over the live connection', () async {
