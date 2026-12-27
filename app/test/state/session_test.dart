@@ -121,7 +121,7 @@ void main() {
     test('stays clear when a message was read before its update', () async {
       final message = api.post('netcode', 'hello');
       await start();
-      session.markRead();
+      session.markRead(session.timeline!);
       live.event('message_created', message.seq, message: message);
       await pumpEventQueue();
       expect(channel('netcode').unread, 0);
@@ -145,11 +145,11 @@ void main() {
       live.event('message_created', message.seq, message: message);
       await pumpEventQueue();
       expect(channel('netcode').unread, 1);
-      session.markRead();
+      session.markRead(session.timeline!);
       expect(channel('netcode').unread, 0);
       expect(api.log, contains('read netcode ${message.seq}'));
       final requests = api.log.length;
-      session.markRead();
+      session.markRead(session.timeline!);
       expect(api.log, hasLength(requests), reason: 'nothing new to mark');
     });
 
@@ -179,6 +179,55 @@ void main() {
     live.event('member_updated', 101);
     await pumpEventQueue();
     expect(session.nameOf('ben'), 'Benny');
+  });
+
+  test('loads the members once for many changes', () async {
+    await start();
+    final hold = api.holdMembers = Completer();
+    api.log.clear();
+    for (var seq = 101; seq <= 150; seq++) {
+      live.event('member_joined', seq);
+    }
+    await pumpEventQueue();
+    api.memberList = [
+      ...api.memberList,
+      const Member(id: 'eve', username: 'eve', displayName: 'Eve'),
+    ];
+    hold.complete();
+    await pumpEventQueue();
+    expect(session.nameOf('eve'), 'Eve');
+    // One was under way when the rest came, so it may have missed them.
+    expect(api.log.where((line) => line == 'members s1'), hasLength(2));
+  });
+
+  testWidgets('keeps trying to load members that changed', (tester) async {
+    session.start();
+    await tester.pump();
+    live.ready({'s1': 100});
+    await tester.pump();
+    api.memberList = const [
+      Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+      Member(id: benId, username: 'ben', displayName: 'Benny'),
+    ];
+    api.failure = ApiException.offline;
+    live.event('member_updated', 101);
+    await tester.pump();
+    expect(session.nameOf(benId), 'Ben');
+    api.failure = null;
+    await tester.pump(const Duration(seconds: 10));
+    expect(session.nameOf(benId), 'Benny');
+  });
+
+  test('keeps no members of a server that was left meanwhile', () async {
+    await start();
+    final hold = api.holdMembers = Completer();
+    live
+      ..event('member_joined', 101)
+      ..push({'type': 'removed', 'server_id': 's1'});
+    await pumpEventQueue();
+    hold.complete();
+    await pumpEventQueue();
+    expect(session.nameOf(benId, serverId: 's1'), 'Someone');
   });
 
   test('resumes after the last event it saw', () async {
@@ -392,7 +441,7 @@ void main() {
       final message = api.post('netcode', 'hello');
       send(message);
       await pumpEventQueue();
-      session.markRead();
+      session.markRead(session.timeline!);
       live
         ..push({'type': 'channel_read', 'channel_id': 'releases', 'seq': 7})
         ..push({'type': 'thread_read', 'root_id': 'm1', 'seq': 8});
@@ -557,7 +606,7 @@ void main() {
       for (final root in [second, first, second]) {
         session.openThread(root);
         await pumpEventQueue();
-        session.markRead();
+        session.markRead(session.thread!);
       }
       expect(api.log.where((line) => line.startsWith('read thread')), [
         'read thread ${second.id} ${late.seq}',
