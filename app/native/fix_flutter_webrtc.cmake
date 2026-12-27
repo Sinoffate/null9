@@ -388,6 +388,6 @@ if(WIN32)
   // For those who only listen. Opening a microphone does it again.
   null9::KeepOthersLoud();
 ]])
-  target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 endif()
+target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 compile_instead(flutter_webrtc_base.cc)

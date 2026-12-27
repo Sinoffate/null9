@@ -19,15 +19,15 @@
 #include <mmdeviceapi.h>
 #include <wrl/client.h>
 
-#include <cstdlib>
-
 namespace null9 {
 
 // Windows keeps this for each device, and looks at it when a stream starts. So call it
 // before that, and again when there can be other devices. Whatever fails stays as it was.
 inline void KeepOthersLoud() {
   using Microsoft::WRL::ComPtr;
-  if (std::getenv("TRIAL_AS_BEFORE") != nullptr) return;
+  // Only for the comparison of the trial.
+  if (GetEnvironmentVariableA("TRIAL_AS_BEFORE", nullptr, 0) != 0)
+    return;
   ComPtr<IMMDeviceEnumerator> enumerator;
   ComPtr<IMMDeviceCollection> devices;
   UINT count = 0;
