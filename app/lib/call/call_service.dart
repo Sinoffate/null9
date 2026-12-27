@@ -280,6 +280,27 @@ class AudioDevice {
 
   final String id;
   final String name;
+
+  static const _systemPrefix = 'default: ';
+
+  /// Whether this stands for whatever the system uses now. Linux lists one like that
+  /// first, with the name of the device in use.
+  bool get isSystemChoice => name.startsWith(_systemPrefix);
+
+  String get realName =>
+      isSystemChoice ? name.substring(_systemPrefix.length) : name;
+
+  /// Whether this device is still among [devices], also when the system now uses another.
+  bool isIn(List<AudioDevice> devices) => devices.any(
+    (other) => other.id == id || isSystemChoice && other.realName == realName,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is AudioDevice && other.id == id && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(id, name);
 }
 
 enum ShareKind { screen, window }

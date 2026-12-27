@@ -27,6 +27,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How calls stay private | [Call keys](docs/call-keys.md) |
 | How voice is sent, and what we measured | [Voice settings](docs/voice-settings.md) |
 | How whispers will stay private | [Whisper keys](docs/whisper-keys.md) |
+| How people will watch a share without joining the call | [Watch keys](docs/watch-keys.md) |
 | Which third-party parts were checked | [Dependencies](docs/dependencies.md) |
 | How to run a test server | [Self-hosting](docs/self-hosting.md) |
 | How to install the app, once there is a release | [Installing](docs/installing.md) |
@@ -35,6 +36,7 @@ permission to reuse it beyond what GitHub's terms allow.
 | How permissions look in the app | [Permission screens](docs/design/permission-screens.md) |
 | How whispers, the overlay and other gaming voice features look | [Gaming voice screens](docs/design/gaming-voice-screens.md) |
 | How encryption status and verifying people look | [Screens for encryption and verifying people](docs/design/verify-screens.md) |
+| How watching a share without joining looks | [Screens for watching a share](docs/design/watch-screens.md) |
 | Why a choice was made | [Decisions](docs/decisions/README.md) |
 | Who does what, and how work is handed over | [Team](docs/team.md) |
 | How to make a change | [Contributing](CONTRIBUTING.md) |

@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:ui';
 
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/permission_api.dart';
+import 'package:null9/theme/theme_file.dart';
 
 import '../fake_null9_api.dart';
 
@@ -67,6 +69,7 @@ class FakePermissionApi implements PermissionApi {
     Set<String>? permissions,
     Set<String>? expected,
     int? position,
+    ({Color? to})? color,
   }) async => _save(
     [
       'change role $roleId',
@@ -74,6 +77,11 @@ class FakePermissionApi implements PermissionApi {
       if (permissions != null) 'may ${_sorted(permissions)}',
       if (expected != null) 'was ${_sorted(expected)}',
       if (position != null) 'to $position',
+      if (color != null)
+        'color ${switch (color.to) {
+          final to? => writeColour(to),
+          null => 'none',
+        }}',
     ].join(', '),
   );
 
