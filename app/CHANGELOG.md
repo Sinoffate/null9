@@ -22,6 +22,7 @@ The first version of the app, for testing calls between a few people.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
 - Put headings, lines and gaps between channels to sort a long list.
+- Give a channel an emoji and its icon a color. You can hide them for yourself.
 - Make private channels, and put channels in groups that share their permissions.
 - Choose the bitrate of a voice channel, and whether it is for talking or for music. It is
   in the advanced settings of a new channel, and you can change it later.

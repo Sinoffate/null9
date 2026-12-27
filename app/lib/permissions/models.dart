@@ -305,6 +305,7 @@ class ChannelChange {
   const ChannelChange({
     this.name,
     this.topic,
+    this.look,
     this.followsGroup,
     this.after,
     this.sound,
@@ -316,11 +317,15 @@ class ChannelChange {
   const ChannelChange.move(this.groupId, {this.followsGroup, this.after})
     : isMove = true,
       name = null,
+      look = null,
       topic = null,
       sound = null;
 
   final String? name;
   final String? topic;
+
+  /// Its emoji and the color of its icon, each null for none.
+  final ({String? emoji, Color? color})? look;
   final bool? followsGroup;
   final VoiceSound? sound;
 
@@ -336,6 +341,13 @@ class ChannelChange {
   Json toJson() => {
     'name': ?name,
     'topic': ?topic,
+    if (look case final look?) ...{
+      'emoji': look.emoji,
+      'color': switch (look.color) {
+        final color? => writeColour(color),
+        null => null,
+      },
+    },
     if (isMove) 'group_id': groupId,
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,

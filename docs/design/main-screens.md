@@ -109,6 +109,22 @@ Whoever may manage channels adds one with "Add a spacer below" in the menu of a 
 - **Screen readers** read a heading as a heading and pass over lines and gaps. For someone
   who may change them, they are there with the same actions as a channel.
 
+### The look of a channel
+
+![Channels with an emoji, and icons with a color](desktop-channel-looks.png)
+
+Whoever manages a channel can give it an emoji and its icon a color, with "Change the look"
+in its menu.
+
+- **An emoji** takes the place of the # of a text channel. On a voice channel it stands after
+  the speaker, because that says that a click joins a call.
+- **A color** is only on the icon. The name keeps its color, because a bright one means
+  unread messages. The colors are those of roles, without yellow and coral, which stand for
+  talking and warnings. The app makes one lighter or darker where it would be hard to see.
+- **No bold names,** because bold means unread too.
+- **Off for yourself:** "Show emoji and colors of channels", in the settings for the look.
+- Screen readers say the name and kind of the channel, as before.
+
 ### Joining a voice channel
 
 **Decided by the project owner, 2026-12-27:** a click on a voice channel joins it.

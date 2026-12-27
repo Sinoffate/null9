@@ -250,6 +250,16 @@ class _LookPageState extends State<LookPage> {
           value: _settings.showsRoleColours,
           onChanged: (isOn) => _settings.showsRoleColours = isOn,
         ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show emoji and colors of channels'),
+          subtitle: const Text(
+            'Whoever manages a channel can choose them. Off shows every channel the '
+            'same.',
+          ),
+          value: _settings.showsChannelLooks,
+          onChanged: (isOn) => _settings.showsChannelLooks = isOn,
+        ),
       ],
     );
   }

@@ -178,6 +178,8 @@ async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>>
              SELECT count(*) FROM (
                  SELECT FROM messages x
                  WHERE x.channel_id = c.id AND x.thread_root_id IS NULL AND x.seq > read.seq
+                     -- A new stream makes nothing unread.
+                     AND c.kind = 'text'
                      AND x.deleted_at IS NULL AND x.author_id <> $2
                  LIMIT 100) few) unread
          CROSS JOIN LATERAL (
