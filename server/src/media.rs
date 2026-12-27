@@ -241,12 +241,23 @@ impl Media {
     }
 
     /// Disconnects all of a person's devices from a call, with their shares. False if no
-    /// device was in it.
-    pub async fn remove_person(&self, channel_id: Uuid, user_id: Uuid) -> Result<bool> {
+    /// device was in it. A share stays if `goes_on` says so for its device.
+    pub async fn remove_person(
+        &self,
+        channel_id: Uuid,
+        user_id: Uuid,
+        goes_on: impl Fn((Uuid, Uuid)) -> bool,
+    ) -> Result<bool> {
         let mut devices = self.devices_in(channel_id).await?;
         devices.retain(|device| {
-            matches!(device.purpose(), Purpose::Call | Purpose::Share)
-                && device.owner().is_some_and(|(user, _)| user == user_id)
+            device.owner().is_some_and(|owner| {
+                owner.0 == user_id
+                    && match device.purpose() {
+                        Purpose::Call => true,
+                        Purpose::Share => !goes_on(owner),
+                        Purpose::Whisper | Purpose::Watch => false,
+                    }
+            })
         });
         for device in &devices {
             self.remove(device).await?;

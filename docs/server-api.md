@@ -518,6 +518,7 @@ time, because saying it only sometimes would give a hidden channel away.
     one whose device signed out, or has had no
     [watch group](call-key-messages.md#watching-a-share) in that channel for a minute. Apps
     hear of the end with `message_updated`.
+  - The answer to `POST` also has the `server_key` for that watch group.
   - `GET` lists the `running` streams and those that `ended`, the newest first, in the
     channels that the person can see. Page with the `seq` of the last one in `ended`.
   - Deleting the message of a running stream answers `409`.
@@ -647,10 +648,11 @@ see inside encrypted video. Setting `screen_limits` replaces all three.
 
 `POST /channels/{channel}/share` lets the device send its screen from a separate program,
 as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It returns `url`,
-`room` and `token`.
+`room`, `token` and `screen_limits`.
 
 - It needs `connect` and `share_screen`, or it answers `403`. It answers `409` unless this
-  device is in the call and has its keys.
+  device is in the call and has its keys, or has the watch group of a
+  [stream](streams.md) that needs no call.
 - The token lasts 5 minutes and allows sending `screen_share` only. It does not allow
   hearing or seeing anyone. Its identity is `<user id>:<session id>:share`, and it has no
   name.
@@ -682,7 +684,9 @@ call with what they may do now:
 - Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
   LiveKit tells the app about its new permissions. Getting one back works the same way.
 - A share from a separate program ends with its device's place in the call, whatever the
-  reason. It also ends when its owner loses `share_screen`, or when it may do anything
+  reason, or with the watch group of its stream if that needs no call. After a restart of
+  the Null9 server, a stream that was running has 30 seconds to start a new group. A share
+  also ends when its owner loses `share_screen`, or when it may do anything
   other than what its token allowed. Its rights are never changed.
 - Someone who only watches is disconnected when they leave the watch group, lose `connect` or
   `view_channel`, or could do anything other than receive. After a restart of the Null9
@@ -720,7 +724,8 @@ They hold for every device of that person, and for the one voice channel.
   `whisper` in every channel of the server. It lasts until a
   moderator ends it, also after leaving the call or the server.
 - **Removal.** Disconnects the person and takes away `connect`. It lasts until a moderator
-  lets them back in, or the call has been empty for 30 seconds. No live update tells them
+  lets them back in, or the call has been empty for 30 seconds with nobody else streaming
+  in that channel. No live update tells them
   that the call is over.
 - **Move.** Works only if the person is in the call and may `connect` to the other
   channel. The server disconnects them, and their app joins the other call. They may go
@@ -840,7 +845,8 @@ start from now. The server then sends:
   "type": "presence",
   "server_id": "<server id>",
   "online": ["<user id>"],
-  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "watch_groups": ["<group id>"] } } }
+  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "watch_groups": ["<group id>"] } } },
+  "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } }
 }
 ```
 
@@ -852,6 +858,8 @@ start from now. The server then sends:
   watches and so nothing is sent.
 - `watch_groups` has the group of each share that others can ask to watch. It is left out
   when there is none. It says nothing about who watches.
+- `streams` has the streams that others can ask to watch, whether the person is in the call or
+  not. It is left out when there are none. Only `calls` says who is in the call.
 - `muted` means muted by a moderator. The server does not know who muted themselves.
 - `being_removed` means that the person has a device that may not be in the call any more,
   but may still hear it: the media server has not disconnected it, or the call's keys have
