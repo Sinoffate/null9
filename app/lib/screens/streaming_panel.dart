@@ -1,0 +1,164 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../call/streaming.dart';
+import '../state/session.dart';
+import '../state/streams.dart';
+import '../theme/palette.dart';
+import 'call_bar.dart';
+import 'call_places.dart';
+import 'encryption_sign.dart';
+import 'join_call.dart';
+import 'share_viewers.dart';
+import 'watch_parts.dart';
+
+/// Stands in the call panel, or in place of it, while this device streams.
+class StreamingPanel extends StatelessWidget {
+  const StreamingPanel({super.key, required this.session});
+
+  final Session session;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      session.calls.streaming.state,
+      session.calls.watching.state,
+    ]),
+    builder: (context, _) {
+      final streaming = session.calls.streaming;
+      final state = streaming.state.value;
+      if (!state.isOn) return const SizedBox.shrink();
+      final palette = context.palette;
+      final channel = session.loadedChannel(state.channelId!);
+      final stream = session.streams.find(state.streamId ?? '');
+      final viewers = session.calls.watching.state.value.own?.viewers.length;
+      final isInCall = session.callChannel != null;
+      final status = switch (state.phase) {
+        StreamPhase.starting => 'Starting',
+        StreamPhase.reconnecting => 'Reconnecting',
+        _ => state.isEncrypted ? 'Encrypted' : 'Checking encryption',
+      };
+      final isSafe = state.phase == StreamPhase.live && state.isEncrypted;
+      Widget button(IconData icon, String text, VoidCallback onPressed) =>
+          Expanded(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.selection,
+                foregroundColor: palette.listText,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: const Size(48, 44),
+              ),
+              onPressed: onPressed,
+              icon: Icon(icon, size: 18),
+              label: Text(text, textAlign: TextAlign.center),
+            ),
+          );
+      final stop = FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: palette.leave,
+          foregroundColor: palette.onLeave,
+          minimumSize: const Size(48, 48),
+        ),
+        onPressed: () => attemptCall(context, streaming.stop),
+        icon: const Icon(Icons.stop_outlined, size: 18),
+        label: const Text('Stop streaming'),
+      );
+      final content = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          Row(
+            spacing: 8,
+            children: [
+              Icon(Icons.podcasts, size: 18, color: palette.listAccent),
+              Expanded(
+                child: Text(
+                  'You are streaming',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: palette.listAccent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          // About the picture only. The chat is not encrypted, so this never stands there.
+          Row(
+            spacing: 6,
+            children: [
+              if (isSafe)
+                Icon(Icons.lock_outline, size: 16, color: palette.listText)
+              else
+                CheckingRing(colour: palette.listText, size: 16),
+              Flexible(
+                child: Text(
+                  status,
+                  style: TextStyle(fontSize: 14, color: palette.listText),
+                ),
+              ),
+            ],
+          ),
+          Text(
+            [
+              [
+                if (stream != null) streamTitle(stream),
+                if (channel != null) 'in ${channel.name}',
+              ].join(', '),
+              if (!isInCall) 'You are not in voice, and your microphone is off',
+            ].where((one) => one.isNotEmpty).map((one) => '$one.').join(' '),
+            style: TextStyle(fontSize: 14, color: palette.listMuted),
+          ),
+          Row(
+            spacing: 8,
+            children: [
+              if (viewers != null)
+                button(
+                  Icons.visibility_outlined,
+                  viewersInWords(viewers),
+                  () => showOwnViewers(context),
+                ),
+              if (stream != null)
+                button(
+                  Icons.chat_bubble_outline,
+                  'Chat',
+                  () => CallPlaces.of(context).openStream(stream.id),
+                ),
+            ],
+          ),
+          if (!isInCall && channel != null && session.canJoin(channel))
+            Row(
+              children: [
+                button(
+                  Icons.volume_up_outlined,
+                  'Join voice',
+                  () => joinCall(context, session, channel),
+                ),
+              ],
+            ),
+          stop,
+        ],
+      );
+      return Semantics(
+        container: true,
+        explicitChildNodes: true,
+        label: 'Your stream',
+        child: isInCall
+            ? Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  border: Border.all(color: palette.listAccent),
+                  borderRadius: palette.corners,
+                ),
+                child: content,
+              )
+            : Material(
+                color: palette.bar,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: content,
+                ),
+              ),
+      );
+    },
+  );
+}

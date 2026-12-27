@@ -12,7 +12,7 @@ use std::{
 
 use futures_util::{StreamExt, stream};
 use jsonwebtoken::get_current_timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
@@ -24,7 +24,7 @@ use crate::{
     channels::Kind,
     config::CallConfig,
     error::{Error, Result},
-    extract::{Json, Path},
+    extract::{Json, Path, Query},
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
     servers::ScreenLimits,
@@ -81,12 +81,7 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     if kind != Kind::Voice {
         return Err(Error::Forbidden("Text channels do not hold calls."));
     }
-    let screen_limits = sqlx::query_as(
-        "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
-    )
-    .bind(access.server_id)
-    .fetch_one(&mut *db)
-    .await?;
+    let screen_limits = screen_limits(&mut db, access.server_id).await?;
     let Some(config) = &app.config.calls else {
         return Err(Error::Unavailable("Calls are not set up on this server."));
     };
@@ -132,12 +127,25 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
 }
 
+async fn screen_limits(db: &mut PgConnection, server_id: Uuid) -> Result<ScreenLimits> {
+    let limits = sqlx::query_as(
+        "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
+    )
+    .bind(server_id)
+    .fetch_one(db)
+    .await?;
+    Ok(limits)
+}
+
 /// The way in for an extra connection of a device.
 #[derive(Serialize)]
 pub struct Extra {
     url: String,
     room: String,
     token: String,
+    /// Only for a share: what the app must keep to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    screen_limits: Option<ScreenLimits>,
 }
 
 /// A token for a connection that sends one thing and hears nothing. Without anything to
@@ -168,31 +176,50 @@ fn extra(
         },
     };
     let token = media::sign(config, &grant)?;
-    Ok(Json(Extra { url: config.public_url.clone(), room, token }))
+    Ok(Json(Extra { url: config.public_url.clone(), room, token, screen_limits: None }))
 }
 
-/// Lets a device in the call send its screen from a separate program. That one can send a
-/// screen and nothing else, and hears nothing.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wanted {
+    /// Only for a share that has some, because losing `speak` ends such a connection.
+    #[serde(default)]
+    sound: bool,
+}
+
+/// Lets a device send its screen over a connection of its own, which can send a screen, its
+/// sound if the person may speak, and nothing else, and hears nothing. The device has to be in
+/// the call, or have started a stream that does not need the call.
 pub async fn share(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
+    Query(wanted): Query<Wanted>,
 ) -> Result<Json<Extra>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    if !access.channel(channel_id).contains(Permissions::SHARE_IN_CALL) {
+    let permissions = access.channel(channel_id);
+    if !permissions.contains(Permissions::SHARE_IN_CALL) {
         return Err(Error::Forbidden("You may not share your screen in that channel."));
     }
     let Some(config) = &app.config.calls else {
         return Err(Error::Unavailable("Calls are not set up on this server."));
     };
     let device = (caller.user_id, caller.session_id);
-    if !app.keys.is_member(device, channel_id) {
+    if !app.keys.is_member(device, channel_id) && !app.keys.streams(device, channel_id) {
         return Err(Error::Conflict("This device is not in that channel's call."));
     }
+    let limits = screen_limits(&mut db, access.server_id).await?;
     let suffix = media::SHARE_SUFFIX;
     let identity = format!("{}:{}{suffix}", caller.user_id, caller.session_id);
-    extra(config, channel_id, identity, &media::SHARE_SOURCES)
+    let sources: &[_] = if wanted.sound && permissions.contains(Permissions::SPEAK) {
+        &media::SHARE_WITH_SOUND
+    } else {
+        &media::SHARE_SOURCES
+    };
+    let mut made = extra(config, channel_id, identity, sources)?;
+    made.0.screen_limits = Some(limits);
+    Ok(made)
 }
 
 /// Lets a device that is in the watch group of a share receive it without being in the
@@ -341,8 +368,10 @@ pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Res
             .collect();
     // Someone who was taken out and has yet to go does not keep the call going.
     let present = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
+    // Someone who streams from outside the call uses the channel too.
+    let streaming = app.keys.running_streams().into_iter().map(|s| (s.0, s.2));
     let now = Instant::now();
-    seen.update(now, present.filter(|p| !removed.contains(p)).map(|p| p.0));
+    seen.update(now, present.chain(streaming).filter(|p| !removed.contains(p)).map(|p| p.0));
     let over: Vec<Uuid> =
         removed.iter().map(|r| r.0).filter(|id| seen.is_over(now, *id, OVER_AFTER)).collect();
     if !over.is_empty() {
@@ -424,6 +453,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     .map(|(id, server, max_people): (Uuid, Uuid, Option<i32>)| (id, (server, max_people)))
     .collect();
 
+    let continuing = continuing_streams(app, &mut db).await?;
     let in_calls: HashSet<_> = rooms.in_calls.iter().map(|d| (d.channel_id, d.owner())).collect();
 
     let mut known = HashMap::<(Uuid, Uuid), Option<Access>>::new();
@@ -474,18 +504,43 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
     }
     for (device, owner, permissions) in sharing {
         // Never changed to fit, or it could end up with the rights of its device.
-        let is_alone = !in_calls.contains(&(device.channel_id, Some(owner)))
-            || app.keys.is_no_member(owner, device.channel_id);
+        let is_in_call = in_calls.contains(&(device.channel_id, Some(owner)))
+            && !app.keys.is_no_member(owner, device.channel_id);
+        let is_alone = !is_in_call
+            && !app.keys.streams(owner, device.channel_id)
+            && !continuing.contains(&(device.channel_id, owner.1));
         if too_many.contains(&(device.channel_id, owner.0)) {
             fixes.push((device, Fix::Remove));
         } else if is_alone
             || !permissions.contains(Permissions::SHARE_IN_CALL)
-            || !device.has_share_rights()
+            || !device.has_share_rights(permissions)
         {
             fixes.push((device, Fix::EndShare));
         }
     }
     Ok(fixes)
+}
+
+/// How long a stream may go on after a restart of this server before its app has started a
+/// new group.
+const START_AGAIN: Duration = Duration::from_secs(30);
+
+/// The channel and session of the streams that were running when this server started a moment
+/// ago. It has forgotten their groups. This never lets anyone in: a token needs a group.
+async fn continuing_streams(app: &App, db: &mut PgConnection) -> Result<HashSet<(Uuid, Uuid)>> {
+    let running_for = app.started.elapsed();
+    if running_for >= START_AGAIN {
+        return Ok(HashSet::new());
+    }
+    let found: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT s.channel_id, s.session_id FROM streams s JOIN messages m ON m.id = s.message_id
+         WHERE s.ended_at IS NULL AND s.session_id IS NOT NULL
+             AND m.created_at < now() - make_interval(secs => $1)",
+    )
+    .bind(running_for.as_secs_f64())
+    .fetch_all(db)
+    .await?;
+    Ok(found.into_iter().collect())
 }
 
 /// Disconnects every whisper connection that has no group any more, or whose owner may not

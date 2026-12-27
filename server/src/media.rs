@@ -63,6 +63,9 @@ pub const WHISPER_SOURCES: [&str; 1] = ["microphone"];
 /// The same for a device's share.
 pub const SHARE_SOURCES: [&str; 1] = ["screen_share"];
 
+/// The same for a share with sound. Its owner needs `speak` too, as in `sources`.
+pub const SHARE_WITH_SOUND: [&str; 2] = ["screen_share", "screen_share_audio"];
+
 /// Ends the identity of a device's share. The media server would drop the device's own
 /// connection if both had the same one.
 pub const SHARE_SUFFIX: &str = ":share";
@@ -97,9 +100,12 @@ impl Device {
         self.purpose() == Purpose::Share
     }
 
-    /// Whether it may do exactly what the token of a share allows.
-    pub fn has_share_rights(&self) -> bool {
-        !self.can_hear && self.may_send(&SHARE_SOURCES)
+    /// Whether it may do exactly what the token of a share allows someone with these
+    /// permissions.
+    pub fn has_share_rights(&self, permissions: Permissions) -> bool {
+        let with_sound = permissions.contains(Permissions::SPEAK);
+        !self.can_hear
+            && (self.may_send(&SHARE_SOURCES) || with_sound && self.may_send(&SHARE_WITH_SOUND))
     }
 
     /// Whether it may do exactly what the token of someone who only watches allows.
@@ -241,12 +247,23 @@ impl Media {
     }
 
     /// Disconnects all of a person's devices from a call, with their shares. False if no
-    /// device was in it.
-    pub async fn remove_person(&self, channel_id: Uuid, user_id: Uuid) -> Result<bool> {
+    /// device was in it. A share stays if `goes_on` says so for its device.
+    pub async fn remove_person(
+        &self,
+        channel_id: Uuid,
+        user_id: Uuid,
+        goes_on: impl Fn((Uuid, Uuid)) -> bool,
+    ) -> Result<bool> {
         let mut devices = self.devices_in(channel_id).await?;
         devices.retain(|device| {
-            matches!(device.purpose(), Purpose::Call | Purpose::Share)
-                && device.owner().is_some_and(|(user, _)| user == user_id)
+            device.owner().is_some_and(|owner| {
+                owner.0 == user_id
+                    && match device.purpose() {
+                        Purpose::Call => true,
+                        Purpose::Share => !goes_on(owner),
+                        Purpose::Whisper | Purpose::Watch => false,
+                    }
+            })
         });
         for device in &devices {
             self.remove(device).await?;

@@ -69,6 +69,7 @@ class _Server implements WatchServer {
   Map<String, List<String>> shares = {
     'ben': ['g'],
   };
+  Map<String, String> streams = {};
   bool isDown = false;
 
   @override
@@ -88,6 +89,8 @@ class _Server implements WatchServer {
   @override
   List<String> sharesOf(String channelId, String userId) =>
       shares[userId] ?? const [];
+  @override
+  Map<String, String> streamsIn(String channelId) => streams;
   @override
   bool isInCall(String channelId, String userId) => userId == 'ben';
   @override
@@ -214,6 +217,27 @@ void main() {
     expect(server.sent.last, 'watch_leave');
     expect(alone['here']!.isClosed, isTrue);
     expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('watches a stream of someone who is not in the call', (
+    tester,
+  ) async {
+    server
+      ..shares = {}
+      ..streams = {'hills': 'g', 'other': 'h'};
+    expect(watching.canWatchStream('here', 'gone'), isFalse);
+    expect(watching.canWatchStream('here', 'hills'), isTrue);
+    watching.watch('here', 'ben', streamId: 'hills');
+    await tester.pump();
+    welcome();
+    expect(shown().streamId, 'hills');
+    expect(shown().phase, WatchPhase.watching);
+  });
+
+  testWatching('finds out that a share is a stream', (tester) async {
+    server.streams = {'hills': 'g'};
+    await open(tester);
+    expect(shown().streamId, 'hills');
   });
 
   testWatching('uses the connection of the call, and goes on after it', (

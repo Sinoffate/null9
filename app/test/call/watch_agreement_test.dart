@@ -274,6 +274,42 @@ void main() {
       expect(share.maySend, isFalse);
     });
 
+    testWatching('shares a stream without a call, under its own server key', (
+      _,
+    ) async {
+      host
+        ..serverKey = null
+        ..inCall.clear();
+      share = watching.share('here', stream: (id: 'hills', serverKey: [9]))!;
+      expect(host.sent.single, {
+        'type': 'watch_start',
+        'group_id': id(),
+        'channel_id': 'here',
+        'group_info': base64Encode(Uint8List(4)),
+        'stream_id': 'hills',
+        'outside': true,
+      });
+      receive(id(), 'watch_started');
+      offer(_ben, 1, 2);
+      list();
+      commit({_ben: 2});
+      expect(share.maySend, isTrue);
+      // Nothing here can tell who of them is in the call, so nobody passes for known.
+      expect(share.viewers.single.trust, WatchTrust.notCompared);
+      receive(id(), 'watch_ended', {'reason': 'over'});
+      expect(share.end, OwnShareEnd.over);
+      expect(share.maySend, isFalse);
+    });
+
+    testWatching('a stream refuses a key other than that in our call', (
+      _,
+    ) async {
+      share = watching.share('here', stream: (id: 'hills', serverKey: [9]))!;
+      receive(id(), 'watch_started');
+      offer(_ben, 1, 7);
+      expect(groups.single.letInNow, isEmpty);
+    });
+
     testWatching('refuses someone from the call with another key', (_) async {
       start();
       offer(_ben, 1, 7);

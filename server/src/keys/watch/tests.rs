@@ -104,12 +104,24 @@ impl World {
     }
 
     fn start<const N: usize>(&mut self, sharer: Device, without: [Uuid; N]) -> Result<Uuid, Code> {
+        self.start_any(sharer, without, None)
+    }
+
+    /// Without being in the call, if it is a stream.
+    fn start_any<const N: usize>(
+        &mut self,
+        sharer: Device,
+        without: [Uuid; N],
+        stream: Option<Uuid>,
+    ) -> Result<Uuid, Code> {
         let id = Uuid::new_v4();
         let mut app = App::new(&sharer.to_string());
         let info = app.create(id, self.server.call(id).settings().unwrap()).into();
         let line = self.line(sharer);
-        let about = (id, self.channel);
-        self.watching.start(line, sharer, about, &info, without.into(), self.now)?;
+        let (stream_id, outside) = (stream, stream.is_some());
+        let (group_id, channel_id, taken_out) = (id, self.channel, without.into());
+        let new = Start { group_id, channel_id, info: &info, taken_out, stream_id, outside };
+        self.watching.start(line, sharer, new, self.now)?;
         self.apps.insert(sharer, app);
         self.deliver();
         Ok(id)
@@ -498,8 +510,10 @@ fn only_someone_in_the_call_can_share() {
     assert_eq!(world.start(bob, []), Err(Code::NotInCall));
     world.lines.insert(bob, line);
     let info = Bytes::from(vec![]);
-    let about = (group, world.channel);
-    let taken = world.watching.start(line, bob, about, &info, HashSet::new(), world.now);
+    let (group_id, channel_id, taken_out) = (group, world.channel, HashSet::new());
+    let new =
+        Start { group_id, channel_id, info: &info, taken_out, stream_id: None, outside: false };
+    let taken = world.watching.start(line, bob, new, world.now);
     assert_eq!(taken, Err(Code::Invalid), "an id that is in use");
     let own = world.start(bob, []).unwrap();
 
@@ -721,4 +735,27 @@ fn a_full_group_works() {
     let all: Vec<Device> = (1..DEVICES).map(|_| someone()).collect();
     world.watch(sharer, group, &all);
     assert_eq!(world.members(group).len(), DEVICES);
+}
+
+#[test]
+fn a_stream_goes_on_whether_its_sharer_is_in_the_call_or_not() {
+    let (mut world, sharer, _) = World::new();
+    let (ann, stream) = (someone(), Uuid::new_v4());
+    let group = world.start_any(ann, [], Some(stream)).unwrap();
+    world.wait(3);
+    assert!(world.watching.streams(ann, world.channel));
+    assert!(!world.watching.streams(sharer, world.channel), "that one needs the call");
+    assert!(!world.watching.streams(ann, Uuid::new_v4()));
+    assert_eq!(world.watching.running(), [(world.channel, stream, ann.user, group)]);
+    world.enter(ann);
+    world.wait(1);
+    world.exit(ann);
+    world.wait(1);
+    assert!(world.watching.streams(ann, world.channel));
+
+    world.watching.end_streams(&[Uuid::new_v4()]);
+    assert!(world.watching.streams(ann, world.channel));
+    world.watching.end_streams(&[stream]);
+    assert!(!world.watching.is_sharer(ann, world.channel));
+    assert!(world.watching.is_sharer(sharer, world.channel));
 }

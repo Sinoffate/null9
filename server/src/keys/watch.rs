@@ -30,8 +30,22 @@ pub struct Watching {
     outbox: Vec<(u64, Uuid, WatchSay)>,
 }
 
+/// A new share.
+pub struct Start<'a> {
+    pub group_id: Uuid,
+    pub channel_id: Uuid,
+    pub info: &'a Bytes,
+    pub taken_out: HashSet<Uuid>,
+    pub stream_id: Option<Uuid>,
+    /// It goes on whether its sharer is in the call or not.
+    pub outside: bool,
+}
+
 struct Share {
     channel_id: Uuid,
+    stream_id: Option<Uuid>,
+    /// The sharer does not have to be in the call.
+    outside: bool,
     sharer: Device,
     line: Option<u64>,
     lost: Option<Instant>,
@@ -153,6 +167,33 @@ impl Watching {
         self.groups.values().any(|s| s.channel_id == channel_id && s.is_watching(device))
     }
 
+    /// True while this device has a group of its own in this channel, as the sharer.
+    pub fn is_sharer(&self, device: Device, channel_id: Uuid) -> bool {
+        self.groups.values().any(|s| s.channel_id == channel_id && s.sharer == device)
+    }
+
+    /// True while this device has a group for a share that does not need the call.
+    pub fn streams(&self, device: Device, channel_id: Uuid) -> bool {
+        let mut own = self.groups.values().filter(|s| s.sharer == device);
+        own.any(|s| s.channel_id == channel_id && s.outside)
+    }
+
+    /// The channel, stream, user and group of every share that is a stream.
+    pub fn running(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
+        let of = |(id, s): (&Uuid, &Share)| Some((s.channel_id, s.stream_id?, s.sharer.user, *id));
+        self.groups.iter().filter_map(of).collect()
+    }
+
+    /// These have ended for the server, whatever their apps still send.
+    pub fn end_streams(&mut self, ids: &[Uuid]) {
+        let ended = |share: &Share| share.stream_id.is_some_and(|id| ids.contains(&id));
+        let groups: Vec<Uuid> =
+            self.groups.iter().filter(|(_, share)| ended(share)).map(|(id, _)| *id).collect();
+        for group_id in groups {
+            self.end(group_id, WatchEnd::Over, WatchEnd::Over);
+        }
+    }
+
     /// The channel, user and group of everyone who shares.
     pub fn shares(&self) -> Vec<(Uuid, Uuid, Uuid)> {
         self.groups.iter().map(|(id, s)| (s.channel_id, s.sharer.user, *id)).collect()
@@ -181,13 +222,12 @@ impl Watching {
         &mut self,
         line: u64,
         sharer: Device,
-        (group_id, channel_id): (Uuid, Uuid),
-        info: &Bytes,
-        taken_out: HashSet<Uuid>,
+        new: Start,
         now: Instant,
     ) -> Result<(), Code> {
+        let Start { group_id, channel_id, info, taken_out, stream_id, outside } = new;
         let place = self.calls.get(&channel_id).and_then(|call| call.get(&sharer));
-        if place.is_none_or(|place| !place.member || place.line != Some(line)) {
+        if !outside && place.is_none_or(|place| !place.member || place.line != Some(line)) {
             return Err(Code::NotInCall);
         }
         if self.groups.contains_key(&group_id) {
@@ -203,6 +243,8 @@ impl Watching {
         }
         let share = Share {
             channel_id,
+            stream_id,
+            outside,
             sharer,
             line: Some(line),
             lost: None,
@@ -494,7 +536,8 @@ impl Watching {
 
     // What happens to them.
 
-    /// Takes over who is in a call. A share ends when its sharer leaves.
+    /// Takes over who is in a call. A share ends when its sharer leaves, unless it is one
+    /// that goes on outside.
     pub fn set_call(&mut self, channel_id: Uuid, call: HashMap<Device, Place>, now: Instant) {
         if call.is_empty() {
             self.calls.remove(&channel_id);
@@ -557,7 +600,7 @@ impl Watching {
         let Some(share) = self.groups.get_mut(&group_id) else { return };
         let nobody = HashMap::new();
         let call = self.calls.get(&share.channel_id).unwrap_or(&nobody);
-        if !call.contains_key(&share.sharer) {
+        if !share.outside && !call.contains_key(&share.sharer) {
             return self.end(group_id, WatchEnd::NotInCall, WatchEnd::Over);
         }
         let is_late = |lost: Option<Instant>| lost.is_some_and(|lost| now >= lost + LOST);

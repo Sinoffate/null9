@@ -1,0 +1,372 @@
+//! What people stream, now and before, and where the chat of each stream hangs from. The
+//! rules are in `docs/streams.md`. The picture never comes past here.
+
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+
+use axum::http::StatusCode;
+use serde::{Deserialize, Serialize};
+use sqlx::{PgConnection, PgPool};
+use tokio::time::{self, MissedTickBehavior};
+use uuid::Uuid;
+
+use crate::{
+    App,
+    access::{self, Access},
+    auth::Caller,
+    channels::Kind,
+    error::{Error, Result, is_duplicate},
+    events::{self, Event},
+    extract::{Json, Path, Query},
+    keys,
+    messages::{self, Message, NONCE_USED},
+    permissions::Permissions,
+    text,
+};
+
+type State = axum::extract::State<App>;
+
+const EVERY: Duration = Duration::from_secs(5);
+/// How long a stream goes on while its device shares nothing. Long enough to start, and to
+/// come back after a restart of this server.
+const LOST_FOR: Duration = Duration::from_secs(60);
+
+#[derive(Deserialize)]
+pub struct Create {
+    /// Empty when the person gave none.
+    #[serde(default)]
+    title: String,
+    /// As for a message.
+    nonce: Uuid,
+}
+
+#[derive(Serialize)]
+pub struct Started {
+    #[serde(flatten)]
+    message: Message,
+    /// What the server signs with in the stream's watch group. Someone in a call has it from
+    /// there, but a stream does not need the call. `None` if calls have no keys here.
+    server_key: Option<keys::Bytes>,
+}
+
+#[derive(Serialize)]
+pub struct Streams {
+    /// The newest first, as in `ended`.
+    running: Vec<Message>,
+    ended: Vec<Message>,
+    /// Whether more have ended.
+    has_more: bool,
+}
+
+#[derive(Deserialize)]
+pub struct Page {
+    /// Ended streams whose message is older than this `seq`.
+    before: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// The text of the message is the title, so editing that message changes it.
+pub fn title(value: &str) -> Result<String> {
+    text::line("The title", value, 100)
+}
+
+/// Says that this device streams from now on. Another stream of the same device ends.
+pub async fn create(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+    Json(body): Json<Create>,
+) -> Result<(StatusCode, Json<Started>)> {
+    app.limits.message(caller.user_id)?;
+    let title = title(&body.title)?;
+    if app.config.calls.is_none() {
+        return Err(Error::Unavailable("Calls are not set up on this server."));
+    }
+    let server_key = app.keys.server_key();
+    let mut tx = app.db.begin().await?;
+    let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
+    if !access.channel(channel_id).contains(Permissions::SHARE_IN_CALL) {
+        return Err(Error::Forbidden("You may not share your screen in that channel."));
+    }
+    let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if kind != Kind::Voice {
+        return Err(Error::Forbidden("Text channels do not hold streams."));
+    }
+
+    let made: Option<(Uuid, Uuid, bool)> = sqlx::query_as(
+        "SELECT m.id, m.channel_id, s.message_id IS NOT NULL
+         FROM messages m LEFT JOIN streams s ON s.message_id = m.id
+         WHERE m.author_id = $1 AND m.nonce = $2",
+    )
+    .bind(caller.user_id)
+    .bind(body.nonce)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some((id, made_in, is_stream)) = made {
+        if made_in != channel_id || !is_stream {
+            return Err(NONCE_USED);
+        }
+        let message = messages::by_id(&mut tx, id, caller.user_id).await?;
+        return Ok((StatusCode::OK, Json(Started { message, server_key })));
+    }
+
+    let before: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT message_id FROM streams WHERE session_id = $1 AND ended_at IS NULL",
+    )
+    .bind(caller.session_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    for id in &before {
+        end_one(&mut tx, *id).await?;
+    }
+    let id = Uuid::now_v7();
+    let event = Event::MessageCreated { channel: channel_id, message: id };
+    let seq = events::emit(&mut tx, access.server_id, event).await?;
+    let inserted = sqlx::query(
+        "INSERT INTO messages (id, channel_id, seq, author_id, body, nonce)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(id)
+    .bind(channel_id)
+    .bind(seq)
+    .bind(caller.user_id)
+    .bind(title)
+    .bind(body.nonce)
+    .execute(&mut *tx)
+    .await;
+    match inserted {
+        Err(e) if is_duplicate(&e) => return Err(NONCE_USED),
+        other => other?,
+    };
+    let inserted =
+        sqlx::query("INSERT INTO streams (message_id, channel_id, session_id) VALUES ($1, $2, $3)")
+            .bind(id)
+            .bind(channel_id)
+            .bind(caller.session_id)
+            .execute(&mut *tx)
+            .await;
+    match inserted {
+        // The same device started one in another server at this very moment.
+        Err(e) if is_duplicate(&e) => {
+            return Err(Error::Conflict("This device has just started another stream."));
+        }
+        other => other?,
+    };
+    let message = messages::by_id(&mut tx, id, caller.user_id).await?;
+    tx.commit().await?;
+    app.keys.end_streams(&before);
+    Ok((StatusCode::CREATED, Json(Started { message, server_key })))
+}
+
+/// Only for the person who streams. It does no harm to a stream that has ended.
+pub async fn end(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<StatusCode> {
+    let mut tx = app.db.begin().await?;
+    let (message, _) = messages::find_visible(&mut tx, id, caller.user_id).await?;
+    if !message.is_stream {
+        return Err(Error::NotFound);
+    }
+    if message.author_id != caller.user_id {
+        return Err(Error::Forbidden("Only the person who streams can end a stream."));
+    }
+    end_one(&mut tx, id).await?;
+    tx.commit().await?;
+    app.keys.end_streams(&[id]);
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The streams in the channels that the person can see.
+pub async fn list(
+    app: State,
+    caller: Caller,
+    Path(server_id): Path<Uuid>,
+    Query(page): Query<Page>,
+) -> Result<Json<Streams>> {
+    let mut db = app.db.acquire().await?;
+    let access = Access::load(&mut db, server_id, caller.user_id).await?;
+    let channels = access.visible_channels(&mut db).await?;
+    let limit = messages::page_size(page.limit);
+    let running: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT m.id FROM streams s JOIN messages m ON m.id = s.message_id
+         WHERE s.channel_id = ANY($1) AND s.ended_at IS NULL",
+    )
+    .bind(&channels)
+    .fetch_all(&mut *db)
+    .await?;
+    // Like a channel's messages: a deleted one still shows while there is a chat.
+    let mut ended: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT m.id FROM streams s JOIN messages m ON m.id = s.message_id
+         WHERE s.channel_id = ANY($1) AND s.ended_at IS NOT NULL AND m.seq < $2
+             AND (m.deleted_at IS NULL OR EXISTS (SELECT FROM messages r
+                 WHERE r.thread_root_id = m.id AND r.deleted_at IS NULL))
+         ORDER BY m.seq DESC LIMIT $3",
+    )
+    .bind(&channels)
+    .bind(page.before.unwrap_or(i64::MAX))
+    .bind(limit + 1)
+    .fetch_all(&mut *db)
+    .await?;
+    let has_more = ended.len() as i64 > limit;
+    ended.truncate(limit as usize);
+    let mut newest_first = async |ids: &[Uuid]| {
+        let mut found = messages::by_ids(&mut db, ids, Some(caller.user_id)).await?;
+        found.sort_by_key(|message| std::cmp::Reverse(message.seq));
+        Ok::<_, Error>(found)
+    };
+    let (running, ended) = (newest_first(&running).await?, newest_first(&ended).await?);
+    Ok(Json(Streams { running, ended, has_more }))
+}
+
+/// Does nothing if it has ended already.
+async fn end_one(db: &mut PgConnection, id: Uuid) -> Result<()> {
+    let ended: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "UPDATE streams s SET ended_at = now() FROM channels c
+         WHERE s.message_id = $1 AND s.ended_at IS NULL AND c.id = s.channel_id
+         RETURNING c.id, c.server_id",
+    )
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?;
+    if let Some((channel, server_id)) = ended {
+        events::emit(db, server_id, Event::MessageUpdated { channel, message: id }).await?;
+    }
+    Ok(())
+}
+
+/// True if this device started that stream in that channel, and it has not ended.
+pub async fn is_running(
+    db: &PgPool,
+    id: Uuid,
+    (user, session): (Uuid, Uuid),
+    channel_id: Uuid,
+) -> Result<bool> {
+    let found = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM streams s JOIN sessions o ON o.id = s.session_id
+             WHERE s.message_id = $1 AND s.channel_id = $2 AND s.ended_at IS NULL
+                 AND o.id = $3 AND o.user_id = $4)",
+    )
+    .bind(id)
+    .bind(channel_id)
+    .bind(session)
+    .bind(user)
+    .fetch_one(db)
+    .await?;
+    Ok(found)
+}
+
+/// Ends what is still shared of streams that have ended, such as one that was ended while its
+/// app was about to share.
+async fn end_shares(app: &App) -> Result<()> {
+    let shared: Vec<Uuid> = app.keys.running_streams().into_iter().map(|s| s.1).collect();
+    if shared.is_empty() {
+        return Ok(());
+    }
+    let ended: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM unnest($1::uuid[]) id WHERE NOT EXISTS
+             (SELECT FROM streams s WHERE s.message_id = id AND s.ended_at IS NULL)",
+    )
+    .bind(shared)
+    .fetch_all(&app.db)
+    .await?;
+    app.keys.end_streams(&ended);
+    Ok(())
+}
+
+/// Ends the streams whose device is gone, for ever.
+pub async fn watch(app: App) {
+    let mut ticks = time::interval(EVERY);
+    ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut seen = Seen::default();
+    loop {
+        ticks.tick().await;
+        let is_sharing = |device, channel| app.keys.is_sharer(device, channel);
+        let done = seen.end_lost(&app.db, Instant::now(), is_sharing).await;
+        if let Err(error) = done.and(end_shares(&app).await) {
+            tracing::warn!(?error, "could not look for streams that have ended");
+        }
+    }
+}
+
+/// When each running stream was last known to go on.
+#[derive(Default)]
+struct Seen(HashMap<Uuid, Instant>);
+
+impl Seen {
+    async fn end_lost(
+        &mut self,
+        db: &PgPool,
+        now: Instant,
+        is_sharing: impl Fn((Uuid, Uuid), Uuid) -> bool,
+    ) -> Result<()> {
+        let running: Vec<(Uuid, Uuid, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
+            "SELECT s.message_id, s.channel_id, m.author_id, s.session_id
+             FROM streams s JOIN messages m ON m.id = s.message_id WHERE s.ended_at IS NULL",
+        )
+        .fetch_all(db)
+        .await?;
+        self.0.retain(|id, _| running.iter().any(|stream| stream.0 == *id));
+        for (id, channel, user, session) in running {
+            let last = self.0.entry(id).or_insert(now);
+            // Without a session, they signed out or deleted their account.
+            let device = user.zip(session);
+            if device.is_some_and(|device| is_sharing(device, channel)) {
+                *last = now;
+            }
+            if device.is_none() || now.duration_since(*last) >= LOST_FOR {
+                let mut tx = db.begin().await?;
+                end_one(&mut tx, id).await?;
+                tx.commit().await?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[sqlx::test]
+    async fn a_stream_ends_once_its_device_is_gone(db: PgPool) {
+        let [server, user, channel, here, lost, out] = std::array::from_fn(|_| Uuid::now_v7());
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO users (id, username, display_name, password_hash)
+                 VALUES ('{user}', 'ann', 'ann', '');
+             INSERT INTO servers (id, name, owner_id) VALUES ('{server}', 's', '{user}');
+             INSERT INTO channels (id, server_id, name, topic, position, kind)
+                 VALUES ('{channel}', '{server}', 'c', '', 0, 'voice');
+             INSERT INTO sessions (id, user_id, token_hash, device_name, expires_at)
+                 SELECT id::uuid, '{user}', decode(replace(id, '-', ''), 'hex'), '',
+                     now() + interval '1 day'
+                 FROM unnest(ARRAY['{here}', '{lost}']) id;
+             INSERT INTO messages (id, channel_id, seq, author_id, body, nonce)
+                 SELECT id::uuid, '{channel}', 0, '{user}', '', gen_random_uuid()
+                 FROM unnest(ARRAY['{here}', '{lost}', '{out}']) id;
+             INSERT INTO streams (message_id, channel_id, session_id) VALUES
+                 ('{here}', '{channel}', '{here}'), ('{lost}', '{channel}', '{lost}'),
+                 ('{out}', '{channel}', NULL)"
+        )))
+        .execute(&db)
+        .await
+        .unwrap();
+        let left = async || -> Vec<Uuid> {
+            let running = "SELECT message_id FROM streams WHERE ended_at IS NULL ORDER BY 1";
+            sqlx::query_scalar(running).fetch_all(&db).await.unwrap()
+        };
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let is_sharing = |device, place| (device, place) == ((user, here), channel);
+        let mut seen = Seen::default();
+        // After a restart this server does not know yet who shares.
+        seen.end_lost(&db, at(0), |_, _| false).await.unwrap();
+        assert_eq!(left().await, [here, lost]);
+        seen.end_lost(&db, at(59), is_sharing).await.unwrap();
+        assert_eq!(left().await, [here, lost]);
+        seen.end_lost(&db, at(60), is_sharing).await.unwrap();
+        assert_eq!(left().await, [here]);
+    }
+}

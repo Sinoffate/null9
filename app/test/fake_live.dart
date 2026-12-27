@@ -91,6 +91,10 @@ Json messageJson(Message message, {DateTime? createdAt}) => {
   'reply_count': message.replyCount,
   'last_reply_at': message.lastReplyAt?.toUtc().toIso8601String(),
   'last_reply_by': message.lastReplyBy,
+  if (message.isStream) ...{
+    'is_stream': true,
+    'stream_ended_at': message.streamEndedAt?.toUtc().toIso8601String(),
+  },
   'files': [
     for (final file in message.files)
       {'id': file.id, 'name': file.name, 'size': file.size},

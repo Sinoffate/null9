@@ -22,6 +22,7 @@ The first version of the app, for testing calls between a few people.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
 - Put headings, lines and gaps between channels to sort a long list.
+- Give a channel an emoji and its icon a color. You can hide them for yourself.
 - Make private channels, and put channels in groups that share their permissions.
 - Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
@@ -68,9 +69,15 @@ The first version of the app, for testing calls between a few people.
 - See who is talking, and change how loud each person is for you.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
+- Stream your screen without joining voice: Streams, at the top of the list of channels, shows
+  who streams and starts a stream of your own. You hear nobody, and your microphone stays off.
+  You can join and leave voice meanwhile. A stream has no sound yet.
+- Every stream has a chat beside the picture. It stays open when the stream ends, and you
+  find it later under Ended streams.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon

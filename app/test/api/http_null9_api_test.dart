@@ -99,6 +99,36 @@ void main() {
     return uploader;
   }
 
+  test('lists, starts and ends streams', () async {
+    final message = {..._message, 'is_stream': true};
+    answer = (request, _) => reply(request, 200, {
+      'running': [message],
+      'ended': [
+        {...message, 'id': 'm0', 'stream_ended_at': '2026-12-26T11:00:00Z'},
+      ],
+      'has_more': true,
+    });
+    final list = await api.streams('s1', before: 7);
+    expect(requests.last.$2, endsWith('/servers/s1/streams?before=7'));
+    expect(list.running.single.isStream, isTrue);
+    expect(list.running.single.streamEndedAt, isNull);
+    expect(list.ended.single.streamEndedAt, isNotNull);
+    expect(list.hasMore, isTrue);
+
+    answer = (request, _) => reply(request, 201, {
+      ...message,
+      'server_key': base64Encode([9]),
+    });
+    final started = await api.startStream('c1', title: 'Hills', nonce: 'n');
+    expect(requests.last.$2, endsWith('/channels/c1/streams'));
+    expect(requests.last.$3, {'title': 'Hills', 'nonce': 'n'});
+    expect(started.serverKey, [9]);
+
+    answer = (request, _) => reply(request, 204);
+    await api.endStream('m1');
+    expect(requests.last.$2, endsWith('/streams/m1/end'));
+  });
+
   group('uploading', () {
     test('reads who can see a channel', () async {
       answer = (request, _) => reply(request, 200, ['u1', 'u2']);

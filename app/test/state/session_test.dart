@@ -90,6 +90,49 @@ void main() {
     expect(changes, 2);
   });
 
+  group('a stream', () {
+    Message stream({DateTime? ended}) => Message(
+      id: 'hills',
+      channelId: 'workshop',
+      seq: 101,
+      authorId: benId,
+      authorName: 'Ben',
+      body: 'Hills',
+      nonce: 'n',
+      createdAt: DateTime(2026, 12, 27),
+      isStream: true,
+      streamEndedAt: ended,
+    );
+
+    test('tells nobody that it started, and stands in the list', () async {
+      await start();
+      final arrived = <String>[];
+      session.arrivals.listen((one) => arrived.add(one.message.id));
+      live.event('message_created', 101, message: stream());
+      await pumpEventQueue();
+      expect(arrived, isEmpty);
+      expect(channel('workshop').unread, 0);
+      expect(session.streams.of('s1')!.running.single.id, 'hills');
+    });
+
+    test('opens with its chat, also from an answer in it', () async {
+      await start();
+      api.posted.add(stream());
+      live.event('message_created', 101, message: stream());
+      final reply = api.post('workshop', 'Nice', root: 'hills');
+      await pumpEventQueue();
+      expect((await session.streamOf(reply))!.id, 'hills');
+      expect(await session.streamOf(api.post('netcode', 'hi')), isNull);
+      session.openStream(stream());
+      await pumpEventQueue();
+      expect(session.thread!.messages.single.body, 'Nice');
+      session.leaveStream('other');
+      expect(session.thread, isNotNull);
+      session.leaveStream('hills');
+      expect(session.thread, isNull);
+    });
+  });
+
   group('unread', () {
     test('counts live messages in other channels, and mentions', () async {
       await start();

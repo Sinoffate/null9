@@ -190,17 +190,10 @@ class WatchingView extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (all.length > 1)
-                            isPhone || box.maxWidth < 900
-                                ? IconButton(
-                                    tooltip: 'Show all',
-                                    onPressed: onShowAll,
-                                    icon: const Icon(Icons.grid_view),
-                                  )
-                                : TextButton.icon(
-                                    onPressed: onShowAll,
-                                    icon: const Icon(Icons.grid_view, size: 18),
-                                    label: const Text('Show all'),
-                                  ),
+                            ShowAllButton(
+                              onPressed: onShowAll,
+                              isSmall: isPhone || box.maxWidth < 900,
+                            ),
                           if (!isEnded && !isPhone)
                             TextButton.icon(
                               onPressed: () => settings.setChoice(
@@ -260,18 +253,6 @@ class WatchingView extends StatelessWidget {
             for (final other in all)
               if (other.id != share.id) other,
           ];
-          SmallTiles tiles(Axis direction) => SmallTiles(
-            session: session,
-            shares: others,
-            onLarge: onSelected,
-            direction: direction,
-          );
-          final tilesBelow = others.isEmpty
-              ? null
-              : Padding(
-                  padding: EdgeInsets.fromLTRB(16, isPhone ? 8 : 0, 16, 8),
-                  child: tiles(Axis.horizontal),
-                );
           // Large text leaves no room for the picture, so all of it scrolls.
           if (isPhone && !isEnded && hasLargeText(context)) {
             return SingleChildScrollView(
@@ -280,7 +261,13 @@ class WatchingView extends StatelessWidget {
                 children: [
                   heading,
                   AspectRatio(aspectRatio: 16 / 9, child: picture),
-                  ?tilesBelow,
+                  if (others.isNotEmpty)
+                    SmallTiles(
+                      session: session,
+                      shares: others,
+                      onLarge: onSelected,
+                      direction: Axis.horizontal,
+                    ),
                   _Viewers(session: session, share: share, scrolls: false),
                 ],
               ),
@@ -292,26 +279,11 @@ class WatchingView extends StatelessWidget {
               heading,
               Expanded(
                 flex: 3,
-                child: LayoutBuilder(
-                  builder: (context, room) =>
-                      others.isNotEmpty && standRight(room.biggest)
-                      ? Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: picture),
-                            Padding(
-                              padding: const EdgeInsets.only(right: 16),
-                              child: tiles(Axis.vertical),
-                            ),
-                          ],
-                        )
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(child: picture),
-                            ?tilesBelow,
-                          ],
-                        ),
+                child: WithSmallTiles(
+                  session: session,
+                  shares: others,
+                  onLarge: onSelected,
+                  child: picture,
                 ),
               ),
               if (!isEnded && (isPhone || isShown) && !hasRoomBeside)

@@ -113,6 +113,18 @@ sealed class LiveUpdate {
               userId: Caller.fromJson(person as Json),
           },
       },
+      streams: {
+        for (final MapEntry(key: channelId, value: streams)
+            in (json['streams'] as Json? ?? const {}).entries)
+          channelId: {
+            for (final MapEntry(key: id, value: stream)
+                in (streams as Json).entries)
+              id: (
+                userId: (stream as Json)['user_id'] as String,
+                watchGroup: stream['watch_group'] as String,
+              ),
+          },
+      },
     ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
@@ -135,17 +147,24 @@ sealed class LiveUpdate {
       );
 }
 
+/// A stream that others can ask to watch, in the call or not.
+typedef LiveStream = ({String userId, String watchGroup});
+
 /// Who is online in a server, and who is in each of its calls, by channel.
 class LivePresence extends LiveUpdate {
   const LivePresence(
     this.serverId, {
     required this.online,
     required this.calls,
+    this.streams = const {},
   });
 
   final String serverId;
   final Set<String> online;
   final Map<String, Map<String, Caller>> calls;
+
+  /// By channel, and then by the id of the stream.
+  final Map<String, Map<String, LiveStream>> streams;
 }
 
 enum CallModeration { muted, unmuted, takenOut, letIn, moved }

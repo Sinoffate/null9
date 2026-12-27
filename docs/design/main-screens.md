@@ -109,6 +109,22 @@ Whoever may manage channels adds one with "Add a spacer below" in the menu of a 
 - **Screen readers** read a heading as a heading and pass over lines and gaps. For someone
   who may change them, they are there with the same actions as a channel.
 
+### The look of a channel
+
+![Channels with an emoji, and icons with a color](desktop-channel-looks.png)
+
+Whoever manages a channel can give it an emoji and its icon a color, with "Change the look"
+in its menu.
+
+- **An emoji** takes the place of the # of a text channel. On a voice channel it stands after
+  the speaker, because that says that a click joins a call.
+- **A color** is only on the icon. The name keeps its color, because a bright one means
+  unread messages. The colors are those of roles, without yellow and coral, which stand for
+  talking and warnings. The app makes one lighter or darker where it would be hard to see.
+- **No bold names,** because bold means unread too.
+- **Off for yourself:** "Show emoji and colors of channels", in the settings for the look.
+- Screen readers say the name and kind of the channel, as before.
+
 ### Joining a voice channel
 
 **Decided by the project owner, 2026-12-27:** a click on a voice channel joins it.
@@ -275,6 +291,23 @@ text channel can stay open beside it, and people choose which one.
 - The window is another view of the same app. It shows the picture that the call has already
   decrypted, joins nothing and gets no key.
 - Phones have full screen only.
+
+### Streams without voice
+
+[Streams](../streams.md) has the pictures and the rules. What the screens do:
+
+- "Streams" stands above "Threads" in the list of channels, and says how many are live. An
+  older server has no streams, and then the entry is not there.
+- The page lists the streams that run, then those that ended. A stream of a channel that the
+  person may see but not join has its chat and no "Watch".
+- Starting one asks for a title, the voice channel, and what to share. It says who will see
+  the title and the chat, and that the microphone stays off.
+- The picture has the chat beside it, and the viewers behind a tab there. On a phone the
+  chat is below the picture. The keyboard takes the place of the picture if it must.
+- While this device streams, a panel above the call bar says so on every screen, with
+  "Stop streaming". Its chat stays beside the channel that the person reads.
+- "Encrypted" stands with the picture only. Above the chat it says that the server can read
+  the chat and the title.
 
 ### The details of a stream
 

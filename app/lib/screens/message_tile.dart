@@ -13,6 +13,7 @@ import '../permissions/ranks.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
 import '../state/session.dart';
+import '../state/streams.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
 import 'mentions.dart';
@@ -212,7 +213,12 @@ class MessageContent extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: 6,
     children: [
-      if (message.body.isNotEmpty)
+      if (message.isStream)
+        Text(
+          'Stream: ${streamTitle(message)}',
+          style: const TextStyle(fontSize: 16),
+        )
+      else if (message.body.isNotEmpty)
         MessageBody(text: message.body, mentionName: session.nameOf),
       if (message.files.isNotEmpty)
         FileList(api: session.api, files: message.files),

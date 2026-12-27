@@ -163,6 +163,26 @@ class TrustNote extends StatelessWidget {
 class _WhoIsHere extends StatelessWidget {
   const _WhoIsHere();
 
+  static String _whySoundIsMissing(CodeChecks checks, CallState state) {
+    final silent = [
+      for (final person in state.people)
+        if (!person.isMuted && !person.isEncrypted) person,
+    ];
+    // Someone can be here on several devices.
+    final names = {
+      for (final person in silent)
+        if (!person.isMe) person.userId: checks.personName(person),
+    }.values;
+    return [
+      if (names.isNotEmpty)
+        'No sound has come yet from '
+            '${names.length == 1 ? names.single : '${names.length} people'}, so '
+            "Null9 can't check it. It does so as soon as they talk.",
+      if (silent.any((person) => person.isMe))
+        'Your microphone gives no sound, so there is nothing to check yet.',
+    ].join(' ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = CallPlaces.of(context).session;
@@ -198,6 +218,8 @@ class _WhoIsHere extends StatelessWidget {
               : status.words,
           width: 520,
           children: [
+            if (status.step == EncryptionStep.waiting)
+              MixedText([_whySoundIsMissing(checks, state)]),
             const MixedText([
               'Null9 checks this by itself, for as long as you are in the call:',
             ]),
@@ -215,6 +237,11 @@ class _WhoIsHere extends StatelessWidget {
                 ),
                 _Check("The server isn't given the keys.", passes: hasKeys),
               ],
+            ),
+            Text(
+              'This is about sound and pictures. The server can read what you '
+              'write in channels, the chat of a stream and its title.',
+              style: TextStyle(fontSize: 14, height: 1.5, color: palette.muted),
             ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

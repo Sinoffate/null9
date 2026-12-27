@@ -9,6 +9,7 @@ import '../stream_windows/stream_stage.dart' show StreamView;
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
+import '../state/streams.dart' show streamTitle;
 import 'watched_share_source.dart';
 import 'watching_view.dart';
 
@@ -214,6 +215,11 @@ class _Tile extends StatelessWidget {
     final palette = context.palette;
     final name = screenOf(share);
     final channel = session.loadedChannel(share.channelId);
+    final stream = session.streams.find(share.streamId ?? '');
+    final about = [
+      if (stream != null) streamTitle(stream),
+      if (channel != null) 'in ${channel.name}',
+    ].join(' ');
     final title = Text.rich(
       TextSpan(
         children: [
@@ -221,11 +227,10 @@ class _Tile extends StatelessWidget {
             text: name,
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
-          if (channel != null)
-            TextSpan(
-              text: '  in ${channel.name}',
-              style: TextStyle(color: palette.muted),
-            ),
+          TextSpan(
+            text: '  $about',
+            style: TextStyle(color: palette.muted),
+          ),
         ],
       ),
       overflow: TextOverflow.ellipsis,
@@ -303,6 +308,72 @@ bool standRight(Size room) {
       widthIn(room.width, room.height - SmallTiles.height);
 }
 
+/// The large picture in [child], with the other shares small beside it.
+class WithSmallTiles extends StatelessWidget {
+  const WithSmallTiles({
+    super.key,
+    required this.session,
+    required this.shares,
+    required this.onLarge,
+    required this.child,
+  });
+
+  final Session session;
+
+  /// The others.
+  final List<WatchedShare> shares;
+  final void Function(WatchedShare share) onLarge;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final isRight = standRight(box.biggest);
+      return Flex(
+        direction: isRight ? Axis.horizontal : Axis.vertical,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: child),
+          if (shares.isNotEmpty)
+            SmallTiles(
+              session: session,
+              shares: shares,
+              onLarge: onLarge,
+              direction: isRight ? Axis.vertical : Axis.horizontal,
+            ),
+        ],
+      );
+    },
+  );
+}
+
+/// Leads from the one that is large to all of them.
+class ShowAllButton extends StatelessWidget {
+  const ShowAllButton({
+    super.key,
+    required this.onPressed,
+    required this.isSmall,
+  });
+
+  final VoidCallback onPressed;
+
+  /// Whether there is no room for the words.
+  final bool isSmall;
+
+  @override
+  Widget build(BuildContext context) => isSmall
+      ? IconButton(
+          tooltip: 'Show all',
+          onPressed: onPressed,
+          icon: const Icon(Icons.grid_view),
+        )
+      : TextButton.icon(
+          onPressed: onPressed,
+          icon: const Icon(Icons.grid_view, size: 18),
+          label: const Text('Show all'),
+        );
+}
+
 /// The other shares, small beside the one that is large.
 class SmallTiles extends StatelessWidget {
   const SmallTiles({
@@ -327,6 +398,9 @@ class SmallTiles extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     scrollDirection: direction,
+    padding: direction == Axis.horizontal
+        ? const EdgeInsets.fromLTRB(16, 0, 16, 8)
+        : const EdgeInsets.only(right: 16),
     child: Flex(
       direction: direction,
       mainAxisSize: MainAxisSize.min,
