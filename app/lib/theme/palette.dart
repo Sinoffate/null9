@@ -12,6 +12,7 @@ class Palette extends ThemeExtension<Palette> {
   const Palette._({
     required this.look,
     required this.showsRoleColours,
+    required this.showsChannelLooks,
     required this.main,
     required this.panel,
     required this.code,
@@ -30,7 +31,11 @@ class Palette extends ThemeExtension<Palette> {
     required this.onAccent,
   });
 
-  factory Palette.of(Look look, {bool showsRoleColours = true}) {
+  factory Palette.of(
+    Look look, {
+    bool showsRoleColours = true,
+    bool showsChannelLooks = true,
+  }) {
     final main = look.background;
     final text = _readable(look.text, [main]);
     final panel = _shade(main, text, 0.07);
@@ -42,6 +47,7 @@ class Palette extends ThemeExtension<Palette> {
     return Palette._(
       look: look,
       showsRoleColours: showsRoleColours,
+      showsChannelLooks: showsChannelLooks,
       main: main,
       panel: panel,
       code: code,
@@ -67,6 +73,9 @@ class Palette extends ThemeExtension<Palette> {
   final Look look;
   final bool showsRoleColours;
 
+  /// Whether channels have the emoji and icon colour that someone chose for them.
+  final bool showsChannelLooks;
+
   final Color main, panel, code, line, text, muted, warning, danger;
   final Color list, bar, selection, listText, listMuted, listAccent;
   final Color accent, onAccent;
@@ -80,6 +89,11 @@ class Palette extends ThemeExtension<Palette> {
 
   Color? _role(Color? colour, List<Color> backs) =>
       colour == null || !showsRoleColours ? null : _readable(colour, backs);
+
+  /// The icon of a channel in the list, which may have a [colour] of its own.
+  Color channelIcon(Color? colour) => colour == null || !showsChannelLooks
+      ? listMuted
+      : _readable(colour, [list, selection]);
 
   /// Black or white, whichever is easier to see on [back].
   static Color inkOn(Color back) => _ink(back);
