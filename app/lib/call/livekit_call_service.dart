@@ -31,6 +31,7 @@ import 'share_connection.dart';
 import 'share_part.dart';
 import 'share_sound_sender.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
 import 'talking.dart';
 import 'tolerant_connectivity.dart';
 import 'voice_sound.dart';
@@ -1458,15 +1459,33 @@ class LiveKitCallService implements CallService {
     if (share.isMine) {
       return const Center(child: Text('You are sharing your screen'));
     }
-    final publication = _room?.remoteParticipants.values
-        .expand((person) => person.videoTrackPublications)
-        .where((publication) => publication.sid == share.id)
-        .firstOrNull;
+    final publication = _incoming(share);
     final track = publication?.track;
     if (publication == null || track == null || !_isOpen(publication)) {
       return const SizedBox.shrink();
     }
     return VideoTrackRenderer(track, fit: VideoViewFit.contain);
+  }
+
+  RemoteTrackPublication<RemoteVideoTrack>? _incoming(CallShare share) => _room
+      ?.remoteParticipants
+      .values
+      .expand((person) => person.videoTrackPublications)
+      .where((publication) => publication.sid == share.id)
+      .firstOrNull;
+
+  @override
+  Stream<StreamDetails?>? detailsOf(CallShare share) {
+    // A program of its own sends it, and does not say how that goes.
+    if (share.isMine && _separateShare != null) return null;
+    return measureStream(
+      isMine: share.isMine,
+      reports: () async =>
+          await (share.isMine
+              ? _share?.sender?.getStats()
+              : _incoming(share)?.track?.receiver?.getStats()) ??
+          const [],
+    );
   }
 
   Iterable<TrackPublication> _publications(Room room) => [

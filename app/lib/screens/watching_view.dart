@@ -4,12 +4,16 @@ import '../api/models.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../stream_windows/stream_picture.dart';
+import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
 import 'encryption_sign.dart';
 import 'join_call.dart';
+import 'parts.dart';
 import 'share_volume.dart';
 import 'trust_words.dart';
 import 'watch_parts.dart';
+import 'watched_share_source.dart';
 
 const _open = 'viewers.open';
 
@@ -128,6 +132,7 @@ class WatchingView extends StatelessWidget {
     final all = session.calls.watching.state.value.watched;
     final isEnded = share.phase == WatchPhase.ended;
     final isPhone = onBack != null;
+    final source = WatchedShareSource(session, share);
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) => LayoutBuilder(
@@ -187,6 +192,7 @@ class WatchingView extends StatelessWidget {
                           '${isShown ? 'hide' : 'show'} the list',
                     ),
                   ),
+                if (!isEnded && !isPhone) StreamButtons(source: source),
               ],
             ),
           );
@@ -200,7 +206,22 @@ class WatchingView extends StatelessWidget {
                 border: isPhone ? null : Border.all(color: palette.line),
                 borderRadius: isPhone ? null : palette.corners,
               ),
-              child: _Picture(session: session, share: share),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  StreamPicture(
+                    source: source,
+                    hasHeading: false,
+                    child: _Picture(session: session, share: share),
+                  ),
+                  // The heading of a phone has no room for them.
+                  if (isPhone && share.hasPicture)
+                    Align(
+                      alignment: Alignment.topRight,
+                      child: OverPicture(child: StreamButtons(source: source)),
+                    ),
+                ],
+              ),
             ),
           );
           final tabs = all.length < 2
@@ -227,6 +248,25 @@ class WatchingView extends StatelessWidget {
                     ],
                   ),
                 );
+          // Large text leaves no room for the picture, so all of it scrolls.
+          if (isPhone && !isEnded && hasLargeText(context)) {
+            return SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  heading,
+                  ?tabs,
+                  AspectRatio(aspectRatio: 16 / 9, child: picture),
+                  _Viewers(
+                    session: session,
+                    share: share,
+                    hasVolume: share.hasSound,
+                    scrolls: false,
+                  ),
+                ],
+              ),
+            );
+          }
           final main = Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -262,6 +302,7 @@ class _Viewers extends StatelessWidget {
   const _Viewers({
     required this.session,
     required this.share,
+    this.scrolls = true,
     required this.hasVolume,
   });
 
@@ -269,9 +310,14 @@ class _Viewers extends StatelessWidget {
   final WatchedShare share;
   final bool hasVolume;
 
+  /// False inside something that scrolls.
+  final bool scrolls;
+
   @override
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(20),
+    shrinkWrap: !scrolls,
+    physics: scrolls ? null : const NeverScrollableScrollPhysics(),
     children: [
       if (hasVolume) ShareVolume(session: session, share: share),
       Semantics(

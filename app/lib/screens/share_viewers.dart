@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
+import '../stream_details/stream_details_button.dart';
 import '../theme/palette.dart';
 import 'call_places.dart';
 import 'trust_sign.dart';
@@ -19,6 +21,10 @@ class OwnSharePanel extends StatelessWidget {
 
   final Session session;
   final VoidCallback? onStop;
+
+  CallShare? get _ownShare => session.calls.state.value.shares
+      .where((share) => share.isMine)
+      .firstOrNull;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -59,6 +65,18 @@ class OwnSharePanel extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (_ownShare case final share?)
+                  StreamDetailsButton(
+                    sharer: null,
+                    colour: palette.listText,
+                    measure: () => session.calls.detailsOf(share),
+                    viewers: StreamViewers(
+                      session: session,
+                      viewersNow: () =>
+                          session.calls.watching.state.value.own?.viewers ??
+                          const [],
+                    ),
+                  ),
               ],
             ),
             Row(

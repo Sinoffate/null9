@@ -208,12 +208,15 @@ class _WindowContent extends StatelessWidget {
   final StreamWindow window;
 
   @override
-  Widget build(BuildContext context) => Overlay.wrap(
-    child: StreamStage(
-      source: window.source,
-      isFullScreen: window.isFullScreen,
-      onFullScreen: (isFullScreen) =>
-          windows.setFullScreen(window, isFullScreen),
+  Widget build(BuildContext context) => TapRegionSurface(
+    // The app's own one hears nothing of what is pressed in this window.
+    child: Overlay.wrap(
+      child: StreamStage(
+        source: window.source,
+        isFullScreen: window.isFullScreen,
+        onFullScreen: (isFullScreen) =>
+            windows.setFullScreen(window, isFullScreen),
+      ),
     ),
   );
 }
