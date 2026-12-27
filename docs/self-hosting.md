@@ -196,8 +196,7 @@ Nothing else on the machine may use port 443 on the Tailscale address.
 ## Look after it
 
 The app shows people who run the server which version it is and whether a newer one is out,
-under Updates in the server's settings. An account that `create-admin` made can see it, and
-nobody else. The server never looks for new versions itself, so it contacts nobody for this.
+under Updates in the server's settings. Only accounts that can create servers see it. The server never looks for new versions itself, so it contacts nobody for this.
 
 | To | Run in `deploy/` |
 | --- | --- |
