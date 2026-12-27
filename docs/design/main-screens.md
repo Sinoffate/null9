@@ -109,6 +109,22 @@ Whoever may manage channels adds one with "Add a spacer below" in the menu of a 
 - **Screen readers** read a heading as a heading and pass over lines and gaps. For someone
   who may change them, they are there with the same actions as a channel.
 
+### The look of a channel
+
+![Channels with an emoji, and icons with a color](desktop-channel-looks.png)
+
+Whoever manages a channel can give it an emoji and its icon a color, with "Change the look"
+in its menu.
+
+- **An emoji** takes the place of the # of a text channel. On a voice channel it stands after
+  the speaker, because that says that a click joins a call.
+- **A color** is only on the icon. The name keeps its color, because a bright one means
+  unread messages. The colors are those of roles, without yellow and coral, which stand for
+  talking and warnings. The app makes one lighter or darker where it would be hard to see.
+- **No bold names,** because bold means unread too.
+- **Off for yourself:** "Show emoji and colors of channels", in the settings for the look.
+- Screen readers say the name and kind of the channel, as before.
+
 ### Joining a voice channel
 
 **Decided by the project owner, 2026-12-27:** a click on a voice channel joins it.
@@ -212,7 +228,7 @@ other screens, and the full call screen has a large hold-to-talk button.
 | --- | --- |
 | People in the call | The encryption group on the device, not the server's list. Anyone able to decrypt the call appears, even if the server says they are not there |
 | Talking, muted, deafened | Live state for everyone in the call |
-| Delay to the server | Measured by the app |
+| Ping, and more about the connection | Measured by the app |
 | Volume for each person | Kept on the device |
 | "Encrypted" | Every check in [call keys](../call-keys.md) passing, never a fixed label |
 | Call code, opened from the window behind "Encrypted" | All six groups of five digits |
@@ -275,6 +291,28 @@ text channel can stay open beside it, and people choose which one.
 - The window is another view of the same app. It shows the picture that the call has already
   decrypted, joins nothing and gets no key.
 - Phones have full screen only.
+
+### The details of the voice connection
+
+![The ping of a call and what is behind it](desktop-voice-details.png)
+
+The call panel shows the ping. It opens a panel with packet loss, jitter and data in both
+directions, how long sound is held back, and the codec. On a phone it is on the page of the
+call, because the panel has no room for it.
+
+- It opens and closes like the details of a stream, below.
+- The first sentence says what is wrong, or that the connection looks fine. The ping then
+  turns into a warning sign in another color: from 2% packet loss, a ping of 250 ms or a
+  jitter of 40 ms.
+- The numbers are about the last 10 seconds. They need a second of sound, so a direction in
+  which nobody talks has none.
+- Packet loss includes what was sent again in time, because voices come later when that
+  happens. The media library does not count that for received sound. The app then goes by
+  how often it asked for something again, which says too little when many packets in a row
+  get lost.
+- What others say can also get lost on their own way to the server. This device can't tell
+  that apart, and the sentence says so.
+- The app measures on this device and tells nobody. The panel shows no network addresses.
 
 ### The details of a stream
 
@@ -383,6 +421,14 @@ People start from a ready-made theme and change it with a live preview. The
   a heading, a channel or the empty part of the list offers both kinds for that place, and
   so does the menu key on a channel. Someone who may only manage one group gets this there
   and nowhere else.
+- **Sound of a voice channel:** the last part of the closed "Advanced settings" has two
+  menus, for the codec and the bitrate. The closed line says what is set, such as "Opus for
+  voice, 96 kbps". A line under each menu says what the choice does and what it costs. The same menus are under "Change
+  sound" in the channel's menu, for whoever manages it, and people in the call switch at once.
+  "Music channel. Noise removal is off here." stands at the top of the channel. The
+  call panel and the settings for noise removal say so during the call. If someone switches
+  a channel between voice and music, the people in its call get a message, because it
+  changes what others hear of their room.
 - **No channels left:** if all of them were deleted, the screen offers to make the first
   one. Someone who may not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay

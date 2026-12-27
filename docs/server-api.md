@@ -160,7 +160,7 @@ everyone else, neither exists.
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `emoji`, `color`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
+`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
 `removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
 manage it. The
@@ -228,7 +228,7 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `follows_group`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
 | `group_updated` | Changed: `name` |
 | `channel_deleted`, `group_created`, `group_deleted` | `name`. When the server deletes an empty temporary channel, `by_server` is true |
 | `spacer_created`, `spacer_deleted` | `style`, `text` |
@@ -288,8 +288,8 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
+| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
 | `DELETE /channels/{channel}` | | `manage_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name` | `manage_channels` |
@@ -297,6 +297,12 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
+- `sound` says how apps send voices in a voice channel: `{ "mode": "voice", "kbps": 96 }`,
+  which is also what a new channel gets. `mode` is `voice` or `music`, and `kbps` is from 32
+  to 256, for each person who talks. Always send both. Apps use Opus for both modes, and
+  keep to a constant bitrate ([voice settings](voice-settings.md)). A change counts at once,
+  also in a call. Text channels have a `sound` that means nothing, and setting it answers
+  `400`. So does choosing one for a new temporary channel.
 - Managing a group takes seeing it, with one exception: someone whose roles leave out
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.
@@ -483,6 +489,9 @@ time, because saying it only sometimes would give a hidden channel away.
 | `GET /servers/{server}/threads?before=&limit=` | | Membership |
 | `PUT /messages/{message}/follow` | `following` | `view_channel` |
 | `PUT /messages/{message}/read` | `seq` | `view_channel` |
+| `GET /servers/{server}/streams?before=&limit=` | | Membership |
+| `POST /channels/{channel}/streams` | `title`?, `nonce` | `connect` and `share_screen` |
+| `POST /streams/{stream}/end` | | Being the one who streams |
 | `POST /servers/{server}/search` | `query`, `channel_id`?, `author_id`?, `before`?, `limit`? | Only finds what the person can see |
 
 - **Order.** `seq` orders messages within a server. Page with it: `before` for
@@ -505,6 +514,19 @@ time, because saying it only sometimes would give a hidden channel away.
   told about a thread in a channel that they cannot see. The list puts the thread with
   the newest reply first. Each has its `root` message, `last_seq`, `read_seq`, `unread` and
   `mentions`. Page with the last thread's `last_seq` as `before`.
+- **Streams.** `POST` says that this device streams in a voice channel from now on, and makes
+  the message that the stream's chat hangs from, as a thread. A stream's id is the id of that
+  message. `body` is its title, with up to 100 characters or none, `is_stream` is `true`, and
+  `stream_ended_at` is empty while it runs. Editing the message changes the title. It makes
+  nothing unread and mentions nobody, but replies do, as in every thread. A voice channel
+  holds no other messages and files.
+  - A device has one stream at a time, so a new one ends the one before. The server ends
+    one whose device signed out, or has had no
+    [watch group](call-key-messages.md#watching-a-share) in that channel for a minute. Apps
+    hear of the end with `message_updated`.
+  - `GET` lists the `running` streams and those that `ended`, the newest first, in the
+    channels that the person can see. Page with the `seq` of the last one in `ended`.
+  - Deleting the message of a running stream answers `409`.
 - **Reactions.** `PUT` with `reacted` set to true or false adds or removes the caller's
   own reaction, and answers with the message. Repeating it changes nothing. A message
   lists its `reactions` in the order they were first used, each with `emoji`, `count`,
@@ -636,8 +658,12 @@ as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It retur
 - It needs `connect` and `share_screen`, or it answers `403`. It answers `409` unless this
   device is in the call and has its keys.
 - The token lasts 5 minutes and allows sending `screen_share` only. It does not allow
-  hearing or seeing anyone. Its identity is `<user id>:<session id>:share`, and it has no
-  name.
+  hearing or seeing anyone.
+- With `?sound=true` it also allows `screen_share_audio`, if the person has `speak`. Without
+  `speak`, they get a token for the picture alone. Ask for sound only when the share has some:
+  when the person loses `speak` or is muted, that connection ends, and the app needs a new
+  token to go on with the picture.
+- Its identity is `<user id>:<session id>:share`, and it has no name.
 - In `presence` it counts as its device sharing, and never as someone in the call.
 
 `POST /channels/{channel}/watch` lets a device receive a share without being in the call, as

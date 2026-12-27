@@ -253,11 +253,23 @@ String _channelChange(Json details, String place) {
     if (_change(details, 'name') case (final from, final to))
       'renamed the channel $from to $to',
     if (_change(details, 'topic') != null) 'changed what $place is for',
+    if (_change(details, 'emoji') case (_, final to))
+      to == null
+          ? 'took the emoji of $place away'
+          : 'gave $place the emoji $to',
+    if (_change(details, 'color') case (_, final to))
+      to == null
+          ? 'took the color of $place away'
+          : 'gave $place the color $to',
     if (_change(details, 'moved') != null) 'moved $place to another group',
     if (_change(details, 'follows_group') case (_, final follows))
       follows == true
           ? 'made $place follow its group'
           : 'gave $place its own settings',
+    if (_change(details, 'sound_mode') case (_, final mode))
+      'set the sound of $place to ${mode == 'music' ? 'music' : 'voice'}',
+    if (_change(details, 'sound_kbps') case (_, final kbps))
+      'set the bitrate of $place to $kbps kbps',
   ];
   return parts.isEmpty ? 'changed the channel $place' : listed(parts);
 }

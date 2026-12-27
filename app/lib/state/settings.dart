@@ -51,6 +51,15 @@ class FileSettingsStore implements SettingsStore {
   }
 }
 
+/// When profile pictures move.
+enum PictureMotion {
+  always,
+
+  /// While someone points at them, and in an open profile.
+  pointedAt,
+  never,
+}
+
 /// What a person chose on this device, whoever is signed in.
 ///
 /// Nothing secret belongs here: the file is not encrypted.
@@ -79,6 +88,24 @@ class Settings extends ChangeNotifier {
   bool get showsRoleColours => choice<bool>(_roleColours) ?? true;
   set showsRoleColours(bool shows) =>
       setChoice(_roleColours, shows ? null : false);
+
+  static const _motion = 'pictures.motion';
+
+  /// When profile pictures move, outside an open profile.
+  PictureMotion get pictureMotion =>
+      PictureMotion.values.asNameMap()[choice<String>(_motion)] ??
+      PictureMotion.pointedAt;
+  set pictureMotion(PictureMotion motion) => setChoice(
+    _motion,
+    motion == PictureMotion.pointedAt ? null : motion.name,
+  );
+
+  static const _channelLooks = 'look.channel_looks';
+
+  /// Whether channels have the emoji and colour that someone chose for them.
+  bool get showsChannelLooks => choice<bool>(_channelLooks) ?? true;
+  set showsChannelLooks(bool shows) =>
+      setChoice(_channelLooks, shows ? null : false);
 
   /// The themes that the person saved, oldest first.
   List<Look> get themes => _themes;
