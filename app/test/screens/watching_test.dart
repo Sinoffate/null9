@@ -637,8 +637,10 @@ void main() {
       );
       expect(inWindow(find.text('picture 1')), findsOneWidget);
       expect(find.text('picture 1'), findsOneWidget);
-      await tapOn(tester, inWindow(find.byIcon(Icons.info_outline)));
+      // Beside the icon, and above the list.
       expect(inWindow(find.text('3 viewers')), findsOneWidget);
+      await tapOn(tester, inWindow(find.byIcon(Icons.info_outline)));
+      expect(inWindow(find.text('3 viewers')), findsNWidgets(2));
       expect(inWindow(find.text('Dax')), findsOneWidget);
       // It says so and closes when the share is over.
       await show(tester, [share(phase: WatchPhase.ended, end: WatchEnd.over)]);

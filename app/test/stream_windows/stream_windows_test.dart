@@ -10,6 +10,8 @@ import 'package:null9/call/stream_details.dart';
 import 'package:null9/stream_windows/stream_picture.dart';
 import 'package:null9/stream_windows/stream_source.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 
 import '../fake_call_service.dart';
 import 'fake_windows.dart';
@@ -42,6 +44,7 @@ void main() {
     source = CallShareSource(calls, _share);
     await tester.pumpWidget(
       MaterialApp(
+        theme: Palette.of(Look.standard).theme,
         builder: (_, child) =>
             StreamWindowsLayer(windows: windows, child: child!),
         home: Scaffold(body: StreamPicture(source: source)),

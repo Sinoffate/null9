@@ -56,6 +56,8 @@ class WatchedShareSource implements StreamSource {
         session: _session,
         viewersNow: () => _share?.viewers ?? const [],
       ),
+      // The page itself has the number already.
+      showsCount: onHold != null,
       onHold: onHold,
     ),
   ];

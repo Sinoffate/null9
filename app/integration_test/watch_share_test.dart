@@ -7,16 +7,24 @@ library;
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart'
     show RemoteTrackPublication, Room, TrackType;
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/watch_connection.dart';
 import 'package:null9/call/watching.dart';
 
 import 'test_server.dart';
 import 'watch_person.dart';
+
+String _inWords(StreamDetails one) =>
+    '${one.width}x${one.height}, ${one.frameRate} pictures, ${one.kbps} kbps, '
+    '${one.roundTrip}, held ${one.held}, lost ${one.lost}, skipped '
+    '${one.skipped}, ${one.codec}, hardware ${one.usesHardware}, '
+    '${one.trouble}';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -92,6 +100,34 @@ void main() {
             for (final one in sharer.own!.viewers) one.userId: one.isInCall,
           };
           expect(shown, {inside.id: true, outside.id: false});
+
+          // Both ends can measure it, apart from a share by the share part.
+          Future<StreamDetails> measured(Stream<StreamDetails?> from) => from
+              .where((one) => one?.kbps != null && one?.lost != null)
+              .cast<StreamDetails>()
+              .first
+              .timeout(const Duration(seconds: 20));
+          for (final one in [inside, outside]) {
+            final details = await measured(one.watching.detailsOf(one.watched));
+            debugPrint('received: ${_inWords(details)}');
+            expect(details.height, greaterThan(100));
+            expect(details.kbps, greaterThan(0));
+            expect(details.roundTrip, isNotNull);
+            expect(details.codec, 'VP8');
+            expect(details.usesHardware, isFalse);
+          }
+          final sent = sharer.service.detailsOf(
+            sharer.service.state.value.shares.singleWhere((one) => one.isMine),
+          );
+          if (withSharePart) {
+            expect(sent, isNull);
+          } else {
+            final details = await measured(sent!);
+            debugPrint('sent: ${_inWords(details)}');
+            expect(details.height, greaterThan(100));
+            expect(details.kbps, greaterThan(0));
+            expect(details.roundTrip, isNotNull);
+          }
 
           // Taking someone out does not touch the others.
           sharer.watching.takeOut(outside.id);

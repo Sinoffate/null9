@@ -15,6 +15,7 @@ class HoverPanel extends StatefulWidget {
     required this.label,
     required this.icon,
     required this.builder,
+    this.text,
     this.colour,
     this.onOpen,
   });
@@ -23,6 +24,9 @@ class HoverPanel extends StatefulWidget {
   /// cover it.
   final String label;
   final IconData icon;
+
+  /// Stands beside the icon.
+  final String? text;
 
   /// The content, which can be scrolled if it is long. It is built only while it is open.
   final WidgetBuilder builder;
@@ -136,7 +140,23 @@ class _HoverPanelState extends State<HoverPanel> {
             child: IconButton(
               color: widget.colour,
               onPressed: _press,
-              icon: Icon(widget.icon, semanticLabel: widget.label),
+              icon: Builder(
+                builder: (context) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Icon(widget.icon, semanticLabel: widget.label),
+                    if (widget.text case final text?)
+                      Text(
+                        text,
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: IconTheme.of(context).color,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

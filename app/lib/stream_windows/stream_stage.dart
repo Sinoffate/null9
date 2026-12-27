@@ -118,9 +118,7 @@ class _StreamStageState extends State<StreamStage> {
         ? Duration.zero
         : const Duration(milliseconds: 150),
     alwaysIncludeSemantics: true,
-    child: ColoredBox(
-      // Readable over any picture.
-      color: const Color(0xCC000000),
+    child: OverPicture(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
         child: Row(
@@ -138,38 +136,51 @@ class _StreamStageState extends State<StreamStage> {
                 _isButtonFocused = isFocused;
                 _show();
               },
-              child: IconButtonTheme(
-                data: IconButtonThemeData(
-                  style: IconButton.styleFrom(foregroundColor: Colors.white),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ListenableBuilder(
-                      listenable: widget.source.changes,
-                      builder: (context, _) => Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: widget.source.controls(onHold: _hold),
-                      ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ListenableBuilder(
+                    listenable: widget.source.changes,
+                    builder: (context, _) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: widget.source.controls(onHold: _hold),
                     ),
-                    IconButton(
-                      tooltip: widget.isFullScreen
-                          ? 'Leave full screen'
-                          : 'Full screen',
-                      icon: Icon(
-                        widget.isFullScreen
-                            ? Icons.fullscreen_exit
-                            : Icons.fullscreen,
-                      ),
-                      onPressed: _toggle,
+                  ),
+                  IconButton(
+                    tooltip: widget.isFullScreen
+                        ? 'Leave full screen'
+                        : 'Full screen',
+                    icon: Icon(
+                      widget.isFullScreen
+                          ? Icons.fullscreen_exit
+                          : Icons.fullscreen,
                     ),
-                  ],
-                ),
+                    onPressed: _toggle,
+                  ),
+                ],
               ),
             ),
           ],
         ),
       ),
+    ),
+  );
+}
+
+/// Keeps white controls readable over any picture.
+class OverPicture extends StatelessWidget {
+  const OverPicture({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: const Color(0xCC000000),
+    child: IconButtonTheme(
+      data: IconButtonThemeData(
+        style: IconButton.styleFrom(foregroundColor: Colors.white),
+      ),
+      child: child,
     ),
   );
 }

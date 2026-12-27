@@ -14,6 +14,7 @@ class StreamDetailsButton extends StatelessWidget {
     required this.sharer,
     required this.measure,
     this.viewers,
+    this.showsCount = false,
     this.colour,
     this.onHold,
   });
@@ -26,6 +27,9 @@ class StreamDetailsButton extends StatelessWidget {
 
   /// Null where nobody knows who watches.
   final StreamViewers? viewers;
+
+  /// Whether the number of viewers stands beside the icon.
+  final bool showsCount;
   final Color? colour;
 
   /// Hears whether the details are open.
@@ -37,6 +41,7 @@ class StreamDetailsButton extends StatelessWidget {
         ? 'Connection details'
         : 'Connection details and viewers',
     icon: Icons.info_outline,
+    text: showsCount ? viewersInWords(viewers!.viewersNow().length) : null,
     colour: colour,
     onOpen: onHold,
     builder: (context) => Column(
