@@ -372,6 +372,57 @@ void main() {
     expect(windows.log, isNotEmpty);
   });
 
+  _testDesktop('the window has the chat, whatever the app shows', (
+    tester,
+  ) async {
+    final system = FakeWindows(tester);
+    api.posted.addAll([
+      stream('hills', 102),
+      reply('r1', 103, 'hills', 'Nice corner'),
+    ]);
+    await open(tester, windows: StreamWindows(system));
+    await present(tester, ['hills']);
+    await openList(tester);
+    await tapOn(tester, button('Watch'));
+    await show(tester, [share()]);
+    await tapOn(tester, find.byTooltip('Open in its own window'));
+    await tapOn(tester, find.text('netcode').first);
+    // Only the window has it now.
+    expect(chatField, findsOneWidget);
+    expect(find.text('Nice corner'), findsOneWidget);
+
+    final again = reply('r2', 104, 'hills', 'And again');
+    api.posted.add(again);
+    live.event('message_created', 104, message: again);
+    await tester.pumpAndSettle();
+    expect(find.text('And again'), findsOneWidget);
+
+    await tapOn(tester, chatField);
+    system.log.clear();
+    await tester.enterText(chatField, 'fast');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    // The picture goes full screen with an F. The chat takes it as a letter.
+    expect(system.log, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(api.posted.last.threadRootId, 'hills');
+    expect(api.posted.last.body, 'fas');
+
+    await tapOn(tester, find.byTooltip('Hide chat'));
+    expect(chatField, findsNothing);
+    await tapOn(tester, find.byTooltip('Show chat'));
+    expect(find.text('And again'), findsOneWidget);
+
+    // The page beside it goes on with the same chat when the window closes.
+    await openList(tester);
+    await tapOn(tester, button('Watching'));
+    system.askToClose(system.opened.keys.single);
+    await tester.pumpAndSettle();
+    expect(chatField, findsOneWidget);
+    expect(find.text('And again'), findsOneWidget);
+  });
+
   testWidgets('on a phone the chat is below the picture', (tester) async {
     api.posted.addAll([
       stream('hills', 102),
