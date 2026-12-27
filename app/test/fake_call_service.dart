@@ -33,6 +33,7 @@ class FakeCallService implements CallService {
   ShareSource? shared;
   int? sharedFrameRate;
   int? sharedHeight;
+  int? sharedKbps;
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
@@ -204,11 +205,13 @@ class FakeCallService implements CallService {
     ShareSource source, {
     required int frameRate,
     int? height,
+    int? maxKbps,
   }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
     sharedHeight = height;
+    sharedKbps = maxKbps;
     _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),

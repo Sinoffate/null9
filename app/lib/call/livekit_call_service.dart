@@ -83,6 +83,7 @@ class LiveKitCallService implements CallService {
   final _volumes = <String, double>{};
   int _shareFrameRate = 30;
   int? _shareHeight;
+  int? _shareKbps;
   int? _shareSourceHeight;
   num _shareSettledAt = 0;
   ShareEncoding? _shareEncoding;
@@ -719,16 +720,19 @@ class LiveKitCallService implements CallService {
     ShareSource source, {
     required int frameRate,
     int? height,
+    int? maxKbps,
   }) async {
     final room = _room;
     if (room == null || _share != null) return;
     _shareFrameRate = frameRate;
     _shareHeight = height;
+    _shareKbps = maxKbps;
     _shareSourceHeight = null;
     _shareSettledAt = 0;
     final encoding = _shareEncoding = _shareLimits.apply(
       frameRate: frameRate,
       sourceHeight: null,
+      mostKbps: maxKbps,
     );
     GatedScreen? track;
     try {
@@ -794,6 +798,7 @@ class LiveKitCallService implements CallService {
       frameRate: _shareFrameRate,
       sourceHeight: _shareSourceHeight,
       height: _shareHeight,
+      mostKbps: _shareKbps,
     );
     if (wanted == _shareEncoding) return;
     // Name only what changes. The library refuses a change to anything else.

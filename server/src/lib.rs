@@ -52,6 +52,7 @@ mod servers;
 pub mod text;
 mod threads;
 mod timeouts;
+mod upload_test;
 mod voice;
 mod whispers;
 
@@ -71,6 +72,7 @@ pub struct Shared {
     connections: live::Connections,
     phones: live::Connections,
     batches: batches::Batches,
+    upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
@@ -101,6 +103,7 @@ impl App {
             connections: live::Connections::default(),
             phones: live::Connections::default(),
             batches: batches::Batches::default(),
+            upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
             erase: Notify::new(),
         }))
@@ -240,9 +243,10 @@ fn router(app: App) -> Router {
             StatusCode::SERVICE_UNAVAILABLE,
             Duration::from_secs(30),
         ))
-        // Below the two limits above, because a file can be large and take a while. It
-        // has its own checks.
+        // Below the two limits above, because a file can be large and take a while, and an
+        // upload test needs a larger body and less time. Both have their own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
+        .route("/api/v1/me/upload-test", post(upload_test::receive))
         .layer(SetResponseHeaderLayer::overriding(
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),
