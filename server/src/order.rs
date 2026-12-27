@@ -1,0 +1,177 @@
+//! The order of channels, spacers and groups in the list. Channels and spacers share one.
+//!
+//! Someone who moves one says what it comes after, not a number, so that two people who
+//! arrange different channels at once do not undo each other. Lock the server first.
+//! Temporary channels take no part, because they are always last in their group.
+
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::{
+    access::Access,
+    channels::Channel,
+    error::{Result, invalid},
+    spacers::Spacer,
+};
+
+/// Puts a channel or spacer right after another one in `group_id`, or first.
+pub async fn place_channel(
+    db: &mut PgConnection,
+    access: &Access,
+    group_id: Option<Uuid>,
+    id: Uuid,
+    after: Option<Uuid>,
+) -> Result<()> {
+    let rows = channels(db, access.server_id, group_id).await?;
+    // The same answer for one that is hidden from them as for one that does not exist.
+    let sees = |row: &Row| {
+        let place = if row.is_spacer { group_id } else { Some(row.id) };
+        place.is_none_or(|place| access.can_view(place))
+    };
+    let known = after.is_none_or(|after| rows.iter().any(|row| row.id == after && sees(row)));
+    let mut order: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    if !known || !put(&mut order, id, after) {
+        return invalid("There is no such channel to put it after.");
+    }
+    save_channels(db, &order).await
+}
+
+/// Puts a group right after another one, or first.
+pub async fn place_group(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    group_id: Uuid,
+    after: Option<Uuid>,
+) -> Result<()> {
+    let mut order: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM channel_groups WHERE server_id = $1 ORDER BY position, id",
+    )
+    .bind(server_id)
+    .fetch_all(&mut *db)
+    .await?;
+    if !put(&mut order, group_id, after) {
+        return invalid("There is no such channel group to put it after.");
+    }
+    sqlx::query(
+        "UPDATE channel_groups g SET position = o.place - 1
+         FROM unnest($1::uuid[]) WITH ORDINALITY o (id, place) WHERE g.id = o.id",
+    )
+    .bind(&order)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The position after every channel and spacer in `group_id`.
+pub async fn last_channel(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    group_id: Option<Uuid>,
+) -> Result<i32> {
+    let position = sqlx::query_scalar(
+        "SELECT least(coalesce(max(position)::bigint + 1, 0), 2147483647)::integer
+         FROM (
+             SELECT position FROM channels c
+             WHERE server_id = $1 AND group_id IS NOT DISTINCT FROM $2
+                 AND NOT EXISTS (SELECT FROM temporary_channels t WHERE t.channel_id = c.id)
+             UNION ALL
+             SELECT position FROM spacers
+             WHERE server_id = $1 AND group_id IS NOT DISTINCT FROM $2) rows",
+    )
+    .bind(server_id)
+    .bind(group_id)
+    .fetch_one(db)
+    .await?;
+    Ok(position)
+}
+
+/// Numbers what one person sees. Stored positions stay in the server, because gaps between
+/// them would count what is hidden from someone.
+pub fn number(channels: &mut [Channel], spacers: &mut [Spacer]) {
+    let channels = channels.iter_mut().map(|c| (c.id, &mut c.position));
+    let spacers = spacers.iter_mut().map(|s| (s.id, &mut s.position));
+    let mut all: Vec<(Uuid, &mut i32)> = channels.chain(spacers).collect();
+    all.sort_by_key(|(id, position)| (**position, *id));
+    for (place, (_, position)) in (0..).zip(all) {
+        *position = place;
+    }
+}
+
+/// The position after every group.
+pub async fn last_group(db: &mut PgConnection, server_id: Uuid) -> Result<i32> {
+    let position = sqlx::query_scalar(
+        "SELECT least(coalesce(max(position)::bigint + 1, 0), 2147483647)::integer
+         FROM channel_groups WHERE server_id = $1",
+    )
+    .bind(server_id)
+    .fetch_one(db)
+    .await?;
+    Ok(position)
+}
+
+/// Call before deleting a group. Its channels go after those outside every group, in the
+/// order they had, instead of in between. Its spacers are deleted with it: outside a group
+/// everyone would see them.
+pub async fn before_deleting_group(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    group_id: Uuid,
+) -> Result<()> {
+    let outside = channels(db, server_id, None).await?;
+    let inside = channels(db, server_id, Some(group_id)).await?;
+    let order: Vec<Uuid> = outside.iter().chain(&inside).map(|row| row.id).collect();
+    save_channels(db, &order).await
+}
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    is_spacer: bool,
+}
+
+/// The channels and spacers in one place, in order.
+async fn channels(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    group_id: Option<Uuid>,
+) -> Result<Vec<Row>> {
+    let rows = sqlx::query_as(
+        "SELECT id, false AS is_spacer, position FROM channels c
+         WHERE server_id = $1 AND group_id IS NOT DISTINCT FROM $2
+             AND NOT EXISTS (SELECT FROM temporary_channels t WHERE t.channel_id = c.id)
+         UNION ALL
+         SELECT id, true, position FROM spacers
+         WHERE server_id = $1 AND group_id IS NOT DISTINCT FROM $2
+         ORDER BY position, id",
+    )
+    .bind(server_id)
+    .bind(group_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows)
+}
+
+async fn save_channels(db: &mut PgConnection, order: &[Uuid]) -> Result<()> {
+    for update in [
+        "UPDATE channels c SET position = o.place - 1
+         FROM unnest($1::uuid[]) WITH ORDINALITY o (id, place) WHERE c.id = o.id",
+        "UPDATE spacers s SET position = o.place - 1
+         FROM unnest($1::uuid[]) WITH ORDINALITY o (id, place) WHERE s.id = o.id",
+    ] {
+        sqlx::query(update).bind(order).execute(&mut *db).await?;
+    }
+    Ok(())
+}
+
+/// False when `after` is not among the others.
+fn put(order: &mut Vec<Uuid>, id: Uuid, after: Option<Uuid>) -> bool {
+    order.retain(|other| *other != id);
+    let place = match after {
+        None => Some(0),
+        Some(after) => order.iter().position(|other| *other == after).map(|i| i + 1),
+    };
+    if let Some(place) = place {
+        order.insert(place, id);
+    }
+    place.is_some()
+}

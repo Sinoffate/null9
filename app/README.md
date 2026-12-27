@@ -141,9 +141,17 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
   time and camera out of photos before they are sent, or has the person decide.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
-- `lib/voice_input/` has the microphone choices and decides when the microphone opens.
+- `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
+  the microphone in use is unplugged during a call, it mutes the person before it uses
+  another one. It looks every 2 seconds, because Linux does not say when devices change.
+- `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
+  it first. Without it, a call on Windows opens the first one that the media library lists,
+  whatever the person set in Windows.
 - `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
-  `tones.dart` works them out, so there are no sound files. Phones have none.
+  `tones.dart` works out the built-in ones, so there are no sound files. People can pick
+  another one or a WAV file of their own for each, which `own_sounds.dart` copies into the
+  app's folder on that device. None can be made silent alone, because hearing "mute" but not
+  "unmute" would mislead. Phones have none.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
@@ -227,8 +235,8 @@ The sounds for muting have a test that plays them, where PulseAudio runs:
 NULL9_TEST_PULSE=1 flutter test test/sounds
 ```
 
-`call_test.dart`, `voice_input_test.dart` and `microphone_test_test.dart` in
-`integration_test/` use real sound. They need a desktop on X11 with `xdotool`, PulseAudio's
+`call_test.dart`, `voice_input_test.dart`, `unplugged_test.dart` and
+`microphone_test_test.dart` in `integration_test/` use real sound. They need a desktop on X11 with `xdotool`, PulseAudio's
 `pactl`, speakers, a local media server, and a microphone that hears someone talk without
 long pauses. A virtual microphone works. Play one long stream into it, not a file in a loop.
 PulseAudio goes silent for up to 2 seconds when someone opens a virtual microphone again

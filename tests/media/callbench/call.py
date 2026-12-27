@@ -116,11 +116,14 @@ async def hold(keys, sound, profile, impairment, calls=1, encrypted=True):
             )
         if not relay.received:
             raise RuntimeError("The call went around the relay, so its network was not tested")
+        same, changed = relay.resent()
+        if changed:
+            raise RuntimeError(f"{changed} packets were sent again with other contents")
     finally:
         await relay.close()
     outcomes = [outcome for group in outcomes for outcome in group]
     for outcome in outcomes:
-        outcome["network"] = {"packets": relay.received, "dropped": relay.dropped}
+        outcome["network"] = {"packets": relay.received, "dropped": relay.dropped, "resent": same}
     return [_heard(outcome) for outcome in outcomes]
 
 

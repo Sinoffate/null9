@@ -16,6 +16,7 @@ import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'key_agreement.dart';
 import 'microphone_access.dart';
+import 'system_microphone.dart';
 import 'noise_removal.dart';
 import 'people_in_call.dart';
 import 'retry.dart';
@@ -39,6 +40,7 @@ class LiveKitCallService implements CallService {
     this._sharePart,
     ShareSupport? shareSupport,
     MicrophoneAccess? microphoneAccess,
+    SystemMicrophone? systemMicrophone,
   }) : shareSupport =
            shareSupport ??
            ShareSupport.detect(
@@ -46,7 +48,8 @@ class LiveKitCallService implements CallService {
              environment: Platform.environment,
              hasSharePart: _sharePart != null,
            ),
-       noiseRemoval = NoiseRemoval(cleaner ?? VoiceCleaner()) {
+       noiseRemoval = NoiseRemoval(cleaner ?? VoiceCleaner()),
+       systemMicrophone = systemMicrophone ?? SystemMicrophone.ofThisSystem() {
     this.microphoneAccess =
         microphoneAccess ?? MicrophoneAccess.ofThisSystem(microphones);
     // The kit's own log can contain server addresses and message details.
@@ -120,6 +123,11 @@ class LiveKitCallService implements CallService {
   @visibleForTesting
   late final MicrophoneAccess microphoneAccess;
 
+  final SystemMicrophone systemMicrophone;
+
+  @override
+  bool get systemMovesMicrophone => systemMicrophone.canMove;
+
   @visibleForTesting
   final NoiseRemoval noiseRemoval;
 
@@ -144,13 +152,15 @@ class LiveKitCallService implements CallService {
     CallAccess access, {
     bool microphoneOpen = true,
     bool isMuted = false,
+    bool isDeafened = false,
   }) async {
     if (state.value.phase != CallPhase.idle) {
       throw const CallException('You are already in a call.');
     }
     state.value = const CallState(phase: CallPhase.joining);
-    _isMuted = isMuted;
-    _isDeafened = false;
+    _isMuted = isMuted || isDeafened;
+    _isDeafened = isDeafened;
+    _wasMutedBeforeDeafened = isMuted;
     _isMicrophoneOpen = microphoneOpen;
     _microphoneInUse = null;
     _problem = null;
@@ -476,7 +486,9 @@ class LiveKitCallService implements CallService {
       _microphone = microphone;
       _listenToLevel();
       // Opening one makes the library go back to the first device.
-      if (_microphoneInUse case final device?) await useMicrophone(device);
+      final device = _microphoneInUse ?? await systemMicrophone.toOpen();
+      if (isCancelled() || isDropped()) return;
+      if (device != null) await useMicrophone(device);
       if (isCancelled() || isDropped()) return;
       if (_isMuted) await microphone.muteByPerson();
       if (_maySpeak && !isDropped()) await _send(room, microphone);
@@ -936,13 +948,13 @@ class LiveKitCallService implements CallService {
   // Devices
 
   @override
-  Future<List<AudioDevice>> microphones() => _devices('audioinput');
+  Future<List<AudioDevice>> microphones() => systemMicrophone.list();
 
   @override
-  Future<List<AudioDevice>> speakers() => _devices('audiooutput');
-
-  Future<List<AudioDevice>> _devices(String kind) async => [
-    for (final device in await Hardware.instance.enumerateDevices(type: kind))
+  Future<List<AudioDevice>> speakers() async => [
+    for (final device in await Hardware.instance.enumerateDevices(
+      type: 'audiooutput',
+    ))
       AudioDevice(id: device.deviceId, name: device.label),
   ];
 
@@ -966,6 +978,9 @@ class LiveKitCallService implements CallService {
       throw const CallException('Could not switch to that device.');
     }
   }
+
+  @override
+  String? personCode(CallPerson person) => _keys?.personCode(person.id);
 
   @override
   Future<void> setVolume(CallPerson person, double volume) async {

@@ -2,8 +2,9 @@
 
 How someone can watch a shared screen without joining the voice channel, and how everyone
 who watches is on a list that no server can keep someone off. This is the security design
-for [#269](https://github.com/Sinoffate/null9/issues/269). Nothing of it is built yet. It
-builds on [call keys](call-keys.md) and [whisper keys](whisper-keys.md), so read those first.
+for [#269](https://github.com/Sinoffate/null9/issues/269). The library and the server's half
+are built, and the app's half is not. It builds on [call keys](call-keys.md) and
+[whisper keys](whisper-keys.md), so read those first.
 
 ## What people get
 
@@ -48,6 +49,7 @@ differences:
 | --- | --- | --- |
 | Who asks | The speaker chooses listeners | Each viewer asks to watch |
 | Where the others are | In the call of the channel | Anywhere, if they may join that channel |
+| Someone can't use a commit or a welcome | They are invited again. The group ends if half of them can't | They ask again. The group goes on |
 | The sharer or speaker loses the Null9 server | No whispers | The share goes on, as voice does. Nobody new can watch |
 | A viewer leaves by themselves | Nothing is sent until they are out | The picture goes on. They are out within about 4 seconds |
 
@@ -114,10 +116,13 @@ and third row of the table.
 - **After any other:** as soon as everyone who watched before reports that they are ready,
   and after 2 seconds at most, as in a call. Nobody waits for the new viewers, who have no
   picture to lose. So a slow viewer can only delay the picture of a new one.
-- **A key frame must follow the change.** One that a new viewer asked for before it has the
-  old key, which they can't use. Either the sharer makes one right after the change, or the
-  viewer's app subscribes only once the new key is in use. A trial with the Flutter kit and
-  the share part decides which, before the messages are fixed.
+- **A key frame must follow the change.** So a new viewer's app subscribes to the track only
+  once the new key is in use, and LiveKit then asks the sharer for a key frame. The sharer's
+  app says when that is, with `watch_sending`. The viewer's app subscribes 3 seconds after its
+  welcome at the latest, because that message is only a hint. In a trial with the Flutter kit
+  on one machine, the first picture came 109 to 170 ms after the change, with one key frame.
+  Subscribing before the change took 115 to 432 ms and two key frames. The share part has not
+  been tried yet.
 
 A new viewer sees the picture from the change on, and cannot decrypt anything sent before.
 
@@ -130,10 +135,9 @@ A new viewer sees the picture from the change on, and cannot decrypt anything se
 - It goes to the kit's key provider under `watch:<group id>`. The app attaches that name to
   the track itself, and checks it before it sends or shows anything.
 - On Linux under Wayland, the [share part](call-keys.md#sharing-from-a-separate-part) gets
-  this key instead of `null9 share v1`. All its other rules stay, and the one about the
-  messages of the call goes for this group too: before `watch_rejected` or
-  `watch_out_of_step`, the app waits until the share part has confirmed that it stopped, or
-  has ended.
+  this key instead of `null9 share v1`. All its other rules stay. When the sharer's app
+  can't go on with a group, it starts a new one with `watch_start`. Before that, it waits
+  until the share part has confirmed that it stopped, or has ended.
 - Each group has its own set of slots, and its own waits. The kit starts new tracks on the
   slot that was written last, whichever group it was for. So every track starts on the slot
   without a key, and the app moves it from there.
@@ -192,22 +196,22 @@ then neither watch nor join until they are let back in, or the call is over.
 
 ## Messages
 
-They work like those of [whispers](call-key-messages.md#whispers), and are written down there
-with the exact fields before the server's half is reviewed. In short:
+[Call key messages](call-key-messages.md#watching-a-share) has the exact fields. In short:
 
 | From | Message | Meaning |
 | --- | --- | --- |
 | Sharer | `watch_start` | A new group, alone in it |
-| Viewer | `watch_ask` | Which group, and a new key package |
+| Viewer | `watch_ask` | Which group, and a new key package. Also to begin again, when they can't follow it |
 | Server | `watch_offer` | To the sharer: this device asks, with its key package |
 | Server | `watch_offer_ended` | To the sharer: this device stopped asking, so a question about it goes away |
 | Sharer | `watch_let_in` | These key packages passed the checks |
 | Server | `watch_proposals`, `watch_commit`, `watch_welcome` | As for whispers |
 | Sharer | `watch_take_out` | This person may not watch this share any more |
-| Server | `watch_ended` | To a viewer, with the reason: the share ended, it is full, the sharer took them out, or they may not watch any more |
+| Server | `watch_ended` | With the reason, such as: the share ended, it is full, the sharer took them out, or they may not watch any more |
 | Viewer | `watch_ready` | They can use the new key |
 | Server | `watch_everyone_ready` | To the sharer: everyone who watched before is ready |
-| Anyone in it | `watch_leave`, `watch_rejected`, `watch_out_of_step`, `watch_resume` | As for whispers |
+| Sharer | `watch_sending` | The picture uses the new key. The server passes it to the new viewers |
+| Anyone in it | `watch_leave`, `watch_resume` | As for whispers |
 
 - `presence` gains the ids of the watch groups of each person who shares, so that an app
   knows what to ask for. It says nothing about who watches.

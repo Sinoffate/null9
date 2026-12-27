@@ -457,14 +457,15 @@ too. The window behind the sign says so.
   works out who is talking from the sound it decrypted, so the media server can't light up
   the wrong person.
 - **Between calls:** two people can verify each other once instead of in every call, as
-  the next section says. This is designed, but not built yet.
+  the next section says. The app has no page for it yet.
 
 Each code group is five bytes of the exported secret, read as a big-endian number,
 modulo 100,000, with leading zeros.
 
 ## Verifying a person once
 
-Not built yet. This is the design for
+The app keeps its device key, works out person codes and remembers devices as this section
+says. The pages where people compare codes and manage the list are still to come, in
 [#214](https://github.com/Sinoffate/null9/issues/214).
 
 ### How long a device key lives
