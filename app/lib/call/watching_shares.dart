@@ -10,6 +10,7 @@ import 'call_key_link.dart';
 import 'keys/api.dart';
 import 'received_shares.dart';
 import 'watch_agreement.dart';
+import 'watch_allowance.dart';
 import 'watch_connection.dart';
 import 'watching.dart';
 
@@ -70,6 +71,7 @@ class WatchingShares implements Watching, WatchHost {
 
   /// By channel, for those whose call we are not in.
   final _alone = <String, ShareConnection>{};
+  final _allowance = WatchAllowance();
   final _opened = <_Opened>[];
   int _count = 0;
 
@@ -122,6 +124,29 @@ class WatchingShares implements Watching, WatchHost {
     _connections();
     _show();
   }
+
+  /// How the voice of our call does, as [WatchAllowance.look] takes it. While it suffers,
+  /// shares of other channels pause.
+  void lookAtVoice({
+    required Duration now,
+    required Duration? delay,
+    required int received,
+    required int lost,
+  }) {
+    final before = _allowance.isPaused;
+    _allowance.look(
+      now: now,
+      delay: delay,
+      received: received,
+      lost: lost,
+      isWatching: _alone.isNotEmpty,
+    );
+    if (_allowance.isPaused == before) return;
+    _connections();
+    _show();
+  }
+
+  bool get _isPaused => _allowance.isPaused && _call != null;
 
   /// A picture came or went.
   void pictureChanged() => _show();
@@ -346,7 +371,7 @@ class WatchingShares implements Watching, WatchHost {
         () => server!.askToWatch(channelId),
         _show,
       );
-      _alone[channelId]!.update(watches);
+      _alone[channelId]!.update(_isPaused ? const [] : watches);
     }
   }
 
@@ -399,6 +424,10 @@ class WatchingShares implements Watching, WatchHost {
           _describe(server, one.channelId, viewer),
       ],
       hasPicture: watch != null && _receiverOf(watch)?.trackOf(watch) != null,
+      isPaused:
+          _isPaused &&
+          watch?.group != null &&
+          _call!.channelId != one.channelId,
     );
   }
 

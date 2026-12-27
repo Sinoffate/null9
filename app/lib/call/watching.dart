@@ -142,6 +142,7 @@ class WatchedShare {
     this.sharer,
     this.viewers = const [],
     this.hasPicture = false,
+    this.isPaused = false,
   });
 
   /// Tells it apart from others on this device, for as long as it is open.
@@ -162,4 +163,8 @@ class WatchedShare {
 
   /// Whether there is a picture now, and it is encrypted.
   final bool hasPicture;
+
+  /// Whether the picture waits because the voice of another call would suffer from it. It
+  /// comes back by itself.
+  final bool isPaused;
 }

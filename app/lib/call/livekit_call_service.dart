@@ -129,6 +129,7 @@ class LiveKitCallService implements CallService {
   SeparateShare? _separateShare;
   Future<SharePlace?> Function()? _askToShare;
   ShareAllowance _allowance = ShareAllowance();
+  final _clock = Stopwatch()..start();
   num _voiceReports = 0;
   String? _shareNotice;
 
@@ -294,6 +295,7 @@ class LiveKitCallService implements CallService {
     _openingFor = null;
     _checks = Timer.periodic(const Duration(seconds: 2), (_) {
       _measureDelay();
+      _lookAtVoice();
       _applyShareLimits();
       _applyNoiseRemoval();
       _lookAtMicrophone();
@@ -1147,6 +1149,37 @@ class LiveKitCallService implements CallService {
   }
 
   // Measuring
+
+  /// Has the shares of other channels make room when we stop hearing people well.
+  Future<void> _lookAtVoice() async {
+    final room = _room;
+    if (room == null || _keys == null) return;
+    var (received, lost) = (0, 0);
+    double? seconds;
+    try {
+      for (final report in await reportsOf(room)) {
+        final values = report.values;
+        if (report.type == 'candidate-pair') {
+          final time = values['currentRoundTripTime'] as num?;
+          if (time != null) seconds = max(seconds ?? 0, time.toDouble());
+        } else if (report.type == 'inbound-rtp' && values['kind'] == 'audio') {
+          received += (values['packetsReceived'] as num? ?? 0).toInt();
+          lost += (values['packetsLost'] as num? ?? 0).toInt();
+        }
+      }
+    } catch (_) {
+      return; // The connection is being rebuilt.
+    }
+    if (_room != room) return;
+    watching.lookAtVoice(
+      now: _clock.elapsed,
+      delay: seconds == null
+          ? null
+          : Duration(microseconds: (seconds * 1000000).round()),
+      received: received,
+      lost: lost,
+    );
+  }
 
   Future<void> _measureDelay() async {
     final pair = await _report(_microphone, 'candidate-pair');

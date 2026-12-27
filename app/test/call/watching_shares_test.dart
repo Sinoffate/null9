@@ -246,6 +246,49 @@ void main() {
     expect(call.receiver.watches, isEmpty);
   });
 
+  testWatching('pauses the picture when the voice of another call suffers', (
+    tester,
+  ) async {
+    var (now, received, lost) = (Duration.zero, 0, 0);
+    void hear(int looks, {required int losing}) {
+      for (var i = 0; i < looks; i++) {
+        now += const Duration(seconds: 2);
+        received += 100 - losing;
+        lost += losing;
+        watching.lookAtVoice(
+          now: now,
+          delay: const Duration(milliseconds: 30),
+          received: received,
+          lost: lost,
+        );
+      }
+    }
+
+    watching.useCall(_Call('elsewhere'));
+    await open(tester);
+    final there = alone['here']!..picture = _Picture();
+    pictureChanged();
+    hear(3, losing: 0);
+    expect((shown().hasPicture, shown().isPaused), (true, false));
+    hear(2, losing: 30);
+    expect(there.watches, isEmpty);
+    expect((shown().hasPicture, shown().isPaused), (false, true));
+    // We stay in the list of viewers all the while.
+    expect(there.isClosed, isFalse);
+    expect(server.sent, isNot(contains('watch_leave')));
+    hear(8, losing: 0);
+    expect(there.watches, hasLength(1));
+    expect((shown().hasPicture, shown().isPaused), (true, false));
+
+    // In the same call, the connection itself puts the voice first.
+    hear(2, losing: 30);
+    expect(shown().isPaused, isTrue);
+    final here = _Call('here');
+    watching.useCall(here);
+    expect(here.receiver.watches, hasLength(1));
+    expect(shown().isPaused, isFalse);
+  });
+
   testWatching('leaves the media server while it asks for keys again', (
     tester,
   ) async {
