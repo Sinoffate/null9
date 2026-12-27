@@ -3,7 +3,8 @@
 How someone can stream from OBS into a voice channel, with nobody but the people who watch
 able to see or hear it. This is the design. It builds on
 [call keys](call-keys.md#sharing-from-a-separate-part) and [watch keys](watch-keys.md), so read
-those first. It is for [#310](https://github.com/Sinoffate/null9/issues/310), and nothing here is built yet.
+those first. It is for [#310](https://github.com/Sinoffate/null9/issues/310), and in part
+built: the share part can receive a stream on Linux, without its sound. The app does not offer it yet.
 
 ## What people get
 
@@ -69,6 +70,7 @@ It is part of the share part, and runs only while the person has chosen Stream f
   the password is missing or wrong, if it has an `Origin` header, or if its `Host` is not our
   own address. No answer ever allows another origin.
 - It compares the password in constant time, and accepts only a few wrong ones in a minute.
+  A request without any does not count, or a page could keep OBS out by showing a picture from here.
 - It knows `POST` to one path, and `DELETE` of the stream that this made. The size of a request
   and the time for it are limited, and only one stream runs at a time. A second is refused, and
   doesn't replace the first.
@@ -117,10 +119,13 @@ The app can't make a ready-made picture smaller, so it says what to change in OB
 - It goes out as `screen_share_audio`, **from the same connection as the picture,** because WebRTC
   only keeps picture and sound together within one connection.
 - It has the key for the sound of shares, never the key of the picture or of a voice. The
-  share part gets it as a second set of slots.
+  share part gets it as a second set of slots. Other apps never try another key on it.
 - This changes two rules of the share part. Its token would also allow `screen_share_audio`, if the
   person has `speak` too, as for the sound of any share. And other apps would accept that one
   kind of sound from its connection, and open it only with that key.
+
+- OBS sends what the person put into their scene. The app warns them not to add Null9's own
+  sound there, because everyone would hear themselves.
 
 ## What has to change
 
@@ -136,7 +141,8 @@ Flathub. Android has no OBS.
 
 **A new library:** `str0m` (MIT or Apache-2.0) receives WebRTC. The kit can't give us frames
 without decoding them. It is written in Rust, does no input or output by itself, and is used with
-its `rust-crypto` part, which adds no second copy of a C library.
+its `rust-crypto` part, with [a small change](dependencies.md#must-be-fixed-before-a-release) so
+that it adds no other crypto library in C.
 
 ## How it is tested
 

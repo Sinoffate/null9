@@ -38,7 +38,11 @@ class Null9 extends StatelessWidget {
     builder: (_, _) => FileSettings(
       settings: settings,
       child: _app(
-        Palette.of(settings.look, showsRoleColours: settings.showsRoleColours),
+        Palette.of(
+          settings.look,
+          showsRoleColours: settings.showsRoleColours,
+          showsChannelLooks: settings.showsChannelLooks,
+        ),
       ),
     ),
   );

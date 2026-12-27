@@ -49,4 +49,24 @@ void main() {
     expect(VoiceSettings.fromJson(json).tones, tones);
     expect(VoiceSettings.fromJson({...json, 'tones': 7}).tones, isEmpty);
   });
+
+  test(
+    'a quiet voice opens the microphone, and the noise of a room does not',
+    () {
+      // Measured in calls: docs/voice-settings.md.
+      final threshold = const VoiceSettings().threshold;
+      expect(threshold, lessThan(0.03));
+      expect(threshold, greaterThan(0.01));
+    },
+  );
+
+  test('the first default gives way to the new one, but a choice stays', () {
+    double read(Map<String, Object?> json) =>
+        VoiceSettings.fromJson(json).threshold;
+    // Versions before this one saved it with any other choice.
+    expect(read(const {'threshold': 0.05}), const VoiceSettings().threshold);
+    expect(read(const {'threshold': 0.12}), 0.12);
+    final chosen = const VoiceSettings().withThreshold(0.05).toJson();
+    expect(read(chosen), 0.05);
+  });
 }

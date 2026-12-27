@@ -242,7 +242,7 @@ class _LookPageState extends State<LookPage> {
           },
           onChanged: (size) => _change(_look.copyWith(textSize: size)),
         ),
-        // These two are not part of a theme, which people share with others.
+        // These are not part of a theme, which people share with others.
         _Choice(
           label: 'Moving profile pictures',
           value: _settings.pictureMotion,
@@ -269,6 +269,16 @@ class _LookPageState extends State<LookPage> {
           subtitle: const Text("People's names have the color of their role."),
           value: _settings.showsRoleColours,
           onChanged: (isOn) => _settings.showsRoleColours = isOn,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show emoji and colors of channels'),
+          subtitle: const Text(
+            'Whoever manages a channel can choose them. Off shows every channel the '
+            'same.',
+          ),
+          value: _settings.showsChannelLooks,
+          onChanged: (isOn) => _settings.showsChannelLooks = isOn,
         ),
       ],
     );

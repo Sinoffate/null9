@@ -48,7 +48,7 @@ void main() {
 
   Future<void> open(WidgetTester tester) async {
     tester.view
-      ..physicalSize = const Size(1200, 1600)
+      ..physicalSize = const Size(1200, 1700)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -138,16 +138,22 @@ void main() {
     expect(settings.look, Look.standard);
   });
 
-  testWidgets('turns role colors off without changing the theme', (
-    tester,
-  ) async {
-    await open(tester);
-    final look = settings.look;
-    await tester.ensureVisible(find.text('Show role colors'));
-    await tapOn(tester, find.text('Show role colors'));
-    expect(settings.showsRoleColours, isFalse);
-    expect(settings.look, look);
-  });
+  testWidgets(
+    'turns off the colors of roles and channels, and keeps the theme',
+    (tester) async {
+      await open(tester);
+      final look = settings.look;
+      await tester.ensureVisible(find.text('Show role colors'));
+      await tapOn(tester, find.text('Show role colors'));
+      expect(settings.showsRoleColours, isFalse);
+      await tester.ensureVisible(
+        find.text('Show emoji and colors of channels'),
+      );
+      await tapOn(tester, find.text('Show emoji and colors of channels'));
+      expect(settings.showsChannelLooks, isFalse);
+      expect(settings.look, look);
+    },
+  );
 
   testWidgets('warns about colours that are hard to read', (tester) async {
     await open(tester);

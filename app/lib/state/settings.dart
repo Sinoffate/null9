@@ -100,6 +100,13 @@ class Settings extends ChangeNotifier {
     motion == PictureMotion.pointedAt ? null : motion.name,
   );
 
+  static const _channelLooks = 'look.channel_looks';
+
+  /// Whether channels have the emoji and colour that someone chose for them.
+  bool get showsChannelLooks => choice<bool>(_channelLooks) ?? true;
+  set showsChannelLooks(bool shows) =>
+      setChoice(_channelLooks, shows ? null : false);
+
   /// The themes that the person saved, oldest first.
   List<Look> get themes => _themes;
 
