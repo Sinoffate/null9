@@ -22,8 +22,12 @@ The first version of the app, for testing calls between a few people.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
 - Put headings, lines and gaps between channels to sort a long list.
+- Change everything about a channel in one window: its name, what it is for, its look, its
+  group and its sound. It is in the channel's menu and at the top of the open channel.
 - Give a channel an emoji and its icon a color. You can hide them for yourself.
 - Make private channels, and put channels in groups that share their permissions.
+- Choose the bitrate of a voice channel, and whether it is for talking or for music. It is
+  in the advanced settings of a new channel, and you can change it later.
 - Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
@@ -40,8 +44,15 @@ The first version of the app, for testing calls between a few people.
 - Click a voice channel to join it, and click another one to move there, as muted as you
   were. A right click, or a long press on a phone, opens it without joining.
 - Stay in a voice channel while you read and write elsewhere.
+- Pick a profile picture, still or moving, and write a few words about yourself. Click
+  someone's picture or their name in the people list to see their profile. Moving pictures
+  play when you point at them, always or never, as you choose.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
+- Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
+  night city or northern lights. Change the scene and its color, or turn it off.
+- Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
+  same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
@@ -65,8 +76,9 @@ The first version of the app, for testing calls between a few people.
 - See who can read the open channel, online and offline, in a list on the right. Make it
   wider or narrower by its edge, or close it.
 - Give roles a color. People's names have the color of their highest role that has one.
-- See who is in each voice channel, and who shares a screen there.
-- See who is talking, and change how loud each person is for you.
+- See who is in each voice channel, who is talking, and who shares a screen there, without
+  joining. You hear them only once you join.
+- Change how loud each person in a call is for you.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows
@@ -80,6 +92,9 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- Share sound too: switch it on in the share window. With a window, viewers hear only its
+  program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
+  how loud each share is for them, with the speaker icon above it. Windows needs version 2004 or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
@@ -91,6 +106,8 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- Choose on the Updates page whether you get stable versions, or test versions with the newest
+  changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
 
 ### For people who run a server

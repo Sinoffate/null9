@@ -85,6 +85,7 @@ sealed class LiveUpdate {
         final Json message => Message.fromJson(message),
         _ => null,
       },
+      userId: json['user_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -126,6 +127,11 @@ sealed class LiveUpdate {
           },
       },
     ),
+    'talking' => LiveTalking(json['server_id'] as String, {
+      for (final MapEntry(key: channelId, value: people)
+          in (json['channels'] as Json).entries)
+        channelId: {for (final id in people as List) id as String},
+    }),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
     'call_removed' => _moderated(json, CallModeration.takenOut),
@@ -165,6 +171,14 @@ class LivePresence extends LiveUpdate {
 
   /// By channel, and then by the id of the stream.
   final Map<String, Map<String, LiveStream>> streams;
+}
+
+/// Who is talking in each call of a server, by channel.
+class LiveTalking extends LiveUpdate {
+  const LiveTalking(this.serverId, this.channels);
+
+  final String serverId;
+  final Map<String, Set<String>> channels;
 }
 
 enum CallModeration { muted, unmuted, takenOut, letIn, moved }
@@ -209,12 +223,16 @@ class LiveEvent extends LiveUpdate {
     required this.seq,
     required this.kind,
     this.message,
+    this.userId,
   });
 
   final String serverId;
   final int seq;
   final String kind;
   final Message? message;
+
+  /// Whom it is about, if it is about someone.
+  final String? userId;
 }
 
 /// Too much was missed: load the server again.
@@ -321,8 +339,8 @@ class LiveUpdates {
     _socket = null;
   }
 
-  /// Sends something about the keys of a call. Without a connection it is lost, and the
-  /// call catches up after the next [LiveReady].
+  /// Sends something about a call. Without a connection it is lost, and the call catches up
+  /// after the next [LiveReady].
   void send(Json message) {
     if (status.value.isConnected) _socket?.send(jsonEncode(message));
   }

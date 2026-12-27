@@ -6,6 +6,7 @@ import 'noise_removal.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
 import 'streaming.dart';
+import 'voice_sound.dart';
 import 'watching.dart';
 
 /// Everything the app needs from a call.
@@ -53,6 +54,10 @@ abstract interface class CallService {
   /// Chooses how to take noise out of the microphone, for this call and later ones.
   Future<void> setNoiseSuppression(NoiseSuppression choice);
 
+  /// Sets how the channel wants voices sent, for this call and later ones. With music, no
+  /// noise is taken out, whatever [setNoiseSuppression] says.
+  Future<void> setSound(VoiceSound sound);
+
   /// How loud the microphone is, from 0 to 1, about every 20 ms during a call.
   /// It keeps going while the microphone is closed or muted, and stays on this
   /// device.
@@ -85,11 +90,16 @@ abstract interface class CallService {
   /// Shares at most [height] lines, or the full size if that is null. Sends at most
   /// [maxKbps] kilobits per second, if that is given. Where the desktop offers what to
   /// share, this completes once the person has chosen.
+  ///
+  /// With [withSound], what the computer plays goes along: only the program of a shared
+  /// window, or else everything but Null9 itself. If that does not work, the picture goes
+  /// on alone, and [CallState.shareNotice] says why.
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
     int? height,
     int? maxKbps,
+    bool withSound = false,
   });
   Future<void> stopShare();
 
@@ -175,6 +185,7 @@ class CallState {
     this.maySpeak = true,
     this.microphoneProblem,
     this.isMicrophoneOpen = false,
+    this.isForMusic = false,
     this.delay,
     this.people = const [],
     this.shares = const [],
@@ -184,6 +195,7 @@ class CallState {
     this.notice,
     this.trouble,
     this.shareNotice,
+    this.isSharingSound = false,
   });
 
   final CallPhase phase;
@@ -199,6 +211,9 @@ class CallState {
 
   /// Whether others hear what this device's microphone picks up now.
   final bool isMicrophoneOpen;
+
+  /// Whether the channel wants music, so that no noise is taken out.
+  final bool isForMusic;
 
   /// How long a packet takes to reach the server and come back, once known.
   final Duration? delay;
@@ -227,8 +242,11 @@ class CallState {
   /// Set beside [notice] when the call ended because of its encryption.
   final CallTrouble? trouble;
 
-  /// Why the last share ended by itself. Null once there is another one.
+  /// Why the last share ended by itself, or lost its sound. Null once there is another one.
   final String? shareNotice;
+
+  /// Whether the sound goes along with what this person shares.
+  final bool isSharingSound;
 }
 
 @immutable

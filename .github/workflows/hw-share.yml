@@ -1,0 +1,36 @@
+name: Hardware share
+
+on:
+  pull_request:
+    paths: ["app/native/hw_share/**", ".github/workflows/hw-share.yml"]
+  push:
+    branches: [main]
+    paths: ["app/native/hw_share/**", ".github/workflows/hw-share.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake -S app/native/hw_share -B out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build out --config Release
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hw-share-test
+          path: out/Release/hw-share-test.exe
+          if-no-files-found: error
+          retention-days: 90
+      # This machine has no graphics card, so it tests with Windows' own encoder.
+      - name: Test
+        run: out/Release/hw-share-test.exe

@@ -11,15 +11,17 @@ import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/models.dart';
+import '../permissions/navigation.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
+import '../profiles/person_picture.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'arrange_channels.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
-import 'parts.dart';
+import 'channel_settings.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
 import 'trust_sign.dart';
@@ -285,16 +287,23 @@ class _ChannelListState extends State<ChannelList> {
       Group? group,
     ) => [
       if (channel.may('manage_channels')) ...[
+        (
+          'Settings for ${channel.name}',
+          () => unawaited(
+            showChannelSettings(
+              context,
+              session,
+              channel,
+              open: ServerNavigation.of(context),
+            ),
+          ),
+        ),
         ...arrangers(Place.channel(channel.id), channel.name),
         if (server.groups.isNotEmpty)
           (
             'Move ${channel.name} to a group',
             () => _arrange((it) => it.chooseGroup(channel)),
           ),
-        (
-          'Change the look of ${channel.name}',
-          () => unawaited(showChannelLook(context, session, channel)),
-        ),
       ],
       ...makers(group),
       if (maySpace(group))
@@ -404,7 +413,7 @@ class _ChannelListState extends State<ChannelList> {
                 ListenableBuilder(
                   listenable: Listenable.merge([
                     session.codeChecks,
-                    session.calls.state,
+                    session.talking,
                   ]),
                   builder: (_, _) => _CallerRow(
                     session: session,
@@ -413,6 +422,7 @@ class _ChannelListState extends State<ChannelList> {
                     colour: palette.roleOnList(session.colourRoleOf(id)?.color),
                     caller: caller,
                     channel: channel,
+                    isTalking: session.isTalkingIn(channel.id, id),
                     sign: _signOf(channel, id),
                   ),
                 ),
@@ -800,6 +810,7 @@ class _CallerRow extends StatelessWidget {
     required this.colour,
     required this.caller,
     required this.channel,
+    required this.isTalking,
     this.sign,
   });
 
@@ -811,6 +822,7 @@ class _CallerRow extends StatelessWidget {
   final Color? colour;
   final Caller caller;
   final Channel channel;
+  final bool isTalking;
 
   /// Null outside this person's own call.
   final _CallerSign? sign;
@@ -826,6 +838,7 @@ class _CallerRow extends StatelessWidget {
       label: [
         name,
         'in ${channel.name}',
+        if (isTalking) 'talking',
         ?this.sign?.words,
         if (caller.isSharing) 'sharing a screen',
         if (caller.isMuted) 'muted by a moderator',
@@ -833,11 +846,24 @@ class _CallerRow extends StatelessWidget {
       ].join(', '),
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(38, 3, 8, 3),
+        padding: const EdgeInsets.fromLTRB(35, 0, 8, 0),
         child: Row(
-          spacing: 8,
+          spacing: 5,
           children: [
-            Avatar(id: id, name: name, size: 22),
+            // The ring takes its room all the time, so that nothing moves.
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border.all(
+                  width: 2,
+                  color: isTalking ? palette.listAccent : Colors.transparent,
+                ),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: PersonPicture(id: id, name: name, size: 22),
+              ),
+            ),
             Expanded(
               child: Row(
                 spacing: 6,

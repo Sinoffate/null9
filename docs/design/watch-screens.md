@@ -17,7 +17,8 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
   channel's page. It never joins voice. The channel's own row does that.
 - Someone who may not join the channel gets no button.
 - For someone in that call, the button does the same, and they stay in the call.
-- People outside the call still don't see who is talking in it, also while they watch.
+- People outside the call see who is talking in it, in the list of channels, also while they
+  watch. They don't hear it.
 - A screen reader says "Watch Mako's screen".
 
 ## Watching
@@ -33,6 +34,11 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 | "Stop watching" | Closes the picture. The person is off the list within about 4 seconds |
 | "4 viewers" above the picture | Shows or hides the list. Whether it is open is remembered |
 
+- **Volume** is an icon beside the other buttons of the picture while the share has sound. It
+  opens like [the details](main-screens.md#the-details-of-a-stream), with a button that
+  silences the share and a slider up to 200%. It changes only what this person hears.
+- It is also in full screen and in a window of its own. The volume is kept for the person who
+  shares, so it holds for their next share too.
 - **The list** has one row for each device, with "In voice" or "Only watching". "Only
   watching" is also right for someone who is in another call.
 - It counts the viewers, the person themselves included, and not the one who shares.
@@ -68,6 +74,7 @@ streams can be open, from one channel or several. The Null9 server sets that lim
   back.
 - The viewers, or the chat of a stream, stand only beside the large one. Everywhere else the
   viewers are behind [the icon for the details](main-screens.md#the-details-of-a-stream).
+- Each has its own volume above its picture, so that one can be silent while another is heard.
 - One that is in a window of its own leaves its room to the others. A line above them says
   where it is, with "Show it here".
 - On a phone they stand below each other. A stream with its chat has no room for the small
@@ -118,6 +125,12 @@ streams can be open, from one channel or several. The Null9 server sets that lim
 ![The share window says who can watch](desktop-watch-before-sharing.png)
 
 - The window says this each time, before sharing starts, with the name of the channel.
+
+- **"Share sound too"** is a switch in the same window. It is off at first, and later as the
+  person left it. Below it stands whose sound viewers hear: that of the window's program, or of
+  everything but Null9. Someone who may not speak does not get the switch.
+- While sound goes along, the call panel says "You share your screen and sound". If it stops
+  working, the share goes on without it and a message says so.
 
 ![The number of viewers in the call panel, and the list](desktop-watch-viewers.png)
 

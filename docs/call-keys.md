@@ -330,8 +330,8 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | --- | --- |
 | App | Start: its name in the call, size and speed limits. The desktop then asks the person |
 | App | Or, for [a stream from OBS](obs-streams.md): the same, then the port and the password to wait with |
-| App | Connect: address and token. The first time, and again after the connection broke |
-| App | A key for a slot. Use this slot, or the one without a key. Overwrite this slot |
+| App | Connect: address and token, and for a stream with sound the name of its track. The first time, and again after the connection broke |
+| App | A key for a slot, and for a stream with sound another one for that. Use this slot, or the one without a key. Overwrite this slot |
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
 | Share part | Did what the message with this number asked |
@@ -682,6 +682,8 @@ The server must:
   sizes. LiveKit reads a loudness value from each audio packet, so turning off quiet
   detection would not hide this. The app sends voice at a constant bitrate, which hides
   what packet sizes reveal. See [voice settings](voice-settings.md).
+- **People who can see the channel** can see who is in its call and who is talking, also
+  without joining. They can't hear it. The Null9 server passes this on and keeps none of it.
 - **A member faking another member.** Everyone in a call can work out every sender's
   key, so someone who also controls the media server could fake another member's audio
   or share.

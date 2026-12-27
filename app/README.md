@@ -114,6 +114,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/theme/` turns the few choices in a `Look` into every colour and size. No screen has
   colours of its own, apart from the squares with people's initials. Text stays readable
   whatever the look asks for.
+  `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
+  the palette made for it, and a test reads every dot of every scene.
 - `lib/api/` talks to the Null9 server. Only `http_null9_api.dart` and `live_updates.dart`
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
@@ -144,6 +146,10 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
   time and camera out of photos before they are sent, or has the person decide.
+- `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
+  picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
+  not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
+  check who someone is, use the plain `Avatar`, because anyone can copy a picture.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
@@ -153,10 +159,11 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
-- `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
+- `lib/sounds/` plays the sounds for muting, deafening and joining, past
+  the call and to the person only.
   `tones.dart` works out the built-in ones, so there are no sound files. People can pick
   another one or a WAV file of their own for each, which `own_sounds.dart` copies into the
-  app's folder on that device. None can be made silent alone, because hearing "mute" but not
+  app's folder on that device. Those for muting and deafening can't be made silent alone, because hearing "mute" but not
   "unmute" would mislead. Phones have none.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
@@ -195,6 +202,16 @@ A theme is a JSON file of at most 64 KB, and "Share as a file" writes one:
 
 Themes come from strangers, so `lib/theme/theme_file.dart` refuses a file with anything
 missing, unknown or out of place. A new field needs a new version number.
+
+A theme with a backdrop or with `raised` corners is version 2. A backdrop is one more part:
+
+```json
+"backdrop": { "scene": "city", "color": "#d81b60" }
+```
+
+`scene` is the name of a drawing in `lib/theme/backdrop.dart`, never a picture or an
+address. A theme with neither is still written as version 1, so that older versions of the
+app can read it.
 
 ## Patch notes
 
@@ -235,7 +252,7 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
 there.
 
-The sounds for muting have a test that plays them, where PulseAudio runs:
+These sounds have a test that plays them, where PulseAudio runs:
 
 ```sh
 NULL9_TEST_PULSE=1 flutter test test/sounds
@@ -312,7 +329,8 @@ export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 ```
 
 `integration_test/stream_windows_test.dart` opens a stream in real windows, on Windows or on
-Linux with X11. It needs a sound system, but no server. The windows for streams in
+Linux with X11. It needs a sound system, but no server. A virtual screen also needs a window
+manager, such as openbox, or no window can fill the screen. The windows for streams in
 `windows/runner` use two functions that Flutter does not document yet. Run this test on
 Windows after every change of the Flutter version.
 

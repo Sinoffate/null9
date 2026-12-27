@@ -15,8 +15,9 @@ import 'watching_view.dart';
 
 const _gap = 12.0;
 
-/// A picture less wide than this shows too little, so the page scrolls instead.
-const _leastWidth = 240.0;
+/// A picture less wide than this shows too little and has no room for its name beside the
+/// buttons, so the page scrolls instead.
+const _leastWidth = 300.0;
 
 /// How many columns make the pictures of [count] shares the largest in [room], and how wide
 /// a tile is then. Each has [above] over its picture.

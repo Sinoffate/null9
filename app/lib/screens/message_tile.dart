@@ -10,6 +10,7 @@ import '../message_body/message_body.dart';
 import '../message_body/message_copying.dart';
 import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
+import '../profiles/person_picture.dart';
 import '../reactions/reaction_dialogs.dart';
 import '../reactions/reaction_row.dart';
 import '../state/session.dart';
@@ -257,7 +258,13 @@ class MessageFrame extends StatelessWidget {
       children: [
         // Its letter is no part of what someone copies.
         SelectionContainer.disabled(
-          child: Avatar(id: authorId, name: name),
+          child: PersonPicture(
+            id: authorId,
+            name: name,
+            opensProfile: true,
+            // The list of people leads there too.
+            takesFocus: false,
+          ),
         ),
         const SizedBox(width: 14),
         Expanded(

@@ -20,10 +20,16 @@ class NoiseRemoval {
 
   NoiseSuppression choice = NoiseSuppression.strong;
 
-  /// Call this before the microphone opens, and after changing [choice] in a call.
+  /// The call is for music, which both ways of removing noise would damage.
+  bool isForMusic = false;
+
+  NoiseSuppression get _inUse => isForMusic ? NoiseSuppression.off : choice;
+
+  /// Call this before the microphone opens, and after changing [choice] or [isForMusic] in
+  /// a call.
   void start() {
     cleaner.stop();
-    if (choice == NoiseSuppression.strong && cleaner.isSupported) {
+    if (_inUse == NoiseSuppression.strong && cleaner.isSupported) {
       cleaner.start();
     }
   }
@@ -32,7 +38,7 @@ class NoiseRemoval {
 
   /// Whether WebRTC's own suppression should run. Never together with the strong one,
   /// because cleaning a voice twice harms it.
-  bool get isBuiltIn => switch (choice) {
+  bool get isBuiltIn => switch (_inUse) {
     NoiseSuppression.off => false,
     NoiseSuppression.builtIn => true,
     NoiseSuppression.strong => switch (cleaner.status) {

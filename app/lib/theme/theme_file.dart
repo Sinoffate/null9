@@ -24,8 +24,13 @@ const _tooLarge = ThemeFileException('This file is too large for a theme.');
 String writeTheme(Look look) =>
     const JsonEncoder.withIndent('  ').convert(themeToJson(look));
 
+/// Whether [look] uses something that came with version 2 of the file.
+bool _isNew(Look look) =>
+    look.scene != Scene.none || look.corners == Corners.raised;
+
+/// A theme that uses nothing new stays readable for older versions of the app.
 Map<String, Object> themeToJson(Look look) => {
-  'null9_theme': 1,
+  'null9_theme': _isNew(look) ? 2 : 1,
   'name': look.name,
   'colors': {
     'list': writeColour(look.list),
@@ -39,6 +44,11 @@ Map<String, Object> themeToJson(Look look) => {
     'corners': look.corners.name,
     'text_size': look.textSize.name,
   },
+  if (look.scene != Scene.none)
+    'backdrop': {
+      'scene': look.scene.name,
+      'color': writeColour(look.sceneColour),
+    },
 };
 
 /// Collects a theme file, and stops as soon as it is too large.
@@ -63,18 +73,19 @@ Look readTheme(List<int> bytes) {
 }
 
 Look themeFromJson(Object? json) {
-  if (json case {'null9_theme': final int version} when version > 1) {
+  if (json case {'null9_theme': final int version} when version > 2) {
     throw const ThemeFileException(
       'This theme needs a newer version of Null9.',
     );
   }
-  final theme = _fields(json, const {
+  final hasScene = json is Map && json.containsKey('backdrop');
+  final theme = _fields(json, {
     'null9_theme',
     'name',
     'colors',
     'layout',
+    if (hasScene) 'backdrop',
   });
-  if (theme['null9_theme'] != 1) throw _notATheme;
   final colours = _fields(theme['colors'], const {
     'list',
     'background',
@@ -87,18 +98,27 @@ Look themeFromJson(Object? json) {
     'corners',
     'text_size',
   });
-  Color colour(String name) {
-    final text = colours[name];
+  final backdrop = hasScene
+      ? _fields(theme['backdrop'], const {'scene', 'color'})
+      : null;
+  Color colour(String name, [Map<String, Object?>? from]) {
+    final text = (from ?? colours)[name];
     return (text is String ? readColour(text) : null) ?? (throw _notATheme);
   }
 
-  T choice<T extends Enum>(String name, List<T> choices) =>
-      choices.where((choice) => choice.name == layout[name]).firstOrNull ??
+  T choice<T extends Enum>(
+    String name,
+    List<T> choices, [
+    Map<String, Object?>? from,
+  ]) =>
+      choices
+          .where((choice) => choice.name == (from ?? layout)[name])
+          .firstOrNull ??
       (throw _notATheme);
 
   final name = theme['name'];
   if (name is! String || themeNameProblem(name) != null) throw _notATheme;
-  return Look(
+  final look = Look(
     name: name,
     list: colour('list'),
     background: colour('background'),
@@ -109,6 +129,16 @@ Look themeFromJson(Object? json) {
     corners: choice('corners', Corners.values),
     textSize: choice('text_size', TextSize.values),
   );
+  final Look whole;
+  if (backdrop == null) {
+    whole = look;
+  } else {
+    final scene = choice('scene', Scene.values, backdrop);
+    if (scene == Scene.none) throw _notATheme;
+    whole = look.copyWith(scene: scene, sceneColour: colour('color', backdrop));
+  }
+  if (theme['null9_theme'] != (_isNew(whole) ? 2 : 1)) throw _notATheme;
+  return whole;
 }
 
 /// The fields of [json], which must be exactly [names].

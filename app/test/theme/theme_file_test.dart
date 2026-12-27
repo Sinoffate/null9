@@ -18,6 +18,11 @@ void main() {
     textSize: TextSize.large,
   );
 
+  final drawn = mine.copyWith(
+    scene: Scene.city,
+    sceneColour: const Color(0xFF102030),
+  );
+
   Look read(String text) => readTheme(utf8.encode(text));
   Matcher refuses([String about = 'not a Null9 theme']) => throwsA(
     isA<ThemeFileException>().having(
@@ -27,17 +32,39 @@ void main() {
     ),
   );
 
-  /// [mine] as a file, after [change].
-  String changed(void Function(Map<String, dynamic> json) change) {
-    final json = jsonDecode(writeTheme(mine)) as Map<String, dynamic>;
+  /// [look] as a file, after [change].
+  String changed(
+    void Function(Map<String, dynamic> json) change, [
+    Look look = mine,
+  ]) {
+    final json = jsonDecode(writeTheme(look)) as Map<String, dynamic>;
     change(json);
     return jsonEncode(json);
   }
 
+  String redrawn(void Function(Map<String, dynamic> backdrop) change) =>
+      changed(
+        (json) => change(json['backdrop'] as Map<String, dynamic>),
+        drawn,
+      );
+
   test('reads back what it wrote', () {
-    for (final look in [mine, ...Look.readyMade]) {
+    for (final look in [
+      mine,
+      drawn,
+      mine.copyWith(corners: Corners.raised),
+      drawn.copyWith(corners: Corners.raised),
+      ...Look.readyMade,
+    ]) {
       expect(read(writeTheme(look)), look);
     }
+  });
+
+  test('stays readable for older apps when it has no backdrop', () {
+    final json = jsonDecode(writeTheme(mine)) as Map<String, dynamic>;
+    expect(json['null9_theme'], 1);
+    expect(json, isNot(contains('backdrop')));
+    expect(jsonDecode(writeTheme(drawn))['null9_theme'], 2);
   });
 
   final hostile = <String, String>{
@@ -72,6 +99,31 @@ void main() {
     ),
     'version 0': changed((json) => json['null9_theme'] = 0),
     'a version as text': changed((json) => json['null9_theme'] = '1'),
+    'a backdrop in version 1': changed(
+      (json) => json['null9_theme'] = 1,
+      drawn,
+    ),
+    'version 2 with nothing new': changed((json) => json['null9_theme'] = 2),
+    'raised corners in version 1': changed(
+      (json) => json['layout']['corners'] = 'raised',
+    ),
+    'a backdrop as text': changed((json) => json['backdrop'] = 'city', drawn),
+    'an unknown backdrop': redrawn((backdrop) => backdrop['scene'] = 'beach'),
+    'a backdrop that is none': redrawn(
+      (backdrop) => backdrop['scene'] = 'none',
+    ),
+    'a backdrop by address': redrawn(
+      (backdrop) => backdrop['scene'] = 'https://a.example/a.png',
+    ),
+    'a backdrop with more in it': redrawn(
+      (backdrop) => backdrop['image'] = 'a.png',
+    ),
+    'a backdrop without a colour': redrawn(
+      (backdrop) => backdrop.remove('color'),
+    ),
+    'a see-through backdrop': redrawn(
+      (backdrop) => backdrop['color'] = '#00102030',
+    ),
     'deep nesting': '[' * 60000,
   };
   for (final MapEntry(key: name, value: text) in hostile.entries) {
@@ -83,7 +135,7 @@ void main() {
   });
 
   test('says when a theme needs a newer app', () {
-    final later = changed((json) => json['null9_theme'] = 2);
+    final later = changed((json) => json['null9_theme'] = 3);
     expect(() => read(later), refuses('newer version'));
   });
 

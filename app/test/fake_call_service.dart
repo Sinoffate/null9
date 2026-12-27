@@ -7,6 +7,7 @@ import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/streaming.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/watching.dart';
 
 /// Remembers what the person asked for, and shows what a test says.
@@ -48,6 +49,9 @@ class FakeWatching implements Watching {
   StreamDetails? details;
   @override
   Stream<StreamDetails?> detailsOf(WatchedShare share) => Stream.value(details);
+  @override
+  void setVolume(WatchedShare share, double volume) =>
+      asked.add('volume ${share.id} $volume');
   @override
   void answer(ShareDevice device, {required bool mayWatch}) =>
       asked.add('answer ${device.identity} $mayWatch');
@@ -110,7 +114,11 @@ class FakeStreaming implements Streaming {
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
   FakeCallService({
-    this.shareSupport = const ShareSupport(screens: true, windows: true),
+    this.shareSupport = const ShareSupport(
+      screens: true,
+      windows: true,
+      sound: true,
+    ),
   });
 
   @override
@@ -141,9 +149,11 @@ class FakeCallService implements CallService {
   int? sharedFrameRate;
   int? sharedHeight;
   int? sharedKbps;
+  bool? isSharedWithSound;
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
+  VoiceSound sound = const VoiceSound();
   final volumes = <String, double>{};
 
   /// The code to compare with someone, by the id of their connection.
@@ -188,6 +198,7 @@ class FakeCallService implements CallService {
       isDeafened: deafened,
       microphoneProblem: microphoneProblem,
       isMicrophoneOpen: microphoneOpen && !muted && microphoneProblem == null,
+      isForMusic: sound.isForMusic,
       people: const [me],
       notPrivate: null,
     );
@@ -233,6 +244,7 @@ class FakeCallService implements CallService {
       maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
+      isForMusic: sound.isForMusic,
       delay: old.delay,
       people: people ?? old.people,
       shares: shares ?? old.shares,
@@ -298,6 +310,13 @@ class FakeCallService implements CallService {
   }
 
   @override
+  Future<void> setSound(VoiceSound sound) async {
+    this.sound = sound;
+    // As in a real call, nothing changes on screen before there is one.
+    if (state.value.phase != CallPhase.idle) _change();
+  }
+
+  @override
   Future<void> limitShare(ShareLimits limits) async => shareLimits = limits;
 
   @override
@@ -331,12 +350,14 @@ class FakeCallService implements CallService {
     required int frameRate,
     int? height,
     int? maxKbps,
+    bool withSound = false,
   }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
     sharedHeight = height;
     sharedKbps = maxKbps;
+    isSharedWithSound = withSound;
     _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),

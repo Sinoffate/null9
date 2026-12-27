@@ -183,6 +183,8 @@ void main() {
     WatchPhase phase = WatchPhase.watching,
     WatchEnd? end,
     bool hasPicture = true,
+    bool hasSound = false,
+    double volume = 1,
     bool isPaused = false,
     int id = 1,
     String user = 'mako',
@@ -200,6 +202,8 @@ void main() {
         viewers ??
         [_device('tess', isInCall: true), _device('dax'), _device('ann')],
     hasPicture: hasPicture,
+    hasSound: hasSound,
+    volume: volume,
     isPaused: isPaused,
   );
 
@@ -211,6 +215,9 @@ void main() {
     watching().state.value = WatchState(watched: watched, own: own);
     await tester.pumpAndSettle();
   }
+
+  Finder volumeOf(String name) =>
+      find.bySemanticsLabel("Volume of $name's screen");
 
   /// Presses "Watch", and shows what comes of it.
   Future<void> watch(WidgetTester tester, WatchedShare share) async {
@@ -269,6 +276,43 @@ void main() {
       expect(find.text('Viewers, 3'), findsNothing);
       await tapOn(tester, find.text('3 viewers'));
       expect(find.text('Viewers, 3'), findsOneWidget);
+    });
+
+    _testDesktop('chooses how loud the sound of a share is', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await present(tester);
+      await watch(tester, share());
+      expect(find.byType(Slider), findsNothing);
+      expect(find.textContaining('You hear nobody'), findsOneWidget);
+
+      await show(tester, [share(hasSound: true)]);
+      await tapOn(tester, volumeOf('Mako'));
+      expect(find.textContaining('only what is shared'), findsOneWidget);
+      expect(
+        find.semantics.byLabel("Volume of Mako's screen, for you"),
+        findsOne,
+      );
+      expect(find.text('100%'), findsOneWidget);
+      await tester.drag(find.byType(Slider), const Offset(60, 0));
+      final asked = watching().asked.last;
+      expect(asked, startsWith('volume 1 '));
+      expect(double.parse(asked.split(' ').last), greaterThan(1));
+
+      await tapOn(tester, find.byTooltip('Silence this share'));
+      expect(watching().asked.last, 'volume 1 0.0');
+      await show(tester, [share(hasSound: true, volume: 0)]);
+      expect(find.text('0%'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Hear this share'));
+      expect(watching().asked.last, 'volume 1 1.0');
+
+      // Never louder than it was.
+      await show(tester, [share(hasSound: true, volume: 0.2)]);
+      await tapOn(tester, find.byTooltip('Silence this share'));
+      await show(tester, [share(hasSound: true, volume: 0)]);
+      await tapOn(tester, find.byTooltip('Hear this share'));
+      expect(watching().asked.last, 'volume 1 0.2');
+      handle.dispose();
     });
 
     _testDesktop('keeps watching while they read, and finds the way back', (
@@ -424,9 +468,9 @@ void main() {
     });
 
     final three = [
-      share(),
-      share(id: 2, user: 'dax', name: 'Dax'),
-      share(id: 3, user: 'tess', name: 'Tess'),
+      share(hasSound: true),
+      share(id: 2, user: 'dax', name: 'Dax', hasSound: true),
+      share(id: 3, user: 'tess', name: 'Tess', hasSound: true),
     ];
 
     _testDesktop('sees several at once, and one of them large', (tester) async {
@@ -498,6 +542,26 @@ void main() {
       expect(find.text('Viewers, 3'), findsOneWidget);
     });
 
+    _testDesktop('gives each of several its own volume', (tester) async {
+      final handle = tester.ensureSemantics();
+      final system = FakeWindows(tester);
+      await open(tester, windows: StreamWindows(system));
+      await present(tester);
+      await show(tester, [
+        share(hasSound: true),
+        share(id: 2, user: 'dax', name: 'Dax', hasSound: true, volume: 0.5),
+        share(id: 3, user: 'tess', name: 'Tess'),
+      ]);
+      await tapOn(tester, find.text('Watching 3 screens'));
+      expect(volumeOf('Mako'), findsOneWidget);
+      expect(volumeOf('Tess'), findsNothing);
+      await tapOn(tester, volumeOf('Dax'));
+      expect(find.text('50%'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Silence this share'));
+      expect(watching().asked.last, 'volume 2 0.0');
+      handle.dispose();
+    });
+
     _testDesktop('puts one of several in its own window', (tester) async {
       final system = FakeWindows(tester);
       await open(tester, windows: StreamWindows(system));
@@ -565,8 +629,19 @@ void main() {
         await open(tester, size: _phone, text: text);
         await present(tester);
         await tester.ensureVisible(button('Watch'));
-        await watch(tester, share());
+        await watch(tester, share(hasSound: true));
         expect(find.text('picture 1'), findsOneWidget);
+        await tapOn(tester, find.byIcon(Icons.volume_up_outlined));
+        expect(find.byType(Slider), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await tapOn(tester, find.byIcon(Icons.volume_up_outlined).first);
+        expect(find.byType(Slider), findsNothing);
+        // Large text leaves little room, so it may have to scroll.
+        await tester.ensureVisible(
+          find.text('Viewers, 3', skipOffstage: false),
+        );
+        await tester.pumpAndSettle();
         expect(find.text('Viewers, 3'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await expectLater(tester, meetsGuideline(textContrastGuideline));
@@ -687,6 +762,49 @@ void main() {
       expect(watching().asked.last, 'answer dax:1 true');
       await show(tester, [], own: own());
       expect(find.textContaining('watch your screen?'), findsNothing);
+    });
+
+    _testDesktop('shares the sound too, and finds the switch as it was', (
+      tester,
+    ) async {
+      Finder sound() => find.byType(SwitchListTile);
+      Future<void> pick() async {
+        await tapOn(tester, button('Share'));
+        await tapOn(tester, find.text('Notes'));
+      }
+
+      await open(tester);
+      await join(tester);
+      await pick();
+      expect(tester.widget<SwitchListTile>(sound()).value, isFalse);
+      await tapOn(tester, sound());
+      await tapOn(tester, find.text('Share Notes'));
+      expect(calls.isSharedWithSound, isTrue);
+
+      await calls.stopShare();
+      await tester.pumpAndSettle();
+      await pick();
+      expect(tester.widget<SwitchListTile>(sound()).value, isTrue);
+      await tapOn(tester, sound());
+      await tapOn(tester, find.text('Share Notes'));
+      expect(calls.isSharedWithSound, isFalse);
+    });
+
+    _testDesktop('sees that the sound goes along', (tester) async {
+      await open(tester);
+      await start(tester, own());
+      expect(find.text('You share your screen'), findsOneWidget);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        people: [FakeCallService.me],
+        notPrivate: null,
+        isSharingSound: true,
+        shares: [
+          CallShare(id: 'x', name: 'Ann', isMine: true, isEncrypted: true),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('You share your screen and sound'), findsOneWidget);
     });
 
     _testDesktop('reads who can watch before anything is shared', (

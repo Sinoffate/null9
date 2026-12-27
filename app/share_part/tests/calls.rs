@@ -1,5 +1,8 @@
 //! Runs the share part against a real media server, with real packets.
 
+// On Windows it only takes streams, and tests/obs.rs has calls with those.
+#![cfg(target_os = "linux")]
+
 mod common;
 
 use std::os::unix::process::CommandExt;

@@ -367,6 +367,14 @@ void main() {
     // Its chat stays beside another channel.
     await tapOn(tester, find.text('netcode').first);
     expect(chatField, findsOneWidget);
+    expect(find.text('Message netcode'), findsOneWidget);
+
+    // A smaller window has no room for both.
+    tester.view.physicalSize = const Size(1000, 800);
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('netcode').first);
+    expect(chatField, findsNothing);
+    expect(find.text('Message netcode'), findsOneWidget);
 
     await tapOn(tester, button('Stop streaming').first);
     expect(calls.streaming.state.value.isOn, isFalse);

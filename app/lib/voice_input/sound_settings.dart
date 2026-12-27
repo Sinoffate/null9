@@ -20,6 +20,7 @@ class SoundSettings extends StatefulWidget {
     required this.speakers,
     required this.test,
     this.callLevel,
+    this.isForMusic = false,
     this.sounds,
     this.usesButton = false,
   });
@@ -34,7 +35,10 @@ class SoundSettings extends StatefulWidget {
   /// test is off during a call, because it would play over the other people.
   final Stream<double>? callLevel;
 
-  /// Plays the sounds for muting and deafening. Null where the system can't.
+  /// Whether the channel of the current call is for music, so that no noise is taken out.
+  final bool isForMusic;
+
+  /// Plays the sounds for muting, deafening and joining. Null where the system can't.
   final TonePlayer? sounds;
 
   /// Whether push to talk uses a button on the screen. A phone has no key to hold.
@@ -208,6 +212,11 @@ class _SoundSettingsState extends State<SoundSettings> {
           onSelectionChanged: (choices) =>
               _changeAndStopTest(settings.withNoise(choices.first)),
         ),
+        if (widget.isForMusic)
+          const Text(
+            'Off in this call, because the channel is for music. Your choice '
+            'counts again in other channels.',
+          ),
         Text(
           'This happens on your device, before anything is sent. Removing most '
           'uses more of your processor. Where that does not work, such as on '
@@ -318,11 +327,25 @@ class _SoundSettingsState extends State<SoundSettings> {
           ),
           if (settings.sounds)
             ToneSettings(
+              pairs: ToneSettings.microphone,
               choices: settings.tones,
               onChanged: (tones) => _change(widget.settings.withTones(tones)),
               player: player,
               speakerId: settings.speakerId,
             ),
+          Text('Sounds for joining a call', style: text.titleSmall),
+          Text(
+            'Only you hear these too. Move a volume all the way down to turn '
+            'that sound off. While you are deafened, others join without one.',
+            style: text.bodySmall,
+          ),
+          ToneSettings(
+            pairs: ToneSettings.joining,
+            choices: settings.tones,
+            onChanged: (tones) => _change(widget.settings.withTones(tones)),
+            player: player,
+            speakerId: settings.speakerId,
+          ),
         ],
       ],
     );

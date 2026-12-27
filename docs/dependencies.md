@@ -27,6 +27,8 @@ would warn us.
 | str0m | 0.26.0 | MIT or Apache 2.0 | None found | Receives the stream from OBS in the share part, on this computer only. LiveKit's kit can't give us frames without decoding them |
 | str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |
 | rcgen | 0.14.12 | MIT or Apache 2.0 | None found | Makes the certificate for that connection. Uses `ring`, which the Rust kit already brings in |
+| socket2 | 0.6 | MIT or Apache 2.0 | None found | On Windows, keeps other programs off the port for OBS. The Rust kit already uses it |
+| windows-sys | 0.61.2 | MIT or Apache 2.0 | None found | Microsoft's own list of Windows calls, for the pipes, the port and the memory of the share part. The Rust kit already uses it |
 | subtle | 2.6.1 | BSD 3-Clause | None found | Compares the password from OBS in constant time |
 | rand (Rust) | 0.9 | MIT or Apache 2.0 | None found | Overwrites old keys in the share part. The Rust kit already uses it |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
@@ -41,12 +43,13 @@ would warn us.
 | file_selector | 1.1.0 | BSD 3-Clause | Not in a database we could reach | The system's own windows for opening and saving a file, for sharing themes |
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
+| nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. Not in the app yet |
 | Inno Setup | 6.7.1 | [Its own](https://jrsoftware.org/files/is/license.txt), any use allowed | Not in a database we could reach | Makes the Windows installer. Already on GitHub's build machine |
 | Microsoft Visual C++ runtime | The build machine's | Microsoft's, may be shipped with apps built by Visual Studio | Not checked yet | Three files that the Windows app needs and a new Windows lacks |
 | minisign-verify | 0.3.2 | MIT | None found | Checks who signed an update, in the app. By the author of minisign, and brings in nothing else |
 | crypto | 3.0.8 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Checks the hash of an update |
-| minisign | 0.11 or newer | ISC | Not in a database we could reach | Only on the owner's computer. [Signs releases](releasing.md) |
-| apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | Only on the owner's computer. Signs the Android app |
+| minisign | 0.11 or newer | ISC | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. [Signs releases](releasing.md) |
+| apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. Signs the Android app |
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
@@ -75,14 +78,16 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   away ([#183](https://github.com/Sinoffate/null9/issues/183),
   [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
   microphone closes while another one records. The Windows and Linux builds compile
-  changed copies of three of its files, which
-  [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The third one
-  only sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again).
-  Windows has a fourth, for [shares of HDR screens](../app/native/hdr_share/README.md).
-  The builds stop when
-  a new version changes those files. Then check whether each fix is still needed.
+  changed copies of some of its files, which
+  [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The same file
+  sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again), and
+  adds a track for [the sound of a share](watch-keys.md#the-sound-of-a-share). On Windows
+  it also handles [HDR screens](../app/native/hdr_share/README.md) and keeps
+  [other programs loud](voice-settings.md#other-programs-during-a-call). The builds stop
+  when a new version changes those files. Then check whether each fix is still needed.
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
-  sent. The
+  sent, sound has keys of its own, only Opus is offered for it, and all its packets have
+  the same size. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a
   new one, check whether it is still needed, and run the tests in `app/share_part`.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to

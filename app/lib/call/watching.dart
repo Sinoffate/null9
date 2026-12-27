@@ -81,6 +81,9 @@ abstract interface class Watching {
   /// Measures a share while someone listens. It gives null while no picture comes in.
   Stream<StreamDetails?> detailsOf(WatchedShare share);
 
+  /// Changes how loud the sound of a share is, for this device only. 1 is normal.
+  void setVolume(WatchedShare share, double volume);
+
   /// Answers a question in [OwnShareState.questions].
   void answer(ShareDevice device, {required bool mayWatch});
 
@@ -199,6 +202,8 @@ class WatchedShare {
     this.sharer,
     this.viewers = const [],
     this.hasPicture = false,
+    this.hasSound = false,
+    this.volume = 1,
     this.isPaused = false,
     this.streamId,
   });
@@ -222,6 +227,12 @@ class WatchedShare {
   /// Whether there is a picture now, and it is encrypted.
   final bool hasPicture;
 
+  /// Whether it comes with sound now, and that is encrypted.
+  final bool hasSound;
+
+  /// How loud that is on this device. 1 is normal.
+  final double volume;
+
   /// Whether the picture waits because the voice of the call would suffer from it. It
   /// comes back by itself.
   final bool isPaused;
@@ -230,6 +241,8 @@ class WatchedShare {
   final String? streamId;
 
   (
+    Object?,
+    Object?,
     Object?,
     Object?,
     Object?,
@@ -250,6 +263,8 @@ class WatchedShare {
     end,
     sharer,
     hasPicture,
+    hasSound,
+    volume,
     isPaused,
     streamId,
   );

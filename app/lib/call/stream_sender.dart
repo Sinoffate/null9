@@ -256,7 +256,7 @@ class StreamSender implements Streaming {
   OwnShare _ownShare(
     _Stream stream,
     CallEncryption encryption,
-    SharePicture picture,
+    ShareOutput picture,
   ) {
     late final OwnShare own;
     return own = OwnShare(
@@ -510,7 +510,7 @@ String? whyStreamEnded(OwnShareEnd end) => switch (end) {
 };
 
 /// A picture that a program of its own captures and sends.
-class _PartPicture implements SharePicture {
+class _PartPicture implements ShareOutput {
   _PartPicture(this._share);
 
   final SeparateShare _share;

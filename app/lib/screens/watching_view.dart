@@ -186,8 +186,9 @@ class WatchingView extends StatelessWidget {
                           ),
                         ],
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           if (all.length > 1)
                             ShowAllButton(
@@ -668,8 +669,11 @@ class WatchPanel extends StatelessWidget {
                         ],
                       ),
                       Text(
-                        'You are not in voice. You hear nobody, and nobody hears '
-                        'you.',
+                        now.any((one) => one.hasSound)
+                            ? 'You are not in voice. You hear only what is '
+                                  'shared, and nobody hears you.'
+                            : 'You are not in voice. You hear nobody, and '
+                                  'nobody hears you.',
                         style: TextStyle(
                           fontSize: 14,
                           color: palette.listMuted,

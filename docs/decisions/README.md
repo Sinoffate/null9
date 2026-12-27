@@ -16,3 +16,4 @@ decision, and what follows from it.
 | [0006](0006-signed-updates.md) | Sign every release, and let the app install updates | Accepted |
 | [0007](0007-deleted-accounts-leave-no-stand-in.md) | Leave no stand-in for a deleted account | Accepted |
 | [0008](0008-saved-device-key-and-person-code.md) | Fix the saved device key and the person code | Proposed |
+| [0009](0009-test-versions.md) | Publish test versions that people get in the app | Accepted |

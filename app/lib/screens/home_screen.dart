@@ -13,11 +13,13 @@ import '../notifications/app_notifications.dart';
 import '../notifications/level_picker.dart';
 import '../permissions/navigation.dart';
 import '../permissions/server_settings.dart';
+import '../profiles/person_picture.dart';
 import '../state/app_model.dart';
 import '../state/call_volumes.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../stream_windows/stream_windows.dart';
+import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/raise_window.dart';
@@ -26,6 +28,7 @@ import 'call_bar.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
+import 'channel_settings.dart';
 import 'join_call.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
@@ -151,7 +154,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Does what the button for [action] does, with the same limits.
   void _onHotkey(HotkeyAction action) {
-    final call = CallActions(context, _session);
+    final call = CallActions(context, _session, widget.settings);
     switch (action) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
@@ -583,6 +586,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 serverId: server.id,
                 channelId: channel.id,
               ),
+            if (channel.may('manage_channels'))
+              IconButton(
+                tooltip: 'Channel settings',
+                onPressed: () => unawaited(
+                  showChannelSettings(
+                    context,
+                    session,
+                    channel,
+                    open: _openServer,
+                  ),
+                ),
+                icon: const Icon(Icons.settings_outlined),
+              ),
           ],
         ),
         Expanded(
@@ -821,9 +837,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
           _notices(),
-          Expanded(child: page),
+          Expanded(child: Backdrop(child: page)),
           CallBar(
             session: _session,
+            settings: widget.settings,
             onOpen: _openCall,
             onWatch: _openWatched,
             isPhone: true,
@@ -846,7 +863,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _desktop(Palette palette, double width) {
     final pane = _paneView(isPhone: false);
     final hasThread = _session.thread != null && pane == null;
-    final isThreadBeside = width >= 1040;
+    final isThreadBeside = _session.hasRoomForThread;
     const listWidth = 300.0, threadWidth = 360.0, leastForMessages = 400.0;
     final peopleRoom =
         width -
@@ -900,6 +917,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             CallBar(
               session: _session,
+              settings: widget.settings,
               onOpen: _openCall,
               onWatch: _openWatched,
             ),
@@ -912,11 +930,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         children: [
           _notices(),
           Expanded(
-            child:
-                pane ??
-                (hasThread && !isThreadBeside
-                    ? _threadView(isPhone: false)
-                    : _channelView(isPhone: false)),
+            child: Backdrop(
+              child:
+                  pane ??
+                  (hasThread && !isThreadBeside
+                      ? _threadView(isPhone: false)
+                      : _channelView(isPhone: false)),
+            ),
           ),
         ],
       ),
@@ -926,7 +946,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         _TopBar(
           app: widget.app,
           session: _session,
-          onSettings: () => _openSettings(isPhone: false),
+          onSettings: _pane == _Pane.settings
+              ? _closePane
+              : () => _openSettings(isPhone: false),
+          areSettingsOpen: _pane == _Pane.settings,
           onSearch: () => _show(_Pane.search),
           onServer: _closePane,
           onPeople: mayHavePeople
@@ -972,6 +995,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           open: _openServer,
           child: CallPlaces(
             session: _session,
+            settings: widget.settings,
             openCall: _openCall,
             openVerified: _openVerified,
             watch: _watch,
@@ -984,9 +1008,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: LeftBehindQuestion(
               session: _session,
               child: LayoutBuilder(
-                builder: (context, box) => box.maxWidth < phoneWidth
-                    ? _phone(palette)
-                    : _desktop(palette, box.maxWidth),
+                builder: (context, box) {
+                  _session.hasRoomForThread = box.maxWidth >= 1040;
+                  return box.maxWidth < phoneWidth
+                      ? _phone(palette)
+                      : _desktop(palette, box.maxWidth);
+                },
               ),
             ),
           ),
@@ -1064,7 +1091,7 @@ class _Header extends StatelessWidget {
   );
 }
 
-/// The servers as tabs, and the person's own menu.
+/// The servers as tabs, the app's settings, and the person's own menu.
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.app,
@@ -1074,6 +1101,7 @@ class _TopBar extends StatelessWidget {
     this.onServer,
     this.onPeople,
     this.arePeopleOpen = false,
+    this.areSettingsOpen = false,
     this.isPhone = false,
   });
 
@@ -1088,6 +1116,7 @@ class _TopBar extends StatelessWidget {
   /// Opens and closes the list of people. Null where it is somewhere else.
   final VoidCallback? onPeople;
   final bool arePeopleOpen;
+  final bool areSettingsOpen;
   final bool isPhone;
 
   @override
@@ -1147,6 +1176,12 @@ class _TopBar extends StatelessWidget {
                   icon: const Icon(Icons.people_outline),
                 ),
             ],
+            _SettingsButton(
+              onPressed: onSettings,
+              isOpen: areSettingsOpen,
+              hasWord: !isPhone && !hasLargeText(context),
+            ),
+            const SizedBox(width: 4),
             MenuAnchor(
               menuChildren: [
                 Padding(
@@ -1157,10 +1192,6 @@ class _TopBar extends StatelessWidget {
                   ),
                 ),
                 MenuItemButton(
-                  onPressed: onSettings,
-                  child: const Text('Settings'),
-                ),
-                MenuItemButton(
                   onPressed: app.signOut,
                   child: const Text('Sign out'),
                 ),
@@ -1168,7 +1199,7 @@ class _TopBar extends StatelessWidget {
               builder: (context, menu, _) => IconButton(
                 tooltip: 'You',
                 onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-                icon: Avatar(
+                icon: PersonPicture(
                   id: session.account.id,
                   name: session.account.displayName,
                   size: 28,
@@ -1176,6 +1207,55 @@ class _TopBar extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens the settings of the app. The word beside the gear tells it apart from the
+/// gears of a server and a channel.
+class _SettingsButton extends StatelessWidget {
+  const _SettingsButton({
+    required this.onPressed,
+    required this.isOpen,
+    required this.hasWord,
+  });
+
+  final VoidCallback onPressed;
+  final bool isOpen;
+  final bool hasWord;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    const tip = 'Null9 settings';
+    const icon = Icon(Icons.settings_outlined);
+    final background = isOpen ? palette.selection : null;
+    if (!hasWord) {
+      return IconButton(
+        tooltip: tip,
+        isSelected: isOpen,
+        color: palette.listText,
+        style: IconButton.styleFrom(backgroundColor: background),
+        onPressed: onPressed,
+        icon: icon,
+      );
+    }
+    return Semantics(
+      selected: isOpen,
+      child: Tooltip(
+        message: tip,
+        child: TextButton.icon(
+          style: TextButton.styleFrom(
+            foregroundColor: palette.listText,
+            iconColor: palette.listText,
+            iconSize: 24,
+            backgroundColor: background,
+          ),
+          onPressed: onPressed,
+          icon: icon,
+          label: const Text('Settings'),
         ),
       ),
     );
@@ -1198,8 +1278,8 @@ class _ServerTab extends StatelessWidget {
     final palette = context.palette;
     final isOpen = server.id == session.serverId;
     final hasUnread = !isOpen && session.hasUnread(server.id);
-    const corner = Radius.circular(10);
-    const shape = BorderRadius.only(topLeft: corner, topRight: corner);
+    final corner = palette.corners.topLeft;
+    final shape = BorderRadius.only(topLeft: corner, topRight: corner);
     return Semantics(
       button: true,
       selected: isOpen,

@@ -13,6 +13,7 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -1794,6 +1795,16 @@ void main() {
       expect(find.text('You are muted'), findsOneWidget);
     });
 
+    _testDesktop('say that a music channel keeps the noise', (tester) async {
+      await open(tester);
+      await join(tester);
+      final note = find.text('Music, noise removal off');
+      expect(note, findsNothing);
+      await calls.setSound(const VoiceSound(mode: SoundMode.music));
+      await tester.pumpAndSettle();
+      expect(note, findsOneWidget);
+    });
+
     _testDesktop('say how to talk with a key', (tester) async {
       await voice.change(const VoiceSettings(mode: VoiceMode.pushToTalk));
       await open(tester);
@@ -1927,6 +1938,57 @@ void main() {
       presence(isEmpty: true);
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel(RegExp('in Workshop')), findsNothing);
+    });
+
+    void talking(List<String> people) => live.push({
+      'type': 'talking',
+      'server_id': 's1',
+      'channels': {if (people.isNotEmpty) 'workshop': people},
+    });
+
+    _testDesktop('shows who is talking, also from outside the call', (
+      tester,
+    ) async {
+      await open(tester);
+      presence();
+      talking([benId]);
+      await tester.pumpAndSettle();
+      final ben = find.bySemanticsLabel(
+        'Ben, in Workshop, talking, sharing a screen',
+      );
+      expect(ben, findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Ann, .*talking')), findsNothing);
+      final place = tester.getRect(find.text('Ben').first);
+      talking([]);
+      await tester.pumpAndSettle();
+      expect(ben, findsNothing);
+      expect(tester.getRect(find.text('Ben').first), place);
+    });
+
+    _testDesktop('trusts only this app about their own call', (tester) async {
+      await open(tester);
+      presence();
+      await app.session!.joinCall(
+        app.session!.server!.channels.firstWhere((c) => c.id == 'workshop'),
+      );
+      talking(['ann']);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [
+          CallPerson(
+            id: '$benId:1',
+            name: 'Ben',
+            isMe: false,
+            isMuted: false,
+            isEncrypted: true,
+            isTalking: true,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('^Ben, .*talking')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Ann, .*talking')), findsNothing);
     });
 
     for (final isModerator in [true, false]) {
@@ -2456,8 +2518,7 @@ void main() {
     testWidgets('can be turned off in the settings', (tester) async {
       updates.isOn = true;
       await open(tester);
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tapOn(tester, find.text('Updates'));
       await tapOn(tester, find.text('Check when Null9 starts'));
       expect(
@@ -2496,8 +2557,7 @@ void main() {
       await open(tester);
       await mention(tester);
       expect(notices.visible.values.single.body, 'New build, @Ann');
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tapOn(tester, find.byTooltip('Add a server'));
       notices.click(notices.visible.keys.single);
       await tester.pumpAndSettle();
@@ -2516,8 +2576,7 @@ void main() {
       );
       await tapOn(tester, find.text('All messages'));
       expect(api.log, contains('notify netcode all'));
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tapOn(tester, find.text('Notifications'));
       await tapOn(tester, find.text('Mentions only'));
       await tapOn(tester, find.text('Nothing'));
@@ -2531,17 +2590,28 @@ void main() {
       Size size = _desktop,
     }) async {
       await open(tester, size: size);
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       if (size == _phone) await tapOn(tester, find.text('Account'));
     }
 
-    Future<void> openDeletion(
-      WidgetTester tester, {
-      Size size = _desktop,
-    }) async {
-      await openAccount(tester, size: size);
+    /// It is at the end of the page.
+    Future<void> tapDelete(WidgetTester tester) async {
+      await tester.scrollUntilVisible(
+        button('Delete account'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tapOn(tester, button('Delete account'));
+    }
+
+    Future<void> openDeletion(WidgetTester tester) async {
+      await openAccount(tester);
+      await tapDelete(tester);
     }
 
     ServerDetails owned(String id, String name) => ServerDetails(
@@ -2566,8 +2636,7 @@ void main() {
     _testDesktop('says when it cannot, and tries again', (tester) async {
       await open(tester);
       api.failure = ApiException.offline;
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       expect(find.text('Could not reach the server'), findsOneWidget);
       api.failure = null;
       await tapOn(tester, button('Try again'));
@@ -2632,9 +2701,8 @@ void main() {
     ) async {
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
-      await tapOn(tester, button('Delete account'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      await tapDelete(tester);
       expect(find.text('You will leave the call you are in.'), findsOneWidget);
       await tapOn(tester, button('Mute'));
       expect(calls.state.value.isMuted, isTrue);
@@ -2660,12 +2728,7 @@ void main() {
         }
         await openAccount(tester, size: size);
         await expectLater(tester, meetsGuideline(textContrastGuideline));
-        await tester.scrollUntilVisible(
-          button('Delete account'),
-          200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tapOn(tester, button('Delete account'));
+        await tapDelete(tester);
         for (var n = 0; n < 4; n++) {
           expect(tester.takeException(), isNull);
           await expectLater(tester, meetsGuideline(textContrastGuideline));
@@ -2680,8 +2743,7 @@ void main() {
 
   group('settings', () {
     Future<void> openSettings(WidgetTester tester) async {
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
     }
 
     _testDesktop('open beside the call controls', (tester) async {
@@ -2698,6 +2760,23 @@ void main() {
       await openSettings(tester);
       await tapOn(tester, find.text('In Workshop'));
       expect(find.text('Colors'), findsNothing);
+    });
+
+    _testDesktop('open and close with one button that says so', (tester) async {
+      await open(tester);
+      expect(find.text('Settings'), findsOneWidget);
+      await tapOn(tester, find.text('Settings'));
+      expect(find.text('Null9 settings'), findsOneWidget);
+      await tapOn(tester, find.text('Settings'));
+      expect(find.text('Null9 settings'), findsNothing);
+      expect(find.text('netcode'), findsWidgets);
+    });
+
+    testWidgets('are one tap away on a phone', (tester) async {
+      await open(tester, size: _phone);
+      await tapOn(tester, find.byIcon(Icons.settings_outlined).first);
+      expect(find.text('Null9 settings'), findsOneWidget);
+      expect(find.text('Voice and sound'), findsOneWidget);
     });
 
     _testDesktop('hold the microphone choices, also in a call', (tester) async {

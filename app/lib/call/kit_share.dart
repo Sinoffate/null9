@@ -12,7 +12,7 @@ import 'share_support.dart';
 typedef ShareWish = ({int frameRate, int? height, int? maxKbps});
 
 /// A screen that the kit captures, while it goes out over one connection.
-class KitShare implements SharePicture {
+class KitShare implements ShareOutput {
   /// [_isOver] says whether [track] still belongs to this. [_onFailed] runs when it could
   /// not be sent.
   KitShare({

@@ -22,26 +22,34 @@
          let frame_cryptor = self.setup_rtp_sender(&identity, sender);
          if let Some(handler) = packet_trailer_handler.as_ref() {
              frame_cryptor.set_packet_trailer_handler(handler);
-@@ -201,6 +206,24 @@
+@@ -201,6 +206,32 @@
          inner.frame_cryptors.insert((identity, publication.sid()), frame_cryptor.clone());
      }
  
 +    /// Null9: attaches encryption to a new sender before it can send. It starts on the last
-+    /// slot, which Null9 never gives a key.
++    /// slot, which Null9 never gives a key. Sound has keys of its own.
 +    pub(crate) fn protect_sender(
 +        &self,
 +        identity: ParticipantIdentity,
 +        sid: TrackSid,
 +        sender: RtpSender,
++        is_sound: bool,
 +    ) {
 +        let last_slot = match self.key_provider() {
 +            Some(keys) => keys.handle.key_ring_size() - 1,
 +            None => return,
 +        };
-+        let frame_cryptor = self.setup_rtp_sender(&identity, sender);
++        let keys_of = if is_sound { Self::sound_keys(&identity) } else { identity.clone() };
++        let frame_cryptor = self.setup_rtp_sender(&keys_of, sender);
 +        frame_cryptor.set_key_index(last_slot);
 +        self.setup_cryptor(&frame_cryptor);
 +        self.inner.lock().frame_cryptors.insert((identity, sid), frame_cryptor);
++    }
++
++    /// Null9: the name under which the key provider has the keys for the sound that someone
++    /// sends. The room says nothing about the state of an encryption with this name.
++    pub fn sound_keys(identity: &ParticipantIdentity) -> ParticipantIdentity {
++        format!("{identity}/sound").into()
 +    }
 +
      fn setup_cryptor(&self, frame_cryptor: &FrameCryptor) {
@@ -49,7 +57,7 @@
          frame_cryptor.on_state_change(Some(Box::new(move |participant_identity, state| {
 --- a/src/room/participant/local_participant.rs
 +++ b/src/room/participant/local_participant.rs
-@@ -544,10 +544,17 @@
+@@ -544,10 +544,18 @@
          let (req, encodings) =
              prepare_publish(&track, &options, self.local.encryption_type, video_send_encodings);
          let track_info = self.inner.rtc_engine.add_track(req).await?;
@@ -63,11 +71,26 @@
 +
 +        // Null9: before anything is agreed that this sender could send.
 +        if let Some(e2ee) = self.inner.rtc_engine.session().e2ee_manager() {
-+            e2ee.protect_sender(self.identity(), sid, transceiver.sender());
++            let is_sound = matches!(track, LocalTrack::Audio(_));
++            e2ee.protect_sender(self.identity(), sid, transceiver.sender(), is_sound);
 +        }
  
          self.inner.rtc_engine.publisher_negotiation_needed();
  
+--- a/src/room/track/local_audio_track.rs
++++ b/src/room/track/local_audio_track.rs
+@@ -151,6 +151,11 @@
+         false
+     }
+ 
++    /// Null9: what sends this track, to check its codec and change its data limit.
++    pub fn sender(&self) -> Option<libwebrtc::rtp_sender::RtpSender> {
++        self.transceiver().map(|transceiver| transceiver.sender())
++    }
++
+     pub async fn get_stats(&self) -> RoomResult<Vec<RtcStats>> {
+         super::local_track::get_stats(&self.inner).await
+     }
 --- a/src/room/track/local_video_track.rs
 +++ b/src/room/track/local_video_track.rs
 @@ -335,6 +335,11 @@
@@ -82,3 +105,89 @@
      pub(crate) fn transceiver(&self) -> Option<RtpTransceiver> {
          self.inner.info.read().transceiver.clone()
      }
+--- a/src/rtc_engine/peer_transport.rs
++++ b/src/rtc_engine/peer_transport.rs
+@@ -167,6 +167,13 @@
+         &self,
+         remote_description: SessionDescription,
+     ) -> EngineResult<()> {
++        // Null9: before anything sees what the server wants from an encoder. WebRTC would also
++        // send after an answer that is not final, and the server chooses what it calls it.
++        let is_answer = remote_description.sdp_type() == SdpType::Answer;
++        if self.signal_target == proto::SignalTarget::Publisher && !is_answer {
++            return Err(super::EngineError::Internal("the server gave no final answer".into()));
++        }
++        let remote_description = Self::settle_opus(remote_description)?;
+         let mut inner = self.inner.lock().await;
+ 
+         if let Some(pending) = inner.pending_initial_offer.take() {
+@@ -212,6 +219,46 @@
+         Ok(())
+     }
+ 
++    /// Null9: asks for two channels and a constant bitrate wherever an answer uses Opus, so
++    /// that the sizes of packets say nothing about the sound. A dishonest server may write it
++    /// so that WebRTC reads it differently from us. So this first removes all it says about
++    /// these, whichever codec that is for.
++    fn settle_opus(description: SessionDescription) -> EngineResult<SessionDescription> {
++        if description.sdp_type() != SdpType::Answer {
++            return Ok(description);
++        }
++        const OURS: [&str; 5] = ["cbr", "stereo", "usedtx", "maxaveragebitrate", "maxplaybackrate"];
++        let mut edited = String::new();
++        for line in description.to_string().split(['\r', '\n']).filter(|line| !line.is_empty()) {
++            let lower = line.to_ascii_lowercase();
++            if let Some((format, settings)) =
++                line.strip_prefix("a=fmtp:").and_then(|rest| rest.trim_start().split_once(' '))
++            {
++                let is_other = |setting: &&str| {
++                    let setting = setting.trim().to_ascii_lowercase();
++                    !OURS.iter().any(|ours| setting.starts_with(ours))
++                };
++                let others: Vec<_> = settings.split(';').filter(is_other).collect();
++                if !others.is_empty() {
++                    edited.push_str(&format!("a=fmtp:{format} {}\r\n", others.join(";")));
++                }
++                continue;
++            }
++            edited.push_str(line);
++            edited.push_str("\r\n");
++            if let Some((format, codec)) =
++                lower.strip_prefix("a=rtpmap:").and_then(|rest| rest.trim_start().split_once(' '))
++            {
++                if codec.trim_start().starts_with("opus/") {
++                    edited.push_str(&format!("a=fmtp:{format} cbr=1;stereo=1\r\n"));
++                }
++            }
++        }
++        // Never without this, so an answer that can't be read ends the connection.
++        SessionDescription::parse(&edited, SdpType::Answer)
++            .map_err(|_| super::EngineError::Internal("the server's answer makes no sense".into()))
++    }
++
+     /// Answers `offer`. Without `flex_fec`, video receivers do not negotiate `flexfec-03`.
+     pub async fn create_anwser(
+         &self,
+--- a/src/rtc_engine/rtc_session.rs
++++ b/src/rtc_engine/rtc_session.rs
+@@ -2292,6 +2292,20 @@
+         let transceiver =
+             publisher_pc.peer_connection().add_transceiver(track.rtc_track(), init)?;
+ 
++        // Null9: with any other codec, the packets could show when it is quiet. So the server
++        // never gets a choice.
++        if track.kind() == TrackKind::Audio {
++            let mut codecs = LkRuntime::instance()
++                .pc_factory()
++                .get_rtp_sender_capabilities(MediaType::Audio)
++                .codecs;
++            codecs.retain(|codec| codec.mime_type.eq_ignore_ascii_case("audio/opus"));
++            if codecs.is_empty() {
++                return Err(EngineError::Internal("there is no Opus".into()));
++            }
++            transceiver.set_codec_preferences(codecs)?;
++        }
++
+         if track.kind() == TrackKind::Video {
+             transceiver.sender().set_video_encoder_backend(options.video_encoder);
+ 

@@ -1,8 +1,7 @@
 //! Runs one share: does what the app says, and ends when it should.
 
 use std::fs::File;
-use std::io::Write;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -32,7 +31,7 @@ pub fn run(source: impl Source) -> ! {
     let Ok((from_app, to_app)) = process::take_pipes() else { process::end() };
     let Ok(runtime) = Runtime::new() else { process::end() };
     let session = Arc::new(Session {
-        to_app: Mutex::new(to_app.into()),
+        to_app: Mutex::new(to_app),
         runtime,
         share: OnceLock::new(),
         connection: Mutex::new(None),
@@ -65,7 +64,7 @@ impl Session {
     ///
     /// The commands about keys are done right here, so that a slow connection never keeps an
     /// old key in use, and the app's confirmation means what it says.
-    fn follow(self: &Arc<Self>, from_app: OwnedFd, source: impl Source) -> Option<Why> {
+    fn follow(self: &Arc<Self>, from_app: File, source: impl Source) -> Option<Why> {
         let mut lines = Lines::new(from_app);
         let mut reader = Reader::default();
         let mut source = Some(source);
@@ -102,13 +101,13 @@ impl Session {
                         return Some(Why::NotUnderstood);
                     }
                 }
-                (Command::Connect { address, token, track }, Some(share))
-                    if share.has_picture() =>
+                (Command::Connect { address, token, track, sound }, Some(share))
+                    if share.has_picture() && (sound.is_none() || share.is_stream()) =>
                 {
-                    self.connect(address, token, track);
+                    self.connect(address, token, track, sound);
                 }
-                (Command::Key { slot, key }, Some(share)) if share.has_picture() => {
-                    if !share.set_key(slot, &key) {
+                (Command::Key { slot, key, sound }, Some(share)) if share.has_picture() => {
+                    if !share.set_keys(slot, &key, sound.as_ref()) {
                         return Some(Why::NotEncrypted);
                     }
                 }
@@ -144,6 +143,11 @@ impl Session {
                         hears.finish(why);
                     }
                 }
+                News::Sound(samples) => {
+                    if let Some(share) = hears.share.get() {
+                        share.hear(&samples);
+                    }
+                }
                 News::Problem(what) => hears.tell(&Report::Problem { what }),
             });
             let why = receiver::run(port, &password, tell);
@@ -167,7 +171,13 @@ impl Session {
     }
 
     /// Connects to the media server, once any connection before this one is closed.
-    fn connect(self: &Arc<Self>, address: String, token: Token, track: String) {
+    fn connect(
+        self: &Arc<Self>,
+        address: String,
+        token: Token,
+        track: String,
+        sound: Option<String>,
+    ) {
         let mut connection = lock(&self.connection);
         let before = connection.take();
         let session = self.clone();
@@ -178,7 +188,7 @@ impl Session {
                 let _ = task.await;
             }
             let Some(share) = session.share.get() else { return };
-            match share.connect(&address, &token, &track, closing).await {
+            match share.connect(&address, &token, &track, sound.as_deref(), closing).await {
                 Ended::Closed => {}
                 Ended::Lost => session.tell(&Report::Lost),
                 Ended::Wrong(why) => session.tell(&Report::Ended { why }),
@@ -213,12 +223,12 @@ struct TooLong;
 
 /// Reads lines, and gives up when the app closes the pipe or says nothing.
 struct Lines {
-    pipe: OwnedFd,
+    pipe: File,
     buffer: Zeroizing<Vec<u8>>,
 }
 
 impl Lines {
-    fn new(pipe: OwnedFd) -> Self {
+    fn new(pipe: File) -> Self {
         // It never grows, so it never leaves a copy of a key behind.
         Self { pipe, buffer: Zeroizing::new(Vec::with_capacity(LONGEST_LINE + 1)) }
     }
@@ -239,12 +249,13 @@ impl Lines {
                 return Some(Err(TooLong));
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            if !process::wait_for_input(self.pipe.as_raw_fd(), left) {
+            if !process::wait_for_input(&self.pipe, left) {
                 return None;
             }
             let have = self.buffer.len();
             self.buffer.resize(LONGEST_LINE + 1, 0);
-            let count = process::read(self.pipe.as_raw_fd(), &mut self.buffer[have..]);
+            // An error means that the app has gone, too.
+            let count = self.pipe.read(&mut self.buffer[have..]).unwrap_or(0);
             self.buffer.truncate(have + count);
             if count == 0 {
                 return None;
@@ -257,9 +268,14 @@ impl Lines {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    type Owned = std::os::fd::OwnedFd;
+    #[cfg(target_os = "windows")]
+    type Owned = std::os::windows::io::OwnedHandle;
+
     fn pipe() -> (Lines, std::io::PipeWriter) {
         let (from, to) = std::io::pipe().unwrap();
-        (Lines::new(from.into()), to)
+        (Lines::new(Owned::from(from).into()), to)
     }
 
     const SHORT: Duration = Duration::from_millis(50);
@@ -295,7 +311,9 @@ mod tests {
     #[test]
     fn refuses_an_endless_line() {
         let (mut lines, mut to) = pipe();
-        to.write_all(&[b'a'; LONGEST_LINE + 1]).unwrap();
-        assert!(matches!(lines.next(SHORT), Some(Err(TooLong))));
+        // Not every system takes all of it before we read.
+        let writing = thread::spawn(move || to.write_all(&[b'a'; LONGEST_LINE + 1]));
+        assert!(matches!(lines.next(Duration::from_secs(5)), Some(Err(TooLong))));
+        writing.join().unwrap().unwrap();
     }
 }
