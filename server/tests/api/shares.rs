@@ -247,3 +247,31 @@ async fn a_share_goes_on_when_the_server_starts_again(db: PgPool) {
     slow.commit().await.unwrap();
     s.assert_stays(&[&bobs, &share]).await;
 }
+
+#[sqlx::test]
+async fn a_share_takes_no_place_in_a_channel_for_few(db: PgPool) {
+    let s = Scene::start(db).await;
+    let group = s.ann.post(&format!("/servers/{}/groups", s.id), json!({ "name": "g" })).await;
+    let body = json!({
+        "name": "few", "kind": "voice", "group_id": group.ok(201)["id"],
+        "temporary": { "max_people": 1 },
+    });
+    let made = s.ann.post(&format!("/servers/{}/channels", s.id), body).await.ok(201);
+    let channel = text(&made["id"]);
+    let mut phone = Phone::new(&s.bob, &channel).await;
+    phone.join().await;
+    phone.create_group().await;
+
+    let bobs = device(&s.bob, json!([])).await;
+    let share = share_of(&bobs);
+    let room = |people: Value| s.media.set(json!({ (channel.as_str()): people }));
+    room(json!([bobs, share]));
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    s.media.wait_for(&channel, &[&bobs, &share]).await;
+
+    // Someone who does not fit goes, with their share.
+    let eve = s.server.join(&s.ann, &s.id, "eve").await;
+    let eves = device(&eve, json!([])).await;
+    room(json!([bobs, share, eves, share_of(&eves)]));
+    s.media.wait_for(&channel, &[&bobs, &share]).await;
+}

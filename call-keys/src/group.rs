@@ -1,9 +1,9 @@
 use std::{cmp::Ordering, sync::Arc};
 
 use openmls::prelude::{
-    MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig, MlsMessageBodyIn, OpenMlsProvider,
-    PURE_PLAINTEXT_WIRE_FORMAT_POLICY, ProcessMessageError, ProcessedMessage,
-    ProcessedMessageContent, ProtocolMessage, Sender, StageCommitError, StagedWelcome,
+    LeafNodeIndex, MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig, MlsMessageBodyIn,
+    OpenMlsProvider, PURE_PLAINTEXT_WIRE_FORMAT_POLICY, ProcessMessageError, ProcessedMessage,
+    ProcessedMessageContent, Proposal, ProtocolMessage, Sender, StageCommitError, StagedWelcome,
     tls_codec::Serialize as _,
 };
 use zeroize::Zeroizing;
@@ -18,6 +18,7 @@ use crate::{
 
 const MEDIA_LABEL: &str = "null9 media v1";
 const CODE_LABEL: &str = "null9 call code v1";
+const PERSON_LABEL: &str = "null9 person code v1";
 
 /// This device's place in the group of one call. After any [`Error`] from
 /// [`Group::receive_commit`], or [`Outcome::OutOfStep`], it gives out no more keys, so that
@@ -30,6 +31,14 @@ pub struct Group {
     sent: Option<Vec<u8>>,
     /// The server's list for this epoch, as it came.
     listed: Vec<Vec<u8>>,
+    /// The only place in the group that may commit, or `None` if any may.
+    committer: Option<LeafNodeIndex>,
+}
+
+/// The place of whoever made the group. Nobody else can ever get it, because nobody can
+/// commit their own removal.
+pub(crate) fn first() -> LeafNodeIndex {
+    LeafNodeIndex::new(0)
 }
 
 /// Someone in the call.
@@ -37,6 +46,14 @@ pub struct Group {
 pub struct Person {
     pub identity: Identity,
     pub device_key: Vec<u8>,
+}
+
+impl Person {
+    /// The user id, the session id and the device key, one after the other.
+    fn entry(&self) -> Vec<u8> {
+        let Identity { user, session } = self.identity;
+        [user.as_bytes(), session.as_bytes(), self.device_key.as_slice()].concat()
+    }
 }
 
 /// A commit for the server, with a welcome if it adds someone. Not `Debug`, so that no log
@@ -88,11 +105,30 @@ impl Group {
             .export_group_info(device.provider.crypto(), &*device.signer, true)
             .map_err(|_| Error::Internal)?;
         let info = write(&info)?;
-        Ok((Self { device, group: Some(group), sent: None, listed: vec![] }, info))
+        Ok((Self::holding(device, group), info))
+    }
+
+    fn holding(device: Arc<Device>, group: MlsGroup) -> Self {
+        Self { device, group: Some(group), sent: None, listed: vec![], committer: None }
+    }
+
+    /// From now on, refuses commits from anyone but whoever made the group.
+    pub(crate) fn follow_only_the_first(&mut self) {
+        self.committer = Some(first());
     }
 
     /// Joins with a welcome, and checks that it leads where the server says.
     pub fn join(device: Arc<Device>, call: Call, welcome: &Welcome) -> Result<Self, Error> {
+        Self::join_if(device, call, welcome, |_| Ok(()))
+    }
+
+    /// The same, if `check` agrees too.
+    pub(crate) fn join_if(
+        device: Arc<Device>,
+        call: Call,
+        welcome: &Welcome,
+        check: impl FnOnce(&StagedWelcome) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
         let MlsMessageBodyIn::Welcome(message) = read(&welcome.message, MAX_MESSAGE)? else {
             return Err(Error::Invalid);
         };
@@ -104,9 +140,10 @@ impl Group {
             .map_err(|_| Error::Invalid)?;
         call.check_group(staged.group_context())?;
         check_members(staged.members(), std::iter::empty())?;
+        check(&staged)?;
         let group = staged.into_group(&device.provider).map_err(|_| Error::Invalid)?;
 
-        let joined = Self { device, group: Some(group), sent: None, listed: vec![] };
+        let joined = Self::holding(device, group);
         if joined.epoch()? != welcome.epoch
             || joined.confirmation_tag()? != welcome.confirmation_tag
         {
@@ -150,6 +187,17 @@ impl Group {
     /// Takes the server's complete list for this epoch, which replaces the last one. If
     /// anything in it is refused, the list counts as empty.
     pub fn set_proposals(&mut self, epoch: u64, proposals: &[Vec<u8>]) -> Result<(), Error> {
+        self.set_proposals_if(epoch, proposals, |_| Ok(()))
+    }
+
+    /// The same, if `check` agrees with each of them. It is not asked again about a list
+    /// that is the same as the last one.
+    pub(crate) fn set_proposals_if(
+        &mut self,
+        epoch: u64,
+        proposals: &[Vec<u8>],
+        check: impl FnMut(&Proposal) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         if epoch != self.epoch()? {
             return Err(Error::WrongGroup);
         }
@@ -160,7 +208,7 @@ impl Group {
         self.drop_commit()?;
         self.clear_proposals()?;
         self.listed.clear();
-        let taken = self.take_proposals(proposals);
+        let taken = self.take_proposals(proposals, check);
         if taken.is_ok() {
             self.listed = proposals.to_vec();
         } else {
@@ -207,13 +255,34 @@ impl Group {
 
     /// Six groups of five digits. Two people who see the same code share this group.
     pub fn call_code(&self) -> Result<[u32; 6], Error> {
-        let secret = self.export::<30>(CODE_LABEL, b"")?;
-        let mut code = [0; 6];
-        for (digits, bytes) in code.iter_mut().zip(secret.as_chunks::<5>().0) {
-            let number = bytes.iter().fold(0_u64, |number, byte| number << 8 | u64::from(*byte));
-            *digits = (number % 100_000) as u32;
-        }
-        Ok(code)
+        self.code::<30, 6>(CODE_LABEL, b"")
+    }
+
+    /// Twelve groups of five digits for this device and one other. Both see the same code
+    /// only if each has the other's true name and device key. It is longer than the call
+    /// code, because what people confirm with it lasts.
+    pub fn person_code(&self, other: Identity) -> Result<[u32; 12], Error> {
+        let own = Person {
+            identity: self.device.identity,
+            device_key: self.device.signer.to_public_vec(),
+        };
+        let other = self
+            .members()?
+            .into_iter()
+            .find(|person| person.identity == other && *person != own)
+            .ok_or(Error::NotInGroup)?;
+        let mut entries = [own.entry(), other.entry()];
+        entries.sort();
+        self.code::<60, 12>(PERSON_LABEL, &entries.concat())
+    }
+
+    /// Makes each group of digits from five bytes.
+    pub(crate) fn code<const BYTES: usize, const GROUPS: usize>(
+        &self,
+        label: &str,
+        context: &[u8],
+    ) -> Result<[u32; GROUPS], Error> {
+        Ok(digits(&*self.export::<BYTES>(label, context)?))
     }
 
     /// Forgets the group's secrets. Call this when leaving, and before joining again.
@@ -234,7 +303,7 @@ impl Group {
         Ok((self.group.as_mut().ok_or(Error::Stopped)?, &self.device))
     }
 
-    fn export<const N: usize>(
+    pub(crate) fn export<const N: usize>(
         &self,
         label: &str,
         context: &[u8],
@@ -259,11 +328,16 @@ impl Group {
         group.clear_pending_proposals(device.provider.storage()).map_err(|_| Error::Internal)
     }
 
-    fn take_proposals(&mut self, proposals: &[Vec<u8>]) -> Result<(), Error> {
+    fn take_proposals(
+        &mut self,
+        proposals: &[Vec<u8>],
+        mut check: impl FnMut(&Proposal) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         for proposal in proposals {
             let proposal = check_proposal(
                 self.process(proposal, |from| matches!(from, Sender::External(_)))?,
             )?;
+            check(proposal.proposal())?;
             let (group, device) = self.parts()?;
             group
                 .store_pending_proposal(device.provider.storage(), proposal)
@@ -304,7 +378,11 @@ impl Group {
             return Ok(Outcome::NewEpoch);
         }
         self.drop_commit()?;
-        let message = self.process(commit, |from| matches!(from, Sender::Member(_)))?;
+        let only = self.committer;
+        let message = self.process(
+            commit,
+            |from| matches!(from, Sender::Member(place) if only.is_none_or(|only| only == *place)),
+        )?;
         let &Sender::Member(place) = message.sender() else {
             return Err(Error::NotAllowed);
         };
@@ -323,5 +401,45 @@ impl Group {
 impl Drop for Group {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// Makes each group of five digits from five bytes.
+fn digits<const BYTES: usize, const GROUPS: usize>(secret: &[u8; BYTES]) -> [u32; GROUPS] {
+    const { assert!(BYTES == GROUPS * 5) };
+    let mut code = [0; GROUPS];
+    for (digits, bytes) in code.iter_mut().zip(secret.as_chunks::<5>().0) {
+        let number = bytes.iter().fold(0_u64, |number, byte| number << 8 | u64::from(*byte));
+        *digits = (number % 100_000) as u32;
+    }
+    code
+}
+
+/// What every version of the app on every system must agree on.
+#[cfg(test)]
+mod tests {
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn an_entry_is_the_ids_as_raw_bytes_and_then_the_key() {
+        let person = Person {
+            identity: Identity {
+                user: Uuid::from_bytes([1; 16]),
+                session: Uuid::from_bytes([2; 16]),
+            },
+            device_key: vec![3; 32],
+        };
+        let expected = [vec![1; 16], vec![2; 16], vec![3; 32]].concat();
+        assert_eq!(person.entry(), expected);
+        assert_eq!(PERSON_LABEL, "null9 person code v1");
+    }
+
+    #[test]
+    fn digits_come_from_five_bytes_with_the_largest_first() {
+        let secret = [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 255, 255, 255, 255, 255];
+        // 1, 65,536 and 1,099,511,627,775, of which the last five digits count.
+        assert_eq!(digits(&secret), [1, 65_536, 27_775]);
     }
 }

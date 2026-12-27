@@ -38,7 +38,7 @@ permissions! {
     TIME_OUT_MEMBERS = 16, "time_out_members";
     VIEW_LOG = 17, "view_log";
     ADD_REACTIONS = 18, "add_reactions";
-    // 19 belongs to temporary channels.
+    MAKE_TEMPORARY_CHANNELS = 19, "make_temporary_channels";
     WHISPER = 20, "whisper";
 }
 
@@ -73,6 +73,7 @@ impl Permissions {
         Self::DEFAULT.0
             | Self::MANAGE_ROLES.0
             | Self::MANAGE_CHANNELS.0
+            | Self::MAKE_TEMPORARY_CHANNELS.0
             | Self::MANAGE_MESSAGES.0
             | Self::MUTE_MEMBERS.0
             | Self::MOVE_MEMBERS.0,

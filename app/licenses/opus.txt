@@ -1,0 +1,4 @@
+Opus
+
+Null9 uses the Opus codec, by Xiph.Org and others. This build was made without its licence
+notice, so please don't pass it on. Its maker can add the notice with scripts/opus_notice.sh.

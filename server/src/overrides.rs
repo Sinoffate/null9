@@ -23,7 +23,7 @@ use crate::{
     log::Entry,
     permissions::Permissions,
     previews::{self, Trial},
-    roles,
+    roles, temporary,
 };
 
 type State = axum::extract::State<App>;
@@ -185,6 +185,7 @@ async fn set_in_channel(
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::MANAGE_ROLES)?;
+    temporary::keep_following(&mut tx, channel_id).await?;
     let before = in_force(&mut tx, channel_id).await?;
     stop_following(&mut tx, &[channel_id]).await?;
     let held = access.channel(channel_id);

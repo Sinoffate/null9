@@ -4,8 +4,9 @@
 use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
-use null9_call_keys::{Call, Device, Error, Group, Identity, Outcome, Welcome};
+use null9_call_keys::{Call, Commit, Device, Error, Group, Identity, Outcome, Person, Welcome};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 /// Why a message was refused, as far as the app has to know.
 #[derive(Debug, PartialEq, Eq)]
@@ -36,6 +37,17 @@ pub enum CommitResult {
     OutOfStep,
 }
 
+impl From<Outcome> for CommitResult {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::NewEpoch => Self::NewEpoch,
+            Outcome::Removed => Self::Removed,
+            Outcome::AlreadyUsed => Self::AlreadyUsed,
+            Outcome::OutOfStep => Self::OutOfStep,
+        }
+    }
+}
+
 /// One device in the call.
 pub struct CallMember {
     /// `<user id>:<session id>`, the same as in LiveKit.
@@ -48,7 +60,13 @@ pub struct NewCommit {
     pub welcome: Option<Vec<u8>>,
 }
 
-fn call(group_id: &str, server_key: Vec<u8>) -> Result<Call, CallKeyError> {
+impl From<Commit> for NewCommit {
+    fn from(made: Commit) -> Self {
+        Self { commit: made.commit, welcome: made.welcome }
+    }
+}
+
+pub(crate) fn call(group_id: &str, server_key: Vec<u8>) -> Result<Call, CallKeyError> {
     let unusable = |_| CallKeyError::Unusable;
     Ok(Call {
         group_id: Uuid::try_parse(group_id).map_err(|_| CallKeyError::Unusable)?,
@@ -56,19 +74,40 @@ fn call(group_id: &str, server_key: Vec<u8>) -> Result<Call, CallKeyError> {
     })
 }
 
+pub(crate) fn members(people: Vec<Person>) -> Vec<CallMember> {
+    let member = |person: Person| CallMember {
+        identity: person.identity.to_string(),
+        device_key: person.device_key,
+    };
+    people.into_iter().map(member).collect()
+}
+
 /// Dart has no unsigned numbers.
-fn number(epoch: i64) -> Result<u64, CallKeyError> {
+pub(crate) fn number(epoch: i64) -> Result<u64, CallKeyError> {
     epoch.try_into().map_err(|_| CallKeyError::Unusable)
 }
 
 /// This device and its key, which stays in here.
 #[frb(opaque)]
-pub struct CallDevice(Arc<Device>);
+pub struct CallDevice(pub(crate) Arc<Device>);
 
 impl CallDevice {
     #[frb(sync)]
     pub fn new(identity: String) -> Result<Self, CallKeyError> {
         Ok(Self(Arc::new(Device::new(identity.parse::<Identity>()?)?)))
+    }
+
+    /// The device that [`CallDevice::save`] was called on. Refuses a damaged key.
+    #[frb(sync)]
+    pub fn load(identity: String, saved: Vec<u8>) -> Result<Self, CallKeyError> {
+        let saved = Zeroizing::new(saved);
+        Ok(Self(Arc::new(Device::load(identity.parse::<Identity>()?, &saved)?)))
+    }
+
+    /// The device key, for the system's key store and nothing else. Overwrite it after use.
+    #[frb(sync)]
+    pub fn save(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.0.save()?.to_vec())
     }
 
     /// The same device and key for one call, without anything from other calls.
@@ -133,13 +172,7 @@ impl CallGroup {
 
     #[frb(sync)]
     pub fn members(&self) -> Result<Vec<CallMember>, CallKeyError> {
-        let people = self.group.members()?.into_iter();
-        Ok(people
-            .map(|person| CallMember {
-                identity: person.identity.to_string(),
-                device_key: person.device_key,
-            })
-            .collect())
+        Ok(members(self.group.members()?))
     }
 
     #[frb(sync)]
@@ -153,8 +186,7 @@ impl CallGroup {
 
     #[frb(sync)]
     pub fn commit(&mut self) -> Result<NewCommit, CallKeyError> {
-        let made = self.group.commit()?;
-        Ok(NewCommit { commit: made.commit, welcome: made.welcome })
+        Ok(self.group.commit()?.into())
     }
 
     #[frb(sync)]
@@ -165,12 +197,7 @@ impl CallGroup {
     ) -> Result<CommitResult, CallKeyError> {
         // Like every other commit that cannot be used, this ends the group.
         let epoch = number(epoch).inspect_err(|_| self.group.stop())?;
-        Ok(match self.group.receive_commit(epoch, &commit)? {
-            Outcome::NewEpoch => CommitResult::NewEpoch,
-            Outcome::Removed => CommitResult::Removed,
-            Outcome::AlreadyUsed => CommitResult::AlreadyUsed,
-            Outcome::OutOfStep => CommitResult::OutOfStep,
-        })
+        Ok(self.group.receive_commit(epoch, &commit)?.into())
     }
 
     /// The key for what `sender` sends in this epoch. Overwrite it after use.
@@ -183,6 +210,12 @@ impl CallGroup {
     #[frb(sync)]
     pub fn call_code(&self) -> Result<Vec<u32>, CallKeyError> {
         Ok(self.group.call_code()?.to_vec())
+    }
+
+    /// Twelve groups of five digits that only this device and `other` can compare.
+    #[frb(sync)]
+    pub fn person_code(&self, other: String) -> Result<Vec<u32>, CallKeyError> {
+        Ok(self.group.person_code(other.parse()?)?.to_vec())
     }
 
     #[frb(sync)]
