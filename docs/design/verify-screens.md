@@ -160,7 +160,7 @@ Only people who compared a code before can get one.
 
 ![Looking closer at one warning](desktop-verify-closer.png)
 
-"Look closer" explains one warning:
+- `wrongPerson` comes first, then `removed`, `otherDevice` and `sameName`.
 
 | Warning | It says | It offers |
 | --- | --- | --- |
