@@ -289,7 +289,7 @@ class CallBar extends StatelessWidget {
                       spacing: 12,
                       children: [
                         about,
-                        if (watch != null && !isPhone)
+                        if (watch != null && !isPhone && !isCallOpen)
                           FilledButton.icon(
                             onPressed: onOpen,
                             icon: const Icon(Icons.monitor),

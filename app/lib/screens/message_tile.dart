@@ -30,6 +30,7 @@ class MessageTile extends StatefulWidget {
     required this.session,
     required this.message,
     this.isInThread = false,
+    this.follows = false,
     this.mayReact = false,
     this.mayModerate = false,
     required this.onReact,
@@ -40,6 +41,9 @@ class MessageTile extends StatefulWidget {
   final Session session;
   final Message message;
   final bool isInThread;
+
+  /// Whether it goes under the picture and name of the message above.
+  final bool follows;
   final bool mayReact;
 
   /// Whether this person may remove the reactions of others.
@@ -127,12 +131,48 @@ class _MessageTileState extends State<MessageTile> {
         ),
       );
     }
-    if (items.isEmpty) return const SizedBox(width: 40);
+    final isTouch = defaultTargetPlatform == TargetPlatform.android;
     // Nothing hovers over a touch screen.
-    final isShown =
-        _isPointedAt ||
-        _menuFocus.hasFocus ||
-        defaultTargetPlatform == TargetPlatform.android;
+    final isShown = _isPointedAt || _menuFocus.hasFocus || isTouch;
+    final time = timeOf(context, message.createdAt);
+    if (widget.follows && isTouch) {
+      items.insert(
+        0,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text('Sent at $time'),
+        ),
+      );
+    }
+    final button = items.isEmpty
+        ? const SizedBox(width: 40)
+        : _menuButton(items, isShown: isShown, isTouch: isTouch);
+    if (!widget.follows || isTouch) return button;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // The label of the message says it, and nobody wants to copy it.
+        ExcludeSemantics(
+          child: SelectionContainer.disabled(
+            child: Opacity(
+              opacity: isShown ? 1 : 0,
+              child: Text(
+                time,
+                style: TextStyle(fontSize: 13, color: context.palette.muted),
+              ),
+            ),
+          ),
+        ),
+        button,
+      ],
+    );
+  }
+
+  Widget _menuButton(
+    List<Widget> items, {
+    required bool isShown,
+    required bool isTouch,
+  }) {
     return MenuAnchor(
       childFocusNode: _menuFocus,
       menuChildren: items,
@@ -143,6 +183,8 @@ class _MessageTileState extends State<MessageTile> {
           focusNode: _menuFocus,
           tooltip: 'Message options',
           color: context.palette.muted,
+          // No higher than a line of text, or it would push short messages apart.
+          style: isTouch ? null : flatIconButton,
           icon: const Icon(Icons.more_horiz),
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         ),
@@ -169,6 +211,7 @@ class _MessageTileState extends State<MessageTile> {
           ),
           time: message.createdAt,
           detail: message.isEdited && !message.isDeleted ? 'edited' : null,
+          follows: widget.follows,
           trailing: _menu(),
           children: [
             if (message.isDeleted)
@@ -213,10 +256,27 @@ class MessageContent extends StatelessWidget {
     spacing: 6,
     children: [
       if (message.body.isNotEmpty)
-        MessageBody(text: message.body, mentionName: session.nameOf),
+        _Readable(
+          child: MessageBody(text: message.body, mentionName: session.nameOf),
+        ),
       if (message.files.isNotEmpty)
         FileList(api: session.api, files: message.files),
     ],
+  );
+}
+
+/// Keeps lines of text short enough to read in a wide window.
+class _Readable extends StatelessWidget {
+  const _Readable({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: BoxConstraints(
+      maxWidth: MediaQuery.textScalerOf(context).scale(16) * 47.5,
+    ),
+    child: child,
   );
 }
 
@@ -230,6 +290,7 @@ class MessageFrame extends StatelessWidget {
     required this.time,
     this.detail,
     this.trailing,
+    this.follows = false,
     required this.children,
   });
 
@@ -241,49 +302,68 @@ class MessageFrame extends StatelessWidget {
   final DateTime time;
   final String? detail;
   final Widget? trailing;
+
+  /// Whether it goes under the picture and name of the message above. Only a screen reader
+  /// gets [name] and [time] then.
+  final bool follows;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    final small = TextStyle(fontSize: 13, color: context.palette.muted);
-    return Row(
+    final palette = context.palette;
+    final small = TextStyle(fontSize: 13, color: palette.muted);
+    final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Its letter is no part of what someone copies.
-        SelectionContainer.disabled(
-          child: Avatar(id: authorId, name: name),
-        ),
-        const SizedBox(width: 14),
+        if (follows)
+          SizedBox(width: palette.picture)
+        else
+          SelectionContainer.disabled(
+            child: Avatar(id: authorId, name: name, size: palette.picture),
+          ),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 6,
+            spacing: palette.nameGap,
             children: [
-              Wrap(
-                spacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                children: [
-                  Text(
-                    name,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: authorId == deletedAccountId
-                          ? context.palette.muted
-                          : nameColour,
+              if (!follows)
+                Wrap(
+                  spacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.end,
+                  children: [
+                    Text(
+                      name,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: authorId == deletedAccountId
+                            ? palette.muted
+                            : nameColour,
+                      ),
                     ),
-                  ),
-                  Text(timeOf(context, time), style: small),
-                  if (detail case final detail?) Text(detail, style: small),
-                ],
-              ),
+                    Text(timeOf(context, time), style: small),
+                    if (detail case final detail?) Text(detail, style: small),
+                  ],
+                ),
               ...children,
+              if (detail case final detail? when follows)
+                Text(detail, style: small),
             ],
           ),
         ),
         ?trailing,
       ],
     );
+    return follows
+        ? Semantics(
+            container: true,
+            explicitChildNodes: true,
+            label: '$name, ${timeOf(context, time)}',
+            child: row,
+          )
+        : row;
   }
 }
 
@@ -335,12 +415,16 @@ class PendingTile extends StatelessWidget {
     super.key,
     required this.session,
     required this.message,
+    this.follows = false,
     required this.onRetry,
     required this.onTakeBack,
   });
 
   final Session session;
   final PendingMessage message;
+
+  /// As in [MessageTile].
+  final bool follows;
   final VoidCallback onRetry;
   final VoidCallback onTakeBack;
 
@@ -355,9 +439,15 @@ class PendingTile extends StatelessWidget {
           session.colourRoleOf(session.account.id)?.color,
         ),
         time: message.createdAt,
+        follows: follows,
         children: [
           if (message.body.isNotEmpty)
-            MessageBody(text: message.body, mentionName: session.nameOf),
+            _Readable(
+              child: MessageBody(
+                text: message.body,
+                mentionName: session.nameOf,
+              ),
+            ),
           for (final file in message.files)
             Text('${file.name}, ${sizeText(file.size)}'),
           if (message.problem case final problem?) ...[

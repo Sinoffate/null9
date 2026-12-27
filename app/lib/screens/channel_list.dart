@@ -185,6 +185,7 @@ class _ChannelListState extends State<ChannelList> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
     final server = session.server;
     if (server == null) {
       return Center(
@@ -355,7 +356,7 @@ class _ChannelListState extends State<ChannelList> {
           CustomSemanticsAction(label: text): action,
       },
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 18, 12, 6),
+        padding: EdgeInsets.fromLTRB(12, palette.headingTop, 12, 4),
         child: Text(
           text,
           style: TextStyle(fontSize: 14, color: palette.listMuted),
@@ -494,12 +495,13 @@ class _ChannelListState extends State<ChannelList> {
                 children: [
                   Expanded(child: heading(title, first, group)),
                   Padding(
-                    padding: const EdgeInsets.only(top: 10),
+                    padding: EdgeInsets.only(top: palette.headingTop - 6),
                     child: IconButton(
                       tooltip: group == null
                           ? maker('', kind, null).$1
                           : 'Make a channel in $title',
                       color: palette.listText,
+                      style: isTouch ? null : flatIconButton,
                       focusNode: group == null
                           ? null
                           : _focusOf(Place.group(group.id)),
@@ -531,7 +533,7 @@ class _ChannelListState extends State<ChannelList> {
     final list = ListView(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
-        const SizedBox(height: 12),
+        SizedBox(height: palette.headingTop / 2),
         ListButton(
           icon: Icons.forum_outlined,
           text: 'Threads',
@@ -570,7 +572,7 @@ class _ChannelListState extends State<ChannelList> {
             onTap: onPeople,
           ),
         ...channelSections(server).expand(section),
-        const SizedBox(height: 18),
+        SizedBox(height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)
           ListButton(
             icon: Icons.settings_outlined,
@@ -800,7 +802,7 @@ class _CallerRow extends StatelessWidget {
       ].join(', '),
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(38, 3, 12, 3),
+        padding: const EdgeInsets.fromLTRB(38, 2, 12, 2),
         child: Row(
           spacing: 8,
           children: [
@@ -822,11 +824,14 @@ class _CallerRow extends StatelessWidget {
                   if (this.sign
                       case (:final trust, :final isBlocked, :final words)?)
                     if (trust == null && !isBlocked)
-                      Text(
-                        words,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: palette.listMuted,
+                      Flexible(
+                        child: Text(
+                          words,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: palette.listMuted,
+                          ),
                         ),
                       )
                     else

@@ -21,7 +21,7 @@ class Look {
     required this.text,
     required this.accent,
     this.side = ListSide.left,
-    this.spacing = Spacing.roomy,
+    this.spacing = Spacing.compact,
     this.corners = Corners.round,
     this.textSize = TextSize.medium,
   });

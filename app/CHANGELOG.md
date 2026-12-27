@@ -64,6 +64,9 @@ The first version of the app, for testing calls between a few people.
   and Linux. You can turn this down or off in the settings.
 - See who can read the open channel, online and offline, in a list on the right. Make it
   wider or narrower by its edge, or close it.
+- Less empty space: messages that one person sends within five minutes stand under one name,
+  and lists, headers and the call page are tighter. If you like it wider, choose "Roomy"
+  under "Spacing" in the look settings.
 - Give roles a color. People's names have the color of their highest role that has one.
 - See who is in each voice channel, and who shares a screen there.
 - See who is talking, and change how loud each person is for you.

@@ -64,7 +64,7 @@ class FilesPage extends StatelessWidget {
         child: Material(
           type: MaterialType.transparency,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
+            padding: context.palette.page(top: 12),
             children: [
               _choice(
                 context,

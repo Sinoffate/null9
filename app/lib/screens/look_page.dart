@@ -315,7 +315,7 @@ class _LookPageState extends State<LookPage> {
     listenable: _settings,
     builder: (context, _) => LayoutBuilder(
       builder: (context, box) {
-        const inset = EdgeInsets.fromLTRB(28, 4, 28, 28);
+        final inset = context.palette.page();
         if (box.maxWidth < 860) {
           return ListView(
             padding: inset,

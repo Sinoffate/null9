@@ -19,6 +19,34 @@ interface: the service's own documentation decides the shape.
 - No colour, size or spacing is fixed in a screen's code. All of them come from the
   theme.
 
+## Using the room
+
+![A channel in the tighter layout](desktop-tight-chat.png)
+
+**Chosen by the project owner, 2026-12-27,** who found that the app wasted a lot of space:
+less empty space, with the same colors, font and text size. "Roomy" in the look settings
+brings back the wider spacing and two lines for each person. The rest is the same in both.
+
+- **Messages from one person** within five minutes stand under one picture and name. Someone
+  else's message, a new day, a message with replies and a message that someone asked to see
+  end that. Messages from deleted accounts are never put together, because nobody can tell
+  which account wrote them.
+- **The time of a message without its own name** shows when the mouse is over it or the
+  keyboard is on its menu. On a phone it is in that menu. Screen readers get the name and the
+  time with every message.
+- **Lines of text** end after about 90 characters, however wide the window is.
+- **Rows for a mouse** are at least 30 high, and higher with large text. For a finger they
+  stay at least 48.
+- **People in a call** stand in tiles of at most 360 wide, in rows of the same length. A tile
+  does not move or change its size when someone talks.
+- **With a shared screen,** people stand below it or beside it, wherever the screen gets
+  larger. A screen of the usual shape gets them beside it only in a very wide window.
+
+![A call in the tighter layout](desktop-tight-call.png)
+
+A theme saved as "roomy" stays so. The ready-made themes became compact, also for people who
+already used one.
+
 ## Joining a server
 
 ![Desktop form for joining a server](desktop-join.png)
@@ -172,12 +200,15 @@ people's roles.
 - The messages keep at least 400. In a narrow window, beside a thread that leaves no
   room, and on Android, the People button opens the same list in a window. That does not
   change what the person chose for when there is room.
+- Each person takes one line: the name, then the role. The username shows when the mouse is
+  over it, and screen readers say it. If it is not the same as the name, it always stands
+  beside it, because someone can take another person's name but not their username.
 - "Offline" can be folded. Only the pictures of people who are offline are dimmed, so
   that every name stays easy to read.
 - The app remembers the width, whether it is open and what is folded on the device.
 
 A name has the colour of the person's highest role that has one: here, beside messages,
-under voice channels and in the call. The role's name stands under the person's name
+under voice channels and in the call. The role's name stands beside the person's name
 here, so that the colour is never the only sign. The app changes the shade where it would
 be hard to read, and the look settings can turn the colours off. Screens about verifying
 people show no role colours, and warnings keep their icon and words.

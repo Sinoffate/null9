@@ -237,13 +237,18 @@ class _TimelineViewState extends State<TimelineView>
     await _attempt(() => _session.api.delete(message.id));
   }
 
-  Widget _tile(Message message, {bool isInThread = false}) {
+  Widget _tile(
+    Message message, {
+    bool isInThread = false,
+    bool follows = false,
+  }) {
     final isMine = message.authorId == _session.account.id;
     return MessageTile(
       key: ValueKey(message.id),
       session: _session,
       message: message,
       isInThread: isInThread,
+      follows: follows,
       mayReact: widget.channel.may('add_reactions'),
       mayModerate: widget.channel.may('manage_messages'),
       onReact: (emoji, {required reacted}) => unawaited(
@@ -279,14 +284,24 @@ class _TimelineViewState extends State<TimelineView>
         ? 0
         : pending.length +
               shown.where((message) => message.seq > target.seq).length;
-    final inset = _isThread ? 20.0 : 28.0;
+    final inset = _isThread
+        ? context.palette.threadInset
+        : context.palette.inset;
 
     Widget tryAgain(ApiException problem, VoidCallback retry) => Note(
       text: problem.message,
       action: OutlinedButton(onPressed: retry, child: const Text('Try again')),
     );
+    final followers = _followers(
+      shown,
+      pending,
+      target,
+      ownId: _session.account.id,
+    );
     Widget item(int index) {
-      final gap = EdgeInsets.only(top: palette.gap);
+      EdgeInsets gap(Object message) => EdgeInsets.only(
+        top: followers.contains(message) ? palette.smallGap : palette.gap,
+      );
       if (index == count) {
         if (_timeline.olderProblem case final problem?) {
           return tryAgain(problem, _timeline.retryOlder);
@@ -303,8 +318,9 @@ class _TimelineViewState extends State<TimelineView>
         final message = pending[pending.length - 1 - index];
         return Padding(
           key: ValueKey(message.nonce),
-          padding: gap,
+          padding: gap(message),
           child: PendingTile(
+            follows: followers.contains(message),
             session: _session,
             message: message,
             onRetry: () => _timeline.retry(message),
@@ -320,14 +336,18 @@ class _TimelineViewState extends State<TimelineView>
               !DateUtils.isSameDay(shown[at - 1].createdAt, message.createdAt));
       return Padding(
         key: ValueKey(message.id),
-        padding: gap,
+        padding: gap(message),
         child: Column(
           children: [
             if (startsDay) _Day(message.createdAt),
             if (message.id == target?.id)
               _Found(child: _tile(message, isInThread: _isThread))
             else
-              _tile(message, isInThread: _isThread),
+              _tile(
+                message,
+                isInThread: _isThread,
+                follows: followers.contains(message),
+              ),
           ],
         ),
       );
@@ -378,7 +398,7 @@ class _TimelineViewState extends State<TimelineView>
         child: problem == null
             ? const Text('Loading messages…')
             : Padding(
-                padding: const EdgeInsets.all(28),
+                padding: EdgeInsets.all(context.palette.inset),
                 child: Note(
                   text: problem.message,
                   action: OutlinedButton(
@@ -410,7 +430,9 @@ class _TimelineViewState extends State<TimelineView>
         held != null && (_timeline.messages.lastOrNull?.seq ?? 0) > held;
     final isAway =
         held != null || (_target != null && (_timeline.hasNewer || !_isLow));
-    final inset = _isThread ? 20.0 : 28.0;
+    final inset = _isThread
+        ? context.palette.threadInset
+        : context.palette.inset;
     return Column(
       children: [
         Expanded(
@@ -457,6 +479,46 @@ class _TimelineViewState extends State<TimelineView>
       ],
     );
   }
+}
+
+/// How long one picture and name stand for everything that someone writes.
+const _together = Duration(minutes: 5);
+
+/// The messages that go under the picture and name of the one before them, because the same
+/// person wrote both.
+Set<Object> _followers(
+  List<Message> sent,
+  List<PendingMessage> pending,
+  Message? target, {
+  required String ownId,
+}) {
+  final followers = <Object>{};
+  // Who wrote the message with the last picture, and when. Null if the next message needs
+  // its own.
+  ({String? by, DateTime at})? head;
+  void add(Object message, String? by, DateTime at) {
+    if (head case final head?
+        when head.by == by &&
+            DateUtils.isSameDay(head.at, at) &&
+            at.difference(head.at).abs() < _together) {
+      followers.add(message);
+    } else {
+      head = (by: by, at: at);
+    }
+  }
+
+  for (final message in sent) {
+    // Every deleted account has the same id, and a marked message stands alone.
+    final isAlone =
+        message.authorId == deletedAccountId || message.id == target?.id;
+    if (isAlone) head = null;
+    add(message, message.authorId, message.createdAt);
+    if (isAlone || message.replyCount > 0) head = null;
+  }
+  for (final message in pending) {
+    add(message, ownId, message.createdAt);
+  }
+  return followers;
 }
 
 /// Marks the message that someone asked to see.
@@ -585,7 +647,7 @@ class _Composer extends StatelessWidget {
                 keyboardType: TextInputType.multiline,
                 decoration: InputDecoration(
                   hintText: hint,
-                  contentPadding: const EdgeInsets.all(16),
+                  contentPadding: EdgeInsets.all(palette.composerPadding),
                   prefixIcon: switch (maxFileBytes) {
                     final max? => AttachButton(files: files, maxFileBytes: max),
                     null => null,

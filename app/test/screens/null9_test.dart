@@ -1963,7 +1963,7 @@ void main() {
       tester,
     ) async {
       await open(tester);
-      expect(find.text('@ben'), findsOneWidget);
+      expect(find.byTooltip('Ben\n@ben'), findsOneWidget);
       expect(find.textContaining('Offline'), findsNothing);
       expect(find.textContaining('Online'), findsNothing);
       presence();
@@ -1972,7 +1972,7 @@ void main() {
       // The connection came back, and the server has not said it again.
       live.ready({'s1': 100});
       await tester.pumpAndSettle();
-      expect(find.text('@ben'), findsOneWidget);
+      expect(find.byTooltip('Ben\n@ben'), findsOneWidget);
       expect(find.textContaining('Online'), findsNothing);
     });
 
@@ -2221,7 +2221,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
       await tester.pumpAndSettle();
-      expect(copied, 'first\nBen 2:01 PM\n- **one**\n- two\nBen 2:01 PM\nlast');
+      expect(copied, 'first\n- **one**\n- two\nlast');
     });
 
     _testDesktop('stay unread while a stream window has the keyboard', (

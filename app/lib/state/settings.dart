@@ -141,7 +141,7 @@ class Settings extends ChangeNotifier {
       return;
     }
     if (saved is! Map) return;
-    _look = _theme(saved['look']) ?? _look;
+    _look = _withNewSpacing(_theme(saved['look'])) ?? _look;
     if (saved['themes'] case final List<Object?> themes) {
       _themes = [for (final theme in themes) ?_theme(theme)];
     }
@@ -153,6 +153,14 @@ class Settings extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  /// Ready-made themes were roomy at first, and choosing a spacing gives a theme another
+  /// name. So one that is roomy under its own name never had its spacing chosen.
+  static Look? _withNewSpacing(Look? look) {
+    if (look == null) return null;
+    final compact = look.copyWith(spacing: Spacing.compact);
+    return Look.readyMade.contains(compact) ? compact : look;
   }
 
   static Look? _theme(Object? json) {

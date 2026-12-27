@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -179,6 +181,24 @@ class _InCall extends StatelessWidget {
     ];
   }
 
+  Widget _picture(CallShare share) => share.isMine
+      ? Semantics(
+          label: 'Your shared screen',
+          child: session.calls.pictureOf(share),
+        )
+      : StreamPicture(source: CallShareSource(session.calls, share));
+
+  Widget _person(CallPerson person, {bool isTile = false}) => _Person(
+    key: ValueKey(person.id),
+    session: session,
+    channel: channel,
+    person: person,
+    state: state,
+    volumes: volumes,
+    checks: session.codeChecks,
+    isTile: isTile,
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -187,6 +207,14 @@ class _InCall extends StatelessWidget {
     final maySpeak = state.maySpeak && !channel.isMutedHere;
     final isJoining =
         state.phase == CallPhase.joining || state.phase == CallPhase.idle;
+    final blocked = switch (state.microphoneProblem) {
+      final problem? when maySpeak => MicrophoneNote(
+        calls: calls,
+        problem: problem,
+        isDeafened: state.isDeafened,
+      ),
+      _ => null,
+    };
     final about = [
       if (state.delay case final delay?)
         Text(
@@ -213,7 +241,7 @@ class _InCall extends StatelessWidget {
       ),
     ];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
+      padding: EdgeInsets.fromLTRB(palette.inset, 0, palette.inset, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 12,
@@ -240,40 +268,19 @@ class _InCall extends StatelessWidget {
                   '${channel.may('share_screen') && canShare(calls) ? ', and share your screen without its sound' : ''}.'
                   '${channel.isMutedHere ? ' When this ends, you stay muted until you unmute yourself.' : ''}',
             ),
-          for (final share in state.shares)
+          if (voice.usesButton) ...[
+            for (final share in state.shares)
+              Expanded(flex: 3, child: _picture(share)),
             Expanded(
-              flex: 3,
-              child: share.isMine
-                  ? Semantics(
-                      label: 'Your shared screen',
-                      child: calls.pictureOf(share),
-                    )
-                  : StreamPicture(source: CallShareSource(calls, share)),
-            ),
-          Expanded(
-            child: ListView(
-              children: [
-                if (state.microphoneProblem case final problem? when maySpeak)
-                  MicrophoneNote(
-                    calls: calls,
-                    problem: problem,
-                    isDeafened: state.isDeafened,
-                  ),
-                if (isJoining)
-                  ..._waitingFor(context)
-                else
-                  for (final person in state.people)
-                    _Person(
-                      session: session,
-                      channel: channel,
-                      person: person,
-                      state: state,
-                      volumes: volumes,
-                      checks: session.codeChecks,
-                    ),
-                CallLimits(session: session, channel: channel),
-                // The button to talk needs the room below the list.
-                if (voice.usesButton)
+              child: ListView(
+                children: [
+                  ?blocked,
+                  if (isJoining)
+                    ..._waitingFor(context)
+                  else
+                    for (final person in state.people) _person(person),
+                  CallLimits(session: session, channel: channel),
+                  // The button to talk needs the room below the list.
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
                     child: Column(
@@ -285,10 +292,31 @@ class _InCall extends StatelessWidget {
                       ],
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
-          if (!voice.usesButton) ...about,
+          ] else ...[
+            Expanded(
+              child: isJoining
+                  ? ListView(children: _waitingFor(context))
+                  : _CallRoom(
+                      people: state.people.length,
+                      pictures: [
+                        for (final share in state.shares) _picture(share),
+                      ],
+                      above: blocked,
+                      below: CallLimits(session: session, channel: channel),
+                      person: (index, {required isTile}) =>
+                          _person(state.people[index], isTile: isTile),
+                    ),
+            ),
+            Wrap(
+              spacing: 12,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: about.reversed.toList(),
+            ),
+          ],
           if (voice.usesButton) ...[
             TalkButton(
               voice: voice,
@@ -312,16 +340,138 @@ class _InCall extends StatelessWidget {
   }
 }
 
+/// Shared screens and the people of a call, placed so that they use the room there is.
+class _CallRoom extends StatelessWidget {
+  const _CallRoom({
+    required this.people,
+    required this.pictures,
+    required this.person,
+    this.above,
+    required this.below,
+  });
+
+  final int people;
+  final List<Widget> pictures;
+
+  /// Makes someone's row, or their tile.
+  final Widget Function(int index, {required bool isTile}) person;
+  final Widget? above;
+  final Widget below;
+
+  static const _gap = 12.0;
+  static const _narrowestTile = 220.0, _widestTile = 360.0;
+  static const _besideWidth = 220.0;
+
+  /// The name of a shared screen and its buttons.
+  static const _titleHeight = 40.0;
+
+  /// How wide a screen of the usual shape gets in this room.
+  static double _pictureWidth(double width, double height, int count) =>
+      min(width, max(0, height / count - _titleHeight) * 16 / 9);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final width = box.maxWidth, height = box.maxHeight;
+      if (pictures.isEmpty) return _tiles(width, height);
+      final perRow = max(1, width ~/ _besideWidth);
+      final rowHeight = 40 + MediaQuery.textScalerOf(context).scale(20);
+      final belowHeight = min(height / 3, (people / perRow).ceil() * rowHeight);
+      final isBeside =
+          _pictureWidth(width - _besideWidth - _gap, height, pictures.length) >
+          _pictureWidth(width, height - belowHeight - _gap, pictures.length);
+      final screens = Expanded(
+        child: Column(
+          children: [for (final picture in pictures) Expanded(child: picture)],
+        ),
+      );
+      final rows = [
+        for (var n = 0; n < people; n++)
+          SizedBox(
+            width: isBeside ? _besideWidth : width / perRow,
+            child: person(n, isTile: false),
+          ),
+      ];
+      return isBeside
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: _gap,
+              children: [
+                screens,
+                SizedBox(
+                  width: _besideWidth,
+                  child: ListView(children: [?above, ...rows, below]),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: _gap,
+              children: [
+                screens,
+                SizedBox(
+                  height: belowHeight,
+                  child: ListView(
+                    children: [
+                      ?above,
+                      Wrap(children: rows),
+                      below,
+                    ],
+                  ),
+                ),
+              ],
+            );
+    },
+  );
+
+  Widget _tiles(double width, double height) {
+    final fit = max(1, (width + _gap) ~/ (_narrowestTile + _gap));
+    final rows = (people / fit).ceil();
+    // Rows of the same length, where that works out.
+    final across = rows == 0 ? 1 : (people / rows).ceil();
+    final tile = min(_widestTile, (width - _gap * (across - 1)) / across);
+    return SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: height, minWidth: width),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            ?above,
+            SizedBox(
+              // A little more, or rounding could push the last one to the next row.
+              width: across * tile + _gap * (across - 1) + 0.5,
+              child: Wrap(
+                spacing: _gap,
+                runSpacing: _gap,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (var n = 0; n < people; n++)
+                    SizedBox(width: tile, child: person(n, isTile: true)),
+                ],
+              ),
+            ),
+            below,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Person extends StatelessWidget {
   const _Person({
+    super.key,
     required this.session,
     required this.channel,
     required this.person,
     required this.state,
     required this.volumes,
     required this.checks,
+    this.isTile = false,
   });
 
+  /// Whether they stand in a tile, with a large picture, instead of a row.
+  final bool isTile;
   final Session session;
   final Channel channel;
   final CallPerson person;
@@ -370,113 +520,144 @@ class _Person extends StatelessWidget {
         'Checking encryption',
       if (volume != 100) 'Volume $volume%',
     ].join('. ');
+    final along = isTile ? MainAxisAlignment.center : MainAxisAlignment.start;
+    final align = isTile ? TextAlign.center : TextAlign.start;
+    // The ring takes its room all the time, so that nothing moves.
+    final picture = DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(
+          width: 3,
+          color: isTalking ? palette.accent : Colors.transparent,
+        ),
+        borderRadius: BorderRadius.circular(isTile ? 22 : 14),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(5),
+        child: Avatar(
+          id: person.userId,
+          name: person.name,
+          size: isTile ? 64 : 38,
+        ),
+      ),
+    );
+    final words = [
+      Row(
+        mainAxisAlignment: along,
+        spacing: 6,
+        children: [
+          Flexible(
+            child: Text(
+              person.isMe ? '${person.name} (you)' : checks.nameOf(person),
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: palette.roleOnMain(
+                  session.colourRoleOf(person.userId)?.color,
+                ),
+              ),
+            ),
+          ),
+          if (hasSign) TrustIcon(trust, place: SignPlace.window),
+        ],
+      ),
+      if (isBlocked)
+        Row(
+          mainAxisAlignment: along,
+          spacing: 6,
+          children: [
+            Icon(Icons.warning_amber_rounded, size: 16, color: palette.danger),
+            Flexible(
+              child: Text(
+                soundBlocked,
+                style: TextStyle(fontSize: 14, color: palette.danger),
+              ),
+            ),
+          ],
+        ),
+      if (about.isNotEmpty || !isBlocked)
+        Text(
+          about.isNotEmpty
+              ? about
+              : person.isMe && state.isMicrophoneOpen
+              ? 'Mic on'
+              : 'Listening',
+          textAlign: align,
+          style: TextStyle(fontSize: 14, color: palette.muted),
+        ),
+    ];
+    final menu = person.isMe
+        ? null
+        : PersonMenu(
+            session: session,
+            userId: person.userId,
+            call: channel,
+            before: [
+              if (hasKeys && trust != DeviceTrust.verified)
+                MenuItemButton(
+                  leadingIcon: TrustIcon(
+                    trust,
+                    place: SignPlace.window,
+                    size: 24,
+                  ),
+                  onPressed: trust.isWarning || checks.checkOf(person) != null
+                      ? () => lookAt(context, person)
+                      : null,
+                  child: Text(
+                    trust.isWarning ? 'Look closer' : 'Compare codes',
+                  ),
+                ),
+              MenuItemButton(
+                leadingIcon: Icon(
+                  person.volume == 0
+                      ? Icons.volume_off_outlined
+                      : Icons.volume_up_outlined,
+                ),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) =>
+                      _VolumeDialog(person: person, volumes: volumes),
+                ),
+                child: const Text('Volume for you'),
+              ),
+            ],
+          );
+    if (isTile) {
+      return Container(
+        decoration: BoxDecoration(
+          color: palette.panel,
+          borderRadius: palette.corners,
+        ),
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(child: picture),
+                  const SizedBox(height: 4),
+                  ...words,
+                ],
+              ),
+            ),
+            if (menu != null) Positioned(top: 2, right: 2, child: menu),
+          ],
+        ),
+      );
+    }
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         spacing: 11,
         children: [
-          // The ring takes its room all the time, so that nothing moves.
-          DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border.all(
-                width: 3,
-                color: isTalking ? palette.accent : Colors.transparent,
-              ),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(5),
-              child: Avatar(id: person.userId, name: person.name),
-            ),
-          ),
+          picture,
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  spacing: 6,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        person.isMe
-                            ? '${person.name} (you)'
-                            : checks.nameOf(person),
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: palette.roleOnMain(
-                            session.colourRoleOf(person.userId)?.color,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (hasSign) TrustIcon(trust, place: SignPlace.window),
-                  ],
-                ),
-                if (isBlocked)
-                  Row(
-                    spacing: 6,
-                    children: [
-                      Icon(
-                        Icons.warning_amber_rounded,
-                        size: 16,
-                        color: palette.danger,
-                      ),
-                      Flexible(
-                        child: Text(
-                          soundBlocked,
-                          style: TextStyle(fontSize: 14, color: palette.danger),
-                        ),
-                      ),
-                    ],
-                  ),
-                if (about.isNotEmpty || !isBlocked)
-                  Text(
-                    about.isNotEmpty
-                        ? about
-                        : person.isMe && state.isMicrophoneOpen
-                        ? 'Mic on'
-                        : 'Listening',
-                    style: TextStyle(fontSize: 14, color: palette.muted),
-                  ),
-              ],
+              children: words,
             ),
           ),
-          if (!person.isMe)
-            PersonMenu(
-              session: session,
-              userId: person.userId,
-              call: channel,
-              before: [
-                if (hasKeys && trust != DeviceTrust.verified)
-                  MenuItemButton(
-                    leadingIcon: TrustIcon(
-                      trust,
-                      place: SignPlace.window,
-                      size: 24,
-                    ),
-                    onPressed: trust.isWarning || checks.checkOf(person) != null
-                        ? () => lookAt(context, person)
-                        : null,
-                    child: Text(
-                      trust.isWarning ? 'Look closer' : 'Compare codes',
-                    ),
-                  ),
-                MenuItemButton(
-                  leadingIcon: Icon(
-                    person.volume == 0
-                        ? Icons.volume_off_outlined
-                        : Icons.volume_up_outlined,
-                  ),
-                  onPressed: () => showDialog<void>(
-                    context: context,
-                    builder: (_) =>
-                        _VolumeDialog(person: person, volumes: volumes),
-                  ),
-                  child: const Text('Volume for you'),
-                ),
-              ],
-            ),
+          ?menu,
         ],
       ),
     );
