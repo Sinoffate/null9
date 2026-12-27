@@ -81,7 +81,7 @@ const OTHERS: &str = "
     removed_files: id
     roles: id server_id name position permissions
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
-        screen_max_kbps
+        screen_max_kbps away_channel_id away_minutes
     sessions: id token_hash created_at last_used_at expires_at
     temporary_channels: channel_id max_people last_joined_at
     thread_follows: root_id seq

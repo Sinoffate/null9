@@ -22,6 +22,7 @@ pub mod about;
 mod access;
 pub mod accounts;
 pub mod auth;
+mod away;
 mod batches;
 mod calls;
 mod channels;

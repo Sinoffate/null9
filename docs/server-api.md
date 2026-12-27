@@ -95,7 +95,7 @@ wording:
 | `GET /servers` | | |
 | `POST /servers` | `name` | `is_admin` |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`? | `manage_server` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `away`? | `manage_server` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -115,7 +115,7 @@ wording:
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` they can see. `max_file_bytes` is the largest file that can be shared, or
-`null` when file sharing is off. Each channel has `name`, `topic`, `group_id`, `position`,
+`null` when file sharing is off. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
 `removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
@@ -190,6 +190,8 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`. `user_id` is who made it |
 | `server_updated` | Changed: `name`, `screen_limits` |
+| `away_channel_set` | `minutes` |
+| `away_channel_unset` | None. Turned off, or replaced by another channel |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. The log never holds message text or invite codes.
@@ -590,6 +592,30 @@ move, **the app must keep the microphone off until the person turns it on**.
 
 LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
 any room that is named like a channel.
+
+### Away channel
+
+A server can have a voice channel for people who are away. Set it with `away` in
+`PATCH /servers/{server}`: `{ "channel_id": …, "minutes": … }`, or `null` to turn it off. It
+starts turned off. `minutes` is from 5 to 1440, and the channel has to be a voice channel
+that the person can see and that is not temporary.
+
+The server only keeps this setting. Each person's own app does the rest, so that the server
+never learns who talks or whether someone is at their computer:
+
+- The app decides that the person is idle, and warns them shortly before `minutes` is over.
+  It sends the server nothing about that.
+- It then leaves its call and joins the away channel like any other, with the microphone off.
+  It says why, and offers the way back.
+- It moves only its own device, never the person's other ones. There is no request to move
+  someone for being away, and no `call_moved` arrives, so that one always means a moderator.
+- It stays where it is while it shares a screen, when the person lacks `connect` in the away
+  channel, or when the call is in another server.
+
+`GET /servers/{server}` gives `away` in the same form, or `null` when it is off. It is also
+`null` for someone who cannot see the channel. Deleting the channel turns this off. The owner
+and administrators then get `channel_id` as `null` with the old `minutes`, so that the
+settings can say why.
 
 ### Whispers
 
