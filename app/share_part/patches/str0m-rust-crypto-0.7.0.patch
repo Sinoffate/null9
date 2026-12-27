@@ -1,0 +1,33 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -41,10 +41,8 @@
+ 
+ [dependencies.dimpl]
+ version = "0.9.0"
+-features = [
+-    "rust-crypto",
+-    "rcgen",
+-]
++# Null9: without "rcgen", which brings in a second crypto library, written in C.
++features = ["rust-crypto"]
+ default-features = false
+ 
+ [dependencies.hmac]
+--- a/src/dtls.rs
++++ b/src/dtls.rs
+@@ -17,13 +17,8 @@
+ 
+ impl DtlsProvider for RustCryptoDtlsProvider {
+     fn generate_certificate(&self) -> Option<DtlsCert> {
+-        // Use dimpl's rcgen-based certificate generation (with RustCrypto backend)
+-        dimpl::certificate::generate_self_signed_certificate()
+-            .ok()
+-            .map(|cert| DtlsCert {
+-                certificate: cert.certificate,
+-                private_key: cert.private_key,
+-            })
++        // Null9: the share part makes its own.
++        None
+     }
+ 
+     fn new_dtls(
