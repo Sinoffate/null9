@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../state/settings.dart';
+import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
@@ -189,6 +190,12 @@ class _LookPageState extends State<LookPage> {
           look.accent,
           (c) => _look.copyWith(accent: c),
         ),
+        if (look.scene != Scene.none)
+          row(
+            'Backdrop color',
+            look.sceneColour,
+            (c) => _look.copyWith(sceneColour: c),
+          ),
         const SizedBox(height: 4),
         if (palette.text != look.text)
           const Note(
@@ -207,6 +214,42 @@ class _LookPageState extends State<LookPage> {
       ],
     );
   }
+
+  static const _scenes = {
+    Scene.none: 'None',
+    Scene.aurora: 'Aurora',
+    Scene.petals: 'Blossom',
+    Scene.rain: 'Code rain',
+    Scene.contours: 'Map lines',
+    Scene.peaks: 'Mountains',
+    Scene.grid: 'Neon grid',
+    Scene.city: 'Night city',
+    Scene.waves: 'Sea',
+    Scene.embers: 'Sparks',
+    Scene.stars: 'Stars',
+  };
+
+  Widget _backdrop() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 12,
+    children: [
+      DropdownButtonFormField<Scene>(
+        // Follows the theme when another one is picked.
+        key: ValueKey(_look.scene),
+        initialValue: _look.scene,
+        decoration: const InputDecoration(labelText: 'Behind the messages'),
+        items: [
+          for (final MapEntry(key: scene, value: name) in _scenes.entries)
+            DropdownMenuItem(value: scene, child: Text(name)),
+        ],
+        onChanged: (scene) => _change(_look.copyWith(scene: scene)),
+      ),
+      Text(
+        'It stands still, and it is never strong enough to make text hard to read.',
+        style: TextStyle(fontSize: 15, color: context.palette.muted),
+      ),
+    ],
+  );
 
   Widget _layout() {
     final look = _look;
@@ -242,7 +285,27 @@ class _LookPageState extends State<LookPage> {
           },
           onChanged: (size) => _change(_look.copyWith(textSize: size)),
         ),
-        // Not part of a theme, which people share with others.
+        // These are not part of a theme, which people share with others.
+        _Choice(
+          label: 'Moving profile pictures',
+          value: _settings.pictureMotion,
+          choices: {
+            PictureMotion.always: 'Always',
+            // A phone has no pointer, so there they move only in a profile.
+            PictureMotion.pointedAt:
+                Theme.of(context).platform == TargetPlatform.android
+                ? 'In a profile'
+                : 'Pointed at',
+            PictureMotion.never: 'Never',
+          },
+          onChanged: (motion) => _settings.pictureMotion = motion,
+        ),
+        Text(
+          MediaQuery.disableAnimationsOf(context)
+              ? 'Your system asks apps to move less, so they stay still.'
+              : 'They also move in an open profile, unless you choose Never.',
+          style: TextStyle(fontSize: 14, color: context.palette.muted),
+        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Show role colors'),
@@ -290,6 +353,8 @@ class _LookPageState extends State<LookPage> {
     _themes(),
     _heading('Colors'),
     _colours(),
+    _heading('Backdrop'),
+    _backdrop(),
     _heading('Layout'),
     _layout(),
     const SizedBox(height: 28),
@@ -394,33 +459,36 @@ class _ThemeCard extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onTap,
-                child: Container(
-                  width: double.infinity,
-                  constraints: const BoxConstraints(minHeight: 76),
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: 12,
-                    children: [
-                      Padding(
-                        padding: EdgeInsets.only(
-                          right: onDelete == null ? 0 : 28,
+                child: CustomPaint(
+                  painter: theme.scene == Scene.none ? null : ScenePainter(own),
+                  child: Container(
+                    width: double.infinity,
+                    constraints: const BoxConstraints(minHeight: 76),
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 12,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.only(
+                            right: onDelete == null ? 0 : 28,
+                          ),
+                          child: Text(
+                            theme.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 15, color: own.text),
+                          ),
                         ),
-                        child: Text(
-                          theme.name,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 15, color: own.text),
+                        Row(
+                          spacing: 5,
+                          children: [
+                            swatch(theme.list, 30),
+                            swatch(theme.accent, 14),
+                          ],
                         ),
-                      ),
-                      Row(
-                        spacing: 5,
-                        children: [
-                          swatch(theme.list, 30),
-                          swatch(theme.accent, 14),
-                        ],
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

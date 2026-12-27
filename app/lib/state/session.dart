@@ -11,7 +11,9 @@ import '../call/call_access.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
+import '../call/voice_sound.dart';
 import '../permissions/models.dart';
+import '../profiles/profile_pictures.dart';
 import '../voice_input/voice_input.dart';
 import 'channel_people.dart';
 import 'code_checks.dart';
@@ -151,6 +153,7 @@ class Session extends ChangeNotifier {
   /// person has just signed in.
   bool asksAboutLists;
   late final channelPeople = ChannelPeople(api);
+  late final pictures = ProfilePictures(api);
   bool _isDisposed = false;
 
   Account account;
@@ -219,7 +222,11 @@ class Session extends ChangeNotifier {
   final _callMessages = StreamController<Json>.broadcast(sync: true);
   final _callConnections = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
+  final _profileChanges = StreamController<String>.broadcast();
   final _ended = Completer<void>();
+
+  /// The ids of people who changed something in their profile.
+  Stream<String> get profileChanges => _profileChanges.stream;
 
   /// New messages from others, as they arrive.
   Stream<ArrivedMessage> get arrivals => _arrivals.stream;
@@ -390,7 +397,21 @@ class Session extends ChangeNotifier {
         final old = _details[serverId];
         _details[serverId] = details;
         _watchTimeout(details);
-        if (serverId == _callServerId) _limitShare(details.screenLimits);
+        if (serverId == _callServerId) {
+          _limitShare(details.screenLimits);
+          if (callChannel case final channel?) {
+            final before = _channel(old, channel.id)?.sound;
+            if (before != null && before.mode != channel.sound.mode) {
+              // It changes what others hear of this person's room.
+              callNotice = channel.sound.isForMusic
+                  ? '${channel.name} is for music now. Noise removal is off, so '
+                        'others also hear the room you are in.'
+                  : '${channel.name} is for voice now. Noise removal works as '
+                        'you set it.';
+            }
+            unawaited(calls.setSound(channel.sound));
+          }
+        }
         _threads[serverId] = threads.threads;
         servers = [
           for (final server in servers)
@@ -692,6 +713,7 @@ class Session extends ChangeNotifier {
     ChannelKind kind, {
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
     bool addsToGroup = false,
   }) async {
     final serverId = _serverId!;
@@ -701,6 +723,7 @@ class Session extends ChangeNotifier {
       kind: kind,
       groupId: groupId,
       overrides: overrides,
+      sound: sound,
       addsToGroup: addsToGroup,
     );
     await _load(serverId);
@@ -788,7 +811,13 @@ class Session extends ChangeNotifier {
           _count(serverId, message);
           if (!message.isDeleted) _announce(serverId, message);
         }
-      case 'member_joined' || 'member_left' || 'member_updated':
+      case 'member_updated':
+        unawaited(_loadMembers(serverId));
+        if (event.userId case final userId?) {
+          _profileChanges.add(userId);
+          if (userId == account.id) unawaited(_loadAccount());
+        }
+      case 'member_joined' || 'member_left':
         unawaited(_loadMembers(serverId));
         channelPeople.changed();
       case _:
@@ -943,6 +972,38 @@ class Session extends ChangeNotifier {
       for (final channel in gone?.channels ?? const <Channel>[]) channel.id,
     });
     notifyListeners();
+  }
+
+  /// The id of someone's picture. Null if they have none, or share no server any more.
+  String? pictureOf(String userId) {
+    if (userId == account.id) return account.picture;
+    for (final members in _members.values) {
+      if (members[userId] case final member?) return member.picture;
+    }
+    return null;
+  }
+
+  /// Changes what others see of the person, and answers once the server has it. Throws an
+  /// [ApiException] if that did not work out.
+  Future<void> changeProfile(Future<Account> Function(Null9Api api) how) async {
+    _setAccount(await how(api));
+    // A server without a live connection would not say.
+    await Future.wait([for (final id in _members.keys) _loadMembers(id)]);
+  }
+
+  void _setAccount(Account changed) {
+    if (_isDisposed || changed.id != account.id) return;
+    account = changed;
+    notifyListeners();
+  }
+
+  /// Another device of the person may have changed it.
+  Future<void> _loadAccount() async {
+    try {
+      _setAccount(await api.me());
+    } on ApiException {
+      // It loads again with the next connection.
+    }
   }
 
   /// The servers that the person has to hand over or delete before their account can go.
@@ -1273,6 +1334,8 @@ class Session extends ChangeNotifier {
     _callServerId = serverId;
     _callChannelId = channel.id;
     _limitShare(grant.screenLimits);
+    // It can have changed since the person saw it.
+    unawaited(calls.setSound(callChannel!.sound));
     final join = _runningJoin = Object();
     notifyListeners();
     try {
@@ -1493,6 +1556,7 @@ class Session extends ChangeNotifier {
     calls.state.removeListener(_onCallState);
     codeChecks.dispose();
     channelPeople.dispose();
+    pictures.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [
@@ -1514,6 +1578,7 @@ class Session extends ChangeNotifier {
       _callMessages,
       _callConnections,
       _notificationChanges,
+      _profileChanges,
     ]) {
       unawaited(stream.close());
     }

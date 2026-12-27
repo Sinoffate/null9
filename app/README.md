@@ -114,6 +114,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/theme/` turns the few choices in a `Look` into every colour and size. No screen has
   colours of its own, apart from the squares with people's initials. Text stays readable
   whatever the look asks for.
+  `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
+  the palette made for it, and a test reads every dot of every scene.
 - `lib/api/` talks to the Null9 server. Only `http_null9_api.dart` and `live_updates.dart`
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
@@ -140,6 +142,10 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
   time and camera out of photos before they are sent, or has the person decide.
+- `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
+  picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
+  not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
+  check who someone is, use the plain `Avatar`, because anyone can copy a picture.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
@@ -191,6 +197,16 @@ A theme is a JSON file of at most 64 KB, and "Share as a file" writes one:
 
 Themes come from strangers, so `lib/theme/theme_file.dart` refuses a file with anything
 missing, unknown or out of place. A new field needs a new version number.
+
+A theme with a backdrop is version 2, and has one more part:
+
+```json
+"backdrop": { "scene": "city", "color": "#d81b60" }
+```
+
+`scene` is the name of a drawing in `lib/theme/backdrop.dart`, never a picture or an
+address. A theme without a backdrop is still written as version 1, so that older versions
+of the app can read it.
 
 ## Patch notes
 

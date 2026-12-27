@@ -82,7 +82,7 @@ Future<ui.Codec> openPicture(Uint8List bytes, {required int maxSide}) async {
       targetHeight: max(1, (height * scale).round()),
     );
     return codec.frameCount > 1 && width * height > _maxMovingPixels
-        ? _FirstFrame(codec)
+        ? FirstFrame(codec)
         : codec;
   } on NotAPicture {
     rethrow;
@@ -94,8 +94,8 @@ Future<ui.Codec> openPicture(Uint8List bytes, {required int maxSide}) async {
 }
 
 /// Holds a moving picture still.
-class _FirstFrame implements ui.Codec {
-  _FirstFrame(this._codec);
+class FirstFrame implements ui.Codec {
+  FirstFrame(this._codec);
 
   final ui.Codec _codec;
 
