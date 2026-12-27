@@ -206,6 +206,13 @@ impl CallGroup {
         Ok(self.group.media_key(sender.parse()?)?.to_vec())
     }
 
+    /// The key for the screen that `sender` shares in this epoch from a separate program.
+    /// Overwrite it after use.
+    #[frb(sync)]
+    pub fn share_key(&self, sender: String) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.group.share_key(sender.parse()?)?.to_vec())
+    }
+
     /// Six groups of five digits.
     #[frb(sync)]
     pub fn call_code(&self) -> Result<Vec<u32>, CallKeyError> {
