@@ -262,6 +262,9 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
 - A share from the Flutter kit, as on Windows, stays on the device's own connection and
   uses its voice key as today.
 
+[Watch keys](watch-keys.md) is the design for watching a share without joining the call. Once
+it is built, every share uses the key described there, and not one of the call's.
+
 ### Its token
 
 The app asks the Null9 server for it once the person has chosen what to share, and not

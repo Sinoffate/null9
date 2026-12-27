@@ -6,7 +6,7 @@ How apps talk to the Null9 server. The code is in `server/`.
 
 - Every address starts with `/api/v1`. Bodies are JSON, in both directions.
 - Ids are UUIDs and times are RFC 3339 text.
-- Except for `about`, `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
+- Except for `about`, `setup`, `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or
@@ -35,7 +35,8 @@ wording:
 `GET /about` needs no account, so that people can read it before they make one:
 
 ```json
-{ "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16, "privacy_url": null }
+{ "host_name": "Ann", "host_contact": "ann@example.org", "youngest_age": 16, "privacy_url": null,
+  "needs_setup": false }
 ```
 
 - `host_name`, `host_contact` and `privacy_url` are `null` when the host left them out.
@@ -43,12 +44,15 @@ wording:
   text, and say that the server says so. It opens `privacy_url` only when someone asks.
 - The app states `youngest_age` and never asks for an age. It never fills in an age that a
   server does not give. Nothing about anyone's age is sent or stored.
+- `needs_setup` is `true` while the server has a setup code and no accounts. Then the app
+  offers to [make the first one](#accounts). Older servers leave it out.
 - A server from before this answers `404`.
 
 ## Accounts
 
 | Request | Body | Answer |
 | --- | --- | --- |
+| `POST /setup` | `code`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`? | `account` and `token` |
 | `POST /sign-out` | | `204` |
@@ -59,6 +63,9 @@ wording:
 | `DELETE /me/sessions/{session}` | | `204`. Signs that device out |
 | `POST /me/delete` | `password` | `204`. [Deletes the account](#deleting-an-account) |
 
+- `setup` makes the first account, with `is_admin`. It needs the setup code that the owner
+  of the machine has. A wrong code answers `403`. Once there is any account, everything
+  answers `409`. Capitals, spaces and dashes in the code make no difference.
 - Registering needs an invite and joins that server.
 - A username has 2 to 32 characters: `a` to `z`, digits, dots, dashes and
   underscores. A password has at least 10 characters.
@@ -747,7 +754,7 @@ start from now. The server then sends:
 | Failed sign-ins from one address for one username | 10, then 1 a minute |
 | Failed sign-ins from one address | 50, then 1 every 5 seconds |
 | Reading `about` from one address | 60, then 1 a second |
-| Registrations from one address | 20, then 1 a minute |
+| Registrations and tries at `setup` from one address, together | 20, then 1 a minute |
 | Requests by one person | 200, then 20 a second |
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
@@ -783,6 +790,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_MAX_PERSON_FILES_GB` | Space for each person's files, in GB. 2 unless set |
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
+| `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
@@ -801,8 +809,8 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 - Set `NULL9_TRUSTED_PROXIES` when there is a proxy. Otherwise everyone seems to
   come from one address and shares one sign-in limit.
 
-Create the first account on the machine itself. The password is read from standard
-input:
+These commands work on the machine itself. `create-admin` makes an account that can create
+servers. The first two read the password from standard input:
 
 ```sh
 null9-server create-admin ann
