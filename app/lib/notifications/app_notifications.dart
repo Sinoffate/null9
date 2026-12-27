@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
@@ -29,6 +30,7 @@ class AppNotifications {
     Future<LiveSocket> Function(ServerAddress address, String token)
         connectQuiet =
         connectQuiet,
+    this._isInFront = _isAppInFront,
   }) : _store = ServerNotificationSettings(device) {
     if (system != null) {
       _notifier = Notifier(
@@ -58,6 +60,13 @@ class AppNotifications {
   }
 
   final AppModel _app;
+  final bool Function() _isInFront;
+
+  static bool _isAppInFront() =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  /// The end of a call that has a notification.
+  FailedCall? _toldOf;
   final ServerNotificationSettings _store;
   Notifier? _notifier;
 
@@ -98,12 +107,15 @@ class AppNotifications {
       unawaited(subscription.cancel());
     }
     _listening = const [];
+    _session?.removeListener(_onCall);
+    _toldOf = null;
     _waiting.clear();
     _unopened = null;
     if (_session != null) unawaited(_notifier?.clearAll());
     _session = session;
     _store.use(session?.api);
     if (session == null) return;
+    session.addListener(_onCall);
     final notifier = _notifier;
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
@@ -122,6 +134,18 @@ class AppNotifications {
     ];
   }
 
+  /// Tells someone who is looking at another app that nobody hears them any more.
+  void _onCall() {
+    final failed = _session?.failedCall;
+    if (failed == _toldOf) return;
+    if (_toldOf != null) unawaited(_notifier?.clearCall());
+    _toldOf = null;
+    if (failed == null || !failed.wasIn || failed.trouble == null) return;
+    if (_isInFront() || phone?.isOn == false) return;
+    _toldOf = failed;
+    unawaited(_notifier?.tookOutOfCall());
+  }
+
   /// Once nothing runs in the background, nothing would hide them on a locked phone.
   void _onTurnedOff() {
     _waiting.clear();
@@ -137,6 +161,7 @@ class AppNotifications {
 
   void dispose() {
     _app.removeListener(_onApp);
+    _session?.removeListener(_onCall);
     for (final subscription in _listening) {
       unawaited(subscription.cancel());
     }

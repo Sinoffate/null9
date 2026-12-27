@@ -43,6 +43,26 @@ void main() {
     });
   }
 
+  test('with the share part, the desktop offers screens and windows', () {
+    final support = ShareSupport.detect(
+      operatingSystem: 'linux',
+      environment: {'WAYLAND_DISPLAY': 'wayland-0', 'DISPLAY': ':0'},
+      hasSharePart: true,
+    );
+    expect(support.windows, isTrue);
+    expect(support.desktopOffers, isTrue);
+  });
+
+  test('the share part changes nothing under X11', () {
+    final support = ShareSupport.detect(
+      operatingSystem: 'linux',
+      environment: {'DISPLAY': ':0'},
+      hasSharePart: true,
+    );
+    expect(support.windows, isTrue);
+    expect(support.desktopOffers, isFalse);
+  });
+
   test('Linux without any display shares nothing', () {
     final support = ShareSupport.detect(
       operatingSystem: 'linux',

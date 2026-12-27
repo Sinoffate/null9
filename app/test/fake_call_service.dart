@@ -38,6 +38,9 @@ class FakeCallService implements CallService {
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
   final volumes = <String, double>{};
+
+  /// The code to compare with someone, by the id of their connection.
+  final personCodes = <String, String>{};
   List<AudioDevice> microphoneList = const [
     AudioDevice(id: 'm1', name: 'Desk microphone'),
     AudioDevice(id: 'm2', name: 'Headset microphone'),
@@ -60,22 +63,24 @@ class FakeCallService implements CallService {
   }) async {
     if (joinError case final error?) throw error;
     joined = access;
-    state.value = const CallState(phase: CallPhase.joining);
+    state.value = CallState(
+      phase: CallPhase.joining,
+      isMuted: isMuted || isDeafened,
+      isDeafened: isDeafened,
+    );
+    _wasMuted = isMuted;
     final leftBefore = leaveCount;
     await holdJoin?.future;
     if (leaveCount != leftBefore) return;
     isMicrophoneOpen = microphoneOpen;
-    _wasMuted = isMuted;
+    // The person can change these while joining.
+    final CallState(isMuted: muted, isDeafened: deafened) = state.value;
     state.value = CallState(
       phase: CallPhase.inCall,
-      isMuted: isMuted || isDeafened || microphoneProblem != null,
-      isDeafened: isDeafened,
+      isMuted: muted || microphoneProblem != null,
+      isDeafened: deafened,
       microphoneProblem: microphoneProblem,
-      isMicrophoneOpen:
-          microphoneOpen &&
-          !isMuted &&
-          !isDeafened &&
-          microphoneProblem == null,
+      isMicrophoneOpen: microphoneOpen && !muted && microphoneProblem == null,
       people: const [me],
       notPrivate: null,
     );
@@ -161,7 +166,7 @@ class FakeCallService implements CallService {
   final level = StreamController<double>.broadcast(sync: true);
 
   @override
-  String? personCode(CallPerson person) => null;
+  String? personCode(CallPerson person) => personCodes[person.id];
 
   @override
   Future<void> setVolume(CallPerson person, double volume) async {

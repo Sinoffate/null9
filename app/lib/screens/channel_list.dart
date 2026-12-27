@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call/call_key_link.dart';
+import '../call/call_service.dart';
+import '../call/encryption_status.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/models.dart';
 import '../permissions/place_dialogs.dart';
@@ -19,6 +22,7 @@ import 'channel_look.dart';
 import 'parts.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
+import 'trust_sign.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -143,6 +147,40 @@ class _ChannelListState extends State<ChannelList> {
         in session.callers(channel.id).entries)
       (id, session.nameOf(id), caller),
   ]..sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
+
+  /// What stands beside someone in this person's own call. That is about their most
+  /// doubtful device, because all of them are one row here. Nothing means that nothing was
+  /// found, and the window about the call has the rest.
+  _CallerSign? _signOf(Channel channel, String userId) {
+    if (channel.id != session.callChannel?.id || userId == session.account.id) {
+      return null;
+    }
+    final state = session.calls.state.value;
+    // Nothing is known about anyone yet.
+    if (state.phase == CallPhase.idle || state.phase == CallPhase.joining) {
+      return null;
+    }
+    final checks = session.codeChecks;
+    final person = checks.sorted
+        .where((person) => person.userId == userId)
+        .firstOrNull;
+    if (person == null) {
+      return (trust: null, isBlocked: false, words: 'Connecting');
+    }
+    final isBlocked = EncryptionStatus.of(state).blocked
+        .any((one) => !one.isShare && one.id.split(':').first == userId);
+    final trust = checks.trustOf(person);
+    final hasSign = standsOut(trust);
+    if (!hasSign && !isBlocked) return null;
+    return (
+      trust: hasSign ? trust : null,
+      isBlocked: isBlocked,
+      words: [
+        if (isBlocked) soundBlocked,
+        if (hasSign) trustWords(checks, person),
+      ].join('. '),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -355,12 +393,19 @@ class _ChannelListState extends State<ChannelList> {
                     : null,
               ),
               for (final (id, name, caller) in _callersOf(channel))
-                _CallerRow(
-                  id: id,
-                  name: name,
-                  colour: palette.roleOnList(session.colourRoleOf(id)?.color),
-                  caller: caller,
-                  channel: channel,
+                ListenableBuilder(
+                  listenable: Listenable.merge([
+                    session.codeChecks,
+                    session.calls.state,
+                  ]),
+                  builder: (_, _) => _CallerRow(
+                    id: id,
+                    name: name,
+                    colour: palette.roleOnList(session.colourRoleOf(id)?.color),
+                    caller: caller,
+                    channel: channel,
+                    sign: _signOf(channel, id),
+                  ),
                 ),
             ],
           ),
@@ -713,6 +758,8 @@ class _NameFieldState extends State<_NameField> {
   );
 }
 
+typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
+
 /// Someone in the call in a voice channel.
 class _CallerRow extends StatelessWidget {
   const _CallerRow({
@@ -721,6 +768,7 @@ class _CallerRow extends StatelessWidget {
     required this.colour,
     required this.caller,
     required this.channel,
+    this.sign,
   });
 
   final String id;
@@ -730,6 +778,9 @@ class _CallerRow extends StatelessWidget {
   final Color? colour;
   final Caller caller;
   final Channel channel;
+
+  /// Null outside this person's own call.
+  final _CallerSign? sign;
 
   @override
   Widget build(BuildContext context) {
@@ -742,6 +793,7 @@ class _CallerRow extends StatelessWidget {
       label: [
         name,
         'in ${channel.name}',
+        ?this.sign?.words,
         if (caller.isSharing) 'sharing a screen',
         if (caller.isMuted) 'muted by a moderator',
         if (isLeaving) 'not yet removed',
@@ -754,13 +806,41 @@ class _CallerRow extends StatelessWidget {
           children: [
             Avatar(id: id, name: name, size: 22),
             Expanded(
-              child: Text(
-                isLeaving ? '$name, not yet removed' : name,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 15,
-                  color: colour ?? palette.listMuted,
-                ),
+              child: Row(
+                spacing: 6,
+                children: [
+                  Flexible(
+                    child: Text(
+                      isLeaving ? '$name, not yet removed' : name,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: colour ?? palette.listMuted,
+                      ),
+                    ),
+                  ),
+                  if (this.sign
+                      case (:final trust, :final isBlocked, :final words)?)
+                    if (trust == null && !isBlocked)
+                      Text(
+                        words,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: palette.listMuted,
+                        ),
+                      )
+                    else
+                      Tooltip(
+                        message: words,
+                        child: isBlocked || trust == null
+                            ? Icon(
+                                Icons.warning_amber_rounded,
+                                size: 16,
+                                color: palette.listDanger,
+                              )
+                            : TrustIcon(trust, place: SignPlace.list, size: 16),
+                      ),
+                ],
               ),
             ),
             if (caller.isSharing) sign(Icons.screen_share_outlined),

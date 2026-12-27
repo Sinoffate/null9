@@ -299,26 +299,228 @@ void main() {
       expect(overrides, isEmpty);
     });
 
+    /// The second one is for who can use the channel.
+    Finder only(int which) =>
+        find.text('Only roles and people you choose').at(which);
+    Finder chip(String role, int which) =>
+        find.widgetWithText(FilterChip, role).at(which);
+    Future<void> openAdvanced(WidgetTester tester) =>
+        tapOn(tester, find.text('Advanced settings'));
+    Future<void> chooseText(WidgetTester tester) =>
+        tapOn(tester, find.widgetWithText(RadioListTile<ChannelKind>, 'Text'));
+    Map<String, List<Set<String>>> made() => {
+      for (final entry in it.permissions.madeWith!.$2)
+        entry.subject.id: [entry.allow, entry.deny],
+    };
+
+    testDesktop('is ready for a name at once', (tester) async {
+      await start(tester);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText).last).focusNode,
+        FocusManager.instance.primaryFocus,
+      );
+    });
+
+    testDesktop('keeps the choices out of the way until asked', (tester) async {
+      await start(tester);
+      expect(find.text('Everyone can see it and join it'), findsOneWidget);
+      expect(find.text('Who can see it'), findsNothing);
+      await openAdvanced(tester);
+      expect(find.text('Who can see it'), findsOneWidget);
+      expect(find.text('Who can join it'), findsOneWidget);
+      await chooseText(tester);
+      expect(find.text('Who can send messages'), findsOneWidget);
+    });
+
     testDesktop('hides it from the start', (tester) async {
       await start(tester);
-      await tapOn(tester, find.text('Only roles and people you choose'));
-      await tapOn(tester, find.widgetWithText(FilterChip, 'Builder'));
-      await tapOn(tester, button('Make channel'));
-      final (_, overrides) = it.permissions.madeWith!;
+      await openAdvanced(tester);
+      await tapOn(tester, only(0));
       expect(
-        [for (final entry in overrides) entry.toJson()],
-        [
-          {
-            'role_id': 'all',
-            'allow': <String>[],
-            'deny': ['view_channel'],
-          },
-          {
-            'role_id': 'builder',
-            'allow': ['view_channel'],
-            'deny': <String>[],
-          },
+        find.text('Only the owner and administrators can see it'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Nobody chosen yet'), findsOneWidget);
+      await tapOn(tester, chip('Builder', 0));
+      expect(find.text('Only Builder can see it'), findsOneWidget);
+      expect(find.textContaining('Nobody chosen yet'), findsNothing);
+      await tapOn(tester, button('Make channel'));
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'view_channel'},
         ],
+        'builder': [
+          {'view_channel'},
+          <String>{},
+        ],
+      });
+      expect(it.permissions.addedToGroup, isFalse);
+    });
+
+    testDesktop('lets only some send messages, and everyone read', (
+      tester,
+    ) async {
+      await start(tester);
+      await openAdvanced(tester);
+      await chooseText(tester);
+      await tapOn(tester, only(1));
+      await tapOn(tester, chip('Builder', 0));
+      expect(find.text('Only Builder can send messages'), findsOneWidget);
+      await tapOn(tester, button('Make channel'));
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'send_messages'},
+        ],
+        'builder': [
+          {'send_messages'},
+          <String>{},
+        ],
+      });
+      expect(it.permissions.addedToGroup, isFalse);
+    });
+
+    testDesktop('lets whoever may use a hidden channel see it', (tester) async {
+      await start(tester);
+      await openAdvanced(tester);
+      await tapOn(tester, only(0));
+      await tapOn(tester, only(1));
+      await tapOn(tester, chip('Moderator', 0));
+      // Also lets them see it.
+      await tapOn(tester, chip('Builder', 1));
+      expect(tester.widget<FilterChip>(chip('Builder', 0)).selected, isTrue);
+      // Takes away both.
+      await tapOn(tester, chip('Builder', 0));
+      expect(tester.widget<FilterChip>(chip('Builder', 1)).selected, isFalse);
+      await tapOn(tester, chip('Builder', 1));
+      await tapOn(tester, button('Make channel'));
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'view_channel', 'connect'},
+        ],
+        'mod': [
+          {'view_channel'},
+          <String>{},
+        ],
+        'builder': [
+          {'view_channel', 'connect'},
+          <String>{},
+        ],
+      });
+    });
+
+    testDesktop('keeps what its group says about everything else', (
+      tester,
+    ) async {
+      it.permissions.stored[const Place.group('staff')] = const [
+        PermissionOverride(Subject.role('all'), deny: {'view_channel'}),
+        PermissionOverride(
+          Subject.role('mod'),
+          allow: {'view_channel', 'send_messages'},
+        ),
+        PermissionOverride(Subject.role('builder'), allow: {'view_channel'}),
+      ];
+      await start(tester);
+      await chooseText(tester);
+      await tapOn(tester, find.text('No group'));
+      await tapOn(tester, find.text('Staff').last);
+      expect(find.text('Same as the group Staff'), findsOneWidget);
+      await openAdvanced(tester);
+      await tapOn(tester, only(1));
+      await tapOn(tester, chip('Builder', 0));
+      await tapOn(tester, button('Make channel'));
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'view_channel', 'send_messages'},
+        ],
+        'mod': [
+          {'view_channel'},
+          <String>{},
+        ],
+        'builder': [
+          {'view_channel', 'send_messages'},
+          <String>{},
+        ],
+      });
+      expect(it.permissions.addedToGroup, isTrue);
+    });
+
+    testDesktop('keeps what its group forbids when only some can see it', (
+      tester,
+    ) async {
+      it.permissions.stored[const Place.group('staff')] = const [
+        PermissionOverride(Subject.role('all'), deny: {'send_messages'}),
+        PermissionOverride(
+          Subject.role('mod'),
+          allow: {'view_channel', 'send_messages'},
+        ),
+      ];
+      await start(tester);
+      await chooseText(tester);
+      await tapOn(tester, find.text('No group'));
+      await tapOn(tester, find.text('Staff').last);
+      await openAdvanced(tester);
+      await tapOn(tester, only(0));
+      await tapOn(tester, chip('Builder', 0));
+      await tapOn(tester, button('Make channel'));
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'send_messages', 'view_channel'},
+        ],
+        'mod': [
+          {'send_messages'},
+          <String>{},
+        ],
+        'builder': [
+          {'view_channel'},
+          <String>{},
+        ],
+      });
+      expect(it.permissions.addedToGroup, isTrue);
+    });
+
+    testDesktop('warns someone who would shut themselves out', (tester) async {
+      const held = {
+        'view_channel',
+        'manage_channels',
+        'manage_roles',
+        'connect',
+      };
+      it.api.serverList = [serverWith(ownerId: 'mako', held: held)];
+      it.api.memberList = [
+        for (final member in people)
+          if (member.id != 'ann') member,
+        const Member(
+          id: 'ann',
+          username: 'ann',
+          displayName: 'Ann',
+          roleIds: {'lead', 'builder'},
+        ),
+      ];
+      await start(tester);
+      await openAdvanced(tester);
+      await tapOn(tester, only(1));
+      expect(
+        find.textContaining('not be able to join it yourself'),
+        findsOneWidget,
+      );
+      await tapOn(tester, only(0));
+      expect(find.textContaining('will not see this channel'), findsOneWidget);
+      // Lead is their highest role, so they can't choose it.
+      expect(find.widgetWithText(FilterChip, 'Lead'), findsNothing);
+      await tapOn(tester, chip('Builder', 1));
+      expect(find.textContaining('yourself'), findsNothing);
+      // They lack this one, so they can't give or take it.
+      await chooseText(tester);
+      expect(find.text('Everyone. You may not change this here.'), findsOne);
+      await tapOn(tester, button('Make channel'));
+      expect(
+        made().values.expand((one) => {...one.first, ...one.last}).toSet(),
+        {'view_channel'},
       );
     });
 
@@ -355,12 +557,13 @@ void main() {
         ),
       ];
       await start(tester);
-      await tapOn(tester, find.text('Only roles and people you choose'));
+      await openAdvanced(tester);
+      await tapOn(tester, only(0));
       await tapOn(tester, find.text('No group'));
       await tapOn(tester, find.text('Staff').last);
       expect(
-        find.textContaining("You can't make a private channel in Staff"),
-        findsOneWidget,
+        find.text('The same as in Staff. You may not change this here.'),
+        findsNWidgets(2),
       );
       await tapOn(tester, button('Make channel'));
       final (groupId, overrides) = it.permissions.madeWith!;
