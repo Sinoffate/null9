@@ -90,14 +90,15 @@ Screen readers have the same actions on each channel and heading.
 
 ### Spacers
 
-![A line, a gap and headings between the channels](desktop-spacers.png)
+![Lines and headings between the channels](desktop-spacers.png)
 
 A spacer is a row between channels that nobody can open: a heading, a line or a gap.
 Whoever may manage channels adds one with "Add a spacer below" in the menu of a channel, or
 "Add a spacer" on a heading. It moves, and is renamed and deleted, like a channel.
 
-- **A heading** says up to 40 characters, on the left, in the center or on the right. It is
-  small and muted, because bold and bright names mean unread messages.
+- **A heading** says up to 40 characters, on the left, in the center or on the right. On
+  the left it starts where the names of channels start, so that it does not look like a
+  group. It is small and muted, because bold and bright names mean unread messages.
 - **Who sees it** is written in the window: everyone on the server, or only people who can
   view the group itself. Dragging a heading to another group, or out of one, asks first and
   says who sees it there.

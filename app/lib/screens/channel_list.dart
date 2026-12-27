@@ -374,7 +374,8 @@ class _ChannelListState extends State<ChannelList> {
           : null;
       final actions = [
         if (mayMakeIn(group)) ...[
-          ...arrangers(place, name, hasName: isHeading),
+          // The window changes what it says, and F2 does so in place.
+          ...arrangers(place, name, hasName: false),
           (
             'Change $name',
             () => unawaited(
@@ -393,7 +394,6 @@ class _ChannelListState extends State<ChannelList> {
             ),
           ),
           spacerMaker('Add a spacer below', spacer.kind, group, spacer.id),
-          ...makers(group),
         ],
       ];
       return item(

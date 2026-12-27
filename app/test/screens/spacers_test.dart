@@ -279,7 +279,21 @@ void main() {
       'save spacer Games {"style":"gap","text":"","align":"left"}',
     );
 
-    await choose(tester, _row('Games'), 'Rename Games');
+    // The window opens with the text selected. F2 changes it in place.
+    await choose(tester, _row('Games'), 'Change Games');
+    final text = tester.widget<EditableText>(field('What it says')).controller;
+    expect(text.selection.textInside(text.text), 'Games');
+    await tapOn(tester, button('Cancel'));
+    Focus.of(
+      tester.element(
+        find
+            .descendant(of: rowOf('Games'), matching: find.byType(DecoratedBox))
+            .first,
+      ),
+    ).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+    await tester.pumpAndSettle();
     final name = find.descendant(
       of: find.byType(ChannelList),
       matching: find.byType(TextField),
@@ -292,7 +306,7 @@ void main() {
     // A line has no name to change.
     await tester.tap(rowOf('line'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Rename'), findsNothing);
+    expect(find.textContaining('Change this line'), findsOne);
     await tapOn(tester, find.text('Delete this line'));
     expect(sent().last, 'delete spacer line');
     await tapOn(tester, find.text('Undo'));

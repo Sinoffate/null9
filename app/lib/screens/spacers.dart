@@ -67,7 +67,14 @@ class SpacerRow extends StatelessWidget {
     final isHeading = spacer.style == SpacerStyle.heading;
     final Widget row = isHeading
         ? Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            // Where the names of channels start, because at the edge it would look like
+            // the name of a group.
+            padding: EdgeInsets.fromLTRB(
+              spacer.align == SpacerAlign.left ? 38 : 12,
+              10,
+              12,
+              4,
+            ),
             child: Text(
               spacer.text,
               textAlign: switch (spacer.align) {
@@ -233,7 +240,11 @@ class _SpacerDialogState extends State<_SpacerDialog> {
   late SpacerStyle _style = widget.spacer?.style ?? SpacerStyle.heading;
   late SpacerAlign _align = widget.spacer?.align ?? SpacerAlign.left;
   late String? _groupId = widget.groupId;
-  late final _text = TextEditingController(text: widget.spacer?.text);
+  late final _text = TextEditingController(text: widget.spacer?.text)
+    ..selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: widget.spacer?.text.length ?? 0,
+    );
 
   @override
   void dispose() {
@@ -283,7 +294,8 @@ class _SpacerDialogState extends State<_SpacerDialog> {
             autofocus: true,
           ),
           _Choice(
-            label: 'Where the text stands',
+            label: 'Where it stands',
+            isShown: true,
             values: const {
               SpacerAlign.left: 'Left',
               SpacerAlign.center: 'Center',
@@ -316,12 +328,16 @@ class _SpacerDialogState extends State<_SpacerDialog> {
 class _Choice<T extends Object> extends StatelessWidget {
   const _Choice({
     required this.label,
+    this.isShown = false,
     required this.values,
     required this.value,
     required this.onChanged,
   });
 
   final String label;
+
+  /// Whether the label can be seen, or is only for screen readers.
+  final bool isShown;
   final Map<T, String> values;
   final T value;
   final ValueChanged<T> onChanged;
@@ -331,23 +347,35 @@ class _Choice<T extends Object> extends StatelessWidget {
     container: true,
     explicitChildNodes: true,
     label: label,
-    child: SegmentedButton<T>(
-      showSelectedIcon: false,
-      style: SegmentedButton.styleFrom(
-        backgroundColor: context.palette.panel,
-        foregroundColor: context.palette.text,
-        selectedBackgroundColor: context.palette.text,
-        selectedForegroundColor: context.palette.main,
-        side: BorderSide(color: context.palette.muted),
-        shape: RoundedRectangleBorder(borderRadius: context.palette.corners),
-        minimumSize: const Size(48, 48),
-      ),
-      segments: [
-        for (final MapEntry(key: value, value: text) in values.entries)
-          ButtonSegment(value: value, label: Text(text)),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 6,
+      children: [
+        if (isShown)
+          ExcludeSemantics(
+            child: Text(label, style: const TextStyle(fontSize: 15)),
+          ),
+        SegmentedButton<T>(
+          showSelectedIcon: false,
+          style: SegmentedButton.styleFrom(
+            backgroundColor: context.palette.panel,
+            foregroundColor: context.palette.text,
+            selectedBackgroundColor: context.palette.text,
+            selectedForegroundColor: context.palette.main,
+            side: BorderSide(color: context.palette.muted),
+            shape: RoundedRectangleBorder(
+              borderRadius: context.palette.corners,
+            ),
+            minimumSize: const Size(48, 48),
+          ),
+          segments: [
+            for (final MapEntry(key: value, value: text) in values.entries)
+              ButtonSegment(value: value, label: Text(text)),
+          ],
+          selected: {value},
+          onSelectionChanged: (chosen) => onChanged(chosen.single),
+        ),
       ],
-      selected: {value},
-      onSelectionChanged: (chosen) => onChanged(chosen.single),
     ),
   );
 }
