@@ -1075,7 +1075,9 @@ void main() {
     expect(await a.microphoneLevel.first, isNonNegative);
   });
 
-  testWidgets('deafens, sets a volume and measures the delay', (tester) async {
+  testWidgets('deafens, sets a volume and measures the connection', (
+    tester,
+  ) async {
     await bothJoin();
     await a.setVolume(a.other!, 0.5);
     expect(a.other!.volume, 0.5);
@@ -1084,8 +1086,21 @@ void main() {
     await _until('others see a muted', () => b.other!.isMuted);
     await a.setDeafened(false);
     await _until('others see a unmuted', () => !b.other!.isMuted);
-    await _until('the delay is known', () => a.state.value.delay != null);
-    expect(a.state.value.delay, lessThan(const Duration(milliseconds: 100)));
+    await _until('both directions are measured', () {
+      final now = a.connection.value;
+      return now?.sent.lost != null &&
+          now?.sent.jitter != null &&
+          now?.received.lost != null;
+    });
+    final details = a.connection.value!;
+    expect(details.ping, lessThan(const Duration(milliseconds: 100)));
+    expect(details.sent.lost, lessThan(0.02));
+    expect(details.received.lost, lessThan(0.02));
+    expect(details.received.jitter, isNotNull);
+    expect(details.received.kbps, inInclusiveRange(20, 600));
+    expect(details.codec, 'opus');
+    await a.leave();
+    expect(a.connection.value, isNull);
   });
 
   testWidgets('a refused token says so and leaves nothing behind', (

@@ -13,12 +13,16 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_details.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
+import 'package:null9/screens/voice_view.dart';
+import 'package:null9/stream_details/call_details_button.dart';
 import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
@@ -1698,7 +1702,6 @@ void main() {
     void showBen({bool isTalking = false, bool isMuted = false}) =>
         calls.state.value = CallState(
           phase: CallPhase.inCall,
-          delay: const Duration(milliseconds: 23),
           people: [
             FakeCallService.me,
             CallPerson(
@@ -1712,18 +1715,39 @@ void main() {
           ],
         );
 
-    _testDesktop('show who is talking and the delay', (tester) async {
+    _testDesktop('show who is talking', (tester) async {
       await open(tester);
       await join(tester);
       showBen(isTalking: true);
       await tester.pumpAndSettle();
       expect(find.text('Talking'), findsOneWidget);
-      expect(find.textContaining('23 ms'), findsOneWidget);
       // The media server says so a moment longer than it is true.
       showBen(isTalking: true, isMuted: true);
       await tester.pumpAndSettle();
       expect(find.text('Talking'), findsNothing);
     });
+
+    for (final (size, place) in [(_desktop, CallBar), (_phone, VoiceView)]) {
+      testWidgets('show how the connection does at ${size.width}', (
+        tester,
+      ) async {
+        await open(tester, size: size);
+        await join(tester);
+        calls.connection.value = const CallDetails(
+          ping: Duration(milliseconds: 23),
+          received: VoiceWay(kbps: 64, lost: 0.031),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(CallDetailsButton), findsOneWidget);
+        await tapOn(
+          tester,
+          find.descendant(of: find.byType(place), matching: find.text('23 ms')),
+        );
+        expect(find.text('Packet loss, receiving'), findsOneWidget);
+        expect(find.text('3.1%'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     _testDesktop('change how loud one person is', (tester) async {
       await open(tester);

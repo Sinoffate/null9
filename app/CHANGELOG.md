@@ -75,6 +75,8 @@ The first version of the app, for testing calls between a few people.
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
   above the picture, or press it. It also says what to look at when a stream stutters.
+- See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
+  jitter and more in both directions. It turns into a warning when something is wrong.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say

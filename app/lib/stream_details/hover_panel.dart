@@ -18,6 +18,7 @@ class HoverPanel extends StatefulWidget {
     this.text,
     this.colour,
     this.onOpen,
+    this.isSmall = false,
   });
 
   /// What a screen reader calls the icon. There is no tooltip, because the panel would
@@ -34,6 +35,9 @@ class HoverPanel extends StatefulWidget {
 
   /// Hears when the panel opens and closes, also when it goes away while it is open.
   final ValueChanged<bool>? onOpen;
+
+  /// Whether it is no higher than a line of text. Too small for a finger.
+  final bool isSmall;
 
   @override
   State<HoverPanel> createState() => _HoverPanelState();
@@ -139,6 +143,14 @@ class _HoverPanelState extends State<HoverPanel> {
             onFocusChange: _focus,
             child: IconButton(
               color: widget.colour,
+              iconSize: widget.isSmall ? 16 : null,
+              style: widget.isSmall
+                  ? IconButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      minimumSize: const Size(28, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    )
+                  : null,
               onPressed: _press,
               icon: Builder(
                 builder: (context) => Row(
@@ -150,7 +162,7 @@ class _HoverPanelState extends State<HoverPanel> {
                       Text(
                         text,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: widget.isSmall ? 14 : 15,
                           color: IconTheme.of(context).color,
                         ),
                       ),

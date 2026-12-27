@@ -11,6 +11,7 @@ import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
+import '../stream_details/call_details_button.dart';
 import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../theme/palette.dart';
@@ -32,11 +33,15 @@ class VoiceView extends StatelessWidget {
     required this.session,
     required this.channel,
     required this.volumes,
+    this.isPhone = false,
   });
 
   final Session session;
   final Channel channel;
   final CallVolumes volumes;
+
+  /// Phones have no room for the details of the connection beside the name of the call.
+  final bool isPhone;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -47,6 +52,7 @@ class VoiceView extends StatelessWidget {
             state: state,
             channel: channel,
             volumes: volumes,
+            isPhone: isPhone,
           )
         : _Join(session: session, channel: channel),
   );
@@ -151,12 +157,14 @@ class _InCall extends StatelessWidget {
     required this.state,
     required this.channel,
     required this.volumes,
+    required this.isPhone,
   });
 
   final Session session;
   final Channel channel;
   final CallState state;
   final CallVolumes volumes;
+  final bool isPhone;
 
   /// Everyone whom the server lists, because nothing else is known yet.
   List<Widget> _waitingFor(BuildContext context) {
@@ -209,10 +217,11 @@ class _InCall extends StatelessWidget {
     final isJoining =
         state.phase == CallPhase.joining || state.phase == CallPhase.idle;
     final about = [
-      if (state.delay case final delay?)
-        Text(
-          'Delay to the server and back: ${delay.inMilliseconds} ms',
-          style: TextStyle(fontSize: 14, color: palette.muted),
+      if (isPhone && state.phase == CallPhase.inCall)
+        CallDetailsButton(
+          connection: calls.connection,
+          colour: palette.muted,
+          warning: palette.warning,
         ),
       Wrap(
         spacing: 12,
