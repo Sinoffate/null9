@@ -8,6 +8,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 
 import 'loudness.dart';
+import 'steady_recording.dart';
 
 /// Keeps a track closed until [isAllowed] says that it may carry something.
 mixin _Gated on LocalTrack {
@@ -98,13 +99,35 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     bool Function() isAllowed, {
     bool builtInNoiseRemoval = true,
   }) async {
-    final stream = await LocalTrack.createStream(_options(builtInNoiseRemoval));
-    return GatedMicrophone(
-      stream,
-      stream.getAudioTracks().first,
-      isAllowed,
-      hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+    final options = _options(builtInNoiseRemoval);
+    final recording = await SteadyRecording.start(
+      await LocalTrack.createStream(options),
     );
+    try {
+      final stream = await LocalTrack.createStream(options);
+      return GatedMicrophone(
+        stream,
+        stream.getAudioTracks().first,
+        isAllowed,
+        hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+      ).._recording = recording;
+    } catch (_) {
+      await recording.stop();
+      rethrow;
+    }
+  }
+
+  SteadyRecording? _recording;
+
+  @override
+  Future<bool> stop() async {
+    final recording = _recording;
+    _recording = null;
+    try {
+      return await super.stop();
+    } finally {
+      await recording?.stop();
+    }
   }
 
   static AudioCaptureOptions _options(
@@ -181,6 +204,22 @@ class GatedScreen extends LocalVideoTrack with _Gated {
       isAllowed,
     );
   }
+
+  /// Runs [unpublish], and keeps capturing. The kit lets go of a track together with its
+  /// publication, and the media library crashes when such a track is published again.
+  Future<void> keepWhile(Future<void> Function() unpublish) async {
+    _isKept = true;
+    try {
+      await unpublish();
+    } finally {
+      _isKept = false;
+    }
+  }
+
+  bool _isKept = false;
+
+  @override
+  Future<bool> dispose() async => !_isKept && await super.dispose();
 
   @override
   final bool Function() isAllowed;

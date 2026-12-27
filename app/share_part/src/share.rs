@@ -9,16 +9,19 @@ use livekit::options::{FecProtection, TrackPublishOptions, VideoCodec, VideoEnco
 use livekit::prelude::*;
 use livekit::webrtc::native::frame_cryptor::{EncryptionState, FrameCryptor};
 use livekit::webrtc::prelude::*;
-use livekit::webrtc::rtp_sender::RtpSender;
+use livekit::webrtc::rtp_sender::{RtpSender, VideoEncoderBackend};
 use livekit::webrtc::stats::RtcStats;
+use livekit::webrtc::video_frame::{EncodedFrameType, EncodedVideoCodec, EncodedVideoFrame};
 use livekit::webrtc::video_source::native::NativeVideoSource;
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout};
 
 use crate::checks::{Checks, is_allowed, shrink};
+use crate::obs::h264::Frame;
+use crate::obs::measure::Measure;
 use crate::process;
-use crate::protocol::{KEY_SLOTS, Key, Limits, Report, Settings, Token, Why};
+use crate::protocol::{KEY_SLOTS, Key, Limits, Report, Token, Why};
 
 /// How long the media server may take to agree on a codec.
 const AGREEING: Duration = Duration::from_secs(10);
@@ -37,6 +40,16 @@ struct State {
     /// The size that was captured first.
     size: Option<(u32, u32)>,
     outlet: Option<Outlet>,
+    /// Nothing if we make the pictures ourselves.
+    stream: Option<Stream>,
+}
+
+/// What we know of a stream that is encoded already.
+struct Stream {
+    measure: Measure,
+    /// Whether the last frame went on, so that the next one can build on it.
+    goes_on: bool,
+    is_held: bool,
 }
 
 /// What sends the pictures over the current connection.
@@ -67,7 +80,8 @@ where
 }
 
 impl Share {
-    pub fn new(settings: Settings, report: Box<dyn Fn(Report) + Send + Sync>) -> Self {
+    /// A share of pictures that we capture.
+    pub fn new(name: String, limits: Limits, report: Box<dyn Fn(Report) + Send + Sync>) -> Self {
         // As under "Media keys" in docs/call-keys.md.
         let keys = KeyProvider::new(KeyProviderOptions {
             ratchet_window_size: 0,
@@ -77,8 +91,27 @@ impl Share {
             ..KeyProviderOptions::default()
         });
         let state =
-            State { checks: Checks::default(), limits: settings.limits, size: None, outlet: None };
-        Self { name: settings.name, keys, report, state: Mutex::new(state) }
+            State { checks: Checks::default(), limits, size: None, outlet: None, stream: None };
+        Self { name, keys, report, state: Mutex::new(state) }
+    }
+
+    /// A share of pictures that are encoded already.
+    pub fn of_stream(
+        name: String,
+        limits: Limits,
+        report: Box<dyn Fn(Report) + Send + Sync>,
+    ) -> Self {
+        let share = Self::new(name, limits, report);
+        {
+            let mut state = share.state();
+            state.checks = Checks::of_stream();
+            state.stream = Some(Stream {
+                measure: Measure::new(Instant::now()),
+                goes_on: false,
+                is_held: false,
+            });
+        }
+        share
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -149,6 +182,52 @@ impl Share {
         }
         outlet.source.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, picture));
         frame_rate
+    }
+
+    /// Leaves out all pictures of a stream, or goes on. False if this is no stream.
+    pub fn hold(&self, is_held: bool) -> bool {
+        let mut state = self.state();
+        let Some(stream) = &mut state.stream else { return false };
+        stream.is_held = is_held;
+        true
+    }
+
+    /// Sends a frame of a stream, if every check has passed. `follows` says whether everything
+    /// since the last frame is here, and `time` is in microseconds. Returns why the
+    /// share has to end, if it does.
+    pub fn pass(&self, frame: &Frame, size: (u32, u32), follows: bool, time: i64) -> Option<Why> {
+        let now = Instant::now();
+        let mut state = self.state();
+        let State { checks, limits, size: first, outlet, stream } = &mut *state;
+        let stream = stream.as_mut()?;
+        if let Some(why) = stream.measure.add(frame.data.len(), size, *limits, now) {
+            return Some(why);
+        }
+        if first.is_none() {
+            // Before this, no viewer could show anything.
+            if !frame.is_key {
+                return None;
+            }
+            *first = Some(size);
+            (self.report)(Report::Chosen { width: size.0, height: size.1 });
+        }
+        let outlet = outlet.as_ref().filter(|_| checks.may_send() && !stream.is_held);
+        // A frame that builds on one that never went out would only show a broken picture.
+        stream.goes_on = outlet.is_some() && (frame.is_key || stream.goes_on && follows);
+        let outlet = outlet.filter(|_| stream.goes_on)?;
+        if frame.is_key {
+            checks.gave_key_frame(now);
+        }
+        outlet.source.capture_encoded_frame(&EncodedVideoFrame {
+            codec: EncodedVideoCodec::H264,
+            payload: &frame.data,
+            // It takes 0 to mean now.
+            timestamp_us: time.max(1),
+            frame_type: if frame.is_key { EncodedFrameType::Key } else { EncodedFrameType::Delta },
+            resolution: VideoResolution { width: size.0, height: size.1 },
+            frame_metadata: None,
+        });
+        None
     }
 
     /// Connects, and sends a picture called `track` until the connection ends or `closing` says so.
@@ -233,18 +312,27 @@ impl Share {
     /// Adds our track. Its encryption begins on the slot without a key, and moves to the
     /// real one here, once every check has passed.
     async fn publish(&self, room: &Room, name: &str) -> Result<LocalVideoTrack, Ended> {
-        let (size, limits) = {
+        let (size, limits, is_stream) = {
             let state = self.state();
-            (state.size.unwrap_or((1280, 720)), state.limits)
+            (state.size.unwrap_or((1280, 720)), state.limits, state.stream.is_some())
         };
         let (width, height) = shrink(size.0, size.1, limits.height);
-        // Until the first real picture, it makes black ones. The encryption drops those.
-        let source = NativeVideoSource::new(VideoResolution { width, height }, true);
+        let source = if is_stream {
+            NativeVideoSource::new_encoded(VideoResolution { width: size.0, height: size.1 })
+        } else {
+            // Until the first real picture, it makes black ones. The encryption drops those.
+            NativeVideoSource::new(VideoResolution { width, height }, true)
+        };
         let track =
             LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source.clone()));
         let options = TrackPublishOptions {
             source: TrackSource::Screenshare,
-            video_codec: VideoCodec::VP8,
+            video_codec: if is_stream { VideoCodec::H264 } else { VideoCodec::VP8 },
+            video_encoder: if is_stream {
+                VideoEncoderBackend::PreEncoded
+            } else {
+                VideoEncoderBackend::Auto
+            },
             video_encoding: Some(VideoEncoding {
                 max_bitrate: u64::from(limits.kbps) * 1000,
                 max_framerate: f64::from(limits.frame_rate),
