@@ -36,7 +36,11 @@ class _OwnScreen extends ChangeNotifier implements StreamSource {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Left to itself, the test stops when the real mouse is over a window that
+  // is just opening or closing.
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized()
+          .shouldPropagateDevicePointerEvents =
+      true;
 
   testWidgets('a stream moves to a window of its own and back', (tester) async {
     final screens = await rtc.desktopCapturer.getSources(

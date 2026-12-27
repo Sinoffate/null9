@@ -102,7 +102,9 @@ class StreamWindow : public Win32Window {
       all_->OnClosing(view_);
       return 0;
     }
-    if (message == WM_ACTIVATE) {
+    // A window also loses the keyboard while it is being destroyed. The app has
+    // let go of it by then.
+    if (message == WM_ACTIVATE && controller_) {
       all_->OnFocus(view_, LOWORD(wparam) != WA_INACTIVE);
     }
     LRESULT result = 0;
@@ -170,7 +172,11 @@ StreamWindows::StreamWindows(flutter::FlutterEngine* engine, HWND main_window)
   });
 }
 
-StreamWindows::~StreamWindows() { channel_->SetMethodCallHandler(nullptr); }
+StreamWindows::~StreamWindows() {
+  channel_->SetMethodCallHandler(nullptr);
+  // Before the channel, which a window can use until it is gone.
+  open_.clear();
+}
 
 int64_t StreamWindows::Open(int64_t engine_id, const std::string& title,
                             bool full_screen) {
