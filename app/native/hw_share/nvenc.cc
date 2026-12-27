@@ -4,9 +4,7 @@
 #include <array>
 #include <chrono>
 #include <condition_variable>
-#include <cwchar>
 #include <deque>
-#include <iterator>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -27,11 +25,13 @@ constexpr UINT kNvidia = 0x10DE;
 constexpr int kPictures = 6;
 // How long one picture may take before we give up on the encoder.
 constexpr DWORD kLongestMs = 2000;
+// How many frames' worth of bits one frame may use. More makes the picture sharp sooner after
+// it changed completely, but such a frame takes longer to send.
+constexpr uint32_t kFramesInBuffer = 6;
 
 const GUID* const kPresets[] = {&NV_ENC_PRESET_P1_GUID, &NV_ENC_PRESET_P2_GUID,
                                 &NV_ENC_PRESET_P3_GUID, &NV_ENC_PRESET_P4_GUID,
-                                &NV_ENC_PRESET_P5_GUID, &NV_ENC_PRESET_P6_GUID,
-                                &NV_ENC_PRESET_P7_GUID};
+                                &NV_ENC_PRESET_P5_GUID};
 
 // NVIDIA's codes, in a form that Windows' own never have.
 void CheckNv(NVENCSTATUS status, const char* where) {
@@ -79,10 +79,8 @@ bool IsOnNvidia(ID3D11Device* device) {
 class Nvenc : public Encoder {
  public:
   Nvenc(const NV_ENCODE_API_FUNCTION_LIST& nv, ID3D11Device* device, const Wanted& wanted,
-        const NvencSettings& chosen)
-      : nv_(nv),
-        name_(L"NVIDIA NVENC, preset P" + std::to_wstring(chosen.preset)),
-        chosen_(chosen) {
+        int preset)
+      : nv_(nv), name_(L"NVIDIA NVENC, preset P" + std::to_wstring(preset)) {
     NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS session = {NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER};
     session.device = device;
     session.deviceType = NV_ENC_DEVICE_TYPE_DIRECTX;
@@ -90,7 +88,7 @@ class Nvenc : public Encoder {
     const auto opened = nv_.nvEncOpenEncodeSessionEx(&session, &encoder_);
     try {
       CheckNv(opened, "NvEncOpenEncodeSessionEx");
-      Configure(wanted);
+      Configure(wanted, preset);
       MakeSlots(device, wanted);
       waiter_ = std::thread([this] { WaitForFrames(); });
     } catch (...) {
@@ -173,34 +171,22 @@ class Nvenc : public Encoder {
     auto& rate = config_.rcParams;
     rate.averageBitRate = static_cast<uint32_t>(kbps) * 1000;
     rate.maxBitRate = rate.averageBitRate;
-    rate.vbvBufferSize = rate.averageBitRate / settings_.frameRateNum * chosen_.frames_in_buffer;
+    rate.vbvBufferSize = rate.averageBitRate / settings_.frameRateNum * kFramesInBuffer;
     rate.vbvInitialDelay = rate.vbvBufferSize;
   }
 
-  void Configure(const Wanted& wanted) {
-    const GUID& preset = *kPresets[chosen_.preset - kFastestPreset];
-    const auto tuning = chosen_.is_for_quality ? NV_ENC_TUNING_INFO_HIGH_QUALITY
-                                               : NV_ENC_TUNING_INFO_LOW_LATENCY;
+  void Configure(const Wanted& wanted, int preset) {
+    const GUID& chosen = *kPresets[preset - kFastestPreset];
     NV_ENC_PRESET_CONFIG found = {NV_ENC_PRESET_CONFIG_VER, {NV_ENC_CONFIG_VER}};
-    CheckNv(nv_.nvEncGetEncodePresetConfigEx(encoder_, NV_ENC_CODEC_H264_GUID, preset,
-                                             tuning, &found),
+    CheckNv(nv_.nvEncGetEncodePresetConfigEx(encoder_, NV_ENC_CODEC_H264_GUID, chosen,
+                                             NV_ENC_TUNING_INFO_LOW_LATENCY, &found),
             "NvEncGetEncodePresetConfigEx");
     config_ = found.presetCfg;
-    const auto& theirs = config_.encodeCodecConfig.h264Config;
-    swprintf(about_preset_, std::size(about_preset_),
-             L"look %d, smooth %d, still %d, ahead %d, P every %d, references %d, transform %d, "
-             L"entropy %d",
-             static_cast<int>(config_.rcParams.multiPass), config_.rcParams.enableAQ,
-             config_.rcParams.enableTemporalAQ, config_.rcParams.enableLookahead,
-             config_.frameIntervalP, theirs.maxNumRefFrames,
-             static_cast<int>(theirs.adaptiveTransformMode),
-             static_cast<int>(theirs.entropyCodingMode));
-    name_ += L" (" + std::wstring(about_preset_) + L")";
 
     settings_.version = NV_ENC_INITIALIZE_PARAMS_VER;
     settings_.encodeGUID = NV_ENC_CODEC_H264_GUID;
-    settings_.presetGUID = preset;
-    settings_.tuningInfo = tuning;
+    settings_.presetGUID = chosen;
+    settings_.tuningInfo = NV_ENC_TUNING_INFO_LOW_LATENCY;
     settings_.encodeWidth = settings_.darWidth = settings_.maxEncodeWidth = wanted.width;
     settings_.encodeHeight = settings_.darHeight = settings_.maxEncodeHeight = wanted.height;
     settings_.frameRateNum = wanted.frame_rate;
@@ -209,26 +195,22 @@ class Nvenc : public Encoder {
     settings_.enableEncodeAsync = 1;
     settings_.encodeConfig = &config_;
 
-    // As NVIDIA recommends for sending games with a low delay.
+    // Mostly as NVIDIA recommends for sending games with a low delay.
     config_.profileGUID = NV_ENC_H264_PROFILE_HIGH_GUID;
     config_.gopLength = NVENC_INFINITE_GOPLENGTH;
     config_.frameIntervalP = 1;
     config_.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
-    constexpr NV_ENC_MULTI_PASS kLooks[] = {
-        NV_ENC_MULTI_PASS_DISABLED, NV_ENC_MULTI_PASS_DISABLED,
-        NV_ENC_TWO_PASS_QUARTER_RESOLUTION, NV_ENC_TWO_PASS_FULL_RESOLUTION};
-    if (chosen_.look != Look::kOfPreset) {
-      config_.rcParams.multiPass = kLooks[static_cast<int>(chosen_.look)];
-    }
-    config_.rcParams.enableAQ = chosen_.favors_smooth_parts;
-    config_.rcParams.enableTemporalAQ = chosen_.favors_still_parts;
+    // Looks at a small copy of each picture first. Without this, a quarter of the bits stay
+    // unused and text looks much worse. The README has the measurements.
+    config_.rcParams.multiPass = NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
+    // It takes bits from busy parts for smooth ones, and text is busy.
+    config_.rcParams.enableAQ = 0;
     config_.rcParams.enableLookahead = 0;
     config_.rcParams.zeroReorderDelay = 1;
     SetRate(wanted.kbps);
     auto& h264 = config_.encodeCodecConfig.h264Config;
     h264.idrPeriod = NVENC_INFINITE_GOPLENGTH;
     h264.repeatSPSPPS = 1;
-    if (chosen_.references) h264.maxNumRefFrames = chosen_.references;
     h264.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_DISABLED;
     // What the shaders make, and what the viewers' side expects.
     auto& about = h264.h264VUIParameters;
@@ -356,9 +338,7 @@ class Nvenc : public Encoder {
   }
 
   const NV_ENCODE_API_FUNCTION_LIST& nv_;
-  std::wstring name_;
-  wchar_t about_preset_[160] = {};
-  const NvencSettings chosen_;
+  const std::wstring name_;
   void* encoder_ = nullptr;
   NV_ENC_CONFIG config_ = {};
   NV_ENC_INITIALIZE_PARAMS settings_ = {};
@@ -377,17 +357,15 @@ class Nvenc : public Encoder {
 
 }  // namespace
 
-std::unique_ptr<Encoder> OpenNvenc(ID3D11Device* device, const Wanted& wanted,
-                                   const NvencSettings& settings, Failure* failure) {
+std::unique_ptr<Encoder> OpenNvenc(ID3D11Device* device, const Wanted& wanted, int preset,
+                                   Failure* failure) {
   *failure = {};
   try {
-    if (settings.preset < kFastestPreset || settings.preset > kBestPreset) {
-      throw Failure{E_INVALIDARG, "preset"};
-    }
+    if (preset < kFastestPreset || preset > kBestPreset) throw Failure{E_INVALIDARG, "preset"};
     if (!IsOnNvidia(device)) return nullptr;
     const auto* const functions = Functions();
     if (!functions) throw Failure{HRESULT_FROM_WIN32(ERROR_OLD_WIN_VERSION), "NVIDIA's driver"};
-    return std::make_unique<Nvenc>(*functions, device, wanted, settings);
+    return std::make_unique<Nvenc>(*functions, device, wanted, preset);
   } catch (const Failure& problem) {
     *failure = problem;
   }

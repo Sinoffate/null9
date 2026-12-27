@@ -33,8 +33,6 @@ using hw_share::Check;
 using hw_share::Encoder;
 using hw_share::Failure;
 using hw_share::Frame;
-using hw_share::Look;
-using hw_share::NvencSettings;
 using hw_share::Wanted;
 using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
@@ -389,9 +387,9 @@ std::unique_ptr<Encoder> MustOpen(const Open& open, ID3D11Device* device, const 
   return encoder;
 }
 
-Open Nvenc(const NvencSettings& settings) {
-  return [settings](ID3D11Device* device, const Wanted& wanted, Failure* failure) {
-    return hw_share::OpenNvenc(device, wanted, settings, failure);
+Open Nvenc(int preset) {
+  return [preset](ID3D11Device* device, const Wanted& wanted, Failure* failure) {
+    return hw_share::OpenNvenc(device, wanted, preset, failure);
   };
 }
 
@@ -607,36 +605,6 @@ void TestCard(IDXGIAdapter1* adapter, const char* what, const Open& open, bool i
   }
 }
 
-// Every preset, and what each of the other settings changes.
-void TestNvenc(IDXGIAdapter1* adapter) {
-  for (const bool is_for_quality : {false, true}) {
-    for (int preset = hw_share::kFastestPreset; preset <= hw_share::kBestPreset; ++preset) {
-      NvencSettings settings;
-      settings.preset = preset;
-      settings.is_for_quality = is_for_quality;
-      TestCard(adapter, is_for_quality ? "For quality" : "For a low delay", Nvenc(settings),
-               preset == hw_share::kBestPreset && is_for_quality);
-    }
-  }
-  const auto change = [&](const std::string& what, auto apply) {
-    NvencSettings settings;
-    apply(settings);
-    TestCard(adapter, what.c_str(), Nvenc(settings), false);
-  };
-  for (const int frames : {1, 3, 15, 30, 60}) {
-    change("Buffer of " + std::to_string(frames) + " frames",
-           [&](NvencSettings& settings) { settings.frames_in_buffer = frames; });
-  }
-  change("No look", [](NvencSettings& settings) { settings.look = Look::kNone; });
-  change("Look at a quarter", [](NvencSettings& settings) { settings.look = Look::kAtQuarter; });
-  change("Look at the whole", [](NvencSettings& settings) { settings.look = Look::kAtWhole; });
-  change("Favors smooth parts",
-         [](NvencSettings& settings) { settings.favors_smooth_parts = true; });
-  change("Favors still parts",
-         [](NvencSettings& settings) { settings.favors_still_parts = true; });
-  change("4 references", [](NvencSettings& settings) { settings.references = 4; });
-}
-
 int Run() {
   Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
   timeBeginPeriod(1);
@@ -654,13 +622,16 @@ int Run() {
     std::printf("Graphics card: %ls\n", about.Description);
     if (!first) first = adapter;
     Try("this card", [&] {
-      if (IsThere(adapter.Get(), "NVENC", Nvenc({}))) {
+      if (IsThere(adapter.Get(), "NVENC", Nvenc(hw_share::kBestPreset))) {
         ++working;
-        TestNvenc(adapter.Get());
+        for (int preset = hw_share::kFastestPreset; preset <= hw_share::kBestPreset; ++preset) {
+          TestCard(adapter.Get(), "NVIDIA's own way", Nvenc(preset),
+                   preset == hw_share::kBestPreset);
+        }
       }
       if (IsThere(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation)) {
         ++working;
-        TestCard(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation, false);
+        TestCard(adapter.Get(), "Windows' way to the card", hw_share::OpenMediaFoundation, true);
       }
     });
   }

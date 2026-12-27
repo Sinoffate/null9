@@ -61,34 +61,16 @@ class Encoder {
   virtual const std::wstring& name() const = 0;
 };
 
-// NVIDIA's presets, from the fastest to the one with the best quality.
+// NVIDIA's presets, from the fastest to the one with the best quality. P6 and P7 exist too,
+// but with our settings they give exactly the same video as P5.
 constexpr int kFastestPreset = 1;
-constexpr int kBestPreset = 7;
-
-// How NVENC spreads the bits before it encodes a picture. kOfPreset leaves it to the preset.
-enum class Look { kOfPreset, kNone, kAtQuarter, kAtWhole };
-
-struct NvencSettings {
-  int preset = 5;
-  // Tuned for quality instead of a low delay. We still leave out what would delay frames.
-  bool is_for_quality = false;
-  Look look = Look::kOfPreset;
-  // Takes bits from busy parts, where errors are hard to see, for smooth ones. Text is busy.
-  bool favors_smooth_parts = false;
-  // Takes bits from what moves for what stays.
-  bool favors_still_parts = false;
-  // How many frames' worth of bits one frame may use. More makes the picture sharp sooner
-  // after it changed completely, but such a frame takes longer to send.
-  int frames_in_buffer = 6;
-  // How many earlier pictures it may copy from, or 0 to leave that to the preset.
-  int references = 0;
-};
+constexpr int kBestPreset = 5;
 
 // Both open the encoder of the graphics card that `device` is on, or return nullptr if it has
 // none that works. `failure` then says why, if there was one at all. `device` must be
 // protected for use from several threads.
-std::unique_ptr<Encoder> OpenNvenc(ID3D11Device* device, const Wanted& wanted,
-                                   const NvencSettings& settings, Failure* failure);
+std::unique_ptr<Encoder> OpenNvenc(ID3D11Device* device, const Wanted& wanted, int preset,
+                                   Failure* failure);
 std::unique_ptr<Encoder> OpenMediaFoundation(ID3D11Device* device, const Wanted& wanted,
                                              Failure* failure);
 
