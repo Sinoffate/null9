@@ -1,4 +1,5 @@
 import 'dart:isolate';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
@@ -39,9 +40,14 @@ class ThemePicture {
 /// Draws a [ThemePicture]. The app unpacks it by itself, and gives the system only pixels.
 @immutable
 class ThemePictureImage extends ImageProvider<ThemePictureImage> {
-  const ThemePictureImage(this.picture);
+  const ThemePictureImage(this.picture, {this.isSmall = false});
+
+  /// The most pixels on a side of a small one. At full size a picture takes 10 MB of
+  /// memory, which is too much for each preview in a list.
+  static const smallSide = 480;
 
   final ThemePicture picture;
+  final bool isSmall;
 
   @override
   Future<ThemePictureImage> obtainKey(ImageConfiguration configuration) =>
@@ -63,7 +69,12 @@ class ThemePictureImage extends ImageProvider<ThemePictureImage> {
       height: read.height,
       pixelFormat: ui.PixelFormat.rgba8888,
     );
-    final codec = await descriptor.instantiateCodec();
+    final longest = max(read.width, read.height);
+    final scale = isSmall ? min(1, smallSide / longest) : 1;
+    final codec = await descriptor.instantiateCodec(
+      targetWidth: max(1, (read.width * scale).round()),
+      targetHeight: max(1, (read.height * scale).round()),
+    );
     try {
       return ImageInfo(image: (await codec.getNextFrame()).image);
     } finally {
@@ -80,8 +91,10 @@ class ThemePictureImage extends ImageProvider<ThemePictureImage> {
 
   @override
   bool operator ==(Object other) =>
-      other is ThemePictureImage && other.picture == picture;
+      other is ThemePictureImage &&
+      other.picture == picture &&
+      other.isSmall == isSmall;
 
   @override
-  int get hashCode => picture.hashCode;
+  int get hashCode => Object.hash(picture, isSmall);
 }

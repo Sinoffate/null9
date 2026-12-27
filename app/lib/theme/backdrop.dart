@@ -12,9 +12,12 @@ import 'theme_picture.dart';
 /// It stands still, so that it costs nothing while a game runs. It is left out for people
 /// whose system asks for more contrast.
 class Backdrop extends StatelessWidget {
-  const Backdrop({super.key, required this.child});
+  const Backdrop({super.key, required this.child, this.isSmall = false});
 
   final Widget child;
+
+  /// For a preview, which needs no large picture.
+  final bool isSmall;
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +27,7 @@ class Backdrop extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        RepaintBoundary(child: BackdropArt(palette)),
+        RepaintBoundary(child: BackdropArt(palette, isSmall: isSmall)),
         child,
         if (palette.look.corners == Corners.raised)
           const IgnorePointer(
@@ -39,9 +42,12 @@ class Backdrop extends StatelessWidget {
 
 /// Only the drawing or the picture of a theme, which can be another one than the app has.
 class BackdropArt extends StatelessWidget {
-  const BackdropArt(this.palette, {super.key});
+  const BackdropArt(this.palette, {super.key, this.isSmall = false});
 
   final Palette palette;
+
+  /// For a preview, which needs no large picture.
+  final bool isSmall;
 
   @override
   Widget build(BuildContext context) {
@@ -51,7 +57,7 @@ class BackdropArt extends StatelessWidget {
     }
     if (look.picture case final picture?) {
       return Image(
-        image: ThemePictureImage(picture),
+        image: ThemePictureImage(picture, isSmall: isSmall),
         fit: BoxFit.cover,
         // The background, over the picture. That is what keeps text readable on it.
         color: palette.main.withValues(alpha: 1 - palette.pictureStrength),

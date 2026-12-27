@@ -566,7 +566,8 @@ It lists the text channels of the open server where they may send files.
 "Themes on" and the server's name, at the top of the look settings, opens the list for the
 server on screen.
 
-- The newest come first, twelve at a time. Each one is a file of up to 1 MB to load.
+- The newest come first, six at a time. Each one is a file of up to 1 MB to load. Previews
+  keep only a small copy of the picture, because a full one takes 10 MB of memory.
 - "Share" adds the theme that someone uses now. It is there only for people who may send
   messages and files on the whole server.
 - Whoever shared a theme can take it out, and so can people who may delete the messages of

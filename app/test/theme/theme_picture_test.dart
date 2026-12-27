@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -163,6 +164,33 @@ void main() {
   test('the smallest try fits, whatever it shows', () {
     final png = writeBackdrop(_dots(480, 480), 480, 480, bits: 3);
     expect(png.length, lessThan(maxBackdropBytes));
+  });
+
+  testWidgets('takes little memory in a preview', (tester) async {
+    await tester.runAsync(() async {
+      Future<(int, int)> sizeOf(int width, int height, bool isSmall) async {
+        final pixels = Uint8List(width * height * 4);
+        final picture = ThemePicture.check(
+          writeBackdrop(pixels, width, height, bits: 0),
+        )!;
+        final loaded = Completer<ImageInfo>();
+        ThemePictureImage(picture, isSmall: isSmall)
+            .resolve(ImageConfiguration.empty)
+            .addListener(
+              ImageStreamListener((info, _) => loaded.complete(info)),
+            );
+        final info = await loaded.future;
+        final size = (info.image.width, info.image.height);
+        info.dispose();
+        return size;
+      }
+
+      expect(await sizeOf(1600, 800, false), (1600, 800));
+      expect(await sizeOf(1600, 800, true), (480, 240));
+      expect(await sizeOf(1, 1600, true), (1, 480));
+      // It does not grow.
+      expect(await sizeOf(30, 20, true), (30, 20));
+    });
   });
 
   testWidgets('draws exactly the pixels', (tester) async {

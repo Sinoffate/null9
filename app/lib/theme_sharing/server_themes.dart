@@ -45,8 +45,8 @@ class _ServerThemes extends StatefulWidget {
 }
 
 class _ServerThemesState extends State<_ServerThemes> {
-  /// Each one is a file to load, so not all at once.
-  static const _atOnce = 12;
+  /// Each one is a file to load and maybe a picture to unpack, so not all at once.
+  static const _atOnce = 6;
 
   Session get _session => widget.session;
   Null9Api get _api => _session.api;

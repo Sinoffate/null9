@@ -641,7 +641,7 @@ class _OnBackdrop extends StatelessWidget {
   Widget build(BuildContext context) => palette.look.hasBackdrop
       ? Stack(
           children: [
-            Positioned.fill(child: BackdropArt(palette)),
+            Positioned.fill(child: BackdropArt(palette, isSmall: true)),
             child,
           ],
         )

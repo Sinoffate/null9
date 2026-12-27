@@ -124,13 +124,13 @@ void main() {
   int loads() => it.api.log.where((line) => line.startsWith('theme x')).length;
 
   testDesktop('loads a few at a time', (tester) async {
-    for (var i = 0; i < 13; i++) {
+    for (var i = 0; i < 7; i++) {
       shared(lava.copyWith(name: 'Lava $i'));
     }
     await openThemes(tester);
-    expect(loads(), 12);
+    expect(loads(), 6);
     await tapOn(tester, find.text('Show more'));
-    expect(loads(), 13);
+    expect(loads(), 7);
     expect(find.text('Show more'), findsNothing);
   });
 
