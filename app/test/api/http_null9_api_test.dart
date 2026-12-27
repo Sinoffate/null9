@@ -77,28 +77,28 @@ void main() {
     await server.close(force: true);
   });
 
-  group('uploading', () {
-    /// Uploads are not JSON, so these tests have their own server.
-    Future<HttpNull9Api> serve(
-      Future<void> Function(HttpRequest request) handle,
-    ) async {
-      final uploads = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-      addTearDown(() => uploads.close(force: true));
-      uploads.listen((request) async {
-        try {
-          await handle(request);
-        } on HttpException {
-          // The app stopped the upload.
-        }
-      });
-      final uploader = HttpNull9Api(
-        ServerAddress.parse('http://127.0.0.1:${uploads.port}'),
-        timeout: const Duration(milliseconds: 500),
-      )..token = 'secret';
-      addTearDown(uploader.close);
-      return uploader;
-    }
+  /// Uploads are not JSON, so these tests have their own server.
+  Future<HttpNull9Api> serve(
+    Future<void> Function(HttpRequest request) handle,
+  ) async {
+    final uploads = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => uploads.close(force: true));
+    uploads.listen((request) async {
+      try {
+        await handle(request);
+      } on HttpException {
+        // The app stopped the upload.
+      }
+    });
+    final uploader = HttpNull9Api(
+      ServerAddress.parse('http://127.0.0.1:${uploads.port}'),
+      timeout: const Duration(milliseconds: 500),
+    )..token = 'secret';
+    addTearDown(uploader.close);
+    return uploader;
+  }
 
+  group('uploading', () {
     test('announces a file, sends it, and can take it back', () async {
       answer = (request, _) => reply(request, 201, {'id': 'f1'});
       expect(await api.announceFile('c1', name: 'a.txt', size: 3), 'f1');
@@ -199,6 +199,56 @@ void main() {
           reason: 'the file changed since it was picked',
         );
       }
+    });
+  });
+
+  group('testing the upload', () {
+    test('sends the filler to the own server, and nothing else', () async {
+      final got = <int>[];
+      final headers = <String>{};
+      final tested = await serve((request) async {
+        expect(request.method, 'POST');
+        expect('${request.uri}', '/api/v1/me/upload-test');
+        request.headers.forEach((name, _) => headers.add(name));
+        got.addAll(await request.expand((part) => part).toList());
+        await reply(request, 204);
+      });
+      final never = Completer<void>().future;
+      await tested.testUpload(3, Stream.value([9, 0, 7]), stopped: never);
+      expect(got, [9, 0, 7]);
+      expect(headers, {
+        'user-agent',
+        'accept-encoding',
+        'authorization',
+        'content-type',
+        'content-length',
+        'host',
+      });
+    });
+
+    test('ends the request when it is stopped', () async {
+      final isCutOff = Completer<void>();
+      final started = Completer<void>();
+      final tested = await serve((request) async {
+        try {
+          await for (final _ in request) {
+            if (!started.isCompleted) started.complete();
+          }
+        } on HttpException {
+          isCutOff.complete();
+        }
+      });
+      final content = StreamController<List<int>>();
+      content.add(List.filled(20000, 1));
+      final stop = Completer<void>();
+      final sending = expectLater(
+        tested.testUpload(100000, content.stream, stopped: stop.future),
+        throwsA(ApiException.offline),
+      );
+      await started.future;
+      stop.complete();
+      await sending;
+      await isCutOff.future;
     });
   });
 

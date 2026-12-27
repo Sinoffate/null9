@@ -139,6 +139,14 @@ abstract interface class Null9Api {
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
   Future<WhisperGrant> whisperTo(String channelId);
 
+  /// Sends [size] bytes that the server throws away, to time how fast that goes. Gives up
+  /// as soon as [stopped] completes.
+  Future<void> testUpload(
+    int size,
+    Stream<List<int>> content, {
+    required Future<void> stopped,
+  });
+
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
   Future<void> setDoNotDisturb(bool on);
