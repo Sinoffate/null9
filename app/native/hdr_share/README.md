@@ -51,8 +51,9 @@ arrives in a share. The "HDR share" checks run it on Windows.
 ## Try it on a real HDR screen
 
 Get `hdr-share-test` from the newest
-[HDR share run](https://github.com/Sinoffate/null9/actions/workflows/hdr-share.yml) (sign in
-to GitHub first). It is not signed, so Windows may warn about it.
+[HDR share run of `main`](https://github.com/Sinoffate/null9/actions/workflows/hdr-share.yml?query=branch%3Amain+event%3Apush)
+(sign in to GitHub first). Do not take it from any other run: that one can hold a program
+that an outsider wrote. It is not signed, so Windows may warn about it.
 
 1. Turn on HDR in the Windows display settings.
 2. Run `hdr-share-test.exe` in a terminal, and leave the mouse alone for about half a
