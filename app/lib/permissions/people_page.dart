@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../profiles/person_picture.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -95,7 +96,7 @@ class _PeoplePageState extends State<PeoplePage> {
     final roles = [for (final role in _session.rolesOf(member.id)) role.name];
     final isOwner = member.id == _session.server!.ownerId;
     return _Line(
-      leading: Avatar(id: member.id, name: member.displayName, size: 32),
+      leading: PersonPicture(id: member.id, name: member.displayName, size: 32),
       title: member.id == _session.account.id
           ? '${member.displayName} (you)'
           : member.displayName,

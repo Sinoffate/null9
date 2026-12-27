@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
@@ -58,8 +59,13 @@ void main() {
     requests.clear();
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
-      final text = await utf8.decodeStream(request);
-      final body = text.isEmpty ? null : jsonDecode(text);
+      final Object? body;
+      if (request.uri.path.endsWith('/me/picture')) {
+        body = await request.expand((part) => part).toList();
+      } else {
+        final text = await utf8.decodeStream(request);
+        body = text.isEmpty ? null : jsonDecode(text);
+      }
       requests.add((
         request.method,
         '${request.uri}',
@@ -849,5 +855,69 @@ void main() {
       }).away!.channelId,
       isNull,
     );
+  });
+
+  group('a profile', () {
+    const me = {
+      'id': 'u1',
+      'username': 'ann',
+      'display_name': 'Ann',
+      'is_admin': false,
+      'about': 'Hi',
+      'picture': 'p1',
+    };
+
+    test('is read', () async {
+      answer = (request, _) => reply(request, 200, {
+        'id': 'u2',
+        'username': 'ben',
+        'display_name': 'Ben',
+        'about': 'Radios',
+        'picture': null,
+      });
+      final profile = await api.profile('u2');
+      expect((profile.username, profile.about), ('ben', 'Radios'));
+      expect(requests.single.$2, '/api/v1/users/u2');
+    });
+
+    test('is changed, with only what changed', () async {
+      answer = (request, _) => reply(request, 200, me);
+      final account = await api.updateMe(about: 'Hi');
+      expect((account.about, account.picture), ('Hi', 'p1'));
+      expect(requests.single.$1, 'PATCH');
+      expect(requests.single.$3, {'about': 'Hi'});
+    });
+
+    test('takes a picture as it is, and gives it back', () async {
+      int? size;
+      answer = (request, _) {
+        size = request.contentLength;
+        return reply(request, 200, me);
+      };
+      await api.setPicture(Uint8List.fromList([1, 2, 3]));
+      expect(size, 3);
+      expect(requests.single.$1, 'PUT');
+      expect(requests.single.$3, [1, 2, 3]);
+      await api.removePicture();
+      expect(requests.last.$1, 'DELETE');
+
+      answer = (request, _) async {
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      };
+      expect(await api.readPicture('p1'), [1, 2, 3]);
+      expect(requests.last.$2, '/api/v1/pictures/p1');
+    });
+
+    test('is empty of what an older server does not know', () async {
+      answer = (request, _) => reply(request, 200, {
+        'id': 'u1',
+        'username': 'ann',
+        'display_name': 'Ann',
+        'is_admin': false,
+      });
+      final account = await api.me();
+      expect((account.about, account.picture), (null, null));
+    });
   });
 }
