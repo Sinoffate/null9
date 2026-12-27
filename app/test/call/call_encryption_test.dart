@@ -9,6 +9,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart'
 import 'package:flutter_webrtc/src/native/rtc_rtp_receiver_impl.dart';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:null9/call/call_encryption.dart';
+import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/share_support.dart';
 
 class _Room extends Fake implements Room {
@@ -59,9 +60,18 @@ class _Picture extends Fake implements RemoteVideoTrack {
 }
 
 class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
-  _Publication(this.track);
+  _Publication(this.track, {this.name = 'microphone'});
   @override
   final RemoteTrack track;
+  @override
+  final String name;
+  @override
+  TrackSource get source => track is RemoteVideoTrack
+      ? TrackSource.screenShareVideo
+      : TrackSource.microphone;
+  bool isWanted = true;
+  @override
+  Future<void> unsubscribe() async => isWanted = false;
 }
 
 /// The media library, with one receiver that says what a test wants.
@@ -226,9 +236,11 @@ void main() {
       WidgetTester tester,
       String person, {
       bool isPicture = false,
+      String name = 'microphone',
     }) async {
       final publication = _Publication(
         isPicture ? _Picture(receiver) : _Track(receiver),
+        name: name,
       );
       room.events.emit(
         TrackSubscribedEvent(
@@ -387,6 +399,88 @@ void main() {
       receiver.decoded += 480;
       await tester.pump(const Duration(seconds: 1));
       expect(encryption.isWorkingOn(next), isFalse);
+    });
+
+    /// Lets us see what Ann shares, whose voice in the call has another key.
+    MediaKeys watchAnn({String sender = 'ann'}) => encryption.receiveWith(
+      'watch:g',
+      sender: sender,
+      source: TrackSource.screenShareVideo,
+    )..load(3, {'watch:g': _key(7)});
+
+    testReceiver('gives a named track its own key, and nothing else', (
+      tester,
+    ) async {
+      watchAnn();
+      final share = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'watch:g',
+      );
+      expect(library.keys[('receiver', 3)], _key(7));
+      expect(encryption.ownerOf(share), 'watch:g');
+      await library.report('ok');
+      expect(encryption.isWorkingOn(share), isTrue);
+      encryption.stopReceiving('watch:g');
+      expect(encryption.isWorkingOn(share), isFalse);
+      // Its keys come with the track, so it has to arrive again for the next ones.
+      expect(share.isWanted, isFalse);
+      await tester.pump();
+      expect(library.keys[('receiver', 3)], isNot(_key(7)));
+    });
+
+    testReceiver('gives a share part the key of its group', (tester) async {
+      watchAnn(sender: 'ann:share');
+      await start(tester, 'ann:share', isPicture: true, name: 'watch:g');
+      expect(library.keys[('receiver', 3)], _key(7));
+    });
+
+    testReceiver('never opens a named track that is not what we asked for', (
+      tester,
+    ) async {
+      watchAnn();
+      for (final (person, name, isPicture) in [
+        ('ben', 'watch:g', true),
+        ('ann', 'watch:other', true),
+        ('ann', 'whisper:g', false),
+        // A voice in the place of a picture.
+        ('ann', 'watch:g', false),
+      ]) {
+        final track = await start(
+          tester,
+          person,
+          name: name,
+          isPicture: isPicture,
+        );
+        expect(library.keys[('receiver', 3)], isNull);
+        await library.report('ok');
+        expect(encryption.isWorkingOn(track), isFalse);
+      }
+    });
+
+    testReceiver('has only one kind of key when it changes over', (
+      tester,
+    ) async {
+      final keys = watchAnn();
+      final share = await start(
+        tester,
+        'ann',
+        isPicture: true,
+        name: 'watch:g',
+      );
+      await stop(tester, share, 'ann');
+      await start(tester, 'ben');
+      expect(library.keys[('receiver', 3)], _key(3));
+      // The share goes on elsewhere, or ends. Neither touches this receiver.
+      keys.load(4, {'watch:g': _key(8)});
+      await tester.pump();
+      expect(library.keys[('receiver', 4)], isNull);
+      unawaited(keys.clear());
+      await tester.pump();
+      expect(library.keys[('receiver', 3)], _key(3));
+      await start(tester, 'ann', isPicture: true, name: 'watch:gone');
+      expect(library.keys[('receiver', 3)], isNot(_key(3)));
     });
 
     testReceiver('only pauses while a key is missing', (tester) async {

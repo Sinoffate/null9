@@ -2,19 +2,37 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../call/call_key_link.dart';
 import '../call/call_service.dart';
+import 'known_devices.dart';
 
 /// One device of one person. The same key under another person is another device,
 /// because the key alone does not say whom someone compared the code with.
 typedef _Device = (String id, String key);
 
+/// Everything on screen while two people compare their code. The code itself changes when
+/// either of their devices does.
+typedef PersonCheck = ({
+  String id,
+  String deviceKey,
+  String name,
+  String username,
+  String code,
+});
+
 /// Which devices in the call this person has compared the call code with, and who
-/// arrived. Everything is forgotten when the call ends.
+/// arrived. That is forgotten when the call ends. Whom they verified is not.
 ///
 /// This goes by the keys of the call alone, because whoever has them can listen.
 class CodeChecks extends ChangeNotifier {
-  CodeChecks(this._state, {required this.usernameOf}) {
+  CodeChecks(
+    this._state, {
+    required this.usernameOf,
+    required this._known,
+    required this._personCodeOf,
+  }) {
     _state.addListener(_onState);
+    _known.addListener(notifyListeners);
     _onState();
   }
 
@@ -22,6 +40,8 @@ class CodeChecks extends ChangeNotifier {
 
   /// The name someone signs in with, which no two people share. Null if unknown.
   final String? Function(String userId) usernameOf;
+  final KnownDevices _known;
+  final String? Function(CallPerson person) _personCodeOf;
 
   static const _newsFor = Duration(seconds: 10);
 
@@ -56,6 +76,9 @@ class CodeChecks extends ChangeNotifier {
 
   /// Every key seen in this call, by the person it was shown for.
   final Map<String, Set<String>> _seen = {};
+
+  /// Every other device that was in this call, until it is noted for later calls.
+  final Set<(String userId, String key)> _met = {};
   final Set<_Device> _compared = {};
   final Set<_Device> _new = {};
   final Set<_Device> _warned = {};
@@ -63,7 +86,8 @@ class CodeChecks extends ChangeNotifier {
 
   bool isCompared(CallPerson person) => _compared.contains(_device(person));
 
-  /// Whether they first came with another device in this call.
+  /// Whether they first came with another device in this call, and never had this one in an
+  /// earlier call.
   bool isNew(CallPerson person) => _new.contains(_device(person));
 
   int get comparedCount => _others.where(isCompared).length;
@@ -122,6 +146,63 @@ class CodeChecks extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// What the app knows about [person]'s device from this and earlier calls.
+  DeviceTrust trustOf(CallPerson person) => switch (person.deviceKey) {
+    final key? => switch (_known.trustOf(person.userId, key)) {
+      DeviceTrust.notVerified when isNew(person) => DeviceTrust.newDevice,
+      final trust => trust,
+    },
+    null => DeviceTrust.notVerified,
+  };
+
+  /// Whether every other device that has the keys was verified.
+  bool get isAllVerified =>
+      _others.isNotEmpty &&
+      _others.every((person) => trustOf(person) == DeviceTrust.verified);
+
+  /// The name that [person] was verified under, if they have another one now.
+  String? oldNameOf(CallPerson person) {
+    final key = person.deviceKey;
+    if (key == null) return null;
+    final name = _known.verifiedAs(person.userId, key)?.name;
+    return name == person.name ? null : name;
+  }
+
+  /// What to show for comparing codes with [person]. Null if they can't be verified now.
+  PersonCheck? checkOf(CallPerson person) {
+    final device = _device(person);
+    final now = _others.where((other) => _device(other) == device).firstOrNull;
+    if (device == null || now == null || _code == null) return null;
+    if (trustOf(now) == DeviceTrust.wrongPerson) return null;
+    final username = usernameOf(now.userId);
+    final code = _personCodeOf(now);
+    if (username == null || code == null) return null;
+    return (
+      id: now.id,
+      deviceKey: device.$2,
+      name: now.name,
+      username: username,
+      code: code,
+    );
+  }
+
+  /// Notes that the person compared [seen], which was on screen until now. Answers false,
+  /// and does nothing, if any of it has changed since. Then they have to start again.
+  Future<bool> confirm(PersonCheck seen) async {
+    final person = _others
+        .where((other) => _device(other) == (seen.id, seen.deviceKey))
+        .firstOrNull;
+    if (person == null || checkOf(person) != seen) return false;
+    _warned.remove(_device(person));
+    await _known.verify(
+      userId: person.userId,
+      deviceKey: seen.deviceKey,
+      name: seen.name,
+      username: seen.username,
+    );
+    return true;
+  }
+
   void dismissWarnings() {
     _warned.clear();
     notifyListeners();
@@ -166,6 +247,9 @@ class CodeChecks extends ChangeNotifier {
     if (isSame) return;
     _code = code;
     _others = others;
+    _met.addAll([
+      for (final person in others) (person.userId, person.deviceKey!),
+    ]);
     if (isNewGroup || arrived.isNotEmpty) {
       _compared.clear();
       _arrivals++;
@@ -197,7 +281,7 @@ class CodeChecks extends ChangeNotifier {
     seen.add(key);
     // Those who were here before us did not arrive.
     if (_isFirst) return;
-    if (!isKnown && hasOthers) {
+    if (!isKnown && hasOthers && !_known.hasMet(person.userId, key)) {
       _new.add(device);
       _warned.add(device);
       return;
@@ -228,7 +312,13 @@ class CodeChecks extends ChangeNotifier {
     _news.clear();
   }
 
+  void _noteMet() {
+    unawaited(_known.saw(Set.of(_met)));
+    _met.clear();
+  }
+
   void _forget() {
+    _noteMet();
     _dropNews();
     _others = const [];
     _seen.clear();
@@ -240,6 +330,8 @@ class CodeChecks extends ChangeNotifier {
   @override
   void dispose() {
     _state.removeListener(_onState);
+    _known.removeListener(notifyListeners);
+    _noteMet();
     _dropNews();
     super.dispose();
   }

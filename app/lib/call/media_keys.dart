@@ -16,6 +16,7 @@ class MediaKeys {
   });
 
   static const _slots = 16;
+  static int slotOf(int epoch) => epoch % _slots;
 
   /// How long we keep sending with the old key while others get the new one.
   static const _switchAfter = Duration(seconds: 2);
