@@ -303,6 +303,11 @@ livekit-server --dev --bind 127.0.0.1 --config-body 'rtc: {allow_tcp_fallback: f
 export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 ```
 
+`integration_test/stream_windows_test.dart` opens a stream in real windows, on Windows or on
+Linux with X11. It needs a sound system, but no server. The windows for streams in
+`windows/runner` use two functions that Flutter does not document yet. Run this test on
+Windows after every change of the Flutter version.
+
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each
 time, so use a database that you can throw away. It needs a system key store and an

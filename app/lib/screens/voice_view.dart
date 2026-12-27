@@ -11,6 +11,8 @@ import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
+import '../stream_windows/stream_picture.dart';
+import '../stream_windows/stream_source.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show canShare;
@@ -262,20 +264,12 @@ class _InCall extends StatelessWidget {
           for (final share in state.shares)
             Expanded(
               flex: 3,
-              child: share.isEncrypted
+              child: share.isMine
                   ? Semantics(
-                      label: share.isMine
-                          ? 'Your shared screen'
-                          : "${share.name}'s screen",
+                      label: 'Your shared screen',
                       child: calls.pictureOf(share),
                     )
-                  : Center(
-                      child: Text(
-                        state.overdue.contains(share.id)
-                            ? 'Screen off, encryption not confirmed'
-                            : 'Checking encryption on what ${share.name} shares',
-                      ),
-                    ),
+                  : StreamPicture(source: CallShareSource(calls, share)),
             ),
           Expanded(
             child: ListView(

@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include "stream_windows.h"
 #include "win32_window.h"
 
 // A window that does nothing but host a Flutter view.
@@ -34,6 +35,9 @@ class FlutterWindow : public Win32Window {
   // Lets the app bring its window to the front.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
+
+  // The windows with streams. They must be gone before the engine is.
+  std::unique_ptr<StreamWindows> stream_windows_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
