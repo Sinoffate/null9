@@ -18,6 +18,7 @@ mod presence;
 mod previews;
 mod priority;
 mod reactions;
+mod recording;
 mod shares;
 mod temporary;
 mod timeouts;

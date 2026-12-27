@@ -40,6 +40,8 @@ pub struct InCall {
     being_removed: bool,
     /// They turned on "priority speaker", and may.
     priority: bool,
+    /// They record the call on their own device, as their app says.
+    recording: bool,
 }
 
 /// Who is present in one server.
@@ -217,11 +219,13 @@ async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid,
         .into_iter()
         .collect();
         let priority = priority::find(app).await?;
+        let recording = app.keys.recordings.people();
         for (server, channel) in channels {
             let mut people = calls[&channel].clone();
             for (user, in_call) in &mut people {
                 in_call.muted = muted.contains(&(channel, *user));
                 in_call.priority = priority.contains(&(channel, *user));
+                in_call.recording = recording.contains(&(channel, *user));
             }
             found.entry(server).or_default().calls.insert(channel, people);
         }

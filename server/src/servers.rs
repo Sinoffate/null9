@@ -30,6 +30,8 @@ pub struct Server {
     seq: i64,
     #[sqlx(flatten)]
     screen_limits: ScreenLimits,
+    /// Whether the owner lets people record calls on their own devices.
+    recording_allowed: bool,
 }
 
 /// The most that people should send when sharing a screen, to spare the owner's
@@ -94,6 +96,7 @@ pub struct Update {
     name: Option<String>,
     /// Replaces all three limits. Those left out are lifted.
     screen_limits: Option<ScreenLimits>,
+    recording_allowed: Option<bool>,
     /// Left out: no change. Null: turn it off.
     #[serde(default, deserialize_with = "present")]
     away: Option<Option<away::Set>>,
@@ -107,7 +110,7 @@ pub struct NewOwner {
 pub async fn list(app: State, caller: Caller) -> Result<Json<Vec<Server>>> {
     let servers = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
-             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps
+             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.recording_allowed
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE m.user_id = $1 ORDER BY m.joined_at, s.id",
     )
@@ -165,7 +168,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     // then delivered again as a live update instead of being missed.
     let server: Server = sqlx::query_as(
         "SELECT s.id, s.name, s.owner_id, s.last_event AS seq,
-             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps
+             s.screen_max_height, s.screen_max_fps, s.screen_max_kbps, s.recording_allowed
          FROM servers s JOIN members m ON m.server_id = s.id
          WHERE s.id = $1 AND m.user_id = $2",
     )
@@ -208,17 +211,23 @@ pub async fn update(
     events::lock_server(&mut tx, id).await?;
     let access = Access::load(&mut tx, id, caller.user_id).await?;
     access.require(Permissions::MANAGE_SERVER)?;
-    let old_name: String = sqlx::query_scalar("SELECT name FROM servers WHERE id = $1")
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-    let mut entry =
-        Entry::new("server_updated").change("name", &old_name, name.as_ref().unwrap_or(&old_name));
-    sqlx::query("UPDATE servers SET name = coalesce($2, name) WHERE id = $1")
-        .bind(id)
-        .bind(name)
-        .execute(&mut *tx)
-        .await?;
+    let (old_name, old_recording): (String, bool) =
+        sqlx::query_as("SELECT name, recording_allowed FROM servers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let recording = body.recording_allowed.unwrap_or(old_recording);
+    let mut entry = Entry::new("server_updated")
+        .change("name", &old_name, name.as_ref().unwrap_or(&old_name))
+        .change("recording_allowed", old_recording, recording);
+    sqlx::query(
+        "UPDATE servers SET name = coalesce($2, name), recording_allowed = $3 WHERE id = $1",
+    )
+    .bind(id)
+    .bind(name)
+    .bind(recording)
+    .execute(&mut *tx)
+    .await?;
     if let Some(limits) = body.screen_limits {
         let old: ScreenLimits = sqlx::query_as(
             "SELECT screen_max_height, screen_max_fps, screen_max_kbps FROM servers WHERE id = $1",
