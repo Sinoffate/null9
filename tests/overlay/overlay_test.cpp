@@ -5,6 +5,8 @@
 #include <dxgi1_5.h>
 #include <windows.h>
 
+#include <GL/gl.h>
+
 #include <psapi.h>
 #include <shellapi.h>
 
@@ -24,7 +26,7 @@ constexpr float kGameColour[4] = {0.0f, 0.5f, 0.5f, 1.0f};  // 0, 128, 128
 constexpr int kRounds = 4;
 constexpr double kRoundSeconds = 1.2;
 
-enum class Kind { kWindow, kBorderless, kBorderlessTopmost, kBorderlessOld, kExclusive };
+enum class Kind { kWindow, kBorderless, kBorderlessTopmost, kBorderlessOld, kExclusive, kOpenGl };
 
 struct Mode {
   Kind kind;
@@ -70,21 +72,31 @@ class Game {
     const bool windowed = kind == Kind::kWindow;
     const int width = GetSystemMetrics(SM_CXSCREEN);
     const int height = GetSystemMetrics(SM_CYSCREEN);
-    window_ = CreateWindowExW(kind == Kind::kBorderlessTopmost ? WS_EX_TOPMOST : 0, L"FakeGame",
+    window_ = CreateWindowExW(0, L"FakeGame",
                               L"Fake game", windowed ? WS_OVERLAPPEDWINDOW : WS_POPUP, 0, 0,
                               windowed ? width * 3 / 4 : width, windowed ? height * 3 / 4 : height,
                               nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     ShowWindow(window_, SW_SHOW);
-    CreateSwapChain();
+    if (kind == Kind::kOpenGl) {
+      CreateOpenGl();
+    } else {
+      CreateSwapChain();
+    }
     RunFor(0.3);
   }
 
   ~Game() {
-    if (kind_ == Kind::kExclusive) swap_chain_->SetFullscreenState(FALSE, nullptr);
-    view_->Release();
-    swap_chain_->Release();
-    context_->Release();
-    device_->Release();
+    if (kind_ == Kind::kOpenGl) {
+      wglMakeCurrent(nullptr, nullptr);
+      wglDeleteContext(open_gl_);
+      ReleaseDC(window_, canvas_);
+    } else {
+      if (kind_ == Kind::kExclusive) swap_chain_->SetFullscreenState(FALSE, nullptr);
+      view_->Release();
+      swap_chain_->Release();
+      context_->Release();
+      device_->Release();
+    }
     DestroyWindow(window_);
   }
 
@@ -96,6 +108,12 @@ class Game {
     MouseButton(true);
     MouseButton(false);
     RunFor(0.3);
+  }
+
+  // Games made with older versions of SDL do this only after they came to the front.
+  void GoOnTop() {
+    SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    RunFor(1.0);
   }
 
   bool TakeScreen() {
@@ -125,8 +143,13 @@ class Game {
         TranslateMessage(&message);
         DispatchMessageW(&message);
       }
-      context_->ClearRenderTargetView(view_, kGameColour);
-      swap_chain_->Present(0, tearing_ ? DXGI_PRESENT_ALLOW_TEARING : 0);
+      if (kind_ == Kind::kOpenGl) {
+        glClear(GL_COLOR_BUFFER_BIT);
+        SwapBuffers(canvas_);
+      } else {
+        context_->ClearRenderTargetView(view_, kGameColour);
+        swap_chain_->Present(0, tearing_ ? DXGI_PRESENT_ALLOW_TEARING : 0);
+      }
       frames++;
     } while (Now() - start < seconds);
     return (Now() - start) * 1000 / frames;
@@ -176,6 +199,28 @@ class Game {
   }
 
  private:
+  void CreateOpenGl() {
+    canvas_ = GetDC(window_);
+    PIXELFORMATDESCRIPTOR about = {};
+    about.nSize = sizeof(about);
+    about.nVersion = 1;
+    about.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    about.iPixelType = PFD_TYPE_RGBA;
+    about.cColorBits = 24;
+    if (!SetPixelFormat(canvas_, ChoosePixelFormat(canvas_, &about), &about)) {
+      Stop("SetPixelFormat");
+    }
+    open_gl_ = wglCreateContext(canvas_);
+    if (!open_gl_ || !wglMakeCurrent(canvas_, open_gl_)) Stop("wglCreateContext");
+    // Do not wait for the screen, where the graphics driver lets a program choose.
+    using SwapInterval = BOOL(WINAPI*)(int);
+    if (auto swap_interval = reinterpret_cast<SwapInterval>(
+            reinterpret_cast<void*>(wglGetProcAddress("wglSwapIntervalEXT")))) {
+      swap_interval(0);
+    }
+    glClearColor(kGameColour[0], kGameColour[1], kGameColour[2], kGameColour[3]);
+  }
+
   void CreateSwapChain() {
     const D3D_DRIVER_TYPE drivers[] = {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
     HRESULT result = E_FAIL;
@@ -225,6 +270,8 @@ class Game {
 
   Kind kind_;
   HWND window_ = nullptr;
+  HDC canvas_ = nullptr;
+  HGLRC open_gl_ = nullptr;
   ID3D11Device* device_ = nullptr;
   ID3D11DeviceContext* context_ = nullptr;
   IDXGISwapChain1* swap_chain_ = nullptr;
@@ -447,6 +494,7 @@ void Try(const Mode& mode) {
   GamePart(beside);
   const auto before = LoadedFiles();
   HWND overlay = StartOverlay(game);
+  if (mode.kind == Kind::kBorderlessTopmost || mode.kind == Kind::kOpenGl) game.GoOnTop();
 
   if (GamePart(beside) < 0.98) {
     std::printf("  a screen capture does not show the game here, so look at the screen yourself\n");
@@ -532,8 +580,9 @@ int main(int count, char** words) {
   const Mode modes[] = {
       {Kind::kWindow, "In a window"},
       {Kind::kBorderless, "Borderless full screen, as newer games do it"},
-      {Kind::kBorderlessTopmost, "Borderless full screen, and the game stays on top too"},
+      {Kind::kBorderlessTopmost, "Borderless full screen, and the game goes on top of the overlay"},
       {Kind::kBorderlessOld, "Borderless full screen, as older games do it"},
+      {Kind::kOpenGl, "Full screen with OpenGL, and the game goes on top of the overlay"},
       {Kind::kExclusive, "Exclusive full screen, as Windows runs it by default"},
   };
   for (const Mode& mode : modes) Try(mode);
