@@ -11,7 +11,11 @@
 
 #ifdef _WIN32
 
-// Both headers need windows.h first.
+// Otherwise windows.h makes macros of min and max, which breaks other headers.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+// The two below need it first.
 #include <windows.h>
 
 #include <objbase.h>
