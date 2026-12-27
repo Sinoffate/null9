@@ -100,6 +100,12 @@ app gets another WebRTC version. Then:
    names each part and its licence file.
 2. Take the licence texts at the commits that WebRTC's `DEPS` names, and update the version
    and FFmpeg's commit in the file.
+3. Update the address and the hash in `scripts/opus_notice.sh`.
+
+The notice of Opus is not in the repository, because the owner wants to keep its text out.
+`scripts/opus_notice.sh` downloads it, checks its hash and puts it into the app. The builds on
+GitHub run it. Run it yourself before giving anyone a build of your own, and don't commit the
+change.
 
 The builds for Windows and Linux include FFmpeg, under the LGPL 2.1 or later. Its licence also
 asks us to give people its source code.
