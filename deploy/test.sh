@@ -122,7 +122,8 @@ if [ -n "$(./setup.sh machine.example.ts.net 100.99.0.5 2>&1 >/dev/null)" ]; the
 fi
 echo "ok: setup warns about addresses that only work nearby"
 
-if ! ./setup.sh localhost < /dev/null | grep -q NULL9_HOST_CONTACT || [ -e settings.env ]; then
+first=$(./setup.sh localhost < /dev/null)
+if ! echo "$first" | grep -q NULL9_HOST_CONTACT || [ -e settings.env ]; then
     echo "FAIL: setup.sh did not say that a contact is missing" >&2
     exit 1
 fi
@@ -152,7 +153,7 @@ echo "ok: starts with HTTPS"
 curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
 about = json.load(sys.stdin)
-wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None}
+wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True}
 if about != wanted:
     sys.exit(f"FAIL: expected {wanted}, got {about}")
 '
@@ -163,16 +164,22 @@ expect "joining needs a token" 401 "https://$site/rtc/validate?access_token=not-
 
 keys_before=$(cat secrets/livekit-keys.yaml)
 signing_key=$(cat secrets/call-signing-key)
-./setup.sh localhost >/dev/null
-if [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ] || [ "$signing_key" != "$(cat secrets/call-signing-key)" ]; then
+setup_code=$(cat secrets/setup-code)
+if ./setup.sh localhost | grep -q "$setup_code" || [ "$setup_code" != "$(cat secrets/setup-code)" ] ||
+    [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ] || [ "$signing_key" != "$(cat secrets/call-signing-key)" ]; then
     echo "FAIL: setup.sh replaced the keys" >&2
     exit 1
 fi
 echo "ok: running setup again keeps the keys"
 
-# As on a server from before calls had a signing key.
+# As on a server from before calls had a signing key and setup had a code.
 mv secrets/call-signing-key "$work/signing-key"
-./setup.sh localhost >/dev/null
+mv secrets/setup-code "$work/setup-code"
+if ./setup.sh localhost | grep -q 'setup code' || [ ! -s secrets/setup-code ]; then
+    echo "FAIL: setup.sh should add a setup code to an older server without a word" >&2
+    exit 1
+fi
+mv "$work/setup-code" secrets/setup-code
 added=$(cat secrets/call-signing-key)
 if ! printf %s "$added" | grep -Eqx '[0-9a-f]{64}' || [ "$added" = "$signing_key" ] ||
     [ "$(stat -c '%a %u' secrets/call-signing-key)" != "600 $(stat -c %u secrets/livekit-keys.yaml)" ] ||
@@ -188,7 +195,26 @@ fi
 echo "ok: the server gets a signing key for calls, and setup adds a missing one"
 
 password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
-echo "$password" | docker compose exec -T server /null9-server create-admin tester
+set_up() {
+    curl -s --cacert "$work/ca.crt" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+        -d "{\"code\":\"$1\",\"username\":\"$2\",\"password\":\"$password\"}" "https://$site/api/v1/setup"
+}
+if ! printf %s "$setup_code" | grep -Eqx '([0-9a-f]{4}-){4}[0-9a-f]{4}' ||
+    [ "$(stat -c '%a %u' secrets/setup-code)" != "600 $(stat -c %u secrets/livekit-keys.yaml)" ]; then
+    echo "FAIL: setup.sh did not make a private setup code" >&2
+    exit 1
+fi
+wrong=$(set_up 0000-0000-0000-0000-0000 stranger) right=$(set_up "$setup_code" tester)
+again=$(set_up "$setup_code" stranger)
+if [ "$wrong $right $again" != "403 201 409" ]; then
+    echo "FAIL: the setup code should make the first account only: $wrong $right $again" >&2
+    exit 1
+fi
+if docker compose logs | grep -q "$setup_code"; then
+    echo "FAIL: the setup code is in the logs" >&2
+    exit 1
+fi
+echo "ok: only the setup code makes the first account, and only once"
 sign_in
 server=$(api POST /servers id '{"name":"Test"}')
 channel=$(api POST "/servers/$server/channels" id '{"name":"lobby","kind":"voice"}')
