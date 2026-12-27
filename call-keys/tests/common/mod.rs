@@ -123,6 +123,43 @@ pub fn change(
     }
 }
 
+/// A device that only uses OpenMLS, and nothing of ours.
+pub struct PlainDevice {
+    pub identity: Identity,
+    pub provider: OpenMlsRustCrypto,
+    pub signer: SignatureKeyPair,
+}
+
+impl PlainDevice {
+    pub fn new() -> Self {
+        let signer = SignatureKeyPair::new(SignatureScheme::ED25519).unwrap();
+        Self { identity: identity(), provider: OpenMlsRustCrypto::default(), signer }
+    }
+
+    pub fn key_package(&self) -> Vec<u8> {
+        let key = CredentialWithKey {
+            credential: self.identity.credential(),
+            signature_key: self.signer.public().into(),
+        };
+        let package =
+            KeyPackage::builder().build(rules::CIPHERSUITE, &self.provider, &self.signer, key);
+        bytes(package.unwrap().key_package().clone().into())
+    }
+
+    pub fn join(&self, welcome: &[u8]) -> MlsGroup {
+        let message = rules::read(welcome, rules::MAX_MESSAGE).unwrap();
+        let MlsMessageBodyIn::Welcome(welcome) = message else { panic!("not a welcome") };
+        let config = MlsGroupJoinConfig::builder()
+            .wire_format_policy(PURE_PLAINTEXT_WIRE_FORMAT_POLICY)
+            .use_ratchet_tree_extension(true)
+            .build();
+        StagedWelcome::new_from_welcome(&self.provider, &config, welcome, None)
+            .unwrap()
+            .into_group(&self.provider)
+            .unwrap()
+    }
+}
+
 /// Someone with a changed app: a plain OpenMLS member that follows none of our rules.
 pub struct Rogue {
     pub provider: OpenMlsRustCrypto,
@@ -133,20 +170,8 @@ pub struct Rogue {
 /// A call with `count` honest people and, in the last place, a rogue.
 pub fn call_with_rogue(count: usize) -> (Server, Vec<Group>, Rogue) {
     let (server, mut members) = call_of(count);
-    let provider = OpenMlsRustCrypto::default();
-    let signer = SignatureKeyPair::new(SignatureScheme::ED25519).unwrap();
-    let package = KeyPackage::builder()
-        .build(
-            rules::CIPHERSUITE,
-            &provider,
-            &signer,
-            CredentialWithKey {
-                credential: identity().credential(),
-                signature_key: signer.public().into(),
-            },
-        )
-        .unwrap();
-    let package = bytes(package.key_package().clone().into());
+    let device = PlainDevice::new();
+    let package = device.key_package();
     let epoch = members[0].epoch().unwrap();
     let add = [server.add(epoch, &package)];
     for member in &mut members {
@@ -156,16 +181,8 @@ pub fn call_with_rogue(count: usize) -> (Server, Vec<Group>, Rogue) {
     for member in &mut members {
         member.receive_commit(epoch, &sent.commit).unwrap();
     }
-    let message = rules::read(&sent.welcome.unwrap(), rules::MAX_MESSAGE).unwrap();
-    let MlsMessageBodyIn::Welcome(welcome) = message else { panic!("not a welcome") };
-    let config = MlsGroupJoinConfig::builder()
-        .wire_format_policy(PURE_PLAINTEXT_WIRE_FORMAT_POLICY)
-        .use_ratchet_tree_extension(true)
-        .build();
-    let group = StagedWelcome::new_from_welcome(&provider, &config, welcome, None)
-        .unwrap()
-        .into_group(&provider)
-        .unwrap();
+    let group = device.join(&sent.welcome.unwrap());
+    let PlainDevice { provider, signer, .. } = device;
     (server, members, Rogue { provider, signer, group })
 }
 

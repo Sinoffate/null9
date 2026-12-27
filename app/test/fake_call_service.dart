@@ -33,6 +33,7 @@ class FakeCallService implements CallService {
   ShareSource? shared;
   int? sharedFrameRate;
   int? sharedHeight;
+  int? sharedKbps;
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
@@ -65,8 +66,9 @@ class FakeCallService implements CallService {
     isMicrophoneOpen = microphoneOpen;
     state.value = CallState(
       phase: CallPhase.inCall,
-      isMuted: isMuted,
-      isMicrophoneOpen: microphoneOpen && !isMuted,
+      isMuted: isMuted || microphoneProblem != null,
+      microphoneProblem: microphoneProblem,
+      isMicrophoneOpen: microphoneOpen && !isMuted && microphoneProblem == null,
       people: const [me],
       notPrivate: null,
     );
@@ -77,6 +79,23 @@ class FakeCallService implements CallService {
     leaveCount++;
     await holdLeave?.future;
     state.value = const CallState();
+  }
+
+  /// Joins with this in the way.
+  MicrophoneProblem? microphoneProblem;
+  int fixCount = 0;
+  CallException? fixError;
+
+  /// Says that the microphone is blocked or missing, or works again.
+  void findMicrophone(MicrophoneProblem? problem) {
+    microphoneProblem = problem;
+    _change(isMuted: problem != null ? true : null);
+  }
+
+  @override
+  Future<void> fixMicrophone() async {
+    fixCount++;
+    if (fixError case final error?) throw error;
   }
 
   /// Changes the state as a call does, and leaves the rest of it as it is.
@@ -91,6 +110,7 @@ class FakeCallService implements CallService {
     state.value = CallState(
       phase: old.phase,
       isMuted: muted,
+      microphoneProblem: microphoneProblem,
       maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
@@ -103,7 +123,12 @@ class FakeCallService implements CallService {
   }
 
   @override
-  Future<void> setMuted(bool muted) async => _change(isMuted: muted);
+  Future<void> setMuted(bool muted) async {
+    if (microphoneProblem case final problem? when !muted) {
+      throw CallException(problem.message);
+    }
+    _change(isMuted: muted);
+  }
 
   bool _wasMuted = false;
 
@@ -180,11 +205,13 @@ class FakeCallService implements CallService {
     ShareSource source, {
     required int frameRate,
     int? height,
+    int? maxKbps,
   }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
     sharedHeight = height;
+    sharedKbps = maxKbps;
     _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),

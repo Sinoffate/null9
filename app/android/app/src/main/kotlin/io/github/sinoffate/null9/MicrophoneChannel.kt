@@ -1,0 +1,80 @@
+package io.github.sinoffate.null9
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.net.Uri
+import android.provider.Settings
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+/** Tells the Dart code whether Null9 may use the microphone. */
+class MicrophoneChannel(private val context: Context, messenger: BinaryMessenger) {
+    init {
+        MethodChannel(messenger, "null9/microphone").setMethodCallHandler(::onCall)
+    }
+
+    private fun onCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "look" -> result.success(problem())
+            "ask" -> {
+                val screen = AppEngine.screen
+                if (isAllowed() || screen == null) {
+                    result.success(problem())
+                } else {
+                    screen.askFor(PERMISSION) { result.success(problem()) }
+                }
+            }
+            "openSettings" -> result.success(openSettings())
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun isAllowed() =
+        context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    /** Only right after the person was asked once. Before that, Android says "blocked". */
+    private fun problem(): String? = when {
+        !isAllowed() -> {
+            val canAsk = AppEngine.screen?.shouldShowRequestPermissionRationale(PERMISSION)
+            if (canAsk == true) "refused" else "blocked"
+        }
+        !hasMicrophone() -> "missing"
+        else -> null
+    }
+
+    private fun hasMicrophone() =
+        context.getSystemService(AudioManager::class.java)
+            .getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .any { it.type !in NOT_MICROPHONES }
+
+    private fun openSettings(): Boolean {
+        val screen = AppEngine.screen ?: return false
+        return try {
+            screen.startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null),
+                ),
+            )
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    private companion object {
+        const val PERMISSION = Manifest.permission.RECORD_AUDIO
+
+        val NOT_MICROPHONES = setOf(
+            AudioDeviceInfo.TYPE_TELEPHONY,
+            AudioDeviceInfo.TYPE_FM_TUNER,
+            AudioDeviceInfo.TYPE_TV_TUNER,
+        )
+    }
+}
