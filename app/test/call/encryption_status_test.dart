@@ -1,0 +1,105 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/encryption_status.dart';
+
+void main() {
+  CallPerson person(
+    String id, {
+    bool isMuted = false,
+    bool isEncrypted = true,
+  }) => CallPerson(
+    id: id,
+    name: id,
+    isMe: id == 'me',
+    isMuted: isMuted,
+    isEncrypted: isEncrypted,
+  );
+  CallShare share({bool isMine = false, bool isEncrypted = true}) => CallShare(
+    id: 'share',
+    name: 'tess',
+    isMine: isMine,
+    isEncrypted: isEncrypted,
+  );
+  EncryptionStatus inCall(
+    List<CallPerson> people, {
+    List<CallShare> shares = const [],
+    Set<String> overdue = const {},
+  }) => EncryptionStatus.of(
+    CallState(
+      phase: CallPhase.inCall,
+      people: people,
+      shares: shares,
+      overdue: overdue,
+      notPrivate: null,
+    ),
+  );
+
+  EncryptionStep during(CallPhase phase, {NotPrivate? notPrivate}) =>
+      EncryptionStatus.of(
+        CallState(phase: phase, people: [person('me')], notPrivate: notPrivate),
+      ).step;
+
+  test('is never encrypted without a connection or keys', () {
+    expect(during(CallPhase.joining), EncryptionStep.joining);
+    expect(during(CallPhase.reconnecting), EncryptionStep.reconnecting);
+    expect(
+      during(CallPhase.inCall, notPrivate: NotPrivate.agreeing),
+      EncryptionStep.checking,
+    );
+    expect(during(CallPhase.inCall), EncryptionStep.encrypted);
+  });
+
+  test('is encrypted only once everything was checked', () {
+    expect(inCall([]).step, EncryptionStep.checking);
+    final ben = person('ben', isEncrypted: false);
+    expect(inCall([person('me'), ben]).step, EncryptionStep.checking);
+    expect(
+      inCall([person('me')], shares: [share(isEncrypted: false)]).step,
+      EncryptionStep.checking,
+    );
+    expect(
+      inCall([person('me'), person('ben')], shares: [share()]).step,
+      EncryptionStep.encrypted,
+    );
+  });
+
+  test('says nothing of people who send nothing', () {
+    final ben = person('ben', isMuted: true, isEncrypted: false);
+    expect(inCall([person('me'), ben]).step, EncryptionStep.encrypted);
+    expect(inCall([ben]).step, EncryptionStep.ready);
+    // Muted since it was overdue.
+    expect(inCall([ben], overdue: {'ben'}).step, EncryptionStep.ready);
+  });
+
+  test('names what stays closed', () {
+    final everyone = [
+      for (final id in ['me', 'ben', 'tess']) person(id, isEncrypted: false),
+    ];
+    final both = inCall(
+      everyone,
+      shares: [share(isEncrypted: false)],
+      overdue: {'ben', 'tess', 'share'},
+    );
+    expect(both.step, EncryptionStep.failing);
+    expect(both.blocked.map((one) => one.id), ['ben', 'tess', 'share']);
+    expect(both.words, 'Problem with 2 people');
+    String words(Set<String> overdue, {bool isMine = false}) => inCall(
+      everyone,
+      shares: [share(isMine: isMine, isEncrypted: false)],
+      overdue: overdue,
+    ).words;
+    expect(words({'ben'}), "Problem with ben's sound");
+    expect(words({'share'}), "Problem with tess's screen");
+    expect(words({'tess', 'share'}), "Problem with tess's sound");
+    expect(words({'me'}), 'Problem with your sound');
+    expect(words({'share'}, isMine: true), 'Problem with your screen');
+  });
+
+  test('is never private with a typed key', () {
+    const state = CallState(
+      phase: CallPhase.inCall,
+      notPrivate: NotPrivate.typedKey,
+    );
+    expect(EncryptionStatus.of(state).step, EncryptionStep.testKey);
+  });
+}

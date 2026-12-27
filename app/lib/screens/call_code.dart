@@ -11,124 +11,6 @@ Future<void> showCallCode(BuildContext context, CodeChecks checks) =>
       builder: (_) => _CodeDialog(checks: checks),
     );
 
-/// Says with how many devices the code was compared, and opens it. This says
-/// nothing about encryption, which has a sign of its own.
-class CodeSign extends StatelessWidget {
-  const CodeSign({super.key, required this.checks});
-
-  final CodeChecks checks;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return ListenableBuilder(
-      listenable: checks,
-      builder: (context, _) {
-        final all = checks.others.length;
-        final done = checks.comparedCount;
-        final isDone = done == all;
-        final colour = isDone ? palette.listText : palette.listAccent;
-        final style = TextStyle(fontSize: 14, color: colour);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (checks.code != null && all > 0)
-              Semantics(
-                button: true,
-                child: InkWell(
-                  borderRadius: palette.corners,
-                  onTap: () => showCallCode(context, checks),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight:
-                          Theme.of(context).platform == TargetPlatform.android
-                          ? 48
-                          : 28,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 6,
-                      children: [
-                        Icon(
-                          isDone
-                              ? Icons.verified_user_outlined
-                              : Icons.warning_amber_rounded,
-                          size: 16,
-                          color: colour,
-                        ),
-                        Flexible(
-                          child: Text(
-                            isDone
-                                ? 'Code compared'
-                                : done == 0
-                                ? 'Code not compared'
-                                : 'Compared with $done of $all devices',
-                            style: style,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            if (checks.news case final news?)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  news,
-                  style: TextStyle(fontSize: 14, color: palette.listText),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-/// Warns about people who came with another device than before.
-class NewDeviceNote extends StatelessWidget {
-  const NewDeviceNote({super.key, required this.checks});
-
-  final CodeChecks checks;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: checks,
-    builder: (context, _) {
-      final names = {
-        for (final person in checks.warnings) checks.personName(person),
-      };
-      if (names.isEmpty) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-        child: Note(
-          text: names.length == 1
-              ? '${names.single} joined on a new device. Compare the call code '
-                    'to be sure it is ${names.single}.'
-              : '${names.join(', ')} joined on new devices. Compare the call '
-                    'code to be sure it is them.',
-          action: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              OutlinedButton(
-                onPressed: () => showCallCode(context, checks),
-                child: const Text('Show code'),
-              ),
-              IconButton(
-                tooltip: 'Dismiss',
-                onPressed: checks.dismissWarnings,
-                icon: const Icon(Icons.close),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
-}
-
 class _CodeDialog extends StatefulWidget {
   const _CodeDialog({required this.checks});
 
@@ -187,37 +69,7 @@ class _CodeDialogState extends State<_CodeDialog> {
           const Note(
             text: 'Someone joined, so the code changed. Compare it again.',
           ),
-        Semantics(
-          // Read digit by digit, as people say it to each other.
-          label: 'Call code: ${code.replaceAll(' ', ', ').split('').join(' ')}',
-          excludeSemantics: true,
-          child: Column(
-            spacing: 6,
-            children: [
-              for (final row in _rows(code))
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  spacing: 12,
-                  children: [
-                    for (final group in row)
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            group,
-                            style: TextStyle(
-                              fontFamily: Palette.codeFont,
-                              fontSize: 26,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-            ],
-          ),
-        ),
+        CodeText(code),
         Column(
           children: [
             for (final person in _checks.others)
@@ -260,8 +112,57 @@ class _CodeDialogState extends State<_CodeDialog> {
   }
 }
 
-/// Two rows of three groups.
-List<List<String>> _rows(String code) {
-  final groups = code.split(' ');
-  return [groups.take(3).toList(), groups.skip(3).toList()];
+/// A code to compare, in rows of three groups.
+class CodeText extends StatelessWidget {
+  const CodeText(this.code, {super.key, this.readsGroups = false});
+
+  final String code;
+
+  /// Whether a screen reader stops at each group, because the whole is too long.
+  final bool readsGroups;
+
+  /// Digit by digit, as people say it to each other.
+  static String _digits(String text) => text.split('').join(' ');
+
+  @override
+  Widget build(BuildContext context) {
+    final groups = code.split(' ');
+    Widget show(String group) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        group,
+        semanticsLabel: _digits(group),
+        style: const TextStyle(
+          fontFamily: Palette.codeFont,
+          fontSize: 26,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+    final rows = Column(
+      spacing: 6,
+      children: [
+        for (var start = 0; start < groups.length; start += 3)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            spacing: 12,
+            children: [
+              for (final group in groups.skip(start).take(3))
+                Flexible(
+                  child: readsGroups
+                      ? Semantics(container: true, child: show(group))
+                      : show(group),
+                ),
+            ],
+          ),
+      ],
+    );
+    return readsGroups
+        ? rows
+        : Semantics(
+            label: 'Call code: ${groups.map(_digits).join(' , ')}',
+            excludeSemantics: true,
+            child: rows,
+          );
+  }
 }

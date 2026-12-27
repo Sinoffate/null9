@@ -70,7 +70,8 @@ sign, and only the checks that pass now have a tick.
 - Someone the server lists, but who has no device in the call's encryption, shows
   "Connecting" in the muted color.
 - A new device of someone not verified gives a short message, "Orrin joined on a new
-  device", without a button. It goes away by itself after 10 seconds.
+  device", without a button. It goes away by itself after 10 seconds. If they were in the
+  call first, it says "Orrin is on a new device".
 - "Compare one code for the whole call" opens the call code from main screens. It counts
   for this call only, and never makes anyone verified.
 
@@ -90,6 +91,7 @@ Each error says what happened, whether anyone could hear the person, and what to
 | Encryption of what this device sends stopped | "Null9 took you out of the call", as in the picture | Join again |
 | The server passed on something that an honest one refuses (`brokenRule`) | "Null9 took you out of the call. The server broke a rule that keeps calls private. Nobody can hear or see you. Tell the person who runs it before you join again." | Join again |
 | One person's sound or share has not passed the check for 5 seconds | "You can't hear Tess", or "You can't see Tess's screen", as in the picture | Close |
+| The sound or share of this person has not passed the check for 5 seconds | "The others can't hear you", or "The others can't see your screen" | Close, and "Join again" for the sound |
 | Keys were lost and are being agreed on again | "Reconnecting", as on [main screens](main-screens.md) | Nothing to press |
 
 - There is never a way to go on without encryption.
@@ -97,7 +99,9 @@ Each error says what happened, whether anyone could hear the person, and what to
   also goes away when their sound passes the check.
 - It shows above whatever is open, also a text channel. If the window is not in front, the
   app sends a desktop or Android notification, "Null9 took you out of the call", without
-  the name of the channel or of anyone in it.
+  the name of the channel or of anyone in it. Below that it says "Open Null9 to see why."
+  It ignores Null9's own do not disturb, because the person thinks that they are still in
+  the call. It follows the system's.
 - A screen reader reads errors out at once. They do not move the focus.
 - Other reasons for a call to end, such as a full channel, keep their own words and never
   mention encryption.
@@ -113,6 +117,10 @@ Each error says what happened, whether anyone could hear the person, and what to
 - The name, the username and the code are what `checkOf` gave. "Codes match" passes exactly
   that to `confirm`.
 - A screen reader reads the code digit by digit, with its twelve groups as separate stops.
+- "Codes match" is disabled for the first second after a code appears. Otherwise a double
+  click on "Compare codes" or "Show the new code" could confirm a code that nobody read.
+- The window opens over the one with everyone in the call, which is hidden meanwhile and
+  comes back afterwards. So several people can be compared with one after another.
 - After "Codes match", the window says "This device of Tess's is verified. Tess has to
   confirm too, for their app to know you." Focus goes to "Done".
 - Without a username or a code, for example while reconnecting, "Compare codes" is disabled and
@@ -144,7 +152,7 @@ Only people who compared a code before can get one.
 
 - The picture shows all four to give their words. In a call, only the most serious one is
   open, with "and 2 more" that opens the window.
-- `wrongPerson` comes first, then `otherDevice`, `removed` and `sameName`.
+- `wrongPerson` comes first, then `removed`, `otherDevice` and `sameName`.
 - Closing a message leaves the sign on the person and on the call. It comes back in the
   next call.
 - While one is open, "Check who is here" stands beside "Encrypted", in coral. It opens the
@@ -158,7 +166,7 @@ Only people who compared a code before can get one.
 
 | Warning | It says | It offers |
 | --- | --- | --- |
-| `otherDevice` | As in the picture, with the day of the last verification | Compare codes |
+| `otherDevice` | As in the picture, with the day of the last verification. The harmless reason is "Vee signed out and in again, has a new device, or uses more than one" | Compare codes |
 | `sameName` | "You verified a Tess with the username tess.l. This is tess_l, another account." | Compare codes |
 | `removed` | "You removed this device from your verified people." | Compare codes |
 | `wrongPerson` | "You verified this device as Dax. Only one of the two can be right. Ask Dax some other way." | Nothing to verify |
@@ -173,6 +181,8 @@ A page in the settings, also outside a call.
 
 - One entry for each person, by name, with one line for each device. The app does not know
   what kind of device it is, so the day tells them apart.
+- The question before removing a device says that it "no longer shows as verified, and Null9
+  warns you if it comes back".
 - If the key store refuses to remove everyone, the page says so and keeps showing the list.
 - "Remove everyone" asks first, too. It says that this also forgets which devices were
   seen or removed, so no warning comes for them.
@@ -192,7 +202,8 @@ A page in the settings, also outside a call.
   sign-in.
 - It never shows who is on the list. If the list has only seen or removed devices, it says
   "a list of devices it met in calls" instead of a number.
-- "Delete the list" is not the button that Enter presses.
+- "Delete the list" is not the button that Enter presses. On Android, "Keep the list" is
+  first and "Delete the list" last, each as wide as the window.
 - A list that was kept can be deleted later: the last line of the "Verified people" page is
   "1 list from another account is kept on this device", with "Delete". `kept` has
   these lists.
