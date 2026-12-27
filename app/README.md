@@ -159,10 +159,11 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
-- `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
+- `lib/sounds/` plays the sounds for muting, deafening and joining, past
+  the call and to the person only.
   `tones.dart` works out the built-in ones, so there are no sound files. People can pick
   another one or a WAV file of their own for each, which `own_sounds.dart` copies into the
-  app's folder on that device. None can be made silent alone, because hearing "mute" but not
+  app's folder on that device. Those for muting and deafening can't be made silent alone, because hearing "mute" but not
   "unmute" would mislead. Phones have none.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
@@ -251,7 +252,7 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
 there.
 
-The sounds for muting have a test that plays them, where PulseAudio runs:
+These sounds have a test that plays them, where PulseAudio runs:
 
 ```sh
 NULL9_TEST_PULSE=1 flutter test test/sounds
