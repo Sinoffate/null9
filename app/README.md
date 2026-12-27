@@ -329,7 +329,8 @@ export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 ```
 
 `integration_test/stream_windows_test.dart` opens a stream in real windows, on Windows or on
-Linux with X11. It needs a sound system, but no server. The windows for streams in
+Linux with X11. It needs a sound system, but no server. A virtual screen also needs a window
+manager, such as openbox, or no window can fill the screen. The windows for streams in
 `windows/runner` use two functions that Flutter does not document yet. Run this test on
 Windows after every change of the Flutter version.
 
