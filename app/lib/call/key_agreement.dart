@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'key_messages.dart';
 import 'keys/api.dart';
 import 'media_keys.dart';
 import 'share_connection.dart';
@@ -131,7 +132,7 @@ class KeyAgreement {
     if (message['channel_id'] != channelId || !_isActive) return;
     try {
       _receive(message);
-    } on _Unreadable {
+    } on Unreadable {
       // A newer server may have changed it. If it mattered, the next commit shows it.
     } on CallKeyError {
       // The library itself failed, so start again.
@@ -375,30 +376,4 @@ class KeyAgreement {
 
   void _tellGroup(String type, Map<String, Object?> more) =>
       _tell(type, {'group_id': _groupId, ...more});
-}
-
-/// Something in a message is missing or is not what it should be.
-class _Unreadable implements Exception {}
-
-extension on Map<String, Object?> {
-  T _get<T>(String name) {
-    final value = this[name];
-    return value is T ? value : throw _Unreadable();
-  }
-
-  String text(String name) => _get(name);
-  int number(String name) => _get(name);
-  Uint8List bytes(String name) => _decode(_get<String>(name));
-  List<Uint8List> list(String name) => [
-    for (final item in _get<List<Object?>>(name))
-      item is String ? _decode(item) : throw _Unreadable(),
-  ];
-
-  static Uint8List _decode(String text) {
-    try {
-      return base64Decode(text);
-    } on FormatException {
-      throw _Unreadable();
-    }
-  }
 }

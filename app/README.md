@@ -262,11 +262,14 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Three tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+Four tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
 - `key_agreement_test.dart` only agrees on call keys, and needs no media server.
+- `watch_agreement_test.dart` agrees on the keys of shares, for people in the call and outside
+  it. It needs the media server of `private_call_test.dart`, but no sound. All of it signs up
+  18 people, and a Null9 server allows 20 at once and then one a minute.
 - `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,
   with a media server that shares its key and secret with the Null9 server.
 - `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.

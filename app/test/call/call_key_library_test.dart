@@ -281,6 +281,28 @@ void main() {
       expect(group.mediaKey, throwsA(CallKeyError.unusable));
     });
 
+    test('starts a share, which has other keys than a whisper', () {
+      SpeakerGroup group({required bool isShare}) =>
+          (isShare ? SpeakerGroup.createForShare : SpeakerGroup.create)(
+            device: CallDevice(identity: _me),
+            groupId: _groupId,
+            serverKey: Uint8List(32),
+            channelId: _groupId,
+          );
+      final share = group(isShare: true);
+      expect(share.takeGroupInfo(), isNotEmpty);
+      expect(share.mediaKey(), hasLength(32));
+      // Only whispers have a code for the whole group.
+      expect(share.code, throwsA(CallKeyError.brokenRule));
+      expect(group(isShare: false).code(), hasLength(6));
+      // Nobody to compare with yet.
+      final other = _me.replaceFirst('1:', '9:');
+      expect(
+        () => share.personCode(other: other),
+        throwsA(isA<CallKeyError>()),
+      );
+    });
+
     test('says why something is refused', () {
       final group = create();
       expect(

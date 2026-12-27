@@ -1,8 +1,8 @@
 # Call key bridge
 
 Lets the app, which is written in Dart, use the call key library, which is written in
-Rust. `src/api.rs` is what the app can call, and `src/whispers.rs` for whispers. They have no
-rules of their own.
+Rust. `src/api.rs` is what the app can call, and `src/whispers.rs` for whispers and shared
+screens. They have no rules of their own.
 
 `src/updates.rs` checks who signed a release, for the app's updater. It is here only so
 that the app has one Rust library.
