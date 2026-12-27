@@ -48,8 +48,8 @@ would warn us.
 | Microsoft Visual C++ runtime | The build machine's | Microsoft's, may be shipped with apps built by Visual Studio | Not checked yet | Three files that the Windows app needs and a new Windows lacks |
 | minisign-verify | 0.3.2 | MIT | None found | Checks who signed an update, in the app. By the author of minisign, and brings in nothing else |
 | crypto | 3.0.8 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Checks the hash of an update |
-| minisign | 0.11 or newer | ISC | Not in a database we could reach | Only on the owner's computer. [Signs releases](releasing.md) |
-| apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | Only on the owner's computer. Signs the Android app |
+| minisign | 0.11 or newer | ISC | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. [Signs releases](releasing.md) |
+| apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. Signs the Android app |
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
@@ -78,14 +78,16 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   away ([#183](https://github.com/Sinoffate/null9/issues/183),
   [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
   microphone closes while another one records. The Windows and Linux builds compile
-  changed copies of three of its files, which
-  [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The third one
-  only sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again).
-  Windows has a fourth, for [shares of HDR screens](../app/native/hdr_share/README.md).
-  The builds stop when
-  a new version changes those files. Then check whether each fix is still needed.
+  changed copies of some of its files, which
+  [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The same file
+  sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again), and
+  adds a track for [the sound of a share](watch-keys.md#the-sound-of-a-share). On Windows
+  it also handles [HDR screens](../app/native/hdr_share/README.md) and keeps
+  [other programs loud](voice-settings.md#other-programs-during-a-call). The builds stop
+  when a new version changes those files. Then check whether each fix is still needed.
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
-  sent. The
+  sent, sound has keys of its own, only Opus is offered for it, and all its packets have
+  the same size. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a
   new one, check whether it is still needed, and run the tests in `app/share_part`.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to

@@ -92,7 +92,8 @@ void main() {
       system: UpdateSystem.linux,
       folder: () async => Directory('${home.path}/cache'),
       downloads: Uri.parse('http://127.0.0.1:${server.port}/'),
-      isSigned: ({required list, required signature}) async => true,
+      isSigned: ({required list, required signature, required isTest}) async =>
+          true,
     ).fetch([_fresh], installed: _running);
   }
 

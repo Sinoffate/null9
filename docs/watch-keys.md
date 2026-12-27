@@ -9,7 +9,8 @@ so everyone in a call needs a newer one. This builds on [call keys](call-keys.md
 ## What people get
 
 - Anyone who may join a voice channel can watch what is shared in it without joining. They
-  hear nobody, nobody hears them, and they are not shown as someone in the call.
+  hear nobody, nobody hears them, and they are not shown as someone in the call. If the
+  sharer sends sound, they hear that.
 - Everyone who watches a share is in its **viewers list**, in the call or not. The person
   who shares and all viewers see the same list.
 - Someone can be in one call and watch a share in another channel.
@@ -137,7 +138,7 @@ A new viewer sees the picture from the change on, and cannot decrypt anything se
 - For each epoch, 32 bytes from the MLS exporter: label `null9 watch v1`, context the
   channel id (16 bytes) followed by the sharer's identity, as for whispers.
 - **It replaces the voice key for every share,** also for people in the call. A picture is
-  never opened with a call key, and sound never with a watch key.
+  never opened with a call key, and a voice never with a watch key.
 - It goes to the kit's key provider under `watch:<group id>`. The app attaches that name to
   the track itself, and checks it before it sends or shows anything.
 - On Linux under Wayland, the [share part](call-keys.md#sharing-from-a-separate-part) gets
@@ -148,8 +149,33 @@ A new viewer sees the picture from the change on, and cannot decrypt anything se
   slot that was written last, whichever group it was for. So every track starts on the slot
   without a key, and the app moves it from there.
 - Slots, overwriting old keys, the hourly change and "Failing safely" work as in a call.
-- **Sound of a share** is not sent today. When it is, viewers hear it, because it is part of
-  the share. It then needs a label of its own, and `security-engineer` checks it first.
+
+### The sound of a share
+
+The sharer can send what their computer plays. It is part of the share, so every viewer
+hears it, in the call or not.
+
+- **It has a key of its own**, from the same group and for the same epoch, with the same
+  context and the label `null9 watch sound v1`. Two tracks never use one key.
+- The key and the track are both named `watch-sound:<group id>`. A viewer's app plays a track
+  with that name only if it comes from the sharer of that group, and only as the sound of a
+  screen. Without its key it stays silent. It is never opened with another key.
+- It starts, changes keys, waits and stops together with the picture. It is off until the
+  person switches it on.
+- **The call is never in it.** Someone who only watches has no key of the call, so the call
+  must not reach them this way. The app records what other programs play and leaves out
+  everything that Null9 and the programs it started play. Where the system can't do that,
+  there is no sound. How, and the limit, is in
+  [the recorder's README](../app/native/share_sound/README.md).
+- With a shared window, only the sound of its program is recorded. If the app can't tell
+  which one that is, there is no sound, and never that of everything. Under Wayland the
+  desktop does not say which window was chosen, so all programs are recorded there, and the
+  share window says so.
+- It has a constant bitrate of 160 kbps and no pauses, so the media server can't tell from
+  the packets what is played, or whether anything is. An answer from the server that asks for
+  pauses is corrected first.
+- It needs the permission to speak as well as the one to share. When a moderator mutes the
+  person, it ends. It never counts as someone talking.
 
 ## The connection
 
@@ -265,7 +291,9 @@ With real media, and with a changed server for the first four:
 10. The Null9 server restarts during a share, and is away for a while.
 11. The time from "Watch" to the first picture is measured, for the first viewer and for the
     tenth.
-12. The size of a key frame at 1080p and 1440p is measured, and whether it makes the sharer's
+12. Another program and Null9 play different tones while someone shares sound. Only the
+    program is in what viewers get, in the call or not, and the program is not in the voice.
+13. The size of a key frame at 1080p and 1440p is measured, and whether it makes the sharer's
     voice choppy on a small upload.
 
 ### What was measured
@@ -285,8 +313,18 @@ every app, with a 1080p screen, on 27 December 2026. Each line is one run.
 - Later viewers wait for the 2 seconds in which the server gathers changes. Someone who
   opens a share again right after closing it waits twice, 1.8 to 4.6 seconds in all.
 
+The sound was measured with `integration_test/watch_share_test.dart` on Linux the same day,
+with the Flutter kit and with the share part. The program's two tones arrived on their own
+sides, at 100% of their level. Nothing of the voices was in the share, or of the program in
+the voice, down to 0.01%. `app/native/share_sound/` tests the recording alone, also on
+Windows.
+
+A whole call on a GitHub Windows machine with a virtual sound cable gave the same: both tones
+on their own sides within 1% of their level, and 0.01% or less of the voices, for a viewer in
+the call and for one outside it. It has not been tried with a real sound card.
+
 Not measured yet: ten viewers, 1440p, the size of the key frames, and a sharer with a small
-upload (part of 7, 11 and 12). That needs several real computers.
+upload (part of 7, 11 and 13). That needs several real computers.
 
 ## In which order it is built
 

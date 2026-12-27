@@ -272,7 +272,11 @@ class _LookPageState extends State<LookPage> {
         _Choice(
           label: 'Corners',
           value: look.corners,
-          choices: const {Corners.round: 'Round', Corners.square: 'Square'},
+          choices: const {
+            Corners.round: 'Round',
+            Corners.square: 'Square',
+            Corners.raised: 'Raised',
+          },
           onChanged: (corners) => _change(_look.copyWith(corners: corners)),
         ),
         _Choice(

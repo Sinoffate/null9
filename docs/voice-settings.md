@@ -121,6 +121,26 @@ How much louder or quieter each range came out, compared with 600 to 1200 Hz:
 - GitHub's machines check on every build that WebRTC picks its own echo removal on
   Windows. The sound of a call there is not measured yet, nor with a real microphone.
 
+## Other programs during a call
+
+Windows lowers every other program while something plays on "the speaker for communication",
+unless the person turned that off in its sound settings. WebRTC asks for that speaker, so
+each call made games too quiet, for the player and for those who hear them in a share. Now
+`app/native/usual_speaker.h` picks the same speaker from the list instead. Windows then
+leaves other programs alone.
+
+Two programs played a tone at a level of 6001 on a GitHub Windows machine with a virtual
+sound cable, on 2026-12-27:
+
+| | Before the call | During it | After it |
+| --- | --- | --- | --- |
+| WebRTC's choice | 6001 | 757 | 6001 |
+| Picked from the list | 6001 | 6001 | 6001 |
+
+- Telling Windows that Null9's sounds are no reason for it (`SetDuckingPreference`) changed
+  nothing.
+- Not tried with a real sound card or headset.
+
 ## Opening by voice
 
 The device records during the whole call, also while the microphone is closed or muted, so
@@ -167,6 +187,19 @@ debug build:
 
 - It appeared 7 to 137 ms after the sound in 24 of 25 tries, and after 288 ms in one.
 - With 24 other people sending, it took 9 to 10% of one processor core more.
+
+### Seen from outside the call
+
+People who can see the channel also see who is talking in its call, without hearing it. Each
+app tells the Null9 server when its own microphone starts and stops being heard in the call,
+as [talking](server-api.md#talking) describes. It says nothing while the person is muted or
+their microphone is closed, and nothing about [whispers](whisper-keys.md).
+
+- Outside a call, the sign is therefore the word of the talker's app and of the server.
+  Inside it, the app goes on trusting only its own measurement.
+- It shows about a quarter of a second later than in the call, at most, plus the network.
+- An app from before this says nothing about itself, so its person never shows as talking to
+  people outside.
 
 ## Where the delay goes
 

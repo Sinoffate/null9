@@ -1,5 +1,10 @@
 ; Makes the Windows installer, for one person and without administrator rights.
 ; Compile with: ISCC /DVersion=0.3.0 /DAppFolder=<the built app> release\windows.iss
+; A test version, such as 0.3.0-test.57, also needs its plain numbers: /DNumbers=0.3.0.57
+
+#ifndef Numbers
+  #define Numbers Version
+#endif
 
 [Setup]
 ; Windows finds the installed copy by this ID. Never change it.
@@ -9,7 +14,7 @@ AppVersion={#Version}
 AppVerName=Null9 {#Version}
 AppPublisher=nullHybrid
 AppPublisherURL=https://github.com/Sinoffate/null9
-VersionInfoVersion={#Version}
+VersionInfoVersion={#Numbers}
 PrivilegesRequired=lowest
 DefaultDirName={autopf}\Null9
 DisableDirPage=yes

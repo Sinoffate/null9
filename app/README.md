@@ -203,15 +203,15 @@ A theme is a JSON file of at most 64 KB, and "Share as a file" writes one:
 Themes come from strangers, so `lib/theme/theme_file.dart` refuses a file with anything
 missing, unknown or out of place. A new field needs a new version number.
 
-A theme with a backdrop is version 2, and has one more part:
+A theme with a backdrop or with `raised` corners is version 2. A backdrop is one more part:
 
 ```json
 "backdrop": { "scene": "city", "color": "#d81b60" }
 ```
 
 `scene` is the name of a drawing in `lib/theme/backdrop.dart`, never a picture or an
-address. A theme without a backdrop is still written as version 1, so that older versions
-of the app can read it.
+address. A theme with neither is still written as version 1, so that older versions of the
+app can read it.
 
 ## Patch notes
 

@@ -20,6 +20,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md). The app can't us
 | `src/obs/door.rs` | Reads the web requests from OBS, and refuses all others |
 | `src/obs/receiver.rs` | Takes the stream from OBS |
 | `src/obs/h264.rs` | Rebuilds each frame from the parts that may leave |
+| `src/obs/sound.rs` | Decodes the sound from OBS, and gives it on without a pause |
 | `src/obs/measure.rs` | Finds out whether a stream is more than the server allows |
 | `patches/` | Our small changes to LiveKit's Rust kit and to `str0m-rust-crypto` |
 | `prepare_kit.py` | Gets both and WebRTC, checks their hashes, and applies the changes |

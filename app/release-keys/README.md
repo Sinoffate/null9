@@ -2,12 +2,14 @@
 
 The app ships what is in this folder, and installs an update only if one of these keys
 signed it. The project owner makes the keys, as [the release guide](../../docs/releasing.md)
-says, and adds three files:
+says. These files come from that:
 
 - `main.pub` and `backup.pub`: the two public update keys.
 - `android.sha256`: the fingerprint of the key that signs the Android app.
+- `test.pub`: the public key for test versions, such as `0.3.0-test.57`. The app takes it for
+  nothing else, and takes no other key for them.
 
-Until the first two are here, the app only says that a new version is out.
+Without a key for a kind of version, the app can't install that kind.
 
 ## Try an update without publishing it
 

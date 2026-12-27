@@ -3,12 +3,14 @@ name: App builds
 on:
   pull_request:
     paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
-  push:
-    branches: [main]
-    paths: ["app/**", "call-keys/**", "release/**", "scripts/opus_notice.sh", ".github/workflows/app-builds.yml"]
   workflow_dispatch:
-  # release.yml makes a release's files with the same steps.
+  # release.yml and test-builds.yml make their files with the same steps.
   workflow_call:
+    inputs:
+      test_number:
+        description: The number of a test version, such as 57. Empty for everything else.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -204,6 +206,12 @@ jobs:
           cargo build --release --locked
       - name: Add the licence notice of Opus
         run: scripts/opus_notice.sh
+      # The checks above ran on the version as it is on main.
+      - name: Name the test version
+        if: inputs.test_number
+        env:
+          NUMBER: ${{ inputs.test_number }}
+        run: python3 -I release/test_builds.py stamp "$NUMBER"
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
@@ -249,9 +257,9 @@ jobs:
           # The app needs these from Microsoft, and a new Windows does not have them.
           runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
           cp "$runtime"/{msvcp140,vcruntime140,vcruntime140_1}.dll "$app/"
-          version=$(sed -En 's/^version: ([0-9.]+)\+.*/\1/p' app/pubspec.yaml | tr -d '\r')
+          version=$(sed -En 's/^version: ([0-9.]+(-test\.[0-9]+)?)\+.*/\1/p' app/pubspec.yaml | tr -d '\r')
           MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Qp \
-            "/DVersion=$version" "/DAppFolder=$(cygpath -aw "$app")" release\\windows.iss
+            "/DVersion=$version" "/DNumbers=${version/-test/}" "/DAppFolder=$(cygpath -aw "$app")" release\\windows.iss
       - name: Install, update and remove the Windows app
         if: matrix.name == 'Windows'
         shell: pwsh

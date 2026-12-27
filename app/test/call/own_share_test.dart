@@ -30,6 +30,8 @@ class _Group extends Fake implements SpeakerGroup {
   @override
   Uint8List mediaKey() => Uint8List(32)..fillRange(0, 32, 100 + now);
   @override
+  Uint8List soundKey() => Uint8List(32)..fillRange(0, 32, 200 + now);
+  @override
   List<CallMember> members() => [
     for (final name in ['me:1', ...viewers])
       CallMember(identity: name, deviceKey: Uint8List(1)),
@@ -64,7 +66,7 @@ class _Host implements WatchHost {
   void send(Map<String, Object?> message) => sent.add(message);
 }
 
-class _Picture implements SharePicture {
+class _Picture implements ShareOutput {
   final used = <SentKeys?>[];
   @override
   void use(SentKeys? keys) => used.add(keys);
@@ -147,7 +149,7 @@ void main() {
     await tester.pump();
     expect(own.maySend, isFalse);
     final keys = picture.used.single!;
-    expect(keys.name, own.keys.group!.keyName);
+    expect(keys.name, own.keys.group!.nameOf(WatchTrack.picture));
     expect(library.keys[(keys.name, 0)]!.first, 100);
     change(['ben:1']);
     await tester.pump();
@@ -204,8 +206,8 @@ void main() {
     say('watch_ended', {'reason': 'gone'});
     expect(own.maySend, isFalse);
     expect(own.keys.group, isNot(first));
-    expect(picture.used.last!.name, own.keys.group!.keyName);
-    expect(picture.used.last!.name, isNot(first.keyName));
+    expect(picture.used.last!.name, own.keys.group!.nameOf(WatchTrack.picture));
+    expect(picture.used.last!.name, isNot(first.nameOf(WatchTrack.picture)));
     say('watch_started');
     change(['ben:1']);
     await tester.pump(const Duration(seconds: 2));
@@ -228,5 +230,73 @@ void main() {
     expect(own.maySend, isFalse);
     expect(picture.used.last, isNull);
     expect(failures, 0);
+  });
+
+  group('sound', () {
+    late _Picture sound;
+    late int soundFailures;
+
+    void add() {
+      sound = _Picture();
+      soundFailures = 0;
+      own.addSound(sound, onFailed: () => soundFailures++);
+    }
+
+    testShare('goes out with a key and a name of its own', (tester) async {
+      add();
+      say('watch_started');
+      change(['ben:1']);
+      await tester.pump(const Duration(seconds: 2));
+      expect(own.maySendSound, isTrue);
+      final keys = sound.used.single!;
+      final id = own.keys.group!.groupId;
+      expect(keys.name, 'watch-sound:$id');
+      expect(library.keys[(keys.name, 1)]!.first, 201);
+      expect(library.keys[('watch:$id', 1)]!.first, 101);
+      // Only the picture counts for what viewers are told.
+      expect(sending(), [1]);
+    });
+
+    testShare('can join a share that is going on', (tester) async {
+      say('watch_started');
+      change(['ben:1']);
+      await tester.pump(const Duration(seconds: 2));
+      expect(own.maySendSound, isFalse);
+      add();
+      expect(own.maySendSound, isFalse);
+      await tester.pump();
+      expect(own.maySendSound, isTrue);
+    });
+
+    testShare('stops from taking someone out to the next key', (tester) async {
+      add();
+      say('watch_started');
+      change(['ben:1', 'cleo:1']);
+      await tester.pump(const Duration(seconds: 2));
+      own.keys.takeOut('cleo');
+      expect(own.maySendSound, isFalse);
+      change(['ben:1'], takenOut: true);
+      expect(own.maySendSound, isFalse);
+      await tester.pump();
+      expect(own.maySendSound, isTrue);
+    });
+
+    testShare('ends alone, and its keys with it', (tester) async {
+      add();
+      say('watch_started');
+      change(['ben:1']);
+      await tester.pump(const Duration(seconds: 2));
+      final name = sound.used.single!.name;
+      own.removeSound();
+      await tester.pump();
+      expect(own.maySendSound, isFalse);
+      expect(own.maySend, isTrue);
+      expect(sound.used.last, isNull);
+      expect(library.keys[(name, 1)]!.toSet(), isNot({201}));
+      change(['ben:1', 'cleo:1']);
+      await tester.pump(const Duration(seconds: 2));
+      expect(library.keys[(name, 2)], isNull);
+      expect(soundFailures + failures, 0);
+    });
   });
 }
