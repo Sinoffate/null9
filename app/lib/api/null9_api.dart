@@ -67,6 +67,19 @@ abstract interface class Null9Api {
     List<PermissionOverride> overrides = const [],
   });
 
+  /// Makes a voice channel that goes away by itself. Answers with its id.
+  Future<String> makeTemporaryChannel(
+    String serverId, {
+    required String groupId,
+    required String name,
+    int? maxPeople,
+  });
+
+  Future<void> renameTemporaryChannel(String channelId, String name);
+
+  /// Null takes the limit away.
+  Future<void> limitTemporaryChannel(String channelId, int? maxPeople);
+
   Future<Message> message(String messageId);
 
   /// The newest messages, or those before or after a `seq`.

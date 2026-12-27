@@ -87,6 +87,9 @@ class FakeNull9Api implements Null9Api {
   /// Thrown by every request while it is set.
   ApiException? failure;
 
+  /// Thrown when joining a call while it is set.
+  ApiException? callFailure;
+
   /// Holds back every page of messages until it completes.
   Completer<void>? holdPages;
 
@@ -389,18 +392,65 @@ class FakeNull9Api implements Null9Api {
   }) async {
     _check('create $name ${kind.name}');
     permissions.madeWith = (groupId, overrides);
-    serverList = [
-      for (final server in serverList)
-        if (server.id == serverId)
-          server.withChannels([
-            ...server.channels,
-            Channel(id: name, name: name, kind: kind, permissions: everything),
-          ])
-        else
-          server,
-    ];
+    _setChannels(
+      serverId,
+      (channels) => [
+        ...channels,
+        Channel(id: name, name: name, kind: kind, permissions: everything),
+      ],
+    );
     return name;
   }
+
+  @override
+  Future<String> makeTemporaryChannel(
+    String serverId, {
+    required String groupId,
+    required String name,
+    int? maxPeople,
+  }) async {
+    _check('make temporary $name in $groupId for $maxPeople');
+    _setChannels(
+      serverId,
+      (channels) => [
+        ...channels,
+        Channel(
+          id: name,
+          name: name,
+          kind: ChannelKind.voice,
+          groupId: groupId,
+          followsGroup: true,
+          temporary: Temporary(madeBy: account.id, maxPeople: maxPeople),
+          // As in its group.
+          permissions: {
+            for (final server in serverList)
+              for (final group in server.groups)
+                if (group.id == groupId) ...group.permissions,
+          },
+        ),
+      ],
+    );
+    return name;
+  }
+
+  @override
+  Future<void> renameTemporaryChannel(String channelId, String name) async =>
+      _check('rename temporary $channelId $name');
+
+  @override
+  Future<void> limitTemporaryChannel(String channelId, int? maxPeople) async =>
+      _check('limit temporary $channelId $maxPeople');
+
+  void _setChannels(
+    String serverId,
+    List<Channel> Function(List<Channel> channels) change,
+  ) => serverList = [
+    for (final server in serverList)
+      if (server.id == serverId)
+        server.withChannels(change(server.channels))
+      else
+        server,
+  ];
 
   @override
   Future<Message> send(
@@ -612,6 +662,7 @@ class FakeNull9Api implements Null9Api {
   @override
   Future<CallGrant> joinCall(String channelId) async {
     _check('call $channelId');
+    if (callFailure case final failure?) throw failure;
     await holdCall?.future;
     return grant;
   }

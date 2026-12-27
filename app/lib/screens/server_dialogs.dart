@@ -9,6 +9,7 @@ import '../permissions/invites_page.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
+import 'temporary_channel.dart';
 
 Future<void> showInviteDialog(BuildContext context, Session session) =>
     showDialog<void>(
@@ -266,13 +267,30 @@ class _ServerAdderState extends State<ServerAdder> {
   );
 }
 
-Future<void> showChannelDialog(BuildContext context, Session session) =>
-    showDialog<void>(context: context, builder: (_) => _ChannelDialog(session));
+/// Makes a channel of any kind that this person may make, at first in [groupId]. [onOpen]
+/// shows a temporary one that they go to.
+Future<void> showChannelDialog(
+  BuildContext context,
+  Session session, {
+  required ValueChanged<Channel> onOpen,
+  String? groupId,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _ChannelDialog(session, groupId: groupId, onOpen: onOpen),
+);
+
+enum _NewChannel { voice, text, temporary }
 
 class _ChannelDialog extends StatefulWidget {
-  const _ChannelDialog(this.session);
+  const _ChannelDialog(
+    this.session, {
+    required this.groupId,
+    required this.onOpen,
+  });
 
   final Session session;
+  final String? groupId;
+  final ValueChanged<Channel> onOpen;
 
   @override
   State<_ChannelDialog> createState() => _ChannelDialogState();
@@ -280,8 +298,14 @@ class _ChannelDialog extends StatefulWidget {
 
 class _ChannelDialogState extends State<_ChannelDialog> {
   final _name = TextEditingController();
-  ChannelKind _kind = ChannelKind.voice;
-  late ChannelAccess _access = ChannelAccess.first(widget.session);
+  _NewChannel _kind = _NewChannel.voice;
+  late ChannelAccess _access = widget.groupId == null
+      ? ChannelAccess.first(widget.session)
+      : ChannelAccess(groupId: widget.groupId);
+  late final TemporaryChoices? _temporary = TemporaryChoices.first(
+    widget.session,
+    groupId: widget.groupId,
+  );
   bool _isBusy = false;
   String? _problem;
 
@@ -302,9 +326,20 @@ class _ChannelDialogState extends State<_ChannelDialog> {
       _problem = null;
     });
     try {
+      if (_kind == _NewChannel.temporary) {
+        await _temporary!.make(
+          widget.session,
+          name,
+          onMade: () {
+            if (mounted) Navigator.pop(context);
+          },
+          onOpen: widget.onOpen,
+        );
+        return;
+      }
       await widget.session.createChannel(
         name,
-        _kind,
+        _kind == _NewChannel.voice ? ChannelKind.voice : ChannelKind.text,
         groupId: _access.groupId,
         overrides: _access.overridesFor(widget.session),
       );
@@ -330,25 +365,35 @@ class _ChannelDialogState extends State<_ChannelDialog> {
         children: [
           Material(
             type: MaterialType.transparency,
-            child: RadioGroup<ChannelKind>(
+            child: RadioGroup<_NewChannel>(
               groupValue: _kind,
               onChanged: (kind) => setState(() => _kind = kind!),
-              child: const Column(
+              child: Column(
                 children: [
-                  RadioListTile(
+                  const RadioListTile(
                     contentPadding: EdgeInsets.zero,
-                    value: ChannelKind.voice,
+                    value: _NewChannel.voice,
                     secondary: Icon(Icons.volume_up_outlined),
                     title: Text('Voice'),
                     subtitle: Text('Talk and share screens'),
                   ),
-                  RadioListTile(
+                  const RadioListTile(
                     contentPadding: EdgeInsets.zero,
-                    value: ChannelKind.text,
+                    value: _NewChannel.text,
                     secondary: Icon(Icons.tag),
                     title: Text('Text'),
                     subtitle: Text('Messages and threads'),
                   ),
+                  if (_temporary != null)
+                    const RadioListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: _NewChannel.temporary,
+                      secondary: Icon(Icons.schedule),
+                      title: Text('Temporary voice'),
+                      subtitle: Text(
+                        'Goes away 5 minutes after the last person leaves',
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -360,16 +405,24 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             isEnabled: !_isBusy,
             onSubmitted: _make,
           ),
-          ChannelAccessPicker(
-            session: widget.session,
-            value: _access,
-            onChanged: (access) => setState(() => _access = access),
-          ),
+          if (_kind == _NewChannel.temporary)
+            TemporaryChoicesPicker(
+              session: widget.session,
+              choices: _temporary!,
+              hasGroups: true,
+            )
+          else
+            ChannelAccessPicker(
+              session: widget.session,
+              value: _access,
+              onChanged: (access) => setState(() => _access = access),
+            ),
           if (_problem case final problem?) Problem(problem),
-          Text(
-            'A channel cannot change between voice and text later.',
-            style: TextStyle(color: context.palette.muted),
-          ),
+          if (_kind != _NewChannel.temporary)
+            Text(
+              'A channel cannot change between voice and text later.',
+              style: TextStyle(color: context.palette.muted),
+            ),
         ],
       ),
     ),

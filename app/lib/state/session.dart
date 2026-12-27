@@ -273,6 +273,7 @@ class Session extends ChangeNotifier {
   String? usernameOf(String userId) => _members[_serverId]?[userId]?.username;
 
   void start() {
+    _secondTry?.cancel();
     _startAgain?.cancel();
     unawaited(_start());
   }
@@ -694,6 +695,25 @@ class Session extends ChangeNotifier {
     if (_channel(server, id) != null) selectChannel(id);
   }
 
+  /// Makes a voice channel that goes away by itself, and leaves the person where they are.
+  /// Null if they went to another server meanwhile.
+  Future<Channel?> makeTemporaryChannel(
+    String name, {
+    required String groupId,
+    int? maxPeople,
+  }) async {
+    final serverId = _serverId!;
+    final id = await api.makeTemporaryChannel(
+      serverId,
+      groupId: groupId,
+      name: name,
+      maxPeople: maxPeople,
+    );
+    await _load(serverId);
+    if (_isDisposed || _serverId != serverId) return null;
+    return _channel(server, id);
+  }
+
   void _announce(String serverId, Message message) {
     final server = _details[serverId];
     final channel = _channel(server, message.channelId);
@@ -1100,14 +1120,19 @@ class Session extends ChangeNotifier {
     String serverId,
     Channel channel, {
     bool isMuted = false,
+    bool isSecondTry = false,
   }) async {
     _sayOfCall(null);
-    final problem = await _tryJoin(
-      serverId,
-      channel,
-      isMuted: isMuted || channel.isMutedHere,
-    );
+    _wasMuted = isMuted || channel.isMutedHere;
+    _sinceAsking = isSecondTry ? null : (Stopwatch()..start());
+    final before = calls.state.value;
+    final problem = await _tryJoin(serverId, channel, isMuted: _wasMuted);
     if (problem case (final message, final trouble)) {
+      // Otherwise it still tells how an older call ended.
+      final isNews = !identical(calls.state.value, before);
+      if (isNews && _askOnceMore(serverId, channel)) return;
+      // Trying again would not make room.
+      if (message == _fullText(channel)) return _sayOfCall(message);
       _sayOfCall(
         message,
         failed: (
@@ -1118,6 +1143,47 @@ class Session extends ChangeNotifier {
         ),
       );
     }
+  }
+
+  /// Whether this person was muted when the call was last seen going on.
+  bool _wasMuted = false;
+
+  /// Runs from asking to join a call. Null on the second try.
+  Stopwatch? _sinceAsking;
+  Timer? _secondTry;
+
+  static String _fullText(Channel channel) => '${channel.name} is full.';
+
+  /// Joins a channel with a limit once more after the server took this person out of it at
+  /// once. Two people can get the last place at the same moment, and only asking again tells
+  /// whether that was the reason. False if it was not that.
+  bool _askOnceMore(String serverId, Channel channel) {
+    final sinceAsking = _sinceAsking;
+    if (!calls.state.value.wasTakenOut ||
+        channel.temporary?.maxPeople == null ||
+        sinceAsking == null ||
+        sinceAsking.elapsed > const Duration(seconds: 15)) {
+      return false;
+    }
+    _sinceAsking = null;
+    final attempt = _callAttempt;
+    final text =
+        'There may be no room left in ${channel.name}. Asking once more…';
+    _sayOfCall(text);
+    // A moderator can also have done it, and that news may be on its way.
+    _secondTry?.cancel();
+    _secondTry = Timer(const Duration(seconds: 1), () {
+      if (attempt != _callAttempt) return;
+      final now = _channel(_details[serverId], channel.id);
+      if (now != null && !now.isTakenOut && now.may('connect')) {
+        unawaited(
+          _joinIn(serverId, now, isMuted: _wasMuted, isSecondTry: true),
+        );
+      } else if (callNotice == text) {
+        _sayOfCall('You were taken out of the call in ${channel.name}.');
+      }
+    });
+    return true;
   }
 
   /// Answers with what went wrong, if anything did.
@@ -1152,7 +1218,15 @@ class Session extends ChangeNotifier {
         attempt != _callAttempt ||
         _channel(_details[serverId], channel.id) == null;
 
-    final grant = await api.joinCall(channel.id);
+    final CallGrant grant;
+    try {
+      grant = await api.joinCall(channel.id);
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.conflict && channel.temporary != null) {
+        throw ApiException(ApiProblem.conflict, _fullText(channel));
+      }
+      rethrow;
+    }
     if (isOff()) return;
     final access = CallAccess.withCallKeys(
       server: grant.url,
@@ -1222,10 +1296,16 @@ class Session extends ChangeNotifier {
   }
 
   void _onCallState() {
+    if (calls.state.value case CallState(:final phase, :final isMuted)
+        when phase != CallPhase.idle) {
+      _wasMuted = isMuted;
+    }
     // An older call can report its end while the next one is being joined.
     if (_runningJoin != null) return;
     final state = calls.state.value;
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
+    final serverId = _callServerId!;
+    final channel = callChannel;
     if (state.notice case final notice?) {
       callNotice = notice;
       failedCall = (
@@ -1237,6 +1317,7 @@ class Session extends ChangeNotifier {
     }
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
     _endCall();
+    if (channel != null) _askOnceMore(serverId, channel);
   }
 
   /// Who muted this person, by channel. Nobody says so after starting again.

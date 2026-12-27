@@ -134,6 +134,7 @@ class CallState {
     this.notPrivate = NotPrivate.agreeing,
     this.notice,
     this.trouble,
+    this.wasTakenOut = false,
   });
 
   final CallPhase phase;
@@ -170,6 +171,9 @@ class CallState {
 
   /// Set beside [notice] when the call ended because of its encryption.
   final CallTrouble? trouble;
+
+  /// Whether the call ended because the server took this person out.
+  final bool wasTakenOut;
 }
 
 @immutable

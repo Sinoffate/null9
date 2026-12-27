@@ -45,6 +45,29 @@ void main() {
         user: 'tess',
         details: {'minutes': 90, 'reason': ''},
       ): 'timed out Tess for 90 minutes',
+      entry('channel_created', details: {'name': 'Match 2', 'temporary': true}):
+          'made the temporary channel Match 2',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: change('max_people', 5, 8),
+      ): 'changed how many people fit in Staff room from 5 to 8',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: change('max_people', 5, null),
+      ): 'took away the limit on how many people fit in Staff room',
+      entry(
+        'channel_updated',
+        channel: 'room',
+        details: change('max_people', null, 5),
+      ): 'limited Staff room to 5 people',
+      entry(
+        'channel_deleted',
+        by: null,
+        byServer: true,
+        details: {'name': 'Match 2'},
+      ): 'deleted the temporary channel Match 2, because nobody was in it',
       entry('member_kicked', user: 'ann'): 'removed you from the server',
       entry('member_muted', user: 'tess', channel: 'room'):
           'muted Tess in Staff room',

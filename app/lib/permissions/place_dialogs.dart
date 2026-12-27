@@ -116,7 +116,9 @@ class PlaceMenu extends StatelessWidget {
           onPressed: () => _rename(context),
           child: Text(channel == null ? 'Rename' : 'Change name and topic'),
         ),
-        if (channel != null && session.server!.groups.isNotEmpty)
+        if (channel != null &&
+            channel.temporary == null &&
+            session.server!.groups.isNotEmpty)
           MenuItemButton(
             onPressed: () => _move(context, channel),
             child: const Text('Move to a group'),

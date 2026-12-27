@@ -175,7 +175,8 @@ class _PlacePermissions extends StatelessWidget {
     if (channel == null || groupId == null) return null;
     // Someone may see the channel but not the group's name.
     final group = session.groupOf(groupId)?.name ?? 'its group';
-    final mayChange = channel.may('manage_channels');
+    final mayChange =
+        channel.may('manage_channels') && channel.temporary == null;
     final groupPlace = Place.group(groupId);
     return channel.followsGroup
         ? _Banner(

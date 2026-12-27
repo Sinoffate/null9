@@ -28,6 +28,7 @@ import 'parts.dart';
 import 'server_dialogs.dart';
 import 'search_view.dart';
 import 'settings_view.dart';
+import 'temporary_channel.dart';
 import 'threads_view.dart';
 import 'timeline_view.dart';
 import 'voice_pages.dart';
@@ -168,7 +169,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     // The list of channels is not there, and changes in progress would be lost.
     if (_pane == _Pane.settings || _pane == _Pane.server) return;
     final channels = [
-      for (final (_, channels) in channelSections(server)) ...channels,
+      for (final (_, channels, _) in channelSections(server)) ...channels,
     ];
     if (channels.isEmpty) return;
     final open = channels.indexWhere(
@@ -376,7 +377,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   serverId: server.id,
                   channelId: channel.id,
                 )
-              : null,
+              : TemporaryChannelMenu(session: session, channel: channel),
         ),
         Expanded(
           child: channel.kind == ChannelKind.voice
