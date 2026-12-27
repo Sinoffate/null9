@@ -13,6 +13,7 @@ import '../files/outgoing_file.dart';
 import '../permissions/timeouts.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
+import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
@@ -76,7 +77,10 @@ class _TimelineViewState extends State<TimelineView>
   /// Whether the person is looking at the newest message.
   bool get _isAtNewest {
     final state = WidgetsBinding.instance.lifecycleState;
-    final isLooking = state == null || state == AppLifecycleState.resumed;
+    final isLooking =
+        (state == null || state == AppLifecycleState.resumed) &&
+        // Someone who watches a stream in its own window may not see this one.
+        !(StreamWindows.maybeOf(context)?.hasFocus ?? false);
     return isLooking && _heldAt == null && !_timeline.hasNewer && _isLow;
   }
 
@@ -93,6 +97,13 @@ class _TimelineViewState extends State<TimelineView>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) => _markRead();
+
+  /// Also when a window with a stream gets the keyboard, or loses it.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _markRead());
+  }
 
   void _onChange() {
     final isMoved = _timeline.target != _target;

@@ -272,6 +272,26 @@ text channel can stay open beside it, and people choose which one.
 | Sound from the shared screen | A separate audio track with its own volume |
 | Pop out and full screen | App only |
 
+### In a window of its own, and in full screen
+
+- On Windows and Linux, two buttons above the picture open the stream in a window of its own
+  or in full screen. A double click on the picture also opens full screen.
+- The app then says where the stream is, and "Show it here" brings it back. Closing the
+  window does too. A stream is drawn in only one place at a time.
+- A window stays while the person reads other channels or minimizes the app. Each stream can
+  have one, so several can stand side by side on any monitor.
+- In the window, F, F11 or a double click changes full screen, and Escape leaves it. A
+  stream that was opened in full screen goes back to the app then.
+- The name and the button lie over the picture. They go away after 3 seconds and come back
+  when the mouse moves or a key moves to the button. With a screen reader they stay.
+- Without a picture, the window says why: "Reconnecting", or that encryption is being
+  checked. When the stream ends it says so, and closes after 10 seconds. When the person
+  leaves the call, it closes at once.
+- Messages in the app stay unread while someone uses such a window.
+- The window is another view of the same app. It shows the picture that the call has already
+  decrypted, joins nothing and gets no key.
+- Phones have full screen only.
+
 ### Choosing what to share
 
 ![Choosing a screen or window, its resolution and its frame rate](desktop-choose-share.png)
