@@ -29,7 +29,8 @@ import '../theme/palette.dart';
 import '../ui/raise_window.dart';
 import '../updates/update_checks.dart';
 import 'call_bar.dart';
-import 'call_code.dart';
+import 'call_errors.dart';
+import 'call_places.dart';
 import 'channel_list.dart';
 import 'join_call.dart';
 import 'parts.dart';
@@ -42,7 +43,9 @@ import 'settings_view.dart';
 import 'threads_view.dart';
 import 'timeline_view.dart';
 import 'voice_pages.dart';
+import 'verified_page.dart';
 import 'voice_view.dart';
+import 'who_is_here.dart';
 
 /// What takes the place of the channel.
 enum _Pane { channel, threads, search, settings, server }
@@ -281,6 +284,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _showSettings(updatesPage);
   }
 
+  void _openVerified() => _showSettings(verifiedPage);
+
   void _showSettings(SettingsPage page) => setState(() {
     _pane = _Pane.settings;
     _settingsPage = page;
@@ -379,90 +384,81 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.updates,
       _session.voice,
     ]),
-    builder: (context, _) => Column(
-      children: [
-        for (final (notice, onDismiss, before) in [
-          (widget.app.notice, widget.app.dismissNotice, null),
-          (
-            _session.callNotice,
-            _session.dismissCallNotice,
-            _session.channelBefore,
-          ),
-          (_session.voice.notice, _session.voice.dismissNotice, null),
-        ])
-          if (notice != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-              child: Note(
-                text: notice,
-                action: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  spacing: 8,
-                  children: [
-                    if (before != null)
-                      ConstrainedBox(
-                        // Leaves room for the reason beside it on a phone.
-                        constraints: BoxConstraints(
-                          maxWidth: MediaQuery.sizeOf(context).width < 760
-                              ? 150
-                              : 320,
-                        ),
-                        child: OutlinedButton(
-                          onPressed: _goBackToCall,
-                          child: Text('Go back to ${before.name}'),
-                        ),
-                      ),
-                    OutlinedButton(
+    // With large text, several of them would push everything else off a phone.
+    builder: (context, _) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.35,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          children: [
+            // The first one, so that no other message can push it out of sight.
+            RecordingNotes(
+              recordings: _recordings,
+              calls: _session.calls,
+              onMute: () => CallActions(context, _session, _priority).mute,
+              onLeave: () =>
+                  unawaited(CallActions(context, _session, _priority).leave()),
+            ),
+            for (final (notice, onDismiss) in [
+              (widget.app.notice, widget.app.dismissNotice),
+              (_session.voice.notice, _session.voice.dismissNotice),
+            ])
+              if (notice != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                  child: Note(
+                    text: notice,
+                    action: OutlinedButton(
                       onPressed: onDismiss,
                       child: const Text('OK'),
                     ),
-                  ],
+                  ),
+                ),
+            if (_session.callNotice != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                child: CallEnded(session: _session, onGoBack: _goBackToCall),
+              ),
+            BlockedNotes(session: _session),
+            TrustNote(checks: _session.codeChecks),
+            PriorityNote(
+              priority: _priority,
+              onSettings: () => _showSettings(soundPage),
+            ),
+            if (widget.updates.hasNews)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                child: Note(
+                  icon: Icons.system_update_outlined,
+                  text: 'Null9 ${widget.updates.found.first.version} is out.',
+                  action: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      OutlinedButton(
+                        onPressed: _showUpdate,
+                        child: const Text('See'),
+                      ),
+                      IconButton(
+                        tooltip: 'Not now',
+                        onPressed: widget.updates.dismiss,
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-        RecordingNotes(
-          recordings: _recordings,
-          calls: _session.calls,
-          onMute: () => CallActions(context, _session, _priority).mute,
-          onLeave: () =>
-              unawaited(CallActions(context, _session, _priority).leave()),
-        ),
-        NewDeviceNote(checks: _session.codeChecks),
-        PriorityNote(
-          priority: _priority,
-          onSettings: () => _showSettings(soundPage),
-        ),
-        if (widget.updates.hasNews)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-            child: Note(
-              icon: Icons.system_update_outlined,
-              text: 'Null9 ${widget.updates.found.first.version} is out.',
-              action: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  OutlinedButton(
-                    onPressed: _showUpdate,
-                    child: const Text('See'),
-                  ),
-                  IconButton(
-                    tooltip: 'Not now',
-                    onPressed: widget.updates.dismiss,
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+            if (_session.liveStatus.value
+                case LiveStatus(isConnected: false, :final retryAt?)
+                when _session.problem == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                child: _OfflineNote(session: _session, retryAt: retryAt),
               ),
-            ),
-          ),
-        if (_session.liveStatus.value
-            case LiveStatus(isConnected: false, :final retryAt?)
-            when _session.problem == null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-            child: _OfflineNote(session: _session, retryAt: retryAt),
-          ),
-      ],
+          ],
+        ),
+      ),
     ),
   );
 
@@ -703,13 +699,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             )
           else
             SizedBox(height: MediaQuery.paddingOf(context).top),
-          // Large text must not push the call off the screen.
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.35,
-            ),
-            child: SingleChildScrollView(child: _notices()),
-          ),
+          _notices(),
           Expanded(child: page),
           if (_boardCard() case final card?)
             ConstrainedBox(
@@ -881,10 +871,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: SoundboardScope(
             board: _board,
             hotkeys: _hotkeys,
-            child: LayoutBuilder(
-              builder: (context, box) => box.maxWidth < 760
-                  ? _phone(palette)
-                  : _desktop(palette, box.maxWidth),
+            child: CallPlaces(
+              session: _session,
+              priority: _priority,
+              recordings: _recordings,
+              openCall: _openCall,
+              openVerified: _openVerified,
+              child: LeftBehindQuestion(
+                session: _session,
+                child: LayoutBuilder(
+                  builder: (context, box) => box.maxWidth < phoneWidth
+                      ? _phone(palette)
+                      : _desktop(palette, box.maxWidth),
+                ),
+              ),
             ),
           ),
         ),

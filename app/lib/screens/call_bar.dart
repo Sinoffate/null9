@@ -14,9 +14,10 @@ import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
-import 'call_code.dart';
+import 'encryption_sign.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
+import 'who_is_here.dart';
 
 bool canShare(CallService calls) =>
     calls.shareSupport.screens || calls.shareSupport.windows;
@@ -80,11 +81,8 @@ class CallActions {
   CallService get _calls => _session.calls;
   CallState get _state => _calls.state.value;
 
-  /// There is no microphone to mute yet while joining.
-  bool get _hasSound => switch (_state.phase) {
-    CallPhase.inCall || CallPhase.reconnecting => true,
-    CallPhase.idle || CallPhase.joining => false,
-  };
+  /// While joining, this decides how the call begins.
+  bool get _hasSound => _state.phase != CallPhase.idle;
 
   /// Whether the server lets them talk. A moderator can take that away.
   bool get maySpeak =>
@@ -205,6 +203,8 @@ class CallBar extends StatelessWidget {
         final watch = state.shares
             .where((share) => !share.isMine && share.isEncrypted)
             .firstOrNull;
+        final isJoining =
+            state.phase == CallPhase.joining || state.phase == CallPhase.idle;
         final title = switch (state.phase) {
           CallPhase.reconnecting => 'Reconnecting to ${channel.name}',
           CallPhase.inCall => 'In ${channel.name}',
@@ -261,43 +261,20 @@ class CallBar extends StatelessWidget {
               ),
           _CallButton(
             icon: Icons.logout,
-            text: 'Leave',
-            label: 'Leave call',
+            text: isJoining ? 'Cancel' : 'Leave',
+            label: isJoining ? 'Cancel joining' : 'Leave call',
             back: palette.leave,
             front: palette.onLeave,
             onTap: actions.leave,
           ),
         ];
-        final opener = InkWell(
+
+        /// The same way in for a finger. A screen reader finds it on the title.
+        Widget opens(Widget child) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
           onTap: onOpen,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: palette.listText,
-                ),
-              ),
-              if (isIn) ...[
-                EncryptionSign(state: state, colour: palette.listText),
-                if (maySpeak)
-                  MicrophoneSign(
-                    voice: session.voice,
-                    state: state,
-                    isCallOpen: isCallOpen,
-                  )
-                else
-                  Text(
-                    session.muteReason(channel),
-                    style: TextStyle(fontSize: 14, color: palette.listText),
-                  ),
-              ],
-            ],
-          ),
+          child: child,
         );
         final togglePriority = actions.priority;
         final openSoundboard = isIn ? onSoundboard : null;
@@ -321,11 +298,55 @@ class CallBar extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: opener),
+                Expanded(
+                  child: InkWell(
+                    onTap: onOpen,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(minHeight: isPhone ? 48 : 0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: 1,
+                        heightFactor: 1,
+                        child: Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: palette.listText,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 if (!isPhone) ?more,
               ],
             ),
-            CodeSign(checks: session.codeChecks),
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                EncryptionSign(
+                  state: state,
+                  onTap: () => showWhoIsHere(context),
+                ),
+                WhoSign(checks: session.codeChecks),
+              ],
+            ),
+            if (isIn)
+              opens(
+                maySpeak
+                    ? MicrophoneSign(
+                        voice: session.voice,
+                        state: state,
+                        isCallOpen: isCallOpen,
+                      )
+                    : Text(
+                        session.muteReason(channel),
+                        style: TextStyle(fontSize: 14, color: palette.listText),
+                      ),
+              ),
+            ArrivalNews(checks: session.codeChecks),
             if (priority.isOn)
               PrioritySign(
                 'You are a priority speaker',
@@ -367,7 +388,17 @@ class CallBar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 12,
                       children: [
-                        about,
+                        if (isPhone)
+                          // The channel above needs some of the screen too.
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxHeight:
+                                  MediaQuery.sizeOf(context).height * 0.22,
+                            ),
+                            child: SingleChildScrollView(child: about),
+                          )
+                        else
+                          about,
                         ?recorded,
                         if (watch != null && !isPhone)
                           FilledButton.icon(
@@ -461,46 +492,6 @@ class _MoreButton extends StatelessWidget {
         icon: const Icon(Icons.more_horiz, size: 18),
         label: const Text('More', semanticsLabel: 'More for this call'),
       ),
-    );
-  }
-}
-
-/// Whether the call is private, and the app has seen encryption work on
-/// everything in it.
-class EncryptionSign extends StatelessWidget {
-  const EncryptionSign({super.key, required this.state, required this.colour});
-
-  final CallState state;
-  final Color colour;
-
-  @override
-  Widget build(BuildContext context) {
-    // The media server fills a muted person's sound with silence that nobody can
-    // decrypt. The call keeps that closed, whatever the server says about them.
-    final heard = state.people.where((person) => !person.isMuted);
-    final isChecked =
-        state.isPrivate &&
-        state.people.isNotEmpty &&
-        heard.every((person) => person.isEncrypted) &&
-        state.shares.every((share) => share.isEncrypted);
-    final (icon, text) = switch (isChecked) {
-      false => (Icons.warning_amber_rounded, 'Checking encryption'),
-      // Nothing is sent that could prove it.
-      true when heard.isEmpty && state.shares.isEmpty => (
-        Icons.mic_off_outlined,
-        'Everyone is muted',
-      ),
-      true => (Icons.lock_outline, 'Encrypted'),
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 6,
-      children: [
-        Icon(icon, size: 16, color: colour),
-        Flexible(
-          child: Text(text, style: TextStyle(fontSize: 14, color: colour)),
-        ),
-      ],
     );
   }
 }
@@ -610,6 +601,9 @@ class _CallButton extends StatelessWidget {
     style: FilledButton.styleFrom(
       backgroundColor: back,
       foregroundColor: front,
+      disabledBackgroundColor: Colors.transparent,
+      disabledForegroundColor: context.palette.listMuted,
+      side: onTap == null ? BorderSide(color: context.palette.selection) : null,
       padding: const EdgeInsets.symmetric(vertical: 6),
       minimumSize: const Size(48, 52),
     ),

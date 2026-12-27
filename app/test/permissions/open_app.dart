@@ -163,6 +163,10 @@ class OpenApp {
   });
 
   Future<void> open(WidgetTester tester, {Size size = desktop}) async {
+    // A ring that turns would never let the test go on.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     tester.view
       ..physicalSize = size
       ..devicePixelRatio = 1;

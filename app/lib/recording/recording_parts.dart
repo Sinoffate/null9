@@ -225,7 +225,7 @@ class RecordingNotes extends StatelessWidget {
     final mute = onMute();
     return Note(
       icon: _icon,
-      isActionBelow: MediaQuery.sizeOf(context).width < 760,
+      isBelow: MediaQuery.sizeOf(context).width < 760,
       title: isMuted
           ? '$who ${_are(names)} recording this call.'
           : '$who started recording this call.',
