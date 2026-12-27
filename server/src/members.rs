@@ -26,6 +26,7 @@ pub struct Member {
     id: Uuid,
     username: String,
     display_name: String,
+    picture: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     joined_at: OffsetDateTime,
     role_ids: Vec<Uuid>,
@@ -62,10 +63,11 @@ pub async fn list(
     let mut db = app.db.acquire().await?;
     Access::load(&mut db, server_id, caller.user_id).await?;
     let members = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, m.joined_at,
+        "SELECT u.id, u.username, u.display_name, p.id AS picture, m.joined_at,
              ARRAY(SELECT role_id FROM member_roles mr
                    WHERE mr.server_id = m.server_id AND mr.user_id = m.user_id) AS role_ids
          FROM members m JOIN users u ON u.id = m.user_id
+         LEFT JOIN pictures p ON p.user_id = m.user_id
          WHERE m.server_id = $1 AND ($2::uuid IS NULL OR m.user_id > $2)
          ORDER BY m.user_id LIMIT $3",
     )

@@ -249,12 +249,13 @@ class Preview {
 
 /// An edit to a channel. What is left out stays as it is.
 class ChannelChange {
-  const ChannelChange({this.name, this.topic, this.followsGroup})
+  const ChannelChange({this.name, this.topic, this.followsGroup, this.after})
     : isMove = false,
       groupId = null;
 
-  /// Puts the channel in another group, or in none.
-  const ChannelChange.move(this.groupId, {this.followsGroup})
+  /// Puts the channel in another group, or in none. It comes last there, unless [after]
+  /// says otherwise.
+  const ChannelChange.move(this.groupId, {this.followsGroup, this.after})
     : isMove = true,
       name = null,
       topic = null;
@@ -262,13 +263,21 @@ class ChannelChange {
   final String? name;
   final String? topic;
   final bool? followsGroup;
+
+  /// Whether the channel drops its own permissions for those of its group.
+  bool get isFollowing => followsGroup ?? false;
+
   final bool isMove;
   final String? groupId;
+
+  /// The channel to put it right after, with no id for the first place.
+  final ({String? id})? after;
 
   Json toJson() => {
     'name': ?name,
     'topic': ?topic,
     if (isMove) 'group_id': groupId,
+    if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,
   };
 }
