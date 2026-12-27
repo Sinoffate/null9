@@ -1504,6 +1504,7 @@ class LiveKitCallService implements CallService {
       shares: [?separateShare, ...shares],
       overdue: overdue,
       shareNotice: _shareNotice,
+      isSharingSound: _shareSound != null,
     );
     if (keys != null) {
       // Deafening closes the sound of shares too.

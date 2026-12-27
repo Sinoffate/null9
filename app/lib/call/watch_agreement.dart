@@ -654,6 +654,9 @@ class Watch {
   final String userId;
   String _groupId;
 
+  /// The group of the share, which stays the same while we are in it.
+  String get groupId => _groupId;
+
   /// Other shares of this person, which are never what was lost.
   late final Set<String> _others;
 

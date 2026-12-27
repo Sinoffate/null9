@@ -179,6 +179,7 @@ class CallState {
     this.notice,
     this.trouble,
     this.shareNotice,
+    this.isSharingSound = false,
   });
 
   final CallPhase phase;
@@ -224,6 +225,9 @@ class CallState {
 
   /// Why the last share ended by itself, or lost its sound. Null once there is another one.
   final String? shareNotice;
+
+  /// Whether the sound goes along with what this person shares.
+  final bool isSharingSound;
 }
 
 @immutable

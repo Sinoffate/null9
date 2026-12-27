@@ -226,6 +226,34 @@ void main() {
     expect(watching.state.value.watched, isEmpty);
   });
 
+  testWatching('says when there is sound, and keeps its volume', (
+    tester,
+  ) async {
+    await open(tester);
+    var changes = 0;
+    void count() => changes++;
+    watching.state.addListener(count);
+    addTearDown(() => watching.state.removeListener(count));
+    final there = alone['here']!..picture = _Picture();
+    pictureChanged();
+    expect((shown().hasSound, shown().volume, changes), (false, 1, 1));
+    there.isLoud = true;
+    pictureChanged();
+    expect((shown().hasSound, changes), (true, 2));
+
+    watching.setVolume(shown(), 0.5);
+    expect((shown().volume, changes), (0.5, 3));
+    expect(there.volumes, [0.5]);
+    // Also over another connection, and for what they share next.
+    final call = _Call('here');
+    watching.useCall(call);
+    expect(call.receiver.watches.single.volume, 0.5);
+    watching.close(shown());
+    server.shares['ben'] = ['g2'];
+    watching.watch('here', 'ben');
+    expect(shown().volume, 0.5);
+  });
+
   testWatching('uses the connection of the call, and goes on after it', (
     tester,
   ) async {
@@ -297,6 +325,42 @@ void main() {
     watching.useCall(here);
     expect(here.receiver.watches, hasLength(1));
     expect(shown().isPaused, isFalse);
+  });
+
+  testWatching('closes a share that is over by itself, after a while', (
+    tester,
+  ) async {
+    await open(tester);
+    say('watch_ended', {'reason': 'over'});
+    expect((shown().phase, shown().end), (WatchPhase.ended, WatchEnd.over));
+    await tester.pump(const Duration(seconds: 9));
+    expect(watching.state.value.watched, hasLength(1));
+    await tester.pump(const Duration(seconds: 2));
+    expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('offers nothing more of a share that took us out', (
+    tester,
+  ) async {
+    expect(watching.canWatch('here', 'ben'), isTrue);
+    expect(watching.canWatch('here', 'cleo'), isFalse);
+    await open(tester);
+    say('watch_ended', {'reason': 'taken_out'});
+    expect(shown().end, WatchEnd.takenOut);
+    expect(watching.canWatch('here', 'ben'), isFalse);
+    watching.close(shown());
+    expect(watching.canWatch('here', 'ben'), isFalse);
+    server.shares['ben'] = ['g2'];
+    expect(watching.canWatch('here', 'ben'), isTrue);
+  });
+
+  testWatching('says the same thing only once', (tester) async {
+    await open(tester);
+    var changes = 0;
+    watching.state.addListener(() => changes++);
+    watching.pictureChanged();
+    server.present.add(null);
+    expect(changes, 0);
   });
 
   testWatching('leaves the media server while it asks for keys again', (

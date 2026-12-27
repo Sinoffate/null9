@@ -57,6 +57,38 @@ void main() {
     }
   });
 
+  group('stereo', () {
+    String part(String mid, String track) =>
+        'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
+        'a=mid:$mid\r\n'
+        'a=msid:stream $track\r\n'
+        '$opus';
+    final sdp = 'v=0\r\n${part('0', 'voice')}${part('1', 'game')}';
+
+    test('is only in the parts that were asked for', () {
+      expect(partsOfTracks(sdp, {'game'}.contains), {'1'});
+      expect(withStereo(sdp, {'1'}.contains), '${sdp}a=fmtp:111 stereo=1\r\n');
+      expect(withStereo(sdp, {'2'}.contains), sdp);
+    });
+
+    test('leaves the constant bitrate as it is', () {
+      expect(
+        withStereo(withConstantBitrate(sdp), {'1'}.contains),
+        allOf(contains('stereo=1'), contains('cbr=1')),
+      );
+      expect(
+        'cbr=1'.allMatches(
+          withStereo(withConstantBitrate(sdp), {'0', '1'}.contains),
+        ),
+        hasLength(2),
+      );
+    });
+
+    test('needs a name and a number', () {
+      expect(partsOfTracks('m=audio 9 x 111\r\n$opus', (_) => true), isEmpty);
+    });
+  });
+
   test('edits an answer before the kit sees it', () async {
     final signals = callRoom(
       const RoomOptions(),

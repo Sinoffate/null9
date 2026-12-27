@@ -37,7 +37,7 @@ desktop's window. `cargo test --test calls` alone does not build that program ag
 change, so run `cargo build --examples` first.
 
 The app's own tests of whole calls share with that program too. Name it when you run
-`private_call_test.dart`, as [the app's README](../README.md) says:
+`watch_share_test.dart`, as [the app's README](../README.md) says:
 
 ```sh
 export NULL9_SHARE_PART=$PWD/target/debug/examples/made_up_picture

@@ -8,7 +8,13 @@ import '../share_check/share_advice.dart';
 import '../share_check/upload_check.dart';
 
 class ShareChoice {
-  const ShareChoice(this.source, this.frameRate, this.height, {this.maxKbps});
+  const ShareChoice(
+    this.source,
+    this.frameRate,
+    this.height, {
+    this.maxKbps,
+    this.withSound,
+  });
 
   final ShareSource source;
   final int frameRate;
@@ -19,6 +25,9 @@ class ShareChoice {
   /// The most to send, in kilobits per second. Null when the person chose settings of
   /// their own.
   final int? maxKbps;
+
+  /// Whether the sound goes along. Null when the person was not asked.
+  final bool? withSound;
 }
 
 /// Asks what to share, how large, and at how many frames per second.
@@ -31,6 +40,8 @@ class ShareDialog extends StatefulWidget {
     required this.calls,
     this.limits = const ShareLimits(),
     this.limitsInWords,
+    this.channelName,
+    this.startsWithSound,
     this.sendTest,
   });
 
@@ -39,6 +50,12 @@ class ShareDialog extends StatefulWidget {
 
   /// What the server allows. Null if it has no limit.
   final String? limitsInWords;
+
+  /// Where the share goes. Null in a test call, where only those in it can watch.
+  final String? channelName;
+
+  /// Whether the sound is on at first. Null in a test call, which can't share it.
+  final bool? startsWithSound;
 
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
@@ -54,6 +71,7 @@ class _ShareDialogState extends State<ShareDialog> {
   ShareSource? _source;
   ShareAim _aim = ShareAim.motion;
   bool _isByHand = false;
+  late bool _withSound = widget.startsWithSound ?? false;
   String? _problem;
 
   /// The check that is running.
@@ -96,6 +114,8 @@ class _ShareDialogState extends State<ShareDialog> {
   /// A call in trouble needs the connection for itself.
   void _watchCall() {
     if (widget.calls.state.value.phase != CallPhase.inCall) _check?.stop();
+    // A moderator can take the right to speak away meanwhile.
+    setState(() {});
   }
 
   Future<void> _checkUpload() async {
@@ -153,8 +173,25 @@ class _ShareDialogState extends State<ShareDialog> {
         frameRate,
         height,
         maxKbps: isAdvice ? _advice.kbps : null,
+        withSound: _offersSound ? _withSound : null,
       ),
     );
+  }
+
+  /// The server lets nobody send sound who may not speak.
+  bool get _offersSound =>
+      widget.startsWithSound != null &&
+      widget.calls.shareSupport.sound &&
+      widget.calls.state.value.maySpeak;
+
+  String get _aboutSound {
+    final onlyProgram =
+        !widget.calls.shareSupport.desktopOffers &&
+        _source?.kind == ShareKind.window;
+    return onlyProgram
+        ? 'Viewers hear what the program of this window plays, and nothing else.'
+        : 'Viewers hear everything that this computer plays, also from other '
+              'programs. Null9 itself and the voices in the call are left out.';
   }
 
   String get _aboutUpload {
@@ -231,6 +268,15 @@ class _ShareDialogState extends State<ShareDialog> {
                 ),
               ),
             ),
+            if (_offersSound)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.volume_up_outlined),
+                title: const Text('Share sound too'),
+                subtitle: Text(_aboutSound),
+                value: _withSound,
+                onChanged: (isOn) => setState(() => _withSound = isOn),
+              ),
             const SizedBox(height: 12),
             RadioGroup<ShareAim>(
               groupValue: _aim,
@@ -276,6 +322,21 @@ class _ShareDialogState extends State<ShareDialog> {
                 problem,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
+            if (widget.channelName case final name?) ...[
+              const SizedBox(height: 16),
+              Row(
+                spacing: 10,
+                children: [
+                  const Icon(Icons.visibility_outlined, size: 20),
+                  Expanded(
+                    child: Text(
+                      'Anyone who may join $name can watch, also without '
+                      'joining voice. You see everyone who watches.',
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 12),
             Semantics(
               container: true,

@@ -51,10 +51,15 @@ abstract interface class Watching {
   /// person with several shares gets the next one that is not open.
   void watch(String channelId, String userId);
 
+  /// Whether someone shares something there that this device was not taken out of. The
+  /// Null9 server decides who may ask for it.
+  bool canWatch(String channelId, String userId);
+
   /// Asks once more for a share that has ended for us.
   void tryAgain(WatchedShare share);
 
   /// Shows a share in spite of the warning about the device that sends it.
+  /// It is in [WatchPhase.asking] until then.
   void watchAnyway(WatchedShare share);
 
   /// Stops watching, or puts away the message about how it ended.
@@ -83,6 +88,15 @@ class WatchState {
 
   /// What this device watches, in the order in which it was opened.
   final List<WatchedShare> watched;
+
+  // The same again tells nobody anything, and this is made anew several times a second.
+  @override
+  bool operator ==(Object other) =>
+      other is WatchState &&
+      other.own == own &&
+      listEquals(other.watched, watched);
+  @override
+  int get hashCode => Object.hash(own, Object.hashAll(watched));
 }
 
 /// A device that shares or watches.
@@ -110,6 +124,13 @@ class ShareDevice {
   final bool isInCall;
 
   String get userId => identity.split(':').first;
+
+  (String, String, String, DeviceTrust, bool, bool) get _all =>
+      (identity, deviceKey, name, trust, isMe, isInCall);
+  @override
+  bool operator ==(Object other) => other is ShareDevice && other._all == _all;
+  @override
+  int get hashCode => _all.hashCode;
 }
 
 @immutable
@@ -131,6 +152,21 @@ class OwnShareState {
 
   /// The ids of those who were taken out and are not gone yet.
   final Set<String> takingOut;
+
+  @override
+  bool operator ==(Object other) =>
+      other is OwnShareState &&
+      other.channelId == channelId &&
+      listEquals(other.viewers, viewers) &&
+      listEquals(other.questions, questions) &&
+      setEquals(other.takingOut, takingOut);
+  @override
+  int get hashCode => Object.hash(
+    channelId,
+    Object.hashAll(viewers),
+    Object.hashAll(questions),
+    Object.hashAllUnordered(takingOut),
+  );
 }
 
 @immutable
@@ -178,4 +214,38 @@ class WatchedShare {
   /// Whether the picture waits because the voice of another call would suffer from it. It
   /// comes back by itself.
   final bool isPaused;
+
+  (
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+    Object?,
+  )
+  get _all => (
+    id,
+    channelId,
+    userId,
+    name,
+    phase,
+    end,
+    sharer,
+    hasPicture,
+    hasSound,
+    volume,
+    isPaused,
+  );
+  @override
+  bool operator ==(Object other) =>
+      other is WatchedShare &&
+      other._all == _all &&
+      listEquals(other.viewers, viewers);
+  @override
+  int get hashCode => Object.hash(_all, Object.hashAll(viewers));
 }

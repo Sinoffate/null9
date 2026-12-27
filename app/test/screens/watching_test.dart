@@ -1,0 +1,643 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:null9/api/models.dart';
+import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/watching.dart';
+import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/screens/null9.dart';
+import 'package:null9/state/app_model.dart';
+import 'package:null9/state/known_devices.dart';
+import 'package:null9/state/session_store.dart';
+import 'package:null9/state/settings.dart';
+import 'package:null9/updates/update_checks.dart';
+
+import '../fake_call_service.dart';
+import '../fake_live.dart';
+import '../fake_null9_api.dart';
+import '../fake_releases.dart';
+import '../fake_secret_store.dart';
+import '../fake_session_store.dart';
+import '../fake_settings_store.dart';
+import '../fake_voice.dart';
+import '../notifications/fake_notices.dart';
+
+const _desktop = Size(1440, 900);
+const _phone = Size(390, 844);
+
+void _testDesktop(String about, WidgetTesterCallback body) => testWidgets(
+  about,
+  body,
+  variant: TargetPlatformVariant.only(TargetPlatform.linux),
+);
+
+ShareDevice _device(
+  String user, {
+  String? name,
+  DeviceTrust trust = DeviceTrust.notVerified,
+  bool isInCall = false,
+  int device = 1,
+}) => ShareDevice(
+  identity: '$user:$device',
+  deviceKey: 'key of $user:$device',
+  name: name ?? '${user[0].toUpperCase()}${user.substring(1)}',
+  trust: trust,
+  isMe: user == 'ann',
+  isInCall: isInCall,
+);
+
+void main() {
+  late FakeNull9Api api;
+  late FakeLive live;
+  late FakeCallService calls;
+  late KnownDevices known;
+  late AppModel app;
+
+  setUp(() {
+    api = FakeNull9Api()
+      ..memberList = const [
+        Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+        Member(id: 'mako', username: 'mako', displayName: 'Mako'),
+        Member(id: 'tess', username: 'tess.l', displayName: 'Tess'),
+        Member(id: 'dax', username: 'dax', displayName: 'Dax'),
+      ];
+    live = FakeLive();
+    calls = FakeCallService();
+  });
+
+  FakeWatching watching() => calls.watching;
+
+  /// Says who is in the call in Workshop, and what they share.
+  Future<void> present(
+    WidgetTester tester, {
+    Map<String, List<String>> shares = const {
+      'mako': ['g'],
+    },
+    List<String> others = const ['tess'],
+    String channel = 'workshop',
+  }) async {
+    live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': ['ann', 'mako', 'tess'],
+      'calls': {
+        channel: {
+          for (final id in others) id: <String, Object?>{},
+          for (final MapEntry(key: id, value: groups) in shares.entries)
+            id: {'sharing_screen': true, 'watch_groups': groups},
+        },
+      },
+    });
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> open(
+    WidgetTester tester, {
+    Size size = _desktop,
+    double text = 1,
+  }) async {
+    // A ring that turns would never let the test go on.
+    tester.platformDispatcher
+      ..accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        disableAnimations: true,
+      )
+      ..textScaleFactorTestValue = text;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final server = ServerAddress.parse('voice.example.org');
+    final settings = Settings(FakeSettingsStore());
+    known = KnownDevices(
+      FakeSecretStore(),
+      now: () => DateTime(2026, 12, 3),
+      shapesOf: (name) => {name.toLowerCase()},
+    );
+    app = AppModel(
+      store: FakeSessionStore()
+        ..saved = SavedSession(server, 'token', api.account),
+      voice: voiceFor(calls),
+      makeApi: (_) => api,
+      connectLive: (_, _) => live.connect(),
+      settings: settings,
+      knownDevices: known,
+    );
+    final notifications = AppNotifications(
+      app: app,
+      device: settings,
+      system: FakeNotices(),
+    );
+    addTearDown(notifications.dispose);
+    await tester.pumpWidget(
+      Null9(
+        app: app,
+        settings: settings,
+        updates: UpdateChecks(settings, source: FakeReleases())..isOn = false,
+        notifications: notifications,
+      ),
+    );
+    await app.start();
+    await tester.pumpAndSettle();
+    live.ready({'s1': 100});
+    await tester.pumpAndSettle();
+    addTearDown(app.dispose);
+  }
+
+  Finder button(String label) => find.ancestor(
+    of: find.text(label),
+    matching: find.bySubtype<ButtonStyleButton>(),
+  );
+  Future<void> tapOn(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  WatchedShare share({
+    WatchPhase phase = WatchPhase.watching,
+    WatchEnd? end,
+    bool hasPicture = true,
+    bool hasSound = false,
+    double volume = 1,
+    bool isPaused = false,
+    int id = 1,
+    String user = 'mako',
+    String name = 'Mako',
+    List<ShareDevice>? viewers,
+  }) => WatchedShare(
+    id: id,
+    channelId: 'workshop',
+    userId: user,
+    name: name,
+    phase: phase,
+    end: end,
+    sharer: _device(user),
+    viewers:
+        viewers ??
+        [_device('tess', isInCall: true), _device('dax'), _device('ann')],
+    hasPicture: hasPicture,
+    hasSound: hasSound,
+    volume: volume,
+    isPaused: isPaused,
+  );
+
+  Future<void> show(
+    WidgetTester tester,
+    List<WatchedShare> watched, {
+    OwnShareState? own,
+  }) async {
+    watching().state.value = WatchState(watched: watched, own: own);
+    await tester.pumpAndSettle();
+  }
+
+  /// Presses "Watch", and shows what comes of it.
+  Future<void> watch(WidgetTester tester, WatchedShare share) async {
+    await tapOn(tester, button('Watch').first);
+    await show(tester, [share]);
+    if (find.text("Mako's screen").evaluate().isEmpty) {
+      await tapOn(tester, find.text("Watching Mako's screen"));
+    }
+  }
+
+  Future<void> join(WidgetTester tester) =>
+      tapOn(tester, find.text('Workshop'));
+
+  group('someone outside the call', () {
+    _testDesktop('watches with one button, and joins nothing', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await present(tester);
+      expect(find.semantics.byLabel("Watch Mako's screen"), findsOne);
+      await tapOn(tester, button('Watch'));
+      expect(watching().asked, ['watch workshop mako']);
+      expect(api.log.where((line) => line.startsWith('call')), isEmpty);
+
+      await show(tester, [
+        share(phase: WatchPhase.checking, hasPicture: false, viewers: const []),
+      ]);
+      expect(find.text('Checking encryption'), findsNWidgets(2));
+      expect(button('Cancel'), findsOneWidget);
+
+      await show(tester, [share()]);
+      expect(find.text('picture 1'), findsOneWidget);
+      expect(find.text("Watching Mako's screen"), findsOneWidget);
+      expect(find.text('Encrypted'), findsOneWidget);
+      expect(find.textContaining('You are not in voice.'), findsOneWidget);
+      // In the list of channels too.
+      expect(find.text('Watching'), findsOneWidget);
+      expect(button('Watch'), findsNothing);
+
+      await tapOn(tester, button('Stop watching'));
+      expect(watching().asked.last, 'close 1');
+      await show(tester, []);
+      expect(find.text('picture 1'), findsNothing);
+      handle.dispose();
+    });
+
+    _testDesktop('sees everyone who watches', (tester) async {
+      await open(tester);
+      await present(tester);
+      await watch(tester, share());
+      expect(find.text('Viewers, 3'), findsOneWidget);
+      expect(find.text('In voice. Code not compared'), findsOneWidget);
+      expect(find.text('Only watching. Code not compared'), findsOneWidget);
+      expect(find.text('You'), findsOneWidget);
+      expect(find.text('Only watching'), findsOneWidget);
+      await tapOn(tester, find.text('3 viewers'));
+      expect(find.text('Viewers, 3'), findsNothing);
+      await tapOn(tester, find.text('3 viewers'));
+      expect(find.text('Viewers, 3'), findsOneWidget);
+    });
+
+    _testDesktop('chooses how loud the sound of a share is', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await present(tester);
+      await watch(tester, share());
+      expect(find.byType(Slider), findsNothing);
+      expect(find.textContaining('You hear nobody'), findsOneWidget);
+
+      await show(tester, [share(hasSound: true)]);
+      expect(find.textContaining('only what is shared'), findsOneWidget);
+      expect(
+        find.semantics.byLabel("Volume of Mako's screen, for you"),
+        findsOne,
+      );
+      expect(find.text('100%'), findsOneWidget);
+      await tester.drag(find.byType(Slider), const Offset(60, 0));
+      final asked = watching().asked.last;
+      expect(asked, startsWith('volume 1 '));
+      expect(double.parse(asked.split(' ').last), greaterThan(1));
+
+      await tapOn(tester, find.byTooltip('Silence this share'));
+      expect(watching().asked.last, 'volume 1 0.0');
+      await show(tester, [share(hasSound: true, volume: 0)]);
+      expect(find.text('0%'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Hear this share'));
+      expect(watching().asked.last, 'volume 1 1.0');
+      handle.dispose();
+    });
+
+    _testDesktop('keeps watching while they read, and finds the way back', (
+      tester,
+    ) async {
+      await open(tester);
+      await present(tester);
+      await watch(tester, share());
+      await tapOn(tester, find.text('netcode').first);
+      expect(find.text('picture 1'), findsNothing);
+      expect(button('Stop watching'), findsOneWidget);
+      expect(watching().asked, ['watch workshop mako']);
+      await tapOn(tester, find.text("Watching Mako's screen"));
+      expect(find.text('picture 1'), findsOneWidget);
+    });
+
+    _testDesktop('joins voice, and the picture goes on', (tester) async {
+      await open(tester);
+      await present(tester);
+      await watch(tester, share());
+      await tapOn(tester, button('Join voice'));
+      expect(find.text('In Workshop'), findsOneWidget);
+      expect(find.text('picture 1'), findsOneWidget);
+      expect(find.textContaining('You are not in voice.'), findsNothing);
+      await tapOn(tester, find.byTooltip('Stop watching'));
+      expect(watching().asked.last, 'close 1');
+    });
+
+    for (final (end, title, buttons) in [
+      (
+        WatchEnd.notAvailable,
+        'This share is not available',
+        ['Close', 'Join voice', 'Try again'],
+      ),
+      (
+        WatchEnd.full,
+        'This share is full',
+        ['Close', 'Join voice', 'Try again'],
+      ),
+      (WatchEnd.takenOut, 'Mako took you out of this share', ['Close']),
+      (WatchEnd.over, 'Mako stopped sharing', ['Close']),
+      (WatchEnd.removed, "You can't watch this any more", ['Close']),
+    ]) {
+      _testDesktop('reads: $title', (tester) async {
+        await open(tester);
+        await present(tester);
+        await watch(tester, share());
+        await show(tester, [
+          share(phase: WatchPhase.ended, end: end, hasPicture: false),
+        ]);
+        expect(find.text(title), findsOneWidget);
+        for (final label in ['Close', 'Join voice', 'Try again']) {
+          expect(
+            button(label),
+            buttons.contains(label) ? findsOneWidget : findsNothing,
+          );
+        }
+        expect(button('Stop watching'), findsNothing);
+        if (buttons.contains('Try again')) {
+          await tapOn(tester, button('Try again'));
+          expect(watching().asked.last, 'try again 1');
+        }
+        await tapOn(tester, button('Close'));
+        expect(watching().asked.last, 'close 1');
+      });
+    }
+
+    _testDesktop('hears of the end while they read something else', (
+      tester,
+    ) async {
+      await open(tester);
+      await present(tester);
+      await watch(tester, share());
+      await tapOn(tester, find.text('netcode').first);
+      await show(tester, [
+        share(
+          phase: WatchPhase.ended,
+          end: WatchEnd.takenOut,
+          hasPicture: false,
+        ),
+      ]);
+      expect(
+        find.textContaining('Mako took you out of this share'),
+        findsOneWidget,
+      );
+      await tapOn(tester, button('Close'));
+      expect(watching().asked.last, 'close 1');
+    });
+
+    _testDesktop('sees why the picture waits', (tester) async {
+      await open(tester);
+      await present(tester);
+      await watch(
+        tester,
+        share(phase: WatchPhase.reconnecting, hasPicture: false),
+      );
+      expect(find.text('Reconnecting'), findsNWidgets(2));
+      await show(tester, [share(isPaused: true, hasPicture: false)]);
+      expect(
+        find.text('Paused, so that your call stays clear'),
+        findsOneWidget,
+      );
+    });
+
+    _testDesktop('is asked before a doubtful device is shown', (tester) async {
+      await open(tester);
+      await present(tester);
+      await known.verify(
+        userId: 'mako',
+        deviceKey: 'another key',
+        name: 'Mako',
+        username: 'mako',
+      );
+      await watch(tester, share(phase: WatchPhase.asking, hasPicture: false));
+      expect(find.text('Is this Mako?'), findsOneWidget);
+      expect(
+        find.textContaining("not the device of Mako's that you verified"),
+        findsOneWidget,
+      );
+      await tapOn(tester, button('Watch anyway'));
+      expect(watching().asked.last, 'anyway 1');
+      await tapOn(tester, button("Don't watch"));
+      expect(watching().asked.last, 'close 1');
+    });
+
+    _testDesktop('gets no button where they may not join, or were taken out', (
+      tester,
+    ) async {
+      api.addLounge(permissions: {'view_channel'});
+      await open(tester);
+      await present(tester, channel: 'lounge');
+      expect(button('Watch'), findsNothing);
+      expect(find.text('Sharing'), findsOneWidget);
+
+      await present(tester);
+      expect(button('Watch'), findsOneWidget);
+      watching().takenOutBy.add('mako');
+      await show(tester, [
+        share(phase: WatchPhase.ended, end: WatchEnd.takenOut),
+      ]);
+      expect(button('Watch'), findsNothing);
+      expect(find.text('Sharing'), findsOneWidget);
+    });
+
+    _testDesktop('finds the button on the page of the channel', (tester) async {
+      await open(tester);
+      await present(tester);
+      await tester.tap(find.text('Workshop'), buttons: 2);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Open without joining'));
+      expect(find.text('Mako shares a screen'), findsOneWidget);
+      expect(button('Watch'), findsNWidgets(2));
+    });
+
+    _testDesktop('goes from one screen to the next', (tester) async {
+      await open(tester);
+      await present(
+        tester,
+        shares: {
+          'mako': ['g'],
+          'dax': ['h'],
+        },
+      );
+      await show(tester, [share(), share(id: 2, user: 'dax', name: 'Dax')]);
+      await tapOn(tester, find.text('Watching 2 screens'));
+      expect(find.text('picture 2'), findsOneWidget);
+      await tapOn(tester, button("Mako's screen"));
+      expect(find.text('picture 1'), findsOneWidget);
+    });
+
+    for (final text in [1.0, 2.0]) {
+      testWidgets('fits a phone with text at $text', (tester) async {
+        await open(tester, size: _phone, text: text);
+        await present(tester);
+        await tester.ensureVisible(button('Watch'));
+        await watch(tester, share(hasSound: true));
+        expect(find.text('picture 1'), findsOneWidget);
+        // Large text leaves little room, so they may have to scroll.
+        for (final wanted in [
+          find.byType(Slider, skipOffstage: false),
+          find.text('Viewers, 3', skipOffstage: false),
+        ]) {
+          await tester.ensureVisible(wanted);
+          await tester.pumpAndSettle();
+        }
+        expect(find.text('Viewers, 3'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await show(tester, [
+          share(phase: WatchPhase.ended, end: WatchEnd.notAvailable),
+        ]);
+        expect(tester.takeException(), isNull);
+        await tapOn(tester, find.byTooltip('Back'));
+        expect(find.text('picture 1'), findsNothing);
+      });
+    }
+  });
+
+  group('someone who shares', () {
+    OwnShareState own({
+      List<ShareDevice> viewers = const [],
+      List<ShareDevice> questions = const [],
+      Set<String> takingOut = const {},
+    }) => OwnShareState(
+      channelId: 'workshop',
+      viewers: viewers,
+      questions: questions,
+      takingOut: takingOut,
+    );
+
+    Future<void> start(WidgetTester tester, OwnShareState state) async {
+      await join(tester);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        people: [FakeCallService.me],
+        notPrivate: null,
+        shares: [
+          CallShare(id: 'x', name: 'Ann', isMine: true, isEncrypted: true),
+        ],
+      );
+      await show(tester, [], own: state);
+    }
+
+    _testDesktop('always sees how many watch, and who', (tester) async {
+      await open(tester);
+      await start(tester, own());
+      expect(button('0 viewers'), findsOneWidget);
+      await show(
+        tester,
+        [],
+        own: own(
+          viewers: [
+            _device('tess', isInCall: true),
+            _device('dax'),
+            _device('dax', device: 2),
+          ],
+        ),
+      );
+      await tapOn(tester, button('3 viewers'));
+      expect(find.text('Who watches your screen'), findsOneWidget);
+      // Every device has a row of its own.
+      expect(find.text('Dax, device 1'), findsOneWidget);
+      expect(find.text('Dax, device 2'), findsOneWidget);
+      expect(find.text('In voice. Code not compared'), findsOneWidget);
+      expect(find.text('Stop'), findsOneWidget);
+    });
+
+    _testDesktop('takes someone out after a question', (tester) async {
+      await open(tester);
+      final viewers = [_device('tess', isInCall: true)];
+      await start(tester, own(viewers: viewers));
+      await tapOn(tester, button('1 viewer'));
+      await tapOn(tester, button('Take out'));
+      expect(find.text('Take Tess out of this share?'), findsOneWidget);
+      expect(find.textContaining('Tess stays in voice.'), findsOneWidget);
+      // Enter takes nobody out.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(watching().asked, isEmpty);
+      expect(find.text('Who watches your screen'), findsOneWidget);
+
+      await tapOn(tester, button('Take out'));
+      await tapOn(tester, button('Take out').last);
+      expect(watching().asked, ['take out tess']);
+      await show(
+        tester,
+        [],
+        own: own(viewers: viewers, takingOut: {'tess'}),
+      );
+      expect(find.text('Taking out'), findsOneWidget);
+      expect(button('Take out'), findsNothing);
+    });
+
+    _testDesktop('is asked about a device with a warning', (tester) async {
+      await open(tester);
+      await known.verify(
+        userId: 'dax',
+        deviceKey: 'another key',
+        name: 'Dax',
+        username: 'dax',
+      );
+      await start(
+        tester,
+        own(
+          questions: [
+            _device('dax', trust: DeviceTrust.otherDevice),
+            _device('mako', trust: DeviceTrust.removed),
+          ],
+        ),
+      );
+      expect(find.text('Let Dax watch your screen?'), findsOneWidget);
+      expect(find.text('and 1 more'), findsOneWidget);
+      await tapOn(tester, button('Look closer'));
+      expect(find.text('Is this Dax?'), findsOneWidget);
+      // They have no code for each other outside the call.
+      expect(button('Compare codes'), findsNothing);
+      await tapOn(tester, button('Close'));
+      await tapOn(tester, button('Keep out'));
+      expect(watching().asked, ['answer dax:1 false']);
+      await tapOn(tester, button('Let them watch'));
+      expect(watching().asked.last, 'answer dax:1 true');
+      await show(tester, [], own: own());
+      expect(find.textContaining('watch your screen?'), findsNothing);
+    });
+
+    _testDesktop('shares the sound too, and finds the switch as it was', (
+      tester,
+    ) async {
+      Finder sound() => find.byType(SwitchListTile);
+      Future<void> pick() async {
+        await tapOn(tester, button('Share'));
+        await tapOn(tester, find.text('Notes'));
+      }
+
+      await open(tester);
+      await join(tester);
+      await pick();
+      expect(tester.widget<SwitchListTile>(sound()).value, isFalse);
+      await tapOn(tester, sound());
+      await tapOn(tester, find.text('Share Notes'));
+      expect(calls.isSharedWithSound, isTrue);
+
+      await calls.stopShare();
+      await tester.pumpAndSettle();
+      await pick();
+      expect(tester.widget<SwitchListTile>(sound()).value, isTrue);
+      await tapOn(tester, sound());
+      await tapOn(tester, find.text('Share Notes'));
+      expect(calls.isSharedWithSound, isFalse);
+    });
+
+    _testDesktop('sees that the sound goes along', (tester) async {
+      await open(tester);
+      await start(tester, own());
+      expect(find.text('You share your screen'), findsOneWidget);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        people: [FakeCallService.me],
+        notPrivate: null,
+        isSharingSound: true,
+        shares: [
+          CallShare(id: 'x', name: 'Ann', isMine: true, isEncrypted: true),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('You share your screen and sound'), findsOneWidget);
+    });
+
+    _testDesktop('reads who can watch before anything is shared', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      await tapOn(tester, button('Share'));
+      expect(
+        find.textContaining('Anyone who may join Workshop can watch'),
+        findsOneWidget,
+      );
+    });
+  });
+}
