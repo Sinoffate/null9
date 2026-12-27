@@ -1090,6 +1090,7 @@ class LiveKitCallService implements CallService {
       final isChanged = _talking.hear(
         reports,
         volumeOf: (track) => volumes[track] ?? 1,
+        received: volumes.keys,
       );
       if (isChanged) _refresh();
     } catch (_) {
@@ -1211,6 +1212,8 @@ class LiveKitCallService implements CallService {
         for (final person in inCall)
           if (!person.isMuted &&
               !person.isEncrypted &&
+              // Without sound there is nothing to check.
+              !person.isSilent &&
               // Without a microphone there is nothing to check.
               (!person.isMe || _microphone != null))
             person.id,
@@ -1256,6 +1259,7 @@ class LiveKitCallService implements CallService {
           isTalking:
               (publication.track != _microphone || _mayTalk) &&
               _talking.isTalking(publication.track?.mediaStreamTrack.id),
+          isSilent: _talking.isSilent(publication.track?.mediaStreamTrack.id),
         ),
     ],
   );
