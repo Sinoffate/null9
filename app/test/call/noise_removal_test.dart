@@ -68,6 +68,21 @@ void main() {
     expect(removal.isBuiltIn, isFalse);
   });
 
+  test('takes nothing out of music, whatever the person chose', () {
+    for (final choice in NoiseSuppression.values) {
+      removal
+        ..choice = choice
+        ..isForMusic = true
+        ..start();
+      expect(cleaner.status, CleanerStatus.off);
+      expect(removal.isBuiltIn, isFalse);
+    }
+    removal
+      ..isForMusic = false
+      ..start();
+    expect(cleaner.status, CleanerStatus.starting);
+  });
+
   test('stops with the call', () {
     removal
       ..start()
