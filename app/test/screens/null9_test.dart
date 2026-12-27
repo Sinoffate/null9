@@ -2532,12 +2532,24 @@ void main() {
       if (size == _phone) await tapOn(tester, find.text('Account'));
     }
 
-    Future<void> openDeletion(
-      WidgetTester tester, {
-      Size size = _desktop,
-    }) async {
-      await openAccount(tester, size: size);
+    /// It is at the end of the page.
+    Future<void> tapDelete(WidgetTester tester) async {
+      await tester.scrollUntilVisible(
+        button('Delete account'),
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView).last,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       await tapOn(tester, button('Delete account'));
+    }
+
+    Future<void> openDeletion(WidgetTester tester) async {
+      await openAccount(tester);
+      await tapDelete(tester);
     }
 
     ServerDetails owned(String id, String name) => ServerDetails(
@@ -2628,7 +2640,7 @@ void main() {
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
       await tapOn(tester, find.byTooltip('Null9 settings'));
-      await tapOn(tester, button('Delete account'));
+      await tapDelete(tester);
       expect(find.text('You will leave the call you are in.'), findsOneWidget);
       await tapOn(tester, button('Mute'));
       expect(calls.state.value.isMuted, isTrue);
@@ -2654,12 +2666,7 @@ void main() {
         }
         await openAccount(tester, size: size);
         await expectLater(tester, meetsGuideline(textContrastGuideline));
-        await tester.scrollUntilVisible(
-          button('Delete account'),
-          200,
-          scrollable: find.byType(Scrollable).last,
-        );
-        await tapOn(tester, button('Delete account'));
+        await tapDelete(tester);
         for (var n = 0; n < 4; n++) {
           expect(tester.takeException(), isNull);
           await expectLater(tester, meetsGuideline(textContrastGuideline));
