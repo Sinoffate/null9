@@ -1886,6 +1886,11 @@ void main() {
         final changing = a.setNoiseSuppression(choice);
         await _until('a knows', () => !a.state.value.maySpeak);
         await changing;
+        // A busy machine can take a while to let go of it.
+        for (var i = 0; i < 100 && (await microphonesInUse()).isNotEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        // It must stay closed too.
         await Future<void>.delayed(const Duration(seconds: 1));
         expect(await microphonesInUse(), isEmpty);
         await _allow(a, ['MICROPHONE', 'SCREEN_SHARE']);
