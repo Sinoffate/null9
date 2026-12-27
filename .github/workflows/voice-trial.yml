@@ -1,0 +1,46 @@
+name: Voice trial
+
+on:
+  push:
+    branches: [0.3.0-full-range-voice]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the WebRTC library
+        shell: bash
+        run: |
+          curl -fsSL --retry 8 --retry-all-errors -o webrtc.zip https://github.com/webrtc-sdk/webrtc-build/releases/download/m150.7871.10/libwebrtc-win-x64-release.zip
+          echo "07bbc368878aa79b4e1dc30f94f6184f34ce6d9b7bec48452b0850221be98120  webrtc.zip" | sha256sum --check
+          mkdir webrtc && cd webrtc && cmake -E tar xf ../webrtc.zip && mv */* .
+      - name: Build
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir out
+          copy webrtc\lib\libwebrtc.dll out\
+          cl /nologo /std:c++17 /EHsc /O2 /MD /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS trial\dsp.cpp /Fe:out\dsp.exe /Fo:%RUNNER_TEMP%\ ole32.lib msdmo.lib dmoguids.lib strmiids.lib wmcodecdspuuid.lib propsys.lib || exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /MD /DNOMINMAX /DLIB_WEBRTC_API_DLL /DRTC_DESKTOP_DEVICE /external:W0 /external:I webrtc\include app\native\test\own_echo_removal_test.cpp /Fe:out\own_echo_removal_test.exe /Fo:%RUNNER_TEMP%\ webrtc\lib\libwebrtc.dll.lib ole32.lib || exit /b 1
+      - name: Which echo removal
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Service audiosrv | Format-List Status
+          out\own_echo_removal_test.exe windows; "exit $LASTEXITCODE"
+          out\own_echo_removal_test.exe own; "exit $LASTEXITCODE"
+      - name: What the Windows part does to a voice
+        if: always()
+        shell: bash
+        run: |
+          pip install -q numpy scipy
+          python trial/bands.py make
+          for f in *.in; do out/dsp.exe $f ${f%.in}.out; done
+          python trial/bands.py show
