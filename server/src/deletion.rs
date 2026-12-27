@@ -139,9 +139,10 @@ pub async fn close(
     for query in [
         "DELETE FROM invites WHERE created_by = $1",
         "DELETE FROM sessions WHERE user_id = $1",
+        "DELETE FROM pictures WHERE user_id = $1",
         // No username can hold a bracket, so nobody can sign in with this or take it.
         "UPDATE users SET being_deleted = true, username = '(' || gen_random_uuid() || ')',
-             display_name = 'Deleted account', password_hash = '', is_admin = false,
+             display_name = 'Deleted account', about = '', password_hash = '', is_admin = false,
              do_not_disturb = false
          WHERE id = $1",
     ] {

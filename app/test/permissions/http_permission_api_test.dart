@@ -105,6 +105,19 @@ void main() {
     expect(requests[1].$4, {'expect': 'abc'});
   });
 
+  test('puts a channel or group after another one, or first', () async {
+    await api.saveChannel('c1', const ChannelChange(after: (id: 'c2')));
+    await api.saveChannel(
+      'c1',
+      const ChannelChange.move('g1', after: (id: null)),
+    );
+    await api.moveGroup('s1', 'g1', after: null);
+    expect(requests[0].$3, {'after': 'c2'});
+    expect(requests[1].$3, {'group_id': 'g1', 'after': null});
+    expect(requests[2].$2, '/servers/s1/groups/g1');
+    expect(requests[2].$3, {'after': null});
+  });
+
   test('reads overrides, reasons and previews', () async {
     answer = [
       {
