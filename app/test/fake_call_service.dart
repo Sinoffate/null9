@@ -5,6 +5,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/watching.dart';
 
 /// Remembers what the person asked for, and shows what a test says.
@@ -36,6 +37,10 @@ class FakeWatching implements Watching {
   void close(WatchedShare share) => asked.add('close ${share.id}');
   @override
   Widget pictureOf(WatchedShare share) => Text('picture ${share.id}');
+
+  StreamDetails? details;
+  @override
+  Stream<StreamDetails?> detailsOf(WatchedShare share) => Stream.value(details);
   @override
   void answer(ShareDevice device, {required bool mayWatch}) =>
       asked.add('answer ${device.identity} $mayWatch');
@@ -284,4 +289,12 @@ class FakeCallService implements CallService {
 
   @override
   Widget pictureOf(CallShare share) => Text('picture ${share.id}');
+
+  StreamDetails? details;
+
+  /// Whether the device can measure what it shares.
+  bool canMeasure = true;
+  @override
+  Stream<StreamDetails?>? detailsOf(CallShare share) =>
+      canMeasure ? Stream.value(details) : null;
 }

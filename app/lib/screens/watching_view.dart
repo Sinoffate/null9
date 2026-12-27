@@ -4,11 +4,13 @@ import '../api/models.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
+import '../stream_windows/stream_picture.dart';
 import '../theme/palette.dart';
 import 'encryption_sign.dart';
 import 'join_call.dart';
 import 'trust_words.dart';
 import 'watch_parts.dart';
+import 'watched_share_source.dart';
 
 const _open = 'viewers.open';
 
@@ -127,6 +129,7 @@ class WatchingView extends StatelessWidget {
     final all = session.calls.watching.state.value.watched;
     final isEnded = share.phase == WatchPhase.ended;
     final isPhone = onBack != null;
+    final source = WatchedShareSource(session, share);
     return ListenableBuilder(
       listenable: settings,
       builder: (context, _) => LayoutBuilder(
@@ -180,6 +183,7 @@ class WatchingView extends StatelessWidget {
                           '${isShown ? 'hide' : 'show'} the list',
                     ),
                   ),
+                if (!isEnded) StreamButtons(source: source),
               ],
             ),
           );
@@ -193,7 +197,11 @@ class WatchingView extends StatelessWidget {
                 border: isPhone ? null : Border.all(color: palette.line),
                 borderRadius: isPhone ? null : palette.corners,
               ),
-              child: _Picture(session: session, share: share),
+              child: StreamPicture(
+                source: source,
+                hasHeading: false,
+                child: _Picture(session: session, share: share),
+              ),
             ),
           );
           final tabs = all.length < 2

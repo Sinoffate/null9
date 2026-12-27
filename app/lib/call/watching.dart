@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
 import 'call_key_link.dart';
+import 'stream_details.dart';
 import 'watch_agreement.dart';
 
 export 'watch_agreement.dart' show WatchEnd, WatchPhase;
@@ -65,6 +66,9 @@ abstract interface class Watching {
   /// Stops watching, or puts away the message about how it ended.
   void close(WatchedShare share);
   Widget pictureOf(WatchedShare share);
+
+  /// Measures a share while someone listens. It gives null while no picture comes in.
+  Stream<StreamDetails?> detailsOf(WatchedShare share);
 
   /// Answers a question in [OwnShareState.questions].
   void answer(ShareDevice device, {required bool mayWatch});

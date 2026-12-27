@@ -28,6 +28,8 @@ class _OwnScreen extends ChangeNotifier implements StreamSource {
   String? get waiting => null;
   @override
   Widget picture() => kit.VideoTrackRenderer(_track);
+  @override
+  List<Widget> controls({ValueChanged<bool>? onHold}) => const [];
 
   void finish() {
     end = const StreamEnd.now();
