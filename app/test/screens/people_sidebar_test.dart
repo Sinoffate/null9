@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/api/null9_api.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/screens/people_sidebar.dart';
 import 'package:null9/screens/timeline_view.dart';
@@ -180,6 +181,59 @@ void main() {
     expect(it.store.saved, contains('"people.offline_folded":true'));
     await tapOn(tester, name('Offline, 3'));
     expect(name('Tess'), findsOneWidget);
+  });
+
+  testDesktop('lists who can see the open channel', (tester) async {
+    it.api.viewerIds['roadmap'] = {'ann', 'mako'};
+    await it.open(tester);
+    it.presence(['ann', 'tess']);
+    await tester.pumpAndSettle();
+    expect(name('Can see netcode'), findsOneWidget);
+    expect(name('Online, 2'), findsOneWidget);
+    expect(name('Offline, 2'), findsOneWidget);
+
+    await tapOn(tester, find.text('roadmap'));
+    expect(name('Can see roadmap'), findsOneWidget);
+    expect(name('Online, 1'), findsOneWidget);
+    expect(name('Offline, 1'), findsOneWidget);
+    expect(name('Mako'), findsOneWidget);
+    expect(name('Tess'), findsNothing);
+
+    // Someone gets the role that opens it.
+    it.api.viewerIds['roadmap'] = {'ann', 'mako', 'tess'};
+    it.live.event('access_changed', 101);
+    await tester.pumpAndSettle();
+    expect(name('Online, 2'), findsOneWidget);
+
+    await tapOn(tester, find.text('Threads'));
+    expect(name('Vee'), findsOneWidget);
+    expect(find.textContaining('Can see'), findsNothing);
+  });
+
+  testDesktop('never guesses who can see a channel', (tester) async {
+    await it.open(tester);
+    it.api.failure = ApiException.offline;
+    it.live.event('access_changed', 101);
+    await tester.pumpAndSettle();
+    expect(name('Tess'), findsNothing);
+    expect(
+      name('Who can see netcode could not be loaded. Trying again soon.'),
+      findsOneWidget,
+    );
+    it.api.failure = null;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(name('Tess'), findsOneWidget);
+  });
+
+  testWidgets('opens over an open channel on a phone', (tester) async {
+    it.api.viewerIds['netcode'] = {'ann', 'mako'};
+    await it.open(tester, size: phone);
+    await tapOn(tester, find.text('netcode'));
+    await tapOn(tester, find.byTooltip('People'));
+    expect(find.text('Can see netcode'), findsOneWidget);
+    expect(find.text('@mako'), findsOneWidget);
+    expect(find.text('@tess'), findsNothing);
   });
 
   group('A name', () {

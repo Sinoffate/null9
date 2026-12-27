@@ -214,8 +214,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
-  void _showPeople() =>
-      unawaited(showPeopleDialog(context, _session, widget.settings));
+  /// The channel whose people are listed. Null for everyone on the server.
+  Channel? get _peopleChannel =>
+      _pane == _Pane.channel ? _session.channel : null;
+
+  void _showPeople({Channel? of}) => unawaited(
+    showPeopleDialog(context, _session, widget.settings, channel: of),
+  );
 
   void _closePane() => _show(_Pane.channel);
 
@@ -354,13 +359,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           title: channel.name,
           detail: channel.topic,
           onBack: isPhone ? _back : null,
-          action: channel.kind == ChannelKind.text
-              ? ChannelLevelPicker(
-                  store: widget.notifications.store,
-                  serverId: server.id,
-                  channelId: channel.id,
-                )
-              : null,
+          actions: [
+            if (isPhone)
+              IconButton(
+                tooltip: 'People',
+                onPressed: () => _showPeople(of: channel),
+                icon: const Icon(Icons.people_outline),
+              ),
+            if (channel.kind == ChannelKind.text)
+              ChannelLevelPicker(
+                store: widget.notifications.store,
+                serverId: server.id,
+                channelId: channel.id,
+              ),
+          ],
         ),
         Expanded(
           child: channel.kind == ChannelKind.voice
@@ -576,6 +588,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final people = PeopleSidebar(
       session: _session,
       settings: widget.settings,
+      channel: _peopleChannel,
       room: peopleRoom,
     );
     final list = SizedBox(
@@ -631,7 +644,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onServer: _closePane,
           onPeople: mayHavePeople
               ? () => PeopleSidebar.setOpen(widget.settings, isOpen: !hasPeople)
-              : _showPeople,
+              : () => _showPeople(of: _peopleChannel),
           arePeopleOpen: hasPeople,
         ),
         Expanded(
@@ -687,7 +700,7 @@ class _Header extends StatelessWidget {
     required this.detail,
     this.inset = 28,
     this.onBack,
-    this.action,
+    this.actions = const [],
     this.onClose,
     this.closeTooltip = 'Close thread',
   });
@@ -698,7 +711,7 @@ class _Header extends StatelessWidget {
   /// Lines the title up with the messages below it.
   final double inset;
   final VoidCallback? onBack;
-  final Widget? action;
+  final List<Widget> actions;
   final VoidCallback? onClose;
   final String closeTooltip;
 
@@ -737,7 +750,7 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
-        ?action,
+        ...actions,
         if (onClose case final onClose?)
           IconButton(
             tooltip: closeTooltip,

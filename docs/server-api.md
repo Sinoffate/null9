@@ -245,6 +245,7 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 | `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `position`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
 | `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `position`?, `follows_group`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
 | `DELETE /channels/{channel}` | | `manage_channels` |
+| `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name`, `position`? | `manage_channels` |
 | `PATCH` or `DELETE /servers/{server}/groups/{group}` | `name`?, `position`? | `manage_channels` |
 
@@ -253,6 +254,9 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 - Managing a group takes seeing it, with one exception: someone whose roles leave out
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.
+- `people` lists the ids of all members who can see the channel, including those who are
+  there because they own the server or are an administrator. Everyone who can see the
+  channel may ask. Ask again after `access_changed`, `member_joined` or `member_left`.
 - `position` orders channels and groups. Equal positions fall back to age.
 
 ### Temporary channels

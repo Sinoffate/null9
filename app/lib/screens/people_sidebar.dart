@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/models.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/look.dart';
@@ -17,11 +18,15 @@ class PeopleSidebar extends StatefulWidget {
     super.key,
     required this.session,
     required this.settings,
+    required this.channel,
     required this.room,
   });
 
   final Session session;
   final Settings settings;
+
+  /// The channel whose people it lists. Null for everyone on the server.
+  final Channel? channel;
 
   /// The most it may take from the rest of the window.
   final double room;
@@ -124,6 +129,7 @@ class _PeopleSidebarState extends State<PeopleSidebar> {
                     child: PeopleList(
                       session: widget.session,
                       settings: widget.settings,
+                      channel: widget.channel,
                       isOnList: true,
                       padding: const EdgeInsets.fromLTRB(8, 0, 12, 16),
                     ),

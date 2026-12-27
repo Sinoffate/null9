@@ -68,14 +68,18 @@ this.
 sidebar on the right, which can be resized and closed, with names in the colour of
 people's roles.
 
+- It lists the people who can see the open channel, and says which channel that is. It
+  changes with the channel, and when someone's access changes. The server decides who that
+  is. Beside the lists of threads and search results, it has everyone on the server.
+- When the app cannot find out who can see a channel, it says so and lists nobody.
 - It stands across from the channel list, so it is on the left for someone who moved
   that list to the right.
 - The People button at the top opens and closes it, and shows which it is.
 - It is 180 to 400 wide. Drag its edge, or move the edge with the arrow keys.
   Double-click the edge for the usual 240.
 - The messages keep at least 400. In a narrow window, beside a thread that leaves no
-  room, and on Android, the same list opens as a window instead. That does not change
-  what the person chose for when there is room.
+  room, and on Android, the People button opens the same list in a window. That does not
+  change what the person chose for when there is room.
 - "Offline" can be folded. Only the pictures of people who are offline are dimmed, so
   that every name stays easy to read.
 - The app remembers the width, whether it is open and what is folded on the device.

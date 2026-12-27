@@ -211,6 +211,7 @@ fn router(app: App) -> Router {
             "/servers/{server}/groups/{group}/overrides/members/{user}",
             put(overrides::set_group_member),
         )
+        .route("/channels/{channel}/people", get(previews::viewers))
         .route("/channels/{channel}/access/{user}", get(previews::explain))
         .route("/servers/{server}/preview", get(previews::see_as))
         .route("/channels/{channel}/messages", get(messages::list).post(messages::create))

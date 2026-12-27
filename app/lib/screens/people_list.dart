@@ -3,37 +3,93 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../permissions/models.dart';
 import '../permissions/ranks.dart';
+import '../state/channel_people.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
 
-/// Who is on the server on screen: first who is online, then who is not.
-class PeopleList extends StatelessWidget {
+/// Who is on the server on screen, or who of them can see [channel]: first who is online,
+/// then who is not.
+class PeopleList extends StatefulWidget {
   const PeopleList({
     super.key,
     required this.session,
     required this.settings,
+    this.channel,
     this.isOnList = false,
     this.padding = EdgeInsets.zero,
   });
 
   final Session session;
   final Settings settings;
+  final Channel? channel;
 
   /// Whether it stands on the colour of the channel list.
   final bool isOnList;
   final EdgeInsets padding;
 
+  @override
+  State<PeopleList> createState() => _PeopleListState();
+}
+
+class _PeopleListState extends State<PeopleList> {
   static const _folded = 'people.offline_folded';
+
+  late final ChannelPeople _people = widget.session.channelPeople;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.channel case final channel?) _people.show(channel.id);
+  }
+
+  @override
+  void didUpdateWidget(PeopleList old) {
+    super.didUpdateWidget(old);
+    if (old.channel?.id == widget.channel?.id) return;
+    if (widget.channel case final channel?) _people.show(channel.id);
+    if (old.channel case final channel?) _people.hide(channel.id);
+  }
+
+  @override
+  void dispose() {
+    if (widget.channel case final channel?) _people.hide(channel.id);
+    super.dispose();
+  }
+
+  Widget _note(String text) => Padding(
+    padding: widget.padding,
+    child: Text(
+      text,
+      style: TextStyle(
+        fontSize: 14,
+        color: widget.isOnList
+            ? context.palette.listMuted
+            : context.palette.muted,
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session, settings]),
+    listenable: Listenable.merge([widget.session, widget.settings, _people]),
     builder: (context, _) {
+      final PeopleList(:session, :settings, :channel, :isOnList, :padding) =
+          widget;
+      final viewers = channel == null ? null : _people.of(channel.id);
+      if (channel != null && viewers == null) {
+        return _note(
+          _people.hasFailed(channel.id)
+              ? 'Who can see ${channel.name} could not be loaded. Trying again '
+                    'soon.'
+              : 'Loading…',
+        );
+      }
       final online = <Member>[];
       final offline = <Member>[];
       for (final member in session.members) {
+        if (viewers != null && !viewers.contains(member.id)) continue;
         (session.isOnline(member.id) ? online : offline).add(member);
       }
       // Nobody is offline before the server said who is online.
@@ -55,6 +111,18 @@ class PeopleList extends StatelessWidget {
             padding: padding,
             sliver: SliverMainAxisGroup(
               slivers: [
+                if (channel != null)
+                  SliverToBoxAdapter(
+                    child: Text(
+                      'Can see ${channel.name}',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: isOnList
+                            ? context.palette.listMuted
+                            : context.palette.muted,
+                      ),
+                    ),
+                  ),
                 if (online.isNotEmpty) ...[
                   SliverToBoxAdapter(
                     child: _Title(
