@@ -76,6 +76,9 @@ The last row is the same trust as in a call: a dishonest server can bring in an 
 there too, but not without everyone seeing a name for it. A person who wants more can
 compare codes.
 
+- **A code to compare.** Two devices in a watch group have a person code, made as in
+  [call keys](call-keys.md#the-person-code) with the label `null9 watch person code v1`. So
+  the sharer and someone outside the call can verify each other.
 - **A viewer's app checks the sharer** the same way. The first member must be the device
   that the viewer chose, and must have signed the welcome. If both are in the same call, the
   key must match.
@@ -166,16 +169,16 @@ then neither watch nor join until they are let back in, or the call is over.
   "Watch" next to it. Joining stays a separate button.
 - **In the call too,** a share opens when someone presses "Watch". Until then the app does not
   receive it, and says nothing about its encryption.
-- **The viewers list** is next to the picture. Those who are not in the call are marked "Not
-  in voice". A viewer sees themselves in it.
+- **The viewers list** is next to the picture. Those who are not in the call are marked
+  "Only watching". A viewer sees themselves in it.
 - **The sharer** sees the number of viewers all the time in the call controls, and the list
   one press away. The share window says before sharing that people who may join the channel
   can also watch without joining.
 - While a viewer waits for the key, the app says that it is checking encryption. If the
   sharer's app does not let them in within 10 seconds, it says that the share is not
-  available.
+  available. That a share ended, or that the person lost access, has a message of its own.
 
-The UX lead decides how this looks.
+[Watching a share](https://github.com/Sinoffate/null9/pull/271) shows how this looks.
 
 ## Messages
 
@@ -187,8 +190,10 @@ with the exact fields before the server's half is reviewed. In short:
 | Sharer | `watch_start` | A new group, alone in it |
 | Viewer | `watch_ask` | Which group, and a new key package |
 | Server | `watch_offer` | To the sharer: this device asks, with its key package |
+| Server | `watch_offer_ended` | To the sharer: this device stopped asking, so a question about it goes away |
 | Sharer | `watch_let_in` | These key packages passed the checks |
 | Server | `watch_proposals`, `watch_commit`, `watch_welcome` | As for whispers |
+| Server | `watch_ended` | The share ended, or the person may not watch any more, with which of the two |
 | Viewer | `watch_ready` | They can use the new key |
 | Server | `watch_everyone_ready` | To the sharer: everyone who watched before is ready |
 | Anyone in it | `watch_leave`, `watch_rejected`, `watch_out_of_step`, `watch_resume` | As for whispers |
