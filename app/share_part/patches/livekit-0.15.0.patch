@@ -77,6 +77,20 @@
  
          self.inner.rtc_engine.publisher_negotiation_needed();
  
+--- a/src/room/track/local_audio_track.rs
++++ b/src/room/track/local_audio_track.rs
+@@ -151,6 +151,11 @@
+         false
+     }
+ 
++    /// Null9: what sends this track, to check its codec and change its data limit.
++    pub fn sender(&self) -> Option<libwebrtc::rtp_sender::RtpSender> {
++        self.transceiver().map(|transceiver| transceiver.sender())
++    }
++
+     pub async fn get_stats(&self) -> RoomResult<Vec<RtcStats>> {
+         super::local_track::get_stats(&self.inner).await
+     }
 --- a/src/room/track/local_video_track.rs
 +++ b/src/room/track/local_video_track.rs
 @@ -335,6 +335,11 @@
@@ -154,3 +168,26 @@
      /// Answers `offer`. Without `flex_fec`, video receivers do not negotiate `flexfec-03`.
      pub async fn create_anwser(
          &self,
+--- a/src/rtc_engine/rtc_session.rs
++++ b/src/rtc_engine/rtc_session.rs
+@@ -2292,6 +2292,20 @@
+         let transceiver =
+             publisher_pc.peer_connection().add_transceiver(track.rtc_track(), init)?;
+ 
++        // Null9: with any other codec, the packets could show when it is quiet. So the server
++        // never gets a choice.
++        if track.kind() == TrackKind::Audio {
++            let mut codecs = LkRuntime::instance()
++                .pc_factory()
++                .get_rtp_sender_capabilities(MediaType::Audio)
++                .codecs;
++            codecs.retain(|codec| codec.mime_type.eq_ignore_ascii_case("audio/opus"));
++            if codecs.is_empty() {
++                return Err(EngineError::Internal("there is no Opus".into()));
++            }
++            transceiver.set_codec_preferences(codecs)?;
++        }
++
+         if track.kind() == TrackKind::Video {
+             transceiver.sender().set_video_encoder_backend(options.video_encoder);
+ 

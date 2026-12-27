@@ -447,7 +447,7 @@ impl Viewer {
 }
 
 impl Drop for Viewer {
-    /// The kit crashes now and then if a connection goes away without being closed.
+    /// Leaves the call in good order.
     fn drop(&mut self) {
         tokio::task::block_in_place(|| {
             let _ = Handle::current().block_on(timeout(Duration::from_secs(5), self.room.close()));
