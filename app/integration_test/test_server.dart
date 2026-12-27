@@ -148,7 +148,11 @@ class TestPerson implements KeyChannel {
   final _messages = StreamController<Map<String, Object?>>.broadcast(
     sync: true,
   );
+  final _others = StreamController<Map<String, Object?>>.broadcast(sync: true);
   final _reconnections = StreamController<void>.broadcast(sync: true);
+
+  /// Everything that is not about the keys of the call.
+  Stream<Map<String, Object?>> get others => _others.stream;
 
   @override
   Stream<Map<String, Object?>> get messages => _messages.stream;
@@ -171,6 +175,8 @@ class TestPerson implements KeyChannel {
       final message = jsonDecode(text as String) as Map<String, Object?>;
       if ((message['type']! as String).startsWith('call_')) {
         _messages.add(message);
+      } else {
+        _others.add(message);
       }
     });
     _reconnections.add(null);
@@ -181,12 +187,12 @@ class TestPerson implements KeyChannel {
       _messages.add({...message, 'channel_id': channelId});
 
   /// Joins the keys of the call, but not the media server.
-  Future<KeyAgreement> joinKeysOnly() async {
+  Future<KeyAgreement> joinKeysOnly([CallDevice? device]) async {
     await loadCallKeyLibrary();
     final me = (await access()).identity;
     final keys = KeyAgreement(
       channelId: channelId,
-      device: CallDevice(identity: me),
+      device: device ?? CallDevice(identity: me),
       keys: MediaKeys(
         me: me,
         write: (_, _, _) async {},
@@ -212,6 +218,21 @@ class TestPerson implements KeyChannel {
       server: (grant as Map)['url'] as String,
       token: grant['token'] as String,
       keys: this,
+      askToShare: () async {
+        try {
+          final place = await ask(
+            'POST',
+            '/channels/$channelId/share',
+            token: token,
+          );
+          return (
+            server: (place as Map)['url'] as String,
+            token: place['token'] as String,
+          );
+        } on StateError {
+          return null; // It has no keys right now.
+        }
+      },
     );
   }
 }

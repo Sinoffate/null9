@@ -62,6 +62,22 @@ what will happen.
   list has no button to add a person, and says "You need a ranked role to make exceptions
   for people".
 
+## Making a channel
+
+The window for a new channel has "Advanced settings", closed at first, with one line that
+says what is set. Inside are two choices: who can see the channel, and who can send
+messages in it, or join it if it is a voice channel. Each starts at the server's default
+role, or at the group's permissions, and can be limited to chosen roles and people. The
+closed line uses plain words, such as "Everyone can see it and send messages". When only
+some can see the channel, it says that first.
+
+- The channel and its permissions are saved in one step, so it is never open for a moment.
+- Whoever may use a hidden channel can also see it. Choosing one does the other.
+- A limit changes only what it names. The channel keeps everything else that its group
+  says, so one in a private group stays private, and what the group forbids stays so.
+- Only roles and people below the maker's own highest role are offered. Someone who would
+  shut themselves out is told so before they make the channel.
+
 ## Why can they do this?
 
 ![Every permission for one person in one channel, with the setting that decided it](desktop-why.png)

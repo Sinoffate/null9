@@ -25,8 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      # The WebRTC library in it needs this version or newer.
-      CLANG_VERSION: 21
+      # From install_build_tools.sh.
       CC: clang-21
       CXX: clang++-21
       # The media server in tests/media/callbench/server.py.
@@ -37,24 +36,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install build tools
-        env:
-          # LLVM's own key for its packages, as https://apt.llvm.org names it.
-          FINGERPRINT: 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
-        run: |
-          curl -fsSL -o /tmp/llvm.asc https://apt.llvm.org/llvm-snapshot.gpg.key
-          # The fingerprint of each main key. It signs its own subkeys.
-          found=$(gpg --show-keys --with-colons /tmp/llvm.asc |
-            awk -F: '$1 == "pub" { main = 1 } $1 == "fpr" && main { print $10; main = 0 }')
-          if [ "$found" != "$FINGERPRINT" ]; then
-            echo "::error::LLVM's key has changed to $found"
-            exit 1
-          fi
-          sudo install -m 644 /tmp/llvm.asc /etc/apt/trusted.gpg.d/llvm.asc
-          . /etc/os-release
-          echo "deb https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-$CLANG_VERSION main" |
-            sudo tee /etc/apt/sources.list.d/llvm.list
-          sudo apt-get update
-          sudo apt-get install -y "clang-$CLANG_VERSION" pkg-config libglib2.0-dev
+        run: ./install_build_tools.sh
       - name: Get the media server
         run: |
           curl -fsSL -o /tmp/livekit.tar.gz "https://github.com/livekit/livekit/releases/download/v$LIVEKIT_VERSION/livekit_${LIVEKIT_VERSION}_linux_amd64.tar.gz"

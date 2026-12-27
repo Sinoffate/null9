@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'key_messages.dart';
 import 'keys/api.dart';
 import 'media_keys.dart';
 import 'share_connection.dart';
@@ -101,6 +102,9 @@ class KeyAgreement {
   Timer? _resumeLimit;
   Timer? _resumeAgain;
 
+  /// How often we have stopped using a group.
+  int _stops = 0;
+
   bool get _isActive => _phase == KeyPhase.joining || _phase == KeyPhase.ready;
 
   /// Enters the call. Only the person may do this after [KeyPhase.notPrivate].
@@ -142,7 +146,7 @@ class KeyAgreement {
     if (message['channel_id'] != channelId || !_isActive) return;
     try {
       _receive(message);
-    } on _Unreadable {
+    } on Unreadable {
       // A newer server may have changed it. If it mattered, the next commit shows it.
     } on CallKeyError {
       // The library itself failed, so start again.
@@ -294,14 +298,18 @@ class KeyAgreement {
       case CallKeyError.unusable:
         final id = _groupId;
         _stop(KeyPhase.joining);
-        _tell('call_rejected', {'group_id': id, 'epoch': epoch, 'what': what});
+        _tellStopped('call_rejected', {
+          'group_id': id,
+          'epoch': epoch,
+          'what': what,
+        });
     }
   }
 
   void _outOfStep(int epoch) {
     final id = _groupId;
     _stop(KeyPhase.joining);
-    _tell('call_out_of_step', {'group_id': id, 'epoch': epoch});
+    _tellStopped('call_out_of_step', {'group_id': id, 'epoch': epoch});
   }
 
   void _refused(Object? about, Object? code) {
@@ -366,6 +374,7 @@ class KeyAgreement {
   /// Forgets the group and all its keys. Until the server names another group, messages
   /// about this one are ignored.
   void _stop(KeyPhase next) {
+    _stops++;
     _timer?.cancel();
     _resumed();
     _phase = next;
@@ -379,6 +388,18 @@ class KeyAgreement {
     _serverKey = null;
   }
 
+  /// Says something about a group that we have just stopped using, but only once a program
+  /// that had one of its keys has stopped too. The server may count on that.
+  void _tellStopped(String type, Map<String, Object?> more) {
+    final stopped = _keys.lendingStopped;
+    if (stopped == null) return _tell(type, more);
+    final stop = _stops;
+    stopped.then((_) {
+      // Something else may have ended it for the server meanwhile.
+      if (stop == _stops) _tell(type, more);
+    });
+  }
+
   static String? _word(Object? value) => value is String ? value : null;
 
   void _tell(String type, [Map<String, Object?> more = const {}]) =>
@@ -386,30 +407,4 @@ class KeyAgreement {
 
   void _tellGroup(String type, Map<String, Object?> more) =>
       _tell(type, {'group_id': _groupId, ...more});
-}
-
-/// Something in a message is missing or is not what it should be.
-class _Unreadable implements Exception {}
-
-extension on Map<String, Object?> {
-  T _get<T>(String name) {
-    final value = this[name];
-    return value is T ? value : throw _Unreadable();
-  }
-
-  String text(String name) => _get(name);
-  int number(String name) => _get(name);
-  Uint8List bytes(String name) => _decode(_get<String>(name));
-  List<Uint8List> list(String name) => [
-    for (final item in _get<List<Object?>>(name))
-      item is String ? _decode(item) : throw _Unreadable(),
-  ];
-
-  static Uint8List _decode(String text) {
-    try {
-      return base64Decode(text);
-    } on FormatException {
-      throw _Unreadable();
-    }
-  }
 }

@@ -17,7 +17,10 @@ The first version of the app, for testing calls between a few people.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
 - Ask why someone can or cannot do something, and see the channel list as they do.
+- Make a channel with the + beside a heading in the list of channels, or with a right click
+  there. A name is enough.
 - Make private channels, and put channels in groups that share their permissions.
+- Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
 - Moderate a call: mute someone for everyone, move them to another voice channel, or take
