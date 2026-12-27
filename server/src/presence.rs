@@ -30,6 +30,8 @@ const FAILURES_ALLOWED: u32 = 10;
 /// Every server that has someone online or in a call.
 pub type Everywhere = HashMap<Uuid, Arc<Present>>;
 pub type Calls = BTreeMap<Uuid, BTreeMap<Uuid, InCall>>;
+/// By channel and stream.
+pub type Streams = BTreeMap<Uuid, BTreeMap<Uuid, Streaming>>;
 
 /// One person in a call, whichever device they use.
 #[derive(Clone, Default, PartialEq, Serialize)]
@@ -44,20 +46,38 @@ pub struct InCall {
     watch_groups: BTreeSet<Uuid>,
 }
 
+/// What an app needs to ask to watch a stream.
+#[derive(Clone, PartialEq, Serialize)]
+pub struct Streaming {
+    user_id: Uuid,
+    watch_group: Uuid,
+}
+
 /// Who is present in one server.
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct Present {
     online: BTreeSet<Uuid>,
     /// The people in each voice channel.
     calls: Calls,
+    /// The streams that can be watched now, in the call or not.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    streams: Streams,
 }
 
 impl Present {
     /// Without the channels that this person cannot see.
     pub fn seen_by(&self, access: &Access) -> Self {
-        let calls = self.calls.iter().filter(|(id, _)| access.can_view(**id));
-        Self { online: self.online.clone(), calls: calls.map(|(k, v)| (*k, v.clone())).collect() }
+        Self {
+            online: self.online.clone(),
+            calls: visible(&self.calls, access),
+            streams: visible(&self.streams, access),
+        }
     }
+}
+
+fn visible<T: Clone>(channels: &BTreeMap<Uuid, T>, access: &Access) -> BTreeMap<Uuid, T> {
+    let seen = channels.iter().filter(|(id, _)| access.can_view(**id));
+    seen.map(|(id, what)| (*id, what.clone())).collect()
 }
 
 /// Keeps `app.presence` up to date, and calls in line with permissions, for ever.
@@ -117,7 +137,12 @@ pub async fn watch(app: App) {
             app.presence.send_replace(Arc::default());
             continue;
         }
-        match find(&app, &online, &calls).await {
+        let mut streams = Streams::new();
+        for (channel, stream, user_id, watch_group) in app.keys.running_streams() {
+            let running = streams.entry(channel).or_default();
+            running.insert(stream, Streaming { user_id, watch_group });
+        }
+        match find(&app, &online, &calls, &streams).await {
             Ok(now) => {
                 database_failed = false;
                 publish(&app, now);
@@ -201,7 +226,12 @@ fn list(
     calls
 }
 
-async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid, Present>> {
+async fn find(
+    app: &App,
+    online: &[Uuid],
+    calls: &Calls,
+    streams: &Streams,
+) -> Result<HashMap<Uuid, Present>> {
     let mut found = HashMap::<Uuid, Present>::new();
     let members: Vec<(Uuid, Uuid)> =
         sqlx::query_as("SELECT server_id, user_id FROM members WHERE user_id = ANY($1)")
@@ -211,10 +241,10 @@ async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid,
     for (server, user) in members {
         found.entry(server).or_default().online.insert(user);
     }
-    if !calls.is_empty() {
+    if !calls.is_empty() || !streams.is_empty() {
         let channels: Vec<(Uuid, Uuid)> =
             sqlx::query_as("SELECT server_id, id FROM channels WHERE id = ANY($1)")
-                .bind(calls.keys().copied().collect::<Vec<_>>())
+                .bind(calls.keys().chain(streams.keys()).copied().collect::<Vec<_>>())
                 .fetch_all(&app.db)
                 .await?;
         let muted: HashSet<(Uuid, Uuid)> = sqlx::query_as(
@@ -227,11 +257,15 @@ async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid,
         .into_iter()
         .collect();
         for (server, channel) in channels {
-            let mut people = calls[&channel].clone();
+            let present = found.entry(server).or_default();
+            if let Some(running) = streams.get(&channel) {
+                present.streams.insert(channel, running.clone());
+            }
+            let Some(mut people) = calls.get(&channel).cloned() else { continue };
             for (user, in_call) in &mut people {
                 in_call.muted = muted.contains(&(channel, *user));
             }
-            found.entry(server).or_default().calls.insert(channel, people);
+            present.calls.insert(channel, people);
         }
     }
     Ok(found)
