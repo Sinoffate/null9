@@ -5,7 +5,7 @@ mod common;
 use std::sync::Arc;
 
 use common::{Server, call_of, call_with_rogue, change, device};
-use null9_call_keys::{Error, Group, Outcome, Welcome};
+use null9_call_keys::{Device, Error, Group, Outcome, Welcome};
 use openmls::prelude::OpenMlsProvider;
 
 fn assert_same_keys(members: &[Group]) {
@@ -49,6 +49,42 @@ fn every_sender_and_every_epoch_has_its_own_key() {
     assert_same_keys(&members);
     assert_ne!(*old, *members[0].media_key(a).unwrap());
     assert_ne!(*old_share, *members[0].share_key(a).unwrap());
+}
+
+#[test]
+fn each_pair_sees_the_same_person_code_and_no_one_elses() {
+    let (server, mut members) = call_of(3);
+    let codes = |members: &[Group]| {
+        let mut codes = vec![];
+        for (n, one) in members.iter().enumerate() {
+            for other in &members[n + 1..] {
+                let code = one.person_code(other.own_identity()).unwrap();
+                assert_eq!(code, other.person_code(one.own_identity()).unwrap());
+                codes.push(code);
+            }
+        }
+        codes
+    };
+    let mut all = codes(&members);
+    change(&server, &mut members, vec![], &[]);
+    all.extend(codes(&members));
+    let call_code = members[0].call_code().unwrap();
+    assert!(all.iter().all(|code| code[..6] != call_code && code[6..] != call_code));
+    let count = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!((count, all.len()), (6, 6));
+}
+
+#[test]
+fn there_is_no_person_code_with_oneself_or_someone_outside() {
+    let (_, mut members) = call_of(2);
+    let own = members[0].own_identity();
+    let other = members[1].own_identity();
+    assert_eq!(members[0].person_code(own), Err(Error::NotInGroup));
+    assert_eq!(members[0].person_code(device().identity()), Err(Error::NotInGroup));
+    members[0].stop();
+    assert_eq!(members[0].person_code(other), Err(Error::Stopped));
 }
 
 #[test]
@@ -120,6 +156,51 @@ fn a_device_keeps_its_key_in_the_next_call_and_nothing_else() {
     change(&server, &mut members, add, &[after]);
     assert_same_keys(&members);
     assert_eq!(members[0].members().unwrap()[1], only.members().unwrap()[1]);
+}
+
+#[test]
+fn a_saved_device_comes_back_with_its_key() {
+    let before = device();
+    let saved = before.save().unwrap();
+    let after = Arc::new(Device::load(before.identity(), &saved).unwrap());
+    let [old, new] = [before, after].map(|device| {
+        let (server, mut members) = call_of(1);
+        let add = vec![server.add(0, &device.key_package().unwrap())];
+        change(&server, &mut members, add, &[device]);
+        assert_same_keys(&members);
+        members[0].members().unwrap().remove(1)
+    });
+    assert_eq!(old, new);
+}
+
+/// An update of the library must not lose the keys that people have saved.
+#[test]
+fn a_key_that_was_saved_before_can_still_be_read() {
+    const PUBLIC: &str = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
+    let public: Vec<u8> =
+        (0..64).step_by(2).map(|at| u8::from_str_radix(&PUBLIC[at..at + 2], 16).unwrap()).collect();
+    let saved = [&[32], [7; 32].as_slice(), &[32], &public, &[8, 7]].concat();
+    let device = Device::load(device().identity(), &saved).unwrap();
+    assert_eq!(*device.save().unwrap(), saved);
+}
+
+#[test]
+fn a_damaged_or_mixed_up_saved_device_is_refused() {
+    let [mine, other] = [device(), device()];
+    let [saved, theirs] = [&mine, &other].map(|device| device.save().unwrap());
+    let load = |bytes: &[u8]| Device::load(mine.identity(), bytes).err();
+    assert_eq!(load(&saved), None);
+    assert_eq!(load(&[]), Some(Error::Invalid));
+    assert_eq!(load(&[saved.as_slice(), &[0]].concat()), Some(Error::Invalid));
+    for at in 0..saved.len() {
+        assert_eq!(load(&saved[..at]), Some(Error::Invalid));
+        let mut damaged = saved.to_vec();
+        damaged[at] ^= 1;
+        assert_eq!(load(&damaged), Some(Error::Invalid), "byte {at}");
+    }
+    // The private half of one device, and the public half of another.
+    let half = saved.len() / 2;
+    assert_eq!(load(&[&saved[..half], &theirs[half..]].concat()), Some(Error::Invalid));
 }
 
 #[test]
