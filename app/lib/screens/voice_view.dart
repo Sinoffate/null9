@@ -15,7 +15,7 @@ import '../stream_windows/stream_picture.dart';
 import '../stream_windows/stream_source.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
-import 'call_bar.dart' show canShare;
+import 'call_bar.dart' show MicrophoneSign, canShare;
 import 'call_errors.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
@@ -362,6 +362,7 @@ class _Person extends StatelessWidget {
     final trust = checks.trustOf(person);
     // The rest is in the window behind "Encrypted".
     final hasSign = hasKeys && standsOut(trust);
+    final isSilent = person.isSilent && !person.isMuted;
     final isClosed = !person.isEncrypted && !person.isMuted;
     final isBlocked = isClosed && state.overdue.contains(person.id);
     final about = [
@@ -384,7 +385,10 @@ class _Person extends StatelessWidget {
       if (checks.code != null && person.deviceKey == null)
         'Cannot listen yet, no keys',
       if (hasSign) trustWords(checks, person),
-      if (isClosed && !isBlocked) 'Checking encryption',
+      if (isSilent)
+        person.isMe ? MicrophoneSign.noSound : 'No sound from them yet'
+      else if (isClosed && !isBlocked)
+        'Checking encryption',
       if (volume != 100) 'Volume $volume%',
     ].join('. ');
     return Padding(
