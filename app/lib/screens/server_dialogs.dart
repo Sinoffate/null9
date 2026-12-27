@@ -373,6 +373,7 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             hint: 'For example, Lounge',
             controller: _name,
             isEnabled: !_isBusy,
+            autofocus: true,
             onSubmitted: _make,
           ),
           ChannelGroupPicker(
