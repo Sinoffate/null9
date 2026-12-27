@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/files/file_picker.dart';
+import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/screens/look_page.dart';
 import 'package:null9/screens/theme_files.dart';
 import 'package:null9/state/settings.dart';
@@ -34,16 +36,28 @@ class _FakeFiles implements ThemeFiles {
   }
 }
 
+class _FakePicker implements FilePicker {
+  /// Of the file that the person picks.
+  String? path;
+
+  @override
+  Future<List<PickedFile>> pick() async => [
+    if (path case final path?) await fileAt(path),
+  ];
+}
+
 void main() {
   late Settings settings;
   late FakeSettingsStore store;
   late _FakeFiles files;
+  late _FakePicker picker;
   final ember = Look.readyMade[2];
 
   setUp(() {
     store = FakeSettingsStore();
     settings = Settings(store);
     files = _FakeFiles();
+    picker = _FakePicker();
   });
 
   Future<void> open(WidgetTester tester) async {
@@ -57,7 +71,7 @@ void main() {
         builder: (_, _) => MaterialApp(
           theme: Palette.of(settings.look).theme,
           home: Scaffold(
-            body: LookPage(settings: settings, files: files),
+            body: LookPage(settings: settings, files: files, picker: picker),
           ),
         ),
       ),
@@ -161,7 +175,7 @@ void main() {
     await open(tester);
     expect(find.text('Backdrop color'), findsNothing);
     Future<void> choose(String name) async {
-      await tapOn(tester, find.byType(DropdownButtonFormField<Scene>));
+      await tapOn(tester, find.byType(DropdownButtonFormField<Scene?>));
       await tapOn(tester, find.text(name).last);
     }
 
@@ -176,6 +190,47 @@ void main() {
     await choose('None');
     expect(settings.look.scene, Scene.none);
     expect(find.text('Backdrop color'), findsNothing);
+  });
+
+  testWidgets('puts a picture behind the messages, and takes it away', (
+    tester,
+  ) async {
+    await open(tester);
+    Future<void> pick(String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.runAsync(() async {
+        await tester.tap(find.text(text));
+        // The picture is drawn and packed outside of the test's own clock.
+        for (var n = 0; n < 200; n++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await tester.pump();
+          if (find.text('Getting the picture ready').evaluate().isEmpty) break;
+        }
+      });
+      await tester.pumpAndSettle();
+    }
+
+    picker.path = 'test/files/pictures/notes.png';
+    await pick('Use your own picture');
+    final picture = settings.look.picture!;
+    expect(settings.look.name, 'My theme');
+    expect(find.text('A picture'), findsOneWidget);
+    // It is too long for the clipboard.
+    expect(find.text('Copy as text'), findsNothing);
+
+    picker.path = 'test/screens/look_page_test.dart';
+    await pick('Use another picture');
+    expect(find.textContaining('can not use that file'), findsOneWidget);
+    expect(settings.look.picture, picture);
+
+    picker.path = null;
+    await pick('Use another picture');
+    expect(settings.look.picture, picture);
+
+    await tapOn(tester, find.byType(DropdownButtonFormField<Scene?>));
+    await tapOn(tester, find.text('None').last);
+    expect(settings.look.picture, isNull);
+    expect(settings.look.hasBackdrop, isFalse);
   });
 
   testWidgets('warns about colours that are hard to read', (tester) async {
@@ -252,7 +307,7 @@ void main() {
     await tapOn(tester, find.text('Share as a file'));
     final (name, text) = files.saved!;
     expect(name, 'night-train');
-    expect(readTheme(utf8.encode(text)), settings.look);
+    expect(readThemeHere(utf8.encode(text)), settings.look);
     final theirs = ember.copyWith(name: 'Theirs');
     settings.look = theirs;
     await tester.pumpAndSettle();

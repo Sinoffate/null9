@@ -499,6 +499,7 @@ People start from a ready-made theme and change it with a live preview. The
 | --- | --- |
 | Colours for the list, background, text and talking | Four chosen colours. The app works out the rest |
 | A drawing behind the messages, and its colour | App only. "None" turns it off |
+| A picture of someone's own in its place | App only. Shared as a part of the theme file |
 | Side of the channel list, spacing, corners, text size | App only |
 | Whether names have the colour of a role | App only, and not part of a theme |
 | A warning when text would be hard to read | App only |
@@ -507,19 +508,42 @@ People start from a ready-made theme and change it with a live preview. The
 - A theme file holds only named values, such as colours and sizes. It never holds
   code, styles or web addresses, and the app refuses anything it does not know. A
   theme from a stranger must not be able to run anything or contact anyone.
-- A theme file is at most 64 KB. Every number has a fixed range, and a value
-  outside it is refused.
+- A theme file is at most 64 KB, or 1 MB with a picture in it. Every number has a fixed
+  range, and a value outside it is refused.
 - Fonts come only from a built-in list. A theme's name has a length limit and is
   shown as plain text.
 - Mute, deafen, leave, the call sign and security warnings always show, with a
-  minimum contrast that no theme can lower.
-- A backdrop is one of ten drawings that ship with the app. A theme names one and gives it a
-  colour, and it can never bring a picture of its own.
+  minimum contrast that no theme can lower. That holds over a picture too: "Encrypted",
+  "Checking encryption", "Reconnecting", mutes by a moderator, warnings and errors keep it on
+  a white and on a black dot, and so on everything between.
+- A backdrop is one of ten drawings that ship with the app, or a picture that someone picked.
+  A theme names a drawing and gives it a colour.
 - A backdrop stands still, so it costs nothing while a game runs. The app picks how strong it
   is, so that text on it keeps at least the contrast it needs. It is left out when the
   system asks for more contrast.
+- A picture has the background colour over it, so it shows at most 60% and less where text
+  needs it. The app picks that amount. A theme can not ask for more.
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
+
+### Pictures of your own
+
+![A channel with a picture of hills behind the messages, and a theme with the same picture](desktop-own-picture.png)
+
+"Use your own picture" takes a PNG, JPEG, WebP or GIF file. The app draws it again in at most
+1600 by 1600 pixels, which leaves out the place, time and camera, and the movement of a GIF.
+
+The picture is inside the theme file, never an address. As that file can come from a stranger:
+
+- A theme holds one still picture, of one narrow kind of PNG: 1 to 1600 pixels on each side,
+  8 bits for red, green and blue, no opacity, not interlaced, and no other parts. The app
+  refuses the whole theme for anything else.
+- The app counts what it unpacks and stops at the size that the picture says it has.
+- The app unpacks it with its own Dart code, away from the thread that draws the screen. No
+  picture decoder of the system or of Flutter gets to see the file.
+- It is kept on the device only once someone uses the theme, under a name that the app works
+  out from what is in the picture.
+- A theme without a picture still has to fit in 64 KB.
 
 ### Themes in the chat
 

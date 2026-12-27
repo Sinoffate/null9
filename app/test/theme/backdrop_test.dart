@@ -1,11 +1,23 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/theme/backdrop.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/theme/theme_picture.dart';
+
+ThemePicture _plain(int light) => ThemePicture.check(
+  writeBackdrop(
+    Uint8List.fromList(List.filled(8 * 8 * 4, light)),
+    8,
+    8,
+    bits: 0,
+  ),
+)!;
 
 const _text = Color(0xFFFFFFFF);
 
@@ -60,6 +72,75 @@ void main() {
     });
   }
 
+  // Any picture lies between a white and a black one.
+  for (final background in const [
+    0xFF101010,
+    0xFF122022,
+    0xFFFFFFFF,
+    0xFF808080,
+  ]) {
+    testWidgets('keeps text readable on a picture on $background', (
+      tester,
+    ) async {
+      final palettes = <Palette>[
+        for (final light in const [0, 255])
+          Palette.of(
+            Look.standard.copyWith(
+              background: Color(background),
+              text: background == 0xFFFFFFFF
+                  ? const Color(0xFF10272A)
+                  : const Color(0xFFEAF3F0),
+              picture: _plain(light),
+            ),
+          ),
+      ];
+      final shown = <Color>{};
+      for (final palette in palettes) {
+        await tester.runAsync(() async {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: palette.theme,
+              home: RepaintBoundary(
+                child: ColoredBox(
+                  color: palette.main,
+                  child: BackdropArt(palette),
+                ),
+              ),
+            ),
+          );
+          await precacheImage(
+            ThemePictureImage(palette.look.picture!),
+            tester.element(find.byType(BackdropArt)),
+          );
+          await tester.pump();
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find
+                .ancestor(
+                  of: find.byType(BackdropArt),
+                  matching: find.byType(RepaintBoundary),
+                )
+                .first,
+          );
+          final image = await boundary.toImage();
+          final bytes = (await image.toByteData())!.buffer.asUint8List();
+          final dot = Color.fromARGB(255, bytes[0], bytes[1], bytes[2]);
+          image.dispose();
+          for (final colour in [
+            palette.text,
+            palette.muted,
+            palette.warning,
+            palette.danger,
+          ]) {
+            expect(contrast(colour, dot), greaterThanOrEqualTo(4.4));
+          }
+          shown.add(dot);
+        });
+      }
+      // Gray leaves little room for a picture, the others show one.
+      if (background != 0xFF808080) expect(shown, hasLength(2));
+    });
+  }
+
   Future<void> show(
     WidgetTester tester,
     Look look, {
@@ -89,6 +170,11 @@ void main() {
     expect(painted, findsOneWidget);
     await show(tester, _look(Scene.city), highContrast: true);
     expect(painted, findsNothing);
+    final pictured = Look.standard.copyWith(picture: _plain(255));
+    await show(tester, pictured);
+    expect(find.byType(Image), findsOneWidget);
+    await show(tester, pictured, highContrast: true);
+    expect(find.byType(Image), findsNothing);
   });
 
   testWidgets('keeps what someone is typing when the theme changes', (

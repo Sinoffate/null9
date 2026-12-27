@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,10 +8,12 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/files/file_list.dart';
 import 'package:null9/files/file_settings.dart';
+import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/theme/theme_file.dart';
+import 'package:null9/theme/theme_picture.dart';
 
 import '../fake_null9_api.dart';
 import '../fake_settings_store.dart';
@@ -61,6 +65,39 @@ void main() {
     await tapOn(tester, 'Undo');
     expect(settings.look, Look.standard);
     expect(settings.themes, isEmpty);
+  });
+
+  testWidgets('shows a theme with a picture, and keeps it only when used', (
+    tester,
+  ) async {
+    final random = Random(1);
+    final rough = Uint8List.fromList([
+      for (var i = 0; i < 200 * 200 * 4; i++) random.nextInt(256),
+    ]);
+    final pictured = ember.copyWith(
+      picture: ThemePicture.check(writeBackdrop(rough, 200, 200, bits: 0)),
+    );
+    final bytes = utf8.encode(writeTheme(pictured));
+    // Large enough to be read on a thread of its own.
+    expect(bytes.length, greaterThan(largestPlainTheme));
+    api.contents['f1'] = bytes;
+    final store = FakeSettingsStore();
+    settings = Settings(store);
+    await tester.runAsync(() async {
+      await show(
+        tester,
+        SharedFile(id: 'f1', name: file.name, size: bytes.length),
+      );
+      for (var n = 0; n < 200 && find.text('Lava').evaluate().isEmpty; n++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    await tester.pumpAndSettle();
+    expect(store.pictures, isEmpty);
+    await tapOn(tester, 'Use this theme');
+    expect(settings.look, pictured);
+    expect(store.pictures.keys, [pictured.picture!.id]);
   });
 
   testWidgets('does not replace a theme of your own', (tester) async {

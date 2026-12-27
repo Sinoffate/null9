@@ -115,7 +115,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   colours of its own, apart from the squares with people's initials. Text stays readable
   whatever the look asks for.
   `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
-  the palette made for it, and a test reads every dot of every scene.
+  the palette made for it, and a test reads every dot of every scene. A picture of someone's
+  own (`theme_picture.dart`) lies under the background colour, for the same reason.
 - `lib/api/` talks to the Null9 server. Only `http_null9_api.dart` and `live_updates.dart`
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
@@ -181,7 +182,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 
 ## Theme files
 
-A theme is a JSON file of at most 64 KB. "Share as a file" and "Post in a channel" write one
+A theme is a JSON file of at most 64 KB, or 1 MB with a picture. "Share as a file" and "Post in a channel" write one
 that ends in `.null9theme`:
 
 ```json
@@ -212,8 +213,16 @@ A theme with a backdrop or with `raised` corners is version 2. A backdrop is one
 "backdrop": { "scene": "city", "color": "#d81b60" }
 ```
 
-`scene` is the name of a drawing in `lib/theme/backdrop.dart`, never a picture or an
-address. A theme with neither is still written as version 1, so that older versions of the
+`scene` is the name of a drawing in `lib/theme/backdrop.dart`.
+
+A theme with a picture of someone's own is version 3, and always has one in that place:
+
+```json
+"backdrop": { "picture": "iVBORw0KGgo..." }
+```
+
+`picture` is a PNG in Base64, never an address, and only of the kind that `writeBackdrop` in
+`lib/profiles/picture_format.dart` makes. A theme with none of these is still written as version 1, so that older versions of the
 app can read it.
 
 The chat shows a file with that ending as a small preview. The ending proves nothing, so a

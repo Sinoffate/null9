@@ -1,10 +1,16 @@
 import 'dart:convert';
+import 'dart:isolate';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'look.dart';
+import 'theme_picture.dart';
 
 /// The largest theme file that is read.
-const largestThemeFile = 64 * 1024;
+const largestThemeFile = 1000 * 1000;
+
+/// The largest one without a picture.
+const largestPlainTheme = 64 * 1024;
 const longestThemeName = 40;
 
 /// What the name of a theme file ends with.
@@ -27,13 +33,15 @@ const _tooLarge = ThemeFileException('This file is too large for a theme.');
 String writeTheme(Look look) =>
     const JsonEncoder.withIndent('  ').convert(themeToJson(look));
 
-/// Whether [look] uses something that came with version 2 of the file.
-bool _isNew(Look look) =>
-    look.scene != Scene.none || look.corners == Corners.raised;
+/// The first version of the file that has everything [look] uses.
+int _version(Look look) {
+  if (look.picture != null) return _pictureVersion;
+  return look.scene != Scene.none || look.corners == Corners.raised ? 2 : 1;
+}
 
 /// A theme that uses nothing new stays readable for older versions of the app.
 Map<String, Object> themeToJson(Look look) => {
-  'null9_theme': _isNew(look) ? 2 : 1,
+  'null9_theme': _version(look),
   'name': look.name,
   'colors': {
     'list': writeColour(look.list),
@@ -52,6 +60,8 @@ Map<String, Object> themeToJson(Look look) => {
       'scene': look.scene.name,
       'color': writeColour(look.sceneColour),
     },
+  if (look.picture case final picture?)
+    'backdrop': {'picture': base64Encode(picture.png)},
 };
 
 /// A name for a theme file, without its ending, that works on every system.
@@ -75,28 +85,53 @@ Future<List<int>> readThemeBytes(Stream<List<int>> parts) async {
 
 /// Reads a theme that may come from a stranger. Throws a [ThemeFileException]
 /// at anything that [writeTheme] would not have written.
-Look readTheme(List<int> bytes) {
+///
+/// Reads one with a picture on a thread of its own, because unpacking that takes a while.
+/// The size of the file does not tell, as a plain picture packs very small.
+Future<Look> readTheme(List<int> bytes) async {
   if (bytes.length > largestThemeFile) throw _tooLarge;
+  if (bytes.length <= largestPlainTheme) {
+    final json = _decode(bytes);
+    final hasPicture = json is Map && json['null9_theme'] == _pictureVersion;
+    if (!hasPicture) return themeFromJson(json);
+  }
+  return Isolate.run(() => readThemeHere(bytes));
+}
+
+/// The only version that can hold a picture.
+const _pictureVersion = 3;
+
+Object? _decode(List<int> bytes) {
   try {
-    return themeFromJson(jsonDecode(utf8.decode(bytes)));
+    return jsonDecode(utf8.decode(bytes));
   } on FormatException {
     throw _notATheme;
   }
 }
 
+/// The same, on this thread.
+Look readThemeHere(List<int> bytes) {
+  if (bytes.length > largestThemeFile) throw _tooLarge;
+  final theme = themeFromJson(_decode(bytes));
+  if (theme.picture == null && bytes.length > largestPlainTheme) {
+    throw _tooLarge;
+  }
+  return theme;
+}
+
 Look themeFromJson(Object? json) {
-  if (json case {'null9_theme': final int version} when version > 2) {
+  if (json case {'null9_theme': final int version} when version > 3) {
     throw const ThemeFileException(
       'This theme needs a newer version of Null9.',
     );
   }
-  final hasScene = json is Map && json.containsKey('backdrop');
+  final hasBackdrop = json is Map && json.containsKey('backdrop');
   final theme = _fields(json, {
     'null9_theme',
     'name',
     'colors',
     'layout',
-    if (hasScene) 'backdrop',
+    if (hasBackdrop) 'backdrop',
   });
   final colours = _fields(theme['colors'], const {
     'list',
@@ -110,8 +145,12 @@ Look themeFromJson(Object? json) {
     'corners',
     'text_size',
   });
-  final backdrop = hasScene
-      ? _fields(theme['backdrop'], const {'scene', 'color'})
+  final hasPicture = theme['null9_theme'] == _pictureVersion;
+  final backdrop = hasBackdrop
+      ? _fields(
+          theme['backdrop'],
+          hasPicture ? const {'picture'} : const {'scene', 'color'},
+        )
       : null;
   Color colour(String name, [Map<String, Object?>? from]) {
     final text = (from ?? colours)[name];
@@ -144,13 +183,26 @@ Look themeFromJson(Object? json) {
   final Look whole;
   if (backdrop == null) {
     whole = look;
+  } else if (hasPicture) {
+    whole = look.copyWith(picture: _picture(backdrop['picture']));
   } else {
     final scene = choice('scene', Scene.values, backdrop);
     if (scene == Scene.none) throw _notATheme;
     whole = look.copyWith(scene: scene, sceneColour: colour('color', backdrop));
   }
-  if (theme['null9_theme'] != (_isNew(whole) ? 2 : 1)) throw _notATheme;
+  if (theme['null9_theme'] != _version(whole)) throw _notATheme;
   return whole;
+}
+
+ThemePicture _picture(Object? text) {
+  if (text is! String) throw _notATheme;
+  final Uint8List png;
+  try {
+    png = base64Decode(text);
+  } on FormatException {
+    throw _notATheme;
+  }
+  return ThemePicture.check(png) ?? (throw _notATheme);
 }
 
 /// The fields of [json], which must be exactly [names].

@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../theme/look.dart';
 import '../theme/theme_file.dart';
+import '../theme/theme_picture.dart';
 
 /// Where [Settings] are kept between two starts of the app.
 abstract interface class SettingsStore {
@@ -15,6 +16,15 @@ abstract interface class SettingsStore {
 
   /// Answers whether it worked.
   Future<bool> save(String text);
+
+  /// The picture of a theme that was kept under [id], or null.
+  Future<Uint8List?> loadPicture(String id);
+
+  /// Keeps one under [id], which is safe as the name of a file. Answers whether it worked.
+  Future<bool> savePicture(String id, Uint8List picture);
+
+  /// Removes the pictures with any other id.
+  Future<void> dropPicturesExcept(Set<String> ids);
 }
 
 /// Keeps the settings in a file of the app's own.
@@ -36,17 +46,52 @@ class FileSettingsStore implements SettingsStore {
   }
 
   @override
-  Future<bool> save(String text) async {
+  Future<bool> save(String text) async => _write(_file(), utf8.encode(text));
+
+  static Future<bool> _write(Future<File> place, List<int> bytes) async {
     try {
-      final file = await _file();
+      final file = await place;
       await file.parent.create(recursive: true);
-      // Losing power halfway must not damage the settings from before.
+      // Losing power halfway must not damage what was there before.
       final fresh = File('${file.path}.new');
-      await fresh.writeAsString(text, flush: true);
+      await fresh.writeAsBytes(bytes, flush: true);
       await fresh.rename(file.path);
       return true;
     } on Exception {
       return false;
+    }
+  }
+
+  Future<Directory> _pictures() async =>
+      Directory('${(await _folder()).path}/theme-pictures');
+
+  Future<File> _picture(String id) async =>
+      File('${(await _pictures()).path}/$id.png');
+
+  @override
+  Future<Uint8List?> loadPicture(String id) async {
+    try {
+      return await (await _picture(id)).readAsBytes();
+    } on Exception {
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> savePicture(String id, Uint8List picture) =>
+      _write(_picture(id), picture);
+
+  @override
+  Future<void> dropPicturesExcept(Set<String> ids) async {
+    try {
+      final folder = await _pictures();
+      if (!await folder.exists()) return;
+      await for (final file in folder.list()) {
+        final name = file.uri.pathSegments.last;
+        if (!ids.any((id) => name == '$id.png')) await file.delete();
+      }
+    } on Exception {
+      // They only take up space, and the next start tries again.
     }
   }
 }
@@ -184,10 +229,21 @@ class Settings extends ChangeNotifier {
       return;
     }
     if (saved is! Map) return;
-    _look = _withNewSpacing(_theme(saved['look'])) ?? _look;
+    // Of the look, and then of each theme.
+    final pictures = switch (saved['pictures']) {
+      final List<Object?> ids => ids,
+      _ => const <Object?>[],
+    };
+    Object? pictureAt(int n) => pictures.elementAtOrNull(n);
+    _look = _withNewSpacing(await _theme(saved['look'], pictureAt(0))) ?? _look;
     if (saved['themes'] case final List<Object?> themes) {
-      _themes = [for (final theme in themes) ?_theme(theme)];
+      _themes = [
+        for (final (n, theme) in themes.indexed)
+          ?await _theme(theme, pictureAt(n + 1)),
+      ];
     }
+    // Only at the start, or "Undo" could bring back a theme whose picture is gone.
+    await _store.dropPicturesExcept({..._keptPictures, ..._unread.values});
     if (saved['choices'] case final Map<String, Object?> choices) {
       for (final MapEntry(:key, :value) in choices.entries) {
         if (value is bool || value is num || value is String) {
@@ -206,13 +262,50 @@ class Settings extends ChangeNotifier {
     return Look.readyMade.contains(compact) ? compact : look;
   }
 
-  static Look? _theme(Object? json) {
+  /// The ids of pictures that the store has.
+  final Set<String> _keptPictures = {};
+
+  /// The ids of pictures that could not be read this time, for example because another
+  /// program had the file open. Their themes keep them for the next start.
+  final Map<Look, String> _unread = {};
+
+  /// Pictures are files of their own, because the settings are written at every change.
+  /// [id] is that of the picture, if the theme has one.
+  Future<Look?> _theme(Object? json, Object? id) async {
+    final Look theme;
     try {
-      return themeFromJson(json);
+      theme = themeFromJson(json);
     } on ThemeFileException {
       return null;
     }
+    if (id is! String || !_isId.hasMatch(id)) return theme;
+    final bytes = await _store.loadPicture(id);
+    if (bytes == null) {
+      _unread[theme] = id;
+      return theme;
+    }
+    final picture = ThemePicture.kept(id, bytes);
+    if (picture == null) return theme;
+    _keptPictures.add(id);
+    return theme.copyWith(picture: picture);
   }
+
+  static final _isId = RegExp(r'^[0-9a-f]{64}$');
+
+  Future<bool> _savePictures(Iterable<Look> looks) async {
+    for (final look in looks) {
+      final picture = look.picture;
+      if (picture == null || _keptPictures.contains(picture.id)) continue;
+      if (!await _store.savePicture(picture.id, picture.png)) return false;
+      _keptPictures.add(picture.id);
+    }
+    return true;
+  }
+
+  /// For the settings file, where older versions of the app can still read it.
+  static Map<String, Object> _withoutPicture(Look look) => themeToJson(
+    look.picture == null ? look : look.copyWith(scene: Scene.none),
+  );
 
   bool _isSaving = false;
   bool _saveAgain = false;
@@ -227,13 +320,17 @@ class Settings extends ChangeNotifier {
     _isSaving = true;
     while (_saveAgain) {
       _saveAgain = false;
-      final hasFailed = !await _store.save(
-        jsonEncode({
-          'look': themeToJson(_look),
-          'themes': [for (final theme in _themes) themeToJson(theme)],
-          'choices': _choices,
-        }),
-      );
+      final looks = [_look, ..._themes];
+      final text = jsonEncode({
+        'look': _withoutPicture(_look),
+        'themes': [for (final theme in _themes) _withoutPicture(theme)],
+        'choices': _choices,
+        'pictures': [
+          for (final look in looks) look.picture?.id ?? _unread[look],
+        ],
+      });
+      final hasFailed =
+          !(await _savePictures(looks) && await _store.save(text));
       if (hasFailed != this.hasFailed) {
         this.hasFailed = hasFailed;
         notifyListeners();
