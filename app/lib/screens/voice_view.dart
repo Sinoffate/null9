@@ -6,6 +6,7 @@ import '../call/call_service.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show attempt;
 import '../permissions/person_menu.dart';
+import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
@@ -402,9 +403,12 @@ class _Person extends StatelessWidget {
                         person.isMe
                             ? '${person.name} (you)'
                             : checks.nameOf(person),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
+                          color: palette.roleOnMain(
+                            session.colourRoleOf(person.userId)?.color,
+                          ),
                         ),
                       ),
                     ),

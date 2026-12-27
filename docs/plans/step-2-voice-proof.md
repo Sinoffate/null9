@@ -99,7 +99,8 @@ share window, and recommends settings that stay smooth. This is [#29](https://gi
    random loss met the target, with a longest gap of 80 ms. Bursts of about 60 ms
    did not: the longest gap was 230 ms, or 160 ms with 10 ms packets. The project
    owner decided on 2026-12-26 that step 2 passes on random loss. [#4](https://github.com/Sinoffate/null9/issues/4) records
-   bursts with no pass mark, and [#72](https://github.com/Sinoffate/null9/issues/72) improves them in step 3.
+   bursts with no pass mark, and [#72](https://github.com/Sinoffate/null9/issues/72) improves them in step 3,
+   where the limit is [200 ms](../voice-settings.md#sending-lost-voice-again).
 4. **What the server can still see.** Whoever runs the server can see who speaks
    and when, but not what they say. Turning off silence detection would not hide
    this, so it stays on. It saves upload, and in the

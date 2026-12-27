@@ -7,9 +7,10 @@ use crate::{
     App,
     access::{Access, require_grantable},
     auth::Caller,
+    color::Color,
     error::{Error, Result, invalid},
     events::{self, Event},
-    extract::{Json, Path},
+    extract::{Json, Path, present},
     log::Entry,
     permissions::Permissions,
     text,
@@ -26,6 +27,7 @@ pub struct Role {
     /// Higher roles can manage lower ones. 0 is the role every member has.
     pub position: i32,
     pub permissions: Permissions,
+    pub color: Option<Color>,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +35,7 @@ pub struct Create {
     name: String,
     #[serde(default)]
     permissions: Permissions,
+    color: Option<Color>,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +45,8 @@ pub struct Update {
     /// What the role allowed when the person started changing it.
     expected_permissions: Option<Permissions>,
     position: Option<i32>,
+    #[serde(default, deserialize_with = "present")]
+    color: Option<Option<Color>>,
 }
 
 pub async fn insert(
@@ -50,16 +55,18 @@ pub async fn insert(
     name: &str,
     position: i32,
     permissions: Permissions,
+    color: Option<Color>,
 ) -> Result<Role> {
     let role = sqlx::query_as(
-        "INSERT INTO roles (id, server_id, name, position, permissions)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id, name, position, permissions",
+        "INSERT INTO roles (id, server_id, name, position, permissions, color)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, name, position, permissions, color",
     )
     .bind(Uuid::now_v7())
     .bind(server_id)
     .bind(name)
     .bind(position)
     .bind(permissions)
+    .bind(color)
     .fetch_one(db)
     .await?;
     Ok(role)
@@ -67,7 +74,7 @@ pub async fn insert(
 
 pub async fn all(db: &mut PgConnection, server_id: Uuid) -> Result<Vec<Role>> {
     let roles = sqlx::query_as(
-        "SELECT id, name, position, permissions FROM roles WHERE server_id = $1
+        "SELECT id, name, position, permissions, color FROM roles WHERE server_id = $1
          ORDER BY position DESC",
     )
     .bind(server_id)
@@ -88,7 +95,7 @@ pub async fn everyone(db: &mut PgConnection, server_id: Uuid) -> Result<Uuid> {
 /// Fails with `NotFound` when the role belongs to another server.
 pub async fn find(db: &mut PgConnection, server_id: Uuid, role_id: Uuid) -> Result<Role> {
     let role = sqlx::query_as(
-        "SELECT id, name, position, permissions FROM roles WHERE server_id = $1 AND id = $2",
+        "SELECT id, name, position, permissions, color FROM roles WHERE server_id = $1 AND id = $2",
     )
     .bind(server_id)
     .bind(role_id)
@@ -117,7 +124,7 @@ pub async fn create(
         .bind(server_id)
         .execute(&mut *tx)
         .await?;
-    let role = insert(&mut tx, server_id, &name, 1, body.permissions).await?;
+    let role = insert(&mut tx, server_id, &name, 1, body.permissions, body.color).await?;
     let entry = Entry::new("role_created").role(role.id).detail("name", &role.name);
     entry.detail("permissions", role.permissions).add(&mut tx, &access).await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;
@@ -148,6 +155,12 @@ pub async fn update(
         require_grantable(access.server, role.permissions ^ permissions)?;
         role.permissions = permissions;
     }
+    if let Some(color) = body.color {
+        if color.is_some() && role.position == 0 {
+            return invalid("The role that everyone has cannot have a color.");
+        }
+        role.color = color;
+    }
     if let Some(position) = body.position.filter(|p| *p != role.position) {
         if role.position == 0 {
             return invalid("The role that everyone has cannot be moved.");
@@ -172,10 +185,11 @@ pub async fn update(
         .await?;
         role.position = position;
     }
-    sqlx::query("UPDATE roles SET name = $2, permissions = $3 WHERE id = $1")
+    sqlx::query("UPDATE roles SET name = $2, permissions = $3, color = $4 WHERE id = $1")
         .bind(role_id)
         .bind(&role.name)
         .bind(role.permissions)
+        .bind(role.color)
         .execute(&mut *tx)
         .await?;
     Entry::new("role_updated")
@@ -183,6 +197,7 @@ pub async fn update(
         .change("name", &old.name, &role.name)
         .change("position", old.position, role.position)
         .change("permissions", old.permissions, role.permissions)
+        .change("color", old.color, role.color)
         .add_if_changed(&mut tx, &access)
         .await?;
     events::emit(&mut tx, server_id, Event::AccessChanged).await?;

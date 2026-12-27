@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -45,9 +46,9 @@ class _Group extends Fake implements CallGroup {
   Uint32List personCode({required String other}) =>
       other == _me ? throw CallKeyError.unusable : Uint32List(12);
   @override
-  Uint8List mediaKey({required String sender}) => Uint8List(32);
+  Uint8List mediaKey({required String sender}) => Uint8List(32)..[0] = 1;
   @override
-  Uint8List shareKey({required String sender}) => Uint8List(32);
+  Uint8List shareKey({required String sender}) => Uint8List(32)..[0] = 2;
   @override
   void stop() => isStopped = true;
   @override
@@ -74,6 +75,10 @@ void main() {
   late _Group group;
   late List<Map<String, Object?>> sent;
   late List<String> events;
+  late MediaKeys mediaKeys;
+
+  /// The first byte of the last key in each place.
+  late Map<String, int> placed;
   CallKeyError? refusesWelcome;
 
   /// Runs a test on a clock that only moves when told to.
@@ -83,15 +88,17 @@ void main() {
         events = [];
         refusesWelcome = null;
         group = _Group();
+        placed = {};
+        mediaKeys = MediaKeys(
+          me: _me,
+          write: (place, _, key) async => placed[place] = key.first,
+          use: (_) async {},
+          onFailed: () {},
+        );
         keys = KeyAgreement(
           channelId: 'channel',
           device: _Device(),
-          keys: MediaKeys(
-            me: _me,
-            write: (_, _, _) async {},
-            use: (_) async {},
-            onFailed: () {},
-          ),
+          keys: mediaKeys,
           send: (message) {
             sent.add(message);
             events.add(message['type']! as String);
@@ -464,6 +471,14 @@ void main() {
     receive('call_refused', {'about': 'call_join', 'code': 'full'});
     expect(keys.phase, KeyPhase.ended);
     expect(keys.reason, 'full');
+  });
+
+  testKeys('has a key for the share of each device', (tester) async {
+    unawaited(mediaKeys.place('voice', _me));
+    unawaited(mediaKeys.place('picture', '$_me:share'));
+    enter();
+    await tester.pump();
+    expect(placed, {_me: 1, 'voice': 1, 'picture': 2});
   });
 
   test('works with the real library', () async {
