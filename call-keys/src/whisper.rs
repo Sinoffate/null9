@@ -11,11 +11,27 @@ use crate::{
     rules::{Call, Error, Identity, check_key_package},
 };
 
-const MEDIA_LABEL: &str = "null9 whisper v1";
-const CODE_LABEL: &str = "null9 whisper code v1";
+/// What a group is for. Each kind has labels of its own, so no key ever fits another.
+struct Labels {
+    media: &'static str,
+    person: &'static str,
+    /// For the whole group.
+    code: Option<&'static str>,
+}
+
+static WHISPER: Labels = Labels {
+    media: "null9 whisper v1",
+    person: "null9 whisper person code v1",
+    code: Some("null9 whisper code v1"),
+};
+
+/// A shared screen, as in `docs/watch-keys.md`. The speaker is the one who shares.
+static SHARE: Labels =
+    Labels { media: "null9 watch v1", person: "null9 watch person code v1", code: None };
 
 /// What the speaker and the listeners of a whisper have in common.
 struct Whisper {
+    labels: &'static Labels,
     group: Group,
     /// Where the listeners are.
     channel: Uuid,
@@ -26,11 +42,15 @@ impl Whisper {
     /// The key for what the speaker sends in this epoch. Nobody else ever sends.
     fn media_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
         let context = [self.channel.as_bytes(), self.speaker.to_string().as_bytes()].concat();
-        self.group.export(MEDIA_LABEL, &context)
+        self.group.export(self.labels.media, &context)
     }
 
     fn code(&self) -> Result<[u32; 6], Error> {
-        self.group.code::<30, 6>(CODE_LABEL, b"")
+        self.group.code::<30, 6>(self.labels.code.ok_or(Error::NotAllowed)?, b"")
+    }
+
+    fn person_code(&self, other: Identity) -> Result<[u32; 12], Error> {
+        self.group.person_code_with(self.labels.person, other)
     }
 }
 
@@ -70,9 +90,28 @@ impl Whispering {
         call: Call,
         channel: Uuid,
     ) -> Result<(Self, Vec<u8>), Error> {
+        Self::start(&WHISPER, device, call, channel)
+    }
+
+    /// The same for a screen that this device shares in `channel`. The listeners are those
+    /// who watch.
+    pub fn create_for_share(
+        device: Arc<Device>,
+        call: Call,
+        channel: Uuid,
+    ) -> Result<(Self, Vec<u8>), Error> {
+        Self::start(&SHARE, device, call, channel)
+    }
+
+    fn start(
+        labels: &'static Labels,
+        device: Arc<Device>,
+        call: Call,
+        channel: Uuid,
+    ) -> Result<(Self, Vec<u8>), Error> {
         let speaker = device.identity();
         let (group, info) = Group::create(device, call)?;
-        let whisper = Whisper { group, channel, speaker };
+        let whisper = Whisper { labels, group, channel, speaker };
         Ok((Self { whisper, packages: HashMap::new(), adding: vec![], removing: false }, info))
     }
 
@@ -191,9 +230,14 @@ impl Whispering {
         self.whisper.media_key()
     }
 
-    /// Six groups of five digits, the same for everyone in this group.
+    /// Six groups of five digits, the same for everyone in this group. A share has none.
     pub fn code(&self) -> Result<[u32; 6], Error> {
         self.whisper.code()
+    }
+
+    /// The same as [`Group::person_code`], for someone in this group.
+    pub fn person_code(&self, other: Identity) -> Result<[u32; 12], Error> {
+        self.whisper.person_code(other)
     }
 
     /// Forgets the group's secrets.
@@ -223,6 +267,28 @@ impl Listening {
         speaker: Identity,
         welcome: &Welcome,
     ) -> Result<Self, Error> {
+        Self::enter(&WHISPER, device, call, channel, speaker, welcome)
+    }
+
+    /// The same for a screen that `sharer` shares.
+    pub fn join_share(
+        device: Arc<Device>,
+        call: Call,
+        channel: Uuid,
+        sharer: Identity,
+        welcome: &Welcome,
+    ) -> Result<Self, Error> {
+        Self::enter(&SHARE, device, call, channel, sharer, welcome)
+    }
+
+    fn enter(
+        labels: &'static Labels,
+        device: Arc<Device>,
+        call: Call,
+        channel: Uuid,
+        speaker: Identity,
+        welcome: &Welcome,
+    ) -> Result<Self, Error> {
         let mut group = Group::join_if(device, call, welcome, |staged| {
             let maker = staged.members().find(|member| member.index == first());
             let made_it = maker
@@ -234,7 +300,7 @@ impl Listening {
             }
         })?;
         group.follow_only_the_first();
-        Ok(Self(Whisper { group, channel, speaker }))
+        Ok(Self(Whisper { labels, group, channel, speaker }))
     }
 
     pub fn set_proposals(&mut self, epoch: u64, proposals: &[Vec<u8>]) -> Result<(), Error> {
@@ -264,9 +330,14 @@ impl Listening {
         self.0.media_key()
     }
 
-    /// Six groups of five digits, the same for everyone in this group.
+    /// Six groups of five digits, the same for everyone in this group. A share has none.
     pub fn code(&self) -> Result<[u32; 6], Error> {
         self.0.code()
+    }
+
+    /// The same as [`Group::person_code`], for someone in this group.
+    pub fn person_code(&self, other: Identity) -> Result<[u32; 12], Error> {
+        self.0.person_code(other)
     }
 
     /// Forgets the group's secrets.
