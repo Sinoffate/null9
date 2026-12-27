@@ -4,7 +4,9 @@ use std::{
     time::Duration,
 };
 
-use null9_server::{App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, text};
+use null9_server::{
+    App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, setup, text,
+};
 use sqlx::{
     ConnectOptions, Connection, PgPool,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -72,6 +74,13 @@ async fn run() -> Result<(), String> {
         tracing::warn!("people cannot see who runs this: set NULL9_HOST_NAME, NULL9_HOST_CONTACT");
     }
     let db = database().await?;
+    if setup::has_no_accounts(&db).await.map_err(explain)? {
+        if config.setup_code.is_some() {
+            tracing::info!("no accounts yet: sign in with the app and give it the setup code");
+        } else {
+            tracing::warn!("no accounts yet: make the first one with create-admin");
+        }
+    }
     let listener =
         TcpListener::bind(listen).await.map_err(|e| format!("Cannot listen on {listen}: {e}"))?;
     tracing::info!(%listen, "ready");

@@ -29,6 +29,7 @@ interface: the service's own documentation decides the shape.
 | --- | --- |
 | Server address, username, password | Sign-in, and a clear reason when it is refused |
 | "I have an invite" | Invites that carry the server's address |
+| "Set up this server", when a new server has no accounts yet | A sign that nobody has an account, asked before the password is sent, and the setup code that its owner has |
 | What the person running the server can see | Text that stays in step with the [security model](../security-model.md) |
 
 ## Channel list

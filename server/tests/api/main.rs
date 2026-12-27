@@ -17,6 +17,7 @@ mod phones;
 mod presence;
 mod previews;
 mod reactions;
+mod setup;
 mod temporary;
 mod timeouts;
 mod upload_test;
