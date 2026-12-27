@@ -255,6 +255,26 @@ text channel can stay open beside it, and people choose which one.
   decrypted, joins nothing and gets no key.
 - Phones have full screen only.
 
+### The details of a stream
+
+![The connection of a stream and who watches it](desktop-stream-details.png)
+
+An icon beside the buttons for the window and the full screen opens a panel. It says how the
+stream does on its way between this device and the media server, and who watches. It is also
+in the window, in full screen, and in the call panel of the person who shares.
+
+- The panel opens while the mouse is on the icon or the keyboard is there. A press keeps it
+  open, which is also the way on a phone. Escape or a press somewhere else closes it.
+- The first sentence says what to look at if the stream stutters: lost packets, a connection
+  or device that is too slow, or a long delay. Otherwise it says that this end looks fine.
+- The numbers are about the last 4 seconds. The app measures only while the panel is open.
+- It measures on this device and tells nobody. The panel shows no network addresses, and
+  nothing about the connections of other people.
+- For the person who shares under Wayland, the panel shows the viewers but no numbers yet,
+  because a program of its own sends that share.
+- A viewer can't see the losses between the person who shares and the server. So the panel
+  sends them to that person when their own end looks fine.
+
 ### Choosing what to share
 
 ![Choosing a screen or window, its resolution and its frame rate](desktop-choose-share.png)

@@ -100,8 +100,13 @@ void main() {
   });
 
   test('a picture has its own keys and says nothing about a person', () {
-    SentTrack picture(String owner) =>
-        (owner: owner, isAudio: false, isOpen: false, isTalking: false);
+    SentTrack picture(String owner) => (
+      owner: owner,
+      isAudio: false,
+      isOpen: false,
+      isTalking: false,
+      isSilent: false,
+    );
     Sender withPicture(Sender one, String owner) => Sender(
       identity: one.identity,
       name: one.name,

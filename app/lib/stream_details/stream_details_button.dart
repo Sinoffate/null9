@@ -170,12 +170,14 @@ class _Numbers extends StatelessWidget {
 
   static String _share(double part) {
     final percent = part * 100;
-    return percent > 0 && percent < 0.1
+    if (percent == 0) return '0%';
+    return percent < 0.1
         ? 'Less than 0.1%'
         : '${percent.toStringAsFixed(percent < 10 ? 1 : 0)}%';
   }
 
-  static String _time(Duration time) => '${time.inMilliseconds} ms';
+  static String _time(Duration time) =>
+      time.inMilliseconds < 1 ? 'Less than 1 ms' : '${time.inMilliseconds} ms';
 
   String get _advice {
     final isMine = details.isMine;
