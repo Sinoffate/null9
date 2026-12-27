@@ -402,11 +402,7 @@ void TakeRest(Encoder* encoder, size_t sent, std::vector<Frame>* frames) {
   const auto until = Clock::now() + std::chrono::seconds(1);
   while (frames->size() < sent && Clock::now() < until) {
     Frame frame;
-    if (encoder->Take(&frame)) {
-      frames->push_back(std::move(frame));
-    } else {
-      std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
+    if (encoder->Take(&frame, std::chrono::milliseconds(1))) frames->push_back(std::move(frame));
   }
 }
 
@@ -426,7 +422,7 @@ void CheckPictures(ID3D11Device* device, const Open& open) {
     ID3D11Texture2D* target = nullptr;
     for (int attempt = 0; attempt < 100 && !target; ++attempt) {
       Frame frame;
-      while (encoder->Take(&frame)) frames.push_back(std::move(frame));
+      while (encoder->Take(&frame, {})) frames.push_back(std::move(frame));
       target = encoder->Target();
       if (!target) std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
@@ -504,7 +500,7 @@ void Measure(ID3D11Device* device, const Open& open, const Wanted& wanted, bool 
     std::this_thread::sleep_until(start + std::chrono::microseconds(1'000'000LL * i /
                                                                    wanted.frame_rate));
     Frame frame;
-    while (encoder->Take(&frame)) frames.push_back(std::move(frame));
+    while (encoder->Take(&frame, {})) frames.push_back(std::move(frame));
     // Halfway, as when the connection gets worse.
     if (i == count / 2) encoder->SetBitrate(wanted.kbps / 2);
     ID3D11Texture2D* const target = encoder->Target();

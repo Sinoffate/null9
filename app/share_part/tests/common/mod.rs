@@ -153,9 +153,12 @@ impl App {
         while !test.join("examples").is_dir() {
             assert!(test.pop(), "build the examples first");
         }
-        let mut command = Command::new(test.join("examples/made_up_picture"));
-        let mut part =
-            set(&mut command).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        Self::run(set(&mut Command::new(test.join("examples/made_up_picture"))))
+    }
+
+    /// Starts a share part, whichever one this is.
+    pub fn run(command: &mut Command) -> Self {
+        let mut part = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let output = BufReader::new(part.stdout.take().unwrap());
         let (to_test, from_part) = mpsc::channel();
         thread::spawn(move || {
@@ -175,18 +178,37 @@ impl App {
     }
 
     pub fn choose(&mut self) {
-        self.say(json!({ "start":
-            { "name": NAME, "cursor": true, "limits": limits(180) } }));
+        self.say_what();
         self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
     }
 
     /// Starts it and connects, with the first key in slot 0 but not in use.
     pub fn connect(room: &str) -> Self {
         let mut app = Self::start();
-        app.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
-        app.say(to_server(share_token(room)));
-        app.expect(json!({ "is": "connected" }));
+        app.join(room);
         app
+    }
+
+    /// The same, with a graphics card that encodes the pictures for so many seconds.
+    pub fn connect_with_card(room: &str, seconds: u32) -> Self {
+        let mut app = Self::start_with(|part| part.env("ENCODED_FOR", seconds.to_string()));
+        app.say_what();
+        app.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
+        app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+        app.join(room);
+        app
+    }
+
+    fn say_what(&mut self) {
+        self.say(json!({ "start":
+            { "name": NAME, "cursor": true, "limits": limits(180) } }));
+    }
+
+    /// Connects, with the first key in slot 0 but not in use.
+    pub fn join(&mut self, room: &str) {
+        self.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
+        self.say(to_server(share_token(room)));
+        self.expect(json!({ "is": "connected" }));
     }
 
     /// Says something and waits until it is confirmed.

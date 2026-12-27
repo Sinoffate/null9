@@ -8,6 +8,7 @@
 
 #include <d3d11.h>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -53,8 +54,8 @@ class Encoder {
   virtual ID3D11Texture2D* Target() = 0;
   // Encodes what was drawn into the last Target().
   virtual void Send(int64_t time_us, bool is_key) = 0;
-  // Gives the next frame that is done, in order. False if there is none yet.
-  virtual bool Take(Frame* frame) = 0;
+  // Gives the next frame that is done, in order. False if there is none after `patience`.
+  virtual bool Take(Frame* frame, std::chrono::microseconds patience) = 0;
   // For the pictures from now on. False if the encoder can't change it while it runs.
   virtual bool SetBitrate(int kbps) = 0;
   // What its maker calls it.

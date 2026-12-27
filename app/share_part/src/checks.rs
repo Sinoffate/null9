@@ -28,21 +28,34 @@ pub struct Checks {
     works: bool,
     is_announced: bool,
     waiting_since: Option<Instant>,
-    /// Set for a stream. Then the proof is due only once there was something to encrypt.
-    is_stream: bool,
+    /// Set if the pictures are encoded already. Then the proof is due only once there was
+    /// something to encrypt.
+    is_encoded: bool,
     /// The key frames that were given on while there was no proof.
     keys: u32,
 }
 
 impl Checks {
-    /// For a stream, whose key frames can be seconds apart.
-    pub fn of_stream() -> Self {
-        Self { is_stream: true, ..Self::default() }
+    /// For pictures that are encoded already, whose key frames can be seconds apart.
+    pub fn of_encoded() -> Self {
+        Self { is_encoded: true, ..Self::default() }
     }
 
-    /// A key frame of a stream goes to the media library now.
+    /// Whether the media library gets encoded pictures from now on, or encodes them itself.
+    /// That takes a new connection, so nothing goes out before the next one.
+    pub fn change_to(&mut self, is_encoded: bool) {
+        self.is_encoded = is_encoded;
+        self.disconnected();
+    }
+
+    /// Whether the media library has yet to prove that it encrypts what it gets.
+    pub fn needs_proof(&self) -> bool {
+        self.may_send() && !self.works
+    }
+
+    /// An encoded key frame goes to the media library now.
     pub fn gave_key_frame(&mut self, now: Instant) {
-        if !self.may_send() || self.works {
+        if !self.needs_proof() {
             return;
         }
         self.keys += 1;
@@ -74,7 +87,7 @@ impl Checks {
 
     /// The connection is gone. All checks start again with the next one.
     pub fn disconnected(&mut self) {
-        *self = Self { slot: self.slot, is_stream: self.is_stream, ..Self::default() };
+        *self = Self { slot: self.slot, is_encoded: self.is_encoded, ..Self::default() };
     }
 
     /// The slot to encrypt with. Nothing means the one without a key.
@@ -93,8 +106,8 @@ impl Checks {
     }
 
     fn changed(&mut self, now: Instant) -> bool {
-        if self.may_send() && !self.works {
-            if !self.is_stream {
+        if self.needs_proof() {
+            if !self.is_encoded {
                 self.waiting_since.get_or_insert(now);
             }
         } else {
@@ -237,10 +250,10 @@ mod tests {
     }
 
     #[test]
-    fn a_stream_needs_no_proof_before_its_second_key_frame() {
+    fn encoded_pictures_need_no_proof_before_its_second_key_frame() {
         let now = Instant::now();
         let much_later = now + PATIENCE * 10;
-        let mut checks = Checks::of_stream();
+        let mut checks = Checks::of_encoded();
         checks.use_slot(Some(3), now);
         checks.gave_key_frame(now);
         checks.may_start(now);
@@ -259,6 +272,24 @@ mod tests {
         checks.disconnected();
         checks.may_start(now);
         assert!(!checks.failed(much_later));
+    }
+
+    #[test]
+    fn sends_nothing_after_a_change_before_the_next_connection() {
+        let now = Instant::now();
+        for is_encoded in [true, false] {
+            let mut checks = working(now);
+            checks.change_to(is_encoded);
+            assert!(!checks.may_send());
+            // The old connection may still say something.
+            assert!(!checks.reported(true, now));
+            assert_eq!(checks.slot(), None);
+            checks.disconnected();
+            checks.may_start(now);
+            assert!(checks.needs_proof());
+            // Only the library itself makes key frames without being told.
+            assert_eq!(checks.failed(now + PATIENCE * 2), !is_encoded);
+        }
     }
 
     #[test]

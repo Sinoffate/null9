@@ -140,6 +140,57 @@ async fn connects_again_and_checks_everything_again() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn only_those_with_the_key_see_what_a_graphics_card_encoded() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let stranger = Viewer::join(&room, "stranger", &[(0, SECOND)]).await;
+    let mut app = App::connect_with_card(&room, 600);
+    app.wait(1).await;
+    assert_eq!(watcher.packets().await, 0);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    app.wait(2).await;
+    assert!(watcher.packets().await > 0);
+    assert_eq!((watcher.right(), stranger.right()), (0, 0));
+    // It is not encoded again.
+    assert_eq!(friend.size.load(Relaxed), 360);
+    // By itself, the card would make the next key frame after 20 seconds.
+    let late = Viewer::join(&room, "late", &[(0, FIRST)]).await;
+    late.sees_more().await;
+
+    // The same goes after a pause.
+    app.say(json!({ "use": { "slot": null } }));
+    app.wait(1).await;
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_encrypted_when_the_graphics_card_fails() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect_with_card(&room, 8);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+
+    app.expect(json!({ "is": "encoded_by", "encoder": "processor" }));
+    app.expect(json!({ "is": "lost" }));
+    friend.sees_it_leave().await;
+    app.say(to_server(share_token(&room)));
+    app.expect(json!({ "is": "connected" }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    // Now the media library encodes it, and makes it smaller.
+    assert_eq!(friend.size.load(Relaxed), 180);
+    assert_eq!((watcher.right(), friend.wrong.load(Relaxed)), (0, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn gives_the_picture_the_name_of_its_keys() {
     let room = room();
     let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;

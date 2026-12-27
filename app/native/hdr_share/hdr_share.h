@@ -15,7 +15,8 @@
 namespace hdr_share {
 
 enum class Answer {
-  // It is not on an HDR screen, or this can't capture it. Use the ordinary picture.
+  // It is not on an HDR screen and that matters, or this can't capture it. Use the ordinary
+  // picture.
   kUseOrdinary,
   // The first picture has not come yet.
   kWait,
@@ -32,6 +33,11 @@ class HdrShare {
   // Gives the newest picture to `take` if the answer is kNew. Never throws, unless `take`
   // does.
   virtual Answer Next(const std::function<void(const Planes&)>& take) = 0;
+  // The same, but the picture stays on the graphics card. It is there until the next call.
+  // When its device changes, the one before it is of no more use.
+  virtual Answer NextOnCard(const std::function<void(const OnCard&)>& take) = 0;
+  // Gives the last picture once more. False if it is gone, or there was none yet.
+  virtual bool Again(const std::function<void(const Planes&)>& take) = 0;
 
   // Windows' code for why it last failed, or 0.
   virtual int32_t failure() const = 0;
@@ -39,6 +45,8 @@ class HdrShare {
 
 struct Options {
   bool with_cursor = true;
+  // Also gives the pictures of ordinary screens, exactly as they are.
+  bool on_every_screen = false;
   // For tests, on computers without an HDR screen. If it is not 0, this also steps in there,
   // as if the screen could show this many nits, with white at 80.
   float test_peak = 0;

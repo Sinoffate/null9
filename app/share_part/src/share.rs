@@ -22,15 +22,19 @@ use tokio::sync::mpsc::{self, UnboundedReceiver};
 use tokio::sync::oneshot;
 use tokio::time::{interval, sleep, timeout};
 
+use crate::capture::{KeyFrames, Picture, Wanted};
 use crate::checks::{Checks, is_allowed, is_allowed_for_sound, shrink};
 use crate::obs::h264::Frame;
 use crate::obs::measure::Measure;
 use crate::obs::sound::{self, Pace};
 use crate::process;
-use crate::protocol::{KEY_SLOTS, Key, Limits, Report, Token, Why};
+use crate::protocol::{Encoder, KEY_SLOTS, Key, Limits, Report, Token, Why};
 
 /// How long the media server may take to agree on a codec.
 const AGREEING: Duration = Duration::from_secs(10);
+
+/// An encoder gets no lower goal than this. WebRTC asks for 0 when it wants a pause.
+const LEAST_KBPS: u32 = 100;
 
 /// As in docs/watch-keys.md, for the sound of every share.
 const SOUND_KBPS: u64 = 160;
@@ -52,15 +56,27 @@ struct State {
     /// The size that was captured first.
     size: Option<(u32, u32)>,
     outlet: Option<Outlet>,
-    /// Nothing if we make the pictures ourselves.
+    /// Set while the pictures are encoded already. Otherwise the media library does it.
+    encoded: Option<Encoded>,
+    /// What encodes them, as we told the app.
+    encoder: Encoder,
+    /// Nothing if we capture the pictures ourselves.
     stream: Option<Stream>,
 }
 
-/// What we know of a stream that is encoded already.
-struct Stream {
-    measure: Measure,
+/// What we know of pictures that are encoded already.
+#[derive(Default)]
+struct Encoded {
     /// Whether the last frame went on, so that the next one can build on it.
     goes_on: bool,
+    keys: KeyFrames,
+    /// What the media library thinks that the connection can take. Nothing before it says so.
+    kbps: Option<u32>,
+}
+
+/// What we know of a stream from OBS.
+struct Stream {
+    measure: Measure,
     is_held: bool,
     /// The same as for the picture, for its sound.
     sound_checks: Checks,
@@ -72,6 +88,8 @@ struct Outlet {
     encryptor: FrameCryptor,
     sender: RtpSender,
     source: NativeVideoSource,
+    /// Whether it takes pictures that are encoded already.
+    is_encoded: bool,
     sound: Option<FrameCryptor>,
 }
 
@@ -104,6 +122,74 @@ where
     }
 }
 
+impl State {
+    /// The connection, if every check has passed.
+    fn open(&self) -> Option<&Outlet> {
+        let takes = |outlet: &&Outlet| outlet.is_encoded == self.encoded.is_some();
+        self.outlet.as_ref().filter(takes).filter(|_| self.checks.may_send())
+    }
+
+    fn send_plain(&self, mut picture: I420Buffer) {
+        let Some(outlet) = self.open() else { return };
+        let size = (picture.width(), picture.height());
+        let sent = shrink(size.0, size.1, self.limits.height);
+        if sent != size {
+            picture = picture.scale(sent.0 as i32, sent.1 as i32);
+        }
+        outlet.source.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, picture));
+    }
+
+    /// `follows` says whether everything since the last frame is here.
+    fn send_encoded(
+        &mut self,
+        frame: &Frame,
+        size: (u32, u32),
+        follows: bool,
+        time: i64,
+        now: Instant,
+    ) {
+        let is_open = self.open().is_some();
+        let Some(encoded) = &mut self.encoded else { return };
+        // A frame that builds on one that never went out would only show a broken picture.
+        encoded.goes_on = is_open && (frame.is_key || encoded.goes_on && follows);
+        if !encoded.goes_on {
+            return;
+        }
+        if frame.is_key {
+            encoded.keys.came();
+            self.checks.gave_key_frame(now);
+        }
+        let Some(outlet) = &self.outlet else { return };
+        outlet.source.capture_encoded_frame(&EncodedVideoFrame {
+            codec: EncodedVideoCodec::H264,
+            payload: &frame.data,
+            // It takes 0 to mean now.
+            timestamp_us: time.max(1),
+            frame_type: if frame.is_key { EncodedFrameType::Key } else { EncodedFrameType::Delta },
+            resolution: VideoResolution { width: size.0, height: size.1 },
+            frame_metadata: None,
+        });
+    }
+
+    /// What we want from whoever captures from now on.
+    fn wanted(&mut self, now: Instant) -> Wanted {
+        let Limits { frame_rate, height, kbps } = self.limits;
+        let mut wanted = Wanted { frame_rate, height, kbps, key_frame: false };
+        let source = self.open().map(|outlet| outlet.source.clone());
+        let (Some(source), Some(encoded)) = (source, &mut self.encoded) else { return wanted };
+        if let Some(rate) = source.take_rate_control_request() {
+            encoded.kbps = Some((rate.target_bitrate_bps / 1000).try_into().unwrap_or(u32::MAX));
+        }
+        // It proves that it encrypts only once it gets something that it can use.
+        if source.take_keyframe_request() || !encoded.goes_on || self.checks.needs_proof() {
+            encoded.keys.need();
+        }
+        wanted.kbps = encoded.kbps.map_or(kbps, |now| now.clamp(LEAST_KBPS.min(kbps), kbps));
+        wanted.key_frame = encoded.keys.ask(now);
+        wanted
+    }
+}
+
 impl Share {
     /// A share of pictures that we capture.
     pub fn new(name: String, limits: Limits, report: Box<dyn Fn(Report) + Send + Sync>) -> Self {
@@ -115,12 +201,19 @@ impl Share {
             key_derivation_algorithm: KeyDerivationAlgorithm::HKDF,
             ..KeyProviderOptions::default()
         });
-        let state =
-            State { checks: Checks::default(), limits, size: None, outlet: None, stream: None };
+        let state = State {
+            checks: Checks::default(),
+            limits,
+            size: None,
+            outlet: None,
+            encoded: None,
+            encoder: Encoder::Processor,
+            stream: None,
+        };
         Self { name, keys, report, state: Mutex::new(state) }
     }
 
-    /// A share of pictures that are encoded already.
+    /// A share of a stream from OBS.
     pub fn of_stream(
         name: String,
         limits: Limits,
@@ -129,10 +222,10 @@ impl Share {
         let share = Self::new(name, limits, report);
         {
             let mut state = share.state();
-            state.checks = Checks::of_stream();
+            state.checks = Checks::of_encoded();
+            state.encoded = Some(Encoded::default());
             state.stream = Some(Stream {
                 measure: Measure::new(Instant::now()),
-                goes_on: false,
                 is_held: false,
                 sound_checks: Checks::default(),
                 sound: Pace::default(),
@@ -205,27 +298,39 @@ impl Share {
         self.state().size.is_some()
     }
 
-    /// Sends a captured picture, if every check has passed. Returns how many to capture in
-    /// a second from now on.
-    pub fn show(&self, mut picture: I420Buffer) -> u32 {
-        let size = (picture.width(), picture.height());
+    /// Sends a captured picture, if every check has passed.
+    pub fn show(&self, picture: Picture) -> Wanted {
+        let now = Instant::now();
         let mut state = self.state();
+        let (captured, encoder) = match &picture {
+            Picture::Plain(picture) => ((picture.width(), picture.height()), Encoder::Processor),
+            Picture::Encoded { captured, encoder, .. } => (*captured, *encoder),
+        };
+        if state.encoder != encoder {
+            state.encoder = encoder;
+            (self.report)(Report::EncodedBy { encoder });
+        }
+        let is_encoded = encoder != Encoder::Processor;
+        if state.encoded.is_some() != is_encoded {
+            // One track can't have both kinds. The connection ends, and the app gives us a
+            // token for the next one, which begins with every check.
+            state.encoded = is_encoded.then(Encoded::default);
+            state.checks.change_to(is_encoded);
+            self.apply(&state, false);
+        }
         if state.size.is_none() {
             // The desktop has looked at us by now, and no key or token is taken before this.
             process::hide_memory();
-            state.size = Some(size);
-            (self.report)(Report::Chosen { width: size.0, height: size.1 });
+            state.size = Some(captured);
+            (self.report)(Report::Chosen { width: captured.0, height: captured.1 });
         }
-        let Limits { frame_rate, height, .. } = state.limits;
-        let Some(outlet) = state.outlet.as_ref().filter(|_| state.checks.may_send()) else {
-            return frame_rate;
-        };
-        let sent = shrink(size.0, size.1, height);
-        if sent != size {
-            picture = picture.scale(sent.0 as i32, sent.1 as i32);
+        match picture {
+            Picture::Plain(picture) => state.send_plain(picture),
+            Picture::Encoded { frame, size, time, .. } => {
+                state.send_encoded(&frame, size, true, time, now);
+            }
         }
-        outlet.source.capture_frame(&VideoFrame::new(VideoRotation::VideoRotation0, picture));
-        frame_rate
+        state.wanted(now)
     }
 
     /// Leaves out all pictures of a stream, or goes on. False if this is no stream.
@@ -242,35 +347,25 @@ impl Share {
     pub fn pass(&self, frame: &Frame, size: (u32, u32), follows: bool, time: i64) -> Option<Why> {
         let now = Instant::now();
         let mut state = self.state();
-        let State { checks, limits, size: first, outlet, stream } = &mut *state;
-        let stream = stream.as_mut()?;
-        if let Some(why) = stream.measure.add(frame.data.len(), size, *limits, now) {
+        let limits = state.limits;
+        let stream = state.stream.as_mut()?;
+        let is_held = stream.is_held;
+        if let Some(why) = stream.measure.add(frame.data.len(), size, limits, now) {
             return Some(why);
         }
-        if first.is_none() {
+        if state.size.is_none() {
             // Before this, no viewer could show anything.
             if !frame.is_key {
                 return None;
             }
-            *first = Some(size);
+            state.size = Some(size);
             (self.report)(Report::Chosen { width: size.0, height: size.1 });
         }
-        let outlet = outlet.as_ref().filter(|_| checks.may_send() && !stream.is_held);
-        // A frame that builds on one that never went out would only show a broken picture.
-        stream.goes_on = outlet.is_some() && (frame.is_key || stream.goes_on && follows);
-        let outlet = outlet.filter(|_| stream.goes_on)?;
-        if frame.is_key {
-            checks.gave_key_frame(now);
+        if !is_held {
+            state.send_encoded(frame, size, follows, time, now);
+        } else if let Some(encoded) = &mut state.encoded {
+            encoded.goes_on = false;
         }
-        outlet.source.capture_encoded_frame(&EncodedVideoFrame {
-            codec: EncodedVideoCodec::H264,
-            payload: &frame.data,
-            // It takes 0 to mean now.
-            timestamp_us: time.max(1),
-            frame_type: if frame.is_key { EncodedFrameType::Key } else { EncodedFrameType::Delta },
-            resolution: VideoResolution { width: size.0, height: size.1 },
-            frame_metadata: None,
-        });
         None
     }
 
@@ -348,6 +443,7 @@ impl Share {
             }
             self.apply(&state, false);
             state.outlet = None;
+            state.encoded = state.encoded.is_some().then(Encoded::default);
         }
         // It may not answer any more.
         let _ = timeout(Duration::from_secs(1), room.close()).await;
@@ -400,6 +496,9 @@ impl Share {
                 },
                 () = sleep(Duration::from_millis(500)) => {}
             }
+            if self.has_changed() {
+                return Ended::Lost;
+            }
             if self.has_failed(sound.is_some()) {
                 return Ended::Wrong(Why::NotEncrypted);
             }
@@ -408,6 +507,12 @@ impl Share {
                 return Ended::Wrong(Why::WrongCodec);
             }
         }
+    }
+
+    /// Whether the pictures are now of a kind that the connection can't take.
+    fn has_changed(&self) -> bool {
+        let state = self.state();
+        state.outlet.as_ref().is_some_and(|outlet| outlet.is_encoded != state.encoded.is_some())
     }
 
     fn has_failed(&self, has_sound: bool) -> bool {
@@ -425,12 +530,12 @@ impl Share {
         name: &str,
         sound: Option<&str>,
     ) -> Result<(LocalVideoTrack, Option<SoundTrack>), Ended> {
-        let (size, limits, is_stream) = {
+        let (size, limits, is_encoded) = {
             let state = self.state();
-            (state.size.unwrap_or((1280, 720)), state.limits, state.stream.is_some())
+            (state.size.unwrap_or((1280, 720)), state.limits, state.encoded.is_some())
         };
         let (width, height) = shrink(size.0, size.1, limits.height);
-        let source = if is_stream {
+        let source = if is_encoded {
             NativeVideoSource::new_encoded(VideoResolution { width: size.0, height: size.1 })
         } else {
             // Until the first real picture, it makes black ones. The encryption drops those.
@@ -440,8 +545,8 @@ impl Share {
             LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source.clone()));
         let options = TrackPublishOptions {
             source: TrackSource::Screenshare,
-            video_codec: if is_stream { VideoCodec::H264 } else { VideoCodec::VP8 },
-            video_encoder: if is_stream {
+            video_codec: if is_encoded { VideoCodec::H264 } else { VideoCodec::VP8 },
+            video_encoder: if is_encoded {
                 VideoEncoderBackend::PreEncoded
             } else {
                 VideoEncoderBackend::Auto
@@ -476,7 +581,13 @@ impl Share {
         // It may have changed since we asked for the track.
         limit(&sender, state.limits);
         let encryptor_of_sound = sound.as_ref().map(|sound| sound.encryptor.clone());
-        state.outlet = Some(Outlet { encryptor, sender, source, sound: encryptor_of_sound });
+        let is_right = state.encoded.is_some() == is_encoded;
+        state.outlet =
+            Some(Outlet { encryptor, sender, source, is_encoded, sound: encryptor_of_sound });
+        if !is_right {
+            // The pictures changed while we connected.
+            return Err(Ended::Lost);
+        }
         let is_proved = state.checks.may_start(Instant::now());
         if let Some(stream) = state.stream.as_mut().filter(|_| sound.is_some()) {
             stream.sound_checks.may_start(Instant::now());
