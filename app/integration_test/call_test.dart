@@ -15,6 +15,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/call_room.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/encryption_status.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
@@ -600,6 +601,65 @@ void main() {
       );
     });
   });
+
+  group('a device that stalls is no encryption problem:', () {
+    testWidgets('the microphone', (tester) async {
+      await withStalled('source', () async {
+        await a.join(_access(0));
+        await b.join(_access(1));
+        await _until(
+          'both know that no sound comes',
+          () =>
+              a.me!.isSilent &&
+              b.me!.isSilent &&
+              (a.other?.isSilent ?? false) &&
+              (b.other?.isSilent ?? false),
+        );
+        expect(a.other!.isEncrypted || b.other!.isEncrypted, isFalse);
+        // Longer than the check of someone's encryption may take.
+        await Future<void>.delayed(const Duration(seconds: 6));
+        for (final one in [a, b]) {
+          expect(one.state.value.overdue, isEmpty);
+          expect(
+            EncryptionStatus.of(one.state.value).step,
+            isNot(anyOf(EncryptionStep.failing, EncryptionStep.encrypted)),
+          );
+        }
+      });
+      await _until(
+        'both hear each other',
+        () => [
+          a.me!,
+          a.other!,
+          b.me!,
+          b.other!,
+        ].every((person) => person.isEncrypted && !person.isSilent),
+      );
+    });
+
+    testWidgets('the speaker', (tester) async {
+      await bothJoin();
+      await withStalled('sink', () async {
+        var wasClosed = false;
+        void look() => wasClosed |= !a.other!.isEncrypted;
+        a.state.addListener(look);
+        await Future<void>.delayed(const Duration(seconds: 7));
+        expect(wasClosed, isFalse);
+        a.state.removeListener(look);
+        await b.leave();
+        await _until('b is gone', () => a.other == null);
+        await b.join(_access(1));
+        await Future<void>.delayed(const Duration(seconds: 5));
+      });
+      await _until(
+        'both hear each other',
+        () => a.other!.isEncrypted && b.other!.isEncrypted,
+      );
+      final before = await a.allEnergy();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      expect(await a.allEnergy(), greaterThan(before));
+    });
+  }, skip: !Platform.isLinux);
 
   testWidgets('packet sizes say nothing about the voice', (tester) async {
     Future<void> expectOneSize() async {
