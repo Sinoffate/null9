@@ -23,4 +23,5 @@ mod temporary;
 mod timeouts;
 mod upload_test;
 mod voice;
+mod watch;
 mod whispers;
