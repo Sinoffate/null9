@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../files/file_settings.dart';
 import '../notifications/app_notifications.dart';
+import '../profiles/person_picture.dart';
 import '../state/app_model.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
@@ -48,7 +49,15 @@ class Null9 extends StatelessWidget {
         data: MediaQuery.of(context).copyWith(
           textScaler: _Scaled(MediaQuery.textScalerOf(context), palette),
         ),
-        child: child!,
+        child: ListenableBuilder(
+          listenable: app,
+          child: child,
+          builder: (_, child) => ProfileScope(
+            session: app.session,
+            motion: settings.pictureMotion,
+            child: child!,
+          ),
+        ),
       ),
       home: ListenableBuilder(
         listenable: app,
