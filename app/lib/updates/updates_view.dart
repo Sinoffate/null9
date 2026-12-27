@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,6 +24,15 @@ class _UpdatesViewState extends State<UpdatesView> {
   String? _problem;
   bool _isChecking = false;
 
+  /// The newest stable version that the last check found.
+  AppVersion? _stable;
+
+  AppVersion get _version => _installed.first.version;
+
+  /// Whether to offer test versions. The test client can't choose.
+  bool get _getsTests =>
+      UpdateScope.maybeOf(context)?.getsTests(_version) ?? _version.isTest;
+
   @override
   void initState() {
     super.initState();
@@ -41,10 +51,16 @@ class _UpdatesViewState extends State<UpdatesView> {
       _newer = null;
     });
     List<Release>? newer;
+    AppVersion? stable;
     String? problem;
     try {
       final current = _installed.first.version;
-      newer = newerThan(current, await widget.source.fetch());
+      final releases = await widget.source.fetch(withTests: _getsTests);
+      newer = newerThan(current, releases);
+      stable = releases
+          .map((release) => release.version)
+          .where((version) => !version.isTest)
+          .firstOrNull;
     } on UpdateCheckException catch (error) {
       problem = error.message;
     }
@@ -52,8 +68,139 @@ class _UpdatesViewState extends State<UpdatesView> {
     setState(() {
       _isChecking = false;
       _newer = newer;
+      _stable = stable;
       _problem = problem;
     });
+  }
+
+  Future<void> _chooseTests(UpdateChecks checks, bool getsTests) async {
+    if (getsTests && !_version.isTest) {
+      final isSure = await _confirm(
+        title: 'Get test versions?',
+        text:
+            'They come out after every change, have faults, and may not work '
+            'with a server that was not updated.\n\n'
+            'They are also less protected. The keys for stable versions are kept '
+            'away from GitHub, and the one for test versions is not. Someone who '
+            'breaks into Null9’s GitHub account could send you a harmful test '
+            'version.',
+        yes: 'Get test versions',
+      );
+      if (!isSure || !mounted) return;
+    }
+    checks.chooseTests(getsTests);
+    setState(() {
+      _newer = null;
+      _stable = null;
+      _problem = null;
+    });
+  }
+
+  Future<void> _goBack(Updater updater, AppVersion oldest) async {
+    final isSure = await _confirm(
+      title: 'Go back to Null9 $_stable?',
+      text:
+          'It is older than what you have. Settings that only the newer version '
+          'knows may be lost, and you may have to sign in again. It may not work '
+          'with a server that is newer.\n\n'
+          'If you wait instead, Null9 offers you the next stable version when it '
+          'is out.',
+      yes: 'Go back',
+    );
+    if (isSure) await updater.download(backTo: oldest);
+  }
+
+  Future<bool> _confirm({
+    required String title,
+    required String text,
+    required String yes,
+  }) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(title),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 448),
+            child: Text(text),
+          ),
+          actions: [
+            OutlinedButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(yes),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  /// Lets the person choose between stable and test versions.
+  Widget _choice(UpdateChecks checks) {
+    // Android takes no version that is signed with another key.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text(
+          'You get ${_version.isTest ? 'test' : 'stable'} versions. To change to '
+          '${_version.isTest ? 'stable' : 'test'} ones, Android needs you to '
+          'remove Null9 and install the other version from $releasesPage. You '
+          'then sign in again.',
+        ),
+      );
+    }
+    return ListenableBuilder(
+      listenable: Listenable.merge([checks.updater]),
+      builder: (context, _) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Get test versions'),
+        subtitle: const Text('The newest changes early, with their faults'),
+        value: _getsTests,
+        // Not while one of the other kind is on its way.
+        onChanged:
+            (checks.updater?.phase ?? UpdatePhase.idle) == UpdatePhase.idle
+            ? (getsTests) => _chooseTests(checks, getsTests)
+            : null,
+      ),
+    );
+  }
+
+  /// For someone with a test version who wants stable ones, when none is newer.
+  Widget _waiting(Updater? updater) {
+    final oldest = oldestToGoBackTo(_installed);
+    final canGoBack =
+        updater != null &&
+        !updater.isAndroid &&
+        oldest != null &&
+        _stable != null &&
+        _stable!.compareTo(oldest) >= 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Semantics(
+          liveRegion: true,
+          child: const Text(
+            'No newer stable version is out. You keep this test version until '
+            'there is one.',
+          ),
+        ),
+        if (canGoBack)
+          _UpdateSteps(
+            updater,
+            newest: _stable!,
+            idle: [
+              OutlinedButton(
+                onPressed: () => _goBack(updater, oldest),
+                child: Text('Go back to $_stable now'),
+              ),
+            ],
+          ),
+      ],
+    );
   }
 
   @override
@@ -100,10 +247,13 @@ class _UpdatesViewState extends State<UpdatesView> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Check when Null9 starts'),
-              subtitle: const Text('At most once a day'),
+              subtitle: Text(
+                _getsTests ? 'At most once an hour' : 'At most once a day',
+              ),
               value: checks.isOn ?? false,
               onChanged: (isOn) => checks.isOn = isOn,
             ),
+          if (checks != null) _choice(checks),
           if (_problem case final problem?) ...[
             const SizedBox(height: 16),
             Semantics(
@@ -116,13 +266,15 @@ class _UpdatesViewState extends State<UpdatesView> {
           ],
           if (newer != null) ...[
             const SizedBox(height: 16),
-            if (newer.isEmpty)
+            if (newer.isEmpty && _version.isTest && !_getsTests)
+              _waiting(checks?.updater)
+            else if (newer.isEmpty)
               Semantics(
                 liveRegion: true,
                 child: const Text('No newer version is out.'),
               )
             else
-              _NewerVersions(newer, checks?.updater),
+              _NewerVersions(newer, checks?.updater, withTests: _getsTests),
           ],
           const SizedBox(height: 32),
           Semantics(
@@ -149,10 +301,11 @@ class _UpdatesViewState extends State<UpdatesView> {
 }
 
 class _NewerVersions extends StatelessWidget {
-  const _NewerVersions(this.releases, this.updater);
+  const _NewerVersions(this.releases, this.updater, {required this.withTests});
 
   final List<Release> releases;
   final Updater? updater;
+  final bool withTests;
 
   @override
   Widget build(BuildContext context) {
@@ -173,7 +326,21 @@ class _NewerVersions extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             if (updater case final updater?)
-              _UpdateSteps(updater, newest: releases.first.version)
+              _UpdateSteps(
+                updater,
+                newest: releases.first.version,
+                idle: [
+                  FilledButton(
+                    onPressed: () => updater.download(withTests: withTests),
+                    child: const Text('Update'),
+                  ),
+                  Text(
+                    updater.isAndroid
+                        ? 'Android asks you before anything changes.'
+                        : 'Nothing changes until you restart Null9.',
+                  ),
+                ],
+              )
             else ...[
               const Text('Get it from:'),
               const Text(releasesPage),
@@ -194,10 +361,13 @@ class _NewerVersions extends StatelessWidget {
 
 /// The button for the next step of an update, and how it is going.
 class _UpdateSteps extends StatelessWidget {
-  const _UpdateSteps(this.updater, {required this.newest});
+  const _UpdateSteps(this.updater, {required this.newest, required this.idle});
 
   final Updater updater;
   final AppVersion newest;
+
+  /// What to press before anything is downloaded.
+  final List<Widget> idle;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -215,17 +385,7 @@ class _UpdateSteps extends StatelessWidget {
             ),
           ),
         ...switch (updater.phase) {
-          UpdatePhase.idle => [
-            FilledButton(
-              onPressed: updater.download,
-              child: const Text('Update'),
-            ),
-            Text(
-              updater.isAndroid
-                  ? 'Android asks you before anything changes.'
-                  : 'Nothing changes until you restart Null9.',
-            ),
-          ],
+          UpdatePhase.idle => idle,
           UpdatePhase.downloading => [
             LinearProgressIndicator(
               value: updater.progress == 0 ? null : updater.progress,

@@ -78,6 +78,8 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- Choose on the Updates page whether you get stable versions, or test versions with the newest
+  changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
 
 ### For people who run a server

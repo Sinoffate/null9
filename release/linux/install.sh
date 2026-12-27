@@ -13,7 +13,7 @@ if [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 
-version=$(sed -n 's/.*"version":"\([0-9.]*\)".*/\1/p' "$here/data/flutter_assets/version.json")
+version=$(sed -n 's/.*"version":"\([0-9.]*\(-test\.[0-9]*\)\{0,1\}\)".*/\1/p' "$here/data/flutter_assets/version.json")
 if [ -z "$version" ]; then
   echo "This archive is not complete. Download it again." >&2
   exit 1

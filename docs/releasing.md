@@ -71,7 +71,9 @@ Never copy a `.key` or `.p12` file, or a password, to GitHub, a chat or a cloud 
 Put the other drive away now. Use these keys for nothing else.
 
 In the repository's settings, add a tag rule that lets only you create, change or delete
-tags such as `0.3.0`. A tag starts a release.
+tags such as `0.3.0`. A tag starts a release. Let the rule cover all tags, but add a target
+of the kind **Exclude by pattern** with `*-test.*`. Otherwise GitHub can't publish
+[test versions](#test-versions).
 
 ## Release a version
 
@@ -116,6 +118,25 @@ or someone you trust has explained it to you outside GitHub:
 ```sh
 git diff --no-index KEYS/sign.py release/sign.py
 ```
+
+## Test versions
+
+A test version such as `0.3.0-test.57` comes out by itself after every change to the app on
+`main`. The [Test builds](../.github/workflows/test-builds.yml) workflow signs it with keys
+that are only for that, as [decision 0009](decisions/0009-test-versions.md) explains.
+
+You make those keys once. This needs `gh`, `minisign` and `keytool`, but not your drives:
+
+```sh
+python3 -I release/make_test_keys.py
+```
+
+It opens a place for them in GitHub that only `main` can use, puts the private halves there,
+and leaves no copy on your computer. Then it prints one public line. Hand that over. It goes
+in `app/release-keys/test.pub` through a pull request. Until then, nothing is published.
+
+To replace the keys, do the same again. Everyone with a test version then has to install one
+by hand once.
 
 ## Replace a key
 
