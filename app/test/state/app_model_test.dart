@@ -6,6 +6,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/known_devices.dart';
+import 'package:null9/state/device_keys.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
@@ -124,40 +125,101 @@ void main() {
     Future<void> signIn() =>
         app.signIn(address, username: 'ann', password: 'long enough');
 
-    test('goes with the sign-in, whoever ends it', () async {
+    /// As the first call does.
+    Future<void> makeKey([String accountId = 'ann']) =>
+        DeviceKeys(deviceKey).of(address, accountId).save('the key');
+
+    Future<String?> key([String accountId = 'ann']) =>
+        DeviceKeys(deviceKey).of(address, accountId).load();
+
+    test('goes when the person signs out', () async {
       await app.start();
       await signIn();
-      await deviceKey.save('');
+      await makeKey();
       await app.signOut();
+      expect(deviceKey.saved, isNull);
       expect(deviceKey.wasSaved, isFalse);
+    });
 
+    test('also when the server is quicker to say so than to answer', () async {
+      await app.start();
       await signIn();
-      await deviceKey.save('');
+      await makeKey();
       await pumpEventQueue();
-      live.drop(4001);
+      api.onSignOut = () {
+        live.drop(4001);
+        return pumpEventQueue();
+      };
+      await app.signOut();
+      expect(app.session, isNull);
+      expect(app.notice, isNull);
+      expect(deviceKey.saved, isNull);
+    });
+
+    test('stays when only the server ends the sign-in', () async {
+      for (final code in [4001, 4002]) {
+        await app.start();
+        await signIn();
+        await makeKey();
+        await pumpEventQueue();
+        live.drop(code);
+        await pumpEventQueue();
+        expect(app.session, isNull);
+        expect(await key(), 'the key');
+        await signIn();
+        expect(await key(), 'the key');
+      }
+    });
+
+    test('goes when the person deletes the account here', () async {
+      await app.start();
+      await signIn();
+      await makeKey();
+      await app.session!.deleteAccount('long enough');
       await pumpEventQueue();
       expect(app.session, isNull);
-      expect(deviceKey.wasSaved, isFalse);
+      expect(deviceKey.saved, isNull);
     });
 
-    test('stays when the app starts again', () async {
-      await deviceKey.save('');
-      store.saved = SavedSession(address, 'old-token', FakeNull9Api.ann);
-      await app.start();
-      expect(deviceKey.wasSaved, isTrue);
-    });
-
-    test('of an earlier sign-in is not used for a new one', () async {
-      await deviceKey.save('');
+    test("of another account is neither used nor deleted", () async {
+      await makeKey('ben');
       await app.start();
       await signIn();
-      expect(deviceKey.wasSaved, isFalse);
+      expect(await key(), isNull);
+      await makeKey();
+      await app.signOut();
+      expect(await key(), isNull);
+      expect(await key('ben'), 'the key');
+    });
+
+    test(
+      'is the one that goes, whatever the server calls the person',
+      () async {
+        await app.start();
+        await signIn();
+        await makeKey();
+        await makeKey('ben');
+        api.account = const Account(id: 'ben', username: 'b', displayName: 'B');
+        app.session!.start();
+        await pumpEventQueue();
+        expect(app.session!.account.id, 'ben');
+        await app.signOut();
+        expect(await key(), isNull);
+        expect(await key('ben'), 'the key');
+      },
+    );
+
+    test('stays when the app starts again', () async {
+      await makeKey();
+      store.saved = SavedSession(address, 'old-token', FakeNull9Api.ann);
+      await app.start();
+      expect(await key(), 'the key');
     });
 
     test('is not left behind without a word', () async {
       await app.start();
       await signIn();
-      await deviceKey.save('');
+      await makeKey();
       deviceKey.isBroken = true;
       await app.signOut();
       expect(app.notice, contains('key could not be erased'));
@@ -187,6 +249,36 @@ void main() {
       await app.signOut();
       expect(list.saved, isNull);
       expect(app.notice, isNull);
+    });
+
+    test('also when the server is quicker to say so than to answer', () async {
+      api.onSignOut = () {
+        live.drop(4001);
+        return pumpEventQueue();
+      };
+      await app.signOut();
+      expect(app.session, isNull);
+      expect(list.saved, isNull);
+    });
+
+    test('of another account takes the key of that account with it', () async {
+      final keys = DeviceKeys(deviceKey);
+      await keys.of(address, 'ann').save('anns');
+      await keys.of(address, 'ben').save('bens');
+      live.drop(4001);
+      await pumpEventQueue();
+      api.account = const Account(
+        id: 'ben',
+        username: 'ben',
+        displayName: 'Ben',
+        isAdmin: false,
+      );
+      await signIn();
+      await app.knownDevices.deleteLeftBehind(
+        app.knownDevices.leftBehind.single,
+      );
+      expect(await keys.of(address, 'ann').load(), isNull);
+      expect(await keys.of(address, 'ben').load(), 'bens');
     });
 
     test('goes when the person deletes the account here', () async {

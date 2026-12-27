@@ -85,13 +85,14 @@ enum DeviceTrust {
   };
 }
 
-/// Our device key on one server, from signing in to signing out. So others can tell that
-/// the same device came back.
+/// Our device key for one account, until the person signs out. So others can tell that the
+/// same device came back.
 class CallDevices {
-  /// Without a [store], the key is gone once the app closes. [onProblem] runs before a
-  /// new key is made.
-  CallDevices({this._store, this._onProblem});
+  /// Without a [store], the key is gone once the app closes. The store is that of
+  /// [accountId]. [onProblem] runs before a new key is made.
+  CallDevices({this._accountId, this._store, this._onProblem});
 
+  final String? _accountId;
   final SecretStore? _store;
   final void Function(DeviceKeyProblem problem)? _onProblem;
   final _kept = <String, Future<CallDevice>>{};
@@ -99,8 +100,9 @@ class CallDevices {
 
   /// Our device for one call. Dispose it afterwards, with its unused key packages.
   Future<CallDevice> forCall(String identity) async {
-    // Only the first belongs to this sign-in. No honest server names us differently later.
-    final store = _kept.isEmpty && !_isDisposed ? _store : null;
+    // The server gives out the name. A false one must not replace the key that is saved.
+    final isOurs = identity.split(':').first == _accountId;
+    final store = isOurs && !_isDisposed ? _store : null;
     try {
       final device = await (_kept[identity] ??= _open(identity, store));
       return device.forCall();
@@ -129,35 +131,29 @@ class CallDevices {
     final device = CallDevice(identity: identity);
     if (_isDisposed) return device;
     try {
-      await store.save(_encode(identity, device));
-      // Signing out has already cleared the store, and must stay the last word.
-      if (_isDisposed) await store.clear();
+      await store.save(_encode(device));
     } on SecretStoreException {
       if (!_isDisposed) _onProblem?.call(DeviceKeyProblem.notKept);
     }
     return device;
   }
 
-  static String _encode(String identity, CallDevice device) {
+  static String _encode(CallDevice device) {
     final key = device.save();
     try {
-      return jsonEncode({'device': identity, 'key': base64Encode(key)});
+      return base64Encode(key);
     } finally {
       key.fillRange(0, key.length, 0);
     }
   }
 
-  /// Null if it is damaged, or belongs to another sign-in.
+  /// Null if it is damaged.
   static CallDevice? _decode(String identity, String saved) {
     Uint8List? key;
     try {
-      final json = jsonDecode(saved) as Map<String, Object?>;
-      if (json['device'] != identity) return null;
-      key = base64Decode(json['key'] as String);
+      key = base64Decode(saved);
       return CallDevice.load(identity: identity, saved: key);
     } on FormatException {
-      return null;
-    } on TypeError {
       return null;
     } on CallKeyError {
       return null;

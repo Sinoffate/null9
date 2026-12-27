@@ -441,31 +441,43 @@ too. The window behind the sign says so.
   works out who is talking from the sound it decrypted, so the media server can't light up
   the wrong person.
 - **Between calls:** two people can verify each other once instead of in every call, as
-  the next section says. This is designed, but not built yet.
+  the next section says.
 
 Each code group is five bytes of the exported secret, read as a big-endian number,
 modulo 100,000, with leading zeros.
 
 ## Verifying a person once
 
-Not built yet. This is the design for
-[#214](https://github.com/Sinoffate/null9/issues/214).
+How the pages for it look is in [the screens for encryption and verifying
+people](design/verify-screens.md).
 
 ### How long a device key lives
 
-Each sign-in has a device key of its own, made for its first call. The app never uses one
-key on two Null9 servers or for two accounts, so that nobody can link them.
+Each account on a device has a device key of its own, made for its first call. The app never
+uses one key on two Null9 servers or for two accounts, so that nobody can link them.
 
 | What happens | The device key | Who this person verified |
 | --- | --- | --- |
 | The app closes, or the device restarts | Stays | Stays |
 | The person signs out, or deletes the account | Deleted | Deleted |
-| The server ends the sign-in, also from another device or after 30 days without use | Deleted | Stays, kept for this account alone |
+| The server ends the sign-in, also from another device or after 30 days without use | Stays, kept for this account alone | Stays, kept for this account alone |
 | The app is installed again without its key store | Gone | Gone |
 
-After signing in again, the device has a new key, so others see a new device and verify it
-again. That is on purpose: a key that outlives its sign-in could be used by whoever has the
-device next. A server cannot make the app forget whom the person verified.
+After signing out and in again, the device has a new key, so others see a new device and
+verify it again. That is on purpose: whoever has the device next should not be able to use
+the old one.
+
+**A server can end a sign-in, but it can't make the app forget its key or whom the person
+verified.** It could otherwise make everyone verify this device again and again, until they
+stop looking closely, and then put its own device there. So when the same account signs in
+again on this device, others see the device that they know. The name that the server gives
+the app for a call does not matter either: if it is not the account that signed in, the app
+uses a key for that call only, and leaves the saved one alone.
+
+That has a price. Ending the sign-in of a lost device from another one does not delete the key
+on it. The key is of no use without signing in to the account again, but someone who can do
+that would look like the verified device. So people should also tell others to remove a lost
+device from their lists.
 
 The list of verified and seen devices is deleted only when the person signs out, deletes
 the account in this app, or clears it by hand. A message from the server is never enough: if
