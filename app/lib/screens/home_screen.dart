@@ -168,7 +168,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       case HotkeyAction.stopSound:
         unawaited(_board?.stop());
       case HotkeyAction.soundboard:
-        if (_isInFront) _toggleBoard();
+        if (_isInFront && _session.callChannel != null) _toggleBoard();
       case HotkeyAction.nextChannel:
         _openNeighbour(1);
       case HotkeyAction.previousChannel:

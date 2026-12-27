@@ -816,8 +816,8 @@ class LiveKitCallService implements CallService {
     await _applyVolumes();
   }
 
-  /// Whether a track carries sounds. The media server could say this of any track, so only
-  /// the sign and the volume may depend on it.
+  /// Whether a track carries sounds. The media server could say this of any track, so it
+  /// only decides how the app shows a track and how loud it is, never whether it is played.
   static bool _isSoundboard(TrackPublication publication) =>
       publication.name == SoundSender.trackName;
 

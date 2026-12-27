@@ -191,7 +191,7 @@ overlay, and a short sound plays, because the person is looking at a game.
 - Without permission to speak, or while muted by a moderator, the sounds are disabled and
   the reason is above them. After muting themselves, people can still play sounds.
 - Names of sounds are not sent to others.
-- The media server could change the mark for a sound, so only the sign and the volume
+- The media server could change the mark for a sound, so only the signs and the volume
   depend on it.
 - A sound can last 15 seconds, and its file can have 5 MB. WAV, OGG Vorbis and MP3 work.
 - Loud sounds are turned down to about the loudness of a voice when they are added.

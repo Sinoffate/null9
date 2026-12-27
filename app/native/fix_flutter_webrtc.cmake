@@ -286,7 +286,8 @@ replace_code([[
 ]])
 
 # The soundboard. Asking for a microphone with the name "null9-soundboard" gives a track
-# that carries only what packages/soundboard hands over here. No device is opened for it.
+# that carries only what packages/soundboard hands over here. While it is sent, WebRTC keeps
+# the microphone's device open, as in any call, but nothing from it gets into this track.
 replace_code([[
 void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
 ]] [[

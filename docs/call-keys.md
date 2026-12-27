@@ -400,7 +400,8 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   same key for that person. The same rules hold for it. It opens only after a press, and
   sends silence until encryption works. The server can't start a sound by unmuting it. The
   track has a name that marks it as a soundboard. The media server could change that name,
-  so only the "playing a sound" sign and the volume for soundboards depend on it.
+  so it only decides how the app shows and how loudly it plays the track, never whether it
+  may be played.
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 and anything marked unencrypted.
   LiveKit reports only when decryption starts or stops working. So when a receiver had

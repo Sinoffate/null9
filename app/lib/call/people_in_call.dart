@@ -1,7 +1,7 @@
 import 'call_service.dart';
 
-/// What someone sends. A soundboard is marked by the media server, so nothing but the sign
-/// and the volume may depend on [isSoundboard].
+/// What someone sends. The media server can mark anything as a soundboard, so
+/// [isSoundboard] must never decide whether something is played.
 typedef SentTrack = ({
   String owner,
   bool isAudio,
