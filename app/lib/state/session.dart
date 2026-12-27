@@ -633,6 +633,7 @@ class Session extends ChangeNotifier {
     ChannelKind kind, {
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    bool addsToGroup = false,
   }) async {
     final serverId = _serverId!;
     final id = await api.createChannel(
@@ -641,6 +642,7 @@ class Session extends ChangeNotifier {
       kind: kind,
       groupId: groupId,
       overrides: overrides,
+      addsToGroup: addsToGroup,
     );
     await _load(serverId);
     if (_isDisposed || _serverId != serverId) return;

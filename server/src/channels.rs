@@ -86,6 +86,7 @@ pub struct Create {
     #[serde(default)]
     overrides: Vec<Override>,
     /// Left out: follows the group, unless there are overrides or there is no group.
+    /// True with overrides: starts with a copy of the group's, changed by these.
     follows_group: Option<bool>,
     /// Makes a voice channel that goes away by itself.
     temporary: Option<temporary::Create>,
@@ -230,11 +231,12 @@ pub async fn create(
     };
     let follows_group =
         body.follows_group.unwrap_or(body.group_id.is_some() && body.overrides.is_empty());
-    if follows_group && (body.group_id.is_none() || !body.overrides.is_empty()) {
-        return invalid("A channel follows a group or has its own overrides, not both.");
+    if follows_group && body.group_id.is_none() {
+        return invalid("Only a channel in a group can follow one.");
     }
     // Overrides, or a choice not to use the group's.
-    let own = !body.overrides.is_empty() || (body.group_id.is_some() && !follows_group);
+    let changed = !body.overrides.is_empty();
+    let own = changed || (body.group_id.is_some() && !follows_group);
     if own && !held.contains(Permissions::MANAGE_ROLES) {
         return Err(Error::Forbidden("You do not have permission to do that."));
     }
@@ -274,6 +276,9 @@ pub async fn create(
         entry = entry.detail("temporary", true);
     }
     entry.add(&mut tx, &access).await?;
+    if changed {
+        overrides::stop_following(&mut tx, &[id]).await?;
+    }
     for change in &body.overrides {
         overrides::write(&mut tx, &access, Place::Channel(id), held, change).await?;
     }
@@ -286,7 +291,7 @@ pub async fn create(
         topic,
         position,
         kind: body.kind,
-        follows_group,
+        follows_group: follows_group && !changed,
         read_seq: 0,
         unread: 0,
         mentions: 0,
