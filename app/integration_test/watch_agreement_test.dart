@@ -18,6 +18,7 @@ import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/watch_agreement.dart';
 
+import 'plain_connection.dart';
 import 'test_server.dart';
 
 /// One person with a real connection and real keys, who may be in the call.
@@ -82,7 +83,11 @@ class _Person implements WatchHost {
   Future<void> join() async {
     final access = await server.access();
     room = Room();
-    await room!.connect(access.server, access.token);
+    await room!.connect(
+      access.server,
+      access.token,
+      connectOptions: plainConnection,
+    );
     call = await server.joinKeysOnly(device.forCall());
     await _until('they are in the call', () => call!.phase == KeyPhase.ready);
     watching.callChanged();

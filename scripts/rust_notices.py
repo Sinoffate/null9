@@ -38,6 +38,7 @@ KIT = ROOT / "app/share_part/kit"
 WITHOUT_A_LICENCE = {
     "anymap3": "anymap3",
     "bmrng": "bmrng",
+    "crc-catalog": "crc-catalog",
     "dart-sys": "dart-sys",
     "device-info": "livekit",
     "flutter_rust_bridge": "flutter_rust_bridge",
@@ -45,6 +46,7 @@ WITHOUT_A_LICENCE = {
     "hpke-rs": "hpke-rs",
     "hpke-rs-crypto": "hpke-rs",
     "hpke-rs-rust-crypto": "hpke-rs",
+    "is": "str0m",
     "libcrux-intrinsics": "libcrux",
     "libcrux-secrets": "libcrux",
     "libcrux-sha3": "libcrux",
@@ -67,6 +69,8 @@ WITHOUT_A_LICENCE = {
     "openmls_traits": "openmls",
     "pbjson": "pbjson",
     "pbjson-types": "pbjson",
+    "str0m-proto": "str0m",
+    "str0m-rust-crypto": "str0m",
     "tract-extra": "tract",
     "tract-transformers": "tract",
 }
