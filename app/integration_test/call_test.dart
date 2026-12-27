@@ -831,27 +831,29 @@ void main() {
     });
   });
 
-  testWidgets('hears someone who joined while the connection was away', (
+  testWidgets('gets back sound that was lost while the connection was away', (
     tester,
   ) async {
     await a.join(_access(0));
-    // The socket drops just as the server announces their sound.
+    // The kit drops a track that arrives while the connection is away. Whether it does
+    // depends on the timing, so the test loses the track itself.
     // ignore: invalid_use_of_internal_member
-    final signals = a.room!.engine.signalClient.events;
-    var isCut = false;
-    // ignore: invalid_use_of_internal_member
-    final stop = signals.on<SignalOfferEvent>((event) {
-      if (isCut || !event.sd.sdp!.contains('m=audio')) return;
-      isCut = true;
-      unawaited(a.room!.sendSimulateScenario(signalReconnect: true));
-    });
+    final connection = a.room!.engine.subscriber!.pc;
+    final receive = connection.onTrack!;
+    var isLost = false;
+    connection.onTrack = (event) {
+      if (isLost || event.track.kind != 'audio') return receive(event);
+      isLost = true;
+    };
     await b.join(_access(1));
-    await _until(
-      'both hear each other',
-      () => (a.other?.isEncrypted ?? false) && (b.other?.isEncrypted ?? false),
-    );
-    expect(isCut, isTrue);
-    await stop();
+    await _until('the sound is lost', () => isLost);
+    await _until('b hears a', () => b.other?.isEncrypted ?? false);
+    // Nothing else may bring it back.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(a.other?.isEncrypted, isFalse);
+
+    await a.room!.sendSimulateScenario(signalReconnect: true);
+    await _until('a hears b', () => a.other?.isEncrypted ?? false);
   });
 
   testWidgets('a rebuilt connection is checked again', (tester) async {
