@@ -148,7 +148,10 @@ cd deploy
 
 `docker build` is a step of its own because the builder in some Unraid versions is too
 old for `docker compose` to use. To update, run everything from `cd` on again, with
-`--force-recreate` added at the end.
+`--force-recreate` added at the end. Then [check that it keeps running](#check-that-it-keeps-running).
+
+Leave "Host access to custom networks" off in Unraid's Docker settings. It gives Unraid's
+address to a second network interface, and the media server then can't start.
 
 In Nginx Proxy Manager, add a proxy host:
 
@@ -174,7 +177,7 @@ docker exec NginxProxyManager curl -m 5 http://192.168.1.10:8480
 | --- | --- |
 | "This is a Null9 server." twice | Correct the proxy host. The scheme is `http`, not `https`, and the address is Unraid's own, not `127.0.0.1` |
 | The first one fails | Null9 isn't running. See `docker compose ps -a` and `docker compose logs caddy` |
-| Only the second one fails | The proxy may have an address of its own on your network. Turn on "Host access to custom networks" in Unraid's Docker settings |
+| Only the second one fails | The proxy may have an address of its own on your network. Put it on the bridge network instead. "Host access to custom networks" would help the proxy, but stops calls |
 
 The proxy's own reason is at the end of its `/data/logs/proxy-host-<number>_error.log`.
 "Wrong version number" there means that the scheme is `https`.
@@ -228,8 +231,20 @@ newer version needs, such as the one that apps need to agree on call keys.
 1. [Back up](#back-up-and-restore).
 2. Pick a quiet moment, because this ends calls in progress.
 3. Run the command for "Update" in the table above. On
-   [Unraid](#unraid-with-nginx-proxy-manager), run its own commands again instead, as described there.
-4. Open Updates in the server's settings, and check that the version is the new one.
+   [Unraid](#unraid-with-nginx-proxy-manager), run its own commands again instead, as
+   described there.
+4. [Check that it keeps running](#check-that-it-keeps-running), and that Updates in the
+   server's settings shows the new version.
+
+### Check that it keeps running
+
+About a minute after installing or updating, run `docker compose ps -a`. All four, `server`,
+`database`, `livekit` and `caddy`, should be "Up" for about a minute.
+
+If `livekit` says "Restarting" or only a few seconds, people can sign in and chat, but not
+join calls. `docker compose logs --tail 5 livekit` says why. "Address already in use" means
+that another program has the port, or that two network interfaces have the same address, as
+on Unraid with "Host access to custom networks" turned on.
 
 ### Say who runs it
 
