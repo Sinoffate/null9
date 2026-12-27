@@ -179,6 +179,8 @@ class _RoleEditorState extends State<_RoleEditor> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _isBusy = true);
     final name = _name.text.trim();
+    // The page follows changes by others, so this may be newer than when it opened.
+    final loaded = _role.permissions;
     try {
       await _session.api.permissions.updateRole(
         _session.serverId!,
@@ -187,21 +189,43 @@ class _RoleEditorState extends State<_RoleEditor> {
         permissions: _changes.isEmpty
             ? null
             : {
-                for (final permission in _role.permissions)
+                for (final permission in loaded)
                   if (_changes[permission] ?? true) permission,
                 for (final MapEntry(:key, :value) in _changes.entries)
                   if (value) key,
               },
+        expected: _changes.isEmpty ? null : loaded,
       );
       await _session.reload();
       _changes.clear();
       messenger.showSnackBar(const SnackBar(content: Text('Role saved.')));
     } on ApiException catch (error) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(problemText(_session, error))),
-      );
+      if (error.problem == ApiProblem.conflict) {
+        await _showAsItIsNow(messenger);
+      } else {
+        messenger.showSnackBar(
+          SnackBar(content: Text(problemText(_session, error))),
+        );
+      }
     }
     if (mounted) setState(() => _isBusy = false);
+  }
+
+  /// Drops what the person changed: they chose it for a role that is different now.
+  Future<void> _showAsItIsNow(ScaffoldMessengerState messenger) async {
+    await _session.reload();
+    if (mounted) {
+      _changes.clear();
+      _name.text = _session.roleOf(_role.id)?.name ?? _role.name;
+    }
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Someone else changed this role, so yours was not saved. This is how it '
+          'is now.',
+        ),
+      ),
+    );
   }
 
   Future<void> _delete() async {
