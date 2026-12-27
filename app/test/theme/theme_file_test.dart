@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui';
@@ -189,6 +190,23 @@ void main() {
   test('says when a theme needs a newer app', () {
     final later = changed((json) => json['null9_theme'] = 4);
     expect(() => read(later), refuses('newer version'));
+  });
+
+  test('unpacks every picture away from the thread that draws', () async {
+    // It packs so small that the file could be one without a picture.
+    const side = backdropSide;
+    final plain = pictured.copyWith(
+      picture: ThemePicture.check(
+        writeBackdrop(Uint8List(side * side * 4), side, side, bits: 0),
+      ),
+    );
+    final bytes = utf8.encode(writeTheme(plain));
+    expect(bytes.length, lessThan(largestPlainTheme));
+    // Only another thread gives this one time for its own events.
+    var hadTime = false;
+    Timer.run(() => hadTime = true);
+    expect(await readTheme(bytes), plain);
+    expect(hadTime, isTrue);
   });
 
   test('refuses a large file, without reading all of it', () async {

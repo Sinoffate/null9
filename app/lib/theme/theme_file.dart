@@ -35,7 +35,7 @@ String writeTheme(Look look) =>
 
 /// The first version of the file that has everything [look] uses.
 int _version(Look look) {
-  if (look.picture != null) return 3;
+  if (look.picture != null) return _pictureVersion;
   return look.scene != Scene.none || look.corners == Corners.raised ? 2 : 1;
 }
 
@@ -86,24 +86,37 @@ Future<List<int>> readThemeBytes(Stream<List<int>> parts) async {
 /// Reads a theme that may come from a stranger. Throws a [ThemeFileException]
 /// at anything that [writeTheme] would not have written.
 ///
-/// Reads a large one on a thread of its own, because unpacking a picture takes a while.
-Future<Look> readTheme(List<int> bytes) async =>
-    bytes.length > largestPlainTheme && bytes.length <= largestThemeFile
-    ? await Isolate.run(() => readThemeHere(bytes))
-    : readThemeHere(bytes);
+/// Reads one with a picture on a thread of its own, because unpacking that takes a while.
+/// The size of the file does not tell, as a plain picture packs very small.
+Future<Look> readTheme(List<int> bytes) async {
+  if (bytes.length > largestThemeFile) throw _tooLarge;
+  if (bytes.length <= largestPlainTheme) {
+    final json = _decode(bytes);
+    final hasPicture = json is Map && json['null9_theme'] == _pictureVersion;
+    if (!hasPicture) return themeFromJson(json);
+  }
+  return Isolate.run(() => readThemeHere(bytes));
+}
+
+/// The only version that can hold a picture.
+const _pictureVersion = 3;
+
+Object? _decode(List<int> bytes) {
+  try {
+    return jsonDecode(utf8.decode(bytes));
+  } on FormatException {
+    throw _notATheme;
+  }
+}
 
 /// The same, on this thread.
 Look readThemeHere(List<int> bytes) {
   if (bytes.length > largestThemeFile) throw _tooLarge;
-  try {
-    final theme = themeFromJson(jsonDecode(utf8.decode(bytes)));
-    if (theme.picture == null && bytes.length > largestPlainTheme) {
-      throw _tooLarge;
-    }
-    return theme;
-  } on FormatException {
-    throw _notATheme;
+  final theme = themeFromJson(_decode(bytes));
+  if (theme.picture == null && bytes.length > largestPlainTheme) {
+    throw _tooLarge;
   }
+  return theme;
 }
 
 Look themeFromJson(Object? json) {
@@ -132,7 +145,7 @@ Look themeFromJson(Object? json) {
     'corners',
     'text_size',
   });
-  final hasPicture = theme['null9_theme'] == 3;
+  final hasPicture = theme['null9_theme'] == _pictureVersion;
   final backdrop = hasBackdrop
       ? _fields(
           theme['backdrop'],

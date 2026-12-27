@@ -10,6 +10,15 @@ import 'package:null9/theme/theme_picture.dart';
 
 import '../fake_settings_store.dart';
 
+/// Another program can have the pictures open.
+class _BusyStore extends FakeSettingsStore {
+  bool isBusy = false;
+
+  @override
+  Future<Uint8List?> loadPicture(String id) async =>
+      isBusy ? null : await super.loadPicture(id);
+}
+
 void main() {
   final ember = Look.readyMade[2];
   final mine = ember.copyWith(name: 'Mine', corners: Corners.square);
@@ -56,6 +65,29 @@ void main() {
     expect(again.themes, [mine, ember.copyWith(name: 'One')]);
     expect(again.look, settings.look);
     expect(store.pictures.keys, [two.id]);
+  });
+
+  test('keep a picture that could not be read this time', () async {
+    final picture = ThemePicture.check(
+      writeBackdrop(Uint8List.fromList(List.filled(4, 9)), 1, 1, bits: 0),
+    )!;
+    final store = _BusyStore();
+    final pictured = mine.copyWith(picture: picture);
+    Settings(store).look = pictured;
+    await pumpEventQueue();
+
+    store.isBusy = true;
+    final without = Settings(store);
+    await without.load();
+    expect(without.look, mine);
+    // Any change writes the settings again.
+    without.saveTheme(ember);
+    await pumpEventQueue();
+
+    store.isBusy = false;
+    final again = Settings(store);
+    await again.load();
+    expect(again.look, pictured);
   });
 
   test('look for a picture only by an id of our own', () async {

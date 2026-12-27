@@ -243,7 +243,7 @@ class Settings extends ChangeNotifier {
       ];
     }
     // Only at the start, or "Undo" could bring back a theme whose picture is gone.
-    await _store.dropPicturesExcept(_keptPictures);
+    await _store.dropPicturesExcept({..._keptPictures, ..._unread.values});
     if (saved['choices'] case final Map<String, Object?> choices) {
       for (final MapEntry(:key, :value) in choices.entries) {
         if (value is bool || value is num || value is String) {
@@ -265,6 +265,10 @@ class Settings extends ChangeNotifier {
   /// The ids of pictures that the store has.
   final Set<String> _keptPictures = {};
 
+  /// The ids of pictures that could not be read this time, for example because another
+  /// program had the file open. Their themes keep them for the next start.
+  final Map<Look, String> _unread = {};
+
   /// Pictures are files of their own, because the settings are written at every change.
   /// [id] is that of the picture, if the theme has one.
   Future<Look?> _theme(Object? json, Object? id) async {
@@ -276,7 +280,11 @@ class Settings extends ChangeNotifier {
     }
     if (id is! String || !_isId.hasMatch(id)) return theme;
     final bytes = await _store.loadPicture(id);
-    final picture = bytes == null ? null : ThemePicture.kept(id, bytes);
+    if (bytes == null) {
+      _unread[theme] = id;
+      return theme;
+    }
+    final picture = ThemePicture.kept(id, bytes);
     if (picture == null) return theme;
     _keptPictures.add(id);
     return theme.copyWith(picture: picture);
@@ -317,7 +325,9 @@ class Settings extends ChangeNotifier {
         'look': _withoutPicture(_look),
         'themes': [for (final theme in _themes) _withoutPicture(theme)],
         'choices': _choices,
-        'pictures': [for (final look in looks) look.picture?.id],
+        'pictures': [
+          for (final look in looks) look.picture?.id ?? _unread[look],
+        ],
       });
       final hasFailed =
           !(await _savePictures(looks) && await _store.save(text));
