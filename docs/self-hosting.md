@@ -150,8 +150,23 @@ In Nginx Proxy Manager, add a proxy host:
 | SSL | Request a new certificate, and turn on Force SSL |
 | Custom Nginx configuration | `access_log off; proxy_read_timeout 20m;` |
 
-If it answers "502 Bad Gateway", the proxy may have an address of its own on your
-network. Then turn on "Host access to custom networks" in Unraid's Docker settings.
+If it answers "502 Bad Gateway", the proxy gets no answer from Null9. Ask Null9 from
+Unraid itself, and then from inside the proxy, with Unraid's own address and the name of
+your proxy's container:
+
+```sh
+curl http://127.0.0.1:8480
+docker exec NginxProxyManager curl -m 5 http://192.168.1.10:8480
+```
+
+| What you see | What to do |
+| --- | --- |
+| "This is a Null9 server." twice | Correct the proxy host. The scheme is `http`, not `https`, and the address is Unraid's own, not `127.0.0.1` |
+| The first one fails | Null9 isn't running. See `docker compose ps -a` and `docker compose logs caddy` |
+| Only the second one fails | The proxy may have an address of its own on your network. Turn on "Host access to custom networks" in Unraid's Docker settings |
+
+The proxy's own reason is at the end of its `/data/logs/proxy-host-<number>_error.log`.
+"Wrong version number" there means that the scheme is `https`.
 
 ## Reach it over Tailscale
 
