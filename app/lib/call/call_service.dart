@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
+import 'call_details.dart';
 import 'noise_removal.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
@@ -15,6 +16,9 @@ import 'watching.dart';
 /// library can be replaced.
 abstract interface class CallService {
   ValueListenable<CallState> get state;
+
+  /// How the connection does, about every second during a call. Null while there is none.
+  ValueListenable<CallDetails?> get connection;
 
   /// Joins unmuted, or muted if there is a [MicrophoneProblem]. Throws a [CallException] if it can't. Leaving in the
   /// meantime cancels it.
@@ -200,7 +204,6 @@ class CallState {
     this.microphoneProblem,
     this.isMicrophoneOpen = false,
     this.isForMusic = false,
-    this.delay,
     this.people = const [],
     this.shares = const [],
     this.overdue = const {},
@@ -230,8 +233,6 @@ class CallState {
   /// Whether the channel wants music, so that no noise is taken out.
   final bool isForMusic;
 
-  /// How long a packet takes to reach the server and come back, once known.
-  final Duration? delay;
   final List<CallPerson> people;
 
   /// What this person shares. In a test call also what the others share. Through a Null9

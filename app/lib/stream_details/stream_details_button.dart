@@ -5,6 +5,7 @@ import '../call/watching.dart';
 import '../screens/watch_parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
+import 'detail_parts.dart';
 import 'hover_panel.dart';
 
 /// Shows how the connection of a stream does, and who watches it.
@@ -58,8 +59,6 @@ class StreamDetailsButton extends StatelessWidget {
   );
 }
 
-const _heading = TextStyle(fontSize: 16, fontWeight: FontWeight.bold);
-
 /// Everyone who watches a stream, kept up to date.
 class StreamViewers extends StatelessWidget {
   const StreamViewers({
@@ -81,7 +80,7 @@ class StreamViewers extends StatelessWidget {
         children: [
           Semantics(
             header: true,
-            child: Text(viewersInWords(viewers.length), style: _heading),
+            child: Text(viewersInWords(viewers.length), style: detailHeading),
           ),
           if (viewers.isNotEmpty)
             ViewerRows(checks: session.codeChecks, viewers: viewers),
@@ -112,11 +111,11 @@ class _ConnectionState extends State<_Connection> {
       children: [
         Semantics(
           header: true,
-          child: const Text('Connection', style: _heading),
+          child: const Text('Connection', style: detailHeading),
         ),
         const SizedBox(height: 6),
         if (_details == null)
-          const _Words(
+          const DetailWords(
             'Null9 can\'t measure what you share on this system yet.',
           )
         else
@@ -128,8 +127,8 @@ class _ConnectionState extends State<_Connection> {
                 sharer: widget.sharer,
               ),
               null when news.connectionState == ConnectionState.waiting =>
-                const _Words('Measuring'),
-              null => _Words(
+                const DetailWords('Measuring'),
+              null => DetailWords(
                 isMine
                     ? 'Nothing is sent now. Your screen is sent only while '
                           'someone watches.'
@@ -142,42 +141,11 @@ class _ConnectionState extends State<_Connection> {
   }
 }
 
-class _Words extends StatelessWidget {
-  const _Words(this.text, {this.colour});
-
-  final String text;
-  final Color? colour;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: TextStyle(
-      fontSize: 14,
-      height: 1.4,
-      color: colour ?? context.palette.muted,
-    ),
-  );
-}
-
 class _Numbers extends StatelessWidget {
   const _Numbers({required this.details, required this.sharer});
 
   final StreamDetails details;
   final String? sharer;
-
-  static String _data(int kbps) =>
-      kbps < 1000 ? '$kbps kbps' : '${(kbps / 1000).toStringAsFixed(1)} Mbps';
-
-  static String _share(double part) {
-    final percent = part * 100;
-    if (percent == 0) return '0%';
-    return percent < 0.1
-        ? 'Less than 0.1%'
-        : '${percent.toStringAsFixed(percent < 10 ? 1 : 0)}%';
-  }
-
-  static String _time(Duration time) =>
-      time.inMilliseconds < 1 ? 'Less than 1 ms' : '${time.inMilliseconds} ms';
 
   String get _advice {
     final isMine = details.isMine;
@@ -223,7 +191,7 @@ class _Numbers extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _Words(
+        DetailWords(
           _advice,
           colour: details.trouble == null ? null : context.palette.warning,
         ),
@@ -236,14 +204,14 @@ class _Numbers extends StatelessWidget {
           ('Pictures per second', frameRate?.round().toString() ?? unknown),
           (
             details.isMine ? 'Data sent' : 'Data received',
-            kbps == null ? unknown : _data(kbps),
+            kbps == null ? unknown : dataInWords(kbps),
           ),
           (
             'Delay to the server and back',
-            roundTrip == null ? unknown : _time(roundTrip),
+            roundTrip == null ? unknown : timeInWords(roundTrip),
           ),
-          if (held != null) ('Held back to play evenly', _time(held)),
-          ('Lost on the way', lost == null ? unknown : _share(lost)),
+          if (held != null) ('Held back to play evenly', timeInWords(held)),
+          ('Lost on the way', lost == null ? unknown : partInWords(lost)),
           if (codec != null)
             (
               'Codec',
@@ -254,44 +222,12 @@ class _Numbers extends StatelessWidget {
               },
             ),
         ])
-          _Row(name: name, value: value),
+          DetailRow(name: name, value: value),
         if (frameRate != null && frameRate < 15 && details.trouble == null) ...[
           const SizedBox(height: 6),
-          const _Words('Fewer pictures are normal while little moves.'),
+          const DetailWords('Fewer pictures are normal while little moves.'),
         ],
       ],
     );
   }
-}
-
-class _Row extends StatelessWidget {
-  const _Row({required this.name, required this.value});
-
-  final String name;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => MergeSemantics(
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      // The value goes below the name where both don't fit, as with large text.
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        spacing: 16,
-        children: [
-          Text(
-            name,
-            style: TextStyle(fontSize: 14, color: context.palette.muted),
-          ),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 14,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }

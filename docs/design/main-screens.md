@@ -264,7 +264,7 @@ other screens, and the full call screen has a large hold-to-talk button.
 | --- | --- |
 | People in the call | The encryption group on the device, not the server's list. Anyone able to decrypt the call appears, even if the server says they are not there |
 | Talking, muted, deafened | Live state for everyone in the call |
-| Delay to the server | Measured by the app |
+| Ping, and more about the connection | Measured by the app |
 | Volume for each person | Kept on the device |
 | "Encrypted" | Every check in [call keys](../call-keys.md) passing, never a fixed label |
 | Call code, opened from the window behind "Encrypted" | All six groups of five digits |
@@ -348,6 +348,28 @@ text channel can stay open beside it, and people choose which one.
   "Stop streaming". Its chat stays beside the channel that the person reads.
 - "Encrypted" stands with the picture only. Above the chat it says that the server can read
   the chat and the title.
+
+### The details of the voice connection
+
+![The ping of a call and what is behind it](desktop-voice-details.png)
+
+The call panel shows the ping. It opens a panel with packet loss, jitter and data in both
+directions, how long sound is held back, and the codec. On a phone it is on the page of the
+call, because the panel has no room for it.
+
+- It opens and closes like the details of a stream, below.
+- The first sentence says what is wrong, or that the connection looks fine. The ping then
+  turns into a warning sign in another color: from 2% packet loss, a ping of 250 ms or a
+  jitter of 40 ms.
+- The numbers are about the last 10 seconds. They need a second of sound, so a direction in
+  which nobody talks has none.
+- Packet loss includes what was sent again in time, because voices come later when that
+  happens. The media library does not count that for received sound. The app then goes by
+  how often it asked for something again, which says too little when many packets in a row
+  get lost.
+- What others say can also get lost on their own way to the server. This device can't tell
+  that apart, and the sentence says so.
+- The app measures on this device and tells nobody. The panel shows no network addresses.
 
 ### The details of a stream
 
