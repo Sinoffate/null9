@@ -7,6 +7,7 @@ stays here.
 
 import base64
 import json
+import os
 import re
 import secrets
 import shutil
@@ -66,7 +67,7 @@ def protect():
 
 
 def keep_secret(name, value):
-    # Through the input, because other programs can see a command's arguments.
+    # Through the input, for the same reason as the password below.
     run("gh", "secret", "set", name, "--env", ENVIRONMENT, "-R", REPO, text=value)
 
 
@@ -83,7 +84,9 @@ def main():
         run(
             "keytool", "-genkeypair", "-keystore", folder / "test.p12", "-storetype", "PKCS12",
             "-alias", "null9", "-keyalg", "RSA", "-keysize", "4096", "-validity", "10000",
-            "-dname", "CN=Null9 test", "-storepass", password,
+            "-dname", "CN=Null9 test", "-storepass:env", "TEST_ANDROID_PASSWORD",
+            # Other programs can see a command's arguments.
+            env={**os.environ, "TEST_ANDROID_PASSWORD": password},
         )
         keep_secret("TEST_UPDATE_KEY", (folder / "test.key").read_text(encoding="utf-8"))
         keep_secret(
