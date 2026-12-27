@@ -61,6 +61,9 @@ class ReadMark {
   final int seq;
 }
 
+/// What someone closed in a call.
+typedef _Closed = ({bool isMuted, bool isDeafened});
+
 /// A call that could not be joined, or that ended by itself.
 typedef FailedCall = ({
   String serverId,
@@ -71,7 +74,13 @@ typedef FailedCall = ({
 
   /// Set if it is about encryption.
   CallTrouble? trouble,
+
+  /// What the person had closed in it.
+  _Closed? closed,
 });
+
+/// A call that was left, and what the person had closed in it.
+typedef _LeftCall = ({String serverId, String channelId, _Closed closed});
 
 /// Everything the app knows while someone is signed in, kept up to date live.
 class Session extends ChangeNotifier {
@@ -1033,6 +1042,31 @@ class Session extends ChangeNotifier {
   /// Changes whenever a call is joined or left.
   int _callAttempt = 0;
 
+  /// The channel whose call the server is being asked for.
+  String? _askedChannelId;
+
+  /// What this person had closed in the call that they are moving away from.
+  /// Kept until they are in the next one, however often they change their mind.
+  _Closed? _closed;
+
+  /// The same as of the last news from a call, for joining it again after it broke down.
+  _Closed? _lastClosed;
+
+  /// Whether this device is on its way into the call in [channel].
+  bool isJoining(Channel channel) =>
+      _askedChannelId == channel.id ||
+      _runningJoin != null && _callChannelId == channel.id;
+
+  /// Whether choosing [channel] would bring this person into its call. Not if
+  /// they are there, or on their way.
+  bool canJoin(Channel channel) =>
+      channel.kind == ChannelKind.voice &&
+      channel.may('connect') &&
+      !channel.isTakenOut &&
+      server?.timedOutUntil == null &&
+      _callChannelId != channel.id &&
+      !isJoining(channel);
+
   /// The voice channel that this device is in.
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);
 
@@ -1056,9 +1090,10 @@ class Session extends ChangeNotifier {
 
   void dismissCallNotice() => _sayOfCall(null);
 
-  void _sayOfCall(String? notice, {FailedCall? failed}) {
+  void _sayOfCall(String? notice, {FailedCall? failed, _LeftCall? left}) {
     callNotice = notice;
     failedCall = failed;
+    _left = left;
     notifyListeners();
   }
 
@@ -1074,49 +1109,84 @@ class Session extends ChangeNotifier {
     return channel != null && channel.may('connect') ? channel : null;
   }
 
-  /// Joins the call that went wrong again.
+  /// Joins the call that went wrong again, as muted or deafened as they were.
   Future<void> retryCall() async {
     final channel = callToRetry;
-    if (channel != null) await _joinIn(failedCall!.serverId, channel);
+    if (channel == null) return;
+    final failed = failedCall!;
+    _closed = failed.closed;
+    await _enter(failed.serverId, channel, left: _left);
   }
 
   /// Leaves the call and joins it again, so that every check starts anew. Whoever was muted
   /// stays muted.
   Future<void> rejoinCall() async {
-    final serverId = _callServerId;
     final channel = callChannel;
-    if (serverId == null || channel == null) return;
-    await _joinIn(serverId, channel, isMuted: calls.state.value.isMuted);
+    if (channel != null) await _enter(_callServerId, channel);
+  }
+
+  /// The call that this person left for the one that [callNotice] is about.
+  _LeftCall? _left;
+
+  /// The channel that they can go back to, or null.
+  Channel? get channelBefore {
+    final left = _left;
+    if (left == null || _callChannelId != null) return null;
+    final channel = _channel(_details[left.serverId], left.channelId);
+    return channel != null && channel.may('connect') ? channel : null;
+  }
+
+  /// Joins the call in [channelBefore] again, as muted or deafened as they were.
+  Future<void> goBack() async {
+    final channel = channelBefore;
+    if (channel == null) return;
+    final left = _left!;
+    _closed = left.closed;
+    if (_serverId != left.serverId) selectServer(left.serverId);
+    selectChannel(channel.id);
+    await _enter(left.serverId, channel);
   }
 
   /// Joins the call in [channel]. If that does not work out, [callNotice] says
   /// why, because the person may have gone elsewhere in the meantime.
-  Future<void> joinCall(Channel channel) async {
-    if (_serverId case final serverId?) await _joinIn(serverId, channel);
-  }
+  ///
+  /// Someone who moves here from another call stays as muted or deafened as they
+  /// were. The server can refuse before they have left that call.
+  Future<void> joinCall(Channel channel) => _enter(_serverId, channel);
 
-  Future<void> _joinIn(
-    String serverId,
+  /// [left] is the call to go back to if this fails, unless they leave another one for it.
+  Future<void> _enter(
+    String? serverId,
     Channel channel, {
-    bool isMuted = false,
+    _LeftCall? left,
   }) async {
+    if (serverId == null) return;
     _sayOfCall(null);
-    final problem = await _tryJoin(
+    final joining = _tryJoin(
       serverId,
       channel,
-      isMuted: isMuted || channel.isMutedHere,
+      isMuted: channel.isMutedHere,
+      onLeft: (call) => left = call,
     );
-    if (problem case (final message, final trouble)) {
-      _sayOfCall(
-        message,
-        failed: (
-          serverId: serverId,
-          channelId: channel.id,
-          wasIn: false,
-          trouble: trouble,
-        ),
-      );
-    }
+    final attempt = _callAttempt;
+    final problem = await joining;
+    // They left, or asked for another call since. That one speaks for itself.
+    if (problem == null || attempt != _callAttempt) return;
+    final closed = _isCallOpen ? null : _closed ?? _lastClosed;
+    if (!_isCallOpen) _closed = null;
+    final (message, trouble) = problem;
+    _sayOfCall(
+      message,
+      failed: (
+        serverId: serverId,
+        channelId: channel.id,
+        wasIn: false,
+        trouble: trouble,
+        closed: closed,
+      ),
+      // Joining the same one again is another button.
+      left: left?.channelId == channel.id ? null : left,
+    );
   }
 
   /// Answers with what went wrong, if anything did.
@@ -1124,9 +1194,10 @@ class Session extends ChangeNotifier {
     String? serverId,
     Channel channel, {
     bool isMuted = false,
+    void Function(_LeftCall call)? onLeft,
   }) async {
     try {
-      await _joinCall(serverId, channel, isMuted: isMuted);
+      await _joinCall(serverId, channel, isMuted: isMuted, onLeft: onLeft);
       return null;
     } on ApiException catch (error) {
       return (error.message, null);
@@ -1141,8 +1212,10 @@ class Session extends ChangeNotifier {
     String? serverId,
     Channel channel, {
     required bool isMuted,
+    void Function(_LeftCall call)? onLeft,
   }) async {
     _lostCall = null;
+    if (!_isCallOpen) _lastClosed = _closed;
     final attempt = ++_callAttempt;
     // Signing out, leaving or losing the channel can happen during any wait.
     // The microphone must not go live after that.
@@ -1151,7 +1224,17 @@ class Session extends ChangeNotifier {
         attempt != _callAttempt ||
         _channel(_details[serverId], channel.id) == null;
 
-    final grant = await api.joinCall(channel.id);
+    final CallGrant grant;
+    _askedChannelId = channel.id;
+    notifyListeners();
+    try {
+      grant = await api.joinCall(channel.id);
+    } finally {
+      if (attempt == _callAttempt) {
+        _askedChannelId = null;
+        notifyListeners();
+      }
+    }
     if (isOff()) return;
     final access = CallAccess.withCallKeys(
       server: grant.url,
@@ -1163,10 +1246,20 @@ class Session extends ChangeNotifier {
       throw const CallAccessException('The server gave a broken call token.');
     }
     if (_isCallOpen) {
+      final before = calls.state.value;
+      final now = (isMuted: before.isMuted, isDeafened: before.isDeafened);
+      // The next call may not have begun yet, and then only this has it.
+      final closed = _closed = before.phase == CallPhase.idle
+          ? _closed ?? now
+          : now;
+      if ((_callServerId, _callChannelId) case (final from?, final id?)) {
+        onLeft?.call((serverId: from, channelId: id, closed: closed));
+      }
       _endCall();
       await calls.leave();
       if (isOff()) return;
     }
+    final closed = _closed;
     _callServerId = serverId;
     _callChannelId = channel.id;
     _limitShare(grant.screenLimits);
@@ -1175,7 +1268,8 @@ class Session extends ChangeNotifier {
     try {
       await voice.join(
         access,
-        isMuted: isMuted,
+        isMuted: isMuted || (closed?.isMuted ?? false),
+        isDeafened: closed?.isDeafened ?? false,
         isCancelled: () => _runningJoin != join,
       );
     } on CallException {
@@ -1187,6 +1281,8 @@ class Session extends ChangeNotifier {
     // Leaving cancelled it. Leaving again could end a call joined since.
     if (_runningJoin != join) return;
     _runningJoin = null;
+    // From here on the state of the call has it.
+    _closed = null;
     // It can also end before this gets to know of it.
     _onCallState();
   }
@@ -1201,6 +1297,8 @@ class Session extends ChangeNotifier {
 
   Future<void> leaveCall() async {
     _callAttempt++;
+    _askedChannelId = null;
+    _closed = null;
     _lostCall = null;
     _endCall();
     await calls.leave();
@@ -1222,9 +1320,12 @@ class Session extends ChangeNotifier {
 
   void _onCallState() {
     _onMicrophone();
+    final state = calls.state.value;
+    if (state.phase != CallPhase.idle) {
+      _lastClosed = (isMuted: state.isMuted, isDeafened: state.isDeafened);
+    }
     // An older call can report its end while the next one is being joined.
     if (_runningJoin != null) return;
-    final state = calls.state.value;
     if (state.phase != CallPhase.idle || _callChannelId == null) return;
     if (state.notice case final notice?) {
       callNotice = notice;
@@ -1233,6 +1334,7 @@ class Session extends ChangeNotifier {
         channelId: _callChannelId!,
         wasIn: true,
         trouble: state.trouble,
+        closed: _lastClosed,
       );
     }
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
@@ -1335,6 +1437,7 @@ class Session extends ChangeNotifier {
     final joining = _tryJoin(serverId, channel, isMuted: true);
     if (wasOnScreen) selectChannel(toId);
     final problem = await joining;
+    if (!_isCallOpen) _closed = null;
     if (_callChannelId != toId && problem == null) return;
     _sayOfCall(
       problem == null

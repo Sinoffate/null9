@@ -15,6 +15,7 @@ import '../ui/device_picker.dart';
 import 'call_bar.dart' show canShare;
 import 'call_errors.dart';
 import 'hold_to_talk.dart';
+import 'join_call.dart';
 import 'microphone_note.dart';
 import 'parts.dart';
 import 'trust_sign.dart';
@@ -47,35 +48,23 @@ class VoiceView extends StatelessWidget {
   );
 }
 
-class _Join extends StatefulWidget {
+/// The way in for someone who looks at a channel without being in its call.
+class _Join extends StatelessWidget {
   const _Join({required this.session, required this.channel});
 
   final Session session;
   final Channel channel;
 
-  @override
-  State<_Join> createState() => _JoinState();
-}
-
-class _JoinState extends State<_Join> {
-  bool _isBusy = false;
-
   /// Whether a message above says that the encryption of this call did not work.
   bool get _hasError =>
-      widget.session.failedCall?.trouble != null &&
-      widget.session.callToRetry?.id == widget.channel.id;
-
-  Future<void> _join() async {
-    if (_isBusy) return;
-    setState(() => _isBusy = true);
-    await widget.session.joinCall(widget.channel);
-    if (mounted) setState(() => _isBusy = false);
-  }
+      session.failedCall?.trouble != null &&
+      session.callToRetry?.id == channel.id;
 
   @override
   Widget build(BuildContext context) {
-    final mayConnect = widget.channel.may('connect');
-    final other = widget.session.callChannel;
+    final mayConnect = channel.may('connect');
+    final other = session.callChannel;
+    final isBusy = session.isJoining(channel);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(28),
@@ -85,16 +74,15 @@ class _JoinState extends State<_Join> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 16,
             children: [
-              if (widget.session.server?.timedOutUntil case final until?)
+              if (session.server?.timedOutUntil case final until?)
                 TimeoutNote(until: until)
-              else if (widget.channel.isTakenOut)
+              else if (channel.isTakenOut)
                 Note(
                   text:
                       'A moderator took you out of this call. You can come '
                       'back when one lets you in, or after the call has ended.',
                   action: OutlinedButton(
-                    onPressed: () =>
-                        attempt(context, widget.session, () async {}),
+                    onPressed: () => attempt(context, session, () async {}),
                     child: const Text('Try again'),
                   ),
                 )
@@ -111,9 +99,11 @@ class _JoinState extends State<_Join> {
                   style: TextStyle(fontSize: 16, height: 1.5),
                 ),
                 FilledButton(
-                  onPressed: _isBusy ? null : _join,
+                  onPressed: isBusy
+                      ? null
+                      : () => joinCall(context, session, channel),
                   child: Text(
-                    _isBusy
+                    isBusy
                         ? 'Joining…'
                         : other == null
                         ? 'Join call'
@@ -121,7 +111,7 @@ class _JoinState extends State<_Join> {
                   ),
                 ),
               ],
-              CallLimits(session: widget.session, channel: widget.channel),
+              CallLimits(session: session, channel: channel),
             ],
           ),
         ),

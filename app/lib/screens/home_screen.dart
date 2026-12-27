@@ -24,6 +24,7 @@ import 'call_bar.dart';
 import 'call_errors.dart';
 import 'call_places.dart';
 import 'channel_list.dart';
+import 'join_call.dart';
 import 'parts.dart';
 import 'server_dialogs.dart';
 import 'search_view.dart';
@@ -184,6 +185,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pane = _Pane.channel;
   });
 
+  /// What a click on [channel] in the list does.
+  Future<void> _choose(Channel channel) async {
+    if (_session.canJoin(channel)) {
+      if (!await joinCall(context, _session, channel) || !mounted) return;
+    }
+    _open(channel);
+  }
+
+  void _goBackToCall() {
+    unawaited(_session.goBack());
+    _showChannel();
+  }
+
+  /// Shows [channel], and joins nothing.
   void _open(Channel channel) {
     _session.selectChannel(channel.id);
     _showChannel();
@@ -287,7 +302,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             if (_session.callNotice != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-                child: CallEnded(session: _session),
+                child: CallEnded(session: _session, onGoBack: _goBackToCall),
               ),
             BlockedNotes(session: _session),
             TrustNote(checks: _session.codeChecks),
@@ -523,7 +538,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               )
             : ChannelList(
                 session: _session,
-                onSelected: _open,
+                onSelected: _choose,
+                onShown: _open,
                 onThreads: () => _show(_Pane.threads),
                 onSettings: () => _openServerSettings(isPhone: true),
                 showSelection: false,
@@ -594,7 +610,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     )
                   : ChannelList(
                       session: _session,
-                      onSelected: _open,
+                      onSelected: _choose,
+                      onShown: _open,
                       onThreads: () => _show(_Pane.threads),
                       isInThreads: _pane == _Pane.threads,
                       onSettings: () => _openServerSettings(isPhone: false),

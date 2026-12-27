@@ -59,20 +59,26 @@ class FakeCallService implements CallService {
     CallAccess access, {
     bool microphoneOpen = true,
     bool isMuted = false,
+    bool isDeafened = false,
   }) async {
     if (joinError case final error?) throw error;
     joined = access;
-    state.value = CallState(phase: CallPhase.joining, isMuted: isMuted);
+    state.value = CallState(
+      phase: CallPhase.joining,
+      isMuted: isMuted || isDeafened,
+      isDeafened: isDeafened,
+    );
+    _wasMuted = isMuted;
     final leftBefore = leaveCount;
     await holdJoin?.future;
     if (leaveCount != leftBefore) return;
     isMicrophoneOpen = microphoneOpen;
     // The person can change these while joining.
-    final CallState(isMuted: muted, :isDeafened) = state.value;
+    final CallState(isMuted: muted, isDeafened: deafened) = state.value;
     state.value = CallState(
       phase: CallPhase.inCall,
       isMuted: muted || microphoneProblem != null,
-      isDeafened: isDeafened,
+      isDeafened: deafened,
       microphoneProblem: microphoneProblem,
       isMicrophoneOpen: microphoneOpen && !muted && microphoneProblem == null,
       people: const [me],

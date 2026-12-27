@@ -60,6 +60,33 @@ it, but not who is talking. Speech activity says a lot about a conversation, and
 the server would have to collect it and pass it on. The project owner can overrule
 this.
 
+### Joining a voice channel
+
+**Decided by the project owner, 2026-12-27:** a click on a voice channel joins it.
+
+| A click, a tap or Enter on | Does | Tooltip and screen reader |
+| --- | --- | --- |
+| A voice channel | Joins the call and shows the channel | "Join Workshop" |
+| Another one during a call | Moves there at once | "Move to Lounge" |
+| The channel of the call, also while joining | Only shows it, so a double click is harmless | "Show Workshop" |
+| A channel this person may not join | Shows it with the reason | "Show Workshop" |
+
+- **Only looking:** a right click, a long press on a phone, or the menu key on the channel
+  offers "Open without joining". Screen readers have it as an action of the channel. The
+  hotkeys for the next and previous channel also join nothing, and neither does moving the
+  focus or scrolling.
+- **Muted and deafened** stay so after a move. Someone who was deafened is also muted after
+  undeafening, until they unmute. Nothing opens a microphone that the person closed.
+- **A share asks first,** and nothing else does: "Stop sharing and move to Lounge?", with
+  "Move" and "Stay here". Enter stands for "Stay here", and a click beside the question
+  does nothing, so that neither a double click nor a second Enter answers it.
+- **If the server refuses,** the person stays in the call they are in and reads why. If the
+  move fails after that call was left, the message offers "Go back to Workshop".
+- The page of a channel keeps its "Join call" button for people who only look, or who left
+  the call.
+
+![The question before a move ends a share](desktop-move-while-sharing.png)
+
 ## Text channel
 
 ![Desktop window with channels, chat and an open thread](desktop-chat.png)
