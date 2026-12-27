@@ -19,9 +19,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 0.3.0-full-range-voice
-          path: fixed
-      - run: cp app/integration_test/{test_server,tabs_tmp_test}.dart fixed/app/integration_test/
+          ref: 9ec624d
+          path: before
+      - run: cp app/integration_test/{test_server,tabs_tmp_test,alone_tmp_test}.dart before/app/integration_test/
       - name: Add a sound cable
         shell: powershell
         run: |
@@ -50,7 +50,7 @@ jobs:
       - name: Get packages
         run: |
           (cd app && flutter pub get --enforce-lockfile)
-          (cd fixed/app && flutter pub get --enforce-lockfile)
+          (cd before/app && flutter pub get --enforce-lockfile)
       - name: Call
         run: |
           powershell -c "Get-Service postgres* | Set-Service -StartupType Manual -PassThru | Start-Service"
@@ -63,15 +63,22 @@ jobs:
           server/target/debug/null9-server > srv.log 2>&1 &
           lk/livekit-server --bind 127.0.0.1 --keys "$K: $S" > lk.log 2>&1 &
           powershell -c 'Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile("$pwd\sp.wav"); $s.Speak("The quick brown fox jumps over the lazy dog while seven wizards quickly mix a very strong potion for the king and all of his people"); $s.Dispose()'
-          powershell -c '$p = New-Object System.Media.SoundPlayer "$pwd\sp.wav"; $p.PlayLooping(); Start-Sleep 5000' &
           sleep 3
           export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="long enough password"
           root=$PWD status=0
-          for app in app fixed/app; do
-            echo "=== $app"
-            (cd $app && timeout 1500 flutter test integration_test/tabs_tmp_test.dart -d windows) > test.log 2>&1 || status=1
-            grep LOOK test.log || true
-            tail -50 test.log
+          for app in before/app app; do
+            for test in alone_tmp_test tabs_tmp_test; do
+              echo "=== $app $test"
+              player=
+              if [ $test = tabs_tmp_test ]; then
+                powershell -c '$p = New-Object System.Media.SoundPlayer "$pwd\sp.wav"; $p.PlayLooping(); Start-Sleep 5000' &
+                player=$!
+              fi
+              (cd $app && SPEECH="$(cygpath -w "$root/sp.wav")" timeout 1300 flutter test integration_test/$test.dart -d windows) > test.log 2>&1 || status=1
+              [ -z "$player" ] || kill $player || true
+              grep LOOK test.log | grep -v texts || true
+              tail -25 test.log
+            done
           done
           tail -5 srv.log
           exit $status
