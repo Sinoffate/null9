@@ -11,6 +11,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/streaming.dart';
 import 'package:null9/call/watching.dart';
+import 'package:null9/state/timeline.dart';
 
 import 'test_server.dart';
 import 'watch_person.dart';
@@ -114,7 +115,7 @@ void main() {
         await viewer.session.api.send(
           call.channel,
           body: 'Nice corner',
-          nonce: 'chat ${made.id}',
+          nonce: PendingMessage.newNonce(),
           threadRootId: made.id,
         );
         await until(

@@ -219,6 +219,27 @@ void main() {
     expect(watching.state.value.watched, isEmpty);
   });
 
+  testWatching('watches a stream of someone who is not in the call', (
+    tester,
+  ) async {
+    server
+      ..shares = {}
+      ..streams = {'hills': 'g', 'other': 'h'};
+    expect(watching.canWatchStream('here', 'gone'), isFalse);
+    expect(watching.canWatchStream('here', 'hills'), isTrue);
+    watching.watch('here', 'ben', streamId: 'hills');
+    await tester.pump();
+    welcome();
+    expect(shown().streamId, 'hills');
+    expect(shown().phase, WatchPhase.watching);
+  });
+
+  testWatching('finds out that a share is a stream', (tester) async {
+    server.streams = {'hills': 'g'};
+    await open(tester);
+    expect(shown().streamId, 'hills');
+  });
+
   testWatching('uses the connection of the call, and goes on after it', (
     tester,
   ) async {
