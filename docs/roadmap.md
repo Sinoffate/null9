@@ -35,9 +35,10 @@ starts alongside step 2.
 - **Screen sharing:** recommended settings when someone starts a share
   ([#29](https://github.com/Sinoffate/null9/issues/29)), watching a share without
   joining the voice channel ([#269](https://github.com/Sinoffate/null9/issues/269)),
-  streaming from OBS ([#310](https://github.com/Sinoffate/null9/issues/310)), and
-  shares of HDR screens that look right
-  ([#303](https://github.com/Sinoffate/null9/issues/303)).
+  streaming from OBS ([#310](https://github.com/Sinoffate/null9/issues/310)),
+  [streams](streams.md) without joining voice, with a chat
+  ([#322](https://github.com/Sinoffate/null9/issues/322)), and shares of HDR screens that
+  look right ([#303](https://github.com/Sinoffate/null9/issues/303)).
 - **Voice:** shorter gaps when a network loses packets in bursts
   ([#72](https://github.com/Sinoffate/null9/issues/72)).
 - **Hosting:** an optional way to reach the server over Tailscale, with no router ports
