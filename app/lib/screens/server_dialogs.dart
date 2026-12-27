@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../call/voice_sound.dart';
 import '../permissions/channel_access.dart';
 import '../permissions/invites_page.dart';
 import '../permissions/parts.dart' show problemText;
@@ -293,6 +294,7 @@ class _ChannelDialog extends StatefulWidget {
 class _ChannelDialogState extends State<_ChannelDialog> {
   final _name = TextEditingController();
   late ChannelKind _kind = widget.kind;
+  VoiceSound _sound = const VoiceSound();
   late ChannelAccess _access = widget.groupId == null
       ? ChannelAccess.first(widget.session)
       : ChannelAccess(groupId: widget.groupId);
@@ -324,6 +326,7 @@ class _ChannelDialogState extends State<_ChannelDialog> {
         groupId: _access.groupId,
         overrides: first.overrides,
         addsToGroup: first.addsToGroup,
+        sound: _kind == ChannelKind.voice ? _sound : null,
       );
       if (mounted) Navigator.pop(context);
     } on ApiException catch (error) {
@@ -401,6 +404,8 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             kind: _kind,
             value: _access,
             onChanged: (access) => setState(() => _access = access),
+            sound: _sound,
+            onSoundChanged: (sound) => setState(() => _sound = sound),
           ),
           if (_problem case final problem?) Problem(problem),
         ],

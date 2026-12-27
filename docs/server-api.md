@@ -160,7 +160,7 @@ everyone else, neither exists.
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `emoji`, `color`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
+`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
 `removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
 manage it. The
@@ -228,7 +228,7 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `follows_group`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
 | `group_updated` | Changed: `name` |
 | `channel_deleted`, `group_created`, `group_deleted` | `name`. When the server deletes an empty temporary channel, `by_server` is true |
 | `spacer_created`, `spacer_deleted` | `style`, `text` |
@@ -288,8 +288,8 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
+| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
 | `DELETE /channels/{channel}` | | `manage_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name` | `manage_channels` |
@@ -297,6 +297,12 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
+- `sound` says how apps send voices in a voice channel: `{ "mode": "voice", "kbps": 96 }`,
+  which is also what a new channel gets. `mode` is `voice` or `music`, and `kbps` is from 32
+  to 256, for each person who talks. Always send both. Apps use Opus for both modes, and
+  keep to a constant bitrate ([voice settings](voice-settings.md)). A change counts at once,
+  also in a call. Text channels have a `sound` that means nothing, and setting it answers
+  `400`. So does choosing one for a new temporary channel.
 - Managing a group takes seeing it, with one exception: someone whose roles leave out
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.

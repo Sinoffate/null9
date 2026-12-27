@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -71,6 +72,7 @@ ServerDetails serverWith({
   String name = 'nullHybrid',
   List<Role> roles = roles,
   ScreenLimits screenLimits = const ScreenLimits(),
+  VoiceSound sound = const VoiceSound(),
   int? maxViewers = 25,
   DateTime? timedOutUntil,
 }) => ServerDetails(
@@ -97,6 +99,7 @@ ServerDetails serverWith({
       kind: ChannelKind.voice,
       groupId: 'staff',
       followsGroup: true,
+      sound: sound,
       permissions: held,
     ),
     Channel(

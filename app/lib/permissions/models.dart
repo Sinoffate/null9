@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
 import '../api/models.dart';
+import '../call/voice_sound.dart';
 import '../theme/theme_file.dart';
 
 /// Permissions stay the names that the server uses, so that one this version of
@@ -307,6 +308,7 @@ class ChannelChange {
     this.look,
     this.followsGroup,
     this.after,
+    this.sound,
   }) : isMove = false,
        groupId = null;
 
@@ -316,7 +318,8 @@ class ChannelChange {
     : isMove = true,
       name = null,
       look = null,
-      topic = null;
+      topic = null,
+      sound = null;
 
   final String? name;
   final String? topic;
@@ -324,6 +327,7 @@ class ChannelChange {
   /// Its emoji and the color of its icon, each null for none.
   final ({String? emoji, Color? color})? look;
   final bool? followsGroup;
+  final VoiceSound? sound;
 
   /// Whether the channel drops its own permissions for those of its group.
   bool get isFollowing => followsGroup ?? false;
@@ -347,6 +351,7 @@ class ChannelChange {
     if (isMove) 'group_id': groupId,
     if (after case final after?) 'after': after.id,
     'follows_group': ?followsGroup,
+    'sound': ?sound?.toJson(),
   };
 }
 

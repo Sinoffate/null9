@@ -12,6 +12,7 @@ import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../call/share_support.dart';
+import '../call/voice_sound.dart';
 import '../permissions/models.dart';
 import '../profiles/profile_pictures.dart';
 import '../voice_input/voice_input.dart';
@@ -419,7 +420,21 @@ class Session extends ChangeNotifier {
         final old = _details[serverId];
         _details[serverId] = details;
         _watchTimeout(details);
-        if (serverId == _callServerId) _limitShare(details.screenLimits);
+        if (serverId == _callServerId) {
+          _limitShare(details.screenLimits);
+          if (callChannel case final channel?) {
+            final before = _channel(old, channel.id)?.sound;
+            if (before != null && before.mode != channel.sound.mode) {
+              // It changes what others hear of this person's room.
+              callNotice = channel.sound.isForMusic
+                  ? '${channel.name} is for music now. Noise removal is off, so '
+                        'others also hear the room you are in.'
+                  : '${channel.name} is for voice now. Noise removal works as '
+                        'you set it.';
+            }
+            unawaited(calls.setSound(channel.sound));
+          }
+        }
         _limitStream();
         _threads[serverId] = threads.threads;
         servers = [
@@ -807,6 +822,7 @@ class Session extends ChangeNotifier {
     ChannelKind kind, {
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
     bool addsToGroup = false,
   }) async {
     final serverId = _serverId!;
@@ -816,6 +832,7 @@ class Session extends ChangeNotifier {
       kind: kind,
       groupId: groupId,
       overrides: overrides,
+      sound: sound,
       addsToGroup: addsToGroup,
     );
     await _load(serverId);
@@ -1496,6 +1513,8 @@ class Session extends ChangeNotifier {
     _callServerId = serverId;
     _callChannelId = channel.id;
     _limitShare(grant.screenLimits);
+    // It can have changed since the person saw it.
+    unawaited(calls.setSound(callChannel!.sound));
     final join = _runningJoin = Object();
     notifyListeners();
     try {
