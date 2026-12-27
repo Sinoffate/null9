@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/null9_api.dart';
+import '../profiles/person_picture.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
@@ -385,7 +386,7 @@ class _PersonPickerState extends State<_PersonPicker> {
                           PickRow(
                             title: member.displayName,
                             detail: member.username,
-                            leading: Avatar(
+                            leading: PersonPicture(
                               id: member.id,
                               name: member.displayName,
                               size: 28,

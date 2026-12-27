@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call/voice_sound.dart';
 import '../screens/parts.dart';
+import '../screens/sound_picker.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'confirm_change.dart';
@@ -136,6 +138,14 @@ class PlaceMenu extends StatelessWidget {
           onPressed: () => _rename(context),
           child: Text(channel == null ? 'Rename' : 'Change name and topic'),
         ),
+        if (channel != null && channel.kind == ChannelKind.voice)
+          MenuItemButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => _SoundDialog(session: session, channel: channel),
+            ),
+            child: const Text('Change sound'),
+          ),
         if (channel != null && session.server!.groups.isNotEmpty)
           MenuItemButton(
             onPressed: () => moveToGroup(context, session, channel),
@@ -197,6 +207,42 @@ class _ChannelNameDialogState extends State<_ChannelNameDialog> {
     children: [
       LabelledField(label: 'Channel name', controller: _name, autofocus: true),
       LabelledField(label: 'What it is for', controller: _topic),
+    ],
+  );
+}
+
+class _SoundDialog extends StatefulWidget {
+  const _SoundDialog({required this.session, required this.channel});
+
+  final Session session;
+  final Channel channel;
+
+  @override
+  State<_SoundDialog> createState() => _SoundDialogState();
+}
+
+class _SoundDialogState extends State<_SoundDialog> {
+  late VoiceSound _sound = widget.channel.sound;
+
+  @override
+  Widget build(BuildContext context) => ActionDialog(
+    session: widget.session,
+    title: 'Change the sound of ${widget.channel.name}',
+    action: 'Save',
+    onAction: () async {
+      if (_sound == widget.channel.sound) return;
+      await widget.session.api.permissions.saveChannel(
+        widget.channel.id,
+        ChannelChange(sound: _sound),
+      );
+      await widget.session.reload();
+    },
+    children: [
+      SoundPicker(
+        value: _sound,
+        onChanged: (sound) => setState(() => _sound = sound),
+      ),
+      const Muted('People in the call switch at once.'),
     ],
   );
 }

@@ -18,6 +18,7 @@ constexpr int kPadding = 10;
 constexpr int kMargin = 24;
 constexpr int kStep = 16;
 constexpr UINT_PTR kTimer = 1;
+constexpr int kTicksUntilReport = 5;
 
 #ifndef WDA_EXCLUDEFROMCAPTURE
 #define WDA_EXCLUDEFROMCAPTURE 0x11
@@ -41,6 +42,7 @@ HWND g_window = nullptr;
 bool g_moving = false;
 bool g_hidden_from_capture = false;
 int g_ticks = 0;
+int g_report_in = 0;
 QUERY_USER_NOTIFICATION_STATE g_screen_state = QUNS_ACCEPTS_NOTIFICATIONS;
 
 void Say(const char* text) {
@@ -129,6 +131,44 @@ void StayOnTop() {
 // Windows calls this in our own process, so nothing is loaded into the game.
 void CALLBACK FrontChanged(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
   StayOnTop();
+  g_report_in = kTicksUntilReport;
+}
+
+bool IsAboveUs(HWND other) {
+  for (HWND window = GetWindow(g_window, GW_HWNDPREV); window;
+       window = GetWindow(window, GW_HWNDPREV)) {
+    if (window == other) return true;
+  }
+  return false;
+}
+
+// Some games go on top only after they came to the front. Only the window in front counts,
+// so that two overlays do not keep pushing each other down.
+void ComeBackOnTop() {
+  HWND front = GetForegroundWindow();
+  if (!front || !IsAboveUs(front)) return;
+  StayOnTop();
+  Say("The program in front went over the overlay. The overlay went back on top.");
+}
+
+// Reads only the place and the kind of the window, never its title or content.
+void ReportFront() {
+  if (g_report_in == 0 || --g_report_in > 0) return;
+  HWND front = GetForegroundWindow();
+  if (!front) return;
+  RECT area = {};
+  GetWindowRect(front, &area);
+  MONITORINFO monitor = {};
+  monitor.cbSize = sizeof(monitor);
+  GetMonitorInfoW(MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST), &monitor);
+  const RECT& screen = monitor.rcMonitor;
+  const bool fills = area.left <= screen.left && area.top <= screen.top &&
+                     area.right >= screen.right && area.bottom >= screen.bottom;
+  const bool on_top = (GetWindowLongPtrW(front, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+  std::printf("In front now: %s, %s. The overlay is %s it.\n",
+              fills ? "fills the screen" : "a window", on_top ? "stays on top" : "ordinary",
+              IsAboveUs(front) ? "UNDER" : "above");
+  std::fflush(stdout);
 }
 
 void MoveBy(int right, int down) {
@@ -184,6 +224,8 @@ void ReportScreenState() {
 void Tick() {
   g_ticks++;
   ReportScreenState();
+  if (IsWindowVisible(g_window)) ComeBackOnTop();
+  ReportFront();
   if (g_ticks % 3 != 0 || !IsWindowVisible(g_window)) return;
   g_people[1].talking = !g_people[1].talking;
   g_people[2].talking = !g_people[1].talking;

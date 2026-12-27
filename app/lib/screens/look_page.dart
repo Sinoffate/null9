@@ -242,13 +242,43 @@ class _LookPageState extends State<LookPage> {
           },
           onChanged: (size) => _change(_look.copyWith(textSize: size)),
         ),
-        // Not part of a theme, which people share with others.
+        // These are not part of a theme, which people share with others.
+        _Choice(
+          label: 'Moving profile pictures',
+          value: _settings.pictureMotion,
+          choices: {
+            PictureMotion.always: 'Always',
+            // A phone has no pointer, so there they move only in a profile.
+            PictureMotion.pointedAt:
+                Theme.of(context).platform == TargetPlatform.android
+                ? 'In a profile'
+                : 'Pointed at',
+            PictureMotion.never: 'Never',
+          },
+          onChanged: (motion) => _settings.pictureMotion = motion,
+        ),
+        Text(
+          MediaQuery.disableAnimationsOf(context)
+              ? 'Your system asks apps to move less, so they stay still.'
+              : 'They also move in an open profile, unless you choose Never.',
+          style: TextStyle(fontSize: 14, color: context.palette.muted),
+        ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Text('Show role colors'),
           subtitle: const Text("People's names have the color of their role."),
           value: _settings.showsRoleColours,
           onChanged: (isOn) => _settings.showsRoleColours = isOn,
+        ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show emoji and colors of channels'),
+          subtitle: const Text(
+            'Whoever manages a channel can choose them. Off shows every channel the '
+            'same.',
+          ),
+          value: _settings.showsChannelLooks,
+          onChanged: (isOn) => _settings.showsChannelLooks = isOn,
         ),
       ],
     );

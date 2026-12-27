@@ -70,7 +70,7 @@ const OTHERS: &str = "
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level
     channels: id server_id group_id name topic position created_at kind follows_group
-        emoji color
+        emoji color sound_mode sound_kbps
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
     invites: id code server_id created_at expires_at max_uses uses role_id
@@ -89,6 +89,7 @@ const OTHERS: &str = "
         screen_max_kbps away_channel_id away_minutes max_viewers
     sessions: id token_hash created_at last_used_at expires_at
     spacers: id server_id group_id position kind style text align
+    streams: message_id channel_id session_id ended_at
     temporary_channels: channel_id max_people last_joined_at
     thread_follows: root_id seq
     timeouts: server_id created_at until

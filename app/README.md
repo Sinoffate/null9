@@ -141,6 +141,10 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
   time and camera out of photos before they are sent, or has the person decide.
+- `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
+  picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
+  not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
+  check who someone is, use the plain `Avatar`, because anyone can copy a picture.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses

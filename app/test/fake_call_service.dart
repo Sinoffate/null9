@@ -6,6 +6,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/stream_details.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/watching.dart';
 
 /// Remembers what the person asked for, and shows what a test says.
@@ -84,6 +85,7 @@ class FakeCallService implements CallService {
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
+  VoiceSound sound = const VoiceSound();
   final volumes = <String, double>{};
 
   /// The code to compare with someone, by the id of their connection.
@@ -128,6 +130,7 @@ class FakeCallService implements CallService {
       isDeafened: deafened,
       microphoneProblem: microphoneProblem,
       isMicrophoneOpen: microphoneOpen && !muted && microphoneProblem == null,
+      isForMusic: sound.isForMusic,
       people: const [me],
       notPrivate: null,
     );
@@ -173,6 +176,7 @@ class FakeCallService implements CallService {
       maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
+      isForMusic: sound.isForMusic,
       delay: old.delay,
       people: people ?? old.people,
       shares: shares ?? old.shares,
@@ -235,6 +239,13 @@ class FakeCallService implements CallService {
             other,
       ],
     );
+  }
+
+  @override
+  Future<void> setSound(VoiceSound sound) async {
+    this.sound = sound;
+    // As in a real call, nothing changes on screen before there is one.
+    if (state.value.phase != CallPhase.idle) _change();
   }
 
   @override
