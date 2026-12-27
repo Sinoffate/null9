@@ -24,6 +24,10 @@ would warn us.
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland. The "Share part" workflow checks everything it brings in. See below |
 | WebRTC, prebuilt by LiveKit | `webrtc-a6e4448` | BSD 3-Clause, plus the licences of its parts | Not checked yet | In the Rust kit. We check the hash of the download, which the kit's own build doesn't |
 | libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it |
+| str0m | 0.26.0 | MIT or Apache 2.0 | None found | Receives the stream from OBS in the share part, on this computer only. LiveKit's kit can't give us frames without decoding them |
+| str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |
+| rcgen | 0.14.12 | MIT or Apache 2.0 | None found | Makes the certificate for that connection. Uses `ring`, which the Rust kit already brings in |
+| subtle | 2.6.1 | BSD 3-Clause | None found | Compares the password from OBS in constant time |
 | rand (Rust) | 0.9 | MIT or Apache 2.0 | None found | Overwrites old keys in the share part. The Rust kit already uses it |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
@@ -78,9 +82,13 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   The builds stop when
   a new version changes those files. Then check whether each fix is still needed.
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
-  sent. The
+  sent, sound has keys of its own, and all packets of sound have the same size. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a
   new one, check whether it is still needed, and run the tests in `app/share_part`.
+- **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to
+  make a certificate. The
+  [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the
+  share part makes the certificate itself with `rcgen`.
 - **`audioswitch` against its source.** Android's sound switching library comes from
   JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
   JitPack served on 2026-12-26. Nobody has compared that copy with its source code yet.

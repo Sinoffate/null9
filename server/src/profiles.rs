@@ -1,0 +1,182 @@
+//! What people show about themselves: their name, a few words and a picture. Only people
+//! who share a server with them can see it.
+
+use std::time::Duration;
+
+use axum::{
+    body::{self, HttpBody},
+    extract::Request,
+    response::{IntoResponse, Response},
+};
+use serde::{Deserialize, Serialize};
+use sqlx::{Postgres, Transaction};
+use tokio::time::timeout;
+use uuid::Uuid;
+
+use crate::{
+    App,
+    accounts::{self, Account},
+    auth::Caller,
+    error::{Error, Result, invalid},
+    events::{self, Event},
+    extract::{Json, Path},
+    files, members, png, text,
+};
+
+type State = axum::extract::State<App>;
+
+/// In bytes. Many web proxies refuse more than this unless told otherwise.
+const LARGEST_PICTURE: usize = 1_000_000;
+const SLOWEST_UPLOAD: Duration = Duration::from_secs(30);
+
+const CHANGED: Error = Error::Conflict("Your account was just changed. Try again.");
+
+#[derive(Deserialize)]
+pub struct Update {
+    display_name: Option<String>,
+    about: Option<String>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct Profile {
+    id: Uuid,
+    username: String,
+    display_name: String,
+    about: String,
+    picture: Option<Uuid>,
+}
+
+pub async fn show(app: State, caller: Caller, Path(user_id): Path<Uuid>) -> Result<Json<Profile>> {
+    let profile = sqlx::query_as(
+        "SELECT u.id, u.username, u.display_name, u.about, p.id AS picture
+         FROM users u LEFT JOIN pictures p ON p.user_id = u.id
+         WHERE u.id = $1 AND NOT u.being_deleted AND (u.id = $2 OR EXISTS (
+             SELECT FROM members a JOIN members b USING (server_id)
+             WHERE a.user_id = u.id AND b.user_id = $2))",
+    )
+    .bind(user_id)
+    .bind(caller.user_id)
+    .fetch_one(&app.db)
+    .await?;
+    Ok(Json(profile))
+}
+
+/// Changes the caller's name or what they say about themselves.
+pub async fn update(app: State, caller: Caller, Json(body): Json<Update>) -> Result<Json<Account>> {
+    let name = body.display_name.map(|n| text::name("The display name", &n, 40)).transpose()?;
+    let about = body.about.map(|a| text::about(&a)).transpose()?;
+    app.limits.profile_change(caller.user_id)?;
+    let mut change = Change::start(&app, caller).await?;
+    let changed = sqlx::query(
+        "UPDATE users SET display_name = coalesce($2, display_name), about = coalesce($3, about)
+         WHERE id = $1 AND (display_name <> $2 OR about <> $3)",
+    )
+    .bind(caller.user_id)
+    .bind(name)
+    .bind(about)
+    .execute(&mut *change.tx)
+    .await?;
+    let account = accounts::load(&mut change.tx, caller.user_id).await?;
+    if changed.rows_affected() > 0 {
+        change.save().await?;
+    }
+    Ok(Json(account))
+}
+
+/// Takes the picture itself, not JSON.
+pub async fn set_picture(app: State, caller: Caller, request: Request) -> Result<Json<Account>> {
+    let body = request.into_body();
+    // From `Content-Length`, which the web server then holds the app to.
+    if body.size_hint().exact().is_none_or(|size| size > LARGEST_PICTURE as u64) {
+        return invalid(format!("A picture can have at most {LARGEST_PICTURE} bytes."));
+    }
+    app.limits.profile_change(caller.user_id)?;
+    let image = timeout(SLOWEST_UPLOAD, body::to_bytes(body, LARGEST_PICTURE))
+        .await
+        .map_err(|_| Error::Invalid("The upload took too long.".into()))?
+        .map_err(|_| Error::Invalid("The upload was cut off.".into()))?;
+    if !png::is_ours(&image) {
+        return invalid("That is not a picture this server accepts.");
+    }
+    let mut change = Change::start(&app, caller).await?;
+    sqlx::query(
+        "INSERT INTO pictures (id, user_id, image) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id) DO UPDATE SET id = excluded.id, image = excluded.image",
+    )
+    .bind(Uuid::now_v7())
+    .bind(caller.user_id)
+    .bind(&image[..])
+    .execute(&mut *change.tx)
+    .await?;
+    let account = accounts::load(&mut change.tx, caller.user_id).await?;
+    change.save().await?;
+    Ok(Json(account))
+}
+
+/// Also succeeds without a picture, so that an app can safely try again.
+pub async fn remove_picture(app: State, caller: Caller) -> Result<Json<Account>> {
+    let mut change = Change::start(&app, caller).await?;
+    let removed = sqlx::query("DELETE FROM pictures WHERE user_id = $1")
+        .bind(caller.user_id)
+        .execute(&mut *change.tx)
+        .await?;
+    let account = accounts::load(&mut change.tx, caller.user_id).await?;
+    if removed.rows_affected() > 0 {
+        change.save().await?;
+    }
+    Ok(Json(account))
+}
+
+pub async fn picture(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Response> {
+    let image: Vec<u8> = sqlx::query_scalar(
+        "SELECT p.image FROM pictures p
+         WHERE p.id = $1 AND (p.user_id = $2 OR EXISTS (
+             SELECT FROM members a JOIN members b USING (server_id)
+             WHERE a.user_id = p.user_id AND b.user_id = $2))",
+    )
+    .bind(id)
+    .bind(caller.user_id)
+    .fetch_one(&app.db)
+    .await?;
+    let mut response = image.into_response();
+    files::only_save(response.headers_mut());
+    Ok(response)
+}
+
+/// A change to what others see of someone.
+struct Change {
+    tx: Transaction<'static, Postgres>,
+    user_id: Uuid,
+    servers: Vec<Uuid>,
+}
+
+impl Change {
+    /// Locks the person's servers and then the account, as everything else does. Until the
+    /// change is saved, the account can't be deleted and they can't join a server.
+    async fn start(app: &App, caller: Caller) -> Result<Self> {
+        let user_id = caller.user_id;
+        let mut tx = app.db.begin().await?;
+        let locked = members::lock_servers_of(&mut tx, user_id).await?;
+        let exists: Option<bool> = sqlx::query_scalar(
+            "SELECT true FROM users WHERE id = $1 AND NOT being_deleted FOR UPDATE",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        exists.ok_or(Error::Unauthorized("This account was deleted."))?;
+        let servers = members::servers_of(&mut tx, user_id).await?;
+        if servers.iter().any(|id| !locked.contains(id)) {
+            return Err(CHANGED);
+        }
+        Ok(Self { tx, user_id, servers })
+    }
+
+    /// Saves it, and tells everyone who can see it.
+    async fn save(mut self) -> Result<()> {
+        for server_id in self.servers {
+            events::emit(&mut self.tx, server_id, Event::MemberUpdated(self.user_id)).await?;
+        }
+        self.tx.commit().await?;
+        Ok(())
+    }
+}

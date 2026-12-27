@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Gets the two foreign parts of the share part into kit/, and checks their hashes.
+"""Gets the foreign parts of the share part into kit/, and checks their hashes.
 
-- LiveKit's Rust kit, with our small patch from patches/.
+- LiveKit's Rust kit, and the encryption for the connection from OBS, each with our small
+  patch from patches/.
 - The WebRTC library. Without this, the kit's own build downloads it unchecked.
 
 Run it before the first build, and after a change here or in patches/.
@@ -9,6 +10,7 @@ Run it before the first build, and after a change here or in patches/.
 
 import hashlib
 import io
+import platform
 import shutil
 import subprocess
 import sys
@@ -21,18 +23,26 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 KIT = HERE / "kit"
 
-# From the crates.io index, which Cargo.lock would hold if we did not patch it.
-KIT_VERSION = "0.15.0"
-KIT_URL = f"https://static.crates.io/crates/livekit/livekit-{KIT_VERSION}.crate"
-KIT_SHA256 = "fbf8598a862e3e47b872dc1352c0f532feac5e9904a11476d02d546f47d00b6f"
+# The version and hash of each patched crate. The hash is from the crates.io index, and
+# Cargo.lock would hold it if we did not patch the crate.
+CRATES = {
+    "livekit": ("0.15.0", "fbf8598a862e3e47b872dc1352c0f532feac5e9904a11476d02d546f47d00b6f"),
+    "str0m-rust-crypto": ("0.7.0", "298554811ee24adbfee0bf8628c2e220989543c83c55c3869437dc1f3a43e340"),
+}
 
 # The version that webrtc-sys names in WEBRTC_TAG, as downloaded on 2026-12-27.
 WEBRTC_TAG = "webrtc-a6e4448"
-WEBRTC_URL = (
-    "https://github.com/livekit/rust-sdks/releases/download/"
-    f"{WEBRTC_TAG}/webrtc-linux-x64-release.zip"
-)
-WEBRTC_SHA256 = "f132b5744dc5b3d0a4a5cf5e06b8331a0a71fc955e73901cacb9f0ca027031fa"
+WEBRTC_URL = f"https://github.com/livekit/rust-sdks/releases/download/{WEBRTC_TAG}"
+WEBRTC = {
+    "Linux": (
+        "linux-x64-release",
+        "f132b5744dc5b3d0a4a5cf5e06b8331a0a71fc955e73901cacb9f0ca027031fa",
+    ),
+    "Windows": (
+        "win-x64-release",
+        "464c2aff2ff84f78e08c205a21cff82ef093a2532cf0bd800bb34347a0f0360c",
+    ),
+}
 
 
 def download(url: str, sha256: str) -> bytes:
@@ -57,15 +67,14 @@ def replace(name: str, stamp: str, fill) -> None:
     mark.write_text(stamp)
 
 
-def main() -> None:
-    KIT.mkdir(exist_ok=True)
-    patch = HERE / "patches" / f"livekit-{KIT_VERSION}.patch"
+def get_crate(name: str, version: str, sha256: str) -> None:
+    patch = HERE / "patches" / f"{name}-{version}.patch"
 
-    def fill_livekit(folder: Path) -> Path:
-        data = download(KIT_URL, KIT_SHA256)
+    def fill(folder: Path) -> Path:
+        data = download(f"https://static.crates.io/crates/{name}/{name}-{version}.crate", sha256)
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
             archive.extractall(folder, filter="data")
-        source = folder / f"livekit-{KIT_VERSION}"
+        source = folder / f"{name}-{version}"
         # No fuzz: a patch that does not fit exactly must stop the build.
         subprocess.run(
             ["patch", "--strip=1", "--fuzz=0", "--batch", "--input", str(patch)],
@@ -74,15 +83,24 @@ def main() -> None:
         )
         return source
 
+    patch_hash = hashlib.sha256(patch.read_bytes()).hexdigest()
+    replace(name, f"{sha256} {patch_hash}", fill)
+
+
+def main() -> None:
+    KIT.mkdir(exist_ok=True)
+
+    webrtc, webrtc_sha256 = WEBRTC[platform.system()]
+
     def fill_webrtc(folder: Path) -> Path:
-        data = download(WEBRTC_URL, WEBRTC_SHA256)
+        data = download(f"{WEBRTC_URL}/webrtc-{webrtc}.zip", webrtc_sha256)
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             archive.extractall(folder)
-        return folder / "linux-x64-release"
+        return folder / webrtc
 
-    patch_hash = hashlib.sha256(patch.read_bytes()).hexdigest()
-    replace("livekit", f"{KIT_SHA256} {patch_hash}", fill_livekit)
-    replace("webrtc", WEBRTC_SHA256, fill_webrtc)
+    for name, (version, sha256) in CRATES.items():
+        get_crate(name, version, sha256)
+    replace("webrtc", webrtc_sha256, fill_webrtc)
 
 
 if __name__ == "__main__":

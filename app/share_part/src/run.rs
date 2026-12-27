@@ -1,8 +1,7 @@
 //! Runs one share: does what the app says, and ends when it should.
 
 use std::fs::File;
-use std::io::Write;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,8 +13,11 @@ use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::capture::Source;
+use crate::obs::receiver::{self, News};
 use crate::process;
-use crate::protocol::{Command, LONGEST_LINE, Message, Reader, Report, Settings, Token, Why};
+use crate::protocol::{
+    Command, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream, Token, Why,
+};
 use crate::share::{Ended, Share};
 
 /// How long the app may say nothing. It says that it is still there every second.
@@ -29,7 +31,7 @@ pub fn run(source: impl Source) -> ! {
     let Ok((from_app, to_app)) = process::take_pipes() else { process::end() };
     let Ok(runtime) = Runtime::new() else { process::end() };
     let session = Arc::new(Session {
-        to_app: Mutex::new(to_app.into()),
+        to_app: Mutex::new(to_app),
         runtime,
         share: OnceLock::new(),
         connection: Mutex::new(None),
@@ -62,10 +64,12 @@ impl Session {
     ///
     /// The commands about keys are done right here, so that a slow connection never keeps an
     /// old key in use, and the app's confirmation means what it says.
-    fn follow(self: &Arc<Self>, from_app: OwnedFd, source: impl Source) -> Option<Why> {
+    fn follow(self: &Arc<Self>, from_app: File, source: impl Source) -> Option<Why> {
         let mut lines = Lines::new(from_app);
         let mut reader = Reader::default();
         let mut source = Some(source);
+        // Set while we may still be told where to wait for OBS.
+        let mut may_open = false;
         loop {
             let message = match lines.next(SILENCE)? {
                 Ok(line) => reader.read(&line),
@@ -82,13 +86,28 @@ impl Session {
                     return Some(Why::Stopped);
                 }
                 (Command::Start(settings), None) => self.start(settings, source.take()?),
-                (Command::Connect { address, token, track }, Some(share))
-                    if share.has_picture() =>
-                {
-                    self.connect(address, token, track);
+                (Command::Receive(Stream { name, limits }), None) => {
+                    // The password comes next, and no desktop looks at us here.
+                    process::hide_memory();
+                    let _ = self.share.set(Share::of_stream(name, limits, self.reporter()));
+                    may_open = true;
                 }
-                (Command::Key { slot, key }, Some(share)) if share.has_picture() => {
-                    if !share.set_key(slot, &key) {
+                (Command::Open { port, password }, Some(_)) if may_open => {
+                    may_open = false;
+                    self.open(port, password);
+                }
+                (Command::Hold(is_held), Some(share)) => {
+                    if !share.hold(is_held) {
+                        return Some(Why::NotUnderstood);
+                    }
+                }
+                (Command::Connect { address, token, track, sound }, Some(share))
+                    if share.has_picture() && (sound.is_none() || share.is_stream()) =>
+                {
+                    self.connect(address, token, track, sound);
+                }
+                (Command::Key { slot, key, sound }, Some(share)) if share.has_picture() => {
+                    if !share.set_keys(slot, &key, sound.as_ref()) {
                         return Some(Why::NotEncrypted);
                     }
                 }
@@ -106,10 +125,39 @@ impl Session {
         }
     }
 
-    fn start(self: &Arc<Self>, settings: Settings, source: impl Source) {
+    fn reporter(self: &Arc<Self>) -> Box<dyn Fn(Report) + Send + Sync> {
         let session = self.clone();
-        let report = Box::new(move |report| session.tell(&report));
-        let _ = self.share.set(Share::new(settings.clone(), report));
+        Box::new(move |report| session.tell(&report))
+    }
+
+    /// Waits for OBS, and gives its stream on.
+    fn open(self: &Arc<Self>, port: u16, password: Password) {
+        let session = self.clone();
+        thread::spawn(move || {
+            let hears = session.clone();
+            let tell = Arc::new(move |news| match news {
+                News::Picture { frame, size, follows, time } => {
+                    let share = hears.share.get();
+                    let why = share.and_then(|share| share.pass(&frame, size, follows, time));
+                    if why.is_some() {
+                        hears.finish(why);
+                    }
+                }
+                News::Sound(samples) => {
+                    if let Some(share) = hears.share.get() {
+                        share.hear(&samples);
+                    }
+                }
+                News::Problem(what) => hears.tell(&Report::Problem { what }),
+            });
+            let why = receiver::run(port, &password, tell);
+            session.finish(Some(why));
+        });
+    }
+
+    fn start(self: &Arc<Self>, settings: Settings, source: impl Source) {
+        let share = Share::new(settings.name.clone(), settings.limits, self.reporter());
+        let _ = self.share.set(share);
         let session = self.clone();
         thread::spawn(move || {
             let shown = session.clone();
@@ -123,7 +171,13 @@ impl Session {
     }
 
     /// Connects to the media server, once any connection before this one is closed.
-    fn connect(self: &Arc<Self>, address: String, token: Token, track: String) {
+    fn connect(
+        self: &Arc<Self>,
+        address: String,
+        token: Token,
+        track: String,
+        sound: Option<String>,
+    ) {
         let mut connection = lock(&self.connection);
         let before = connection.take();
         let session = self.clone();
@@ -134,7 +188,7 @@ impl Session {
                 let _ = task.await;
             }
             let Some(share) = session.share.get() else { return };
-            match share.connect(&address, &token, &track, closing).await {
+            match share.connect(&address, &token, &track, sound.as_deref(), closing).await {
                 Ended::Closed => {}
                 Ended::Lost => session.tell(&Report::Lost),
                 Ended::Wrong(why) => session.tell(&Report::Ended { why }),
@@ -169,12 +223,12 @@ struct TooLong;
 
 /// Reads lines, and gives up when the app closes the pipe or says nothing.
 struct Lines {
-    pipe: OwnedFd,
+    pipe: File,
     buffer: Zeroizing<Vec<u8>>,
 }
 
 impl Lines {
-    fn new(pipe: OwnedFd) -> Self {
+    fn new(pipe: File) -> Self {
         // It never grows, so it never leaves a copy of a key behind.
         Self { pipe, buffer: Zeroizing::new(Vec::with_capacity(LONGEST_LINE + 1)) }
     }
@@ -195,12 +249,13 @@ impl Lines {
                 return Some(Err(TooLong));
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            if !process::wait_for_input(self.pipe.as_raw_fd(), left) {
+            if !process::wait_for_input(&self.pipe, left) {
                 return None;
             }
             let have = self.buffer.len();
             self.buffer.resize(LONGEST_LINE + 1, 0);
-            let count = process::read(self.pipe.as_raw_fd(), &mut self.buffer[have..]);
+            // An error means that the app has gone, too.
+            let count = self.pipe.read(&mut self.buffer[have..]).unwrap_or(0);
             self.buffer.truncate(have + count);
             if count == 0 {
                 return None;
@@ -213,9 +268,14 @@ impl Lines {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    type Owned = std::os::fd::OwnedFd;
+    #[cfg(target_os = "windows")]
+    type Owned = std::os::windows::io::OwnedHandle;
+
     fn pipe() -> (Lines, std::io::PipeWriter) {
         let (from, to) = std::io::pipe().unwrap();
-        (Lines::new(from.into()), to)
+        (Lines::new(Owned::from(from).into()), to)
     }
 
     const SHORT: Duration = Duration::from_millis(50);

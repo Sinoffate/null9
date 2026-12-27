@@ -1,0 +1,419 @@
+//! The app's side of the pipes, a media server, and someone else in the call.
+//!
+//! `LIVEKIT_SERVER` names the server program. Without it, the one on the path is used.
+
+// Each file of tests uses a part of this.
+#![allow(dead_code)]
+
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
+use std::sync::{Arc, OnceLock, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use futures_util::StreamExt;
+use livekit::e2ee::key_provider::{KeyDerivationAlgorithm, KeyProvider, KeyProviderOptions};
+use livekit::e2ee::{E2eeOptions, EncryptionType};
+use livekit::prelude::*;
+use livekit::webrtc::audio_stream::native::NativeAudioStream;
+use livekit::webrtc::prelude::*;
+use livekit::webrtc::stats::RtcStats;
+use livekit::webrtc::video_stream::native::NativeVideoStream;
+use livekit_token::{AccessToken, VideoGrants};
+use serde_json::{Value, json};
+use tokio::time::sleep;
+
+pub const NAME: &str = "user:session:share";
+/// What the picture must be called, so that viewers know its key.
+pub const TRACK: &str = "watch:group";
+pub const FIRST: [u8; 32] = [1; 32];
+pub const SECOND: [u8; 32] = [2; 32];
+
+/// The two tones of a stream's sound, one for each side, in hertz.
+pub const TONES: [f64; 2] = [400.0, 1000.0];
+
+/// Three free ports, so that several files of tests can run at once. The last one is for UDP.
+fn ports() -> [u16; 3] {
+    let [first, second] = [(); 2].map(|()| TcpListener::bind("127.0.0.1:0").unwrap());
+    let third = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addresses = [first.local_addr(), second.local_addr(), third.local_addr()];
+    addresses.map(|address| address.unwrap().port())
+}
+
+/// One media server for all tests of a file, each with its own room. It ends after the tests.
+#[allow(clippy::zombie_processes)]
+pub fn server() -> &'static str {
+    static ADDRESS: OnceLock<String> = OnceLock::new();
+    ADDRESS.get_or_init(|| {
+        // Another program can take a port before the server does. Then it ends at once.
+        let (server, port) = (0..5).find_map(|_| start_server()).expect("no media server");
+        // It must not outlive the tests, however they end.
+        let ids = [std::process::id().to_string(), server.id().to_string()];
+        let mut end = if cfg!(windows) {
+            let mut end = Command::new("powershell");
+            end.args(["-Command", &format!("Wait-Process {}; Stop-Process {}", ids[0], ids[1])]);
+            end
+        } else {
+            let mut end = Command::new("sh");
+            let wait = "while kill -0 $1 2>/dev/null; do sleep 0.5; done; kill -9 $2";
+            end.args(["-c", wait, "sh"]).args(ids);
+            end
+        };
+        end.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        format!("ws://127.0.0.1:{port}")
+    })
+}
+
+/// The server and its port, once it answers.
+fn start_server() -> Option<(Child, String)> {
+    let program = std::env::var("LIVEKIT_SERVER").unwrap_or("livekit-server".into());
+    let [port, tcp, udp] = ports().map(|port| port.to_string());
+    let mut server = Command::new(program)
+        .args(["--dev", "--bind", "127.0.0.1", "--port", &port])
+        .args(["--rtc.tcp_port", &tcp, "--udp-port", &udp])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("no media server: set LIVEKIT_SERVER");
+    let start = Instant::now();
+    while TcpStream::connect(format!("127.0.0.1:{port}")).is_err() {
+        if server.try_wait().unwrap().is_some() {
+            return None;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "the media server did not start");
+        thread::sleep(Duration::from_millis(50));
+    }
+    Some((server, port))
+}
+
+/// The command to connect, with a picture that has the name `TRACK`.
+pub fn to_server(token: impl Into<String>) -> Value {
+    json!({ "connect": { "address": server(), "token": token.into(), "track": TRACK } })
+}
+
+pub fn room() -> String {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    format!("room-{}", NEXT.fetch_add(1, Relaxed))
+}
+
+pub fn token(room: &str, name: &str, grants: VideoGrants) -> String {
+    AccessToken::with_api_key("devkey", "secret")
+        .with_identity(name)
+        .with_grants(VideoGrants { room_join: true, room: room.into(), ..grants })
+        .to_jwt()
+        .unwrap()
+}
+
+/// What the Null9 server gives a share part.
+pub fn share_token(room: &str) -> String {
+    token_for(room, &["screen_share"])
+}
+
+/// What it gives one that wants to send sound too, if the person may speak.
+pub fn token_with_sound(room: &str) -> String {
+    token_for(room, &["screen_share", "screen_share_audio"])
+}
+
+fn token_for(room: &str, sources: &[&str]) -> String {
+    let grants = VideoGrants {
+        can_publish: Some(true),
+        can_subscribe: Some(false),
+        can_publish_data: Some(false),
+        can_publish_sources: sources.iter().map(|source| source.to_string()).collect(),
+        ..VideoGrants::default()
+    };
+    token(room, NAME, grants)
+}
+
+pub fn hex(key: [u8; 32]) -> String {
+    key.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+pub fn limits(height: u32) -> Value {
+    json!({ "frame_rate": 30, "height": height, "kbps": 2000 })
+}
+
+/// The app's side of the pipes.
+pub struct App {
+    pub part: Child,
+    pub to_part: Option<ChildStdin>,
+    from_part: mpsc::Receiver<String>,
+    pub reports: VecDeque<Value>,
+    pub everything: Vec<String>,
+    n: u64,
+}
+
+impl App {
+    pub fn start_with(set: impl FnOnce(&mut Command) -> &mut Command) -> Self {
+        let mut test = std::env::current_exe().unwrap();
+        while !test.join("examples").is_dir() {
+            assert!(test.pop(), "build the examples first");
+        }
+        let mut command = Command::new(test.join("examples/made_up_picture"));
+        let mut part =
+            set(&mut command).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let output = BufReader::new(part.stdout.take().unwrap());
+        let (to_test, from_part) = mpsc::channel();
+        thread::spawn(move || {
+            for line in output.lines().map_while(Result::ok) {
+                let _ = to_test.send(line);
+            }
+        });
+        let to_part = part.stdin.take();
+        Self { part, to_part, from_part, reports: [].into(), everything: vec![], n: 0 }
+    }
+
+    /// Starts the share part and waits until something is chosen.
+    pub fn start() -> Self {
+        let mut app = Self::start_with(|command| command);
+        app.choose();
+        app
+    }
+
+    pub fn choose(&mut self) {
+        self.say(json!({ "start":
+            { "name": NAME, "cursor": true, "limits": limits(180) } }));
+        self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    }
+
+    /// Starts it and connects, with the first key in slot 0 but not in use.
+    pub fn connect(room: &str) -> Self {
+        let mut app = Self::start();
+        app.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
+        app.say(to_server(share_token(room)));
+        app.expect(json!({ "is": "connected" }));
+        app
+    }
+
+    /// Says something and waits until it is confirmed.
+    pub fn say(&mut self, command: Value) {
+        self.write(command);
+        let done = json!({ "is": "done", "n": self.n });
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !self.reports.contains(&done) {
+            assert!(self.read(deadline), "{done} is missing");
+        }
+        self.reports.retain(|report| *report != done);
+    }
+
+    pub fn write(&mut self, command: Value) {
+        self.n += 1;
+        let line = json!({ "n": self.n, "do": command });
+        writeln!(self.to_part.as_mut().unwrap(), "{line}").unwrap();
+    }
+
+    pub fn read(&mut self, deadline: Instant) -> bool {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(line) = self.from_part.recv_timeout(left) else { return false };
+        self.reports.push_back(serde_json::from_str(&line).unwrap());
+        self.everything.push(line);
+        true
+    }
+
+    /// Waits for the next report, which must be this one.
+    pub fn expect(&mut self, report: Value) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut beat = Instant::now();
+        while self.reports.is_empty() {
+            self.read(Instant::now() + Duration::from_millis(100));
+            assert!(Instant::now() < deadline, "{report} is missing");
+            if beat.elapsed() > Duration::from_secs(1) && self.to_part.is_some() {
+                beat = Instant::now();
+                self.say(json!("alive"));
+            }
+        }
+        assert_eq!(self.reports.pop_front().unwrap(), report);
+    }
+
+    /// Lets time pass, as an app that is still there.
+    pub async fn wait(&mut self, seconds: u32) {
+        for _ in 0..seconds {
+            self.say(json!("alive"));
+            sleep(Duration::from_secs(1)).await;
+        }
+    }
+
+    /// How long until the process has ended.
+    pub fn end(&mut self) -> Duration {
+        let start = Instant::now();
+        while self.part.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10), "it did not end");
+            thread::sleep(Duration::from_millis(20));
+        }
+        start.elapsed()
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = self.part.kill();
+        let _ = self.part.wait();
+    }
+}
+
+/// How loud a tone is in a tenth of a second of one side, from 0 to 1.
+fn loudness(samples: &[i16], side: usize, tone: f64) -> f64 {
+    let (mut x, mut y) = (0.0, 0.0);
+    let side = samples.iter().skip(side).step_by(2);
+    let count = side.len() as f64;
+    for (i, sample) in side.enumerate() {
+        let angle = std::f64::consts::TAU * tone * i as f64 / 48_000.0;
+        x += f64::from(*sample) * angle.cos();
+        y += f64::from(*sample) * angle.sin();
+    }
+    x.hypot(y) * 2.0 / count / 32768.0
+}
+
+/// Someone else in the call.
+pub struct Viewer {
+    room: Room,
+    pub keys: Option<KeyProvider>,
+    /// Pictures that look like the shared one, and others.
+    right: Arc<AtomicU32>,
+    pub wrong: Arc<AtomicU32>,
+    pub size: Arc<AtomicU32>,
+    /// Tenths of a second with both tones, each on its own side only, and with other sound.
+    tones: Arc<AtomicU32>,
+    pub noise: Arc<AtomicU32>,
+}
+
+impl Viewer {
+    /// With no keys at all, the viewer would show anything that is not encrypted.
+    pub async fn join(room: &str, name: &str, keys: &[(i32, [u8; 32])]) -> Self {
+        let provider = (!keys.is_empty()).then(|| {
+            KeyProvider::new(KeyProviderOptions {
+                key_ring_size: 17,
+                ratchet_window_size: 0,
+                key_derivation_algorithm: KeyDerivationAlgorithm::HKDF,
+                ..KeyProviderOptions::default()
+            })
+        });
+        for (slot, key) in keys {
+            provider.as_ref().unwrap().set_key(&NAME.to_string().into(), *slot, key.to_vec());
+        }
+        let mut options = RoomOptions::default();
+        options.encryption = provider
+            .clone()
+            .map(|key_provider| E2eeOptions { encryption_type: EncryptionType::Gcm, key_provider });
+        let token = token(room, name, VideoGrants::default());
+        let (room, mut events) = Room::connect(server(), &token, options).await.unwrap();
+        let [right, wrong, size] = std::array::from_fn(|_| Arc::new(AtomicU32::new(0)));
+        let counts = (right.clone(), wrong.clone(), size.clone());
+        let [tones, noise] = std::array::from_fn(|_| Arc::new(AtomicU32::new(0)));
+        let heard = (tones.clone(), noise.clone());
+        tokio::spawn(async move {
+            while let Some(event) = events.recv().await {
+                let track = match event {
+                    RoomEvent::TrackSubscribed { track: RemoteTrack::Video(track), .. } => track,
+                    RoomEvent::TrackSubscribed { track: RemoteTrack::Audio(track), .. } => {
+                        tokio::spawn(listen(track, heard.clone()));
+                        continue;
+                    }
+                    _ => continue,
+                };
+                let (right, wrong, size) = counts.clone();
+                tokio::spawn(async move {
+                    let mut pictures = NativeVideoStream::new(track.rtc_track());
+                    while let Some(picture) = pictures.next().await {
+                        let picture = picture.buffer.to_i420();
+                        let (_, u, _) = picture.data();
+                        let mean = u.iter().map(|p| u64::from(*p)).sum::<u64>() / u.len() as u64;
+                        let count = if (35..=45).contains(&mean) { &right } else { &wrong };
+                        count.fetch_add(1, Relaxed);
+                        size.store(picture.height(), Relaxed);
+                    }
+                });
+            }
+        });
+        Self { room, keys: provider, right, wrong, size, tones, noise }
+    }
+
+    pub fn tones(&self) -> u32 {
+        self.tones.load(Relaxed)
+    }
+
+    /// Waits until more of the stream's sound arrived.
+    pub async fn hears_more(&self, app: &mut App) {
+        let before = self.tones();
+        let start = Instant::now();
+        while self.tones() < before + 5 {
+            assert!(start.elapsed() < Duration::from_secs(8), "no more sound");
+            app.say(json!("alive"));
+            sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// The names of the share part's tracks.
+    pub fn tracks(&self) -> Vec<(TrackSource, String)> {
+        let people = self.room.remote_participants();
+        let tracks = people.get(&NAME.to_string().into()).unwrap().track_publications();
+        let mut names: Vec<_> = tracks.values().map(|t| (t.source(), t.name())).collect();
+        names.sort_by_key(|(_, name)| name.clone());
+        names
+    }
+
+    pub fn right(&self) -> u32 {
+        self.right.load(Relaxed)
+    }
+
+    /// Waits until more real pictures arrived.
+    pub async fn sees_more(&self) {
+        let before = self.right();
+        let start = Instant::now();
+        while self.right() < before + 5 {
+            assert!(start.elapsed() < Duration::from_secs(8), "no more pictures");
+            sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// The video packets that arrived, readable or not.
+    pub async fn packets(&self) -> u64 {
+        let mut count = 0;
+        for person in self.room.remote_participants().values() {
+            for publication in person.track_publications().values() {
+                let Some(RemoteTrack::Video(track)) = publication.track() else { continue };
+                for stats in track.get_stats().await.unwrap_or_default() {
+                    if let RtcStats::InboundRtp(inbound) = stats {
+                        count += inbound.received.packets_received;
+                    }
+                }
+            }
+        }
+        count
+    }
+
+    pub fn sees_the_share(&self) -> bool {
+        self.room.remote_participants().contains_key(&NAME.to_string().into())
+    }
+
+    /// Waits until the share part has left the call.
+    pub async fn sees_it_leave(&self) {
+        let start = Instant::now();
+        while self.sees_the_share() {
+            assert!(start.elapsed() < Duration::from_secs(5), "it is still in the call");
+            sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+async fn listen(track: RemoteAudioTrack, (tones, noise): (Arc<AtomicU32>, Arc<AtomicU32>)) {
+    let mut stream = NativeAudioStream::new(track.rtc_track(), 48_000, 2);
+    let mut samples = vec![];
+    while let Some(frame) = stream.next().await {
+        samples.extend_from_slice(&frame.data);
+        if samples.len() < 9600 {
+            continue;
+        }
+        let own = [0, 1].map(|side| loudness(&samples, side, TONES[side]));
+        let other = [0, 1].map(|side| loudness(&samples, side, TONES[1 - side]));
+        if own.iter().all(|loud| *loud > 0.2) && other.iter().all(|loud| *loud < 0.02) {
+            tones.fetch_add(1, Relaxed);
+        } else if samples.iter().any(|sample| sample.unsigned_abs() > 300) {
+            noise.fetch_add(1, Relaxed);
+        }
+        samples.clear();
+    }
+}

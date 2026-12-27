@@ -9,8 +9,8 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Except for `about`, `setup`, `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
-- A request body can be up to 64 KB, except when uploading a file or
-  [testing the upload](#testing-the-upload).
+- A request body can be up to 64 KB, except when uploading a file or a
+  [picture](#profiles), or [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -56,8 +56,8 @@ wording:
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /sign-in` | `username`, `password`, `device_name`? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin` |
-| `PATCH /me` | `display_name` | The account |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture` |
+| `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, and `released`. Needs `is_admin` |
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
 | `GET /me/sessions` | | Signed-in devices. `current` marks this one |
@@ -78,13 +78,47 @@ wording:
 - `released` is false for a build from before the release of `version`, such as a test
   build. A server from before `GET /version` answers `404`.
 
+### Profiles
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /users/{user}` | | `id`, `username`, `display_name`, `about`, `picture` |
+| `GET /pictures/{picture}` | | The picture |
+| `PUT /me/picture` | The picture itself, not JSON | The account |
+| `DELETE /me/picture` | | The account |
+
+Only the person and people who share a server with them get a profile or a picture. For
+everyone else, neither exists.
+
+- `about` is plain text of up to 300 characters and 10 lines, and empty at first. It is
+  untrusted, like a message. An app opens no link in it by itself.
+- `picture` is an id, or `null` without one. A new picture has a new id, and the old id
+  stops working. The list of members has `picture` too.
+- `member_updated` says that something in a profile changed.
+- **What a picture is.** The app draws whatever the person chose again and sends the result,
+  so nothing else from the file they picked can come along. The server refuses anything
+  but the two forms below, and up to 1,000,000 bytes. Send `Content-Length`.
+- It never decodes a picture. An app must check one in the same way before it does, because
+  a server may not have. If the check fails, or the picture turns out to be damaged, it
+  shows the person's first letter.
+- A new name, text or picture counts towards one limit: 10 at once, then one a minute.
+- A picture proves nothing about who someone is, because anyone can copy one. Apps leave
+  them out where people check each other's devices, and show the username in a profile.
+
+| | Still | Moving |
+| --- | --- | --- |
+| Size | 256 × 256 pixels | 128 × 128 pixels |
+| Format | PNG with 8 bits each of red, green, blue and opacity, not interlaced | The same, as an APNG |
+| Parts, in this order | `IHDR`, one or more `IDAT`, `IEND` | `IHDR`, `acTL`, and for each frame `fcTL` and its `IDAT` (first frame) or `fdAT`, then `IEND` |
+| Frames | | 2 to 100, each for at least 40 ms. The first covers the whole picture |
+
 ### Deleting an account
 
 `POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
 `403`. The answer is `409` while the person owns a server, and for the last account with
 `is_admin`. If no answer arrives, the account may be gone: signing in shows which.
 
-- The username, display name, password hash, sessions, memberships and invites go before
+- The username, display name, profile, picture, password hash, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - The server then erases messages, files and reactions, a few hundred at a time. A deleted
@@ -769,7 +803,7 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list |
-| `member_updated` | `user_id` | They have a new display name. Load the members again |
+| `member_updated` | `user_id` | They have a new display name, picture or `about`. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is

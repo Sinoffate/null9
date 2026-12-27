@@ -27,11 +27,27 @@ pub struct Message {
 pub enum Command {
     /// Let the person choose what to share.
     Start(Settings),
+    /// Get ready to take a stream from OBS instead.
+    Receive(Stream),
+    /// Wait for OBS on this port of this computer. It must know the password.
+    Open { port: u16, password: Password },
     /// Connect to the media server and share, or connect again with a new token. The picture
     /// gets the name `track`, which tells the viewers which key it uses.
-    Connect { address: String, token: Token, track: String },
-    /// Put a key in a slot.
-    Key { slot: u8, key: Key },
+    /// The sound of a stream goes along only if this gives its track a name.
+    Connect {
+        address: String,
+        token: Token,
+        track: String,
+        #[serde(default)]
+        sound: Option<String>,
+    },
+    /// Put a key in a slot, and the one for the sound in the slot next to it.
+    Key {
+        slot: u8,
+        key: Key,
+        #[serde(default)]
+        sound: Option<Key>,
+    },
     /// Encrypt with this slot from now on, or with none, and then nothing is sent.
     Use {
         #[serde(deserialize_with = "Option::deserialize")] // It may be null, not missing.
@@ -41,6 +57,8 @@ pub enum Command {
     Forget { slot: u8 },
     /// Send no more than this from now on.
     Limit(Limits),
+    /// Leave out all pictures, or go on. Only for a stream, which can't be made smaller.
+    Hold(bool),
     /// The app is still there.
     Alive,
     /// End the share.
@@ -51,11 +69,17 @@ impl Command {
     fn makes_sense(&self) -> bool {
         match self {
             Command::Start(settings) => !settings.name.is_empty() && settings.limits.make_sense(),
-            Command::Key { slot, .. } | Command::Forget { slot } => *slot < KEY_SLOTS,
+            Command::Receive(stream) => !stream.name.is_empty() && stream.limits.make_sense(),
+            Command::Open { port, password } => *port != 0 && password.0.len() >= 32,
+            // One key must never encrypt two things.
+            Command::Key { slot, key, sound } => *slot < KEY_SLOTS && sound.as_ref() != Some(key),
+            Command::Forget { slot } => *slot < KEY_SLOTS,
             Command::Use { slot } => slot.is_none_or(|slot| slot < KEY_SLOTS),
             Command::Limit(limits) => limits.make_sense(),
-            Command::Connect { track, .. } => !track.is_empty(),
-            Command::Alive | Command::Stop => true,
+            Command::Connect { track, sound, .. } => {
+                !track.is_empty() && sound.as_ref().is_none_or(|name| !name.is_empty())
+            }
+            Command::Hold(_) | Command::Alive | Command::Stop => true,
         }
     }
 }
@@ -66,6 +90,15 @@ pub struct Settings {
     /// The name that the share part must get in the call.
     pub name: String,
     pub cursor: bool,
+    pub limits: Limits,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stream {
+    /// The name that the share part must get in the call.
+    pub name: String,
+    /// What the server allows. A stream with more ends.
     pub limits: Limits,
 }
 
@@ -128,6 +161,16 @@ impl fmt::Debug for Token {
     }
 }
 
+/// What OBS must say. It never shows up in text.
+#[derive(PartialEq, Deserialize, ZeroizeOnDrop)]
+pub struct Password(pub String);
+
+impl fmt::Debug for Password {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Password")
+    }
+}
+
 /// Reads the app's messages and checks each one.
 #[derive(Default)]
 pub struct Reader {
@@ -159,7 +202,9 @@ impl Reader {
 pub enum Report {
     /// Did what message `n` asked, or has begun to, if it takes a while.
     Done { n: u64 },
-    /// The person chose something, and this is its size.
+    /// Something is wrong with what OBS sends. The share goes on, or keeps waiting.
+    Problem { what: Problem },
+    /// The person chose something, or a stream has begun, and this is its size.
     Chosen { width: u32, height: u32 },
     /// Connected to the media server, and not sending yet.
     Connected,
@@ -173,6 +218,17 @@ pub enum Report {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+pub enum Problem {
+    /// The password is wrong.
+    Password,
+    /// It uses something other than H.264 with 8 bits and 4:2:0, or sends several sizes.
+    Settings,
+    /// It has too much time between key frames.
+    KeyFrames,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Why {
     /// The app asked for it.
     Stopped,
@@ -182,6 +238,14 @@ pub enum Why {
     CaptureEnded,
     /// This desktop can't capture.
     CannotCapture,
+    /// OBS stopped streaming.
+    StreamEnded,
+    /// Another program uses the port.
+    PortTaken,
+    /// The stream has more lines, frames or data than the server allows.
+    TooTall,
+    TooFast,
+    TooMuchData,
     /// The encryption did not work, so nothing was sent.
     NotEncrypted,
     /// The media server wanted a codec that we do not allow.
@@ -224,17 +288,49 @@ mod tests {
             Ok(Command::Connect {
                 address: "wss://a.example".into(),
                 token: Token("t".into()),
-                track: "w".into()
+                track: "w".into(),
+                sound: None
+            })
+        );
+        assert_eq!(
+            read(
+                r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":"s"}}}"#
+            ),
+            Ok(Command::Connect {
+                address: "wss://a.example".into(),
+                token: Token("t".into()),
+                track: "w".into(),
+                sound: Some("s".into())
             })
         );
         let key = Key(std::array::from_fn(|i| i as u8));
         assert_eq!(
             read(&format!(r#"{{"n":1,"do":{{"key":{{"slot":15,"key":"{KEY}"}}}}}}"#)),
-            Ok(Command::Key { slot: 15, key })
+            Ok(Command::Key { slot: 15, key, sound: None })
+        );
+        let (key, sound) = (Key(std::array::from_fn(|i| i as u8)), Some(Key([0xab; 32])));
+        let other = "ab".repeat(32);
+        assert_eq!(
+            read(&format!(
+                r#"{{"n":1,"do":{{"key":{{"slot":0,"key":"{KEY}","sound":"{other}"}}}}}}"#
+            )),
+            Ok(Command::Key { slot: 0, key, sound })
         );
         assert_eq!(read(r#"{"n":1,"do":{"use":{"slot":3}}}"#), Ok(Command::Use { slot: Some(3) }));
         assert_eq!(read(r#"{"n":1,"do":{"use":{"slot":null}}}"#), Ok(Command::Use { slot: None }));
         assert_eq!(read(r#"{"n":1,"do":{"forget":{"slot":3}}}"#), Ok(Command::Forget { slot: 3 }));
+        let stream = Stream { name: "a:b:share".into(), limits };
+        assert_eq!(
+            read(
+                r#"{"n":1,"do":{"receive":{"name":"a:b:share","limits":{"frame_rate":60,"height":1080,"kbps":8000}}}}"#
+            ),
+            Ok(Command::Receive(stream))
+        );
+        assert_eq!(
+            read(&format!(r#"{{"n":1,"do":{{"open":{{"port":47009,"password":"{KEY}"}}}}}}"#)),
+            Ok(Command::Open { port: 47009, password: Password(KEY.into()) })
+        );
+        assert_eq!(read(r#"{"n":1,"do":{"hold":true}}"#), Ok(Command::Hold(true)));
         assert_eq!(read(r#"{"n":1,"do":"alive"}"#), Ok(Command::Alive));
         assert_eq!(read(r#"{"n":1,"do":"stop"}"#), Ok(Command::Stop));
     }
@@ -261,6 +357,12 @@ mod tests {
             r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":""}}}"#,
             r#"{"n":1,"do":{"use":{"slot":16}}}"#,
             r#"{"n":1,"do":{"forget":{"slot":16}}}"#,
+            r#"{"n":1,"do":{"open":{"port":47009,"password":"short"}}}"#,
+            r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":""}}}"#,
+            &format!(r#"{{"n":1,"do":{{"key":{{"slot":1,"key":"{KEY}","sound":"0011"}}}}}}"#),
+            // The same key for both.
+            &format!(r#"{{"n":1,"do":{{"key":{{"slot":1,"key":"{KEY}","sound":"{KEY}"}}}}}}"#),
+            &format!(r#"{{"n":1,"do":{{"open":{{"port":0,"password":"{KEY}"}}}}}}"#),
             &format!(r#"{{"n":1,"do":{{"key":{{"slot":16,"key":"{KEY}"}}}}}}"#),
             r#"{"n":1,"do":{"key":{"slot":1,"key":"0011"}}}"#,
             &format!(r#"{{"n":1,"do":{{"key":{{"slot":1,"key":"{}"}}}}}}"#, KEY.replace('A', "g")),
@@ -315,9 +417,12 @@ mod tests {
             address: "a".into(),
             token: Token("secret".into()),
             track: "w".into(),
+            sound: None,
         };
         assert!(!format!("{connect:?}").contains("secret"));
         assert_eq!(format!("{:?}", Key([7; 32])), "Key");
+        let open = Command::Open { port: 1, password: Password("secret".into()) };
+        assert!(!format!("{open:?}").contains("secret"));
     }
 
     #[test]
