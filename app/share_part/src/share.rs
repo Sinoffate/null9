@@ -1,6 +1,6 @@
 //! One share: the keys, the pictures and the connection to the media server.
 
-use std::future::pending;
+use std::future::{Future, pending};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -38,6 +38,9 @@ const MOST_KBPS: u32 = 100_000;
 
 /// Twice what most people stream with.
 const FIRST_STREAM_KBPS: u32 = 12_000;
+
+/// How long we wait for a connection to be closed. It may not answer any more.
+const CLOSING: Duration = Duration::from_secs(1);
 
 /// As in docs/watch-keys.md, for the sound of every share.
 const SOUND_KBPS: u64 = 160;
@@ -89,6 +92,12 @@ struct SoundTrack {
     encryptor: FrameCryptor,
     /// Whether the encryption works, each time that this changes.
     works: UnboundedReceiver<bool>,
+}
+
+/// Closes a connection. We only wait a moment, but it always runs to its end: a connection is
+/// never dropped half open.
+async fn in_good_order(close: impl Future<Output = ()> + Send + 'static) {
+    let _ = timeout(CLOSING, tokio::spawn(close)).await;
 }
 
 /// Why a connection ended.
@@ -322,8 +331,8 @@ impl Share {
     /// allows it.
     pub async fn connect(
         &self,
-        address: &str,
-        token: &Token,
+        address: String,
+        token: Token,
         track: &str,
         sound: Option<&str>,
         mut closing: oneshot::Receiver<()>,
@@ -332,16 +341,28 @@ impl Share {
         options.auto_subscribe = false;
         options.single_peer_connection = false;
         options.flex_fec = false;
+        // The app tries again. A connection that we gave up must not.
+        options.join_retries = 0;
         options.encryption = Some(E2eeOptions {
             encryption_type: EncryptionType::Gcm,
             key_provider: self.keys.clone(),
         });
+        let mut connecting =
+            tokio::spawn(async move { Room::connect(&address, &token.0, options).await });
         let (room, events) = tokio::select! {
-            connected = Room::connect(address, &token.0, options) => match connected {
-                Ok(connected) => connected,
-                Err(_) => return Ended::Lost,
+            connected = &mut connecting => match connected {
+                Ok(Ok(connected)) => connected,
+                _ => return Ended::Lost,
             },
-            _ = &mut closing => return Ended::Closed,
+            _ = &mut closing => {
+                in_good_order(async move {
+                    if let Ok(Ok((room, _))) = connecting.await {
+                        let _ = room.close().await;
+                    }
+                })
+                .await;
+                return Ended::Closed;
+            }
         };
         let ended = tokio::select! {
             ended = self.send(&room, track, sound, events) => ended,
@@ -356,8 +377,10 @@ impl Share {
             self.apply(&state, false);
             state.outlet = None;
         }
-        // It may not answer any more.
-        let _ = timeout(Duration::from_secs(1), room.close()).await;
+        in_good_order(async move {
+            let _ = room.close().await;
+        })
+        .await;
         ended
     }
 
