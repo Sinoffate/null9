@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, mpsc};
@@ -22,7 +22,9 @@ use str0m::format::Codec;
 use str0m::media::{Direction, Frequency, MediaKind, MediaTime};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
-use tungstenite::Message;
+use tungstenite::client::IntoClientRequest;
+use tungstenite::handshake::server::{Request, Response};
+use tungstenite::{Message, WebSocket, accept_hdr};
 
 use common::{
     App, FIRST, NAME, SECOND, TONES, Viewer, hex, room, server, share_token, token,
@@ -410,9 +412,13 @@ async fn only_those_with_the_key_see_the_stream() {
 
 /// The same with sound.
 fn share_with_sound(app: &mut App, token: String) {
+    share_with_sound_over(server(), app, token);
+}
+
+fn share_with_sound_over(address: &str, app: &mut App, token: String) {
     app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
     app.say(json!({ "connect":
-        { "address": server(), "token": token, "sound": SOUND_NAME } }));
+        { "address": address, "token": token, "sound": SOUND_NAME } }));
     app.expect(json!({ "is": "connected" }));
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
@@ -476,6 +482,80 @@ fn the_media_server_learns_nothing_from_the_sound() {
     sizes.dedup();
     // 160 kbps, and what the encryption adds.
     assert!(sizes.len() == 1 && (400..440).contains(&sizes[0]), "{sizes:?}");
+}
+
+/// Passes everything on between one app and the media server, but calls the answers about
+/// sound something else. Gives its address.
+fn dishonest_server(kind: &'static str) -> String {
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("ws://{}", door.local_addr().unwrap());
+    thread::spawn(move || {
+        let mut request = None;
+        let keep = |asked: &Request, answer: Response| {
+            request = Some(asked.clone());
+            Ok(answer)
+        };
+        let mut app = accept_hdr(door.accept().unwrap().0, keep).unwrap();
+        let request = request.unwrap();
+        let mut asked = format!("{}{}", server(), request.uri()).into_client_request().unwrap();
+        if let Some(token) = request.headers().get("Authorization") {
+            asked.headers_mut().insert("Authorization", token.clone());
+        }
+        let place = TcpStream::connect(server().strip_prefix("ws://").unwrap()).unwrap();
+        let (mut real, _) = tungstenite::client(asked, place).unwrap();
+        for socket in [app.get_ref(), real.get_ref()] {
+            socket.set_read_timeout(Some(TURN)).unwrap();
+        }
+        // Until one of them goes away.
+        while let (Ok(from_app), Ok(from_real)) = (next(&mut app), next(&mut real)) {
+            if let Some(message) = from_app {
+                let _ = real.send(message);
+            }
+            let Some(mut message) = from_real else { continue };
+            if let Message::Binary(signal) = &message {
+                let mut signal = SignalResponse::decode(signal.clone()).unwrap();
+                if let Some(signal_response::Message::Answer(answer)) = &mut signal.message
+                    && answer.sdp.contains("m=audio")
+                {
+                    answer.r#type = kind.into();
+                    message = Message::Binary(signal.encode_to_vec().into());
+                }
+            }
+            let _ = app.send(message);
+        }
+    });
+    address
+}
+
+/// What came on a connection, if there was something soon.
+fn next(socket: &mut WebSocket<TcpStream>) -> Result<Option<Message>, tungstenite::Error> {
+    match socket.read() {
+        Ok(message) => Ok(Some(message)),
+        Err(tungstenite::Error::Io(error))
+            if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// WebRTC also sends after an answer that is not final, so nothing else may count as one.
+#[tokio::test(flavor = "multi_thread")]
+async fn takes_only_final_answers_from_the_media_server() {
+    for kind in ["answer", "pranswer"] {
+        let room = room();
+        let (mut app, _obs) = started(NORMAL);
+        let address = dishonest_server(kind);
+        share_with_sound_over(&address, &mut app, token_with_sound(&room));
+        if kind == "answer" {
+            app.wait(4).await;
+            assert!(app.reports.is_empty(), "{:?}", app.reports);
+        } else {
+            // The sound never begins, so its encryption is never proved.
+            app.expect(json!({ "is": "ended", "why": "not_encrypted" }));
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

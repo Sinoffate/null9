@@ -93,16 +93,21 @@
      }
 --- a/src/rtc_engine/peer_transport.rs
 +++ b/src/rtc_engine/peer_transport.rs
-@@ -167,6 +167,8 @@
+@@ -167,6 +167,13 @@
          &self,
          remote_description: SessionDescription,
      ) -> EngineResult<()> {
-+        // Null9: before anything sees what the server wants from an encoder.
++        // Null9: before anything sees what the server wants from an encoder. WebRTC would also
++        // send after an answer that is not final, and the server chooses what it calls it.
++        let is_answer = remote_description.sdp_type() == SdpType::Answer;
++        if self.signal_target == proto::SignalTarget::Publisher && !is_answer {
++            return Err(super::EngineError::Internal("the server gave no final answer".into()));
++        }
 +        let remote_description = Self::settle_opus(remote_description)?;
          let mut inner = self.inner.lock().await;
  
          if let Some(pending) = inner.pending_initial_offer.take() {
-@@ -212,6 +214,46 @@
+@@ -212,6 +219,46 @@
          Ok(())
      }
  
