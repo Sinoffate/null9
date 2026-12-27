@@ -289,6 +289,42 @@ void main() {
     expect(shown().isPaused, isFalse);
   });
 
+  testWatching('closes a share that is over by itself, after a while', (
+    tester,
+  ) async {
+    await open(tester);
+    say('watch_ended', {'reason': 'over'});
+    expect((shown().phase, shown().end), (WatchPhase.ended, WatchEnd.over));
+    await tester.pump(const Duration(seconds: 9));
+    expect(watching.state.value.watched, hasLength(1));
+    await tester.pump(const Duration(seconds: 2));
+    expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('offers nothing more of a share that took us out', (
+    tester,
+  ) async {
+    expect(watching.canWatch('here', 'ben'), isTrue);
+    expect(watching.canWatch('here', 'cleo'), isFalse);
+    await open(tester);
+    say('watch_ended', {'reason': 'taken_out'});
+    expect(shown().end, WatchEnd.takenOut);
+    expect(watching.canWatch('here', 'ben'), isFalse);
+    watching.close(shown());
+    expect(watching.canWatch('here', 'ben'), isFalse);
+    server.shares['ben'] = ['g2'];
+    expect(watching.canWatch('here', 'ben'), isTrue);
+  });
+
+  testWatching('says the same thing only once', (tester) async {
+    await open(tester);
+    var changes = 0;
+    watching.state.addListener(() => changes++);
+    watching.pictureChanged();
+    server.present.add(null);
+    expect(changes, 0);
+  });
+
   testWatching('leaves the media server while it asks for keys again', (
     tester,
   ) async {

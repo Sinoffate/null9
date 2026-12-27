@@ -1172,7 +1172,17 @@ class Session extends ChangeNotifier {
   ///
   /// Someone who moves here from another call stays as muted or deafened as they
   /// were. The server can refuse before they have left that call.
-  Future<void> joinCall(Channel channel) => _enter(_serverId, channel);
+  Future<void> joinCall(Channel channel) =>
+      _enter(_serverOf(channel.id) ?? _serverId, channel);
+
+  /// A channel of any server that is loaded.
+  Channel? loadedChannel(String id) => _channel(_details[_serverOf(id)], id);
+
+  /// Whether this person may open what others share in [channel], in the call or not.
+  bool mayWatchIn(Channel channel) =>
+      channel.may('connect') &&
+      !channel.isTakenOut &&
+      _details[_serverOf(channel.id)]?.timedOutUntil == null;
 
   /// [left] is the call to go back to if this fails, unless they leave another one for it.
   Future<void> _enter(

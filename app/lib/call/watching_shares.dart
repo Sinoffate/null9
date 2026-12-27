@@ -67,12 +67,18 @@ class WatchingShares implements Watching, WatchHost {
   Future<void>? _preparing;
   List<StreamSubscription<void>> _listening = const [];
 
+  /// How long the message about a share that is over stays.
+  static const _overFor = Duration(seconds: 10);
+
   CurrentCall? _call;
 
   /// By channel, for those whose call we are not in.
   final _alone = <String, ShareConnection>{};
   final _allowance = WatchAllowance();
   final _opened = <_Opened>[];
+
+  /// The groups of shares that this device was taken out of.
+  final _takenOutOf = <String>{};
   int _count = 0;
 
   /// Runs after every change of the keys, before anything else hears of it. When our
@@ -88,7 +94,11 @@ class WatchingShares implements Watching, WatchHost {
     _server?.trustChanges.removeListener(_onTrust);
     _agreement?.close();
     _agreement = null;
+    for (final one in _opened) {
+      one.closing?.cancel();
+    }
     _opened.clear();
+    _takenOutOf.clear();
     _connections();
     _device?.dispose();
     _device = null;
@@ -205,10 +215,12 @@ class WatchingShares implements Watching, WatchHost {
   @override
   void watch(String channelId, String userId) {
     // One that ended makes room for the next.
-    _opened.removeWhere(
-      (one) =>
-          one.isEnded && one.channelId == channelId && one.userId == userId,
-    );
+    _opened.removeWhere((one) {
+      final isOld =
+          one.isEnded && one.channelId == channelId && one.userId == userId;
+      if (isOld) one.closing?.cancel();
+      return isOld;
+    });
     unawaited(_open(_Opened(++_count, channelId, userId)));
     _show();
   }
@@ -250,6 +262,10 @@ class WatchingShares implements Watching, WatchHost {
     _changed();
   }
 
+  @override
+  bool canWatch(String channelId, String userId) =>
+      sharesOf(channelId, userId).any((id) => !_takenOutOf.contains(id));
+
   _Opened? _find(WatchedShare share) =>
       _opened.where((one) => one.id == share.id).firstOrNull;
 
@@ -268,6 +284,7 @@ class WatchingShares implements Watching, WatchHost {
     final opened = _find(share);
     if (opened == null) return;
     _opened.remove(opened);
+    opened.closing?.cancel();
     opened.watch?.stop();
     _changed();
   }
@@ -335,8 +352,24 @@ class WatchingShares implements Watching, WatchHost {
 
   void _changed() {
     onKeysChanged?.call();
+    _lookAtEnds();
     _connections();
     _show();
+  }
+
+  void _lookAtEnds() {
+    for (final one in _opened) {
+      switch (one.watch?.end) {
+        case WatchEnd.takenOut:
+          _takenOutOf.add(one.watch!.groupId);
+        case WatchEnd.over:
+          one.closing ??= Timer(_overFor, () {
+            _opened.remove(one);
+            _show();
+          });
+        default:
+      }
+    }
   }
 
   ShareReceiver? _receiverOf(Watch watch) =>
@@ -464,6 +497,9 @@ class _Opened {
 
   /// Why there is no [watch].
   WatchEnd? problem;
+
+  /// Puts away the message that the share is over.
+  Timer? closing;
 
   bool get isEnded => problem != null || watch?.end != null;
 }

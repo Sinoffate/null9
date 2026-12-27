@@ -17,12 +17,17 @@ class FakeWatching implements Watching {
   /// What was asked for, such as `watch channel person`.
   final asked = <String>[];
   String? code;
+  final takenOutBy = <String>{};
 
   @override
   void use(WatchServer? server) => this.server = server;
   @override
   void watch(String channelId, String userId) =>
       asked.add('watch $channelId $userId');
+  @override
+  bool canWatch(String channelId, String userId) =>
+      !takenOutBy.contains(userId) &&
+      (server?.sharesOf(channelId, userId).isNotEmpty ?? false);
   @override
   void tryAgain(WatchedShare share) => asked.add('try again ${share.id}');
   @override
