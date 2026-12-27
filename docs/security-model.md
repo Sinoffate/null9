@@ -27,6 +27,21 @@ has no accounts yet. So the first account, which can create servers, needs a ran
 code that `setup.sh` makes. The code stays in a private file on the machine, is never logged,
 and does nothing once there is an account. Tries are limited for each address.
 
+## Profile pictures
+
+People see each other's pictures without asking for them, so a harmful one would reach
+everyone. That is why there is only one narrow kind.
+
+- The app decodes the file that someone picks for themselves, and sends a new, small PNG
+  drawn from its pixels. Places, camera names and anything else in the file stay behind.
+- The server checks the outline of every picture: which parts it has, their order, the size
+  in pixels, and how many frames. It refuses the rest and never decodes one.
+- The app does the same check on what it receives before decoding it, because it does not
+  trust the server with this either.
+- Only people who share a server with someone can load their picture or profile.
+- A picture is no proof of who someone is. The screens that compare devices leave them out,
+  and warnings about people depend only on keys.
+
 ## Deleting an account
 
 Deleting an account erases what its server holds about the person, in the database and on
