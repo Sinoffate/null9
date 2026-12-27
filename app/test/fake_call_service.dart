@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_details.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
@@ -125,6 +126,9 @@ class FakeCallService implements CallService {
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());
 
   @override
+  final ValueNotifier<CallDetails?> connection = ValueNotifier(null);
+
+  @override
   final ShareSupport shareSupport;
 
   @override
@@ -242,7 +246,6 @@ class FakeCallService implements CallService {
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
       isForMusic: sound.isForMusic,
-      delay: old.delay,
       people: people ?? old.people,
       shares: shares ?? old.shares,
       code: old.code,

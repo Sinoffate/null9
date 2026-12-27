@@ -8,6 +8,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 
 import 'call_access.dart';
+import 'call_details.dart';
 import 'call_encryption.dart';
 import 'call_key_link.dart';
 import 'call_room.dart';
@@ -83,6 +84,9 @@ class LiveKitCallService implements CallService {
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());
 
   @override
+  final ValueNotifier<CallDetails?> connection = ValueNotifier(null);
+
+  @override
   final ShareSupport shareSupport;
 
   @override
@@ -136,7 +140,8 @@ class LiveKitCallService implements CallService {
 
   /// Null for the one that the system picks.
   AudioDevice? _microphoneInUse;
-  Duration? _delay;
+  CallMeter _meter = CallMeter();
+  Duration _measuredAt = Duration.zero;
   int _attempt = 0;
 
   /// Whether a moderator took the microphone away since this person began to join.
@@ -219,7 +224,7 @@ class LiveKitCallService implements CallService {
     _isMicrophoneOpen = microphoneOpen;
     _microphoneInUse = null;
     _problem = null;
-    _delay = null;
+    _meter = CallMeter();
     _talking = Talking();
     _allowance = ShareAllowance();
     _streamPauses = WatchAllowance();
@@ -438,6 +443,7 @@ class LiveKitCallService implements CallService {
     _checks?.cancel();
     _looks?.cancel();
     _room = null;
+    _forgetConnection();
     _events = null;
     _encryption = null;
     _keys = null;
@@ -1493,7 +1499,7 @@ class LiveKitCallService implements CallService {
     final pair = await _report(_microphone, 'candidate-pair');
     final seconds = pair?['currentRoundTripTime'] as num?;
     if (seconds == null) return;
-    final delay = _delay = Duration(microseconds: (seconds * 1000000).round());
+    final delay = Duration(microseconds: (seconds * 1000000).round());
     final loss = await _voiceLost();
     streaming.lookAtVoice(delay: delay, loss: loss);
     if (_separateShare case final share?) {
@@ -1548,6 +1554,7 @@ class LiveKitCallService implements CallService {
     try {
       final reports = await reportsOf(room);
       if (_room != room) return;
+      _measure(room, reports);
       final volumes = {
         for (final person in room.remoteParticipants.values)
           for (final publication in person.audioTrackPublications)
@@ -1567,6 +1574,34 @@ class LiveKitCallService implements CallService {
     } finally {
       _isLooking = false;
     }
+  }
+
+  void _measure(Room room, List<rtc.StatsReport> reports) {
+    final now = _clock.elapsed;
+    if (state.value.phase != CallPhase.inCall ||
+        now - _measuredAt < const Duration(seconds: 1)) {
+      return;
+    }
+    _measuredAt = now;
+    connection.value = _meter.read(
+      reports,
+      now,
+      notVoice: {
+        for (final person in <Participant>[
+          ?room.localParticipant,
+          ...room.remoteParticipants.values,
+        ])
+          for (final publication in person.audioTrackPublications)
+            if (_isShareSound(publication))
+              ?publication.track?.mediaStreamTrack.id,
+      },
+    );
+  }
+
+  /// Old numbers say nothing about the connection that comes next.
+  void _forgetConnection() {
+    _meter = CallMeter();
+    connection.value = null;
   }
 
   /// One of the media library's reports about a track that we send.
@@ -1733,6 +1768,7 @@ class LiveKitCallService implements CallService {
             share.id,
       ],
     ], _clock.elapsed);
+    if (phase != CallPhase.inCall) _forgetConnection();
     state.value = CallState(
       phase: phase,
       isMuted: _isMuted,
@@ -1741,7 +1777,6 @@ class LiveKitCallService implements CallService {
       microphoneProblem: _problem,
       isMicrophoneOpen: _mayTalk && _isSending(_microphone),
       isForMusic: _sound.isForMusic,
-      delay: _delay,
       code: keys?.code,
       notPrivate: switch (keys) {
         null => NotPrivate.typedKey,

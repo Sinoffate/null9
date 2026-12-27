@@ -5,6 +5,7 @@ import '../api/models.dart';
 import '../call/call_service.dart';
 import '../call/watching.dart' hide Watching;
 import '../state/session.dart';
+import '../stream_details/call_details_button.dart';
 import '../state/settings.dart';
 import '../state/stream_password.dart';
 import '../state/system_secret.dart';
@@ -298,29 +299,43 @@ class CallBar extends StatelessWidget {
           onTap: onOpen,
           child: child,
         );
+        final name = InkWell(
+          onTap: onOpen,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: isPhone ? 48 : 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: palette.listText,
+                ),
+              ),
+            ),
+          ),
+        );
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            InkWell(
-              onTap: onOpen,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: isPhone ? 48 : 0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: palette.listText,
-                    ),
+            if (isPhone || !isIn)
+              name
+            else
+              Row(
+                children: [
+                  Expanded(child: name),
+                  CallDetailsButton(
+                    connection: calls.connection,
+                    colour: palette.listText,
+                    warning: palette.listAccent,
+                    isSmall: true,
                   ),
-                ),
+                ],
               ),
-            ),
             Wrap(
               spacing: 12,
               crossAxisAlignment: WrapCrossAlignment.center,

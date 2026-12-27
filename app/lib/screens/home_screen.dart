@@ -594,6 +594,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   session: session,
                   channel: channel,
                   volumes: _volumes,
+                  isPhone: isPhone,
                 )
               : TimelineView(
                   key: ValueKey(channel.id),
