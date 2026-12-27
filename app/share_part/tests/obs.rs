@@ -525,18 +525,25 @@ fn can_be_read(part: u32) -> bool {
 fn can_be_read(part: u32) -> bool {
     use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::Security::{AdjustTokenPrivileges, TOKEN_ADJUST_PRIVILEGES};
+    use windows_sys::Win32::Security::{
+        AdjustTokenPrivileges, LookupPrivilegeValueW, SE_DEBUG_NAME, TOKEN_ADJUST_PRIVILEGES,
+        TOKEN_PRIVILEGES,
+    };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_VM_READ, PROCESS_VM_WRITE,
         PROCESS_WRITE_DAC,
     };
     // An administrator can have the right to look into every process. Other programs of the
-    // same person don't, so give it up.
-    // SAFETY: the token is open while we use it, and nothing else is written.
+    // same person don't, so give it up. Only that one: the programs we start get what is left.
+    // SAFETY: the token is open while we use it, and only `token` and `debug` are written.
     unsafe {
         let mut token = null_mut();
+        // No attributes mean that it is off.
+        let mut debug = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
+        let name = SE_DEBUG_NAME;
+        assert_ne!(LookupPrivilegeValueW(null(), name, &mut debug.Privileges[0].Luid), 0);
         assert_ne!(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token), 0);
-        assert_ne!(AdjustTokenPrivileges(token, 1, null(), 0, null_mut(), null_mut()), 0);
+        assert_ne!(AdjustTokenPrivileges(token, 0, &debug, 0, null_mut(), null_mut()), 0);
         CloseHandle(token);
     }
     // SAFETY: each handle is closed once, if there is one.
