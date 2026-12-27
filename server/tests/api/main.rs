@@ -17,6 +17,7 @@ mod permissions;
 mod phones;
 mod presence;
 mod previews;
+mod profiles;
 mod reactions;
 mod setup;
 mod shares;
