@@ -66,8 +66,9 @@ line that fits wins:
   and this message takes their place. The new code shows only after "Show the new code".
   Otherwise someone about to press "Codes match" could confirm a code that they never
   compared.
-- The message gives the reason: someone joined or left, the hourly change, or "The server
-  now calls this person Tessa". If the app can't tell, it says "Something changed".
+- The message gives the reason if the app can tell: "Someone joined", "Someone left", or
+  "The server now calls this person Tessa". For anything else, such as the hourly change,
+  it says "Something changed".
 - The same message appears if `confirm` answers no.
 - If the person leaves, it says "Tess left the call. Nothing was saved", with "Close".
 
@@ -110,6 +111,7 @@ A page in the settings, also outside a call.
 
 - One entry for each person, by name, with one line for each device. The app does not know
   what kind of device it is, so the day tells them apart.
+- If the key store refuses to remove everyone, the page says so and keeps showing the list.
 - "Remove everyone" asks first, too. It says that this also forgets which devices were
   seen or removed, so no warning comes for them.
 - With nobody on it, the page says "Nobody yet. In a call, open the sign beside Encrypted
@@ -130,7 +132,7 @@ A page in the settings, also outside a call.
   "a list of devices it met in calls" instead of a number.
 - "Delete the list" is not the button that Enter presses.
 - A list that was kept can be deleted later: the last line of the "Verified people" page is
-  "1 list from another account is kept on this device", with "Delete". This needs the
-  lists that may stay as well, which `leftBehind` leaves out.
+  "1 list from another account is kept on this device", with "Delete". `kept` has
+  these lists.
 - After "The server says that this account was deleted", the next sign-in asks this
   question. The message itself does not.
