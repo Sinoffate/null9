@@ -185,9 +185,15 @@ class WatchingShares implements Watching, WatchHost {
     _agreement = _makeAgreement(this, _changed);
   }
 
-  /// Starts the keys of a share in our call. Null if there is one already. Call [prepare]
-  /// first.
-  SharedWatch? share(String channelId) => _agreement?.share(channelId);
+  /// Starts the keys of a share in our call, or of a [stream] in any channel. Null if there
+  /// is one already. Call [prepare] first.
+  SharedWatch? share(String channelId, {StreamPlace? stream}) =>
+      _agreement?.share(channelId, stream: stream);
+
+  bool get isSharing => _agreement?.shared != null;
+
+  /// The name of this device. Null before [prepare].
+  String? get identity => _identity;
 
   // What the agreement asks
 
@@ -218,15 +224,18 @@ class WatchingShares implements Watching, WatchHost {
   // What the person does
 
   @override
-  void watch(String channelId, String userId) {
+  void watch(String channelId, String userId, {String? streamId}) {
     // One that ended makes room for the next.
     _opened.removeWhere((one) {
       final isOld =
-          one.isEnded && one.channelId == channelId && one.userId == userId;
+          one.isEnded &&
+          one.channelId == channelId &&
+          one.userId == userId &&
+          (streamId == null || one.streamId == streamId);
       if (isOld) one.closing?.cancel();
       return isOld;
     });
-    unawaited(_open(_Opened(++_count, channelId, userId)));
+    unawaited(_open(_Opened(++_count, channelId, userId, streamId)));
     _show();
   }
 
@@ -242,7 +251,11 @@ class WatchingShares implements Watching, WatchHost {
       return;
     }
     if (_server != server || !_opened.contains(opened)) return;
-    for (final groupId in sharesOf(opened.channelId, opened.userId)) {
+    final groups = switch (opened.streamId) {
+      final id? => [?server!.streamsIn(opened.channelId)[id]],
+      null => sharesOf(opened.channelId, opened.userId),
+    };
+    for (final groupId in groups) {
       opened.watch = _agreement!.watch(
         channelId: opened.channelId,
         userId: opened.userId,
@@ -259,7 +272,8 @@ class WatchingShares implements Watching, WatchHost {
             one != opened &&
             one.watch != null &&
             one.channelId == opened.channelId &&
-            one.userId == opened.userId,
+            one.userId == opened.userId &&
+            (opened.streamId == null || one.streamId == opened.streamId),
       );
       if (isOpenAlready) {
         _opened.remove(opened);
@@ -274,6 +288,12 @@ class WatchingShares implements Watching, WatchHost {
   bool canWatch(String channelId, String userId) =>
       sharesOf(channelId, userId).any((id) => !_takenOutOf.contains(id));
 
+  @override
+  bool canWatchStream(String channelId, String streamId) {
+    final id = _server?.streamsIn(channelId)[streamId];
+    return id != null && !_takenOutOf.contains(id);
+  }
+
   _Opened? _find(WatchedShare share) =>
       _opened.where((one) => one.id == share.id).firstOrNull;
 
@@ -281,7 +301,7 @@ class WatchingShares implements Watching, WatchHost {
   void tryAgain(WatchedShare share) {
     final opened = _find(share);
     if (opened == null || !opened.isEnded) return;
-    watch(opened.channelId, opened.userId);
+    watch(opened.channelId, opened.userId, streamId: opened.streamId);
   }
 
   @override
@@ -453,6 +473,7 @@ class WatchingShares implements Watching, WatchHost {
           ? null
           : OwnShareState(
               channelId: shared.channelId,
+              streamId: shared.stream?.id,
               viewers: [
                 for (final one in shared.viewers)
                   _describe(server, shared.channelId, one),
@@ -472,10 +493,18 @@ class WatchingShares implements Watching, WatchHost {
 
   WatchedShare _describeShare(WatchServer server, _Opened one) {
     final watch = one.watch;
+    // The stream stays the same when its share goes on with another group.
+    one.streamId ??= server
+        .streamsIn(one.channelId)
+        .entries
+        .where((stream) => stream.value == watch?.groupId)
+        .firstOrNull
+        ?.key;
     final sharer = watch?.sharer;
     return WatchedShare(
       id: one.id,
       channelId: one.channelId,
+      streamId: one.streamId,
       userId: one.userId,
       name: server.nameOf(one.channelId, one.userId),
       phase: one.isEnded
@@ -519,11 +548,14 @@ class WatchingShares implements Watching, WatchHost {
 
 /// A share that the person opened, until they close it.
 class _Opened {
-  _Opened(this.id, this.channelId, this.userId);
+  _Opened(this.id, this.channelId, this.userId, this.streamId);
 
   final int id;
   final String channelId;
   final String userId;
+
+  /// Null for a share that belongs to a call, and before we know.
+  String? streamId;
 
   /// Null while our device gets ready, or if that did not work.
   Watch? watch;

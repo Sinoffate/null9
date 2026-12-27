@@ -32,6 +32,7 @@ import 'share_connection.dart';
 import 'share_part.dart';
 import 'share_sound_sender.dart';
 import 'share_support.dart';
+import 'stream_sender.dart';
 import 'stream_details.dart';
 import 'talking.dart';
 import 'tolerant_connectivity.dart';
@@ -66,7 +67,10 @@ class LiveKitCallService implements CallService {
         microphoneAccess ?? MicrophoneAccess.ofThisSystem(microphones);
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
-    watching.onKeysChanged = _onShareKeys;
+    watching.onKeysChanged = () {
+      _onShareKeys();
+      streaming.keysChanged();
+    };
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
       ConnectivityPlatform.instance = TolerantConnectivity(
@@ -86,6 +90,13 @@ class LiveKitCallService implements CallService {
 
   @override
   final WatchingShares watching = WatchingShares();
+
+  @override
+  late final StreamSender streaming = StreamSender(
+    watching: watching,
+    support: shareSupport,
+    sharePart: _sharePart,
+  );
 
   /// The program that shares under Wayland, if the app comes with it.
   final String? _sharePart;
@@ -443,6 +454,7 @@ class LiveKitCallService implements CallService {
     keys?.close();
     // What we watch there goes on without the call.
     watching.useCall(null);
+    streaming.leftCall();
     // Stop these first. The room only knows the ones it already sends.
     for (final device in devices) {
       await _briefly(device?.stop());
@@ -974,6 +986,9 @@ class LiveKitCallService implements CallService {
   }) async {
     final room = _room;
     if (room == null || _share != null || _separateShare != null) return;
+    if (streaming.state.value.isOn) {
+      throw const CallException('You are streaming already. Stop that first.');
+    }
     _shareFrameRate = frameRate;
     _shareHeight = height;
     _shareKbps = maxKbps;
@@ -1399,6 +1414,7 @@ class LiveKitCallService implements CallService {
     if (seconds == null) return;
     final delay = Duration(microseconds: (seconds * 1000000).round());
     final loss = await _voiceLost();
+    streaming.lookAtVoice(delay: delay, loss: loss);
     if (_separateShare case final share?) {
       final wanted = _wantedFor(share);
       _allowance.look(delay: delay, loss: loss, wanted: wanted.bitrate ~/ 1000);
@@ -1716,7 +1732,7 @@ class LiveKitCallService implements CallService {
 
 /// What to tell someone whose share ended. Null if they ended it.
 String? whyShareEnded(OwnShareEnd end) => switch (end) {
-  OwnShareEnd.stopped => null,
+  OwnShareEnd.stopped || OwnShareEnd.over => null,
   OwnShareEnd.notInCall => 'Your share ended, because you left the call.',
   OwnShareEnd.removed =>
     'Your share ended, because you may not share your screen here.',

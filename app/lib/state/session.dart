@@ -19,6 +19,7 @@ import '../voice_input/voice_input.dart';
 import 'channel_people.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
+import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
 
@@ -139,6 +140,7 @@ class Session extends ChangeNotifier {
     );
     calls.state.addListener(_onCallState);
     calls.watching.use(_WatchServer(this));
+    streams.addListener(notifyListeners);
   }
 
   final ServerAddress address;
@@ -158,6 +160,14 @@ class Session extends ChangeNotifier {
   late final channelPeople = ChannelPeople(api);
   late final _talking = TalkingNews(_live.send);
   late final pictures = ProfilePictures(api);
+
+  /// What people stream, also without being in voice.
+  late final streams = Streams(
+    api,
+    calls.streaming,
+    askForPlace: (channelId) => _askForPlace(() => api.shareInCall(channelId)),
+    onNotice: _sayOfCall,
+  );
   bool _isDisposed = false;
 
   Account account;
@@ -395,10 +405,13 @@ class Session extends ChangeNotifier {
       _sinceLoad[serverId] = [];
       try {
         final needsMembers = !_members.containsKey(serverId);
-        final (details, threads, _) = await (
+        final (details, threads, _, _) = await (
           api.server(serverId),
           api.threads(serverId),
           needsMembers ? _loadMembers(serverId) : Future<void>.value(),
+          streams.isStale(serverId)
+              ? streams.load(serverId)
+              : Future<void>.value(),
         ).wait;
         if (_isDisposed || !_cursors.containsKey(serverId)) return;
         final old = _details[serverId];
@@ -419,6 +432,7 @@ class Session extends ChangeNotifier {
             unawaited(calls.setSound(channel.sound));
           }
         }
+        _limitStream();
         _threads[serverId] = threads.threads;
         servers = [
           for (final server in servers)
@@ -522,11 +536,49 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether a thread stands beside a channel. Otherwise it stands in its place.
+  bool hasRoomForThread = true;
+
   void selectChannel(String channelId) {
-    _closeThread();
+    // Whoever streams reads its chat beside anything else.
+    if (!_isOwnStreamOpen || !hasRoomForThread) _closeThread();
     _channelIds[_serverId!] = channelId;
     _openTimeline();
     notifyListeners();
+  }
+
+  bool get _isOwnStreamOpen => switch (thread?.root) {
+    final root? => root.isStream && streams.isOnThisDevice(root),
+    null => false,
+  };
+
+  /// The stream whose chat [message] is in or starts. Null for any other message. Throws
+  /// an [ApiException].
+  Future<Message?> streamOf(Message message) async {
+    if (message.isStream) return message;
+    final rootId = message.threadRootId;
+    // Only streams have chats in voice channels.
+    if (rootId == null ||
+        loadedChannel(message.channelId)?.kind != ChannelKind.voice) {
+      return null;
+    }
+    return _findRoot(rootId);
+  }
+
+  /// Opens the chat of [stream], on whichever server it is.
+  void openStream(Message stream) {
+    if (thread?.root?.id == stream.id) return;
+    if (_serverOf(stream.channelId) case final serverId?
+        when serverId != _serverId) {
+      selectServer(serverId);
+    }
+    openThread(stream);
+  }
+
+  /// Puts the chat of a stream away, unless this device streams it.
+  void leaveStream(String streamId) {
+    if (_isDisposed || thread?.root?.id != streamId || _isOwnStreamOpen) return;
+    closeThread();
   }
 
   void openThread(Message root) {
@@ -559,7 +611,11 @@ class Session extends ChangeNotifier {
     }
     _closeThread();
     _serverId = serverId;
-    _channelIds[serverId] = message.channelId;
+    if (!(root ?? message).isStream) {
+      _channelIds[serverId] = message.channelId;
+    } else if (root == null) {
+      return openStream(message);
+    }
     if (root == null) {
       final open = _timelines[message.channelId] ??= Timeline.channel(
         api,
@@ -582,6 +638,7 @@ class Session extends ChangeNotifier {
       for (final timeline in _open) ...[?timeline.root, ...timeline.messages],
       for (final threads in _threads.values)
         for (final thread in threads) thread.root,
+      ?streams.find(id),
     ].where((message) => message.id == id).firstOrNull;
   }
 
@@ -641,6 +698,7 @@ class Session extends ChangeNotifier {
       case LiveResync(:final serverId, :final seq):
         _cursors[serverId] = seq;
         _members.remove(serverId);
+        streams.miss(serverId);
         channelPeople.changed();
         final channels = _details[serverId]?.channels ?? const [];
         for (final channel in channels) {
@@ -653,17 +711,25 @@ class Session extends ChangeNotifier {
           }
         }
         unawaited(_load(serverId));
-      case LivePresence(:final serverId, :final online, :final calls):
+      case LivePresence(
+        :final serverId,
+        :final online,
+        :final calls,
+        :final streams,
+      ):
         if (!_cursors.containsKey(serverId)) return;
         final wasOnline = _online[serverId];
         _online[serverId] = online;
         final old = _calls[serverId];
         _calls[serverId] = calls;
+        final before = _liveStreams[serverId];
+        _liveStreams[serverId] = streams;
         final isSame =
             old != null &&
             setEquals(wasOnline, online) &&
-            old.length == calls.length &&
-            calls.entries.every((call) => mapEquals(old[call.key], call.value));
+            before != null &&
+            _areEqual(old, calls) &&
+            _areEqual(before, streams);
         if (isSame) return;
         _presences.add(null);
         notifyListeners();
@@ -747,7 +813,16 @@ class Session extends ChangeNotifier {
     if (_channel(server, id) != null) selectChannel(id);
   }
 
+  static bool _areEqual<T>(
+    Map<String, Map<String, T>> a,
+    Map<String, Map<String, T>> b,
+  ) =>
+      a.length == b.length &&
+      b.entries.every((one) => mapEquals(a[one.key], one.value));
+
   void _announce(String serverId, Message message) {
+    // Nobody is told that someone streams. It stands in the list.
+    if (message.isStream) return;
     final server = _details[serverId];
     final channel = _channel(server, message.channelId);
     if (channel == null || message.authorId == account.id) return;
@@ -772,6 +847,9 @@ class Session extends ChangeNotifier {
 
   /// By server, then channel, then person.
   final Map<String, Map<String, Map<String, Caller>>> _calls = {};
+
+  /// By server, then channel, then stream.
+  final Map<String, Map<String, Map<String, LiveStream>>> _liveStreams = {};
 
   final Map<String, Set<String>> _online = {};
 
@@ -820,6 +898,7 @@ class Session extends ChangeNotifier {
   void _onReady(Map<String, int> cursors) {
     // The server says it again if there is still a call.
     _calls.clear();
+    _liveStreams.clear();
     _online.clear();
     for (final MapEntry(key: serverId, value: seq) in cursors.entries) {
       // It may have been joined on another device in the meantime.
@@ -828,6 +907,7 @@ class Session extends ChangeNotifier {
     }
     // Reads on other devices are not repeated after a lost connection.
     for (final server in servers) {
+      if (_wasReady) streams.miss(server.id);
       if (_wasReady || !_details.containsKey(server.id)) {
         unawaited(_load(server.id));
       }
@@ -850,6 +930,11 @@ class Session extends ChangeNotifier {
         final message = event.message;
         if (message == null) return;
         _onMessage(message);
+        streams.apply(
+          serverId,
+          message,
+          isNew: event.kind == 'message_created' && isNew,
+        );
         if (message.isDeleted) _deletions.add(message.id);
         if (message.threadRootId != null) _loadSoon(serverId);
         if (event.kind == 'message_created' && isNew) {
@@ -871,6 +956,7 @@ class Session extends ChangeNotifier {
           unawaited(_loadMembers(serverId));
           channelPeople.changed();
         }
+        streams.miss(serverId);
         if (isNew) unawaited(_load(serverId));
     }
   }
@@ -934,6 +1020,7 @@ class Session extends ChangeNotifier {
     if (channel == null ||
         message.authorId == account.id ||
         message.threadRootId != null ||
+        message.isStream ||
         message.isDeleted ||
         message.seq <= channel.readSeq ||
         message.seq <= _details[serverId]!.seq) {
@@ -1003,7 +1090,9 @@ class Session extends ChangeNotifier {
     _loadMembersLater.remove(serverId)?.cancel();
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
+    _liveStreams.remove(serverId);
     _online.remove(serverId);
+    streams.forget(serverId);
     _talking.hear(serverId, const {});
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
@@ -1191,15 +1280,25 @@ class Session extends ChangeNotifier {
   ScreenLimits get screenLimits => _screenLimits;
 
   /// The same, as the call wants it.
-  ShareLimits get shareLimits => ShareLimits(
-    maxHeight: _screenLimits.maxHeight,
-    maxFrameRate: _screenLimits.maxFps,
-    maxKbps: _screenLimits.maxKbps,
+  ShareLimits get shareLimits => shareLimitsOf(_screenLimits);
+
+  static ShareLimits shareLimitsOf(ScreenLimits limits) => ShareLimits(
+    maxHeight: limits.maxHeight,
+    maxFrameRate: limits.maxFps,
+    maxKbps: limits.maxKbps,
   );
 
   void _limitShare(ScreenLimits limits) {
     _screenLimits = limits;
     unawaited(calls.limitShare(shareLimits));
+  }
+
+  /// The same for the stream of this device, which can be on another server.
+  void _limitStream() {
+    final channelId = calls.streaming.state.value.channelId;
+    if (_details[_serverOf(channelId ?? '')]?.screenLimits case final limits?) {
+      unawaited(calls.streaming.limit(shareLimitsOf(limits)));
+    }
   }
 
   /// Why the last call ended or could not be joined, for the person to read.
@@ -1274,6 +1373,31 @@ class Session extends ChangeNotifier {
 
   /// A channel of any server that is loaded.
   Channel? loadedChannel(String id) => _channel(_details[_serverOf(id)], id);
+
+  /// Starts a stream in the voice channel [channel]. As for [Streams.start].
+  Future<Message?> startStream(
+    Channel channel, {
+    required String title,
+    required ShareSource source,
+    required int frameRate,
+    int? height,
+    int? maxKbps,
+  }) async {
+    final serverId = _serverOf(channel.id);
+    if (serverId == null) return null;
+    await calls.streaming.limit(
+      shareLimitsOf(_details[serverId]!.screenLimits),
+    );
+    return streams.start(
+      serverId,
+      channel.id,
+      title: title,
+      source: source,
+      frameRate: frameRate,
+      height: height,
+      maxKbps: maxKbps,
+    );
+  }
 
   /// Whether this person may open what others share in [channel], in the call or not.
   bool mayWatchIn(Channel channel) =>
@@ -1615,6 +1739,9 @@ class Session extends ChangeNotifier {
     if (_isDisposed) return;
     if (_isCallOpen) unawaited(leaveCall());
     // While it can still say so.
+    streams
+      ..removeListener(notifyListeners)
+      ..dispose();
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
@@ -1720,12 +1847,26 @@ class _WatchServer implements WatchServer {
     }
   }
 
+  Map<String, LiveStream> _streams(String channelId) =>
+      _session._liveStreams[_session._serverOf(channelId)]?[channelId] ??
+      const {};
+
   Caller? _caller(String channelId, String userId) =>
       _session._calls[_session._serverOf(channelId)]?[channelId]?[userId];
 
   @override
-  List<String> sharesOf(String channelId, String userId) =>
-      _caller(channelId, userId)?.watchGroups ?? const [];
+  List<String> sharesOf(String channelId, String userId) => [
+    ...{
+      ...?_caller(channelId, userId)?.watchGroups,
+      for (final stream in _streams(channelId).values)
+        if (stream.userId == userId) stream.watchGroup,
+    },
+  ];
+  @override
+  Map<String, String> streamsIn(String channelId) => {
+    for (final MapEntry(key: id, value: stream) in _streams(channelId).entries)
+      id: stream.watchGroup,
+  };
   @override
   bool isInCall(String channelId, String userId) =>
       _caller(channelId, userId) != null;

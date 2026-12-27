@@ -212,7 +212,7 @@ class WatchingView extends StatelessWidget {
                   StreamPicture(
                     source: source,
                     hasHeading: false,
-                    child: _Picture(session: session, share: share),
+                    child: WatchedPicture(session: session, share: share),
                   ),
                   // The heading of a phone has no room for them.
                   if (isPhone && share.hasPicture)
@@ -343,8 +343,9 @@ class _Viewers extends StatelessWidget {
   );
 }
 
-class _Picture extends StatelessWidget {
-  const _Picture({required this.session, required this.share});
+/// The picture of a share, or what stands in its place.
+class WatchedPicture extends StatelessWidget {
+  const WatchedPicture({super.key, required this.session, required this.share});
 
   final Session session;
   final WatchedShare share;
@@ -356,7 +357,7 @@ class _Picture extends StatelessWidget {
     if (noteOf(share, isInCall: isInCall) case final note?) {
       final channel = session.loadedChannel(share.channelId);
       final isEnded = share.phase == WatchPhase.ended;
-      return _Message(
+      return PictureMessage(
         icon: Icon(Icons.monitor, size: 36, color: context.palette.warning),
         title: note.title,
         text: note.text,
@@ -381,7 +382,7 @@ class _Picture extends StatelessWidget {
     }
     if (share.phase == WatchPhase.asking) {
       final sharer = share.sharer;
-      return _Message(
+      return PictureMessage(
         icon: Icon(
           Icons.warning_amber_rounded,
           size: 36,
@@ -411,7 +412,7 @@ class _Picture extends StatelessWidget {
     }
     final isBack = share.phase == WatchPhase.reconnecting;
     if (!share.hasPicture && !isBack) {
-      return _Message(
+      return PictureMessage(
         icon: CheckingRing(colour: context.palette.text, size: 36),
         title: 'Checking encryption',
         text:
@@ -430,7 +431,7 @@ class _Picture extends StatelessWidget {
         if (isBack)
           ColoredBox(
             color: const Color(0xAA000000),
-            child: _Message(
+            child: PictureMessage(
               icon: const CheckingRing(colour: Color(0xFFFFFFFF), size: 36),
               title: 'Reconnecting',
               text: '',
@@ -443,8 +444,9 @@ class _Picture extends StatelessWidget {
 }
 
 /// Stands in place of a picture.
-class _Message extends StatelessWidget {
-  const _Message({
+class PictureMessage extends StatelessWidget {
+  const PictureMessage({
+    super.key,
     required this.icon,
     required this.title,
     required this.text,

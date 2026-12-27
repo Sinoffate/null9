@@ -115,6 +115,20 @@ abstract interface class Null9Api {
   /// The followed threads, or those whose newest reply is before a `seq`.
   Future<ThreadPage> threads(String serverId, {int? before});
   Future<void> follow(String rootId, {required bool isFollowing});
+
+  /// The running streams that the person can see, and the newest that ended, or those
+  /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
+  Future<StreamList> streams(String serverId, {int? before});
+
+  /// Says that this device streams in a voice channel. The [title] may be empty.
+  Future<StartedStream> startStream(
+    String channelId, {
+    required String title,
+    required String nonce,
+  });
+
+  /// Only for the person who streams.
+  Future<void> endStream(String streamId);
   Future<Message> send(
     String channelId, {
     required String body,

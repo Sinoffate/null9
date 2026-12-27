@@ -69,9 +69,11 @@ class ChannelList extends StatefulWidget {
     required this.onSelected,
     required this.onShown,
     required this.onThreads,
+    required this.onStreams,
     required this.onSettings,
     this.onPeople,
     this.isInThreads = false,
+    this.isInStreams = false,
     this.showSelection = true,
   });
 
@@ -86,12 +88,16 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
 
+  /// Opens the list of streams.
+  final VoidCallback onStreams;
+
   /// Opens the settings of the server.
   final VoidCallback onSettings;
 
   /// Shows who is on the server. Null where another button does that.
   final VoidCallback? onPeople;
   final bool isInThreads;
+  final bool isInStreams;
   final bool showSelection;
 
   @override
@@ -390,6 +396,7 @@ class _ChannelListState extends State<ChannelList> {
                 isSelected:
                     widget.showSelection &&
                     !widget.isInThreads &&
+                    !widget.isInStreams &&
                     channel.id == session.channel?.id,
                 isInCall: channel.id == session.callChannel?.id,
                 isJoining: session.isJoining(channel),
@@ -544,6 +551,28 @@ class _ChannelListState extends State<ChannelList> {
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
         const SizedBox(height: 12),
+        // An older server has none.
+        if (session.streams.of(server.id) case StreamList(:final running))
+          ListButton(
+            icon: Icons.podcasts,
+            text: 'Streams',
+            label: [
+              'Streams',
+              if (running.isNotEmpty) '${running.length} live',
+            ].join(', '),
+            isBold: widget.isInStreams || running.isNotEmpty,
+            isSelected: widget.isInStreams,
+            colour: widget.isInStreams || running.isNotEmpty
+                ? palette.listText
+                : palette.listMuted,
+            trailing: running.isEmpty
+                ? null
+                : Text(
+                    '${running.length} live',
+                    style: TextStyle(fontSize: 13, color: palette.listMuted),
+                  ),
+            onTap: widget.onStreams,
+          ),
         ListButton(
           icon: Icons.forum_outlined,
           text: 'Threads',

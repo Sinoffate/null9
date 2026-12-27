@@ -2,9 +2,9 @@
 
 How someone can stream their screen without joining the voice channel, where people find
 streams, and how a stream gets a chat. This is the design for
-[#322](https://github.com/Sinoffate/null9/issues/322). The server's
-half of it is built, without the sound. The app's half is not. It builds on [watch keys](watch-keys.md), so
-read that first.
+[#322](https://github.com/Sinoffate/null9/issues/322). It is
+built, apart from the sound of a stream and the chat inside a window of its own. It builds on
+[watch keys](watch-keys.md), so read that first.
 
 ## What people get
 
@@ -12,7 +12,8 @@ read that first.
   person may see, and starts one. Nobody has to be in voice for either.
 - **Streaming without voice.** The person hears nobody, nobody hears them, and their
   microphone stays off. They can join and leave voice meanwhile, and the stream goes on.
-- **A chat for each stream,** next to the picture, in the window of its own and on phones.
+- **A chat for each stream,** next to the picture and on phones. In the window of its own it
+  still has to be built.
   It can still be read and written in after the stream has ended.
 
 ![The streams page](design/desktop-streams.png)

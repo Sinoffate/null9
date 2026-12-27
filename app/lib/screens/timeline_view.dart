@@ -271,6 +271,7 @@ class _TimelineViewState extends State<TimelineView>
         ? _timeline.pending
         : const <PendingMessage>[];
     final root = _timeline.root;
+    // The page of a stream has its title already.
     final hasTop = root != null || _timeline.hasOlder;
     final count = pending.length + shown.length;
     final target = _target;
@@ -294,9 +295,10 @@ class _TimelineViewState extends State<TimelineView>
         if (_timeline.hasOlder) {
           return const Center(child: Text('Loading older messages…'));
         }
+        if (root!.isStream) return const _AboutChat();
         return _ThreadTop(
           count: _timeline.messages.length,
-          child: _tile(root!, isInThread: true),
+          child: _tile(root, isInThread: true),
         );
       }
       if (index < pending.length) {
@@ -439,7 +441,11 @@ class _TimelineViewState extends State<TimelineView>
               ? _Composer(
                   controller: _text,
                   focusNode: _writing,
-                  hint: _isThread ? 'Reply' : 'Message ${widget.channel.name}',
+                  hint: _timeline.root?.isStream ?? false
+                      ? 'Message the stream chat'
+                      : _isThread
+                      ? 'Reply'
+                      : 'Message ${widget.channel.name}',
                   files: _timeline.draftFiles,
                   maxFileBytes: widget.channel.may('attach_files')
                       ? _session.server?.maxFileBytes
@@ -504,6 +510,19 @@ class _Day extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Stands above the chat of a stream, because its picture is encrypted and this is not.
+class _AboutChat extends StatelessWidget {
+  const _AboutChat();
+
+  @override
+  Widget build(BuildContext context) => Text(
+    'Everyone who can see the channel can read this chat, and it stays when the '
+    'stream ends. The picture is encrypted. The chat and the title are not, so '
+    'the server can read them.',
+    style: TextStyle(fontSize: 14, height: 1.4, color: context.palette.muted),
+  );
 }
 
 /// The message that started a thread, above its replies.
