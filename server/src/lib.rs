@@ -219,6 +219,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/notifications", put(notifications::set_channel))
         .route("/channels/{channel}/call", post(calls::join))
         .route("/channels/{channel}/whisper", post(calls::whisper))
+        .route("/channels/{channel}/share", post(calls::share))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route(
             "/channels/{channel}/call/members/{user}/mute",

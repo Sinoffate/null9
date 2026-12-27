@@ -82,6 +82,9 @@ impl Permissions {
     /// All that is left to someone during a timeout.
     pub const TIMED_OUT: Self = Self::VIEW_CHANNEL;
 
+    /// What it takes to share a screen in a call.
+    pub const SHARE_IN_CALL: Self = Self(Self::CONNECT.0 | Self::SHARE_SCREEN.0);
+
     pub fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
     }
