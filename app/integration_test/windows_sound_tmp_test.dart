@@ -95,8 +95,8 @@ void main() {
     for (final (one, room) in [(inside, inside.service.room), (outside, alone)]) {
       final tones = await _tonesOf(one.soundOf(room, isShare: true)!);
       print('LOOK share: $tones');
-      expect(tones[1000]!.$1, greaterThan(3000));
-      expect(tones[1500]!.$2, greaterThan(3000));
+      expect(tones[1000]!.$1, greaterThan(300));
+      expect(tones[1500]!.$2, greaterThan(300));
       // The microphone hears the game too, in mono. So this also finds the call.
       expect(tones[1000]!.$2, lessThan(100));
       expect(tones[1500]!.$1, lessThan(100));

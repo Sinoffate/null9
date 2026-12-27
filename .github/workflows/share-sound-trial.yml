@@ -69,8 +69,17 @@ jobs:
           export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="long enough password"
           powershell -c '$p = New-Object System.Media.SoundPlayer "$pwd\game.wav"; $p.PlayLooping(); Start-Sleep 5000' &
           status=0
-          (cd app && OWN="$(cygpath -w "$PWD/../own.wav")" timeout 1500 flutter test integration_test/windows_sound_tmp_test.dart -d windows) > test.log 2>&1 || status=1
-          grep LOOK test.log || true
-          tail -60 test.log
-          tail -5 srv.log
+          try() {
+            echo "=== $1"
+            (cd app && OWN="$(cygpath -w "$PWD/../own.wav")" timeout 1500 flutter test integration_test/windows_sound_tmp_test.dart -d windows) > test.log 2>&1 || status=1
+            grep LOOK test.log || true
+            tail -30 test.log
+          }
+          export TRIAL_AS_BEFORE=1
+          try "as before"
+          powershell -c 'New-Item -Force HKCU:\Software\Microsoft\Multimedia\Audio | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Multimedia\Audio UserDuckingPreference 3 -Type DWord'
+          try "with the setting of Windows off"
+          powershell -c 'Remove-ItemProperty HKCU:\Software\Microsoft\Multimedia\Audio UserDuckingPreference'
+          unset TRIAL_AS_BEFORE
+          try "as Null9 asks Windows now"
           exit $status
