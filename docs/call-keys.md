@@ -240,7 +240,7 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
 
 - For each epoch, the app works out one more 32-byte key for each device: MLS exporter label
   `null9 share v1`, context the device's identity. Everyone in the group can work it out,
-  as with the voice keys.
+  as with the voice keys. This is built: `share_key` in `call-keys/`.
 - The share part never encrypts with the voice key. Two connections that encrypt with one
   key could use the same nonce twice, which breaks AES-GCM. It also means that a share can
   never pass for a voice, or a voice for a share.
