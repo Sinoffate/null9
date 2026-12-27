@@ -123,8 +123,7 @@ void main() {
     );
 
     // The microphone test, then push to talk with F9, all in the settings.
-    await tap(find.byTooltip('You'));
-    await tap(find.text('Settings'));
+    await tap(find.byTooltip('Null9 settings'));
     await tap(find.text('Voice and sound'));
     await tap(find.text('Test my microphone'));
     var loudest = 0.0;

@@ -512,6 +512,73 @@ fn says_when_key_frames_are_rare() {
     app.expect(json!({ "is": "problem", "what": "key_frames" }));
 }
 
+/// Whether another program of the same person could read its memory.
+#[cfg(target_os = "linux")]
+fn can_be_read(part: u32) -> bool {
+    let memory = std::fs::metadata(format!("/proc/{part}/mem")).unwrap();
+    let limits = std::fs::read_to_string(format!("/proc/{part}/limits")).unwrap();
+    let dump = limits.lines().find(|line| line.starts_with("Max core file size")).unwrap();
+    std::os::unix::fs::MetadataExt::uid(&memory) != 0 || !dump.contains(" 0 ")
+}
+
+#[cfg(target_os = "windows")]
+fn can_be_read(part: u32) -> bool {
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Security::{
+        AdjustTokenPrivileges, LookupPrivilegeValueW, SE_DEBUG_NAME, TOKEN_ADJUST_PRIVILEGES,
+        TOKEN_PRIVILEGES,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_VM_READ, PROCESS_VM_WRITE,
+        PROCESS_WRITE_DAC,
+    };
+    // An administrator can have the right to look into every process. Other programs of the
+    // same person don't, so give it up. Only that one: the programs we start get what is left.
+    // SAFETY: the token is open while we use it, and only `token` and `debug` are written.
+    unsafe {
+        let mut token = null_mut();
+        // No attributes mean that it is off.
+        let mut debug = TOKEN_PRIVILEGES { PrivilegeCount: 1, ..Default::default() };
+        let name = SE_DEBUG_NAME;
+        assert_ne!(LookupPrivilegeValueW(null(), name, &mut debug.Privileges[0].Luid), 0);
+        assert_ne!(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token), 0);
+        assert_ne!(AdjustTokenPrivileges(token, 0, &debug, 0, null_mut(), null_mut()), 0);
+        CloseHandle(token);
+    }
+    // SAFETY: each handle is closed once, if there is one.
+    [PROCESS_VM_READ, PROCESS_VM_WRITE, PROCESS_WRITE_DAC].into_iter().any(|right| unsafe {
+        let process = OpenProcess(right, 0, part);
+        !process.is_null() && CloseHandle(process) != 0
+    })
+}
+
+#[test]
+fn hides_its_memory_before_it_takes_the_password() {
+    let mut app = App::start_with(|command| command);
+    app.say(json!("alive"));
+    if cfg!(windows) {
+        assert!(can_be_read(app.part.id()));
+    }
+    app.say(json!({ "receive": { "name": NAME, "limits": limits(60, 1080, 8000) } }));
+    assert!(!can_be_read(app.part.id()));
+}
+
+#[test]
+fn takes_the_same_port_again() {
+    let port = free_port();
+    for _ in 0..3 {
+        let mut app = App::start_with(|command| command);
+        app.say(json!({ "receive": { "name": NAME, "limits": limits(60, 1080, 8000) } }));
+        app.say(json!({ "open": { "port": port, "password": PASSWORD } }));
+        let obs = Obs::stream(port, NORMAL);
+        app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+        obs.end();
+        app.expect(json!({ "is": "ended", "why": "stream_ended" }));
+        app.end();
+    }
+}
+
 #[test]
 fn takes_commands_only_in_order() {
     let receive = json!({ "receive": { "name": NAME, "limits": limits(60, 1080, 8000) } });

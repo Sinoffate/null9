@@ -363,6 +363,19 @@ targets.
 - On Linux with Wayland, the system shows its own window for choosing a screen. The
   app then asks only about quality and sound.
 
+## Finding the settings
+
+**Asked for by the project owner, 2026-12-27:** the settings of the app are easy to find,
+not behind a menu.
+
+- They open with one click on "Settings" at the right end of the top bar, beside the
+  person's own picture. The button shows when they are open, and a second click closes them.
+- The word stands beside the gear, because a server has a gear of its own. On Android and
+  with large text there is only the gear.
+- The page and the button's tooltip say "Null9 settings". A server's settings carry the
+  server's name.
+- The menu behind the person's picture keeps the account's name and "Sign out".
+
 ## Look settings
 
 ![Settings with ready-made themes, colours, layout and a live preview](desktop-look-settings.png)
@@ -373,6 +386,7 @@ People start from a ready-made theme and change it with a live preview. The
 | Shows | Needs |
 | --- | --- |
 | Colours for the list, background, text and talking | Four chosen colours. The app works out the rest |
+| A drawing behind the messages, and its colour | App only. "None" turns it off |
 | Side of the channel list, spacing, corners, text size | App only |
 | Whether names have the colour of a role | App only, and not part of a theme |
 | A warning when text would be hard to read | App only |
@@ -387,8 +401,19 @@ People start from a ready-made theme and change it with a live preview. The
   shown as plain text.
 - Mute, deafen, leave, the call sign and security warnings always show, with a
   minimum contrast that no theme can lower.
+- A backdrop is one of ten drawings that ship with the app. A theme names one and gives it a
+  colour, and it can never bring a picture of its own.
+- A backdrop stands still, so it costs nothing while a game runs. The app picks how strong it
+  is, so that text on it keeps at least the contrast it needs. It is left out when the
+  system asks for more contrast.
 - Themes live on the device at first. Having them follow someone between devices
   would need a small settings store on the Null9 server.
+
+![The ten ready-made themes with a backdrop, taken from the app](desktop-themes.png)
+
+Ten ready-made themes have a backdrop: Neon grid, Code rain, Deep space, Night city,
+Northern lights, Dragon forge, Deep sea, Cherry blossom, Field map and Arctic day. The plain
+ones stay, and Null9 dark is still what everyone starts with.
 
 ## When something is missing or wrong
 
