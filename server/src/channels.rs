@@ -93,7 +93,8 @@ pub struct Create {
     /// Set these here to create a private channel that is never briefly public.
     #[serde(default)]
     overrides: Vec<Override>,
-    /// Left out: follows the group, unless there are overrides or there is no group.
+    /// Left out: follows the group, if there is one. With overrides, or when this is
+    /// false, the channel starts with a copy of the group's overrides, changed by these.
     follows_group: Option<bool>,
     /// Makes a voice channel that goes away by itself.
     temporary: Option<temporary::Create>,
@@ -267,13 +268,12 @@ pub async fn create(
             access.server
         }
     };
-    let follows_group =
-        body.follows_group.unwrap_or(body.group_id.is_some() && body.overrides.is_empty());
-    if follows_group && (body.group_id.is_none() || !body.overrides.is_empty()) {
-        return invalid("A channel follows a group or has its own overrides, not both.");
+    let in_group = body.group_id.is_some();
+    if body.follows_group == Some(true) && !in_group {
+        return invalid("Only a channel in a group can follow one.");
     }
-    // Overrides, or a choice not to use the group's.
-    let own = !body.overrides.is_empty() || (body.group_id.is_some() && !follows_group);
+    // Overrides, or a choice not to follow the group.
+    let own = !body.overrides.is_empty() || (in_group && body.follows_group == Some(false));
     if own && !held.contains(Permissions::MANAGE_ROLES) {
         return Err(Error::Forbidden("You do not have permission to do that."));
     }
@@ -305,7 +305,7 @@ pub async fn create(
     .bind(&topic)
     .bind(position)
     .bind(body.kind)
-    .bind(follows_group)
+    .bind(in_group)
     .execute(&mut *tx)
     .await?;
     let mut entry = Entry::new("channel_created").place(Place::Channel(id)).detail("name", &name);
@@ -316,6 +316,11 @@ pub async fn create(
         entry = entry.detail("temporary", true);
     }
     entry.add(&mut tx, &access).await?;
+    // It starts with what the group says. So lifting any of that takes an override, which is
+    // checked like any other.
+    if own {
+        overrides::stop_following(&mut tx, &[id]).await?;
+    }
     for change in &body.overrides {
         overrides::write(&mut tx, &access, Place::Channel(id), held, change).await?;
     }
@@ -333,7 +338,7 @@ pub async fn create(
         kind: body.kind,
         emoji: None,
         color: None,
-        follows_group,
+        follows_group: in_group && !own,
         read_seq: 0,
         unread: 0,
         mentions: 0,
