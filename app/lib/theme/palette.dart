@@ -203,7 +203,7 @@ class Palette extends ThemeExtension<Palette> {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: text,
-          backgroundColor: isRaised ? panel : null,
+          // No fill: some stand on the channel list, in its text colour.
           side: isRaised ? BorderSide.none : BorderSide(color: muted),
           shape: shape,
           minimumSize: const Size(48, 48),

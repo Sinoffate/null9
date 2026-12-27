@@ -50,6 +50,40 @@ void main() {
     );
   });
 
+  testWidgets('leaves a button on the channel list readable', (tester) async {
+    final arctic = Look.readyMade.firstWhere((l) => l.name == 'Arctic day');
+    final palette = Palette.of(arctic.copyWith(corners: Corners.raised));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: palette.theme,
+        home: Material(
+          color: palette.list,
+          child: Center(
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: palette.listText,
+              ),
+              onPressed: () {},
+              child: const Text('Stop'),
+            ),
+          ),
+        ),
+      ),
+    );
+    final fill = tester
+        .widget<Material>(
+          find.descendant(
+            of: find.byType(OutlinedButton),
+            matching: find.byType(Material),
+          ),
+        )
+        .color!;
+    expect(
+      contrast(palette.listText, Color.alphaBlend(fill, palette.list)),
+      greaterThanOrEqualTo(4.5),
+    );
+  });
+
   test('is itself again after a change', () {
     const border = RaisedBorder(isSunken: true);
     expect(border.copyWith(), border);
