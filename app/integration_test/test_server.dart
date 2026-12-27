@@ -123,6 +123,15 @@ class TestCall {
     return (made as Map)['id'] as String;
   }
 
+  Future<void> secondServer(String token) async {
+    final made = await ask('POST', '/servers', token: _ann, body: {'name': 'Second'}) as Map;
+    await ask('POST', '/servers/${made['id']}/channels', token: _ann, body: {'name': 'other', 'kind': 'text'});
+    final invite = await ask('POST', '/servers/${made['id']}/invites', token: _ann, body: <String, Object?>{}) as Map;
+    await ask('POST', '/invites/accept', token: token, body: {'code': invite['code']});
+  }
+
+  Future<void> textChannel(String name) => ask('POST', '/servers/$_server/channels', token: _ann, body: {'name': name, 'kind': 'text'});
+
   Future<void> remove(TestPerson person) =>
       ask('DELETE', '/servers/$_server/members/${person.id}', token: _ann);
 }
@@ -151,9 +160,6 @@ class TestPerson implements KeyChannel {
   final devices = CallDevices();
   @override
   String nameOf(String userId) => 'someone';
-  @override
-  DeviceTrust trustOf(String userId, String deviceKey) =>
-      DeviceTrust.notVerified;
 
   Future<void> connect() async {
     final next = _socket = await WebSocket.connect(
