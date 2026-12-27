@@ -114,6 +114,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/theme/` turns the few choices in a `Look` into every colour and size. No screen has
   colours of its own, apart from the squares with people's initials. Text stays readable
   whatever the look asks for.
+  `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
+  the palette made for it, and a test reads every dot of every scene.
 - `lib/api/` talks to the Null9 server. Only `http_null9_api.dart` and `live_updates.dart`
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
@@ -191,6 +193,16 @@ A theme is a JSON file of at most 64 KB, and "Share as a file" writes one:
 
 Themes come from strangers, so `lib/theme/theme_file.dart` refuses a file with anything
 missing, unknown or out of place. A new field needs a new version number.
+
+A theme with a backdrop is version 2, and has one more part:
+
+```json
+"backdrop": { "scene": "city", "color": "#d81b60" }
+```
+
+`scene` is the name of a drawing in `lib/theme/backdrop.dart`, never a picture or an
+address. A theme without a backdrop is still written as version 1, so that older versions
+of the app can read it.
 
 ## Patch notes
 
