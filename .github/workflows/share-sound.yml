@@ -1,0 +1,65 @@
+name: Share sound
+
+on:
+  pull_request:
+    paths: ["app/native/share_sound/**", ".github/workflows/share-sound.yml"]
+  push:
+    branches: [main]
+    paths: ["app/native/share_sound/**", ".github/workflows/share-sound.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the sound server
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            cmake g++ libpulse-dev libxcb1-dev pkg-config pulseaudio pulseaudio-utils
+      - name: Build
+        run: |
+          cmake -S app/native/share_sound -B out
+          cmake --build out
+      - name: Test
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=test
+          out/share-sound-test
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake -S app/native/share_sound -B out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build out --config Release
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: share-sound-test
+          path: out/Release/share-sound-test.exe
+          if-no-files-found: error
+          retention-days: 90
+      # GitHub's Windows machines have no speaker, so this tests only what needs none. Before
+      # a change of the recording, run the program above on a computer that has one.
+      - name: Test without a speaker
+        run: |
+          out/Release/share-sound-test.exe
+          if ($LASTEXITCODE -eq 77) {
+            echo "::warning::There is no speaker here, so nothing was recorded. The leak test did not run on Windows."
+            exit 0
+          }
+          exit $LASTEXITCODE
