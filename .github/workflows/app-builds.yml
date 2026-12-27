@@ -207,6 +207,17 @@ jobs:
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      # Windows' own echo removal would cut off the high tones of every voice.
+      - name: Check that WebRTC removes echo itself
+        if: matrix.name == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir "%RUNNER_TEMP%\echo" || exit /b 1
+          copy "%FLUTTER_WEBRTC_LIBWEBRTC_DIR:/=\%\lib\libwebrtc.dll" "%RUNNER_TEMP%\echo\" || exit /b 1
+          cl /nologo /std:c++17 /EHsc /W4 /WX /MD /DLIB_WEBRTC_API_DLL /DRTC_DESKTOP_DEVICE /external:W0 /external:I "%FLUTTER_WEBRTC_LIBWEBRTC_DIR%/include" app\native\test\own_echo_removal_test.cpp /Fe:"%RUNNER_TEMP%\echo\test.exe" /Fo:"%RUNNER_TEMP%\echo\\" "%FLUTTER_WEBRTC_LIBWEBRTC_DIR%/lib/libwebrtc.dll.lib" ole32.lib || exit /b 1
+          "%RUNNER_TEMP%\echo\test.exe" own || exit /b 1
+          "%RUNNER_TEMP%\echo\test.exe" windows || exit /b 1
       - name: Check that the app has the notice
         run: scripts/opus_notice.sh --check
       # An artifact does not keep Linux file permissions, so pack it first.
