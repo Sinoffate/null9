@@ -248,6 +248,21 @@ replace_code([[
   std::lock_guard<std::mutex> lock(received_mutex);
   End(remote_streams_, ended_streams, id);
 ]])
+# Windows turns other programs down during a call. usual_speaker.h explains it.
+if(WIN32)
+  replace_code([[
+#include "base/refcountedobject.h"
+]] [[
+#include "base/refcountedobject.h"
+#include "usual_speaker.h"
+]])
+  replace_code([[
+  base_->ParseRTCConfiguration(configurationMap, base_->configuration_);
+]] [[
+  null9::PickUsualSpeaker(base_->audio_device_.get());
+  base_->ParseRTCConfiguration(configurationMap, base_->configuration_);
+]])
+endif()
 compile_instead(flutter_peerconnection.cc)
 
 # The freeze. WebRTC's library waits forever if a microphone source is freed while it
@@ -265,7 +280,6 @@ namespace flutter_webrtc_plugin {
 #include <atomic>
 #include <mutex>
 
-#include "keep_others_loud.h"
 #include "share_sound.h"
 
 namespace flutter_webrtc_plugin {
@@ -325,10 +339,6 @@ replace_code([[
 ]] [[
     static auto& sources = *new std::map<int, scoped_refptr<RTCAudioSource>>();
     const bool is_share_sound = sourceId == "null9-share-sound";
-#ifdef _WIN32
-    if (!is_share_sound)
-      null9::KeepOthersLoud();
-#endif
     const int options = (audio_options.echo_cancellation ? 1 : 0) |
                         (audio_options.auto_gain_control ? 2 : 0) |
                         (audio_options.noise_suppression ? 4 : 0) |
@@ -345,6 +355,22 @@ replace_code([[
     if (is_share_sound)
       share_sound_source = source.get();
 ]])
+if(WIN32)
+  replace_code([[
+#include "share_sound.h"
+]] [[
+#include "share_sound.h"
+#include "usual_speaker.h"
+]])
+  replace_code([[
+    if (device_id != "" && device_id == cur_device_id) {
+      base_->audio_device_->SetPlayoutDevice(i);
+]] [[
+    if (device_id != "" && device_id == cur_device_id) {
+      null9::has_chosen_speaker = true;
+      base_->audio_device_->SetPlayoutDevice(i);
+]])
+endif()
 compile_instead(flutter_media_stream.cc)
 add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/share_sound" share_sound)
 target_link_libraries(flutter_webrtc_plugin PRIVATE share_sound)
@@ -373,7 +399,6 @@ if(WIN32)
 ]] [[
 #include "rtc_field_trials.h"
 
-#include "keep_others_loud.h"
 #include "own_echo_removal.h"
 ]])
   replace_code([[
@@ -385,8 +410,6 @@ if(WIN32)
     factory_ = LibWebRTC::CreateRTCPeerConnectionFactory();
     factory_->Initialize();
   }
-  // For those who only listen. Opening a microphone does it again.
-  null9::KeepOthersLoud();
 ]])
 endif()
 target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
