@@ -7,6 +7,7 @@ import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart';
 import 'package:flutter_webrtc/src/native/rtc_peerconnection_impl.dart';
 
 import 'resending.dart';
+import 'steady_recording.dart';
 
 /// Sound or a picture from someone else. Only [isOpen] can switch it on.
 class IncomingTrack extends MediaStreamTrackNative {
@@ -44,13 +45,13 @@ class CallConnections {
 
   final _ownTracks = <String>{};
 
-  /// Apart from the above, it does what the kit's own function does.
+  /// Apart from the above and [anyAddress], it does what the kit's own function does.
   Future<rtc.RTCPeerConnection> connect(
     Map<String, dynamic> configuration, [
     Map<String, dynamic> constraints = const {},
   ]) async {
     final made = await rtc.WebRTC.invokeMethod('createPeerConnection', {
-      'configuration': configuration,
+      'configuration': {...anyAddress, ...configuration},
       'constraints': constraints.isEmpty
           ? {
               'mandatory': <String, dynamic>{},
