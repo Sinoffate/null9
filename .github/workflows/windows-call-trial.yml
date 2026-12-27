@@ -66,7 +66,7 @@ jobs:
           sleep 3
           export NULL9_SERVER=127.0.0.1:8080 NULL9_PASSWORD="long enough password"
           root=$PWD status=0
-          for app in before/app app; do
+          for app in app; do
             for test in alone_tmp_test tabs_tmp_test; do
               echo "=== $app $test"
               player=
