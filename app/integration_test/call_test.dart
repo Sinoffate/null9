@@ -25,6 +25,7 @@ import 'package:null9/call/share_support.dart';
 import 'package:null9/call/steady_recording.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
+import 'plain_connection.dart';
 import 'two_microphones.dart';
 
 final _server = Platform.environment['NULL9_TEST_SERVER'] ?? '';
@@ -148,7 +149,7 @@ Future<Room> _joinWithoutEncrypting(String token) async {
   );
   // ignore: invalid_use_of_internal_member
   room.engine.setE2eeManager(_NoEncryption(encryption.keyProvider));
-  await room.connect(_server, token);
+  await room.connect(_server, token, connectOptions: plainConnection);
   await room.localParticipant!.publishAudioTrack(
     await LocalAudioTrack.create(),
   );
@@ -811,6 +812,10 @@ void main() {
         if (report.type == 'media-source' && report.values['kind'] == 'audio')
           report.values['totalSamplesDuration'] as num? ?? 0,
     ].single;
+    // PulseAudio can take a moment before it gives the first sound.
+    for (var i = 0; i < 200 && await given() == 0; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
     await a.setMicrophoneOpen(false);
     await Future<void>.delayed(const Duration(seconds: 1));
     for (var i = 0; i < 3; i++) {

@@ -82,6 +82,10 @@ How much louder or quieter each range came out, compared with 600 to 1200 Hz:
 
 ## Opening by voice
 
+The device records during the whole call, also while the microphone is closed or muted, so
+the system shows it as in use. The app needs that to notice when someone talks. Nothing of
+it leaves the device until the microphone is open and not muted.
+
 The app opens the microphone when it is louder than 2% of the loudest sound possible. The
 person can move that. It was 5% at first, which cut words of people with a quiet
 microphone. The table shows how much of 9 seconds of speech or noise was above each level,
