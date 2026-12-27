@@ -33,6 +33,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.onAccent,
     required this.art,
     required this.artAccent,
+    required this.pictureStrength,
   });
 
   factory Palette.of(
@@ -45,8 +46,14 @@ class Palette extends ThemeExtension<Palette> {
     final panel = _shade(main, text, 0.07);
     final code = _shade(main, text, 0.04);
     final hasScene = look.scene != Scene.none;
-    final art = hasScene ? _artOn(main, look.sceneColour, text) : main;
-    final artAccent = hasScene ? _artOn(main, look.accent, text) : main;
+    final strength = look.picture == null ? 0.0 : _strengthOn(main, text);
+    // A picture can hold any color, and all that it makes lie between these two.
+    final art = hasScene
+        ? _artOn(main, look.sceneColour, text)
+        : _mix(main, _white, strength);
+    final artAccent = hasScene
+        ? _artOn(main, look.accent, text)
+        : _mix(main, _black, strength);
     final backs = [main, panel, art, artAccent];
     final list = look.list;
     final listText = _readable(_ink(list), [list]);
@@ -75,6 +82,7 @@ class Palette extends ThemeExtension<Palette> {
       onAccent: _readable(_ink(look.accent), [look.accent]),
       art: art,
       artAccent: artAccent,
+      pictureStrength: strength,
     );
   }
 
@@ -95,6 +103,9 @@ class Palette extends ThemeExtension<Palette> {
   /// The strongest colours that a scene is drawn with. Text can be read on both, and on
   /// everything between them and [main].
   final Color art, artAccent;
+
+  /// How much of the theme's own picture shows over [main], from 0 to 1.
+  final double pictureStrength;
 
   /// A name in the colour of a role, on the background or a panel. Null for the usual
   /// colour.
@@ -321,6 +332,21 @@ Color _artOn(Color back, Color colour, Color text) {
     art = next;
   }
   return art;
+}
+
+/// How much of any picture on [back] leaves [text] easy to read, even on a white or a
+/// black dot.
+double _strengthOn(Color back, Color text) {
+  const most = 0.6, clear = 6;
+  var strength = 0.0;
+  for (var amount = 0.02; amount <= most; amount += 0.02) {
+    if (contrast(text, _mix(back, _white, amount)) < clear ||
+        contrast(text, _mix(back, _black, amount)) < clear) {
+      break;
+    }
+    strength = amount;
+  }
+  return strength;
 }
 
 Color _darker(Color back, Color front) {

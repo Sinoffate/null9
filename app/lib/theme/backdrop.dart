@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'look.dart';
 import 'palette.dart';
 import 'raised_border.dart';
+import 'theme_picture.dart';
 
 /// The drawing of a theme, behind [child].
 ///
@@ -18,18 +19,12 @@ class Backdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final hasScene =
-        palette.look.scene != Scene.none && !MediaQuery.highContrastOf(context);
     // One shape of the tree for every theme, so that [child] keeps its state when someone
     // tries another one.
     return Stack(
       fit: StackFit.expand,
       children: [
-        RepaintBoundary(
-          child: hasScene
-              ? CustomPaint(painter: ScenePainter(palette))
-              : const SizedBox.expand(),
-        ),
+        RepaintBoundary(child: BackdropArt(palette)),
         child,
         if (palette.look.corners == Corners.raised)
           const IgnorePointer(
@@ -42,7 +37,38 @@ class Backdrop extends StatelessWidget {
   }
 }
 
-/// Draws the scene of a theme from lines and shapes. No theme brings pictures of its own.
+/// Only the drawing or the picture of a theme, which can be another one than the app has.
+class BackdropArt extends StatelessWidget {
+  const BackdropArt(this.palette, {super.key});
+
+  final Palette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = palette.look;
+    if (!look.hasBackdrop || MediaQuery.highContrastOf(context)) {
+      return const SizedBox.expand();
+    }
+    if (look.picture case final picture?) {
+      return Image(
+        image: ThemePictureImage(picture),
+        fit: BoxFit.cover,
+        // The background, over the picture. That is what keeps text readable on it.
+        color: palette.main.withValues(alpha: 1 - palette.pictureStrength),
+        colorBlendMode: BlendMode.srcOver,
+        excludeFromSemantics: true,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => const SizedBox.expand(),
+      );
+    }
+    return CustomPaint(
+      painter: ScenePainter(palette),
+      child: const SizedBox.expand(),
+    );
+  }
+}
+
+/// Draws the scene of a theme from lines and shapes.
 ///
 /// It uses only [Palette.art] and [Palette.artAccent], solid or partly see-through over
 /// [Palette.main]. That is what keeps text readable on it, so it must not use any other

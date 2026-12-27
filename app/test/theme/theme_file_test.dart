@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/theme_file.dart';
+import 'package:null9/theme/theme_picture.dart';
 
 void main() {
   const mine = Look(
@@ -23,7 +26,13 @@ void main() {
     sceneColour: const Color(0xFF102030),
   );
 
-  Look read(String text) => readTheme(utf8.encode(text));
+  final pictured = mine.copyWith(
+    picture: ThemePicture.check(
+      writeBackdrop(Uint8List.fromList(List.filled(24, 200)), 3, 2, bits: 0),
+    ),
+  );
+
+  Look read(String text) => readThemeHere(utf8.encode(text));
   Matcher refuses([String about = 'not a Null9 theme']) => throwsA(
     isA<ThemeFileException>().having(
       (e) => e.message,
@@ -66,6 +75,8 @@ void main() {
       drawn,
       mine.copyWith(corners: Corners.raised),
       drawn.copyWith(corners: Corners.raised),
+      pictured,
+      pictured.copyWith(corners: Corners.raised),
       ...Look.readyMade,
     ]) {
       expect(read(writeTheme(look)), look);
@@ -77,6 +88,7 @@ void main() {
     expect(json['null9_theme'], 1);
     expect(json, isNot(contains('backdrop')));
     expect(jsonDecode(writeTheme(drawn))['null9_theme'], 2);
+    expect(jsonDecode(writeTheme(pictured))['null9_theme'], 3);
   });
 
   final hostile = <String, String>{
@@ -136,25 +148,64 @@ void main() {
     'a see-through backdrop': redrawn(
       (backdrop) => backdrop['color'] = '#00102030',
     ),
+    'version 3 without a picture': changed(
+      (json) => json['null9_theme'] = 3,
+      drawn,
+    ),
+    'a picture in version 2': changed(
+      (json) => json['null9_theme'] = 2,
+      pictured,
+    ),
+    'a picture by address': changed(
+      (json) => json['backdrop'] = {'picture': 'https://a.example/a.png'},
+      pictured,
+    ),
+    'a picture that is another file': changed(
+      (json) =>
+          json['backdrop'] = {'picture': base64Encode(utf8.encode('GIF89a'))},
+      pictured,
+    ),
+    'a picture as a list': changed(
+      (json) => json['backdrop'] = {
+        'picture': [1, 2],
+      },
+      pictured,
+    ),
+    'a picture and a scene': changed(
+      (json) => json['backdrop']['scene'] = 'city',
+      pictured,
+    ),
     'deep nesting': '[' * 60000,
+    'deeper nesting': '[' * 900000,
   };
   for (final MapEntry(key: name, value: text) in hostile.entries) {
     test('refuses $name', () => expect(() => read(text), refuses()));
   }
 
   test('refuses text that is not UTF-8', () {
-    expect(() => readTheme([0xFF, 0xFE, 0x00]), refuses());
+    expect(() => readThemeHere([0xFF, 0xFE, 0x00]), refuses());
   });
 
   test('says when a theme needs a newer app', () {
-    final later = changed((json) => json['null9_theme'] = 3);
+    final later = changed((json) => json['null9_theme'] = 4);
     expect(() => read(later), refuses('newer version'));
   });
 
   test('refuses a large file, without reading all of it', () async {
-    final padded = writeTheme(Look.standard).padRight(largestThemeFile);
+    final padded = writeTheme(Look.standard).padRight(largestPlainTheme);
     expect(read(padded), Look.standard);
     expect(() => read('$padded '), refuses('too large'));
+
+    // Only a picture makes room for more, and not without end.
+    final plainName = pictured.copyWith(name: 'Mine');
+    final large = writeTheme(plainName).padRight(largestThemeFile);
+    expect(read(large), plainName);
+    expect(await readTheme(utf8.encode(large)), plainName);
+    expect(() => read('$large '), refuses('too large'));
+    await expectLater(
+      readTheme(utf8.encode(padded.padRight(largestThemeFile))),
+      refuses('too large'),
+    );
 
     var parts = 0;
     Stream<List<int>> endless() async* {
@@ -165,6 +216,6 @@ void main() {
     }
 
     await expectLater(readThemeBytes(endless()), refuses('too large'));
-    expect(parts, 65);
+    expect(parts, largestThemeFile ~/ 1024 + 1);
   });
 }

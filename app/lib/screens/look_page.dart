@@ -1,13 +1,18 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../files/file_picker.dart';
+import '../files/image_check.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/backdrop.dart';
 import '../theme/look.dart';
+import '../theme/make_theme_picture.dart';
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/share_theme_dialog.dart';
@@ -23,6 +28,7 @@ class LookPage extends StatefulWidget {
     required this.settings,
     this.session,
     this.files = const SystemThemeFiles(),
+    this.picker = const SystemFilePicker(),
   });
 
   final Settings settings;
@@ -30,6 +36,9 @@ class LookPage extends StatefulWidget {
   /// Null where there is nobody to share a theme with.
   final Session? session;
   final ThemeFiles files;
+
+  /// For a picture behind the messages.
+  final FilePicker picker;
 
   @override
   State<LookPage> createState() => _LookPageState();
@@ -40,6 +49,10 @@ class _LookPageState extends State<LookPage> {
   Look get _look => _settings.look;
 
   String? _problem;
+
+  /// Why there is no new picture behind the messages.
+  String? _pictureProblem;
+  bool _isGettingPicture = false;
 
   static const _changedName = 'My theme';
 
@@ -91,7 +104,9 @@ class _LookPageState extends State<LookPage> {
   Future<void> _import(Future<List<int>?> Function() get) => _attempt(() async {
     final bytes = await get();
     if (bytes == null || !mounted) return;
-    final theme = _settings.keepTheme(readTheme(bytes));
+    final read = await readTheme(bytes);
+    if (!mounted) return;
+    final theme = _settings.keepTheme(read);
     _pick(theme);
     _say('${theme.name} is imported.');
   });
@@ -240,25 +255,79 @@ class _LookPageState extends State<LookPage> {
     Scene.stars: 'Stars',
   };
 
+  Future<void> _pickPicture() async {
+    setState(() {
+      _pictureProblem = null;
+      _isGettingPicture = true;
+    });
+    String? problem;
+    try {
+      final file = (await widget.picker.pick()).firstOrNull;
+      if (file != null) {
+        if (file.size > maxImageBytes) throw const FileSystemException();
+        final bytes = BytesBuilder(copy: false);
+        await file.read(maxImageBytes).forEach(bytes.add);
+        final picture = await makeThemePicture(
+          bytes.takeBytes(),
+          behind: _look.background,
+        );
+        if (mounted) _change(_look.copyWith(picture: picture));
+      }
+    } on ThemePictureProblem catch (error) {
+      problem = error.message;
+    } on FileSystemException {
+      problem = 'That file could not be read, or it is too large.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _pictureProblem = problem;
+      _isGettingPicture = false;
+    });
+  }
+
   Widget _backdrop() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: 12,
     children: [
-      DropdownButtonFormField<Scene>(
+      // Null stands for a picture.
+      DropdownButtonFormField<Scene?>(
         // Follows the theme when another one is picked.
-        key: ValueKey(_look.scene),
-        initialValue: _look.scene,
+        key: ValueKey((_look.scene, _look.picture)),
+        initialValue: _look.picture == null ? _look.scene : null,
         // Or a long name does not fit beside the arrow with large text.
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Behind the messages'),
         items: [
           for (final MapEntry(key: scene, value: name) in _scenes.entries)
             DropdownMenuItem(value: scene, child: Text(name)),
+          if (_look.picture != null)
+            const DropdownMenuItem(child: Text('A picture')),
         ],
-        onChanged: (scene) => _change(_look.copyWith(scene: scene)),
+        onChanged: (scene) {
+          if (scene != null) _change(_look.copyWith(scene: scene));
+        },
       ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          onPressed: _isGettingPicture ? null : () => unawaited(_pickPicture()),
+          icon: const Icon(Icons.image_outlined),
+          label: Text(
+            _isGettingPicture
+                ? 'Getting the picture ready'
+                : _look.picture == null
+                ? 'Use your own picture'
+                : 'Use another picture',
+          ),
+        ),
+      ),
+      if (_pictureProblem case final problem?) Problem(problem),
       Text(
-        'It stands still, and it is never strong enough to make text hard to read.',
+        _look.picture == null
+            ? 'It stands still, and it is never strong enough to make text hard '
+                  'to read.'
+            : 'It goes along when you share the theme, without the place, time '
+                  'and camera. The app makes it weak enough to read text on it.',
         style: TextStyle(fontSize: 15, color: context.palette.muted),
       ),
     ],
@@ -355,7 +424,9 @@ class _LookPageState extends State<LookPage> {
           onPressed: _export,
           child: const Text('Share as a file'),
         ),
-      OutlinedButton(onPressed: _copy, child: const Text('Copy as text')),
+      // A picture would make that a million letters.
+      if (_look.picture == null)
+        OutlinedButton(onPressed: _copy, child: const Text('Copy as text')),
       OutlinedButton(
         onPressed: () => _import(widget.files.open),
         child: const Text('Import a file'),
@@ -477,8 +548,8 @@ class _ThemeCard extends StatelessWidget {
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onTap,
-                child: CustomPaint(
-                  painter: theme.scene == Scene.none ? null : ScenePainter(own),
+                child: _OnBackdrop(
+                  palette: own,
                   child: Container(
                     width: double.infinity,
                     constraints: const BoxConstraints(minHeight: 76),
@@ -528,6 +599,24 @@ class _ThemeCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Its [child] over the backdrop of a theme, and as large as the [child].
+class _OnBackdrop extends StatelessWidget {
+  const _OnBackdrop({required this.palette, required this.child});
+
+  final Palette palette;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => palette.look.hasBackdrop
+      ? Stack(
+          children: [
+            Positioned.fill(child: BackdropArt(palette)),
+            child,
+          ],
+        )
+      : child;
 }
 
 class _ColourRow extends StatelessWidget {

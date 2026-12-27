@@ -2,6 +2,8 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import 'theme_picture.dart';
+
 enum ListSide { left, right }
 
 enum Spacing { roomy, compact }
@@ -42,7 +44,8 @@ class Look {
     this.textSize = TextSize.medium,
     this.scene = Scene.none,
     this.sceneColour = const Color(0xFF3D7F86),
-  });
+    this.picture,
+  }) : assert(picture == null || scene == Scene.none);
 
   static const standard = Look(
     name: 'Null9 dark',
@@ -212,6 +215,13 @@ class Look {
   /// read on it.
   final Color sceneColour;
 
+  /// A picture of someone's own in place of a [scene].
+  final ThemePicture? picture;
+
+  /// Whether there is anything behind the messages.
+  bool get hasBackdrop => scene != Scene.none || picture != null;
+
+  /// A [scene] takes the place of a picture, and the other way round.
   Look copyWith({
     String? name,
     Color? list,
@@ -224,6 +234,7 @@ class Look {
     TextSize? textSize,
     Scene? scene,
     Color? sceneColour,
+    ThemePicture? picture,
   }) => Look(
     name: name ?? this.name,
     list: list ?? this.list,
@@ -234,11 +245,12 @@ class Look {
     spacing: spacing ?? this.spacing,
     corners: corners ?? this.corners,
     textSize: textSize ?? this.textSize,
-    scene: scene ?? this.scene,
+    scene: picture != null ? Scene.none : scene ?? this.scene,
     sceneColour: sceneColour ?? this.sceneColour,
+    picture: picture ?? (scene == null ? this.picture : null),
   );
 
-  List<Object> get _choices => [
+  List<Object?> get _choices => [
     name,
     list,
     background,
@@ -250,6 +262,7 @@ class Look {
     textSize,
     scene,
     sceneColour,
+    picture,
   ];
 
   @override

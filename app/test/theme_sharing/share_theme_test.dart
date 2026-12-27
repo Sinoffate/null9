@@ -36,7 +36,7 @@ void main() {
     expect((sent.channelId, sent.body), ('roadmap', 'For late nights'));
     expect(sent.files.single.name, 'night-train.null9theme');
     final content = it.api.contents[sent.files.single.id]!;
-    expect(readTheme(content), Look.readyMade[1]);
+    expect(readThemeHere(content), Look.readyMade[1]);
   });
 
   testDesktop('says why the server refused it', (tester) async {

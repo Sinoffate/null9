@@ -24,7 +24,7 @@ OutgoingFile themeAttachment(Look theme) {
 
 /// So that scrolling back does not load them again.
 final _loaded = Expando<Map<String, Look>>();
-const _mostLoaded = 40;
+const _mostLoaded = 20;
 
 /// A theme that is here already, or null.
 Look? loadedTheme(Null9Api api, String fileId) => _loaded[api]?[fileId];
@@ -32,7 +32,7 @@ Look? loadedTheme(Null9Api api, String fileId) => _loaded[api]?[fileId];
 /// Loads a shared file as a theme. Throws an [ApiException] or a [ThemeFileException].
 Future<Look> loadTheme(Null9Api api, String fileId) async {
   final bytes = await api.readFile(fileId, limit: largestThemeFile);
-  final theme = readTheme(bytes);
+  final theme = await readTheme(bytes);
   final all = _loaded[api] ??= {};
   if (all.length >= _mostLoaded) all.remove(all.keys.first);
   return all[fileId] = theme;

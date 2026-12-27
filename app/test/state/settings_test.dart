@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/theme/theme_picture.dart';
 
 import '../fake_settings_store.dart';
 
@@ -25,6 +28,50 @@ void main() {
     expect(again.choice<bool>('updates.check'), isFalse);
     expect(again.choice<String>('updates.check'), isNull);
     expect(again.choice<bool>('other'), isNull);
+  });
+
+  test('keep the pictures of themes apart, and drop the unused', () async {
+    ThemePicture picture(int light) => ThemePicture.check(
+      writeBackdrop(Uint8List.fromList(List.filled(4, light)), 1, 1, bits: 0),
+    )!;
+    final (one, two) = (picture(10), picture(20));
+    final store = FakeSettingsStore();
+    final settings = Settings(store)
+      ..saveTheme(mine)
+      ..saveTheme(ember.copyWith(name: 'One', picture: one))
+      ..look = mine.copyWith(picture: two);
+    await pumpEventQueue();
+    expect(store.pictures.keys, unorderedEquals([one.id, two.id]));
+    expect(store.saved, isNot(contains(base64Encode(one.png))));
+
+    var again = Settings(store);
+    await again.load();
+    expect(again.look, settings.look);
+    expect(again.themes, settings.themes);
+
+    // One that is gone, or was changed, leaves the rest of its theme.
+    store.pictures[one.id] = two.png;
+    again = Settings(store);
+    await again.load();
+    expect(again.themes, [mine, ember.copyWith(name: 'One')]);
+    expect(again.look, settings.look);
+    expect(store.pictures.keys, [two.id]);
+  });
+
+  test('look for a picture only by an id of our own', () async {
+    final store = FakeSettingsStore();
+    Settings(store).look = mine;
+    await pumpEventQueue();
+    final json = jsonDecode(store.saved!) as Map<String, dynamic>;
+    for (final bad in ['../../secret', 5, null]) {
+      store.saved = jsonEncode({
+        ...json,
+        'pictures': [bad],
+      });
+      final settings = Settings(store);
+      await settings.load();
+      expect(settings.look, mine);
+    }
   });
 
   test('start as new when the file is damaged', () async {
