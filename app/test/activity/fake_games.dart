@@ -13,9 +13,13 @@ class FakeGames {
   Map<int, String> programs = {};
   int looks = 0;
 
+  /// Moves on with every look at it, unlike the real one in a test.
+  DateTime _now = DateTime.now();
+
   GameSharing sharing(Settings settings) => GameSharing(
     settings,
     door: door,
+    clock: () => _now = _now.add(const Duration(seconds: 1)),
     findGames: () async => [...installed],
     findPrograms: () async {
       looks++;

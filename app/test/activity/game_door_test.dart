@@ -3,13 +3,13 @@ library;
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/activity/game_activity.dart';
 import 'package:null9/activity/game_door.dart';
 
 import 'fake_game.dart';
+import 'pipe_client.dart';
 
 /// Real connections. The game at the other end is this same process.
 void main() {
@@ -139,7 +139,6 @@ void main() {
 
   group('on Windows', () {
     final name = 'null9-test-$pid';
-    final path = '\\\\.\\pipe\\$name';
     late WindowsGameDoor door;
     setUp(() => door = WindowsGameDoor(name));
     tearDown(() => door.close());
@@ -149,15 +148,12 @@ void main() {
 
     test('hears a game, and knows by itself which process it is', () async {
       await door.open(onDetails);
-      final game = File(path).openSync(mode: FileMode.append);
-      game.writeFromSync(hello);
+      final game = PipeClient.connect(name)!..write(hello);
       await wait();
-      final head = game.readSync(8);
-      final body = game.readSync(head[4] | head[5] << 8);
-      expect(readFrames(Uint8List.fromList([...head, ...body])).single.$1, 1);
-      game.writeFromSync(setActivity({'state': 'Lobby'}));
+      expect(readFrames(game.read()).single.$1, 1);
+      game.write(setActivity({'state': 'Lobby'}));
       expect(await next(), (pid, lobby));
-      game.closeSync();
+      game.close();
       expect(await next(), (pid, null));
     });
 
@@ -165,22 +161,22 @@ void main() {
       await door.open(onDetails);
       for (var i = 0; i < 3; i++) {
         // Gone before the door looks.
-        File(path).openSync(mode: FileMode.append).closeSync();
+        PipeClient.connect(name)!.close();
         await wait();
       }
-      final games = <RandomAccessFile>[];
+      final games = <PipeClient>[];
       for (var i = 0; i < 3; i++) {
-        final game = File(path).openSync(mode: FileMode.append)
-          ..writeFromSync([
+        games.add(
+          PipeClient.connect(name)!..write([
             ...hello,
             ...setActivity({'state': 'Lobby'}),
-          ]);
-        games.add(game);
+          ]),
+        );
         expect(await next(), (pid, lobby));
         await wait();
       }
       for (final game in games) {
-        game.closeSync();
+        game.close();
       }
     });
 
@@ -189,17 +185,15 @@ void main() {
       await other.open((_, _) => fail('This is not its game'));
       await door.open(onDetails);
       await other.close();
-      expect(
-        () => File(path).openSync(mode: FileMode.append),
-        throwsA(isA<FileSystemException>()),
-      );
+      expect(PipeClient.connect(name), isNull);
       await door.open(onDetails);
-      File(path).openSync(mode: FileMode.append)
-        ..writeFromSync([
+      final game = PipeClient.connect(name)!
+        ..write([
           ...hello,
           ...setActivity({'state': 'Lobby'}),
-        ])
-        ..closeSync();
+        ]);
+      expect(await next(), (pid, lobby));
+      game.close();
     });
   }, skip: !Platform.isWindows);
 }

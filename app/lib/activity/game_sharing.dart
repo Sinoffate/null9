@@ -18,6 +18,7 @@ class GameSharing extends ChangeNotifier {
     this.findGames = _findGames,
     this.findPrograms = _findPrograms,
     this.door,
+    this.clock = DateTime.now,
   });
 
   final Settings settings;
@@ -26,6 +27,7 @@ class GameSharing extends ChangeNotifier {
 
   /// Null where games can't tell anything.
   final GameDoor? door;
+  final DateTime Function() clock;
 
   static Future<List<Game>> _findGames() => Isolate.run(findInstalledGames);
   static Future<Map<int, String>> _findPrograms() =>
@@ -205,7 +207,7 @@ class GameSharing extends ChangeNotifier {
   /// Works out what others may see from everything known now.
   void _update() {
     final games = _all;
-    final now = DateTime.now();
+    final now = clock();
     final running = <Game, DateTime>{};
     final processes = <Game, List<int>>{};
     for (final MapEntry(key: process, value: path) in _programs.entries) {

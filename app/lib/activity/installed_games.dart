@@ -76,7 +76,8 @@ final _steamTool = RegExp(r'^(Proton\b|Steam Linux Runtime\b|Steamworks\b)');
 /// The games in every library of the Steam in [steam].
 @visibleForTesting
 List<Game> gamesOfSteam(String steam) {
-  final libraries = {steam};
+  // The list names this one too, perhaps written in another way.
+  final libraries = {?_realFolder(steam)};
   final list = _read(File('$steam/steamapps/libraryfolders.vdf'));
   for (final path in _valuesOf('path', list ?? '')) {
     if (_realFolder(path) case final folder?) libraries.add(folder);
