@@ -27,7 +27,8 @@ decrypt the call is therefore on screen, even if the server hides them.
 - Each device makes its own Ed25519 **device key** and keeps the private half in the
   system's key store.
 - The name inside the group is the LiveKit identity, `<user id>:<session id>`. The app
-  refuses media from any identity that is not in the group.
+  refuses media from any identity that is not in the group. The one exception is the
+  [share part](#sharing-from-a-separate-part) of a device that is.
 - One device is in a group once. When it comes back after a crash, the old entry is
   removed in the same change that adds the new one.
 
@@ -226,7 +227,7 @@ Set LiveKit up like this:
 
 ## Sharing from a separate part
 
-Not finished: the app can't share this way yet. This is the design for
+The app shows such a share, but can't start one yet. This is the design for
 [#216](https://github.com/Sinoffate/null9/issues/216). On Linux under Wayland, a small
 program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
 kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
@@ -498,7 +499,8 @@ From step 3 it also stores each device's public key, next to the session.
   detection would not hide this. The app sends voice at a constant bitrate, which hides
   what packet sizes reveal. See [voice settings](voice-settings.md).
 - **A member faking another member.** Everyone in a call can work out every sender's
-  key, so someone who also controls the media server could fake another member's audio.
+  key, so someone who also controls the media server could fake another member's audio
+  or share.
 - **A member disrupting a call.** Someone allowed into a call can interrupt it, with
   broken commits or false reports, until a moderator removes them. They cannot use this
   to listen after they are removed, or to hide.
