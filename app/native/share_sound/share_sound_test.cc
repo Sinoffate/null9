@@ -64,7 +64,9 @@ double LoudnessOf(const std::vector<int16_t>& sound, size_t channel,
                   int hertz) {
   double real = 0;
   double other = 0;
-  const size_t length = sound.size() / kChannels;
+  // Every tone here fits 0.1 seconds. In any other length, a loud one would seem to have
+  // a little of the others in it.
+  const size_t length = sound.size() / kChannels / (kRate / 10) * (kRate / 10);
   for (size_t i = 0; i < length; i++) {
     const double turn = 2 * 3.14159265358979 * hertz * static_cast<double>(i) / kRate;
     real += sound[i * kChannels + channel] * std::cos(turn);
@@ -296,16 +298,16 @@ int TestSharing(const std::string& program) {
   if (answer == Answer::kStarted) {
     Sleep(1000);
     const std::vector<int16_t> sound = heard.Second();
-    std::printf("      game %.0f, right %.0f, Null9 %.0f, helper %.0f\n",
+    std::printf("      game %.0f, right %.2f, Null9 %.2f, helper %.2f\n",
                 LoudnessOf(sound, 0, kGame), LoudnessOf(sound, 1, kGame),
                 LoudnessOf(sound, 0, kNull9), LoudnessOf(sound, 0, kHelper));
     Check(sound.size() > kRate * kChannels * 95 / 100 &&
               sound.size() < kRate * kChannels * 105 / 100,
           "it comes at the right speed");
     Check(LoudnessOf(sound, 0, kGame) > 4000, "the game is in it");
-    Check(LoudnessOf(sound, 1, kGame) < 100, "left and right stay apart");
-    Check(LoudnessOf(sound, 0, kNull9) < 5, "the call is not in it");
-    Check(LoudnessOf(sound, 0, kHelper) < 5,
+    Check(LoudnessOf(sound, 1, kGame) < 1, "left and right stay apart");
+    Check(LoudnessOf(sound, 0, kNull9) < 1, "the call is not in it");
+    Check(LoudnessOf(sound, 0, kHelper) < 1,
           "what a helper of Null9 plays is not in it");
   }
   share.reset();
@@ -316,8 +318,8 @@ int TestSharing(const std::string& program) {
     Sleep(1000);
     const std::vector<int16_t> sound = heard.Second();
     Check(LoudnessOf(sound, 0, kHelper) > 4000, "that program is in it");
-    Check(LoudnessOf(sound, 0, kGame) < 5, "other programs are not in it");
-    Check(LoudnessOf(sound, 0, kNull9) < 5, "and neither is the call");
+    Check(LoudnessOf(sound, 0, kGame) < 1, "other programs are not in it");
+    Check(LoudnessOf(sound, 0, kNull9) < 1, "and neither is the call");
   }
   share.reset();
   Check(heard.Second().empty(), "nothing comes after the end");
