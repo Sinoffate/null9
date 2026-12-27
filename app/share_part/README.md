@@ -1,8 +1,9 @@
 # Share part
 
-A small program that shares one screen or window into a call. The Linux app will start it
+A small program that shares one screen or window into a call. The Linux app starts it
 under Wayland, where Flutter's kit can't share single windows
-([#216](https://github.com/Sinoffate/null9/issues/216)). The app does not use it yet.
+([#216](https://github.com/Sinoffate/null9/issues/216)). The app's side is in
+`app/lib/call/separate_share.dart` and `share_part.dart`.
 
 Read "Sharing from a separate part" in [docs/call-keys.md](../../docs/call-keys.md) before
 changing anything here. It says what the program may know, and when it must stop.
@@ -34,6 +35,24 @@ The tests start the server themselves and run real calls. They use a program wit
 picture, `examples/made_up_picture.rs`, because a test can't choose something in the
 desktop's window. `cargo test --test calls` alone does not build that program again after a
 change, so run `cargo build --examples` first.
+
+The app's own tests of whole calls share with that program too. Name it when you run
+`private_call_test.dart`, as [the app's README](../README.md) says:
+
+```sh
+export NULL9_SHARE_PART=$PWD/target/debug/examples/made_up_picture
+```
+
+## Put it into the app
+
+```sh
+cargo build --release
+(cd .. && flutter build linux --release)
+```
+
+The build of the app puts the program next to the app if it is there. Without it, the app
+still shares whole screens under Wayland, but not single windows. On GitHub, the app builds
+do both steps, and fail without the program.
 
 ## A new version of the kit
 

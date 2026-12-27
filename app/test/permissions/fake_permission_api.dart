@@ -29,6 +29,7 @@ class FakePermissionApi implements PermissionApi {
 
   /// The group and overrides that the last new channel was made with.
   (String?, List<PermissionOverride>)? madeWith;
+  bool addedToGroup = false;
 
   void _note(String what) => _server.check(what);
 

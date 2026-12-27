@@ -1,4 +1,4 @@
-//! What the app can call for whispers. Every rule is in `null9-call-keys`; this only
+//! What the app can call for whispers and shared screens. Every rule is in `null9-call-keys`; this only
 //! changes types.
 #![forbid(unsafe_code)]
 
@@ -21,8 +21,8 @@ fn channel(id: &str) -> Result<Uuid, CallKeyError> {
     Uuid::try_parse(id).map_err(|_| CallKeyError::Unusable)
 }
 
-/// The group of one of this device's own whispers. Use a new [`CallDevice::for_call`] for
-/// each.
+/// The group of one of this device's own whispers, or of a screen that it shares. Then the
+/// listeners are those who watch. Use a new [`CallDevice::for_call`] for each.
 #[frb(opaque)]
 pub struct SpeakerGroup {
     group: Whispering,
@@ -39,6 +39,19 @@ impl SpeakerGroup {
     ) -> Result<Self, CallKeyError> {
         let call = call(&group_id, server_key)?;
         let (group, info) = Whispering::create(device.0.clone(), call, channel(&channel_id)?)?;
+        Ok(Self { group, info: Some(info) })
+    }
+
+    /// The same for a screen that this device shares in that channel.
+    #[frb(sync)]
+    pub fn create_for_share(
+        device: &CallDevice,
+        group_id: String,
+        server_key: Vec<u8>,
+        channel_id: String,
+    ) -> Result<Self, CallKeyError> {
+        let (call, channel) = (call(&group_id, server_key)?, channel(&channel_id)?);
+        let (group, info) = Whispering::create_for_share(device.0.clone(), call, channel)?;
         Ok(Self { group, info: Some(info) })
     }
 
@@ -126,10 +139,16 @@ impl SpeakerGroup {
         Ok(self.group.media_key()?.to_vec())
     }
 
-    /// Six groups of five digits, the same for everyone in this group.
+    /// Six groups of five digits, the same for everyone in this group. A share has none.
     #[frb(sync)]
     pub fn code(&self) -> Result<Vec<u32>, CallKeyError> {
         Ok(self.group.code()?.to_vec())
+    }
+
+    /// Twelve groups of five digits that only this device and `other` can compare.
+    #[frb(sync)]
+    pub fn person_code(&self, other: String) -> Result<Vec<u32>, CallKeyError> {
+        Ok(self.group.person_code(other.parse()?)?.to_vec())
     }
 
     #[frb(sync)]
@@ -138,7 +157,7 @@ impl SpeakerGroup {
     }
 }
 
-/// The group of a whisper that this device listens to.
+/// The group of a whisper that this device listens to, or of a share that it watches.
 #[frb(opaque)]
 pub struct ListenerGroup(Listening);
 
@@ -161,6 +180,25 @@ impl ListenerGroup {
         let call = call(&group_id, server_key)?;
         let (channel, speaker) = (channel(&channel_id)?, speaker.parse()?);
         Ok(Self(Listening::join(device.0.clone(), call, channel, speaker, &welcome)?))
+    }
+
+    /// The same for a screen that `sharer` shares.
+    #[frb(sync)]
+    #[allow(clippy::too_many_arguments)] // They all have names in Dart.
+    pub fn join_share(
+        device: &CallDevice,
+        group_id: String,
+        server_key: Vec<u8>,
+        channel_id: String,
+        sharer: String,
+        epoch: i64,
+        confirmation_tag: Vec<u8>,
+        welcome: Vec<u8>,
+    ) -> Result<Self, CallKeyError> {
+        let welcome = Welcome { epoch: number(epoch)?, confirmation_tag, message: welcome };
+        let call = call(&group_id, server_key)?;
+        let (channel, sharer) = (channel(&channel_id)?, sharer.parse()?);
+        Ok(Self(Listening::join_share(device.0.clone(), call, channel, sharer, &welcome)?))
     }
 
     #[frb(sync)]
@@ -204,10 +242,16 @@ impl ListenerGroup {
         Ok(self.0.media_key()?.to_vec())
     }
 
-    /// Six groups of five digits, the same for everyone in this group.
+    /// Six groups of five digits, the same for everyone in this group. A share has none.
     #[frb(sync)]
     pub fn code(&self) -> Result<Vec<u32>, CallKeyError> {
         Ok(self.0.code()?.to_vec())
+    }
+
+    /// Twelve groups of five digits that only this device and `other` can compare.
+    #[frb(sync)]
+    pub fn person_code(&self, other: String) -> Result<Vec<u32>, CallKeyError> {
+        Ok(self.0.person_code(other.parse()?)?.to_vec())
     }
 
     #[frb(sync)]

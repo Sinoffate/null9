@@ -203,6 +203,20 @@ fn a_damaged_or_mixed_up_saved_device_is_refused() {
     assert_eq!(load(&[&saved[..half], &theirs[half..]].concat()), Some(Error::Invalid));
 }
 
+/// About one key in 256 has a public half that starts with 31. With one more on the length
+/// before the private half, everything can still be read, and only signing fails.
+#[test]
+fn a_damaged_length_that_still_reads_is_refused() {
+    const PUBLIC: &str = "1f454cf28dbb73d9f68de87a1f816ea12c13e1b3532e04847cc4272c65c85e25";
+    let public: Vec<u8> =
+        (0..64).step_by(2).map(|at| u8::from_str_radix(&PUBLIC[at..at + 2], 16).unwrap()).collect();
+    let mut saved = [&[32], [0xab; 31].as_slice(), &[0, 32], &public, &[8, 7]].concat();
+    let load = |bytes: &[u8]| Device::load(device().identity(), bytes).err();
+    assert_eq!(load(&saved), None);
+    saved[0] = 33;
+    assert_eq!(load(&saved), Some(Error::Invalid));
+}
+
 #[test]
 fn the_losing_commit_is_dropped() {
     let (server, mut members) = call_of(3);
