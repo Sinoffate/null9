@@ -12,7 +12,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use windows_sys::Win32::Foundation::HWND;
@@ -174,7 +174,10 @@ fn shares_a_screen() {
     let mut app = run();
     app.say(start_with(json!({ "screen": 0 }), "automatic"));
     app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
-    assert!(app.read(std::time::Instant::now() + Duration::from_secs(5)));
+    // It can be there already, from before the program confirmed the start.
+    if app.reports.is_empty() {
+        assert!(app.read(Instant::now() + Duration::from_secs(5)));
+    }
     assert_eq!(app.reports[0]["is"], "chosen");
 }
 
