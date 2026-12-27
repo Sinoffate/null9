@@ -64,6 +64,11 @@ abstract interface class CallService {
 
   /// The microphones to choose from. Empty where the system chooses.
   Future<List<AudioDevice>> microphones();
+
+  /// Whether the system goes on with another microphone by itself, unless the person
+  /// chose one.
+  bool get systemMovesMicrophone;
+
   Future<List<AudioDevice>> speakers();
   Future<void> useMicrophone(AudioDevice device);
   Future<void> useSpeaker(AudioDevice device);

@@ -192,6 +192,9 @@ class FakeCallService implements CallService {
   Future<List<AudioDevice>> microphones() async => microphoneList;
 
   @override
+  bool systemMovesMicrophone = false;
+
+  @override
   Future<List<AudioDevice>> speakers() async => const [
     AudioDevice(id: 's1', name: 'Desk speakers'),
     AudioDevice(id: 's2', name: 'Headset speakers'),
