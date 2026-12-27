@@ -257,7 +257,8 @@ upload. Not measured on Windows, Android or over the internet.
 ## How it is tested
 
 Each of these is an automated test. `app/integration_test/whisper_test.dart` has 1 to 6 and 9
-with real media. There, the app that is attacked is told what a changed media server would
+with real media. For 5, losing an extra connection or unplugging the microphone is still to be
+added. There, the app that is attacked is told what a changed media server would
 say. What needs a changed Null9 server's own signature, in 3 and 4, is in
 `call-keys/tests/whisper.rs`, and 6 to 8 are also in the server's tests.
 [#13](https://github.com/Sinoffate/null9/issues/13) repeats the first four with changed
