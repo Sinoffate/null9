@@ -38,8 +38,8 @@ class ToneChoice {
     this.volume = 0.5,
   });
 
-  /// Anything unreadable gets its default.
-  factory ToneChoice.fromJson(Object? json) {
+  /// Reads what was saved for [tone]. Anything unreadable gets its default.
+  factory ToneChoice.fromJson(Tone tone, Object? json) {
     const defaults = ToneChoice();
     if (json is! Map) return defaults;
     final volume = json['volume'];
@@ -47,19 +47,17 @@ class ToneChoice {
       style: ToneStyle.values.asNameMap()[json['style']] ?? defaults.style,
       file: OwnSound.tryParse(json['file'], json['name']),
       volume: volume is num && volume.isFinite
-          ? volume.toDouble().clamp(minVolume, 1)
+          ? volume.toDouble().clamp(tone.minVolume, 1)
           : defaults.volume,
     );
   }
-
-  /// Never silent. Someone who hears "mute" but not "unmute" would believe that they are
-  /// muted. All the sounds can only be turned off together.
-  static const minVolume = 0.1;
 
   final ToneStyle style;
 
   /// Used instead of [style], unless it is null.
   final OwnSound? file;
+
+  /// From [Tone.minVolume] to 1. At 0 it is off.
   final double volume;
 
   ToneChoice withStyle(ToneStyle style) =>
