@@ -76,7 +76,8 @@ The first version of the app, for testing calls between a few people.
 
 ### Known problems
 
-- On Linux with Wayland, only whole screens can be shared, and the desktop asks twice.
+- On Linux with Wayland, sharing works on GNOME and KDE Plasma 5 in our tests, but has not
+  been tried on a computer with a graphics card yet.
 - Calls and screen sharing have not been tried on Windows or Android yet.
 - On Android, you cannot share your screen, and notifications have only been tried on a
   simulated phone.
