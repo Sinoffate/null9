@@ -183,7 +183,7 @@ class FakeCallService implements CallService {
   Future<void> setSound(VoiceSound sound) async {
     this.sound = sound;
     // As in a real call, nothing changes on screen before there is one.
-    if (joined != null) _change();
+    if (state.value.phase != CallPhase.idle) _change();
   }
 
   @override

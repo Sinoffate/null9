@@ -360,7 +360,10 @@ void main() {
 
     testDesktop('keeps the choices out of the way until asked', (tester) async {
       await start(tester);
-      expect(find.textContaining('Everyone can see it and join it'), findsOneWidget);
+      expect(
+        find.textContaining('Everyone can see it and join it'),
+        findsOneWidget,
+      );
       expect(find.text('Who can see it'), findsNothing);
       await openAdvanced(tester);
       expect(find.text('Who can see it'), findsOneWidget);
@@ -397,12 +400,14 @@ void main() {
       await openAdvanced(tester);
       await tapOn(tester, only(0));
       expect(
-        find.textContaining('Only the owner and administrators can see it'),
+        find.textContaining(
+          'Only the owner and administrators can see it. Opus',
+        ),
         findsOneWidget,
       );
       expect(find.textContaining('Nobody chosen yet'), findsOneWidget);
       await tapOn(tester, chip('Builder', 0));
-      expect(find.text('Only Builder can see it'), findsOneWidget);
+      expect(find.textContaining('Only Builder can see it'), findsOneWidget);
       expect(find.textContaining('Nobody chosen yet'), findsNothing);
       await tapOn(tester, button('Make channel'));
       expect(made(), {

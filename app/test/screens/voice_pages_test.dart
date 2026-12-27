@@ -41,6 +41,7 @@ void main() {
 
   testWidgets('says that a music channel keeps the noise', (tester) async {
     final calls = FakeCallService();
+    calls.state.value = const CallState(phase: CallPhase.inCall);
     final voice = voiceFor(calls);
     addTearDown(voice.dispose);
     await show(tester, VoiceScope(voice: voice, child: const SoundPage()));
