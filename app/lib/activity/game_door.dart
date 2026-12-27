@@ -33,75 +33,156 @@ abstract interface class GameDoor {
 
 /// Runs another door in an isolate of its own, so that nothing a game sends can hold up the
 /// app. News comes at most once a second.
+///
+/// If that isolate ends by itself, what games said is taken back, and the next [open] starts
+/// another one.
 class BackgroundGameDoor implements GameDoor {
   BackgroundGameDoor(this._make);
 
   /// Runs in the other isolate.
   final GameDoor Function() _make;
 
-  ReceivePort? _news;
-  SendPort? _orders;
+  _FarDoor? _far;
   Future<void> _last = Future.value();
 
-  /// One thing after the other, so that nothing opens what was closed.
-  Future<void> _inTurn(Future<void> Function() act) =>
-      _last = _last.then((_) => act());
+  /// One thing after the other, so that nothing opens what was closed. A failure is told to
+  /// whoever asked, and does not hold up what comes next.
+  Future<void> _inTurn(Future<void> Function() act) {
+    final done = _last.then((_) => act());
+    _last = done.then((_) {}, onError: (_) {});
+    return done;
+  }
 
   @override
   Future<void> open(OnDetails onDetails) => _inTurn(() async {
-    if (_news == null) {
-      final news = _news = ReceivePort();
-      final isReady = Completer<void>();
-      news.listen((message) {
-        switch (message) {
-          case final SendPort orders:
-            _orders = orders;
-            isReady.complete();
-          case (final int process, final GameDetails? details)
-              when _news == news:
-            onDetails(process, details);
-        }
-      });
-      await Isolate.spawn(_run, (news.sendPort, _make));
-      await isReady.future;
+    var far = _far;
+    if (far == null || far.isGone) {
+      far = _FarDoor(onDetails);
+      await far.start(_make);
+      _far = far;
     }
-    _orders!.send(null);
+    far.open();
   });
 
   @override
   Future<void> close() => _inTurn(() async {
-    final news = _news, orders = _orders;
-    if (news == null) return;
-    _news = _orders = null;
-    final done = ReceivePort();
-    orders!.send(done.sendPort);
-    await done.first;
-    news.close();
+    final far = _far;
+    _far = null;
+    await far?.close();
   });
+}
+
+/// One isolate with a door in it, from its start to its end.
+class _FarDoor {
+  _FarDoor(this._onDetails) {
+    _news.listen(_hear);
+  }
+
+  final OnDetails _onDetails;
+  final _news = ReceivePort();
+  final _isReady = Completer<void>();
+  final _isGone = Completer<void>();
+  SendPort? _orders;
+  bool _isClosing = false;
+
+  /// The processes with details that were not taken back.
+  final _told = <int>{};
+
+  bool get isGone => _isGone.isCompleted;
+
+  Future<void> start(GameDoor Function() make) async {
+    try {
+      final port = _news.sendPort;
+      await Isolate.spawn(_run, (port, make), onExit: port);
+    } catch (_) {
+      _news.close();
+      rethrow;
+    }
+    await Future.any([_isReady.future, _isGone.future]);
+  }
+
+  void open() => _orders?.send(true);
+
+  Future<void> close() {
+    _isClosing = true;
+    _orders?.send(false);
+    return _isGone.future;
+  }
+
+  void _hear(Object? message) {
+    switch (message) {
+      case final SendPort orders:
+        _orders = orders;
+        _isReady.complete();
+      case (final int process, final GameDetails? details) when !_isClosing:
+        details == null ? _told.remove(process) : _told.add(process);
+        _onDetails(process, details);
+      case null:
+        _news.close();
+        _isGone.complete();
+        if (_isClosing) return;
+        for (final process in _told) {
+          _onDetails(process, null);
+        }
+    }
+  }
 
   static const _newsEvery = Duration(seconds: 1);
 
   static void _run((SendPort, GameDoor Function()) start) {
     final (news, make) = start;
-    final door = make();
-    final changed = <int, GameDetails?>{};
-    final clock = Timer.periodic(_newsEvery, (_) {
-      for (final MapEntry(:key, :value) in changed.entries) {
-        news.send((key, value));
+    GameDoor? door;
+
+    /// The door has to be closed first. The system would keep the place taken otherwise, also
+    /// for the next isolate.
+    Future<void> end() async {
+      try {
+        await door?.close();
+      } finally {
+        Isolate.exit();
       }
-      changed.clear();
-    });
-    final orders = ReceivePort();
-    news.send(orders.sendPort);
-    orders.listen((order) async {
-      if (order is! SendPort) {
-        return door.open((process, details) => changed[process] = details);
-      }
-      clock.cancel();
-      orders.close();
-      await door.close();
-      order.send(null);
-    });
+    }
+
+    runZonedGuarded(() {
+      final opened = door = make();
+      final changed = <int, GameDetails?>{};
+      Timer.periodic(_newsEvery, (_) {
+        for (final MapEntry(:key, :value) in changed.entries) {
+          news.send((key, value));
+        }
+        changed.clear();
+      });
+      final orders = ReceivePort();
+      news.send(orders.sendPort);
+      orders.listen((shouldOpen) {
+        if (shouldOpen != true) return unawaited(end());
+        unawaited(
+          opened.open((process, details) => changed[process] = details),
+        );
+      });
+    }, (_, _) => unawaited(end()));
+  }
+}
+
+/// Which connection of each process spoke last. A game can connect again before its first
+/// connection has ended, and that end must not take away what it said since.
+class _LastWord {
+  final _speakers = <int, Object>{};
+
+  void say(
+    Object connection,
+    int process,
+    GameDetails? details,
+    OnDetails onDetails,
+  ) {
+    _speakers[process] = connection;
+    onDetails(process, details);
+  }
+
+  void leave(Object connection, int process, OnDetails onDetails) {
+    if (!identical(_speakers[process], connection)) return;
+    _speakers.remove(process);
+    onDetails(process, null);
   }
 }
 
@@ -118,6 +199,7 @@ class LinuxGameDoor implements GameDoor {
   ServerSocket? _door;
   bool _isOpening = false;
   final _open = <Socket>{};
+  final _lastWord = _LastWord();
 
   String get _path => '$_folder/$_name';
 
@@ -172,12 +254,13 @@ class LinuxGameDoor implements GameDoor {
     final link = GameLink(
       send: socket.add,
       close: socket.destroy,
-      onDetails: (details) => onDetails(process, details),
+      onDetails: (details) =>
+          _lastWord.say(socket, process, details, onDetails),
     );
     void end() {
       if (!_open.remove(socket)) return;
       socket.destroy();
-      onDetails(process, null);
+      _lastWord.leave(socket, process, onDetails);
     }
 
     // Writing to a game that is gone.
@@ -225,6 +308,7 @@ class WindowsGameDoor implements GameDoor {
 
   final String _pipeName;
   final _seats = <_Seat>[];
+  final _lastWord = _LastWord();
   Timer? _look;
 
   static const _every = Duration(milliseconds: 250);
@@ -234,7 +318,7 @@ class WindowsGameDoor implements GameDoor {
     if (_seats.isNotEmpty) return;
     final first = PipeEnd.open(_pipeName, isFirst: true);
     if (first == null) return;
-    _seats.add(_Seat(first, onDetails));
+    _seats.add(_Seat(first, _lastWord, onDetails));
     _look = Timer.periodic(_every, (_) {
       for (final seat in _seats) {
         seat.look();
@@ -242,7 +326,7 @@ class WindowsGameDoor implements GameDoor {
       // Always one more than there are games.
       if (_seats.length < _mostGames && _seats.every((seat) => seat.isTaken)) {
         if (PipeEnd.open(_pipeName, isFirst: false) case final next?) {
-          _seats.add(_Seat(next, onDetails));
+          _seats.add(_Seat(next, _lastWord, onDetails));
         }
       }
     });
@@ -260,9 +344,10 @@ class WindowsGameDoor implements GameDoor {
 
 /// One end of the pipe, and the game that is connected to it, if any.
 class _Seat {
-  _Seat(this._pipe, this._onDetails);
+  _Seat(this._pipe, this._lastWord, this._onDetails);
 
   final PipeEnd _pipe;
+  final _LastWord _lastWord;
   final OnDetails _onDetails;
   GameLink? _link;
   int? _process;
@@ -278,7 +363,8 @@ class _Seat {
       _link = GameLink(
         send: _pipe.write,
         close: _free,
-        onDetails: (details) => _onDetails(process, details),
+        onDetails: (details) =>
+            _lastWord.say(this, process, details, _onDetails),
       );
     }
     _link?.receive(bytes);
@@ -292,7 +378,7 @@ class _Seat {
   void _forget() {
     if (_link == null) return;
     _link = null;
-    _onDetails(_process!, null);
+    _lastWord.leave(this, _process!, _onDetails);
   }
 
   void close() {

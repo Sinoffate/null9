@@ -2,8 +2,13 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 /// Messages as games send them.
-Uint8List frame(int kind, Object? body) {
-  final bytes = utf8.encode(jsonEncode(body));
+Uint8List frame(int kind, Object? body) => frameOf(kind, jsonEncode(body));
+
+/// A list in a list in a list, too deep for [jsonEncode] from a few thousand on.
+String nested(int depth) => '[' * depth + ']' * depth;
+
+Uint8List frameOf(int kind, String json) {
+  final bytes = utf8.encode(json);
   final head = ByteData(8)
     ..setUint32(0, kind, Endian.little)
     ..setUint32(4, bytes.length, Endian.little);

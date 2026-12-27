@@ -3,6 +3,7 @@ library;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/activity/game_activity.dart';
@@ -23,6 +24,9 @@ void main() {
   /// Apart from the rest, so that nothing here goes to the other isolate.
   GameDoor farDoor(String path) =>
       BackgroundGameDoor(() => LinuxGameDoor(path));
+
+  GameDoor failingDoor(String path) =>
+      BackgroundGameDoor(() => _FailingDoor(LinuxGameDoor(path)));
 
   void onDetails(int process, GameDetails? details) =>
       heard.add((process, details));
@@ -46,6 +50,13 @@ void main() {
         type: InternetAddressType.unix,
       );
     });
+    Future<void> waitForSocket() async {
+      while (FileSystemEntity.typeSync(place.address) !=
+          FileSystemEntityType.unixDomainSock) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    }
+
     tearDown(() async {
       await door.close();
       folder.deleteSync(recursive: true);
@@ -110,9 +121,7 @@ void main() {
       final far = farDoor(folder.path);
       await far.open(onDetails);
       await far.open(onDetails);
-      while (!File(place.address).statSync().type.toString().contains('ock')) {
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-      }
+      await waitForSocket();
       final game = await Socket.connect(place, 0);
       game.add([
         ...hello,
@@ -130,12 +139,111 @@ void main() {
       game.destroy();
     });
 
+    test('one odd game ends nothing for the others', () async {
+      final far = farDoor(folder.path);
+      await far.open(onDetails);
+      await waitForSocket();
+      final game = await Socket.connect(place, 0);
+      game.add([
+        ...hello,
+        ...setActivity({'state': 'Lobby'}),
+      ]);
+      expect(await next(), (pid, lobby));
+
+      // Another process, so that the two can be told apart.
+      final deep = nested(10000);
+      final message = File('${folder.path}/message')
+        ..writeAsBytesSync([
+          ...hello,
+          ...frameOf(
+            1,
+            '{"cmd":"SET_ACTIVITY","nonce":$deep,"args":{"activity":'
+            '{"state":"Lobby","party":$deep,"assets":$deep}}}',
+          ),
+        ]);
+      final odd = await Process.start('python3', [
+        '-c',
+        'import socket,sys\n'
+            's=socket.socket(socket.AF_UNIX)\n'
+            's.connect(sys.argv[1])\n'
+            's.sendall(open(sys.argv[2],"rb").read())\n'
+            'sys.stdin.read()',
+        place.address,
+        message.path,
+      ]);
+      expect(await next(), (odd.pid, lobby));
+      await odd.stdin.close();
+      expect(await next(), (odd.pid, null));
+
+      game.add(setActivity({'state': 'Match'}));
+      expect(await next(), (pid, const GameDetails(state: 'Match')));
+      await far.close();
+      // The game's end is closed too.
+      await game.drain<void>().timeout(const Duration(seconds: 10));
+      game.destroy();
+    });
+
+    test('gets over a door that fails', () async {
+      final far = failingDoor(folder.path);
+      for (var i = 0; i < 2; i++) {
+        await far.open(onDetails);
+        await waitForSocket();
+        final game = await Socket.connect(place, 0);
+        game.add([
+          ...hello,
+          ...setActivity({'state': 'Lobby'}),
+        ]);
+        expect(await next(), (pid, lobby));
+        game.add(setActivity({'state': 'Fail'}));
+        expect(await next(), (pid, null));
+        game.destroy();
+      }
+      await far.close();
+    });
+
+    test('a game that connected again keeps what it said since', () async {
+      await door.open(onDetails);
+      final first = await Socket.connect(place, 0);
+      first.add([
+        ...hello,
+        ...setActivity({'state': 'Old'}),
+      ]);
+      expect(await next(), (pid, const GameDetails(state: 'Old')));
+      final second = await Socket.connect(place, 0);
+      second.add([
+        ...hello,
+        ...setActivity({'state': 'Lobby'}),
+      ]);
+      expect(await next(), (pid, lobby));
+      first.destroy();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      second.add(setActivity({'state': 'Match'}));
+      expect(await next(), (pid, const GameDetails(state: 'Match')));
+      second.destroy();
+      expect(await next(), (pid, null));
+    });
+
     test('touches nothing that is not a socket', () async {
       File(place.address).writeAsStringSync('mine');
       await door.open(onDetails);
       expect(File(place.address).readAsStringSync(), 'mine');
     });
   }, skip: !Platform.isLinux);
+
+  // Not an error that the isolate could still answer to.
+  test('gets over an isolate that is gone at once', () async {
+    final far = BackgroundGameDoor(_GoneDoor.new);
+    for (var i = 0; i < 2; i++) {
+      await far.open(onDetails);
+      expect(await next(), (1, lobby));
+      expect(await next(), (1, null));
+    }
+    await far.close().timeout(const Duration(seconds: 10));
+
+    final never = BackgroundGameDoor(() => throw StateError('No door'));
+    await never.open(onDetails).timeout(const Duration(seconds: 10));
+    await never.close().timeout(const Duration(seconds: 10));
+  });
 
   group('on Windows', () {
     final name = 'null9-test-$pid';
@@ -154,6 +262,29 @@ void main() {
       game.write(setActivity({'state': 'Lobby'}));
       expect(await next(), (pid, lobby));
       game.close();
+      expect(await next(), (pid, null));
+    });
+
+    test('a game that connected again keeps what it said since', () async {
+      await door.open(onDetails);
+      final first = PipeClient.connect(name)!
+        ..write([
+          ...hello,
+          ...setActivity({'state': 'Old'}),
+        ]);
+      expect(await next(), (pid, const GameDetails(state: 'Old')));
+      await wait();
+      final second = PipeClient.connect(name)!
+        ..write([
+          ...hello,
+          ...setActivity({'state': 'Lobby'}),
+        ]);
+      expect(await next(), (pid, lobby));
+      first.close();
+      await wait();
+      second.write(setActivity({'state': 'Match'}));
+      expect(await next(), (pid, const GameDetails(state: 'Match')));
+      second.close();
       expect(await next(), (pid, null));
     });
 
@@ -196,4 +327,32 @@ void main() {
       game.close();
     });
   }, skip: !Platform.isWindows);
+}
+
+/// Fails outside of any message, once a game says so.
+class _FailingDoor implements GameDoor {
+  _FailingDoor(this._door);
+
+  final GameDoor _door;
+
+  @override
+  Future<void> open(OnDetails onDetails) => _door.open((process, details) {
+    if (details?.state != 'Fail') return onDetails(process, details);
+    Timer.run(() => throw StateError('Failed'));
+  });
+
+  @override
+  Future<void> close() => _door.close();
+}
+
+/// Takes its isolate down with it.
+class _GoneDoor implements GameDoor {
+  @override
+  Future<void> open(OnDetails onDetails) async {
+    onDetails(1, const GameDetails(state: 'Lobby'));
+    Timer(const Duration(milliseconds: 1500), Isolate.exit);
+  }
+
+  @override
+  Future<void> close() async {}
 }

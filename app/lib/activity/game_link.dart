@@ -52,15 +52,18 @@ class GameLink {
     _waiting = _waiting.sublist(at);
   }
 
+  /// Whatever goes wrong with a message ends this connection, and nothing else.
   void _take(int kind, Uint8List body) {
-    if (kind == _ping) return _sendBytes(_pong, body);
-    final Object? json;
     try {
-      json = jsonDecode(utf8.decode(body));
-    } on FormatException {
-      return _end();
+      _read(kind, body);
+    } catch (_) {
+      _end();
     }
-    switch ((kind, json)) {
+  }
+
+  void _read(int kind, Uint8List body) {
+    if (kind == _ping) return _sendBytes(_pong, body);
+    switch ((kind, jsonDecode(utf8.decode(body)))) {
       case (_hello, {'v': 1 || '1'}) when !_hasGreeted:
         _hasGreeted = true;
         _say({'cmd': 'DISPATCH', 'evt': 'READY', 'data': _ready});
@@ -93,24 +96,37 @@ class GameLink {
     },
   };
 
+  /// Nothing goes back as it came, except for short names.
   void _answer(Map<String, Object?> message) {
-    final command = message['cmd'];
-    final nonce = message['nonce'];
+    final command = _text(message['cmd']);
+    final nonce = _text(message['nonce']);
     void reply(Object? data, {String? event}) =>
         _say({'cmd': command, 'nonce': nonce, 'evt': event, 'data': data});
     switch (command) {
       case 'SET_ACTIVITY':
         final arguments = message['args'];
         final activity = arguments is Map ? arguments['activity'] : null;
-        onDetails(activity is Map ? readDetails(activity) : null);
-        reply(activity);
+        final details = activity is Map ? readDetails(activity) : null;
+        onDetails(details);
+        reply(activity is Map ? _asActivity(details) : null);
       case 'SUBSCRIBE' || 'UNSUBSCRIBE':
         // Nothing ever happens, but some games give up without this answer.
-        reply({'evt': message['evt']});
+        reply({'evt': _text(message['evt'])});
       case _:
         reply(event: 'ERROR', {'code': 4002, 'message': 'Not supported'});
     }
   }
+
+  static String? _text(Object? value) => value is String ? value : null;
+
+  static Map<String, Object?> _asActivity(GameDetails? details) => {
+    'details': ?details?.details,
+    'state': ?details?.state,
+    if (details?.party case (:final size, :final max))
+      'party': {
+        'size': [size, max],
+      },
+  };
 
   void _say(Object json) => _sendBytes(_message, utf8.encode(jsonEncode(json)));
 

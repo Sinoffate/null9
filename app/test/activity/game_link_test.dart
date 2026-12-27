@@ -85,6 +85,42 @@ void main() {
     expect(heard, isEmpty);
   });
 
+  test('sends nothing back as it came', () {
+    link.receive(hello);
+    answers();
+    final deep = nested(5000);
+    link
+      ..receive(
+        frameOf(
+          1,
+          '{"cmd":"SET_ACTIVITY","nonce":"n1",'
+          '"args":{"activity":{"state":" Lobby ","assets":$deep}}}',
+        ),
+      )
+      ..receive(frameOf(1, '{"cmd":"SET_ACTIVITY","nonce":$deep}'))
+      ..receive(frameOf(1, '{"cmd":"SUBSCRIBE","evt":$deep}'))
+      ..receive(frameOf(1, '{"cmd":$deep}'));
+    final [first, second, third, fourth] = [
+      for (final (_, body) in answers()) body as Map,
+    ];
+    expect(first['data'], {'state': 'Lobby'});
+    expect((second['nonce'], second['data']), (null, null));
+    expect(third['data'], {'evt': null});
+    expect((fourth['cmd'], fourth['evt']), (null, 'ERROR'));
+    expect(isClosed, isFalse);
+  });
+
+  test('ends on any error, and lets nothing out', () {
+    final link = GameLink(
+      send: sent.add,
+      close: () => isClosed = true,
+      onDetails: (_) => throw StackOverflowError(),
+    )..receive(hello);
+    expect(isClosed, isFalse);
+    link.receive(setActivity({'state': 'Lobby'}));
+    expect(isClosed, isTrue);
+  });
+
   test('ends with whoever does not keep to the rules', () {
     final tooLong = Uint8List(8)
       ..buffer.asByteData().setUint32(4, 1 << 30, Endian.little);
