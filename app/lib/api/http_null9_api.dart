@@ -336,6 +336,7 @@ class HttpNull9Api implements Null9Api {
     String? groupId,
     List<PermissionOverride> overrides = const [],
     VoiceSound? sound,
+    bool addsToGroup = false,
   }) => readAnswer(
     _ask(
       'POST',
@@ -347,6 +348,8 @@ class HttpNull9Api implements Null9Api {
         if (overrides.isNotEmpty)
           'overrides': [for (final entry in overrides) entry.toJson()],
         'sound': ?sound?.toJson(),
+        // A server that can't do this refuses, so the channel is never too open.
+        if (addsToGroup) 'follows_group': true,
       },
     ),
     (json) => json['id'] as String,

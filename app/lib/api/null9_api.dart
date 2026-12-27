@@ -59,7 +59,9 @@ abstract interface class Null9Api {
   Future<String> acceptInvite(String code);
 
   /// Answers with the new channel's id. A channel in a group follows it, unless
-  /// it gets [overrides] of its own.
+  /// it gets [overrides] of its own. Those take the place of all the group's, unless
+  /// it [addsToGroup]: then the channel starts with a copy of them, and [overrides]
+  /// replace what is set there for the same role or person.
   Future<String> createChannel(
     String serverId, {
     required String name,
@@ -67,6 +69,7 @@ abstract interface class Null9Api {
     String? groupId,
     List<PermissionOverride> overrides = const [],
     VoiceSound? sound,
+    bool addsToGroup = false,
   });
 
   Future<Message> message(String messageId);

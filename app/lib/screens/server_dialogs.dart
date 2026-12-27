@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../call/voice_sound.dart';
 import '../permissions/channel_access.dart';
 import '../permissions/invites_page.dart';
+import '../permissions/parts.dart' show problemText;
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
@@ -281,6 +283,7 @@ class _ChannelDialog extends StatefulWidget {
 class _ChannelDialogState extends State<_ChannelDialog> {
   final _name = TextEditingController();
   ChannelKind _kind = ChannelKind.voice;
+  VoiceSound _sound = const VoiceSound();
   late ChannelAccess _access = ChannelAccess.first(widget.session);
   bool _isBusy = false;
   String? _problem;
@@ -302,18 +305,22 @@ class _ChannelDialogState extends State<_ChannelDialog> {
       _problem = null;
     });
     try {
-      await widget.session.createChannel(
+      final session = widget.session;
+      final first = await _access.firstOverrides(session, _kind);
+      await session.createChannel(
         name,
         _kind,
         groupId: _access.groupId,
-        overrides: _access.overridesFor(widget.session),
+        overrides: first.overrides,
+        addsToGroup: first.addsToGroup,
+        sound: _kind == ChannelKind.voice ? _sound : null,
       );
       if (mounted) Navigator.pop(context);
     } on ApiException catch (error) {
       if (!mounted) return;
       setState(() {
         _isBusy = false;
-        _problem = error.message;
+        _problem = problemText(widget.session, error);
       });
     }
   }
@@ -332,7 +339,14 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             type: MaterialType.transparency,
             child: RadioGroup<ChannelKind>(
               groupValue: _kind,
-              onChanged: (kind) => setState(() => _kind = kind!),
+              onChanged: (kind) => setState(() {
+                _kind = kind!;
+                _access = _access.inGroup(
+                  widget.session,
+                  _access.groupId,
+                  _kind,
+                );
+              }),
               child: const Column(
                 children: [
                   RadioListTile(
@@ -360,10 +374,20 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             isEnabled: !_isBusy,
             onSubmitted: _make,
           ),
-          ChannelAccessPicker(
+          ChannelGroupPicker(
             session: widget.session,
+            groupId: _access.groupId,
+            onChanged: (id) => setState(
+              () => _access = _access.inGroup(widget.session, id, _kind),
+            ),
+          ),
+          AdvancedChannelSettings(
+            session: widget.session,
+            kind: _kind,
             value: _access,
             onChanged: (access) => setState(() => _access = access),
+            sound: _sound,
+            onSoundChanged: (sound) => setState(() => _sound = sound),
           ),
           if (_problem case final problem?) Problem(problem),
           Text(

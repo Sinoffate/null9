@@ -640,6 +640,7 @@ class Session extends ChangeNotifier {
     String? groupId,
     List<PermissionOverride> overrides = const [],
     VoiceSound? sound,
+    bool addsToGroup = false,
   }) async {
     final serverId = _serverId!;
     final id = await api.createChannel(
@@ -649,6 +650,7 @@ class Session extends ChangeNotifier {
       groupId: groupId,
       overrides: overrides,
       sound: sound,
+      addsToGroup: addsToGroup,
     );
     await _load(serverId);
     if (_isDisposed || _serverId != serverId) return;

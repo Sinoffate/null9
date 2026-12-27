@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/parts.dart';
 
@@ -284,6 +285,42 @@ void main() {
     expect(it.api.log, contains('delete group staff'));
   });
 
+  Future<void> choose(WidgetTester tester, Type of, String text) async {
+    await tapOn(
+      tester,
+      of == SoundMode
+          ? find.byType(DropdownButtonFormField<SoundMode>)
+          : find.byType(DropdownButtonFormField<int>),
+    );
+    await tapOn(tester, find.text(text).last);
+  }
+
+  testDesktop('changes the sound of a voice channel', (tester) async {
+    it.api.serverList = [
+      serverWith(sound: const VoiceSound(mode: SoundMode.music, kbps: 80)),
+    ];
+    await it.openSettings(tester, 'Channel permissions');
+    await tapOn(tester, find.byTooltip('More for netcode'));
+    expect(find.text('Change sound'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await choosePlace(tester, 'Staff room');
+    await tapOn(tester, find.byTooltip('More for Staff room'));
+    await tapOn(tester, find.text('Change sound'));
+    expect(find.text('80 kbps'), findsOneWidget);
+    expect(find.text('People in the call switch at once.'), findsOneWidget);
+    // The channel's bitrate stays until someone picks another one.
+    await choose(tester, SoundMode, 'Opus for voice');
+    expect(find.text('80 kbps'), findsOneWidget);
+    await choose(tester, int, '256 kbps');
+    expect(find.textContaining('slow connections'), findsOneWidget);
+    await tapOn(tester, button('Save'));
+    expect(
+      it.api.log,
+      contains('save null room {"sound":{"mode":"voice","kbps":256}}'),
+    );
+  });
+
   group('making a channel', () {
     Future<void> start(WidgetTester tester) async {
       await it.open(tester);
@@ -299,26 +336,210 @@ void main() {
       expect(overrides, isEmpty);
     });
 
+    /// The second one is for who can use the channel.
+    Finder only(int which) =>
+        find.text('Only roles and people you choose').at(which);
+    Finder chip(String role, int which) =>
+        find.widgetWithText(FilterChip, role).at(which);
+    Future<void> openAdvanced(WidgetTester tester) =>
+        tapOn(tester, find.text('Advanced settings'));
+    Future<void> chooseText(WidgetTester tester) =>
+        tapOn(tester, find.widgetWithText(RadioListTile<ChannelKind>, 'Text'));
+    Map<String, List<Set<String>>> made() => {
+      for (final entry in it.permissions.madeWith!.$2)
+        entry.subject.id: [entry.allow, entry.deny],
+    };
+
+    testDesktop('keeps the choices out of the way until asked', (tester) async {
+      await start(tester);
+      expect(find.text("Open to the server's default role"), findsOneWidget);
+      expect(find.text('Who can see it'), findsNothing);
+      await openAdvanced(tester);
+      expect(find.text('Who can see it'), findsOneWidget);
+      expect(find.text('Who can join its calls'), findsOneWidget);
+      await chooseText(tester);
+      expect(find.text('Who can send messages'), findsOneWidget);
+    });
+
+    testDesktop('chooses the codec and bitrate of a voice channel', (
+      tester,
+    ) async {
+      await start(tester);
+      expect(find.textContaining('Opus for voice, 96 kbps'), findsOneWidget);
+      await openAdvanced(tester);
+      // Music starts with more, until the person picks a bitrate.
+      await choose(tester, SoundMode, 'Opus for music');
+      expect(find.textContaining('Opus for music, 128 kbps'), findsOneWidget);
+      expect(find.textContaining('Noise removal is off'), findsOneWidget);
+      await choose(tester, SoundMode, 'Opus for voice');
+      expect(find.textContaining('Opus for voice, 96 kbps'), findsOneWidget);
+      await choose(tester, int, '64 kbps');
+      // Closing it does not forget that.
+      await openAdvanced(tester);
+      await openAdvanced(tester);
+      await choose(tester, SoundMode, 'Opus for music');
+      await tapOn(tester, button('Make channel'));
+      final made = it.api.serverList.single.channels.last;
+      expect(made.sound, const VoiceSound(mode: SoundMode.music, kbps: 64));
+    });
+
+    testDesktop('a text channel has no sound', (tester) async {
+      await start(tester);
+      await chooseText(tester);
+      expect(find.textContaining('kbps'), findsNothing);
+      await openAdvanced(tester);
+      expect(find.byType(DropdownButtonFormField<SoundMode>), findsNothing);
+    });
+
     testDesktop('hides it from the start', (tester) async {
       await start(tester);
-      await tapOn(tester, find.text('Only roles and people you choose'));
-      await tapOn(tester, find.widgetWithText(FilterChip, 'Builder'));
+      await openAdvanced(tester);
+      await tapOn(tester, only(0));
+      expect(find.text('Only administrators can see it'), findsOneWidget);
+      await tapOn(tester, chip('Builder', 0));
+      expect(find.text('Only Builder can see it'), findsOneWidget);
       await tapOn(tester, button('Make channel'));
-      final (_, overrides) = it.permissions.madeWith!;
-      expect(
-        [for (final entry in overrides) entry.toJson()],
-        [
-          {
-            'role_id': 'all',
-            'allow': <String>[],
-            'deny': ['view_channel'],
-          },
-          {
-            'role_id': 'builder',
-            'allow': ['view_channel'],
-            'deny': <String>[],
-          },
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'view_channel'},
         ],
+        'builder': [
+          {'view_channel'},
+          <String>{},
+        ],
+      });
+      expect(it.permissions.addedToGroup, isFalse);
+    });
+
+    testDesktop('lets only some send messages, and everyone read', (
+      tester,
+    ) async {
+      await start(tester);
+      await openAdvanced(tester);
+      await chooseText(tester);
+      await tapOn(tester, only(1));
+      await tapOn(tester, chip('Builder', 0));
+      expect(find.text('Only Builder can send messages'), findsOneWidget);
+      await tapOn(tester, button('Make channel'));
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'send_messages'},
+        ],
+        'builder': [
+          {'send_messages'},
+          <String>{},
+        ],
+      });
+      expect(it.permissions.addedToGroup, isFalse);
+    });
+
+    testDesktop('lets whoever may use a hidden channel see it', (tester) async {
+      await start(tester);
+      await openAdvanced(tester);
+      await tapOn(tester, only(0));
+      await tapOn(tester, only(1));
+      await tapOn(tester, chip('Moderator', 0));
+      // Also lets them see it.
+      await tapOn(tester, chip('Builder', 1));
+      expect(tester.widget<FilterChip>(chip('Builder', 0)).selected, isTrue);
+      // Takes away both.
+      await tapOn(tester, chip('Builder', 0));
+      expect(tester.widget<FilterChip>(chip('Builder', 1)).selected, isFalse);
+      await tapOn(tester, chip('Builder', 1));
+      await tapOn(tester, button('Make channel'));
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'view_channel', 'connect'},
+        ],
+        'mod': [
+          {'view_channel'},
+          <String>{},
+        ],
+        'builder': [
+          {'view_channel', 'connect'},
+          <String>{},
+        ],
+      });
+    });
+
+    testDesktop('keeps what its group says about everything else', (
+      tester,
+    ) async {
+      it.permissions.stored[const Place.group('staff')] = const [
+        PermissionOverride(Subject.role('all'), deny: {'view_channel'}),
+        PermissionOverride(
+          Subject.role('mod'),
+          allow: {'view_channel', 'send_messages'},
+        ),
+        PermissionOverride(Subject.role('builder'), allow: {'view_channel'}),
+      ];
+      await start(tester);
+      await chooseText(tester);
+      await tapOn(tester, find.text('No group'));
+      await tapOn(tester, find.text('Staff').last);
+      expect(find.text('The same permissions as Staff'), findsOneWidget);
+      await openAdvanced(tester);
+      await tapOn(tester, only(1));
+      await tapOn(tester, chip('Builder', 0));
+      await tapOn(tester, button('Make channel'));
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'view_channel', 'send_messages'},
+        ],
+        'mod': [
+          {'view_channel'},
+          <String>{},
+        ],
+        'builder': [
+          {'view_channel', 'send_messages'},
+          <String>{},
+        ],
+      });
+      expect(it.permissions.addedToGroup, isTrue);
+    });
+
+    testDesktop('warns someone who would shut themselves out', (tester) async {
+      const held = {
+        'view_channel',
+        'manage_channels',
+        'manage_roles',
+        'connect',
+      };
+      it.api.serverList = [serverWith(ownerId: 'mako', held: held)];
+      it.api.memberList = [
+        for (final member in people)
+          if (member.id != 'ann') member,
+        const Member(
+          id: 'ann',
+          username: 'ann',
+          displayName: 'Ann',
+          roleIds: {'lead', 'builder'},
+        ),
+      ];
+      await start(tester);
+      await openAdvanced(tester);
+      await tapOn(tester, only(1));
+      expect(
+        find.textContaining('not be able to join its calls yourself'),
+        findsOneWidget,
+      );
+      await tapOn(tester, only(0));
+      expect(find.textContaining('will not see this channel'), findsOneWidget);
+      // Lead is their highest role, so they can't choose it.
+      expect(find.widgetWithText(FilterChip, 'Lead'), findsNothing);
+      await tapOn(tester, chip('Builder', 1));
+      expect(find.textContaining('yourself'), findsNothing);
+      // They lack this one, so they can't give or take it.
+      await chooseText(tester);
+      expect(find.text('Everyone. You may not change this here.'), findsOne);
+      await tapOn(tester, button('Make channel'));
+      expect(
+        made().values.expand((one) => {...one.first, ...one.last}).toSet(),
+        {'view_channel'},
       );
     });
 
@@ -355,12 +576,13 @@ void main() {
         ),
       ];
       await start(tester);
-      await tapOn(tester, find.text('Only roles and people you choose'));
+      await openAdvanced(tester);
+      await tapOn(tester, only(0));
       await tapOn(tester, find.text('No group'));
       await tapOn(tester, find.text('Staff').last);
       expect(
-        find.textContaining("You can't make a private channel in Staff"),
-        findsOneWidget,
+        find.text('The same as in Staff. You may not change this here.'),
+        findsNWidgets(2),
       );
       await tapOn(tester, button('Make channel'));
       final (groupId, overrides) = it.permissions.madeWith!;

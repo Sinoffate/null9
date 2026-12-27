@@ -231,6 +231,13 @@ People start from a ready-made theme and change it with a live preview. The
 - **New server:** opens on the text channel "general" beside the voice channel "Lounge",
   and offers to make an invite. It starts with one use and seven days.
 - **Making a channel:** the window says that voice or text cannot be changed later.
+- **Sound of a voice channel:** the last part of the closed "Advanced settings" has two
+  menus, for the codec and the bitrate. The closed line says what is set, such as "Opus for
+  voice, 96 kbps". A line under each menu says what the choice does and what it costs. Music
+  starts at 128 kbps, unless the person picked a bitrate. The same menus are under "Change
+  sound" in the channel's menu, for whoever manages it, and people in the call switch at once.
+  "Music channel. Noise removal is off here." stands at the top of the channel, and the
+  settings for noise removal say so during the call.
 - **No channels left:** if all of them were deleted, the screen offers to make the first
   one. Someone who may not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay

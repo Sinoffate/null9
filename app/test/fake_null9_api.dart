@@ -388,9 +388,12 @@ class FakeNull9Api implements Null9Api {
     String? groupId,
     List<PermissionOverride> overrides = const [],
     VoiceSound? sound,
+    bool addsToGroup = false,
   }) async {
     _check('create $name ${kind.name}');
-    permissions.madeWith = (groupId, overrides);
+    permissions
+      ..madeWith = (groupId, overrides)
+      ..addedToGroup = addsToGroup;
     serverList = [
       for (final server in serverList)
         if (server.id == serverId)

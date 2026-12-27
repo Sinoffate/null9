@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/call/voice_sound.dart';
+import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/notifications/notification_settings.dart';
@@ -448,6 +450,7 @@ void main() {
       's1',
       name: 'Lounge',
       kind: ChannelKind.voice,
+      sound: const VoiceSound(mode: SoundMode.music, kbps: 128),
     );
     expect(id, 'c9');
     expect((await api.message('m1')).seq, 7);
@@ -457,11 +460,42 @@ void main() {
       [
         ('POST', '/api/v1/servers/s1/search', '{query: hello, before: 9}'),
         ('GET', '/api/v1/servers/s1/threads?before=10', 'null'),
-        ('POST', '/api/v1/servers/s1/channels', '{name: Lounge, kind: voice}'),
+        (
+          'POST',
+          '/api/v1/servers/s1/channels',
+          '{name: Lounge, kind: voice, sound: {mode: music, kbps: 128}}',
+        ),
         ('GET', '/api/v1/messages/m1', 'null'),
         ('PUT', '/api/v1/messages/m1/follow', '{following: false}'),
       ],
     );
+  });
+
+  test('starts a new channel from its group', () async {
+    answer = (request, _) => reply(request, 201, {'id': 'c9'});
+    await api.createChannel(
+      's1',
+      name: 'News',
+      kind: ChannelKind.text,
+      groupId: 'g1',
+      overrides: const [
+        PermissionOverride(Subject.role('r1'), deny: {'send_messages'}),
+      ],
+      addsToGroup: true,
+    );
+    expect(requests.single.$3, {
+      'name': 'News',
+      'kind': 'text',
+      'group_id': 'g1',
+      'overrides': [
+        {
+          'role_id': 'r1',
+          'allow': <String>[],
+          'deny': ['send_messages'],
+        },
+      ],
+      'follows_group': true,
+    });
   });
 
   test('reads and changes the notification settings', () async {
