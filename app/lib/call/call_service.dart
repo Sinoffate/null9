@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'call_access.dart';
 import 'noise_removal.dart';
 import 'share_support.dart';
+import 'voice_sound.dart';
+import 'watching.dart';
 
 /// Everything the app needs from a call.
 ///
@@ -50,6 +52,10 @@ abstract interface class CallService {
   /// Chooses how to take noise out of the microphone, for this call and later ones.
   Future<void> setNoiseSuppression(NoiseSuppression choice);
 
+  /// Sets how the channel wants voices sent, for this call and later ones. With music, no
+  /// noise is taken out, whatever [setNoiseSuppression] says.
+  Future<void> setSound(VoiceSound sound);
+
   /// How loud the microphone is, from 0 to 1, about every 20 ms during a call.
   /// It keeps going while the microphone is closed or muted, and stays on this
   /// device.
@@ -95,6 +101,9 @@ abstract interface class CallService {
 
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
+
+  /// What this device shares and watches through a Null9 server, in the call or not.
+  Watching get watching;
 }
 
 /// Something went wrong in a call. [message] is for the user.
@@ -161,6 +170,7 @@ class CallState {
     this.maySpeak = true,
     this.microphoneProblem,
     this.isMicrophoneOpen = false,
+    this.isForMusic = false,
     this.delay,
     this.people = const [],
     this.shares = const [],
@@ -186,9 +196,15 @@ class CallState {
   /// Whether others hear what this device's microphone picks up now.
   final bool isMicrophoneOpen;
 
+  /// Whether the channel wants music, so that no noise is taken out.
+  final bool isForMusic;
+
   /// How long a packet takes to reach the server and come back, once known.
   final Duration? delay;
   final List<CallPerson> people;
+
+  /// What this person shares. In a test call also what the others share. Through a Null9
+  /// server, those are only seen by who opens them, in [CallService.watching].
   final List<CallShare> shares;
 
   /// The [CallPerson.id] and [CallShare.id] of what should be open, but stays closed for

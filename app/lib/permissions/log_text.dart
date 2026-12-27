@@ -123,6 +123,8 @@ String logText(Session session, LogEntry entry) {
       (final from, final to) => 'renamed the server from $from to $to',
       null when details['screen_limits'] != null =>
         'changed the limits for shared screens',
+      null when details['max_viewers'] != null =>
+        'changed how many people outside a call can watch a shared screen',
       null => 'changed the server settings',
     },
     _ => 'did something that this version of the app does not know',
@@ -264,6 +266,10 @@ String _channelChange(Json details, String place) {
       follows == true
           ? 'made $place follow its group'
           : 'gave $place its own settings',
+    if (_change(details, 'sound_mode') case (_, final mode))
+      'set the sound of $place to ${mode == 'music' ? 'music' : 'voice'}',
+    if (_change(details, 'sound_kbps') case (_, final kbps))
+      'set the bitrate of $place to $kbps kbps',
   ];
   return parts.isEmpty ? 'changed the channel $place' : listed(parts);
 }

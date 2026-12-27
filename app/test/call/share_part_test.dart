@@ -27,7 +27,7 @@ void main() {
       part
         ..choose('a:b:share', _limits)
         ..setKey(3, key)
-        ..connect(address: 'wss://a.example', token: 'token')
+        ..connect(address: 'wss://a.example', token: 'token', track: 'watch:g')
         ..useSlot(3)
         ..useSlot(null)
         ..forget(3)
@@ -50,7 +50,11 @@ void main() {
           },
         },
         {
-          'connect': {'address': 'wss://a.example', 'token': 'token'},
+          'connect': {
+            'address': 'wss://a.example',
+            'token': 'token',
+            'track': 'watch:g',
+          },
         },
         {
           'use': {'slot': 3},

@@ -12,6 +12,8 @@ class CallPlaces extends InheritedWidget {
     required this.session,
     required this.openCall,
     required this.openVerified,
+    required this.watch,
+    required this.openWatched,
     required super.child,
   });
 
@@ -22,6 +24,12 @@ class CallPlaces extends InheritedWidget {
 
   /// Shows everyone that the person verified.
   final VoidCallback openVerified;
+
+  /// Shows what someone shares in a channel, and starts to watch it if needed.
+  final void Function(String channelId, String userId) watch;
+
+  /// Shows what this person watches already.
+  final VoidCallback openWatched;
 
   static CallPlaces of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<CallPlaces>()!;
@@ -50,6 +58,9 @@ Future<void> showCallWindow(
       session: places.session,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
+      watch: (channelId, userId) =>
+          leave(() => places.watch(channelId, userId)),
+      openWatched: () => leave(places.openWatched),
       child: window,
     ),
   );
@@ -141,6 +152,7 @@ class CallWindow extends StatelessWidget {
                 builder: (_, _) => CallBar(
                   session: places.session,
                   onOpen: places.openCall,
+                  onWatch: places.openWatched,
                   isPhone: true,
                   isCallOpen: false,
                 ),
@@ -228,4 +240,7 @@ class Strong {
   const Strong(this.text);
 
   final String text;
+
+  @override
+  String toString() => text;
 }

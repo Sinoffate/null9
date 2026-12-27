@@ -6,6 +6,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
 
@@ -78,6 +79,64 @@ void main() {
     await pumpEventQueue();
     expect(session.problem, isNull);
     expect(session.server, isNotNull);
+  });
+
+  group('talking', () {
+    CallState inCall({bool isTalking = true, bool isMuted = false}) =>
+        CallState(
+          phase: CallPhase.inCall,
+          people: [
+            CallPerson(
+              id: 'ann:1',
+              name: 'Ann',
+              isMe: true,
+              isMuted: isMuted,
+              isEncrypted: true,
+              isTalking: isTalking,
+            ),
+          ],
+        );
+    List<Object?> said() => [
+      for (final message in live.socket.sent.cast<Json>())
+        if (message['type'] == 'talking')
+          (message['channel_id'], message['talking']),
+    ];
+
+    test('in a call is told to the people outside it', () async {
+      await start();
+      calls.state.value = inCall();
+      expect(said(), isEmpty, reason: 'It is not a call of this server');
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall();
+      calls.state.value = inCall();
+      expect(said(), [('workshop', true)]);
+      calls.state.value = inCall(isMuted: true);
+      calls.state.value = inCall(isTalking: false);
+      expect(said().skip(1), [('workshop', false)]);
+      calls.state.value = inCall();
+      await session.leaveCall();
+      expect(said().skip(2), [('workshop', true), ('workshop', false)]);
+    });
+
+    test('is told again after the connection was lost', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall();
+      live.push({
+        'type': 'talking',
+        'server_id': 's1',
+        'channels': {
+          'lounge': [benId],
+        },
+      });
+      await pumpEventQueue();
+      expect(session.isTalkingIn('lounge', benId), isTrue);
+      expect(session.isTalkingIn('workshop', benId), isFalse);
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      expect(session.isTalkingIn('lounge', benId), isFalse);
+      expect(said(), [('workshop', true), ('workshop', true)]);
+    });
   });
 
   test('says when the notification settings may have changed', () async {
@@ -1110,6 +1169,47 @@ void main() {
       await pumpEventQueue();
       expect(calls.shareLimits.maxFrameRate, 20);
       expect(calls.shareLimits.maxHeight, isNull);
+    });
+
+    test('uses the sound of the channel, and changes it at once', () async {
+      void set(VoiceSound sound) {
+        final old = api.serverList.first;
+        api.serverList = [
+          old.withChannels([
+            for (final channel in old.channels)
+              channel.id == 'workshop'
+                  ? Channel(
+                      id: channel.id,
+                      name: channel.name,
+                      kind: channel.kind,
+                      permissions: channel.permissions,
+                      sound: sound,
+                    )
+                  : channel,
+          ]),
+        ];
+      }
+
+      const music = VoiceSound(mode: SoundMode.music, kbps: 192);
+      set(music);
+      await start();
+      expect(calls.sound, const VoiceSound());
+      await session.joinCall(channel('workshop'));
+      expect(calls.sound, music);
+      set(const VoiceSound(kbps: 32));
+      live.event('channels_changed', 101);
+      await pumpEventQueue();
+      expect(calls.sound, const VoiceSound(kbps: 32));
+      expect(session.callNotice, contains('for voice now'));
+      session.dismissCallNotice();
+      set(const VoiceSound(kbps: 64));
+      live.event('channels_changed', 102);
+      await pumpEventQueue();
+      expect(session.callNotice, isNull);
+      set(music);
+      live.event('channels_changed', 103);
+      await pumpEventQueue();
+      expect(session.callNotice, contains('others also hear the room'));
     });
 
     /// Joins while an older call, still closing, sets the state to idle.

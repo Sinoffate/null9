@@ -10,12 +10,16 @@ import '../api/server_address.dart';
 import '../call/call_access.dart';
 import '../call/call_key_link.dart';
 import '../call/call_service.dart';
+import '../call/watching.dart';
 import '../call/share_support.dart';
+import '../call/voice_sound.dart';
 import '../permissions/models.dart';
+import '../profiles/profile_pictures.dart';
 import '../voice_input/voice_input.dart';
 import 'channel_people.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
+import 'talking_news.dart';
 import 'timeline.dart';
 import 'typing.dart';
 
@@ -137,6 +141,7 @@ class Session extends ChangeNotifier {
     );
     typing = Typing(send: _live.send, isShared: sharesTyping ?? () => true);
     calls.state.addListener(_onCallState);
+    calls.watching.use(_WatchServer(this));
   }
 
   final ServerAddress address;
@@ -155,6 +160,8 @@ class Session extends ChangeNotifier {
   bool asksAboutLists;
   late final Typing typing;
   late final channelPeople = ChannelPeople(api);
+  late final _talking = TalkingNews(_live.send);
+  late final pictures = ProfilePictures(api);
   bool _isDisposed = false;
 
   Account account;
@@ -222,8 +229,15 @@ class Session extends ChangeNotifier {
   late final CallDevices _callDevices;
   final _callMessages = StreamController<Json>.broadcast(sync: true);
   final _callConnections = StreamController<void>.broadcast(sync: true);
+  final _watchMessages = StreamController<Json>.broadcast(sync: true);
+  final _watchConnections = StreamController<void>.broadcast(sync: true);
+  final _presences = StreamController<void>.broadcast(sync: true);
   final _notificationChanges = StreamController<void>.broadcast();
+  final _profileChanges = StreamController<String>.broadcast();
   final _ended = Completer<void>();
+
+  /// The ids of people who changed something in their profile.
+  Stream<String> get profileChanges => _profileChanges.stream;
 
   /// New messages from others, as they arrive.
   Stream<ArrivedMessage> get arrivals => _arrivals.stream;
@@ -394,7 +408,21 @@ class Session extends ChangeNotifier {
         final old = _details[serverId];
         _details[serverId] = details;
         _watchTimeout(details);
-        if (serverId == _callServerId) _limitShare(details.screenLimits);
+        if (serverId == _callServerId) {
+          _limitShare(details.screenLimits);
+          if (callChannel case final channel?) {
+            final before = _channel(old, channel.id)?.sound;
+            if (before != null && before.mode != channel.sound.mode) {
+              // It changes what others hear of this person's room.
+              callNotice = channel.sound.isForMusic
+                  ? '${channel.name} is for music now. Noise removal is off, so '
+                        'others also hear the room you are in.'
+                  : '${channel.name} is for voice now. Noise removal works as '
+                        'you set it.';
+            }
+            unawaited(calls.setSound(channel.sound));
+          }
+        }
         _threads[serverId] = threads.threads;
         servers = [
           for (final server in servers)
@@ -602,9 +630,14 @@ class Session extends ChangeNotifier {
       case LiveReady(:final cursors):
         _notificationChanges.add(null);
         _onReady(cursors);
+        _talking.reconnected();
         _callConnections.add(null);
+        // A share needs its call to be known on the new connection first.
+        _watchConnections.add(null);
       case LiveCall(:final message):
         _callMessages.add(message);
+      case LiveWatch(:final message):
+        _watchMessages.add(message);
       case LiveNotificationsChanged():
         _notificationChanges.add(null);
       case LiveEvent():
@@ -635,7 +668,11 @@ class Session extends ChangeNotifier {
             setEquals(wasOnline, online) &&
             old.length == calls.length &&
             calls.entries.every((call) => mapEquals(old[call.key], call.value));
-        if (!isSame) notifyListeners();
+        if (isSame) return;
+        _presences.add(null);
+        notifyListeners();
+      case LiveTalking(:final serverId, :final channels):
+        if (_cursors.containsKey(serverId)) _talking.hear(serverId, channels);
       case LiveTyping():
         typing.onNews(update);
       case LiveCallModeration():
@@ -698,6 +735,7 @@ class Session extends ChangeNotifier {
     ChannelKind kind, {
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
     bool addsToGroup = false,
   }) async {
     final serverId = _serverId!;
@@ -707,6 +745,7 @@ class Session extends ChangeNotifier {
       kind: kind,
       groupId: groupId,
       overrides: overrides,
+      sound: sound,
       addsToGroup: addsToGroup,
     );
     await _load(serverId);
@@ -754,6 +793,36 @@ class Session extends ChangeNotifier {
   Map<String, Caller> callers(String channelId) =>
       _calls[_serverId]?[channelId] ?? const {};
 
+  /// Changes with [isTalkingIn], which is far more often than the rest of this.
+  Listenable get talking => Listenable.merge([_talking, calls.state]);
+
+  /// Whether someone can be heard in the call in [channelId], on the server on screen. In
+  /// this person's own call only the app's own measurement counts.
+  bool isTalkingIn(String channelId, String userId) {
+    final state = calls.state.value;
+    if (channelId == _callChannelId &&
+        (state.phase == CallPhase.inCall ||
+            state.phase == CallPhase.reconnecting)) {
+      return state.people.any(
+        (person) =>
+            person.userId == userId && person.isTalking && !person.isMuted,
+      );
+    }
+    final serverId = _serverId;
+    return serverId != null && _talking.isTalking(serverId, channelId, userId);
+  }
+
+  /// Lets the people outside this person's call see when they talk in it.
+  void _sayWhetherTalking() {
+    final state = calls.state.value;
+    final isHeard =
+        state.phase == CallPhase.inCall &&
+        state.people.any(
+          (person) => person.isMe && person.isTalking && !person.isMuted,
+        );
+    _talking.talkIn(isHeard ? _callChannelId : null);
+  }
+
   void _onReady(Map<String, int> cursors) {
     // The server says it again if there is still a call.
     _calls.clear();
@@ -795,7 +864,13 @@ class Session extends ChangeNotifier {
           _count(serverId, message);
           if (!message.isDeleted) _announce(serverId, message);
         }
-      case 'member_joined' || 'member_left' || 'member_updated':
+      case 'member_updated':
+        unawaited(_loadMembers(serverId));
+        if (event.userId case final userId?) {
+          _profileChanges.add(userId);
+          if (userId == account.id) unawaited(_loadAccount());
+        }
+      case 'member_joined' || 'member_left':
         unawaited(_loadMembers(serverId));
         channelPeople.changed();
       case _:
@@ -936,6 +1011,7 @@ class Session extends ChangeNotifier {
     _timeouts.remove(serverId)?.cancel();
     _calls.remove(serverId);
     _online.remove(serverId);
+    _talking.hear(serverId, const {});
     _loadingSoon.remove(serverId)?.cancel();
     _threads.remove(serverId);
     _members.remove(serverId);
@@ -950,6 +1026,38 @@ class Session extends ChangeNotifier {
       for (final channel in gone?.channels ?? const <Channel>[]) channel.id,
     });
     notifyListeners();
+  }
+
+  /// The id of someone's picture. Null if they have none, or share no server any more.
+  String? pictureOf(String userId) {
+    if (userId == account.id) return account.picture;
+    for (final members in _members.values) {
+      if (members[userId] case final member?) return member.picture;
+    }
+    return null;
+  }
+
+  /// Changes what others see of the person, and answers once the server has it. Throws an
+  /// [ApiException] if that did not work out.
+  Future<void> changeProfile(Future<Account> Function(Null9Api api) how) async {
+    _setAccount(await how(api));
+    // A server without a live connection would not say.
+    await Future.wait([for (final id in _members.keys) _loadMembers(id)]);
+  }
+
+  void _setAccount(Account changed) {
+    if (_isDisposed || changed.id != account.id) return;
+    account = changed;
+    notifyListeners();
+  }
+
+  /// Another device of the person may have changed it.
+  Future<void> _loadAccount() async {
+    try {
+      _setAccount(await api.me());
+    } on ApiException {
+      // It loads again with the next connection.
+    }
   }
 
   /// The servers that the person has to hand over or delete before their account can go.
@@ -1168,7 +1276,17 @@ class Session extends ChangeNotifier {
   ///
   /// Someone who moves here from another call stays as muted or deafened as they
   /// were. The server can refuse before they have left that call.
-  Future<void> joinCall(Channel channel) => _enter(_serverId, channel);
+  Future<void> joinCall(Channel channel) =>
+      _enter(_serverOf(channel.id) ?? _serverId, channel);
+
+  /// A channel of any server that is loaded.
+  Channel? loadedChannel(String id) => _channel(_details[_serverOf(id)], id);
+
+  /// Whether this person may open what others share in [channel], in the call or not.
+  bool mayWatchIn(Channel channel) =>
+      channel.may('connect') &&
+      !channel.isTakenOut &&
+      _details[_serverOf(channel.id)]?.timedOutUntil == null;
 
   /// [left] is the call to go back to if this fails, unless they leave another one for it.
   Future<void> _enter(
@@ -1256,7 +1374,7 @@ class Session extends ChangeNotifier {
       server: grant.url,
       token: grant.token,
       keys: _CallKeyChannel(this, serverId!, channel.id),
-      askToShare: () => _askToShare(channel.id),
+      askToShare: () => _askForPlace(() => api.shareInCall(channel.id)),
     );
     // Everyone would see us under the name that it holds.
     if (access.identity.split(':').first != account.id) {
@@ -1280,6 +1398,8 @@ class Session extends ChangeNotifier {
     _callServerId = serverId;
     _callChannelId = channel.id;
     _limitShare(grant.screenLimits);
+    // It can have changed since the person saw it.
+    unawaited(calls.setSound(callChannel!.sound));
     final join = _runningJoin = Object();
     notifyListeners();
     try {
@@ -1304,10 +1424,16 @@ class Session extends ChangeNotifier {
     _onCallState();
   }
 
+  /// The server that a channel is in.
+  String? _serverOf(String channelId) => _details.values
+      .where((server) => _channel(server, channelId) != null)
+      .firstOrNull
+      ?.id;
+
   /// Null if a later try may work out.
-  Future<SharePlace?> _askToShare(String channelId) async {
+  Future<SharePlace?> _askForPlace(Future<ShareGrant> Function() ask) async {
     try {
-      final grant = await api.shareInCall(channelId);
+      final grant = await ask();
       return (server: grant.url, token: grant.token);
     } on ApiException catch (error) {
       switch (error.problem) {
@@ -1349,6 +1475,7 @@ class Session extends ChangeNotifier {
   void _endCall() {
     _runningJoin = null;
     _callServerId = _callChannelId = null;
+    _sayWhetherTalking();
     notifyListeners();
   }
 
@@ -1357,6 +1484,7 @@ class Session extends ChangeNotifier {
 
   void _onCallState() {
     _onMicrophone();
+    _sayWhetherTalking();
     final state = calls.state.value;
     if (state.phase != CallPhase.idle) {
       _lastClosed = (isMuted: state.isMuted, isDeafened: state.isDeafened);
@@ -1406,10 +1534,7 @@ class Session extends ChangeNotifier {
   /// Says who did it. Nothing here may ever turn the microphone on.
   Future<void> _onModerated(LiveCallModeration news) async {
     final channelId = news.channelId;
-    final serverId = _details.values
-        .where((server) => _channel(server, channelId) != null)
-        .firstOrNull
-        ?.id;
+    final serverId = _serverOf(channelId);
     if (serverId == null) return;
     final by = nameOf(news.by, serverId: serverId);
     final name = _channel(_details[serverId], channelId)!.name;
@@ -1496,10 +1621,14 @@ class Session extends ChangeNotifier {
   void dispose() {
     if (_isDisposed) return;
     if (_isCallOpen) unawaited(leaveCall());
+    // While it can still say so.
+    calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
     codeChecks.dispose();
     channelPeople.dispose();
+    _talking.dispose();
+    pictures.dispose();
     typing.dispose();
     _startAgain?.cancel();
     _live.stop();
@@ -1521,7 +1650,11 @@ class Session extends ChangeNotifier {
       _lostChannels,
       _callMessages,
       _callConnections,
+      _watchMessages,
+      _watchConnections,
+      _presences,
       _notificationChanges,
+      _profileChanges,
     ]) {
       unawaited(stream.close());
     }
@@ -1560,4 +1693,58 @@ class _CallKeyChannel implements KeyChannel {
   @override
   DeviceTrust trustOf(String userId, String deviceKey) =>
       _session.knownDevices.trustOf(userId, deviceKey);
+}
+
+/// Carries everything about watching over the same connection. A person can watch without
+/// being in a call.
+class _WatchServer implements WatchServer {
+  _WatchServer(this._session);
+
+  final Session _session;
+  Future<String>? _sessionId;
+
+  @override
+  Stream<Json> get messages => _session._watchMessages.stream;
+  @override
+  Stream<void> get reconnections => _session._watchConnections.stream;
+  @override
+  Stream<void> get presences => _session._presences.stream;
+  @override
+  Listenable get trustChanges => _session.knownDevices;
+  @override
+  void send(Json message) => _session._live.send(message);
+  @override
+  CallDevices get devices => _session._callDevices;
+
+  @override
+  Future<String> identity() async {
+    final asked = _sessionId ??= _session.api.sessionId();
+    try {
+      return '${_session.account.id}:${await asked}';
+    } catch (_) {
+      // The next one may work.
+      if (_sessionId == asked) _sessionId = null;
+      rethrow;
+    }
+  }
+
+  Caller? _caller(String channelId, String userId) =>
+      _session._calls[_session._serverOf(channelId)]?[channelId]?[userId];
+
+  @override
+  List<String> sharesOf(String channelId, String userId) =>
+      _caller(channelId, userId)?.watchGroups ?? const [];
+  @override
+  bool isInCall(String channelId, String userId) =>
+      _caller(channelId, userId) != null;
+  @override
+  DeviceTrust trustOf(String userId, String deviceKey) =>
+      _session.knownDevices.trustOf(userId, deviceKey);
+  @override
+  String nameOf(String channelId, String userId) =>
+      _session.nameOf(userId, serverId: _session._serverOf(channelId));
+
+  @override
+  Future<SharePlace?> askToWatch(String channelId) =>
+      _session._askForPlace(() => _session.api.watchCall(channelId));
 }

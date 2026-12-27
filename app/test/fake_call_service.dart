@@ -5,6 +5,46 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/voice_sound.dart';
+import 'package:null9/call/watching.dart';
+
+/// Remembers what the person asked for, and shows what a test says.
+class FakeWatching implements Watching {
+  @override
+  final ValueNotifier<WatchState> state = ValueNotifier(const WatchState());
+
+  WatchServer? server;
+
+  /// What was asked for, such as `watch channel person`.
+  final asked = <String>[];
+  String? code;
+  final takenOutBy = <String>{};
+
+  @override
+  void use(WatchServer? server) => this.server = server;
+  @override
+  void watch(String channelId, String userId) =>
+      asked.add('watch $channelId $userId');
+  @override
+  bool canWatch(String channelId, String userId) =>
+      !takenOutBy.contains(userId) &&
+      (server?.sharesOf(channelId, userId).isNotEmpty ?? false);
+  @override
+  void tryAgain(WatchedShare share) => asked.add('try again ${share.id}');
+  @override
+  void watchAnyway(WatchedShare share) => asked.add('anyway ${share.id}');
+  @override
+  void close(WatchedShare share) => asked.add('close ${share.id}');
+  @override
+  Widget pictureOf(WatchedShare share) => Text('picture ${share.id}');
+  @override
+  void answer(ShareDevice device, {required bool mayWatch}) =>
+      asked.add('answer ${device.identity} $mayWatch');
+  @override
+  void takeOut(String userId) => asked.add('take out $userId');
+  @override
+  String? personCode(ShareDevice device) => code;
+}
 
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
@@ -17,6 +57,9 @@ class FakeCallService implements CallService {
 
   @override
   final ShareSupport shareSupport;
+
+  @override
+  final FakeWatching watching = FakeWatching();
 
   int leaveCount = 0;
   CallAccess? joined;
@@ -37,6 +80,7 @@ class FakeCallService implements CallService {
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
+  VoiceSound sound = const VoiceSound();
   final volumes = <String, double>{};
 
   /// The code to compare with someone, by the id of their connection.
@@ -81,6 +125,7 @@ class FakeCallService implements CallService {
       isDeafened: deafened,
       microphoneProblem: microphoneProblem,
       isMicrophoneOpen: microphoneOpen && !muted && microphoneProblem == null,
+      isForMusic: sound.isForMusic,
       people: const [me],
       notPrivate: null,
     );
@@ -126,6 +171,7 @@ class FakeCallService implements CallService {
       maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
+      isForMusic: sound.isForMusic,
       delay: old.delay,
       people: people ?? old.people,
       shares: shares ?? old.shares,
@@ -188,6 +234,13 @@ class FakeCallService implements CallService {
             other,
       ],
     );
+  }
+
+  @override
+  Future<void> setSound(VoiceSound sound) async {
+    this.sound = sound;
+    // As in a real call, nothing changes on screen before there is one.
+    if (state.value.phase != CallPhase.idle) _change();
   }
 
   @override

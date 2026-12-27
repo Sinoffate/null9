@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../call/voice_sound.dart';
 import '../permissions/models.dart';
 import '../theme/theme_file.dart';
 
@@ -19,13 +20,17 @@ class Account {
     required this.username,
     required this.displayName,
     this.isAdmin = false,
+    this.about = '',
+    this.picture,
   });
 
   Account.fromJson(Json json)
     : id = json['id'] as String,
       username = json['username'] as String,
       displayName = json['display_name'] as String,
-      isAdmin = json['is_admin'] as bool;
+      isAdmin = json['is_admin'] as bool,
+      about = json['about'] as String?,
+      picture = json['picture'] as String?;
 
   final String id;
   final String username;
@@ -33,6 +38,27 @@ class Account {
 
   /// May create servers.
   final bool isAdmin;
+
+  /// What the person says about themselves. Null from a server that is too old for it, and
+  /// for pictures.
+  final String? about;
+
+  /// The id of their picture.
+  final String? picture;
+}
+
+/// What someone shows about themselves to people who share a server with them.
+class Profile {
+  const Profile({required this.username, required this.about});
+
+  Profile.fromJson(Json json)
+    : username = json['username'] as String,
+      about = json['about'] as String;
+
+  final String username;
+
+  /// Their own words, so as untrusted as a message.
+  final String about;
 }
 
 class SignedIn {
@@ -79,6 +105,7 @@ class ServerDetails extends ServerSummary {
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
     this.screenLimits = const ScreenLimits(),
+    this.maxViewers,
   });
 
   ServerDetails.fromJson(super.json)
@@ -96,6 +123,7 @@ class ServerDetails extends ServerSummary {
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      maxViewers = json['max_viewers'] as int?,
       super.fromJson();
 
   final String? ownerId;
@@ -136,6 +164,10 @@ class ServerDetails extends ServerSummary {
   final int mentionedThreads;
   final ScreenLimits screenLimits;
 
+  /// How many devices outside the call may watch one shared screen. Null if this server is
+  /// too old for that.
+  final int? maxViewers;
+
   ServerDetails withChannels(List<Channel> channels) => ServerDetails(
     id: id,
     name: name,
@@ -151,6 +183,7 @@ class ServerDetails extends ServerSummary {
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
     screenLimits: screenLimits,
+    maxViewers: maxViewers,
   );
 }
 
@@ -280,6 +313,7 @@ class Channel implements ListRow {
     this.readSeq = 0,
     this.unread = 0,
     this.mentions = 0,
+    this.sound = const VoiceSound(),
     this.permissions = const {},
   });
 
@@ -301,6 +335,11 @@ class Channel implements ListRow {
       readSeq = json['read_seq'] as int,
       unread = json['unread'] as int,
       mentions = json['mentions'] as int,
+      // Older servers have no choice of it.
+      sound = switch (json['sound']) {
+        final Json sound => VoiceSound.fromJson(sound),
+        _ => const VoiceSound(),
+      },
       permissions = permissionsIn(json['permissions']);
 
   @override
@@ -329,6 +368,9 @@ class Channel implements ListRow {
   final int readSeq;
   final int unread;
   final int mentions;
+
+  /// Only voice channels use it.
+  final VoiceSound sound;
   final Set<String> permissions;
 
   bool may(String permission) => permissions.contains(permission);
@@ -348,6 +390,7 @@ class Channel implements ListRow {
     readSeq: readSeq ?? this.readSeq,
     unread: unread,
     mentions: mentions,
+    sound: sound,
     permissions: permissions,
   );
 }
@@ -359,12 +402,17 @@ class Caller {
     this.isMuted = false,
     this.isBeingRemoved = false,
     this.isSharing = false,
+    this.watchGroups = const [],
   });
 
   Caller.fromJson(Json json)
     : isMuted = json['muted'] as bool? ?? false,
       isBeingRemoved = json['being_removed'] as bool? ?? false,
-      isSharing = json['sharing_screen'] as bool? ?? false;
+      isSharing = json['sharing_screen'] as bool? ?? false,
+      watchGroups = [
+        for (final id in json['watch_groups'] as List? ?? const [])
+          id as String,
+      ];
 
   /// By a moderator. The server does not know who muted themselves.
   final bool isMuted;
@@ -375,18 +423,28 @@ class Caller {
   /// Whether any of their devices is sharing a screen.
   final bool isSharing;
 
+  /// Names each of their shares that others can ask to watch.
+  final List<String> watchGroups;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
       other.isMuted == isMuted &&
       other.isBeingRemoved == isBeingRemoved &&
-      other.isSharing == isSharing;
+      other.isSharing == isSharing &&
+      listEquals(other.watchGroups, watchGroups);
 
   @override
-  int get hashCode => Object.hash(isMuted, isBeingRemoved, isSharing);
+  int get hashCode => Object.hash(
+    isMuted,
+    isBeingRemoved,
+    isSharing,
+    Object.hashAll(watchGroups),
+  );
 
   @override
-  String toString() => 'Caller($isMuted, $isBeingRemoved, $isSharing)';
+  String toString() =>
+      'Caller($isMuted, $isBeingRemoved, $isSharing, $watchGroups)';
 }
 
 @immutable
@@ -396,12 +454,14 @@ class Member {
     required this.username,
     required this.displayName,
     this.roleIds = const {},
+    this.picture,
   });
 
   Member.fromJson(Json json)
     : id = json['id'] as String,
       username = json['username'] as String,
       displayName = json['display_name'] as String,
+      picture = json['picture'] as String?,
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
   final String id;
@@ -410,6 +470,9 @@ class Member {
 
   /// Without the role that everyone has.
   final Set<String> roleIds;
+
+  /// The id of their picture.
+  final String? picture;
 }
 
 /// One kind of reaction to a message.

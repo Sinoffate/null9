@@ -10,7 +10,10 @@ use std::time::Duration;
 use livekit_token::VideoGrants;
 use serde_json::json;
 
-use common::{App, FIRST, NAME, SECOND, Viewer, hex, limits, room, server, share_token, token};
+use common::{
+    App, FIRST, NAME, SECOND, TRACK, Viewer, hex, limits, room, server, share_token, to_server,
+    token,
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sends_nothing_without_a_key() {
@@ -117,18 +120,44 @@ async fn connects_again_and_checks_everything_again() {
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
 
-    app.say(json!({ "connect": { "address": server(), "token": share_token(&room) } }));
+    app.say(to_server(share_token(&room)));
     app.expect(json!({ "is": "connected" }));
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
     assert_eq!(watcher.right(), 0);
 
     // It says so when there is no way in, and can try again.
-    app.say(json!({ "connect": { "address": server(), "token": "wrong" } }));
+    app.say(to_server("wrong"));
     app.expect(json!({ "is": "lost" }));
     friend.sees_it_leave().await;
-    app.say(json!({ "connect": { "address": server(), "token": share_token(&room) } }));
+    app.say(to_server(share_token(&room)));
     app.expect(json!({ "is": "connected" }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gives_the_picture_the_name_of_its_keys() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    assert_eq!(friend.names(), [TRACK]);
+
+    // The app goes on with another group.
+    app.say(json!({ "use": { "slot": null } }));
+    app.say(json!({
+        "connect": { "address": server(), "token": share_token(&room), "track": "watch:next" }
+    }));
+    app.expect(json!({ "is": "connected" }));
+    app.wait(1).await;
+    assert_eq!(friend.names(), ["watch:next"]);
+    let seen = friend.right();
+    app.wait(1).await;
+    assert_eq!(friend.right(), seen);
+    app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
 }
@@ -157,7 +186,7 @@ async fn ends_when_the_desktop_ends_the_capture() {
     let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
     let mut app = App::start_with(|command| command.env("ENDS_AFTER", "3"));
     app.choose();
-    app.say(json!({ "connect": { "address": server(), "token": share_token(&room) } }));
+    app.say(to_server(share_token(&room)));
     app.expect(json!({ "is": "connected" }));
     app.expect(json!({ "is": "ended", "why": "capture_ended" }));
     friend.sees_it_leave().await;
@@ -168,7 +197,7 @@ async fn refuses_a_place_under_another_name() {
     let room = room();
     let mut app = App::start();
     let other = token(&room, "someone:else:share", VideoGrants::default());
-    app.say(json!({ "connect": { "address": server(), "token": other } }));
+    app.say(to_server(other));
     app.expect(json!({ "is": "ended", "why": "not_encrypted" }));
 }
 
@@ -208,7 +237,7 @@ fn takes_no_key_or_token_before_the_person_has_chosen() {
     let start = json!({ "start": { "name": NAME, "cursor": true, "limits": limits(180) } });
     for command in [
         json!({ "key": { "slot": 0, "key": hex(FIRST) } }),
-        json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "token" } }),
+        json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "token", "track": TRACK } }),
     ] {
         let mut app = App::start_with(|command| command.env("CHOSEN_AFTER", "60"));
         app.say(start.clone());
@@ -234,7 +263,7 @@ async fn shows_no_key_or_token_to_other_programs() {
     app.choose();
     let token = share_token(&room);
     app.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
-    app.say(json!({ "connect": { "address": server(), "token": token } }));
+    app.say(to_server(&token));
     app.expect(json!({ "is": "connected" }));
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));

@@ -172,11 +172,15 @@ class SharePart implements KeyHolder {
     return _chosen.future;
   }
 
-  /// Connects to the media server, also again after the connection was lost.
-  Future<void> connect({required String address, required String token}) =>
-      _say({
-        'connect': {'address': address, 'token': token},
-      });
+  /// Connects to the media server, also again after the connection was lost. The picture
+  /// goes out under the name [track].
+  Future<void> connect({
+    required String address,
+    required String token,
+    required String track,
+  }) => _say({
+    'connect': {'address': address, 'token': token, 'track': track},
+  });
 
   @override
   Future<void> setKey(int slot, Uint8List key) => _say({

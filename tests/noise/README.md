@@ -115,7 +115,7 @@ You need Linux on x86-64, Python 3.12 or newer and a C++ compiler.
 ```sh
 cd tests/noise
 python3 -m venv .venv
-.venv/bin/pip install --require-hashes -r requirements-engines.txt
+.venv/bin/pip install --no-deps --require-hashes -r requirements-engines.txt
 .venv/bin/python -m noisebench --save sounds
 ```
 
@@ -132,6 +132,9 @@ The unit tests need only `requirements.txt`:
 
 To change a package, edit the `.in` file, then run
 `uv pip compile --generate-hashes --universal --python-version 3.12 NAME.in -o NAME.txt`.
+For `requirements-engines`, add `--excludes excludes.txt`. It leaves out `matplotlib`, which
+`pyrnnoise` asks for but only its command line uses, and with it Pillow. `--no-deps` above
+stops pip from asking for it again. The list already names everything else.
 
 ## How it measures
 

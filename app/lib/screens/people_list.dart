@@ -3,11 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import '../api/models.dart';
 import '../permissions/models.dart';
 import '../permissions/ranks.dart';
+import '../profiles/person_picture.dart';
+import '../profiles/profile_window.dart';
 import '../state/channel_people.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
-import 'parts.dart';
 
 /// Who is on the server on screen, or who of them can see [channel]: first who is online,
 /// then who is not.
@@ -243,37 +244,50 @@ class _Person extends StatelessWidget {
         ? palette.roleOnList(role?.color) ?? palette.listText
         : palette.roleOnMain(role?.color) ?? palette.text;
     return MergeSemantics(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(
-          spacing: 11,
-          children: [
-            // Only the picture, so that the name stays easy to read.
-            Opacity(
-              opacity: isDim ? 0.45 : 1,
-              child: Avatar(id: member.id, name: member.displayName, size: 30),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    isMe ? '${member.displayName} (you)' : member.displayName,
-                    style: TextStyle(fontSize: 16, color: colour),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: palette.corners,
+          onTap: () => showProfile(context, member.id),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(
+              spacing: 11,
+              children: [
+                // Only the picture, so that the name stays easy to read.
+                Opacity(
+                  opacity: isDim ? 0.45 : 1,
+                  child: PersonPicture(
+                    id: member.id,
+                    name: member.displayName,
+                    size: 30,
                   ),
-                  Text(
-                    // Says the role in words too, for whoever cannot tell the
-                    // colours apart.
-                    ['@${member.username}', ?role?.name].join(', '),
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: isOnList ? palette.listMuted : palette.muted,
-                    ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isMe
+                            ? '${member.displayName} (you)'
+                            : member.displayName,
+                        style: TextStyle(fontSize: 16, color: colour),
+                      ),
+                      Text(
+                        // Says the role in words too, for whoever cannot tell the
+                        // colours apart.
+                        ['@${member.username}', ?role?.name].join(', '),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: isOnList ? palette.listMuted : palette.muted,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

@@ -85,6 +85,7 @@ sealed class LiveUpdate {
         final Json message => Message.fromJson(message),
         _ => null,
       },
+      userId: json['user_id'] as String?,
     ),
     'resync' => LiveResync(json['server_id'] as String, json['seq'] as int),
     'joined' => LiveJoined(json['server_id'] as String, json['seq'] as int),
@@ -114,6 +115,11 @@ sealed class LiveUpdate {
           },
       },
     ),
+    'talking' => LiveTalking(json['server_id'] as String, {
+      for (final MapEntry(key: channelId, value: people)
+          in (json['channels'] as Json).entries)
+        channelId: {for (final id in people as List) id as String},
+    }),
     'typing' => LiveTyping(
       channelId: json['channel_id'] as String,
       rootId: json['root_id'] as String?,
@@ -128,6 +134,7 @@ sealed class LiveUpdate {
     'notifications_changed' => const LiveNotificationsChanged(),
     // The rest of these are about its keys.
     final String type when type.startsWith('call_') => LiveCall(json),
+    final String type when type.startsWith('watch_') => LiveWatch(json),
     _ => null,
   };
 
@@ -151,6 +158,14 @@ class LivePresence extends LiveUpdate {
   final String serverId;
   final Set<String> online;
   final Map<String, Map<String, Caller>> calls;
+}
+
+/// Who is talking in each call of a server, by channel.
+class LiveTalking extends LiveUpdate {
+  const LiveTalking(this.serverId, this.channels);
+
+  final String serverId;
+  final Map<String, Set<String>> channels;
 }
 
 enum CallModeration { muted, unmuted, takenOut, letIn, moved }
@@ -178,6 +193,12 @@ class LiveCall extends LiveUpdate {
   final Json message;
 }
 
+/// Something about watching a share, as `docs/call-key-messages.md` describes.
+class LiveWatch extends LiveUpdate {
+  const LiveWatch(this.message);
+  final Json message;
+}
+
 class LiveReady extends LiveUpdate {
   const LiveReady(this.cursors);
   final Map<String, int> cursors;
@@ -189,12 +210,16 @@ class LiveEvent extends LiveUpdate {
     required this.seq,
     required this.kind,
     this.message,
+    this.userId,
   });
 
   final String serverId;
   final int seq;
   final String kind;
   final Message? message;
+
+  /// Whom it is about, if it is about someone.
+  final String? userId;
 }
 
 /// Too much was missed: load the server again.
@@ -316,8 +341,8 @@ class LiveUpdates {
     _socket = null;
   }
 
-  /// Sends something about the keys of a call, or about typing. Without a connection it is
-  /// lost, and a call catches up after the next [LiveReady].
+  /// Sends something about a call, or about typing. Without a connection it is lost, and a
+  /// call catches up after the next [LiveReady].
   void send(Json message) {
     if (status.value.isConnected) _socket?.send(jsonEncode(message));
   }

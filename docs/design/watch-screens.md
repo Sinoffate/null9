@@ -1,8 +1,8 @@
 # Screens for watching a share without joining voice
 
-**Status:** Proposals for release 0.3.0
-([#269](https://github.com/Sinoffate/null9/issues/269)). The project owner asked for this,
-and has not seen the screens yet.
+**Status:** Built for release 0.3.0
+([#269](https://github.com/Sinoffate/null9/issues/269)), except full screen and a window of
+its own. The project owner asked for this, and has not seen the screens yet.
 
 Who may watch, and how the app knows who does, is in the security design for the same
 issue. This page says how it looks. The rules from [main screens](main-screens.md) and
@@ -18,7 +18,8 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
   channel's page. It never joins voice. The channel's own row does that.
 - Someone who may not join the channel gets no button.
 - For someone in that call, the button does the same, and they stay in the call.
-- People outside the call still don't see who is talking in it, also while they watch.
+- People outside the call see who is talking in it, in the list of channels, also while they
+  watch. They don't hear it.
 - A screen reader says "Watch Mako's screen".
 
 ## Watching
@@ -74,6 +75,7 @@ Someone in another call keeps it. The call panel says what they watch and whom t
 | The share ended | "Mako stopped sharing" | Close. It closes by itself after 10 seconds |
 | The person lost access, or a moderator took them out | "You can't watch this any more" | Close |
 | The key changes, or the connection is lost for a moment | "Reconnecting", over the last picture, which is made dark | Stop watching |
+| The voice of the call suffers from the picture | "Paused, so that your call stays clear". It comes back by itself | Stop watching |
 
 - "Not available" gives both possible reasons, because the app can't tell them apart. It
   never says that Mako refused, and Mako is not told that someone tried.

@@ -22,7 +22,7 @@ use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
 use tungstenite::Message;
 
-use common::{App, FIRST, NAME, SECOND, Viewer, hex, room, server, share_token, token};
+use common::{App, FIRST, NAME, SECOND, Viewer, hex, room, server, share_token, to_server, token};
 
 const PASSWORD: &str = "0123456789abcdef0123456789abcdef";
 
@@ -297,7 +297,7 @@ fn started(how: How) -> (App, Obs) {
 /// Puts a stream in a call, with the first key in use.
 fn share(app: &mut App, room: &str) {
     app.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
-    app.say(json!({ "connect": { "address": server(), "token": share_token(room) } }));
+    app.say(to_server(share_token(room)));
     app.expect(json!({ "is": "connected" }));
     app.say(json!({ "use": { "slot": 0 } }));
 }
@@ -370,7 +370,7 @@ async fn sends_nothing_without_a_key() {
     let room = room();
     let watcher = Viewer::join(&room, "watcher", &[]).await;
     let (mut app, _obs) = started(NORMAL);
-    app.say(json!({ "connect": { "address": server(), "token": share_token(&room) } }));
+    app.say(to_server(share_token(&room)));
     app.expect(json!({ "is": "connected" }));
     app.wait(3).await;
     assert_eq!(watcher.packets().await, 0);
@@ -522,7 +522,11 @@ fn takes_commands_only_in_order() {
         vec![receive.clone(), open.clone(), open.clone()],
         // No key or token before there is a stream.
         vec![receive.clone(), json!({ "key": { "slot": 0, "key": hex(FIRST) } })],
-        vec![receive, open, json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "t" } })],
+        vec![
+            receive,
+            open,
+            json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "t", "track": "w" } }),
+        ],
     ] {
         let mut app = App::start_with(|command| command);
         let (last, before) = commands.split_last().unwrap();

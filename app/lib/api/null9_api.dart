@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../call/voice_sound.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
@@ -42,6 +43,17 @@ abstract interface class Null9Api {
   Future<void> signOut();
   Future<Account> me();
 
+  /// Changes what others see of the person. Leaves out what is null.
+  Future<Account> updateMe({String? displayName, String? about});
+
+  /// Takes a picture as the app makes them.
+  Future<Account> setPicture(Uint8List picture);
+  Future<Account> removePicture();
+  Future<Profile> profile(String userId);
+
+  /// Someone's picture. It is untrusted.
+  Future<Uint8List> readPicture(String pictureId);
+
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
 
@@ -82,6 +94,7 @@ abstract interface class Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
     bool addsToGroup = false,
   });
 
@@ -156,6 +169,13 @@ abstract interface class Null9Api {
 
   /// Asks for a second connection to the call, which only sends what this device shares.
   Future<ShareGrant> shareInCall(String channelId);
+
+  /// Asks for a connection that only receives shares, for someone who is not in the call.
+  /// The server gives it once this device is among those who watch one there.
+  Future<ShareGrant> watchCall(String channelId);
+
+  /// The id of this sign-in. Together with the person's id, it names this device.
+  Future<String> sessionId();
 
   /// Sends [size] bytes that the server throws away, to time how fast that goes. Gives up
   /// as soon as [stopped] completes.

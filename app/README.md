@@ -140,6 +140,10 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
   time and camera out of photos before they are sent, or has the person decide.
+- `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
+  picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
+  not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
+  check who someone is, use the plain `Avatar`, because anyone can copy a picture.
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens. When
   the microphone in use is unplugged during a call, it mutes the person before it uses
@@ -270,7 +274,7 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Four tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+Six tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
@@ -280,6 +284,13 @@ with `null9-server create-admin ann` first.
   18 people, and a Null9 server allows 20 at once and then one a minute.
 - `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,
   with a media server that shares its key and secret with the Null9 server.
+- `watch_share_test.dart` shares and watches with real pictures, in the call and outside it.
+  It needs the same as `private_call_test.dart`, and a screen of 1920 by 1080 with something
+  that moves. All of it signs up more people than a Null9 server allows at once, so parts of
+  it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
+- `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
+  picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
+  the packets, which needs root and `iptables`.
 - `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
   It needs the same.
 

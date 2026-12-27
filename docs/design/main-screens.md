@@ -53,13 +53,15 @@ the first screen.
 | Voice channels and text channels | Kind, name and order of each, and only those this person may see |
 | People inside each voice channel | Live joins and leaves, sent to anyone allowed to see that channel |
 | Who is sharing a screen | Live start and stop |
-| Who is talking | Your own call only, measured by the app |
+| Who is talking | In your own call, measured by the app. In other calls, live news from the talker's own app, sent to anyone allowed to see that channel |
 | Unread text channels and mentions | Unread state and mention count, the same on every device |
 
-**Decided by `security-engineer`, 2026-12-26:** people outside a call see who is in
-it, but not who is talking. Speech activity says a lot about a conversation, and
-the server would have to collect it and pass it on. The project owner can overrule
-this.
+**Decided by the project owner, 2026-12-27:** people outside a call also see who is
+talking in it, but hear nothing until they join. A ring around the person's picture shows
+it, the same as inside the call. A screen reader says it when it reads that person's row,
+and doesn't announce it by itself. This replaces the choice of `security-engineer` from
+2026-12-26. The server passes on only who is talking, to people who can see the channel, and
+keeps none of it. [Who is talking](../voice-settings.md#who-is-talking) has the rest.
 
 ### Arranging channels
 
@@ -379,6 +381,14 @@ People start from a ready-made theme and change it with a live preview. The
   a heading, a channel or the empty part of the list offers both kinds for that place, and
   so does the menu key on a channel. Someone who may only manage one group gets this there
   and nowhere else.
+- **Sound of a voice channel:** the last part of the closed "Advanced settings" has two
+  menus, for the codec and the bitrate. The closed line says what is set, such as "Opus for
+  voice, 96 kbps". A line under each menu says what the choice does and what it costs. The same menus are under "Change
+  sound" in the channel's menu, for whoever manages it, and people in the call switch at once.
+  "Music channel. Noise removal is off here." stands at the top of the channel. The
+  call panel and the settings for noise removal say so during the call. If someone switches
+  a channel between voice and music, the people in its call get a message, because it
+  changes what others hear of their room.
 - **No channels left:** if all of them were deleted, the screen offers to make the first
   one. Someone who may not make channels is told who can.
 - **Chat offline:** if the Null9 server is lost, the call goes on. Unsent messages stay
