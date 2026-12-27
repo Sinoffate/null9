@@ -70,6 +70,7 @@ It is part of the share part, and runs only while the person has chosen Stream f
   the password is missing or wrong, if it has an `Origin` header, or if its `Host` is not our
   own address. No answer ever allows another origin.
 - It compares the password in constant time, and accepts only a few wrong ones in a minute.
+  A request without any does not count, or a page could keep OBS out by showing a picture from here.
 - It knows `POST` to one path, and `DELETE` of the stream that this made. The size of a request
   and the time for it are limited, and only one stream runs at a time. A second is refused, and
   doesn't replace the first.
