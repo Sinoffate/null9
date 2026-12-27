@@ -5,9 +5,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/sounds/own_sounds.dart';
 import 'package:null9/sounds/sound_player.dart';
+import 'package:null9/sounds/tone_choice.dart';
+import 'package:null9/sounds/tone_player.dart';
 import 'package:null9/sounds/tones.dart';
+
+import 'wav.dart';
 
 /// Needs PulseAudio with `pactl` and `parec`. It adds two silent outputs and removes them.
 void main() {
@@ -61,20 +67,42 @@ void main() {
       ).fold<int>(0, (loudest, x) => x.abs() > loudest ? x.abs() : loudest);
     }
 
-    final player = SoundPlayer.forThisSystem()!;
-    Future<void> onB() => player.play(Tone.mute, speakerId: 'Test_speaker_B');
+    final player = TonePlayer.forThisSystem()!;
+    Future<void> onB() =>
+        player.play(Tone.mute, const ToneChoice(), speakerId: 'Test_speaker_B');
     expect(await loudest('null9_b', onB), greaterThan(3000));
     expect(await loudest('null9_a', onB), 0);
-    Future<void> onGone() =>
-        player.play(Tone.unmute, speakerId: 'Unplugged headphones');
+    Future<void> onGone() => player.play(
+      Tone.unmute,
+      const ToneChoice(),
+      speakerId: 'Unplugged headphones',
+    );
     expect(await loudest('null9_a', onGone), greaterThan(3000));
     expect(
-      await loudest('null9_a', () => player.play(Tone.deafen)),
+      await loudest(
+        'null9_a',
+        () => player.play(Tone.deafen, const ToneChoice()),
+      ),
       greaterThan(3000),
     );
+
+    final folder = Directory.systemTemp.createTempSync('null9_sounds');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final picked = File('${folder.path}/bell.wav')..writeAsBytesSync(wav());
+    final own = await OwnSounds(() async => folder).add(XFile(picked.path));
+    final withOwn = TonePlayer(
+      SoundPlayer.forThisSystem()!,
+      OwnSounds(() async => folder),
+    );
+    Future<int> at(double volume) => loudest(
+      'null9_a',
+      () => withOwn.play(Tone.mute, ToneChoice(file: own, volume: volume)),
+    );
+    expect(await at(1), closeTo(16384, 800));
+    expect(await at(0.1), closeTo(1638, 100));
   }, skip: ready ? false : 'set NULL9_TEST_PULSE=1 where PulseAudio runs');
 
   test('a missing sound system breaks nothing', () async {
-    await SoundPlayer.forThisSystem()!.play(Tone.mute);
+    await TonePlayer.forThisSystem()!.play(Tone.mute, const ToneChoice());
   });
 }

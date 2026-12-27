@@ -143,7 +143,10 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/reactions/` has the reactions under a message and the emoji to choose from.
 - `lib/voice_input/` has the microphone choices and decides when the microphone opens.
 - `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
-  `tones.dart` works them out, so there are no sound files. Phones have none.
+  `tones.dart` works out the built-in ones, so there are no sound files. People can pick
+  another one or a WAV file of their own for each, which `own_sounds.dart` copies into the
+  app's folder on that device. None can be made silent alone, because hearing "mute" but not
+  "unmute" would mislead. Phones have none.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
   WebRTC's own suppressor does. Run its tests from its own folder.
