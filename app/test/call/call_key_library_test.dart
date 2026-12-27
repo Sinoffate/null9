@@ -7,45 +7,14 @@ import 'package:null9/call/call_key_library.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/keys/frb_generated.dart';
+import 'package:null9/call/keys/names.dart';
 import 'package:null9/call/keys/whispers.dart';
+
+import '../fake_secret_store.dart';
 
 const _me =
     '2f1d3b5a-0000-4000-8000-000000000001:2f1d3b5a-0000-4000-8000-000000000002';
 const _groupId = '2f1d3b5a-0000-4000-8000-000000000003';
-
-class _Store implements DeviceKeyStore {
-  String? saved;
-  bool isBroken = false;
-  final log = <String>[];
-
-  @override
-  bool wasSaved = false;
-
-  void _note(String what) {
-    if (isBroken) throw const DeviceKeyStoreException();
-    log.add(what);
-  }
-
-  @override
-  Future<String?> load() async {
-    _note('load');
-    return saved;
-  }
-
-  @override
-  Future<void> save(String key) async {
-    _note('save');
-    saved = key;
-    wasSaved = true;
-  }
-
-  @override
-  Future<void> clear() async {
-    _note('clear');
-    saved = null;
-    wasSaved = false;
-  }
-}
 
 void main() {
   test('opens only the library that came with the app', () {
@@ -107,10 +76,10 @@ void main() {
     });
 
     group('a device key that is kept', () {
-      late _Store store;
+      late FakeSecretStore store;
       late List<DeviceKeyProblem> problems;
       setUp(() {
-        store = _Store();
+        store = FakeSecretStore();
         problems = [];
       });
       CallDevices open() => CallDevices(
@@ -221,6 +190,13 @@ void main() {
       }
     });
 
+    test('finds names that look alike', () {
+      final shapes = nameShapes(name: 'Ben');
+      expect(nameShapes(name: '\u{412}\u{435}n '), anyElement(isIn(shapes)));
+      expect(nameShapes(name: 'Tess'), isNot(anyElement(isIn(shapes))));
+      expect(nameShapes(name: '\u{200b}'), isEmpty);
+    });
+
     test('starts a call and changes its keys', () {
       final group = create();
       expect(group.takeGroupInfo(), isNotEmpty);
@@ -279,6 +255,28 @@ void main() {
       expect(group.mediaKey(), isNot(key));
       group.stop();
       expect(group.mediaKey, throwsA(CallKeyError.unusable));
+    });
+
+    test('starts a share, which has other keys than a whisper', () {
+      SpeakerGroup group({required bool isShare}) =>
+          (isShare ? SpeakerGroup.createForShare : SpeakerGroup.create)(
+            device: CallDevice(identity: _me),
+            groupId: _groupId,
+            serverKey: Uint8List(32),
+            channelId: _groupId,
+          );
+      final share = group(isShare: true);
+      expect(share.takeGroupInfo(), isNotEmpty);
+      expect(share.mediaKey(), hasLength(32));
+      // Only whispers have a code for the whole group.
+      expect(share.code, throwsA(CallKeyError.brokenRule));
+      expect(group(isShare: false).code(), hasLength(6));
+      // Nobody to compare with yet.
+      final other = _me.replaceFirst('1:', '9:');
+      expect(
+        () => share.personCode(other: other),
+        throwsA(isA<CallKeyError>()),
+      );
     });
 
     test('says why something is refused', () {

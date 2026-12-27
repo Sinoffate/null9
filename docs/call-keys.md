@@ -227,8 +227,7 @@ Set LiveKit up like this:
 ## Sharing from a separate part
 
 This is the design for [#216](https://github.com/Sinoffate/null9/issues/216). The program is
-in [app/share_part](../app/share_part/README.md), the server lets it in, and the app shows
-such a share. The app can't start one yet. On Linux under Wayland, a small
+in [app/share_part](../app/share_part/README.md). On Linux under Wayland, a small
 program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
 kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
 device that is in the call already.
@@ -316,7 +315,9 @@ delay and losses of the voice, and lowers the limit during the share when those 
 - **When the pipe closes, it stops at once and ends.** So a share never outlives the app,
   also after a crash.
 - **Every command is numbered, and the share part confirms each one.** If the app gets no
-  answer within a short fixed time, such as one second, it ends the process. Before it sends
+  answer within a short fixed time, such as one second, it ends the process. Only the first
+  answer may take up to 10 seconds, because loading the program can be slow. It has no key
+  before that. Before it sends
   `call_rejected` or `call_out_of_step` to the Null9 server, it waits for the confirmation
   of the slot change, or for that end, so that a frozen share part can't keep sending with an
   old key after someone was removed. The closed pipe covers a crashed app; this covers a
@@ -456,14 +457,15 @@ too. The window behind the sign says so.
   works out who is talking from the sound it decrypted, so the media server can't light up
   the wrong person.
 - **Between calls:** two people can verify each other once instead of in every call, as
-  the next section says. This is designed, but not built yet.
+  the next section says. The app has no page for it yet.
 
 Each code group is five bytes of the exported secret, read as a big-endian number,
 modulo 100,000, with leading zeros.
 
 ## Verifying a person once
 
-Not built yet. This is the design for
+The app keeps its device key, works out person codes and remembers devices as this section
+says. The pages where people compare codes and manage the list are still to come, in
 [#214](https://github.com/Sinoffate/null9/issues/214).
 
 ### How long a device key lives

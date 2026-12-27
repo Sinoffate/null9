@@ -12,8 +12,12 @@ import 'package:livekit_client/livekit_client.dart' show Room, RemoteTrack;
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/live_updates.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/call/share_support.dart';
+import 'package:null9/state/code_checks.dart';
+import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -101,6 +105,48 @@ Future<Duration> _backForGood(List<LiveKitCallService> services) async {
   return startedAt.reduce((a, b) => a > b ? a : b);
 }
 
+/// The share part with a made-up picture. The README says how to build it.
+final _sharePart = Platform.environment['NULL9_SHARE_PART'];
+
+/// Someone who shares through the share part, whatever the desktop is.
+LiveKitCallService _sharer() => LiveKitCallService(
+  sharePart: _sharePart,
+  shareSupport: const ShareSupport(
+    screens: true,
+    windows: true,
+    desktopAsks: true,
+    desktopOffers: true,
+  ),
+);
+
+/// The program that shares for this test.
+Future<int> _shareProcess() async {
+  final found = await Process.run('pgrep', ['-P', '$pid', '-f', _sharePart!]);
+  return int.parse((found.stdout as String).trim());
+}
+
+/// How many pictures of the share this person has decoded.
+Future<num> _pictures(LiveKitCallService who) =>
+    _incoming(who, 'framesDecoded');
+
+/// How many bytes of the share this person has received.
+Future<num> _pictureBytes(LiveKitCallService who) =>
+    _incoming(who, 'bytesReceived');
+
+Future<num> _incoming(LiveKitCallService who, String name) async {
+  final track = who.room!.remoteParticipants.values
+      .expand((person) => person.videoTrackPublications)
+      .firstOrNull
+      ?.track;
+  final reports = await (track as RemoteTrack?)?.receiver?.getStats() ?? [];
+  return reports
+              .where((report) => report.type == 'inbound-rtp')
+              .firstOrNull
+              ?.values[name]
+          as num? ??
+      0;
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -122,9 +168,9 @@ void main() {
     }
   });
 
-  Future<LiveKitCallService> join() async {
+  Future<LiveKitCallService> join({LiveKitCallService? by}) async {
     final person = await call.person();
-    final service = LiveKitCallService();
+    final service = by ?? LiveKitCallService();
     people.add(person);
     services.add(service);
     await service.join(await person.access());
@@ -141,6 +187,7 @@ void main() {
     final address = ServerAddress.parse('http://$testServer');
     final api = HttpNull9Api(address)..token = person.token;
     final session = Session(
+      knownDevices: KnownDevices(null),
       address: address,
       api: api,
       account: await api.me(),
@@ -161,6 +208,123 @@ void main() {
     expect(session.callNotice, isNull);
     return session;
   }
+
+  group('with the share part,', () {
+    late LiveKitCallService a;
+    late LiveKitCallService b;
+
+    bool isShown(LiveKitCallService who) =>
+        who.state.value.shares.length == 1 &&
+        who.state.value.shares.single.isEncrypted;
+
+    Future<void> share({int? maxKbps}) async {
+      final source = (await b.shareSources()).single;
+      await b.startShare(source, frameRate: 30, maxKbps: maxKbps);
+      await _until('both see the share', () => isShown(a) && isShown(b));
+    }
+
+    /// Waits until this person sees something new.
+    Future<void> expectPictures(LiveKitCallService who) async {
+      final before = await _pictures(who);
+      for (var i = 0; i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        if (await _pictures(who) > before + 5) return;
+      }
+      fail('Nothing new arrives.');
+    }
+
+    void testShare(String name, Future<void> Function() body) =>
+        testWidgets(name, (tester) async {
+          a = await join();
+          b = await join(by: _sharer());
+          await _until('they hear', () => _hears(a, 1) && _hears(b, 1));
+          await share();
+          await body();
+        }, skip: _sharePart == null);
+
+    testShare('others see it, and see the person once', () async {
+      await expectPictures(a);
+      expect(a.state.value.people, hasLength(2));
+      expect(b.state.value.people, hasLength(2));
+      expect(a.state.value.shares.single.isMine, isFalse);
+      expect(b.state.value.shares.single.isMine, isTrue);
+      // Our own share must not come back to us.
+      expect(await _pictures(b), 0);
+      expect(_hears(a, 1) && _hears(b, 1), isTrue);
+
+      await b.stopShare();
+      expect(b.state.value.shares, isEmpty);
+      expect(b.state.value.shareNotice, isNull);
+      await _until('it is gone', () => a.state.value.shares.isEmpty);
+      await share();
+      await expectPictures(a);
+    });
+
+    testShare('it keeps to the speed that was chosen', () async {
+      await b.stopShare();
+      await _until('it is gone', () => a.state.value.shares.isEmpty);
+      await share(maxKbps: 400);
+      await expectPictures(a);
+      const time = Duration(seconds: 6);
+      final before = await _pictureBytes(a);
+      await Future<void>.delayed(time);
+      final kbps = (await _pictureBytes(a) - before) * 8 / time.inMilliseconds;
+      expect(kbps, inInclusiveRange(50, 550));
+    });
+
+    testShare('it goes on while people come and go', () async {
+      for (var i = 0; i < 3; i++) {
+        final c = await join();
+        await _until('three hear', () => _hears(a, 2) && _hears(c, 2));
+        await _until('the new one sees it', () => isShown(c));
+        await expectPictures(c);
+        await c.leave();
+        await _until('two are left', () => _hears(a, 1) && _hears(b, 1));
+        await expectPictures(a);
+      }
+    });
+
+    testShare('it stops while there are no keys, and comes back', () async {
+      people[1].pretend({'type': 'call_rejoin', 'reason': 'out_of_step'});
+      expect(b.state.value.shares.single.isEncrypted, isFalse);
+      await _until(
+        'it is back',
+        () => _hears(a, 1) && _hears(b, 1) && isShown(a) && isShown(b),
+      );
+      await expectPictures(a);
+    });
+
+    testShare('it ends with the call', () async {
+      final program = await _shareProcess();
+      await b.leave();
+      expect(File('/proc/$program').existsSync(), isFalse);
+      expect(Directory('/proc/$program').existsSync(), isFalse);
+      await _until('it is gone', () => a.state.value.shares.isEmpty);
+    });
+
+    testShare('it ends when a moderator removes the person', () async {
+      final program = await _shareProcess();
+      await call.moderate('PUT', people[1].id, 'removal');
+      await _until('it is gone', () => a.state.value.shares.isEmpty);
+      await _until(
+        'the program has ended',
+        () => !Directory('/proc/$program').existsSync(),
+      );
+    });
+
+    testShare('a frozen program is ended, and the person is told', () async {
+      final program = await _shareProcess();
+      Process.killPid(program, ProcessSignal.sigstop);
+      await _until(
+        'it has ended',
+        () => !Directory('/proc/$program').existsSync(),
+      );
+      await _until('b is told', () => b.state.value.shareNotice != null);
+      expect(b.state.value.shares, isEmpty);
+      expect(_hears(b, 1), isTrue);
+      await _until('it is gone', () => a.state.value.shares.isEmpty);
+    });
+  });
 
   testWidgets('the app itself joins and leaves a private call', (tester) async {
     final a = await joinWithApp();
@@ -289,6 +453,44 @@ void main() {
     // Whoever came back a moment ago can still be named after them.
     expect(checks.news, contains(' joined'));
     expect(checks.comparedCount, 0);
+  });
+
+  testWidgets('two people verify each other, and nobody else', (tester) async {
+    final a = await joinWithApp();
+    final b = await joinWithApp();
+    final (ofA, ofB) = (a.codeChecks, b.codeChecks);
+    PersonCheck? check(CodeChecks one) => one.checkOf(one.others.single);
+    await _until(
+      'they share a code of their own',
+      () =>
+          ofA.others.length == 1 &&
+          ofB.others.length == 1 &&
+          check(ofA)?.code == check(ofB)?.code &&
+          check(ofA) != null,
+    );
+    expect(check(ofA)!.code, isNot(ofA.code));
+    final old = check(ofA)!;
+    expect(await ofA.confirm(old), isTrue);
+    expect(ofA.isAllVerified, isTrue);
+    // Each app remembers only what its own person did.
+    expect(ofB.isAllVerified, isFalse);
+
+    final channel = b.callChannel!;
+    await b.leaveCall();
+    await _until('b is out', () => ofA.others.isEmpty);
+    await b.joinCall(channel);
+    await _until('b is back', () => ofA.others.length == 1);
+    expect(ofA.isAllVerified, isTrue);
+    expect(check(ofA)!.code, isNot(old.code));
+    expect(await ofA.confirm(old), isFalse);
+
+    await joinWithApp();
+    await _until('a third is in', () => ofA.others.length == 2);
+    expect(ofA.isAllVerified, isFalse);
+    expect(ofA.others.map(ofA.trustOf).toSet(), {
+      DeviceTrust.verified,
+      DeviceTrust.notVerified,
+    });
   });
 
   testWidgets('three people hear each other and see one code', (tester) async {

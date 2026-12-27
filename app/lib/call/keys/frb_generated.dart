@@ -11,6 +11,7 @@ import 'dart:convert';
 import 'frb_generated.dart';
 import 'frb_generated.io.dart'
     if (dart.library.js_interop) 'frb_generated.web.dart';
+import 'names.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -70,7 +71,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -1916974951;
+  int get rustContentHash => 492257791;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -170,10 +171,26 @@ abstract class RustLibApi extends BaseApi {
     required List<int> welcome,
   });
 
+  ListenerGroup crateWhispersListenerGroupJoinShare({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+    required String sharer,
+    required PlatformInt64 epoch,
+    required List<int> confirmationTag,
+    required List<int> welcome,
+  });
+
   Uint8List crateWhispersListenerGroupMediaKey({required ListenerGroup that});
 
   List<CallMember> crateWhispersListenerGroupMembers({
     required ListenerGroup that,
+  });
+
+  Uint32List crateWhispersListenerGroupPersonCode({
+    required ListenerGroup that,
+    required String other,
   });
 
   CommitResult crateWhispersListenerGroupReceiveCommit({
@@ -205,6 +222,13 @@ abstract class RustLibApi extends BaseApi {
     required String channelId,
   });
 
+  SpeakerGroup crateWhispersSpeakerGroupCreateForShare({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+  });
+
   PlatformInt64 crateWhispersSpeakerGroupEpoch({required SpeakerGroup that});
 
   bool crateWhispersSpeakerGroupIsRemoving({required SpeakerGroup that});
@@ -224,6 +248,11 @@ abstract class RustLibApi extends BaseApi {
     required SpeakerGroup that,
     required String device,
     required List<int> keyPackage,
+  });
+
+  Uint32List crateWhispersSpeakerGroupPersonCode({
+    required SpeakerGroup that,
+    required String other,
   });
 
   CommitResult crateWhispersSpeakerGroupReceiveCommit({
@@ -254,6 +283,8 @@ abstract class RustLibApi extends BaseApi {
     required String signature,
     required List<int> list,
   });
+
+  List<String> crateNamesNameShapes({required String name});
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_CallDevice;
@@ -1026,6 +1057,70 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  ListenerGroup crateWhispersListenerGroupJoinShare({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+    required String sharer,
+    required PlatformInt64 epoch,
+    required List<int> confirmationTag,
+    required List<int> welcome,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCallDevice(
+            device,
+            serializer,
+          );
+          sse_encode_String(groupId, serializer);
+          sse_encode_list_prim_u_8_loose(serverKey, serializer);
+          sse_encode_String(channelId, serializer);
+          sse_encode_String(sharer, serializer);
+          sse_encode_i_64(epoch, serializer);
+          sse_encode_list_prim_u_8_loose(confirmationTag, serializer);
+          sse_encode_list_prim_u_8_loose(welcome, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup,
+          decodeErrorData: sse_decode_call_key_error,
+        ),
+        constMeta: kCrateWhispersListenerGroupJoinShareConstMeta,
+        argValues: [
+          device,
+          groupId,
+          serverKey,
+          channelId,
+          sharer,
+          epoch,
+          confirmationTag,
+          welcome,
+        ],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateWhispersListenerGroupJoinShareConstMeta =>
+      const TaskConstMeta(
+        debugName: "ListenerGroup_join_share",
+        argNames: [
+          "device",
+          "groupId",
+          "serverKey",
+          "channelId",
+          "sharer",
+          "epoch",
+          "confirmationTag",
+          "welcome",
+        ],
+      );
+
+  @override
   Uint8List crateWhispersListenerGroupMediaKey({required ListenerGroup that}) {
     return handler.executeSync(
       SyncTask(
@@ -1035,7 +1130,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1066,7 +1161,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 25)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_call_member,
@@ -1086,6 +1181,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Uint32List crateWhispersListenerGroupPersonCode({
+    required ListenerGroup that,
+    required String other,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerListenerGroup(
+            that,
+            serializer,
+          );
+          sse_encode_String(other, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_32_strict,
+          decodeErrorData: sse_decode_call_key_error,
+        ),
+        constMeta: kCrateWhispersListenerGroupPersonCodeConstMeta,
+        argValues: [that, other],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateWhispersListenerGroupPersonCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "ListenerGroup_person_code",
+        argNames: ["that", "other"],
+      );
+
+  @override
   CommitResult crateWhispersListenerGroupReceiveCommit({
     required ListenerGroup that,
     required PlatformInt64 epoch,
@@ -1101,7 +1229,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_i_64(epoch, serializer);
           sse_encode_list_prim_u_8_loose(commit, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 26)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_commit_result,
@@ -1136,7 +1264,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_i_64(epoch, serializer);
           sse_encode_list_list_prim_u_8_strict(proposals, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 27)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1165,7 +1293,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1191,7 +1319,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_32_strict,
@@ -1217,7 +1345,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 30)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_new_commit,
@@ -1245,7 +1373,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1282,7 +1410,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(groupId, serializer);
           sse_encode_list_prim_u_8_loose(serverKey, serializer);
           sse_encode_String(channelId, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
         },
         codec: SseCodec(
           decodeSuccessData:
@@ -1303,6 +1431,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  SpeakerGroup crateWhispersSpeakerGroupCreateForShare({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCallDevice(
+            device,
+            serializer,
+          );
+          sse_encode_String(groupId, serializer);
+          sse_encode_list_prim_u_8_loose(serverKey, serializer);
+          sse_encode_String(channelId, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData:
+              sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSpeakerGroup,
+          decodeErrorData: sse_decode_call_key_error,
+        ),
+        constMeta: kCrateWhispersSpeakerGroupCreateForShareConstMeta,
+        argValues: [device, groupId, serverKey, channelId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateWhispersSpeakerGroupCreateForShareConstMeta =>
+      const TaskConstMeta(
+        debugName: "SpeakerGroup_create_for_share",
+        argNames: ["device", "groupId", "serverKey", "channelId"],
+      );
+
+  @override
   PlatformInt64 crateWhispersSpeakerGroupEpoch({required SpeakerGroup that}) {
     return handler.executeSync(
       SyncTask(
@@ -1312,7 +1478,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 33)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_i_64,
@@ -1338,7 +1504,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -1371,7 +1537,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_list_prim_u_8_loose(reference, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 35)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1400,7 +1566,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 39)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -1431,7 +1597,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 37)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 40)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_call_member,
@@ -1466,7 +1632,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_String(device, serializer);
           sse_encode_list_prim_u_8_loose(keyPackage, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 38)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 41)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_whisper_offer,
@@ -1486,6 +1652,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Uint32List crateWhispersSpeakerGroupPersonCode({
+    required SpeakerGroup that,
+    required String other,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSpeakerGroup(
+            that,
+            serializer,
+          );
+          sse_encode_String(other, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_32_strict,
+          decodeErrorData: sse_decode_call_key_error,
+        ),
+        constMeta: kCrateWhispersSpeakerGroupPersonCodeConstMeta,
+        argValues: [that, other],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateWhispersSpeakerGroupPersonCodeConstMeta =>
+      const TaskConstMeta(
+        debugName: "SpeakerGroup_person_code",
+        argNames: ["that", "other"],
+      );
+
+  @override
   CommitResult crateWhispersSpeakerGroupReceiveCommit({
     required SpeakerGroup that,
     required PlatformInt64 epoch,
@@ -1501,7 +1700,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_i_64(epoch, serializer);
           sse_encode_list_prim_u_8_loose(commit, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 39)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_commit_result,
@@ -1536,7 +1735,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_i_64(epoch, serializer);
           sse_encode_list_list_prim_u_8_strict(proposals, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 40)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 44)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1565,7 +1764,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 41)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 45)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1593,7 +1792,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 42)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 46)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
@@ -1626,7 +1825,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             serializer,
           );
           sse_encode_String(device, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 43)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 47)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -1661,7 +1860,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1681,6 +1880,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "is_release_signed",
         argNames: ["publicKeys", "signature", "list"],
       );
+
+  @override
+  List<String> crateNamesNameShapes({required String name}) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(name, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 49)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_String,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateNamesNameShapesConstMeta,
+        argValues: [name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateNamesNameShapesConstMeta =>
+      const TaskConstMeta(debugName: "name_shapes", argNames: ["name"]);
 
   RustArcIncrementStrongCountFnType
   get rust_arc_increment_strong_count_CallDevice => wire
@@ -2799,7 +3021,7 @@ class ListenerGroupImpl extends RustOpaque implements ListenerGroup {
         RustLib.instance.api.rust_arc_decrement_strong_count_ListenerGroupPtr,
   );
 
-  /// Six groups of five digits, the same for everyone in this group.
+  /// Six groups of five digits, the same for everyone in this group. A share has none.
   Uint32List code() =>
       RustLib.instance.api.crateWhispersListenerGroupCode(that: this);
 
@@ -2816,6 +3038,10 @@ class ListenerGroupImpl extends RustOpaque implements ListenerGroup {
   /// The speaker, and then everyone who hears it in this channel.
   List<CallMember> members() =>
       RustLib.instance.api.crateWhispersListenerGroupMembers(that: this);
+
+  /// Twelve groups of five digits that only this device and `other` can compare.
+  Uint32List personCode({required String other}) => RustLib.instance.api
+      .crateWhispersListenerGroupPersonCode(that: this, other: other);
 
   CommitResult receiveCommit({
     required PlatformInt64 epoch,
@@ -2858,7 +3084,7 @@ class SpeakerGroupImpl extends RustOpaque implements SpeakerGroup {
         RustLib.instance.api.rust_arc_decrement_strong_count_SpeakerGroupPtr,
   );
 
-  /// Six groups of five digits, the same for everyone in this group.
+  /// Six groups of five digits, the same for everyone in this group. A share has none.
   Uint32List code() =>
       RustLib.instance.api.crateWhispersSpeakerGroupCode(that: this);
 
@@ -2895,6 +3121,10 @@ class SpeakerGroupImpl extends RustOpaque implements SpeakerGroup {
         device: device,
         keyPackage: keyPackage,
       );
+
+  /// Twelve groups of five digits that only this device and `other` can compare.
+  Uint32List personCode({required String other}) => RustLib.instance.api
+      .crateWhispersSpeakerGroupPersonCode(that: this, other: other);
 
   CommitResult receiveCommit({
     required PlatformInt64 epoch,

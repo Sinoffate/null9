@@ -291,7 +291,7 @@ void DrawLikeAGame(HWND window, float white) {
   Need(chain.As(&newer), "Drawing like a game");
   Need(newer->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709), "Drawing like a game");
 
-  const auto share = hdr_share::ForWindow(reinterpret_cast<intptr_t>(window), {false, true});
+  const auto share = hdr_share::ForWindow(reinterpret_cast<intptr_t>(window), {false, 80});
   Picture picture;
   bool has_picture = false;
   for (int i = 0; i < 60; i++) {
@@ -334,7 +334,7 @@ void TestScreen(int number, const hdr_share::Display& display) {
         "It only steps in on HDR screens");
 
   Picture of_window;
-  auto share = hdr_share::ForWindow(id, {false, true});
+  auto share = hdr_share::ForWindow(id, {false, 80});
   bool has_picture = Capture(*share, of_window) == hdr_share::Answer::kNew;
   Check(has_picture, "A window gives a picture" + Reason(*share));
   CheckPatches("Window", of_window, 0, 0, display.is_hdr);
@@ -351,14 +351,14 @@ void TestScreen(int number, const hdr_share::Display& display) {
   Wait(200);
 
   Picture of_screen;
-  share = hdr_share::ForScreen(number, {false, true});
+  share = hdr_share::ForScreen(number, {false, 80});
   has_picture = Capture(*share, of_screen) == hdr_share::Answer::kNew;
   Check(has_picture, "The screen gives a picture" + Reason(*share));
   CheckPatches("Screen", of_screen, 100, 100, display.is_hdr);
 
   DrawLikeAGame(window, white);
 
-  share = hdr_share::ForWindow(id, {false, true});
+  share = hdr_share::ForWindow(id, {false, 80});
   Capture(*share, ignored);
   DestroyWindow(window);
   Wait(200);

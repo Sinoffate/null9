@@ -39,8 +39,9 @@ class HdrShare {
 
 struct Options {
   bool with_cursor = true;
-  // For tests, on computers without an HDR screen.
-  bool also_without_hdr = false;
+  // For tests, on computers without an HDR screen. If it is not 0, this also steps in there,
+  // as if the screen could show this many nits, with white at 80.
+  float test_peak = 0;
 };
 
 // `window` is an HWND.

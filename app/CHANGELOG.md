@@ -17,7 +17,10 @@ The first version of the app, for testing calls between a few people.
 - Give people roles that say what they can do, make exceptions for one channel or one
   person, and see who a change affects before you save it.
 - Ask why someone can or cannot do something, and see the channel list as they do.
+- Make a channel with the + beside a heading in the list of channels, or with a right click
+  there. A name is enough.
 - Make private channels, and put channels in groups that share their permissions.
+- Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.
 - Moderate a call: mute someone for everyone, move them to another voice channel, or take
@@ -30,6 +33,8 @@ The first version of the app, for testing calls between a few people.
   disturb. Your choices follow you to your other devices.
 - Get them on Android too, even with the app closed. This needs no Google services and is
   off until you turn it on. A locked phone shows no names or text unless you want it to.
+- Click a voice channel to join it, and click another one to move there, as muted as you
+  were. A right click, or a long press on a phone, opens it without joining.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
@@ -42,6 +47,8 @@ The first version of the app, for testing calls between a few people.
   talk and again to stop. The call bar always says whether others hear you.
 - Join a call to listen when the system blocks your microphone or none is connected. Null9
   says so and helps you allow it, without leaving the call.
+- When you can't join a call, see whether the server's calls are down, it refused you, or a
+  firewall may be in the way.
 - Set your own hotkeys to mute, deafen, leave a call and share your screen on Windows and
   Linux, also when a game is in front. Others change the channel and open the search.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows

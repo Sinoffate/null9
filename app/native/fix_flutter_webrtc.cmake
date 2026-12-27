@@ -1,9 +1,9 @@
-# Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive, and
-# makes shares of HDR screens look right on Windows.
+# Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
+# keeps the full range of voices and makes shares of HDR screens look right on Windows.
 #
-# This compiles changed copies of three files, or four on Windows, and leaves the package as it is. With any
-# other version of those files, the build stops here. Then check whether flutter_webrtc
-# has fixed this itself. If it has, remove this file and the lines that include it.
+# This compiles changed copies of three files, or four on Windows, and leaves the package as
+# it is. With any other version of those files, the build stops here. Then check whether
+# flutter_webrtc has fixed this itself. If it has, remove this file and the lines that include it.
 
 get_target_property(webrtc_folder flutter_webrtc_plugin SOURCE_DIR)
 
@@ -289,6 +289,28 @@ replace_code([[
                                     "ms_per_loss_percent:@MS_PER_LOST_PERCENT@"));
   if (field_trials.empty()) {
 ]])
+
+# Windows' own echo removal would record at 16 kHz. own_echo_removal.h explains it.
+if(WIN32)
+  replace_code([[
+#include "rtc_field_trials.h"
+]] [[
+#include "rtc_field_trials.h"
+
+#include "own_echo_removal.h"
+]])
+  replace_code([[
+  factory_ = LibWebRTC::CreateRTCPeerConnectionFactory();
+  factory_->Initialize();
+]] [[
+  {
+    null9::OwnEchoRemoval own_echo_removal;
+    factory_ = LibWebRTC::CreateRTCPeerConnectionFactory();
+    factory_->Initialize();
+  }
+]])
+  target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+endif()
 compile_instead(flutter_webrtc_base.cc)
 
 # Shares of HDR screens. hdr_share/README.md says what was wrong. For every picture of a
@@ -297,6 +319,12 @@ compile_instead(flutter_webrtc_base.cc)
 if(WIN32)
   add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/hdr_share" hdr_share)
   target_link_libraries(flutter_webrtc_plugin PRIVATE hdr_share)
+
+  # Only for integration_test/hdr_share_test.dart. Never set it for a build that people use.
+  set(HDR_TEST_PEAK 0)
+  if(DEFINED ENV{NULL9_TEST_HDR_PEAK})
+    set(HDR_TEST_PEAK "$ENV{NULL9_TEST_HDR_PEAK}")
+  endif()
 
   read_original(flutter_screen_capture.cc
     5fd92ad57ea1b0464b8adcc2585b7b5fa044140bac4b905217b425c023b015d2)
@@ -362,6 +390,7 @@ void AddHdrPictures(scoped_refptr<RTCDesktopCapturer> capturer,
   }
   hdr_share::Options options;
   options.with_cursor = with_cursor;
+  options.test_peak = static_cast<float>(@HDR_TEST_PEAK@);
   // Never freed, because WebRTC may still be using it when the share ends. Stop() lets
   // go of everything that takes space.
   auto* pictures = new HdrPictures(

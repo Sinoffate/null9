@@ -31,6 +31,9 @@ share looks washed out. What was cut off can't be brought back later.
 | `hdr_share.cc` | Captures the screen or window |
 | `hdr_share_test.cc` | The test, also for a real HDR screen |
 
+`integration_test/hdr_share_test.dart` in the app checks that a converted picture really
+arrives in a share. "App builds" runs it on Windows.
+
 ## Limits
 
 - Only Windows needs this. KDE makes ordinary pictures of an HDR screen itself before an

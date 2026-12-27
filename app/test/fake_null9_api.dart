@@ -79,6 +79,23 @@ class FakeNull9Api implements Null9Api {
       ],
     ),
   ];
+
+  /// A second voice channel beside Workshop.
+  void addLounge({Set<String> permissions = everything}) {
+    final server = serverList.first;
+    serverList = [
+      server.withChannels([
+        ...server.channels,
+        Channel(
+          id: 'lounge',
+          name: 'Lounge',
+          kind: ChannelKind.voice,
+          permissions: permissions,
+        ),
+      ]),
+    ];
+  }
+
   List<Member> memberList = const [
     Member(id: 'ann', username: 'ann', displayName: 'Ann'),
     Member(id: benId, username: 'ben', displayName: 'Ben'),
@@ -420,9 +437,12 @@ class FakeNull9Api implements Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    bool addsToGroup = false,
   }) async {
     _check('create $name ${kind.name}');
-    permissions.madeWith = (groupId, overrides);
+    permissions
+      ..madeWith = (groupId, overrides)
+      ..addedToGroup = addsToGroup;
     serverList = [
       for (final server in serverList)
         if (server.id == serverId)
@@ -656,6 +676,12 @@ class FakeNull9Api implements Null9Api {
     _check('call $channelId');
     await holdCall?.future;
     return grant;
+  }
+
+  @override
+  Future<ShareGrant> shareInCall(String channelId) async {
+    _check('share $channelId');
+    return const ShareGrant(url: 'wss://share.example', token: 'share token');
   }
 
   NotificationSettings notifications = const NotificationSettings();

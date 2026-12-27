@@ -20,10 +20,13 @@ abstract interface class CallService {
   ///
   /// With [isMuted] the person joins muted, and stays so until they unmute.
   /// Someone who may not speak always does, and their microphone stays off.
+  ///
+  /// With [isDeafened] nothing of the call is heard either, from the start.
   Future<void> join(
     CallAccess access, {
     bool microphoneOpen = true,
     bool isMuted = false,
+    bool isDeafened = false,
   });
   Future<void> leave();
 
@@ -52,11 +55,20 @@ abstract interface class CallService {
   /// device.
   Stream<double> get microphoneLevel;
 
+  /// The code that only this device and [person]'s can compare, or null while there is none.
+  /// It changes when the call code does.
+  String? personCode(CallPerson person);
+
   /// Changes how loud one person is, for this device only. 1 is normal.
   Future<void> setVolume(CallPerson person, double volume);
 
   /// The microphones to choose from. Empty where the system chooses.
   Future<List<AudioDevice>> microphones();
+
+  /// Whether the system goes on with another microphone by itself, unless the person
+  /// chose one.
+  bool get systemMovesMicrophone;
+
   Future<List<AudioDevice>> speakers();
   Future<void> useMicrophone(AudioDevice device);
   Future<void> useSpeaker(AudioDevice device);
@@ -68,7 +80,8 @@ abstract interface class CallService {
   Future<List<ShareSource>> shareSources();
 
   /// Shares at most [height] lines, or the full size if that is null. Sends at most
-  /// [maxKbps] kilobits per second, if that is given.
+  /// [maxKbps] kilobits per second, if that is given. Where the desktop offers what to
+  /// share, this completes once the person has chosen.
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
@@ -142,6 +155,7 @@ class CallState {
     this.code,
     this.notPrivate = NotPrivate.agreeing,
     this.notice,
+    this.shareNotice,
   });
 
   final CallPhase phase;
@@ -174,6 +188,9 @@ class CallState {
 
   /// Why the call ended, when the person did not end it.
   final String? notice;
+
+  /// Why the last share ended by itself. Null once there is another one.
+  final String? shareNotice;
 }
 
 @immutable

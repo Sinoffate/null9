@@ -197,7 +197,7 @@ class HdrShareImpl : public HdrShare {
     displays_.Refresh();
     auto display = window_ ? displays_.Find(MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST))
                            : displays_.Find(screen_);
-    if (!display || (!display->is_hdr && !options_.also_without_hdr)) {
+    if (!display || (!display->is_hdr && options_.test_peak == 0)) {
       session_.reset();
       display_.reset();
       return;
@@ -210,7 +210,7 @@ class HdrShareImpl : public HdrShare {
     display_ = display;
     if (!display->is_hdr) {
       // Windows then gives ordinary white as 1, and nothing brighter.
-      brightness_ = {80, 80};
+      brightness_ = {80, options_.test_peak};
       return;
     }
     // Windows does not always know it. 200 nits is a typical setting.

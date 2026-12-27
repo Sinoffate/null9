@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -9,19 +13,35 @@ import '../theme/palette.dart';
 import 'parts.dart';
 import 'server_dialogs.dart';
 
+/// Channels under one heading. New ones made there have its [kind] and [group].
+typedef ChannelSection = ({
+  String title,
+  ChannelKind kind,
+  Group? group,
+  List<Channel> channels,
+});
+
 /// The channels of [server] under their headings, in the order of the list.
-List<(String, List<Channel>)> channelSections(ServerDetails server) {
+List<ChannelSection> channelSections(ServerDetails server) {
   List<Channel> of(ChannelKind kind, String? groupId) => [
     for (final channel in server.channels)
       if (channel.kind == kind && channel.groupId == groupId) channel,
   ];
   return [
-    ('Voice', of(ChannelKind.voice, null)),
-    ('Text', of(ChannelKind.text, null)),
+    for (final (title, kind) in [
+      ('Voice', ChannelKind.voice),
+      ('Text', ChannelKind.text),
+    ])
+      (title: title, kind: kind, group: null, channels: of(kind, null)),
     for (final group in server.groups)
       (
-        group.name,
-        [...of(ChannelKind.voice, group.id), ...of(ChannelKind.text, group.id)],
+        title: group.name,
+        kind: ChannelKind.voice,
+        group: group,
+        channels: [
+          ...of(ChannelKind.voice, group.id),
+          ...of(ChannelKind.text, group.id),
+        ],
       ),
   ];
 }
@@ -33,6 +53,7 @@ class ChannelList extends StatelessWidget {
     super.key,
     required this.session,
     required this.onSelected,
+    required this.onShown,
     required this.onThreads,
     required this.onSettings,
     this.onPeople,
@@ -41,7 +62,12 @@ class ChannelList extends StatelessWidget {
   });
 
   final Session session;
+
+  /// Called when a channel is clicked, which joins the call in a voice channel.
   final void Function(Channel channel) onSelected;
+
+  /// Called to look at a voice channel without joining its call.
+  final void Function(Channel channel) onShown;
 
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
@@ -76,6 +102,25 @@ class ChannelList extends StatelessWidget {
       );
     }
 
+    // Who manages one group can add channels to that group only.
+    bool mayMakeIn(Group? group) =>
+        (group?.permissions ?? server.permissions).contains('manage_channels');
+    (String, VoidCallback) maker(String where, ChannelKind kind, Group? group) {
+      final kindName = kind == ChannelKind.voice ? 'voice' : 'text';
+      return (
+        'Make a $kindName channel$where',
+        () =>
+            showChannelDialog(context, session, kind: kind, groupId: group?.id),
+      );
+    }
+
+    /// Both kinds of new channel in [group], or outside every group.
+    List<(String, VoidCallback)> makers(Group? group) => [
+      if (mayMakeIn(group))
+        for (final kind in [ChannelKind.voice, ChannelKind.text])
+          maker(group == null ? '' : ' in ${group.name}', kind, group),
+    ];
+
     Widget heading(String text) => Semantics(
       header: true,
       child: Padding(
@@ -86,7 +131,7 @@ class ChannelList extends StatelessWidget {
         ),
       ),
     );
-    Widget row(Channel channel) => Column(
+    Widget row(Channel channel, Group? group) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _ChannelRow(
@@ -96,7 +141,12 @@ class ChannelList extends StatelessWidget {
               !isInThreads &&
               channel.id == session.channel?.id,
           isInCall: channel.id == session.callChannel?.id,
+          isJoining: session.isJoining(channel),
+          joins: session.canJoin(channel),
+          moves: session.callChannel != null,
           onTap: () => onSelected(channel),
+          onShown: () => onShown(channel),
+          makers: makers(group),
         ),
         for (final (id, name, caller) in _callersOf(channel))
           _CallerRow(
@@ -109,12 +159,36 @@ class ChannelList extends StatelessWidget {
       ],
     );
 
-    List<Widget> section(String title, List<Channel> channels) => [
-      if (channels.isNotEmpty) heading(title),
-      ...channels.map(row),
-    ];
+    List<Widget> section(ChannelSection section) {
+      final (:title, :kind, :group, :channels) = section;
+      return [
+        if (mayMakeIn(group))
+          ActionMenu(
+            actions: makers(group),
+            builder: (_) => Row(
+              children: [
+                Expanded(child: heading(title)),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: IconButton(
+                    tooltip: group == null
+                        ? maker('', kind, null).$1
+                        : 'Make a channel in $title',
+                    color: palette.listText,
+                    onPressed: maker('', kind, group).$2,
+                    icon: const Icon(Icons.add, size: 20),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (channels.isNotEmpty)
+          heading(title),
+        for (final channel in channels) row(channel, group),
+      ];
+    }
 
-    return ListView(
+    final list = ListView(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
         const SizedBox(height: 12),
@@ -155,8 +229,7 @@ class ChannelList extends StatelessWidget {
             },
             onTap: onPeople,
           ),
-        for (final (title, channels) in channelSections(server))
-          ...section(title, channels),
+        ...channelSections(server).expand(section),
         const SizedBox(height: 18),
         if (session.serverPlaces.isNotEmpty)
           ListButton(
@@ -184,6 +257,7 @@ class ChannelList extends StatelessWidget {
           ),
       ],
     );
+    return ActionMenu(actions: makers(null), builder: (_) => list);
   }
 }
 
@@ -192,13 +266,27 @@ class _ChannelRow extends StatelessWidget {
     required this.channel,
     required this.isSelected,
     required this.isInCall,
+    required this.isJoining,
+    required this.joins,
+    required this.moves,
     required this.onTap,
+    required this.onShown,
+    required this.makers,
   });
 
   final Channel channel;
   final bool isSelected;
   final bool isInCall;
+  final bool isJoining;
+
+  /// Whether a click joins the call here, and whether that leaves another one.
+  final bool joins;
+  final bool moves;
   final VoidCallback onTap;
+  final VoidCallback onShown;
+
+  /// Ways to make another channel beside it.
+  final List<(String, VoidCallback)> makers;
 
   @override
   Widget build(BuildContext context) {
@@ -212,7 +300,7 @@ class _ChannelRow extends StatelessWidget {
       text: channel.name,
       label: [
         '${channel.name}, $kind channel',
-        if (isInCall) 'you are in this call',
+        if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (channel.mentions > 0) '${channel.mentions} mentions',
         if (channel.unread > 0) '${channel.unread} unread',
       ].join(', '),
@@ -221,12 +309,20 @@ class _ChannelRow extends StatelessWidget {
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
           ? _Badge(channel.mentions)
-          : isInCall
+          : isInCall || isJoining
           ? Text(
-              "You're here",
+              isJoining ? 'Joining…' : "You're here",
               style: TextStyle(fontSize: 13, color: palette.listMuted),
             )
           : null,
+      tip: channel.kind == ChannelKind.text
+          ? null
+          : '${!joins
+                ? 'Show'
+                : moves
+                ? 'Move to'
+                : 'Join'} ${channel.name}',
+      menu: [if (joins) ('Open without joining', onShown), ...makers],
       onTap: onTap,
     );
   }
@@ -319,6 +415,68 @@ class _Badge extends StatelessWidget {
   }
 }
 
+/// [actions] behind a right click or a long press on what [builder] makes. With [hasKeys]
+/// also behind the menu key, for something that can have the focus.
+class ActionMenu extends StatelessWidget {
+  const ActionMenu({
+    super.key,
+    required this.actions,
+    required this.builder,
+    this.hasKeys = false,
+  });
+
+  final List<(String, VoidCallback)> actions;
+  final bool hasKeys;
+  final WidgetBuilder builder;
+
+  /// A route of its own, because menus of the list and of its rows would lie inside each
+  /// other, and stay open together.
+  Future<void> _openAt(BuildContext context, Offset? position) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final box = context.findRenderObject()! as RenderBox;
+    final at = overlay.globalToLocal(
+      position ?? box.localToGlobal(box.size.bottomLeft(Offset.zero)),
+    );
+    final action = await showMenu<VoidCallback>(
+      context: context,
+      position: RelativeRect.fromSize(at & Size.zero, overlay.size),
+      items: [
+        for (final (text, action) in actions)
+          PopupMenuItem(value: action, child: Text(text)),
+      ],
+    );
+    if (context.mounted) action?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (actions.isEmpty) return builder(context);
+    final child = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      // The things that can be pressed have their own ways in.
+      excludeFromSemantics: true,
+      onSecondaryTapUp: (details) => _openAt(context, details.globalPosition),
+      onLongPressStart: (details) {
+        unawaited(Feedback.forLongPress(context));
+        unawaited(_openAt(context, details.globalPosition));
+      },
+      child: builder(context),
+    );
+    if (!hasKeys) return child;
+    return CallbackShortcuts(
+      bindings: {
+        for (final key in const [
+          SingleActivator(LogicalKeyboardKey.contextMenu),
+          SingleActivator(LogicalKeyboardKey.f10, shift: true),
+        ])
+          key: () => _openAt(context, null),
+      },
+      child: child,
+    );
+  }
+}
+
 /// A row in the list beside the messages.
 class ListButton extends StatelessWidget {
   const ListButton({
@@ -331,6 +489,8 @@ class ListButton extends StatelessWidget {
     this.isBold = false,
     this.isSelected = false,
     this.trailing,
+    this.tip,
+    this.menu = const [],
   });
 
   final IconData icon;
@@ -340,18 +500,32 @@ class ListButton extends StatelessWidget {
   final bool isBold;
   final bool isSelected;
   final Widget? trailing;
+
+  /// What a click does, where the text alone does not say it.
+  final String? tip;
+
+  /// What else can be done, behind a right click, a long press, or the menu key.
+  final List<(String, VoidCallback)> menu;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ActionMenu(actions: menu, hasKeys: true, builder: _row);
+
+  Widget _row(BuildContext context) {
     final palette = context.palette;
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
-    return Semantics(
+    final row = Semantics(
       label: label ?? text,
+      hint: tip,
       button: true,
       selected: isSelected,
       excludeSemantics: true,
       onTap: onTap,
+      customSemanticsActions: {
+        for (final (text, action) in menu)
+          CustomSemanticsAction(label: text): action,
+      },
       child: Material(
         color: isSelected ? palette.selection : Colors.transparent,
         borderRadius: palette.corners,
@@ -387,5 +561,15 @@ class ListButton extends StatelessWidget {
         ),
       ),
     );
+    // A long press opens the menu.
+    return tip == null
+        ? row
+        : Tooltip(
+            message: tip,
+            triggerMode: TooltipTriggerMode.manual,
+            waitDuration: const Duration(milliseconds: 500),
+            excludeFromSemantics: true,
+            child: row,
+          );
   }
 }
