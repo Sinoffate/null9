@@ -76,7 +76,9 @@ pub extern "C" fn recorder_progress() -> Progress {
 pub unsafe extern "C" fn recorder_free_space(path: *const u8, length: usize) -> i64 {
     // SAFETY: the caller promises this.
     let path = unsafe { path_of(path, length) };
-    path.and_then(|path| fs4::available_space(path).ok())
+    // Windows would answer for the disk that a missing folder would be on.
+    path.filter(|path| path.is_dir())
+        .and_then(|path| fs4::available_space(path).ok())
         .map_or(-1, |space| space.try_into().unwrap_or(i64::MAX))
 }
 

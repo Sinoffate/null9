@@ -429,8 +429,8 @@ only passes on the sign that someone records.
 
 ### The file
 
-It is a FLAC file and is not encrypted, which the app says before the start. Only
-its owner may read it. It is written straight to the folder that the person chose. Its name
+It is a FLAC file and is not encrypted, which the app says before the start. On Linux only
+its owner may read it. On Windows it gets the rights of its folder. It is written straight to the folder that the person chose. Its name
 has the date and time, and nothing about the channel or the people. The app logs neither.
 After a crash or a full disk, what was written until then can be played.
 
