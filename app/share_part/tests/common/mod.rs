@@ -170,19 +170,31 @@ impl App {
 
     /// Says something and waits until it is confirmed.
     pub fn say(&mut self, command: Value) {
-        self.write(command);
+        assert!(self.is_confirmed(&command), "{command} was not confirmed");
+    }
+
+    /// Says something. False if it was not confirmed, for example because the share part ended.
+    fn is_confirmed(&mut self, command: &Value) -> bool {
+        let _ = self.try_to_write(command);
         let done = json!({ "is": "done", "n": self.n });
         let deadline = Instant::now() + Duration::from_secs(1);
         while !self.reports.contains(&done) {
-            assert!(self.read(deadline), "{done} is missing");
+            if !self.read(deadline) {
+                return false;
+            }
         }
         self.reports.retain(|report| *report != done);
+        true
     }
 
     pub fn write(&mut self, command: Value) {
+        self.try_to_write(&command).unwrap();
+    }
+
+    fn try_to_write(&mut self, command: &Value) -> std::io::Result<()> {
         self.n += 1;
         let line = json!({ "n": self.n, "do": command });
-        writeln!(self.to_part.as_mut().unwrap(), "{line}").unwrap();
+        writeln!(self.to_part.as_mut().unwrap(), "{line}")
     }
 
     pub fn read(&mut self, deadline: Instant) -> bool {
@@ -202,7 +214,9 @@ impl App {
             assert!(Instant::now() < deadline, "{report} is missing");
             if beat.elapsed() > Duration::from_secs(1) && self.to_part.is_some() {
                 beat = Instant::now();
-                self.say(json!("alive"));
+                // It may end just now, and that can be the report we wait for.
+                let is_there = self.is_confirmed(&json!("alive"));
+                assert!(is_there || !self.reports.is_empty(), "it does not answer");
             }
         }
         assert_eq!(self.reports.pop_front().unwrap(), report);
