@@ -2,10 +2,10 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../profiles/person_picture.dart';
 import '../state/session.dart';
 import '../state/timeline.dart';
 import '../theme/palette.dart';
-import 'parts.dart';
 
 /// Says who else is typing in a channel or thread. Takes the same room when nobody is, so
 /// that nothing moves when someone starts.
@@ -34,7 +34,7 @@ class TypingSign extends StatelessWidget {
           children: [
             const _Dots(),
             for (final person in people.take(_mostNames))
-              Avatar(
+              PersonPicture(
                 key: ValueKey(person.id),
                 id: person.id,
                 name: person.name,

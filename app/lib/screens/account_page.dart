@@ -63,20 +63,6 @@ class _AccountPageState extends State<AccountPage> {
             ),
             const SizedBox(height: 16),
             ProfileEditor(session: widget.session),
-            const SizedBox(height: 16),
-            ListenableBuilder(
-              listenable: widget.settings,
-              builder: (context, _) => SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Show others when you are typing'),
-                subtitle: const Text(
-                  'People who can read the channel see your name while you '
-                  'type, but never the text. This is for this device only.',
-                ),
-                value: widget.settings.sharesTyping,
-                onChanged: (isOn) => widget.settings.sharesTyping = isOn,
-              ),
-            ),
             const SizedBox(height: 28),
             const PageHeading('About this server'),
             const SizedBox(height: 12),
@@ -92,7 +78,21 @@ class _AccountPageState extends State<AccountPage> {
               )
             else
               Text('Loading…', style: muted),
-            const SizedBox(height: 32),
+            const SizedBox(height: 20),
+            ListenableBuilder(
+              listenable: widget.settings,
+              builder: (context, _) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show others when you are typing'),
+                subtitle: const Text(
+                  'People who can read the channel see your name while you '
+                  'type, but never the text. This is for this device only.',
+                ),
+                value: widget.settings.sharesTyping,
+                onChanged: (isOn) => widget.settings.sharesTyping = isOn,
+              ),
+            ),
+            const SizedBox(height: 24),
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: OutlinedButton(

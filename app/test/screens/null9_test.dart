@@ -17,6 +17,7 @@ import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
+import 'package:null9/screens/account_page.dart';
 import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
@@ -2654,9 +2655,19 @@ void main() {
 
     testWidgets('can be kept to oneself', (tester) async {
       await open(tester);
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
-      await tapOn(tester, find.text('Show others when you are typing'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      final shared = find.text('Show others when you are typing');
+      await tester.scrollUntilVisible(
+        shared,
+        200,
+        scrollable: find
+            .descendant(
+              of: find.byType(AccountPage),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tapOn(tester, shared);
       expect(settings.sharesTyping, isFalse);
       await tapOn(tester, find.text('nullHybrid'));
       await tester.enterText(writing(), 'Hello');
