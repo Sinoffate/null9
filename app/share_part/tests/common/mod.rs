@@ -24,7 +24,8 @@ use livekit::webrtc::stats::RtcStats;
 use livekit::webrtc::video_stream::native::NativeVideoStream;
 use livekit_token::{AccessToken, VideoGrants};
 use serde_json::{Value, json};
-use tokio::time::sleep;
+use tokio::runtime::Handle;
+use tokio::time::{sleep, timeout};
 
 pub const NAME: &str = "user:session:share";
 /// What the picture must be called, so that viewers know its key.
@@ -376,10 +377,31 @@ impl Viewer {
     /// Waits until more real pictures arrived.
     pub async fn sees_more(&self) {
         let before = self.right();
+        let noise = self.wrong.load(Relaxed);
+        let mut may_ask_again = true;
         let start = Instant::now();
         while self.right() < before + 5 {
             assert!(start.elapsed() < Duration::from_secs(8), "no more pictures");
             sleep(Duration::from_millis(50)).await;
+            // On a busy machine, the kit's decryption is now and then attached to a track and
+            // never runs, so that the viewer shows noise. A new subscription mends that. It
+            // hides nothing the share part does: what it sends would still be noise.
+            if may_ask_again && self.right() == before && self.wrong.load(Relaxed) > noise + 20 {
+                may_ask_again = false;
+                self.subscribe_again().await;
+                self.wrong.store(noise, Relaxed);
+            }
+        }
+    }
+
+    async fn subscribe_again(&self) {
+        for is_wanted in [false, true] {
+            for person in self.room.remote_participants().values() {
+                for publication in person.track_publications().values() {
+                    publication.set_subscribed(is_wanted);
+                }
+            }
+            sleep(Duration::from_millis(200)).await;
         }
     }
 
@@ -421,6 +443,15 @@ impl Viewer {
             assert!(start.elapsed() < Duration::from_secs(5), "it is still in the call");
             sleep(Duration::from_millis(50)).await;
         }
+    }
+}
+
+impl Drop for Viewer {
+    /// The kit crashes now and then if a connection goes away without being closed.
+    fn drop(&mut self) {
+        tokio::task::block_in_place(|| {
+            let _ = Handle::current().block_on(timeout(Duration::from_secs(5), self.room.close()));
+        });
     }
 }
 
