@@ -20,6 +20,7 @@ import 'sounds/call_sounds.dart';
 import 'sounds/sound_player.dart';
 import 'state/app_model.dart';
 import 'state/saved_hotkeys.dart';
+import 'state/saved_device_key.dart';
 import 'state/session_store.dart';
 import 'state/settings.dart';
 import 'updates/make_updater.dart';
@@ -56,6 +57,7 @@ Future<void> main() async {
   }
   final app = AppModel(
     store: SystemSessionStore(),
+    deviceKey: SavedDeviceKey(settings),
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
