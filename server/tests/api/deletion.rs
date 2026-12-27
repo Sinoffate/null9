@@ -70,7 +70,7 @@ const OTHERS: &str = "
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level
     channels: id server_id group_id name topic position created_at kind follows_group
-        emoji color
+        emoji color sound_mode sound_kbps
     events: server_id seq kind channel_id created_at
     files: id channel_id message_id position size uploaded created_at
     invites: id code server_id created_at expires_at max_uses uses role_id

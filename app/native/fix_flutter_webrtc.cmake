@@ -1,9 +1,9 @@
-# Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive, and
-# keeps the full range of voices on Windows.
+# Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
+# keeps the full range of voices and makes shares of HDR screens look right on Windows.
 #
-# This compiles changed copies of three files, and leaves the package as it is. With any
-# other version of those files, the build stops here. Then check whether flutter_webrtc
-# has fixed this itself. If it has, remove this file and the lines that include it.
+# This compiles changed copies of three files, or four on Windows, and leaves the package as
+# it is. With any other version of those files, the build stops here. Then check whether
+# flutter_webrtc has fixed this itself. If it has, remove this file and the lines that include it.
 
 get_target_property(webrtc_folder flutter_webrtc_plugin SOURCE_DIR)
 
@@ -312,3 +312,142 @@ if(WIN32)
   target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 endif()
 compile_instead(flutter_webrtc_base.cc)
+
+# Shares of HDR screens. hdr_share/README.md says what was wrong. For every picture of a
+# share, this asks hdr_share for a better one. Without an HDR screen it has none, and the
+# share stays as flutter_webrtc made it.
+if(WIN32)
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/hdr_share" hdr_share)
+  target_link_libraries(flutter_webrtc_plugin PRIVATE hdr_share)
+
+  # Only for integration_test/hdr_share_test.dart. Never set it for a build that people use.
+  set(HDR_TEST_PEAK 0)
+  if(DEFINED ENV{NULL9_TEST_HDR_PEAK})
+    set(HDR_TEST_PEAK "$ENV{NULL9_TEST_HDR_PEAK}")
+  endif()
+
+  read_original(flutter_screen_capture.cc
+    5fd92ad57ea1b0464b8adcc2585b7b5fa044140bac4b905217b425c023b015d2)
+
+  replace_code([[
+class FlutterScreenCapture::ObserverProxy : public MediaListObserver,
+]] [[
+class HdrPictures : public RTCVideoProcessor {
+ public:
+  explicit HdrPictures(std::unique_ptr<hdr_share::HdrShare> share)
+      : share_(std::move(share)) {}
+
+  scoped_refptr<RTCVideoFrame> Process(
+      scoped_refptr<RTCVideoFrame> ordinary) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+    // WebRTC sends a single black pixel for a window that can't be seen.
+    if (!share_ || (ordinary->width() <= 1 && ordinary->height() <= 1))
+      return ordinary;
+    switch (share_->Next([this](const hdr_share::Planes& planes) {
+      newest_ = RTCVideoFrame::Create(
+          planes.width, planes.height, planes.y, planes.y_stride, planes.u,
+          planes.u_stride, planes.v, planes.v_stride);
+    })) {
+      case hdr_share::Answer::kUseOrdinary:
+        newest_ = nullptr;
+        return ordinary;
+      case hdr_share::Answer::kWait:
+        // Better nothing for a moment than a flash of wrong colors.
+        return nullptr;
+      case hdr_share::Answer::kSame:
+      case hdr_share::Answer::kNew:
+        break;
+    }
+    return newest_;
+  }
+
+  void Stop() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    share_.reset();
+    newest_ = nullptr;
+  }
+
+ private:
+  std::mutex mutex_;
+  std::unique_ptr<hdr_share::HdrShare> share_;
+  scoped_refptr<RTCVideoFrame> newest_;
+};
+
+std::mutex hdr_mutex;
+
+// The shares that are running now.
+auto& hdr_pictures = *new std::map<RTCDesktopCapturer*, HdrPictures*>();
+
+void AddHdrPictures(scoped_refptr<RTCDesktopCapturer> capturer,
+                    scoped_refptr<RTCVideoSource> video_source,
+                    scoped_refptr<MediaSource> source,
+                    bool with_cursor) {
+  long long id = 0;
+  try {
+    id = std::stoll(source->id().std_string());
+  } catch (...) {
+    return;
+  }
+  hdr_share::Options options;
+  options.with_cursor = with_cursor;
+  options.test_peak = static_cast<float>(@HDR_TEST_PEAK@);
+  // Never freed, because WebRTC may still be using it when the share ends. Stop() lets
+  // go of everything that takes space.
+  auto* pictures = new HdrPictures(
+      source->type() == kWindow
+          ? hdr_share::ForWindow(static_cast<intptr_t>(id), options)
+          : hdr_share::ForScreen(static_cast<int>(id), options));
+  {
+    std::lock_guard<std::mutex> lock(hdr_mutex);
+    hdr_pictures[capturer.get()] = pictures;
+  }
+  video_source->AddProcessor(pictures);
+}
+
+void StopHdrPictures(RTCDesktopCapturer* capturer) {
+  HdrPictures* pictures = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(hdr_mutex);
+    auto it = hdr_pictures.find(capturer);
+    if (it == hdr_pictures.end())
+      return;
+    pictures = it->second;
+    hdr_pictures.erase(it);
+  }
+  pictures->Stop();
+}
+
+class FlutterScreenCapture::ObserverProxy : public MediaListObserver,
+]])
+
+  replace_code([[
+#include <chrono>
+#include <stdexcept>
+]] [[
+#include <chrono>
+#include <map>
+#include <stdexcept>
+
+#include "hdr_share.h"
+#include "rtc_video_processor.h"
+]])
+
+  # In the observer, because it also hears of shares that end while the app closes.
+  replace_code([[
+  void OnStop(scoped_refptr<RTCDesktopCapturer> capturer) override {
+    std::lock_guard<std::mutex> lock(mutex_);
+]] [[
+  void OnStop(scoped_refptr<RTCDesktopCapturer> capturer) override {
+    StopHdrPictures(capturer.get());
+    std::lock_guard<std::mutex> lock(mutex_);
+]])
+
+  replace_code([[
+  // TODO: RTCVideoSource -> RTCVideoTrack
+
+]] [[
+  AddHdrPictures(desktop_capturer, video_source, source, show_cursor);
+
+]])
+  compile_instead(flutter_screen_capture.cc)
+endif()
