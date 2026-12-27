@@ -82,8 +82,11 @@ void main() {
     await tester.tap(find.byTooltip('Full screen'));
     await wait(2);
     final size = tester.platformDispatcher.views.last.physicalSize;
-    final display = tester.platformDispatcher.views.last.display.size;
-    expect(size, display);
+    // Not the view's own display, which Flutter does not know on Linux.
+    expect(
+      tester.platformDispatcher.displays.map((display) => display.size),
+      contains(size),
+    );
 
     source.finish();
     await wait(1);
