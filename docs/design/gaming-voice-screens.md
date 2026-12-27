@@ -226,7 +226,7 @@ overlay, and a short sound plays, because the person is looking at a game.
   button. It names no channel, so that a locked phone can show it.
 - The question says that speaking is an answer only to someone whom others would hear, and not
   to someone who is muted.
-- The person arrives muted. Going back leaves them muted too, as after any move.
+- The person arrives muted. Going back leaves them as muted as they are, like any move.
 - If the away channel is deleted, the setting turns off and its page says why.
 - Someone who plays without talking uses neither Null9 nor their microphone, so the app also
   counts how long the whole computer has been idle. It reads only a length of time, which
