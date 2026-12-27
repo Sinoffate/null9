@@ -60,6 +60,19 @@ void main() {
     ]);
   });
 
+  test('says what a role allowed before it was changed', () async {
+    await api.updateRole(
+      's1',
+      'r1',
+      permissions: {'speak'},
+      expected: {'speak', 'connect'},
+    );
+    expect(requests.single.$3, {
+      'permissions': ['speak'],
+      'expected_permissions': ['speak', 'connect'],
+    });
+  });
+
   test('names the group and role of an override', () async {
     await api.saveOverride(
       's1',

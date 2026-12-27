@@ -3,12 +3,18 @@
 
 use std::{
     collections::{HashMap, HashSet, hash_map::Entry},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 use futures_util::{StreamExt, stream};
 use jsonwebtoken::get_current_timestamp;
 use serde::Serialize;
+use sqlx::PgConnection;
+use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
 use crate::{
@@ -16,11 +22,13 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    config::CallConfig,
     error::{Error, Result},
     extract::{Json, Path},
-    media::{self, Device, Media},
+    media::{self, Device, Media, Rooms},
     permissions::Permissions,
     servers::ScreenLimits,
+    temporary::{self, EMPTY_FOR, Guest},
 };
 
 type State = axum::extract::State<App>;
@@ -82,6 +90,22 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     let Some(config) = &app.config.calls else {
         return Err(Error::Unavailable("Calls are not set up on this server."));
     };
+    temporary::require_seat(&app, &mut db, &access, channel_id).await?;
+    temporary::note_joining(&mut db, channel_id).await?;
+
+    drop(db);
+    if let Some(media) = &app.media {
+        let device = (caller.user_id, caller.session_id);
+        let heard = app.keys.is_heard_in(device, channel_id);
+        let identity = format!("{}:{}", caller.user_id, caller.session_id);
+        if let Some(turn) = app.old_whispers.find(channel_id, &identity, heard) {
+            let _alone = turn.lock().await;
+            if let Err(error) = media.end_whisper(channel_id, &identity).await {
+                // The app can't connect either while the media server is away.
+                tracing::debug!(?error, "could not look for an old whisper connection");
+            }
+        }
+    }
 
     let permissions = access.channel(channel_id);
     let sources = media::sources(permissions);
@@ -108,9 +132,154 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
 }
 
+/// The way in for an extra connection of a device.
+#[derive(Serialize)]
+pub struct Extra {
+    url: String,
+    room: String,
+    token: String,
+}
+
+/// A token for a connection that sends one thing and hears nothing.
+fn extra(
+    config: &CallConfig,
+    channel_id: Uuid,
+    identity: String,
+    sources: &[&'static str],
+) -> Result<Json<Extra>> {
+    let room = channel_id.to_string();
+    let now = get_current_timestamp();
+    let grant = Grant {
+        iss: config.api_key.clone(),
+        sub: identity,
+        nbf: now,
+        exp: now + SECONDS,
+        // Apps don't show this connection, so it needs no name.
+        name: String::new(),
+        video: Video {
+            room: room.clone(),
+            room_join: true,
+            // This is also how the server tells it from someone in the call.
+            can_subscribe: false,
+            can_publish: true,
+            can_publish_data: false,
+            can_publish_sources: sources.to_vec(),
+        },
+    };
+    let token = media::sign(config, &grant)?;
+    Ok(Json(Extra { url: config.public_url.clone(), room, token }))
+}
+
+/// Lets a device in the call send its screen from a separate program. That one can send a
+/// screen and nothing else, and hears nothing.
+pub async fn share(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+) -> Result<Json<Extra>> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    if !access.channel(channel_id).contains(Permissions::SHARE_IN_CALL) {
+        return Err(Error::Forbidden("You may not share your screen in that channel."));
+    }
+    let Some(config) = &app.config.calls else {
+        return Err(Error::Unavailable("Calls are not set up on this server."));
+    };
+    let device = (caller.user_id, caller.session_id);
+    if !app.keys.is_member(device, channel_id) {
+        return Err(Error::Conflict("This device is not in that channel's call."));
+    }
+    let suffix = media::SHARE_SUFFIX;
+    let identity = format!("{}:{}{suffix}", caller.user_id, caller.session_id);
+    extra(config, channel_id, identity, &media::SHARE_SOURCES)
+}
+
+/// Gives the speaker of a whisper group a way to send it into another channel. The
+/// connection can send sound and nothing else, and hears nothing.
+pub async fn whisper(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+) -> Result<Json<Extra>> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    if !access.may_whisper_to(channel_id) {
+        return Err(Error::Forbidden("You may not whisper to that channel."));
+    }
+    let Some(config) = &app.config.calls else {
+        return Err(Error::Unavailable("Calls are not set up on this server."));
+    };
+    let device = (caller.user_id, caller.session_id);
+    if app.keys.is_in_call(device, channel_id) {
+        // LiveKit would drop the connection to the call.
+        return Err(Error::Conflict("This device is in that channel's call already."));
+    }
+    if !app.keys.is_heard_in(device, channel_id) {
+        // Its people could see the connection, so there is none without a reason.
+        return Err(Error::Conflict("Nobody listens to your whispers there yet."));
+    }
+    let identity = format!("{}:{}", caller.user_id, caller.session_id);
+    app.old_whispers.note(channel_id, &identity);
+    extra(config, channel_id, identity, &media::WHISPER_SOURCES)
+}
+
+/// Which devices may have a whisper connection to a channel, as far as this server knows.
+/// Joining a call has to end that connection first, and nobody else should wait for that.
+#[derive(Default)]
+pub struct OldWhispers {
+    known: Mutex<HashMap<(Uuid, String), Known>>,
+    /// Whether the media server has told who whispers since this server started.
+    is_complete: AtomicBool,
+}
+
+struct Known {
+    last: Instant,
+    /// Held while ending the connection, so that it can't hit the connection to a call that
+    /// the same device opens next.
+    turn: Arc<AsyncMutex<()>>,
+}
+
+impl OldWhispers {
+    /// Longer than a token works, also with a clock that is a minute off.
+    const KEPT: Duration = Duration::from_secs(2 * SECONDS);
+
+    /// This device has such a connection, or can open one from now on.
+    fn note(&self, channel_id: Uuid, identity: &str) -> Arc<AsyncMutex<()>> {
+        let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        let last = Instant::now();
+        let entry = known.entry((channel_id, identity.to_owned()));
+        let entry = entry.or_insert_with(|| Known { last, turn: Arc::default() });
+        entry.last = last;
+        entry.turn.clone()
+    }
+
+    /// The lock to hold while ending the connection. `None` if there can't be one.
+    fn find(&self, channel_id: Uuid, identity: &str, heard: bool) -> Option<Arc<AsyncMutex<()>>> {
+        if heard || !self.is_complete.load(Ordering::Acquire) {
+            return Some(self.note(channel_id, identity));
+        }
+        let known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        known.get(&(channel_id, identity.to_owned())).map(|known| known.turn.clone())
+    }
+
+    /// Takes in every whisper connection that the media server knows of.
+    fn update(&self, devices: &[Device]) {
+        for device in devices {
+            self.note(device.channel_id, &device.identity);
+        }
+        let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        // Not one whose lock is in use, or two could hold a lock for the same device.
+        known.retain(|_, k| k.last.elapsed() < Self::KEPT || Arc::strong_count(&k.turn) > 1);
+        self.is_complete.store(true, Ordering::Release);
+    }
+}
+
 /// A call that has been empty for this long is over. Shorter than that, and people may
 /// only have lost their connection.
 const OVER_AFTER: Duration = Duration::from_secs(30);
+
+/// Longer than anyone asks about in `Seen::is_over`.
+const REMEMBER: Duration = EMPTY_FOR;
 
 /// Remembers which calls had people in them, to know when one is over.
 #[derive(Default)]
@@ -127,15 +296,16 @@ impl Seen {
         *self = Self::default();
     }
 
-    fn update(&mut self, now: Instant, occupied: impl IntoIterator<Item = Uuid>) {
+    pub fn update(&mut self, now: Instant, occupied: impl IntoIterator<Item = Uuid>) {
         self.since.get_or_insert(now);
-        self.occupied.retain(|_, last| now.duration_since(*last) < OVER_AFTER);
+        self.occupied.retain(|_, last| now.duration_since(*last) < REMEMBER);
         self.occupied.extend(occupied.into_iter().map(|id| (id, now)));
     }
 
-    fn is_over(&self, now: Instant, channel_id: Uuid) -> bool {
-        let long_enough = self.since.is_some_and(|since| now.duration_since(since) >= OVER_AFTER);
-        long_enough && !self.occupied.contains_key(&channel_id)
+    /// Whether a call has been empty for this long, which can be up to `REMEMBER`.
+    pub fn is_over(&self, now: Instant, channel_id: Uuid, wait: Duration) -> bool {
+        let waited = |start: &Instant| now.duration_since(*start) >= wait;
+        self.since.as_ref().is_some_and(waited) && self.occupied.get(&channel_id).is_none_or(waited)
     }
 }
 
@@ -151,7 +321,8 @@ pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Res
     let present = devices.iter().filter_map(|d| Some((d.channel_id, d.owner()?.0)));
     let now = Instant::now();
     seen.update(now, present.filter(|p| !removed.contains(p)).map(|p| p.0));
-    let over: Vec<Uuid> = removed.iter().map(|r| r.0).filter(|id| seen.is_over(now, *id)).collect();
+    let over: Vec<Uuid> =
+        removed.iter().map(|r| r.0).filter(|id| seen.is_over(now, *id, OVER_AFTER)).collect();
     if !over.is_empty() {
         // Not a new one: its call may have been too short to be seen.
         sqlx::query(
@@ -169,6 +340,8 @@ pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Res
 /// What has to happen to a device so that it matches what its owner may do now.
 pub enum Fix {
     Remove,
+    /// Only a share, and its owner may still be in the call.
+    EndShare,
     Limit(Vec<&'static str>),
 }
 
@@ -191,7 +364,7 @@ pub async fn enforce(media: &Media, fixes: Fixes<'_>) -> Result<()> {
 
 async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
     match fix {
-        Fix::Remove => media.remove(device).await,
+        Fix::Remove | Fix::EndShare => media.remove(device).await,
         Fix::Limit(sources) => media.limit(device, &sources).await,
     }
 }
@@ -200,12 +373,14 @@ async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
 /// kicked, banned, signed out or limited reaches a call. It compares everything instead
 /// of following changes, so nothing is lost when either server restarts, and someone who
 /// comes back with an old token is taken out again.
-pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a>> {
+pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
+    let devices: Vec<&Device> = rooms.in_calls.iter().chain(&rooms.sharing).collect();
     if devices.is_empty() {
+        app.seats.assign(&[]);
         return Ok(Vec::new());
     }
     let mut db = app.db.acquire().await?;
-    let session_ids: Vec<Uuid> = devices.iter().filter_map(Device::owner).map(|o| o.1).collect();
+    let session_ids: Vec<Uuid> = devices.iter().filter_map(|d| d.owner()).map(|o| o.1).collect();
     let sessions: HashSet<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT user_id, id FROM sessions WHERE id = ANY($1) AND expires_at > now()",
     )
@@ -215,21 +390,31 @@ pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a
     .into_iter()
     .collect();
     let channel_ids: Vec<Uuid> = devices.iter().map(|d| d.channel_id).collect();
-    let servers: HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
-        "SELECT id, server_id FROM channels WHERE id = ANY($1) AND kind = 'voice'",
+    let channels: HashMap<Uuid, (Uuid, Option<i32>)> = sqlx::query_as(
+        "SELECT c.id, c.server_id, t.max_people FROM channels c
+         LEFT JOIN temporary_channels t ON t.channel_id = c.id
+         WHERE c.id = ANY($1) AND c.kind = 'voice'",
     )
     .bind(channel_ids)
     .fetch_all(&mut *db)
     .await?
     .into_iter()
+    .map(|(id, server, max_people): (Uuid, Uuid, Option<i32>)| (id, (server, max_people)))
     .collect();
+
+    let in_calls: HashSet<_> = rooms.in_calls.iter().map(|d| (d.channel_id, d.owner())).collect();
 
     let mut known = HashMap::<(Uuid, Uuid), Option<Access>>::new();
     let mut fixes = Vec::new();
+    // The devices that may be in their call, if there is room for the person.
+    let mut allowed = Vec::new();
+    let mut guests = Vec::new();
+    // They take no place of their own.
+    let mut sharing = Vec::new();
     for device in devices {
         let owner = device.owner().filter(|owner| sessions.contains(owner));
-        let server = servers.get(&device.channel_id);
-        let (Some((user, _)), Some(&server)) = (owner, server) else {
+        let channel = channels.get(&device.channel_id);
+        let (Some((user, session)), Some(&(server, max_people))) = (owner, channel) else {
             // Signed out, the channel is gone, or this server never let them in.
             fixes.push((device, Fix::Remove));
             continue;
@@ -244,12 +429,93 @@ pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a
             fixes.push((device, Fix::Remove));
             continue;
         }
-        let sources = media::sources(permissions);
-        if !device.may_send(&sources) {
+        if device.is_share() {
+            sharing.push((device, (user, session), permissions));
+            continue;
+        }
+        allowed.push(device);
+        guests.push(Guest {
+            channel_id: device.channel_id,
+            user_id: user,
+            max_people,
+            permissions,
+        });
+    }
+    let too_many = app.seats.assign(&guests);
+    for (device, guest) in allowed.into_iter().zip(guests) {
+        let sources = media::sources(guest.permissions);
+        if too_many.contains(&(guest.channel_id, guest.user_id)) {
+            fixes.push((device, Fix::Remove));
+        } else if !device.may_send(&sources) {
             fixes.push((device, Fix::Limit(sources)));
         }
     }
+    for (device, owner, permissions) in sharing {
+        // Never changed to fit, or it could end up with the rights of its device.
+        let is_alone = !in_calls.contains(&(device.channel_id, Some(owner)))
+            || app.keys.is_no_member(owner, device.channel_id);
+        if too_many.contains(&(device.channel_id, owner.0)) {
+            fixes.push((device, Fix::Remove));
+        } else if is_alone
+            || !permissions.contains(Permissions::SHARE_IN_CALL)
+            || !device.has_share_rights()
+        {
+            fixes.push((device, Fix::EndShare));
+        }
+    }
     Ok(fixes)
+}
+
+/// Disconnects every whisper connection that has no group any more, or whose owner may not
+/// whisper there. This is what stops a changed app with an old token.
+pub async fn end_whispers(app: &App, media: &Media, devices: &[Device]) -> Result<()> {
+    app.old_whispers.update(devices);
+    if devices.is_empty() {
+        return Ok(());
+    }
+    let mut db = app.db.acquire().await?;
+    let mut ending = Vec::new();
+    for device in devices {
+        let mut may = false;
+        if let Some(owner) = device.owner()
+            && app.keys.whispers_to(owner, device.channel_id)
+            && device.may_send(&media::WHISPER_SOURCES)
+        {
+            may = may_whisper(&mut db, owner, device.channel_id).await?;
+        }
+        if !may {
+            ending.push(device);
+        }
+    }
+    drop(db);
+    let mut done = Ok(());
+    for device in ending {
+        // Try all of them, even when one fails.
+        let turn = app.old_whispers.note(device.channel_id, &device.identity);
+        let _alone = turn.lock().await;
+        done = done.and(media.end_whisper(device.channel_id, &device.identity).await);
+    }
+    done
+}
+
+async fn may_whisper(
+    db: &mut PgConnection,
+    (user, session): (Uuid, Uuid),
+    channel_id: Uuid,
+) -> Result<bool> {
+    let server_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT c.server_id FROM channels c, sessions s
+         WHERE c.id = $1 AND c.kind = 'voice'
+             AND s.id = $2 AND s.user_id = $3 AND s.expires_at > now()",
+    )
+    .bind(channel_id)
+    .bind(session)
+    .bind(user)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(server_id) = server_id else { return Ok(false) };
+    let access = Access::find(db, server_id, user).await?;
+    Ok(access.is_some_and(|access| access.may_whisper_to(channel_id)))
 }
 
 #[cfg(test)]
@@ -263,17 +529,17 @@ mod tests {
         let mut seen = Seen::default();
         // Nobody there, but this server has only just started looking.
         seen.update(at(0), []);
-        assert!(!seen.is_over(at(0), id));
+        assert!(!seen.is_over(at(0), id, OVER_AFTER));
         seen.update(at(20), [id]);
         seen.update(at(49), []);
-        assert!(!seen.is_over(at(49), id));
+        assert!(!seen.is_over(at(49), id, OVER_AFTER));
         seen.update(at(50), []);
-        assert!(seen.is_over(at(50), id));
+        assert!(seen.is_over(at(50), id, OVER_AFTER));
         // While the media server is away, a call may go on unseen.
         seen.lost();
         seen.update(at(90), []);
-        assert!(!seen.is_over(at(90), id));
+        assert!(!seen.is_over(at(90), id, OVER_AFTER));
         seen.update(at(120), []);
-        assert!(seen.is_over(at(120), id));
+        assert!(seen.is_over(at(120), id, OVER_AFTER));
     }
 }

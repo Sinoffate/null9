@@ -53,8 +53,14 @@ For changes in `call-keys/`, run the same four there, each for the whole
 workspace (`cargo fmt --all --check`, and `--workspace` for the others but `cargo deny`).
 They need no database.
 
+After changing a crate or the Rust version of the app, run `python3 -I scripts/rust_notices.py`
+to update the licence notices.
+
 For changes in `app/packages/voice_cleaner/rust/`, run the same four there, with
 `--release` for clippy and the tests. They need no database, and download the noise model.
+
+For changes in `app/share_part/`, run the same four there, after `python3 -I prepare_kit.py`.
+They need no database, but clang 21 or newer and a LiveKit server, as its README says.
 
 For changes in `app/`, run these there:
 

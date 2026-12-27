@@ -21,14 +21,17 @@ would warn us.
 | flutter_local_notifications_linux | 9.0.0 | BSD 3-Clause | Not in a database we could reach | Shows desktop notifications. Brings in `dbus` (MPL 2.0) |
 | flutter_local_notifications_windows | 4.1.0 | BSD 3-Clause | Not in a database we could reach | The same on Windows. Brings in `timezone` (BSD 2-Clause) and `xml` (MIT) |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
-| LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland |
+| LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland. The "Share part" workflow checks everything it brings in. See below |
+| WebRTC, prebuilt by LiveKit | `webrtc-a6e4448` | BSD 3-Clause, plus the licences of its parts | Not checked yet | In the Rust kit. We check the hash of the download, which the kit's own build doesn't |
+| libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it |
+| rand (Rust) | 0.9 | MIT or Apache 2.0 | None found | Overwrites old keys in the share part. The Rust kit already uses it |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | openmls_basic_credential | 0.7.0 | MIT | None found | Holds the device key |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
 | flutter_rust_bridge_hooks | 2.13.0 | MIT | Not in a database we could reach | Builds the Rust library as part of the app, with native_toolchain_rust 1.2.0 (MIT). Both run only while building |
-| flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the session, and later the device key, in the system's key store. Linux needs `libsecret` |
+| flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the session and the device key in the system's key store. Linux needs `libsecret` |
 | file_selector | 1.1.0 | BSD 3-Clause | Not in a database we could reach | The system's own windows for opening and saving a file, for sharing themes |
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
@@ -63,13 +66,18 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   every system. A Windows or Linux build on your own machine still doesn't, unless you
   download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
 - **Our fixes to `flutter_webrtc`.** Version 1.8.0 can crash when a received track goes
-  away ([#183](https://github.com/Sinoffate/null9/issues/183)), and freeze when a
+  away ([#183](https://github.com/Sinoffate/null9/issues/183),
+  [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
   microphone closes while another one records. The Windows and Linux builds compile
   changed copies of three of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The third one
   only sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again).
   The builds stop when
   a new version changes those files. Then check whether each fix is still needed.
+- **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
+  sent. The
+  [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a
+  new one, check whether it is still needed, and run the tests in `app/share_part`.
 - **`audioswitch` against its source.** Android's sound switching library comes from
   JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
   JitPack served on 2026-12-26. Nobody has compared that copy with its source code yet.
@@ -82,5 +90,34 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
 
 Everything above can be used in a project under any licence we are likely to choose.
 The fonts may be shipped with the app but not sold alone.
+Both copies of WebRTC contain FFmpeg, which reads H.264 and is under the LGPL 2.1. It asks
+that people can put another version in its place, which our public source code and build
+steps are for.
 Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
 to publish any changes to its own files.
+
+The app shows the notices under **Settings > Updates > Licences of the parts in Null9**.
+Flutter collects those of the Dart packages. `scripts/rust_notices.py` collects those of the
+Rust code, from each `Cargo.lock` and Rust's standard library, into `app/licenses/rust.txt`.
+Run it after changing a crate or the Rust version. A check fails if you forget. It stops at a
+crate that comes without its licence, and says what to do.
+
+`app/licenses/webrtc.txt` has the notices of WebRTC and the parts inside it. We collected them
+by hand, because WebRTC's own tool for this needs its whole source code. A test fails when the
+app gets another WebRTC version. Then:
+
+1. Look for new parts. The Linux library in the
+   [webrtc-build release](https://github.com/webrtc-sdk/webrtc-build/releases) still has its
+   function names (`nm -C libwebrtc.so`). WebRTC's `tools_webrtc/libs/generate_licenses.py`
+   names each part and its licence file.
+2. Take the licence texts at the commits that WebRTC's `DEPS` names, and update the version
+   and FFmpeg's commit in the file.
+3. Update the address and the hash in `scripts/opus_notice.sh`.
+
+The notice of Opus is not in the repository, because the owner wants to keep its text out.
+`scripts/opus_notice.sh` downloads it, checks its hash and puts it into the app. The builds on
+GitHub run it. Run it yourself before giving anyone a build of your own, and don't commit the
+change.
+
+The builds for Windows and Linux include FFmpeg, under the LGPL 2.1 or later. Its licence also
+asks us to give people its source code.

@@ -65,12 +65,14 @@ class FakePermissionApi implements PermissionApi {
     String roleId, {
     String? name,
     Set<String>? permissions,
+    Set<String>? expected,
     int? position,
   }) async => _save(
     [
       'change role $roleId',
       if (name != null) 'name $name',
       if (permissions != null) 'may ${_sorted(permissions)}',
+      if (expected != null) 'was ${_sorted(expected)}',
       if (position != null) 'to $position',
     ].join(', '),
   );

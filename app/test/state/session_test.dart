@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/state/session.dart';
 
@@ -13,6 +14,20 @@ import '../fake_null9_api.dart';
 import '../fake_voice.dart';
 import '../voice_input/fake_microphone.dart';
 
+/// A key store that is locked, or that has lost the key.
+class _DeviceKey extends Fake implements DeviceKeyStore {
+  _DeviceKey({required this.isLocked});
+
+  final bool isLocked;
+
+  @override
+  bool get wasSaved => true;
+
+  @override
+  Future<String?> load() async =>
+      isLocked ? throw const DeviceKeyStoreException() : null;
+}
+
 void main() {
   late FakeNull9Api api;
   late FakeLive live;
@@ -21,7 +36,8 @@ void main() {
   late Session session;
   final ended = <SessionEnd>[];
 
-  Session make() => Session(
+  Session make({DeviceKeyStore? deviceKey}) => Session(
+    deviceKey: deviceKey,
     address: ServerAddress.parse('voice.example.org'),
     api: api,
     account: FakeNull9Api.ann,
@@ -121,7 +137,7 @@ void main() {
     test('stays clear when a message was read before its update', () async {
       final message = api.post('netcode', 'hello');
       await start();
-      session.markRead();
+      session.markRead(session.timeline!);
       live.event('message_created', message.seq, message: message);
       await pumpEventQueue();
       expect(channel('netcode').unread, 0);
@@ -145,11 +161,11 @@ void main() {
       live.event('message_created', message.seq, message: message);
       await pumpEventQueue();
       expect(channel('netcode').unread, 1);
-      session.markRead();
+      session.markRead(session.timeline!);
       expect(channel('netcode').unread, 0);
       expect(api.log, contains('read netcode ${message.seq}'));
       final requests = api.log.length;
-      session.markRead();
+      session.markRead(session.timeline!);
       expect(api.log, hasLength(requests), reason: 'nothing new to mark');
     });
 
@@ -179,6 +195,55 @@ void main() {
     live.event('member_updated', 101);
     await pumpEventQueue();
     expect(session.nameOf('ben'), 'Benny');
+  });
+
+  test('loads the members once for many changes', () async {
+    await start();
+    final hold = api.holdMembers = Completer();
+    api.log.clear();
+    for (var seq = 101; seq <= 150; seq++) {
+      live.event('member_joined', seq);
+    }
+    await pumpEventQueue();
+    api.memberList = [
+      ...api.memberList,
+      const Member(id: 'eve', username: 'eve', displayName: 'Eve'),
+    ];
+    hold.complete();
+    await pumpEventQueue();
+    expect(session.nameOf('eve'), 'Eve');
+    // One was under way when the rest came, so it may have missed them.
+    expect(api.log.where((line) => line == 'members s1'), hasLength(2));
+  });
+
+  testWidgets('keeps trying to load members that changed', (tester) async {
+    session.start();
+    await tester.pump();
+    live.ready({'s1': 100});
+    await tester.pump();
+    api.memberList = const [
+      Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+      Member(id: benId, username: 'ben', displayName: 'Benny'),
+    ];
+    api.failure = ApiException.offline;
+    live.event('member_updated', 101);
+    await tester.pump();
+    expect(session.nameOf(benId), 'Ben');
+    api.failure = null;
+    await tester.pump(const Duration(seconds: 10));
+    expect(session.nameOf(benId), 'Benny');
+  });
+
+  test('keeps no members of a server that was left meanwhile', () async {
+    await start();
+    final hold = api.holdMembers = Completer();
+    live
+      ..event('member_joined', 101)
+      ..push({'type': 'removed', 'server_id': 's1'});
+    await pumpEventQueue();
+    hold.complete();
+    await pumpEventQueue();
+    expect(session.nameOf(benId, serverId: 's1'), 'Someone');
   });
 
   test('resumes after the last event it saw', () async {
@@ -392,7 +457,7 @@ void main() {
       final message = api.post('netcode', 'hello');
       send(message);
       await pumpEventQueue();
-      session.markRead();
+      session.markRead(session.timeline!);
       live
         ..push({'type': 'channel_read', 'channel_id': 'releases', 'seq': 7})
         ..push({'type': 'thread_read', 'root_id': 'm1', 'seq': 8});
@@ -557,7 +622,7 @@ void main() {
       for (final root in [second, first, second]) {
         session.openThread(root);
         await pumpEventQueue();
-        session.markRead();
+        session.markRead(session.thread!);
       }
       expect(api.log.where((line) => line.startsWith('read thread')), [
         'read thread ${second.id} ${late.seq}',
@@ -605,6 +670,25 @@ void main() {
       expect(calls.state.value.phase, CallPhase.inCall);
       await session.leaveCall();
       expect(session.callChannel, isNull);
+    });
+
+    test('say why others will see this device as a new one', () async {
+      for (final (isLocked, text) in [
+        (true, "can't be used"),
+        (false, 'gone'),
+      ]) {
+        session.dispose();
+        session = make(deviceKey: _DeviceKey(isLocked: isLocked));
+        await start();
+        await session.joinCall(channel('workshop'));
+        expect(session.callNotice, isNull);
+        // The library that makes the key is not loaded here.
+        await calls.joined!.keys!.devices
+            .forCall(calls.joined!.identity)
+            .then<void>((_) {}, onError: (_) {});
+        expect(session.callNotice, contains(text));
+        await session.leaveCall();
+      }
     });
 
     test('agree on keys over the live connection', () async {
@@ -668,6 +752,28 @@ void main() {
       await session.joinCall(channel('workshop'));
       expect(calls.state.value.phase, CallPhase.inCall);
       expect(calls.state.value.isMicrophoneOpen, isFalse);
+    });
+
+    test('go on without a microphone, and say when it works', () async {
+      await start();
+      calls.microphoneProblem = MicrophoneProblem.refused;
+      await session.joinCall(channel('workshop'));
+      expect(calls.state.value.phase, CallPhase.inCall);
+      expect(session.callNotice, isNull);
+      calls.findMicrophone(MicrophoneProblem.blocked);
+      expect(session.callNotice, isNull);
+
+      calls.findMicrophone(null);
+      expect(calls.state.value.isMuted, isTrue);
+      expect(session.callNotice, contains('Unmute when you are ready'));
+    });
+
+    test('say nothing of the microphone once they are over', () async {
+      await start();
+      calls.microphoneProblem = MicrophoneProblem.refused;
+      await session.joinCall(channel('workshop'));
+      await session.leaveCall();
+      expect(session.callNotice, isNull);
     });
 
     test('say why they could not be joined', () async {

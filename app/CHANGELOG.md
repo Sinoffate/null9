@@ -23,6 +23,7 @@ The first version of the app, for testing calls between a few people.
 - Moderate a call: mute someone for everyone, move them to another voice channel, or take
   them out. They see who did it, and nobody's microphone ever turns on by itself.
 - Rename a server, and limit how much people send when they share a screen.
+- Read the licences of the parts that Null9 is made of, below the patch notes.
 - Make invites that give a role, and see and delete the invites that still work.
 - Get a notification on Windows and Linux when someone mentions you or answers in a thread
   you follow. Choose how much you want from each server and channel, or turn on do not
@@ -39,6 +40,8 @@ The first version of the app, for testing calls between a few people.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
+- Join a call to listen when the system blocks your microphone or none is connected. Null9
+  says so and helps you allow it, without leaving the call.
 - Set your own hotkeys to mute, deafen, leave a call and share your screen on Windows and
   Linux, also when a game is in front. Others change the channel and open the search.
 - Keyboards, fans and barking dogs are taken out of your voice before it is sent, on Windows
@@ -46,7 +49,8 @@ The first version of the app, for testing calls between a few people.
 - See who is online, who is in each voice channel, and who shares a screen there.
 - See who is talking, and change how loud each person is for you.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
-  you choose.
+  you choose. Null9 checks your upload while you choose, and recommends settings that should
+  stay smooth. The result stays on your device.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say

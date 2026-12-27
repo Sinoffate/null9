@@ -1,15 +1,17 @@
 use std::sync::Arc;
 
 use openmls::prelude::{
-    CredentialWithKey, KeyPackage, MlsMessageOut, SignatureScheme, tls_codec::Serialize as _,
+    CredentialWithKey, KeyPackage, MlsMessageOut, OpenMlsProvider as _, SignatureScheme,
+    tls_codec::{Deserialize as _, Serialize as _},
 };
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
+use zeroize::Zeroizing;
 
-use crate::rules::{CIPHERSUITE, Error, Identity};
+use crate::rules::{CIPHERSUITE, Error, Identity, check_key_package};
 
 /// This device: its name, its device key, and what it remembers while it joins calls.
-/// Everything is in memory only.
+/// Everything is in memory only, unless the app keeps what [`Device::save`] gives it.
 pub struct Device {
     pub(crate) identity: Identity,
     pub(crate) signer: Arc<SignatureKeyPair>,
@@ -22,6 +24,27 @@ impl Device {
         let signer =
             SignatureKeyPair::new(SignatureScheme::ED25519).map_err(|_| Error::Internal)?;
         Ok(Self { identity, signer: Arc::new(signer), provider: OpenMlsRustCrypto::default() })
+    }
+
+    /// The device key, also its private half. It belongs in the system's key store and
+    /// nowhere else.
+    pub fn save(&self) -> Result<Zeroizing<Vec<u8>>, Error> {
+        self.signer.tls_serialize_detached().map(Zeroizing::new).map_err(|_| Error::Internal)
+    }
+
+    /// The device that [`Device::save`] was called on. Refuses a key that is damaged, or
+    /// whose halves do not belong together.
+    pub fn load(identity: Identity, saved: &[u8]) -> Result<Self, Error> {
+        let signer = SignatureKeyPair::tls_deserialize_exact(saved).map_err(|_| Error::Invalid)?;
+        if signer.signature_scheme() != SignatureScheme::ED25519 {
+            return Err(Error::Invalid);
+        }
+        let device =
+            Self { identity, signer: Arc::new(signer), provider: OpenMlsRustCrypto::default() };
+        // Only MLS signs with this key, so the check is a key package that nobody gets.
+        let package = device.for_call().key_package()?;
+        check_key_package(device.provider.crypto(), identity, &package)?;
+        Ok(device)
     }
 
     /// The same device with the same key for one more call. It knows nothing of the key

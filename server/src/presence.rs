@@ -5,7 +5,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use serde::Serialize;
@@ -17,7 +17,8 @@ use crate::{
     access::Access,
     calls,
     error::Result,
-    media::{Device, Media},
+    media::{Media, Rooms},
+    temporary,
 };
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -60,7 +61,7 @@ pub async fn watch(app: App) {
     let mut ticks = time::interval(EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     // As the media server last told.
-    let mut devices = Vec::new();
+    let mut rooms = Rooms::default();
     let mut removing = HashSet::new();
     let mut seen = calls::Seen::default();
     let mut failures = 0;
@@ -69,7 +70,7 @@ pub async fn watch(app: App) {
     loop {
         ticks.tick().await;
         if let Some(media) = &app.media {
-            let answer = media.devices().await;
+            let answer = media.rooms().await;
             let answered = answer.is_ok();
             match answer {
                 Ok(now) => {
@@ -77,7 +78,7 @@ pub async fn watch(app: App) {
                         tracing::info!("the media server answers again");
                     }
                     failures = 0;
-                    devices = now;
+                    rooms = now;
                 }
                 Err(error) => {
                     seen.lost();
@@ -90,7 +91,7 @@ pub async fn watch(app: App) {
             // Also without an answer, because moderators have to know who may still be
             // in a call.
             let media = answered.then_some(media);
-            let done = correct(&app, media, &devices, &mut seen, &mut removing).await;
+            let done = correct(&app, media, &rooms, &mut seen, &mut removing).await;
             match done {
                 Ok(()) if enforcing_failed && answered => {
                     tracing::info!("calls are in line with permissions again");
@@ -105,7 +106,7 @@ pub async fn watch(app: App) {
                 }
             }
         }
-        let calls = list(&devices, &removing, app.keys.being_removed(), failures);
+        let calls = list(&rooms, &removing, app.keys.being_removed(), failures);
         let online = app.connections.people();
         if online.is_empty() {
             // Nobody to tell, so leave the database alone.
@@ -128,41 +129,58 @@ pub async fn watch(app: App) {
 }
 
 /// Corrects what people may do in calls, unless the media server is away, and finds who
-/// has to go.
+/// has to go. Then deletes the temporary channels that nobody uses any more.
 async fn correct(
     app: &App,
     media: Option<&Media>,
-    devices: &[Device],
+    rooms: &Rooms,
     seen: &mut calls::Seen,
     removing: &mut HashSet<(Uuid, Uuid)>,
 ) -> Result<()> {
-    let fixes = calls::find_fixes(app, devices).await;
+    let devices = &rooms.in_calls;
+    let fixes = calls::find_fixes(app, rooms).await;
     if let Ok(fixes) = &fixes {
         *removing = calls::being_removed(fixes);
     }
-    let Some(media) = media else { return fixes.map(|_| ()) };
+    let Some(media) = media else {
+        app.seats.forget();
+        return fixes.map(|_| ());
+    };
     let enforced = match fixes {
         Ok(fixes) => calls::enforce(media, fixes).await,
         Err(error) => Err(error),
     };
-    enforced.and(calls::end_removals(app, seen, devices).await)
+    let whispers = calls::end_whispers(app, media, &rooms.whispering).await;
+    let tidied = async {
+        calls::end_removals(app, seen, devices).await?;
+        temporary::delete_empty(app, seen, Instant::now()).await
+    };
+    enforced.and(whispers).and(tidied.await)
 }
 
 /// Everyone in a call. `removing` and `keyed` have to go: the first are still on the
 /// media server, and the second still have a call's keys.
 fn list(
-    devices: &[Device],
+    rooms: &Rooms,
     removing: &HashSet<(Uuid, Uuid)>,
     keyed: HashSet<(Uuid, Uuid)>,
     failures: u32,
 ) -> Calls {
     let mut calls = Calls::new();
-    for device in devices {
+    for device in &rooms.in_calls {
         let Some((user, _)) = device.owner() else { continue };
         // After a while without news, only those who have to go still matter.
         if failures < FAILURES_ALLOWED || removing.contains(&(device.channel_id, user)) {
             let people = calls.entry(device.channel_id).or_default();
             people.entry(user).or_default().sharing_screen |= device.sharing_screen;
+        }
+    }
+    for share in &rooms.sharing {
+        // Not someone in the call by itself.
+        if let Some((user, _)) = share.owner()
+            && let Some(person) = calls.get_mut(&share.channel_id).and_then(|c| c.get_mut(&user))
+        {
+            person.sharing_screen |= share.sharing_screen;
         }
     }
     for (channel, user) in removing.iter().copied().chain(keyed) {

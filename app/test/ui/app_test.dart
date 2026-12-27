@@ -152,7 +152,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(_field('Frames per second'), '144');
     await tester.enterText(_field('Picture height'), '1440');
+    await tester.ensureVisible(find.text('Notes'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Notes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share Notes'));
     await tester.pumpAndSettle();
     expect(calls.shared?.id, '7');
     expect(calls.sharedFrameRate, 144);
@@ -173,7 +177,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(_field(field), '0');
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Notes'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Notes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Share Notes'));
       await tester.pumpAndSettle();
       expect(calls.shared, isNull);
       expect(
@@ -192,6 +200,8 @@ void main() {
     await tester.tap(_button('Share screen'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Screen 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share Screen 1'));
     await tester.pumpAndSettle();
     expect(find.text('Sharing was not allowed.'), findsOneWidget);
     expect(find.text('Ana (you)'), findsOneWidget);

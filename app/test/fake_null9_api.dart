@@ -95,6 +95,9 @@ class FakeNull9Api implements Null9Api {
 
   /// Holds back every answer about a server until it completes.
   Completer<void>? holdServers;
+
+  /// Holds back every list of members until it completes.
+  Completer<void>? holdMembers;
   int pageSize = 50;
   int seq = 100;
   CallGrant grant = CallGrant(
@@ -186,7 +189,13 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
-  Future<void> signOut() async => _check('sign out');
+  Future<void> signOut() async {
+    _check('sign out');
+    await onSignOut?.call();
+  }
+
+  /// Runs before the server answers that the session is over.
+  Future<void> Function()? onSignOut;
 
   @override
   Future<Account> me() async {
@@ -211,6 +220,7 @@ class FakeNull9Api implements Null9Api {
   @override
   Future<List<Member>> members(String serverId) async {
     _check('members $serverId');
+    await holdMembers?.future;
     return memberList;
   }
 
@@ -585,6 +595,14 @@ class FakeNull9Api implements Null9Api {
     onProgress?.call(content.length);
     target.writeAsBytesSync(content);
   }
+
+  /// Answers at once, like a very fast connection.
+  @override
+  Future<void> testUpload(
+    int size,
+    Stream<List<int>> content, {
+    required Future<void> stopped,
+  }) async {}
 
   /// The content of each shared file, by its id.
   final Map<String, List<int>> contents = {};

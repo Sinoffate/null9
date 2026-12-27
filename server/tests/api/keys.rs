@@ -10,26 +10,26 @@ use crate::common::{Client, Live, PASSWORD, TestServer, text};
 
 #[path = "../../src/keys/group/clients.rs"]
 #[allow(dead_code)]
-mod clients;
+pub mod clients;
 
-struct Phone {
-    app: clients::App,
-    live: Live,
+pub struct Phone {
+    pub app: clients::App,
+    pub live: Live,
     channel: String,
     group: Value,
     list: Vec<Vec<u8>>,
 }
 
-fn bytes(value: &Value) -> Vec<u8> {
+pub fn bytes(value: &Value) -> Vec<u8> {
     BASE64_STANDARD.decode(text(value)).unwrap()
 }
 
-fn base64(bytes: impl AsRef<[u8]>) -> Value {
+pub fn base64(bytes: impl AsRef<[u8]>) -> Value {
     json!(BASE64_STANDARD.encode(bytes))
 }
 
 impl Phone {
-    async fn new(person: &Client, channel: &str) -> Self {
+    pub async fn new(person: &Client, channel: &str) -> Self {
         let sessions = person.get("/me/sessions").await.ok(200);
         let current = sessions.as_array().unwrap().iter().find(|s| s["current"] == true).unwrap();
         let app = clients::App::new(&format!("{}:{}", person.id, text(&current["id"])));
@@ -46,7 +46,7 @@ impl Phone {
         self.live.say(message).await;
     }
 
-    async fn join(&mut self) {
+    pub async fn join(&mut self) {
         let package = base64(self.app.package());
         self.say("call_join", json!({ "key_package": package })).await;
     }
@@ -71,7 +71,7 @@ impl Phone {
         message
     }
 
-    async fn create_group(&mut self) {
+    pub async fn create_group(&mut self) {
         let asked = self.hear_of("call_create_group").await;
         self.group = asked["group_id"].clone();
         let call = Call {
@@ -84,7 +84,7 @@ impl Phone {
     }
 
     /// Makes the change that the server asks for.
-    async fn commit(&mut self) {
+    pub async fn commit(&mut self) {
         let asked = self.hear_of("call_proposals").await;
         assert_eq!(asked["commit_after_ms"], 0);
         self.list = asked["proposals"].as_array().unwrap().iter().map(bytes).collect();
@@ -101,7 +101,11 @@ impl Phone {
         self.ready().await;
     }
 
-    async fn wait_for_welcome(&mut self) {
+    pub async fn leave(&mut self) {
+        self.say("call_leave", json!({})).await;
+    }
+
+    pub async fn wait_for_welcome(&mut self) {
         self.group = self.hear_of("call_wait").await["group_id"].clone();
         let welcome = self.hear_of("call_welcome").await;
         self.app.join(&bytes(&welcome["welcome"]));
@@ -290,6 +294,37 @@ async fn someone_who_deletes_their_account_leaves_the_call_and_its_saved_copy(db
     assert_ne!(anns.app.tag(), bobs.app.tag());
     let saved = saved_call(&server).await;
     assert!(saved.contains(&ann.id) && !saved.contains(&bob.id));
+}
+
+/// An app keeps its key when the server ends a sign-in, so that others still know it.
+#[sqlx::test]
+async fn a_device_comes_back_with_its_key_after_its_sign_in_was_ended(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let channel = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let (mut anns, mut bobs) = (Phone::new(&ann, &channel).await, Phone::new(&bob, &channel).await);
+    anns.join().await;
+    anns.create_group().await;
+    bobs.join().await;
+    anns.commit().await;
+    bobs.wait_for_welcome().await;
+    anns.hear_of("call_everyone_ready").await;
+
+    let elsewhere = server.sign_in("bob").await;
+    let session = bobs.app.name.split_once(':').unwrap().1.to_owned();
+    elsewhere.delete(&format!("/me/sessions/{session}")).await.ok(204);
+    anns.commit().await;
+    anns.hear_of("call_everyone_ready").await;
+
+    let mut again = Phone::new(&server.sign_in("bob").await, &channel).await;
+    assert_ne!(again.app.name, bobs.app.name);
+    again.app.signer = bobs.app.signer;
+    again.join().await;
+    anns.commit().await;
+    again.wait_for_welcome().await;
+    assert_eq!(anns.app.tag(), again.app.tag());
 }
 
 /// The saved copy of the only call, with everything in it that is base64 made readable.
