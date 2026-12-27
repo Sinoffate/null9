@@ -32,6 +32,13 @@ cmake -S . -B out && cmake --build out && out/share-sound-test
 It plays three tones: one as another program, one as Null9 and one as a program that Null9
 started. Only the first may be in what is recorded. "Share sound" runs it on GitHub.
 
+GitHub's Windows machines have no speaker, so there it only checks what needs none, and
+warns that nothing was recorded. After a change in `windows.cc` or `mixer.cc`, download
+`share-sound-test` from that run and start it on a Windows computer. It plays quietly for
+some seconds and ends with an error if anything of Null9 was recorded. On 27 December 2026
+it passed on a GitHub machine that had a virtual sound card for that one day: nothing of
+Null9 or its helper was in the recording.
+
 ## Limits
 
 - A program that records the computer's sound and plays it again, such as Voicemeeter or
