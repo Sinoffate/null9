@@ -31,6 +31,7 @@ use crate::{
     messages::Message,
     presence::Present,
     reactions,
+    typing::{self, News, Typing},
 };
 
 type State = axum::extract::State<App>;
@@ -85,6 +86,12 @@ enum ToApp {
         server_id: Uuid,
         #[serde(flatten)]
         present: Arc<Present>,
+    },
+    /// Someone else is typing, or stopped.
+    Typing {
+        user_id: Uuid,
+        #[serde(flatten)]
+        news: News,
     },
 }
 
@@ -176,6 +183,7 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
     // Listen before looking at anything, so that no change falls in between.
     let mut wakes = app.wakes.subscribe();
     let mut presence = app.presence.subscribe();
+    let mut typing = app.typing.subscribe();
     let hello = match time::timeout(PATIENCE, socket.recv()).await {
         Ok(Some(Ok(Frame::Text(text)))) => serde_json::from_str(&text).ok(),
         _ => None,
@@ -232,11 +240,15 @@ async fn run(app: App, caller: Caller, mut socket: WebSocket) {
                     Some(Ok(Frame::Close(_)) | Err(_)) | None => return Err(End::Gone),
                     Some(Ok(frame)) => {
                         heard = time::Instant::now();
-                        if let Frame::Text(text) = frame {
+                        if let Frame::Text(text) = frame
+                            && !typing::receive(&app, &feed.wire.caller, &text).await
+                        {
                             keys::receive(&app, &mut line, &text).await;
                         }
                     }
                 },
+                // Whoever is too slow for some of these misses nothing that lasts.
+                Ok(news) = typing.recv() => feed.show_typing(news).await?,
                 message = calls.recv() => match message {
                     Some(text) => feed.wire.send_frame(Frame::Text(text.into())).await?,
                     // Too slow for the call.
@@ -337,6 +349,17 @@ impl Feed {
             return Ok(());
         }
         self.wire.send(&ToApp::Presence { server_id, present: seen }).await
+    }
+
+    /// Goes to whoever would get the message, apart from the person's own devices.
+    async fn show_typing(&mut self, typing: Typing) -> Result<(), End> {
+        let Typing { server_id, user_id, news } = typing;
+        let can_view =
+            self.access.get(&server_id).is_some_and(|access| access.can_view(typing.channel_id()));
+        if user_id == self.wire.caller.user_id || !can_view {
+            return Ok(());
+        }
+        self.wire.send(&ToApp::Typing { user_id, news }).await
     }
 
     /// The newest event and the oldest one kept, for each server the person is in.

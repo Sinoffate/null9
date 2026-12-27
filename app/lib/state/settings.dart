@@ -80,6 +80,12 @@ class Settings extends ChangeNotifier {
   set showsRoleColours(bool shows) =>
       setChoice(_roleColours, shows ? null : false);
 
+  static const _typing = 'typing.shared';
+
+  /// Whether others see when this person is typing.
+  bool get sharesTyping => choice<bool>(_typing) ?? true;
+  set sharesTyping(bool shares) => setChoice(_typing, shares ? null : false);
+
   /// The themes that the person saved, oldest first.
   List<Look> get themes => _themes;
 

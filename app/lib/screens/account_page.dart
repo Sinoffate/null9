@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/host_info.dart';
 import '../api/null9_api.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 import '../theme/palette.dart';
 import 'delete_account.dart';
 import 'host_panel.dart';
@@ -12,9 +13,10 @@ import 'parts.dart';
 
 /// The person's account, who runs the server it is on, and the way to delete it.
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key, required this.session});
+  const AccountPage({super.key, required this.session, required this.settings});
 
   final Session session;
+  final Settings settings;
 
   @override
   State<AccountPage> createState() => _AccountPageState();
@@ -61,6 +63,20 @@ class _AccountPageState extends State<AccountPage> {
               '${account.username} on ${widget.session.address}',
               style: muted,
             ),
+            const SizedBox(height: 16),
+            ListenableBuilder(
+              listenable: widget.settings,
+              builder: (context, _) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show others when you are typing'),
+                subtitle: const Text(
+                  'People who can read the channel see your name while you '
+                  'type, but never the text. This is for this device only.',
+                ),
+                value: widget.settings.sharesTyping,
+                onChanged: (isOn) => widget.settings.sharesTyping = isOn,
+              ),
+            ),
             const SizedBox(height: 28),
             const PageHeading('About this server'),
             const SizedBox(height: 12),
@@ -89,11 +105,14 @@ class _AccountPageState extends State<AccountPage> {
       alignment: Alignment.topLeft,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView(
-          // Starts at the top when the way to delete the account opens.
-          key: ValueKey(_isDeleting),
-          padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
-          children: children,
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListView(
+            // Starts at the top when the way to delete the account opens.
+            key: ValueKey(_isDeleting),
+            padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
+            children: children,
+          ),
         ),
       ),
     );
