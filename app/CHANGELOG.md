@@ -74,6 +74,8 @@ The first version of the app, for testing calls between a few people.
 - Give roles a color. People's names have the color of their highest role that has one.
 - See who is in each voice channel, and who shares a screen there.
 - See who is talking, and change how loud each person is for you.
+- Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
+  watches is on a list that all of them can see, and you can take someone out of your share.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.

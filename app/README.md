@@ -155,10 +155,11 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
-- `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
+- `lib/sounds/` plays the sounds for muting, deafening and joining, past
+  the call and to the person only.
   `tones.dart` works out the built-in ones, so there are no sound files. People can pick
   another one or a WAV file of their own for each, which `own_sounds.dart` copies into the
-  app's folder on that device. None can be made silent alone, because hearing "mute" but not
+  app's folder on that device. Those for muting and deafening can't be made silent alone, because hearing "mute" but not
   "unmute" would mislead. Phones have none.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
@@ -247,7 +248,7 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
 there.
 
-The sounds for muting have a test that plays them, where PulseAudio runs:
+These sounds have a test that plays them, where PulseAudio runs:
 
 ```sh
 NULL9_TEST_PULSE=1 flutter test test/sounds
@@ -286,7 +287,7 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Four tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+Six tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
@@ -296,6 +297,13 @@ with `null9-server create-admin ann` first.
   18 people, and a Null9 server allows 20 at once and then one a minute.
 - `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,
   with a media server that shares its key and secret with the Null9 server.
+- `watch_share_test.dart` shares and watches with real pictures, in the call and outside it.
+  It needs the same as `private_call_test.dart`, and a screen of 1920 by 1080 with something
+  that moves. All of it signs up more people than a Null9 server allows at once, so parts of
+  it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
+- `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
+  picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
+  the packets, which needs root and `iptables`.
 - `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
   It needs the same.
 

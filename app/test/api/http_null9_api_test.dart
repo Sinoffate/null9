@@ -750,6 +750,23 @@ void main() {
     );
   });
 
+  test('asks for a place to watch, and which sign-in this is', () async {
+    answer = (request, _) => reply(request, 200, switch (request.method) {
+      'POST' => {'url': 'wss://a.example', 'room': 'c1', 'token': 't'},
+      _ => [
+        {'id': 'x', 'current': false},
+        {'id': 'y', 'current': true},
+      ],
+    });
+    final grant = await api.watchCall('c1');
+    expect((grant.url, grant.token), ('wss://a.example', 't'));
+    expect(await api.sessionId(), 'y');
+    expect(
+      [for (final (method, path, _, _) in requests) (method, path)],
+      [('POST', '/api/v1/channels/c1/watch'), ('GET', '/api/v1/me/sessions')],
+    );
+  });
+
   test('says who was in the way of a change', () async {
     answer = (request, _) => reply(request, 403, {
       'error': {

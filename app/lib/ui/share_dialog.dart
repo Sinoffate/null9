@@ -31,6 +31,7 @@ class ShareDialog extends StatefulWidget {
     required this.calls,
     this.limits = const ShareLimits(),
     this.limitsInWords,
+    this.channelName,
     this.sendTest,
   });
 
@@ -39,6 +40,9 @@ class ShareDialog extends StatefulWidget {
 
   /// What the server allows. Null if it has no limit.
   final String? limitsInWords;
+
+  /// Where the share goes. Null in a test call, where only those in it can watch.
+  final String? channelName;
 
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
@@ -276,6 +280,21 @@ class _ShareDialogState extends State<ShareDialog> {
                 problem,
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
+            if (widget.channelName case final name?) ...[
+              const SizedBox(height: 16),
+              Row(
+                spacing: 10,
+                children: [
+                  const Icon(Icons.visibility_outlined, size: 20),
+                  Expanded(
+                    child: Text(
+                      'Anyone who may join $name can watch, also without '
+                      'joining voice. You see everyone who watches.',
+                    ),
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 12),
             Semantics(
               container: true,

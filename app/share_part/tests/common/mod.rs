@@ -28,6 +28,8 @@ use tokio::runtime::Handle;
 use tokio::time::{sleep, timeout};
 
 pub const NAME: &str = "user:session:share";
+/// What the picture must be called, so that viewers know its key.
+pub const TRACK: &str = "watch:group";
 pub const FIRST: [u8; 32] = [1; 32];
 pub const SECOND: [u8; 32] = [2; 32];
 
@@ -99,6 +101,11 @@ pub fn token(room: &str, name: &str, grants: VideoGrants) -> String {
         .with_grants(VideoGrants { room_join: true, room: room.into(), ..grants })
         .to_jwt()
         .unwrap()
+}
+
+/// The command to connect, with a picture that has the name `TRACK`.
+pub fn to_server(token: impl Into<String>) -> Value {
+    json!({ "connect": { "address": server(), "token": token.into(), "track": TRACK } })
 }
 
 /// What the Null9 server gives a share part.
@@ -177,7 +184,7 @@ impl App {
     pub fn connect(room: &str) -> Self {
         let mut app = Self::start();
         app.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
-        app.say(json!({ "connect": { "address": server(), "token": share_token(room) } }));
+        app.say(to_server(share_token(room)));
         app.expect(json!({ "is": "connected" }));
         app
     }
@@ -412,6 +419,17 @@ impl Viewer {
             }
         }
         count
+    }
+
+    /// What the pictures of the share part are called.
+    pub fn names(&self) -> Vec<String> {
+        self.room
+            .remote_participants()
+            .get(&NAME.to_string().into())
+            .iter()
+            .flat_map(|person| person.track_publications().into_values())
+            .map(|publication| publication.name())
+            .collect()
     }
 
     pub fn sees_the_share(&self) -> bool {

@@ -27,8 +27,8 @@ use tungstenite::handshake::server::{Request, Response};
 use tungstenite::{Message, WebSocket, accept_hdr};
 
 use common::{
-    App, FIRST, NAME, SECOND, TONES, Viewer, hex, room, server, share_token, token,
-    token_with_sound,
+    App, FIRST, NAME, SECOND, TONES, TRACK, Viewer, hex, room, server, share_token, to_server,
+    token, token_with_sound,
 };
 
 const PASSWORD: &str = "0123456789abcdef0123456789abcdef";
@@ -380,7 +380,7 @@ fn started(how: How) -> (App, Obs) {
 /// Puts a stream in a call, with the first key in use.
 fn share(app: &mut App, room: &str) {
     app.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
-    app.say(json!({ "connect": { "address": server(), "token": share_token(room) } }));
+    app.say(to_server(share_token(room)));
     app.expect(json!({ "is": "connected" }));
     app.say(json!({ "use": { "slot": 0 } }));
 }
@@ -414,7 +414,7 @@ async fn only_those_with_the_key_see_the_stream() {
 fn share_with_sound(app: &mut App, token: String) {
     app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
     app.say(json!({ "connect":
-        { "address": server(), "token": token, "sound": SOUND_NAME } }));
+        { "address": server(), "token": token, "track": TRACK, "sound": SOUND_NAME } }));
     app.expect(json!({ "is": "connected" }));
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
@@ -435,8 +435,8 @@ async fn the_sound_goes_along_with_a_key_of_its_own() {
     removed.hears_more(&mut app).await;
     let noise = sees.noise.load(Relaxed);
     let names = hears.tracks();
-    assert_eq!(names[0].0, TrackSource::Screenshare);
-    assert_eq!(names[1], (TrackSource::ScreenshareAudio, SOUND_NAME.to_string()));
+    assert_eq!(names[1], (TrackSource::Screenshare, TRACK.to_string()));
+    assert_eq!(names[0], (TrackSource::ScreenshareAudio, SOUND_NAME.to_string()));
 
     let new = json!({ "slot": 1, "key": hex(SECOND), "sound": hex(NEXT_SOUND) });
     app.say(json!({ "key": new }));
@@ -583,7 +583,7 @@ fn sends_nothing_when_the_media_server_wants_other_sound() {
         let (mut app, _obs) = started(NORMAL);
         app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
         app.say(json!({ "connect":
-            { "address": address, "token": token_with_sound(&room), "sound": SOUND_NAME } }));
+            { "address": address, "token": token_with_sound(&room), "track": TRACK, "sound": SOUND_NAME } }));
         app.expect(json!({ "is": "connected" }));
         app.say(json!({ "use": { "slot": 0 } }));
         app.expect(report);
@@ -645,7 +645,7 @@ async fn sends_nothing_without_a_key() {
     let room = room();
     let watcher = Viewer::join(&room, "watcher", &[]).await;
     let (mut app, _obs) = started(NORMAL);
-    app.say(json!({ "connect": { "address": server(), "token": share_token(&room) } }));
+    app.say(to_server(share_token(&room)));
     app.expect(json!({ "is": "connected" }));
     app.wait(3).await;
     assert_eq!(watcher.packets().await, 0);
@@ -864,7 +864,11 @@ fn takes_commands_only_in_order() {
         vec![receive.clone(), open.clone(), open.clone()],
         // No key or token before there is a stream.
         vec![receive.clone(), json!({ "key": { "slot": 0, "key": hex(FIRST) } })],
-        vec![receive, open, json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "t" } })],
+        vec![
+            receive,
+            open,
+            json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "t", "track": "w" } }),
+        ],
     ] {
         let mut app = App::start_with(|command| command);
         let (last, before) = commands.split_last().unwrap();

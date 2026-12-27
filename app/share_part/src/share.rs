@@ -310,12 +310,14 @@ impl Share {
         }
     }
 
-    /// Connects, and sends until the connection ends or `closing` says so. The sound of a
-    /// stream goes along if there is a name for its track, and the token allows it.
+    /// Connects, and sends a picture called `track` until the connection ends or `closing` says
+    /// so. The sound of a stream goes along if there is a name for its track, and the token
+    /// allows it.
     pub async fn connect(
         &self,
         address: &str,
         token: &Token,
+        track: &str,
         sound: Option<&str>,
         mut closing: oneshot::Receiver<()>,
     ) -> Ended {
@@ -335,7 +337,7 @@ impl Share {
             _ = &mut closing => return Ended::Closed,
         };
         let ended = tokio::select! {
-            ended = self.send(&room, sound, events) => ended,
+            ended = self.send(&room, track, sound, events) => ended,
             _ = &mut closing => Ended::Closed,
         };
         {
@@ -355,6 +357,7 @@ impl Share {
     async fn send(
         &self,
         room: &Room,
+        name: &str,
         sound: Option<&str>,
         mut events: UnboundedReceiver<RoomEvent>,
     ) -> Ended {
@@ -366,7 +369,7 @@ impl Share {
         // When the person may not speak, only the picture goes out.
         let sound = sound.filter(|_| may_send_sound(room));
         let (track, mut sound) = tokio::select! {
-            published = self.publish(room, sound) => match published {
+            published = self.publish(room, name, sound) => match published {
                 Ok(tracks) => tracks,
                 Err(end) => return end,
             },
@@ -419,6 +422,7 @@ impl Share {
     async fn publish(
         &self,
         room: &Room,
+        name: &str,
         sound: Option<&str>,
     ) -> Result<(LocalVideoTrack, Option<SoundTrack>), Ended> {
         let (size, limits, is_stream) = {
@@ -433,7 +437,7 @@ impl Share {
             NativeVideoSource::new(VideoResolution { width, height }, true)
         };
         let track =
-            LocalVideoTrack::create_video_track("share", RtcVideoSource::Native(source.clone()));
+            LocalVideoTrack::create_video_track(name, RtcVideoSource::Native(source.clone()));
         let options = TrackPublishOptions {
             source: TrackSource::Screenshare,
             video_codec: if is_stream { VideoCodec::H264 } else { VideoCodec::VP8 },

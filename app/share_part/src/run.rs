@@ -101,10 +101,10 @@ impl Session {
                         return Some(Why::NotUnderstood);
                     }
                 }
-                (Command::Connect { address, token, sound }, Some(share))
+                (Command::Connect { address, token, track, sound }, Some(share))
                     if share.has_picture() && (sound.is_none() || share.is_stream()) =>
                 {
-                    self.connect(address, token, sound);
+                    self.connect(address, token, track, sound);
                 }
                 (Command::Key { slot, key, sound }, Some(share)) if share.has_picture() => {
                     if !share.set_keys(slot, &key, sound.as_ref()) {
@@ -171,7 +171,13 @@ impl Session {
     }
 
     /// Connects to the media server, once any connection before this one is closed.
-    fn connect(self: &Arc<Self>, address: String, token: Token, sound: Option<String>) {
+    fn connect(
+        self: &Arc<Self>,
+        address: String,
+        token: Token,
+        track: String,
+        sound: Option<String>,
+    ) {
         let mut connection = lock(&self.connection);
         let before = connection.take();
         let session = self.clone();
@@ -182,7 +188,7 @@ impl Session {
                 let _ = task.await;
             }
             let Some(share) = session.share.get() else { return };
-            match share.connect(&address, &token, sound.as_deref(), closing).await {
+            match share.connect(&address, &token, &track, sound.as_deref(), closing).await {
                 Ended::Closed => {}
                 Ended::Lost => session.tell(&Report::Lost),
                 Ended::Wrong(why) => session.tell(&Report::Ended { why }),

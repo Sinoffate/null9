@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../call/watching.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
 import '../notifications/app_notifications.dart';
@@ -38,10 +39,12 @@ import 'timeline_view.dart';
 import 'voice_pages.dart';
 import 'verified_page.dart';
 import 'voice_view.dart';
+import 'watching_view.dart';
+import 'share_viewers.dart';
 import 'who_is_here.dart';
 
 /// What takes the place of the channel.
-enum _Pane { channel, threads, search, settings, server }
+enum _Pane { channel, threads, search, settings, server, watching }
 
 /// Servers, channels and what is open in them.
 class HomeScreen extends StatefulWidget {
@@ -76,7 +79,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// What is open in the server's settings. On a phone, null shows the list.
   ServerPlace? _serverPlace;
 
+  /// The share on screen, of those that this person watches. Null for the newest one.
+  int? _watchedId;
+
   Session get _session => widget.session;
+  Watching get _watching => _session.calls.watching;
   Hotkeys? get _hotkeys => widget.app.hotkeys;
 
   late final StreamSubscription<Message> _fromNotifications;
@@ -98,17 +105,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+    _watching.state.addListener(_onWatching);
     _volumes = CallVolumes(_session.calls, widget.settings);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _watching.state.removeListener(_onWatching);
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
     _volumes.dispose();
     super.dispose();
+  }
+
+  /// The last share is closed, so there is something else to look at again.
+  void _onWatching() {
+    final hasSome = _watching.state.value.watched.isNotEmpty;
+    if (_pane == _Pane.watching) {
+      setState(() => _pane = hasSome ? _Pane.watching : _Pane.channel);
+    }
   }
 
   @override
@@ -213,6 +230,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _showChannel();
   }
 
+  void _watch(String channelId, String userId) {
+    bool isIt(WatchedShare one) =>
+        one.channelId == channelId &&
+        one.userId == userId &&
+        one.phase != WatchPhase.ended;
+    if (!_watching.state.value.watched.any(isIt)) {
+      _watching.watch(channelId, userId);
+    }
+    setState(() {
+      _watchedId = _watching.state.value.watched.where(isIt).firstOrNull?.id;
+      _pane = _Pane.watching;
+    });
+  }
+
+  void _openWatched() => setState(() {
+    _watchedId = null;
+    _pane = _Pane.watching;
+  });
+
+  /// The share on screen. Null while it shows something else.
+  WatchedShare? get _shownShare {
+    if (_pane != _Pane.watching) return null;
+    final all = _watching.state.value.watched;
+    return all.where((one) => one.id == _watchedId).firstOrNull ??
+        all.lastOrNull;
+  }
+
   void _openSettings({required bool isPhone}) => setState(() {
     _pane = _Pane.settings;
     _settingsPage = isPhone ? null : settingsPages.first;
@@ -287,6 +331,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.app,
       widget.updates,
       _session.voice,
+      _watching.state,
     ]),
     // With large text, several of them would push everything else off a phone.
     builder: (context, _) => ConstrainedBox(
@@ -316,6 +361,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
                 child: CallEnded(session: _session, onGoBack: _goBackToCall),
               ),
+            ViewerQuestion(session: _session),
+            // Beside the picture it says so in place of it.
+            if (_pane != _Pane.watching)
+              for (final share in _watching.state.value.watched)
+                if (share.phase == WatchPhase.ended)
+                  if (noteOf(
+                        share,
+                        isInCall: _session.callChannel?.id == share.channelId,
+                      )
+                      case final note?)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                      child: Note(
+                        icon: Icons.monitor,
+                        text: ['${screenOf(share)}: ', note.title].join(),
+                        action: OutlinedButton(
+                          onPressed: () => _watching.close(share),
+                          child: const Text('Close'),
+                        ),
+                      ),
+                    ),
             BlockedNotes(session: _session),
             TrustNote(checks: _session.codeChecks),
             if (widget.updates.hasNews)
@@ -465,6 +531,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   /// What is open instead of a channel. Null on a phone for the list of
   /// settings, which takes the place of the channels.
   Widget? _paneView({required bool isPhone}) {
+    if (_shownShare case final share?) {
+      return WatchingView(
+        key: ValueKey(share.id),
+        session: _session,
+        settings: widget.settings,
+        share: share,
+        onSelected: (other) => setState(() => _watchedId = other.id),
+        onBack: isPhone ? _back : null,
+      );
+    }
     final name = _session.server?.name ?? '';
     final page = _settingsPage ?? (isPhone ? null : settingsPages.first);
     final place = _session.server == null ? null : _serverPlace;
@@ -592,6 +668,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           CallBar(
             session: _session,
             onOpen: _openCall,
+            onWatch: _openWatched,
             isPhone: true,
             isCallOpen:
                 !isList &&
@@ -620,6 +697,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         (hasThread && isThreadBeside ? threadWidth : 0);
     final mayHavePeople =
         _session.server != null &&
+        // The viewers stand there.
+        !(_pane == _Pane.watching && areViewersShown(widget.settings)) &&
         _pane != _Pane.settings &&
         _pane != _Pane.server &&
         peopleRoom >= PeopleSidebar.minWidth;
@@ -655,7 +734,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       onSettings: () => _openServerSettings(isPhone: false),
                     ),
             ),
-            CallBar(session: _session, onOpen: _openCall),
+            CallBar(
+              session: _session,
+              onOpen: _openCall,
+              onWatch: _openWatched,
+            ),
           ],
         ),
       ),
@@ -732,6 +815,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             session: _session,
             openCall: _openCall,
             openVerified: _openVerified,
+            watch: _watch,
+            openWatched: _openWatched,
             child: LeftBehindQuestion(
               session: _session,
               child: LayoutBuilder(

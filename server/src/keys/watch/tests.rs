@@ -239,6 +239,10 @@ fn ended(reason: WatchEnd) -> WatchSay {
     WatchSay::WatchEnded { reason }
 }
 
+fn offers(heard: &[(u64, Uuid, WatchSay)]) -> bool {
+    heard.iter().any(|(_, _, say)| matches!(say, WatchSay::WatchOffer { .. }))
+}
+
 fn everyone_ready(epoch: u64) -> WatchSay {
     WatchSay::WatchEveryoneReady { epoch }
 }
@@ -586,16 +590,47 @@ fn asking_again_starts_over() {
 
     // His app lost its keys. He is out before he comes back in.
     world.drop_line(bob);
+    world.hear(sharer);
     let third = world.ask(bob, group);
     assert!(!world.watching.is_viewer(bob, world.channel));
-    world.let_in(sharer, group, &[third]);
+    // The sharer hears of him only then, because its app forgets everything about a device
+    // that it takes out.
+    assert!(!offers(&world.heard));
     world.commit(sharer, group);
     assert_eq!(world.members(group), set([sharer]));
+    assert!(offers(&world.heard));
+    world.let_in(sharer, group, &[third]);
     world.wait(2);
     world.commit(sharer, group);
     world.follow(bob);
     assert_eq!(world.members(group), set([sharer, bob]));
     assert_eq!(world.apps[&bob].tag(), world.apps[&sharer].tag());
+}
+
+#[test]
+fn someone_who_asks_again_before_they_are_out_can_give_up() {
+    let (mut world, sharer, group) = World::new();
+    let bob = someone();
+    world.watch(sharer, group, &[bob]);
+    world.wait(3);
+    world.drop_line(bob);
+    world.hear(sharer);
+    world.ask(bob, group);
+    // The sharer never heard of the offer, also not after a lost connection.
+    world.drop_line(sharer);
+    world.enter(sharer);
+    let back = world.resume(sharer, group);
+    let line = world.lines[&sharer];
+    world.heard.extend(back.into_iter().map(|say| (line, group, say)));
+    assert!(!offers(&world.heard));
+    let line = world.lines[&bob];
+    world.watching.leave(line, bob, group, world.now).unwrap();
+    world.deliver();
+    let ended = WatchSay::WatchOfferEnded { device: bob.to_string() };
+    assert!(world.heard.iter().all(|(_, _, say)| *say != ended));
+    world.commit(sharer, group);
+    assert_eq!(world.members(group), set([sharer]));
+    assert!(!offers(&world.heard));
 }
 
 #[test]

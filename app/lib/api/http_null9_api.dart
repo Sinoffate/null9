@@ -683,6 +683,22 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<ShareGrant> watchCall(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/watch'),
+    ShareGrant.fromJson,
+  );
+
+  @override
+  Future<String> sessionId() async {
+    final all = await readAnswers(
+      _ask('GET', '/me/sessions'),
+      (json) => (id: json['id'] as String, isThis: json['current'] == true),
+    );
+    final here = all.where((one) => one.isThis).firstOrNull;
+    return here?.id ?? (throw ApiException.notNull9);
+  }
+
+  @override
   Future<void> testUpload(
     int size,
     Stream<List<int>> content, {

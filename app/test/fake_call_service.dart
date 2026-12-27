@@ -6,6 +6,45 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/call/watching.dart';
+
+/// Remembers what the person asked for, and shows what a test says.
+class FakeWatching implements Watching {
+  @override
+  final ValueNotifier<WatchState> state = ValueNotifier(const WatchState());
+
+  WatchServer? server;
+
+  /// What was asked for, such as `watch channel person`.
+  final asked = <String>[];
+  String? code;
+  final takenOutBy = <String>{};
+
+  @override
+  void use(WatchServer? server) => this.server = server;
+  @override
+  void watch(String channelId, String userId) =>
+      asked.add('watch $channelId $userId');
+  @override
+  bool canWatch(String channelId, String userId) =>
+      !takenOutBy.contains(userId) &&
+      (server?.sharesOf(channelId, userId).isNotEmpty ?? false);
+  @override
+  void tryAgain(WatchedShare share) => asked.add('try again ${share.id}');
+  @override
+  void watchAnyway(WatchedShare share) => asked.add('anyway ${share.id}');
+  @override
+  void close(WatchedShare share) => asked.add('close ${share.id}');
+  @override
+  Widget pictureOf(WatchedShare share) => Text('picture ${share.id}');
+  @override
+  void answer(ShareDevice device, {required bool mayWatch}) =>
+      asked.add('answer ${device.identity} $mayWatch');
+  @override
+  void takeOut(String userId) => asked.add('take out $userId');
+  @override
+  String? personCode(ShareDevice device) => code;
+}
 
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
@@ -18,6 +57,9 @@ class FakeCallService implements CallService {
 
   @override
   final ShareSupport shareSupport;
+
+  @override
+  final FakeWatching watching = FakeWatching();
 
   int leaveCount = 0;
   CallAccess? joined;
