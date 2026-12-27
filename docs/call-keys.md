@@ -227,9 +227,10 @@ Set LiveKit up like this:
 ## Sharing from a separate part
 
 This is the design for [#216](https://github.com/Sinoffate/null9/issues/216). The program is
-in [app/share_part](../app/share_part/README.md). On Linux under Wayland, a small
-program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
-kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
+in [app/share_part](../app/share_part/README.md). On Linux under Wayland, and
+on Windows with the encoder of the graphics card, a small program of our own, the **share
+part**, captures the screen and sends it with LiveKit's Rust kit
+([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
 device that is in the call already.
 
 **The share part gets the least it needs:** the key for its own pictures and a token that
@@ -259,8 +260,10 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
   the key of a share that this device started. They never try a voice key on them.
 - Apps show the share under the device it belongs to, and never list the connection as
   someone in the call. If its device is not in the group, they play nothing from it.
-- A share from the Flutter kit, as on Windows, stays on the device's own connection. It has
-  the same kind of key, and never the voice key.
+- On Windows, the share part shares when the graphics card has an encoder that works, unless
+  the person chose the processor. If it can't capture, the Flutter kit shares instead.
+- A share from the Flutter kit stays on the device's own connection. It has the same kind of
+  key, and never the voice key.
 
 ### Its token
 

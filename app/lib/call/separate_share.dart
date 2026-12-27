@@ -4,13 +4,14 @@ import 'call_access.dart';
 import 'call_service.dart';
 import 'media_keys.dart';
 import 'share_part.dart';
+import 'share_support.dart';
 
 /// One share by a program of its own, from choosing to its end. See "Sharing from a
 /// separate part" in `docs/call-keys.md`.
 class SeparateShare {
   /// Takes over a program that has just started. [_askForPlace] gives null when the server
   /// has no place for it right now, and throws a [CallException] when this person may not
-  /// share. [_onChanged] runs when [isEncrypted] or [height] may have changed, and
+  /// share. [_onChanged] runs when [isEncrypted], [height] or [encoder] may have changed, and
   /// [_onProblem] with what to change in OBS.
   SeparateShare({
     required this.name,
@@ -65,6 +66,9 @@ class SeparateShare {
   int? get height => _height;
   int? _height;
 
+  /// What encodes the pictures now. Null for a stream, which OBS encodes.
+  ShareEncoder? get encoder => _isStream ? null : _part.encoder;
+
   /// Whether pictures go out, encrypted. The program has seen that itself.
   bool get isEncrypted {
     final keys = _keys;
@@ -78,11 +82,18 @@ class SeparateShare {
   /// they ended it themselves.
   Future<String?> get ended => _ended.future;
 
-  /// Lets the person choose. False if they chose nothing, or it was stopped meanwhile. It
-  /// sends nothing before [use].
-  Future<bool> start(PartLimits limits) async {
+  /// Captures [source] and encodes it with [encoder]. Without a source, it lets the person
+  /// choose. False if there is nothing to share, or it was stopped meanwhile. It sends
+  /// nothing before [use].
+  Future<bool> start(
+    PartLimits limits, {
+    PartSource? source,
+    EncoderChoice? encoder,
+  }) async {
     _limits = limits;
-    return _begin(await _part.choose(name, limits));
+    return _begin(
+      await _part.choose(name, limits, source: source, encoder: encoder),
+    );
   }
 
   /// Waits for OBS to stream to this [port] with this [password]. False if it was stopped
@@ -230,6 +241,8 @@ class SeparateShare {
           'New viewers wait long for the picture. In OBS, set Keyframe '
           'Interval to 1 s.',
         );
+      case ShareReport.otherEncoder:
+        break;
     }
     _onChanged();
   }

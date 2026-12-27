@@ -19,6 +19,7 @@ import 'package:livekit_client/livekit_client.dart'
 import 'package:livekit_client/src/audio/audio_frame_capture.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/watch_connection.dart';
 import 'package:null9/call/watching.dart';
@@ -133,10 +134,14 @@ void main() {
     }
   });
 
-  Future<WatchPerson> person({bool withSharePart = false}) async {
+  Future<WatchPerson> person({
+    bool withSharePart = false,
+    String? onCard,
+  }) async {
     final one = await WatchPerson.start(
       await call.person(),
       withSharePart: withSharePart,
+      onCard: onCard,
     );
     people.add(one);
     return one;
@@ -144,9 +149,10 @@ void main() {
 
   Future<WatchPerson> inCall({
     bool withSharePart = false,
+    String? onCard,
     NoiseSuppression? noise,
   }) async {
-    final one = await person(withSharePart: withSharePart);
+    final one = await person(withSharePart: withSharePart, onCard: onCard);
     if (noise != null) await one.service.setNoiseSuppression(noise);
     await one.join(call.channel);
     await until(
@@ -588,6 +594,45 @@ void main() {
     );
     expect(viewer.watched.hasPicture, isFalse);
     expect(sharer.own, isNull);
+  });
+
+  group('the encoder of a graphics card', () {
+    ShareEncoder? encoderOf(WatchPerson one) =>
+        one.service.state.value.shareEncoder;
+
+    testWidgets('sends the share, and the processor takes over', (
+      tester,
+    ) async {
+      final viewer = await inCall();
+      final sharer = await inCall(onCard: cardFor(15));
+      expect(await sharer.service.shareEncoders(), [ShareEncoder.nvenc]);
+      await sharer.share();
+      expect(encoderOf(sharer), ShareEncoder.nvenc);
+      await viewer.watch(sharer, call.channel);
+      await until(
+        'the processor takes over',
+        () => encoderOf(sharer) == ShareEncoder.processor,
+      );
+      await until(
+        'it is sent again',
+        () => sharer.service.state.value.shares.single.isEncrypted,
+      );
+      await viewer.sees(sharer);
+      expect(sharer.service.state.value.shareNotice, isNull);
+      await sharer.service.stopShare();
+      expect(sharer.service.state.value.shares, isEmpty);
+    }, skip: sharePart == null);
+
+    testWidgets('leaves the share to the kit if it can not capture', (
+      tester,
+    ) async {
+      final viewer = await inCall();
+      final sharer = await inCall(onCard: cardThatFails());
+      await sharer.share();
+      expect(encoderOf(sharer), ShareEncoder.processor);
+      expect(sharer.service.state.value.shareNotice, isNull);
+      await viewer.watch(sharer, call.channel);
+    });
   });
 
   group('the share part', () {

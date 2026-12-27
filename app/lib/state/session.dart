@@ -1426,6 +1426,7 @@ class Session extends ChangeNotifier {
     required int frameRate,
     int? height,
     int? maxKbps,
+    EncoderChoice encoder = const EncoderChoice(),
   }) async {
     final serverId = _serverOf(channel.id);
     if (serverId == null) return null;
@@ -1440,6 +1441,7 @@ class Session extends ChangeNotifier {
       frameRate: frameRate,
       height: height,
       maxKbps: maxKbps,
+      encoder: encoder,
     );
   }
 

@@ -88,6 +88,7 @@ void main() {
           hasSharePart: isThere,
         );
         expect(support.streams, isThere && system != 'android');
+        expect(support.encodesOnCard, isThere && system == 'windows');
       }
     }
   });

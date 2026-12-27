@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../call/share_support.dart';
 import '../call/watching.dart' hide Watching;
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
@@ -41,6 +42,33 @@ Future<void> attemptCall(
 }
 
 const _shareSound = 'share.sound';
+const _shareEncoder = 'share.encoder';
+const _sharePreset = 'share.preset';
+
+/// What the person chose last time.
+EncoderChoice encoderIn(Settings settings) {
+  final name = settings.choice<String>(_shareEncoder);
+  final preset = settings.choice<int>(_sharePreset);
+  return EncoderChoice(
+    ShareEncoder.values.asNameMap()[name] ?? ShareEncoder.automatic,
+    (preset ?? EncoderChoice.bestPreset).clamp(1, EncoderChoice.bestPreset),
+  );
+}
+
+/// Offers [choice] again next time. Null changes nothing.
+void keepEncoder(Settings settings, EncoderChoice? choice) {
+  if (choice == null) return;
+  final EncoderChoice(:encoder, :preset) = choice;
+  settings
+    ..setChoice(
+      _shareEncoder,
+      encoder == ShareEncoder.automatic ? null : encoder.name,
+    )
+    ..setChoice(
+      _sharePreset,
+      preset == EncoderChoice.bestPreset ? null : preset,
+    );
+}
 
 Future<void> pickShare(
   BuildContext context,
@@ -56,6 +84,7 @@ Future<void> pickShare(
       channelName: session.callChannel?.name,
       offersStream: session.calls.shareSupport.streams,
       startsWithSound: settings.choice<bool>(_shareSound) ?? false,
+      startsWithEncoder: encoderIn(settings),
       sendTest: session.api.testUpload,
     ),
   );
@@ -75,6 +104,7 @@ Future<void> pickShare(
   if (choice.withSound case final withSound?) {
     settings.setChoice(_shareSound, withSound ? true : null);
   }
+  keepEncoder(settings, choice.encoder);
   await attemptCall(
     context,
     () => session.calls.startShare(
@@ -83,6 +113,7 @@ Future<void> pickShare(
       height: choice.height,
       maxKbps: choice.maxKbps,
       withSound: choice.withSound ?? false,
+      encoder: choice.encoder ?? const EncoderChoice(),
     ),
   );
 }

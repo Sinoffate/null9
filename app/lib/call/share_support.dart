@@ -1,5 +1,43 @@
 import 'dart:math';
 
+/// What encodes a share.
+enum ShareEncoder {
+  /// The best that works.
+  automatic,
+
+  /// NVIDIA's own.
+  nvenc,
+
+  /// The one that Windows has for an AMD or Intel graphics card.
+  card,
+
+  processor,
+}
+
+/// What should encode a share. If it does not work, the next best does it.
+class EncoderChoice {
+  const EncoderChoice([
+    this.encoder = ShareEncoder.automatic,
+    this.preset = bestPreset,
+  ]);
+
+  final ShareEncoder encoder;
+
+  /// How much work NVENC puts into each picture, from 1 to [bestPreset]. NVIDIA calls them
+  /// P1 to P7, but P6 and P7 give the same pictures as P5 here.
+  final int preset;
+  static const bestPreset = 5;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EncoderChoice &&
+      other.encoder == encoder &&
+      other.preset == preset;
+
+  @override
+  int get hashCode => Object.hash(encoder, preset);
+}
+
 /// What this computer can share.
 class ShareSupport {
   const ShareSupport({
@@ -9,10 +47,12 @@ class ShareSupport {
     this.desktopOffers = false,
     this.sound = false,
     this.streams = false,
+    this.encodesOnCard = false,
   });
 
   /// Works it out from the operating system and its environment variables. With
-  /// [hasSharePart], the program that shares under Wayland and takes streams is there.
+  /// [hasSharePart], the program that shares under Wayland, encodes on the
+  /// graphics card under Windows and takes streams is there.
   factory ShareSupport.detect({
     required String operatingSystem,
     required Map<String, String> environment,
@@ -29,6 +69,7 @@ class ShareSupport {
           windows: true,
           sound: int.parse(build ?? '0') >= 19041,
           streams: hasSharePart,
+          encodesOnCard: hasSharePart,
         );
       case 'linux':
         final isWayland =
@@ -62,6 +103,9 @@ class ShareSupport {
 
   /// Whether OBS can stream through this app.
   final bool streams;
+
+  /// Whether a share can use the encoder of the graphics card, if there is one.
+  final bool encodesOnCard;
 }
 
 /// Reads a typed frame rate, or returns null if it is not a whole number from 1

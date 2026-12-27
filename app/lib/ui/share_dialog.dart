@@ -7,6 +7,14 @@ import '../call/share_support.dart';
 import '../share_check/share_advice.dart';
 import '../share_check/upload_check.dart';
 
+/// The name of [encoder] for people.
+String encoderName(ShareEncoder encoder) => switch (encoder) {
+  ShareEncoder.automatic => 'Automatic',
+  ShareEncoder.nvenc => 'NVIDIA NVENC',
+  ShareEncoder.card => 'AMD or Intel graphics',
+  ShareEncoder.processor => 'Processor',
+};
+
 class ShareChoice {
   const ShareChoice(
     this.source,
@@ -14,6 +22,7 @@ class ShareChoice {
     this.height, {
     this.maxKbps,
     this.withSound,
+    this.encoder,
   });
 
   final ShareSource source;
@@ -28,6 +37,9 @@ class ShareChoice {
 
   /// Whether the sound goes along. Null when the person was not asked.
   final bool? withSound;
+
+  /// What should encode it. Null when the person was not asked.
+  final EncoderChoice? encoder;
 }
 
 /// Asks what to share, how large, and at how many frames per second.
@@ -42,6 +54,7 @@ class ShareDialog extends StatefulWidget {
     this.limitsInWords,
     this.channelName,
     this.startsWithSound,
+    this.startsWithEncoder,
     this.offersStream = false,
     this.sendTest,
     this.title = 'Share your screen',
@@ -61,6 +74,9 @@ class ShareDialog extends StatefulWidget {
 
   /// Whether the sound is on at first. Null in a test call, which can't share it.
   final bool? startsWithSound;
+
+  /// The encoder that is chosen at first. Null in a test call, which can't choose.
+  final EncoderChoice? startsWithEncoder;
 
   /// Whether to offer [ShareSource.obs] too.
   final bool offersStream;
@@ -92,6 +108,13 @@ class _ShareDialogState extends State<ShareDialog> {
   late bool _withSound = widget.startsWithSound ?? false;
   String? _problem;
 
+  /// Those of the graphics card that work here.
+  List<ShareEncoder> _encoders = const [];
+  late ShareEncoder _encoder =
+      widget.startsWithEncoder?.encoder ?? ShareEncoder.automatic;
+  late int _preset =
+      widget.startsWithEncoder?.preset ?? EncoderChoice.bestPreset;
+
   /// The check that is running.
   UploadCheck? _check;
   UploadSpeed? _upload;
@@ -102,6 +125,7 @@ class _ShareDialogState extends State<ShareDialog> {
     super.initState();
     widget.calls.state.addListener(_watchCall);
     _load();
+    _loadEncoders();
     _checkUpload();
   }
 
@@ -129,6 +153,35 @@ class _ShareDialogState extends State<ShareDialog> {
     }
   }
 
+  Future<void> _loadEncoders() async {
+    if (widget.startsWithEncoder == null) return;
+    final encoders = await widget.calls.shareEncoders();
+    if (!mounted) return;
+    setState(() {
+      _encoders = encoders;
+      _advise();
+    });
+  }
+
+  /// The chosen encoder can be missing, for example without the card that had it.
+  ShareEncoder get _chosenEncoder =>
+      _encoder == ShareEncoder.processor || _encoders.contains(_encoder)
+      ? _encoder
+      : ShareEncoder.automatic;
+
+  /// What will encode the share if all goes well.
+  ShareEncoder get _expectedEncoder => switch (_chosenEncoder) {
+    ShareEncoder.automatic => _encoders.firstOrNull ?? ShareEncoder.processor,
+    final chosen => chosen,
+  };
+
+  static String _presetName(int preset) => switch (preset) {
+    1 => 'P1, the least work',
+    EncoderChoice.bestPreset =>
+      'P$preset, the best picture (same as P6 and P7)',
+    _ => 'P$preset',
+  };
+
   /// A call in trouble needs the connection for itself.
   void _watchCall() {
     if (widget.calls.state.value.phase != CallPhase.inCall) _check?.stop();
@@ -155,6 +208,9 @@ class _ShareDialogState extends State<ShareDialog> {
       limits: widget.limits,
       source: _sizeOfSource(),
       uploadKbps: _upload?.kbps,
+      pixelsPerSecond: _expectedEncoder == ShareEncoder.processor
+          ? null
+          : ShareAdvice.pixelsOnCard,
     );
     if (!_isByHand) _useAdvice();
   }
@@ -203,6 +259,9 @@ class _ShareDialogState extends State<ShareDialog> {
         height,
         maxKbps: isAdvice ? _advice.kbps : null,
         withSound: _offersSound ? _withSound : null,
+        encoder: _encoders.isEmpty
+            ? null
+            : EncoderChoice(_chosenEncoder, _preset),
       ),
     );
   }
@@ -369,6 +428,65 @@ class _ShareDialogState extends State<ShareDialog> {
                       'Such as 1080 or 1440. Leave empty for full size.',
                 ),
               ),
+              if (_encoders.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<ShareEncoder>(
+                  isExpanded: true,
+                  initialValue: _chosenEncoder,
+                  decoration: const InputDecoration(
+                    labelText: 'Encoder',
+                    helperText:
+                        'A graphics card makes smooth shares with little work '
+                        'for the processor.',
+                    helperMaxLines: 2,
+                  ),
+                  items: [
+                    for (final one in [
+                      ShareEncoder.automatic,
+                      ..._encoders,
+                      ShareEncoder.processor,
+                    ])
+                      DropdownMenuItem(
+                        value: one,
+                        child: Text(
+                          one == ShareEncoder.automatic
+                              ? 'Automatic (${encoderName(_encoders.first)})'
+                              : encoderName(one),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (encoder) => setState(() {
+                    _encoder = encoder!;
+                    _advise();
+                  }),
+                ),
+                if (_expectedEncoder == ShareEncoder.nvenc) ...[
+                  const SizedBox(height: 16),
+                  DropdownButtonFormField<int>(
+                    isExpanded: true,
+                    initialValue: _preset,
+                    decoration: const InputDecoration(
+                      labelText: 'NVENC preset',
+                    ),
+                    items: [
+                      for (
+                        var preset = 1;
+                        preset <= EncoderChoice.bestPreset;
+                        preset++
+                      )
+                        DropdownMenuItem(
+                          value: preset,
+                          child: Text(
+                            _presetName(preset),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (preset) => setState(() => _preset = preset!),
+                  ),
+                ],
+              ],
             ],
             if (widget.limitsInWords case final limits?) Text(limits),
             if (_problem case final problem?)

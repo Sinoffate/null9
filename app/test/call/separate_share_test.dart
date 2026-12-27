@@ -8,6 +8,7 @@ import 'package:null9/call/call_service.dart';
 import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/separate_share.dart';
 import 'package:null9/call/share_part.dart';
+import 'package:null9/call/share_support.dart';
 
 import 'fake_program.dart';
 
@@ -76,6 +77,24 @@ void main() {
 
   String nameOf(Object? command) =>
       command is Map ? command.keys.single as String : '$command';
+
+  test('says what encodes the picture, also when that changes', () {
+    run((time) {
+      program.say({'is': 'encoded_by', 'encoder': 'nvenc'});
+      connect(time);
+      expect(share.encoder, ShareEncoder.nvenc);
+      final before = changes;
+      program
+        ..say({'is': 'encoded_by', 'encoder': 'processor'})
+        ..say({'is': 'lost'});
+      time.flushMicrotasks();
+      expect(share.encoder, ShareEncoder.processor);
+      expect(share.isEncrypted, isFalse);
+      expect(changes, greaterThan(before));
+      time.elapse(const Duration(seconds: 1));
+      expect(asked, 2);
+    });
+  });
 
   test('asks the server for a place only once something is chosen', () {
     run((time) {

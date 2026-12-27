@@ -9,6 +9,7 @@ import 'call_access.dart';
 import 'call_encryption.dart';
 import 'call_room.dart';
 import 'call_service.dart';
+import 'card_encoders.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'kit_share.dart';
@@ -30,8 +31,9 @@ class StreamSender implements Streaming {
     required this._watching,
     required this._support,
     this._sharePart,
+    CardEncoders? encoders,
     this.openScreen = GatedScreen.open,
-  });
+  }) : _encoders = encoders ?? CardEncoders(_support, _sharePart);
 
   static const _tryAgainAfter = Duration(seconds: 1);
 
@@ -41,8 +43,10 @@ class StreamSender implements Streaming {
   final WatchingShares _watching;
   final ShareSupport _support;
 
-  /// The program that captures under Wayland, if the app comes with it.
+  /// The program that captures under Wayland and for a graphics card, if the app comes with
+  /// it.
   final String? _sharePart;
+  final CardEncoders _encoders;
 
   final Future<GatedScreen> Function(
     ScreenShareCaptureOptions options,
@@ -70,6 +74,7 @@ class StreamSender implements Streaming {
     required int frameRate,
     int? height,
     int? maxKbps,
+    EncoderChoice encoder = const EncoderChoice(),
   }) async {
     if (_now != null) {
       throw const CallException('You are streaming already. Stop that first.');
@@ -90,7 +95,8 @@ class StreamSender implements Streaming {
       if (stream.isOver) return;
       final hasChosen = _support.desktopOffers
           ? await _choose(stream)
-          : await _capture(stream, source);
+          : await _chooseOnCard(stream, source, encoder) ??
+                await _capture(stream, source);
       if (stream.isOver) return;
       if (!hasChosen) return await _end(stream, null);
       final place = await server.begin();
@@ -199,7 +205,35 @@ class StreamSender implements Streaming {
 
   // A program of its own
 
-  Future<bool> _choose(_Stream stream) async {
+  /// Null if the kit has to capture [source].
+  Future<bool?> _chooseOnCard(
+    _Stream stream,
+    ShareSource source,
+    EncoderChoice encoder,
+  ) async {
+    final onCard = await _encoders.sourceFor(source, encoder);
+    if (stream.isOver) return false;
+    if (onCard == null) return null;
+    try {
+      if (await _choose(stream, onCard, encoder)) return true;
+    } on CallException {
+      return null; // The program did not start.
+    }
+    final part = stream.part;
+    // Without a reason, the person stopped it, or there is nothing to share any more.
+    if (stream.isOver || part == null || await part.ended == null) return false;
+    if (stream.isOver) return false;
+    stream.part = null;
+    await stream.encryption?.dispose();
+    stream.encryption = null;
+    return stream.isOver ? false : null;
+  }
+
+  Future<bool> _choose(
+    _Stream stream, [
+    PartSource? source,
+    EncoderChoice? encoder,
+  ]) async {
     final SharePart part;
     try {
       part = await SharePart.start(_sharePart!);
@@ -223,7 +257,13 @@ class StreamSender implements Streaming {
         _refresh();
       },
     );
-    unawaited(share.ended.then((why) => _end(stream, why)));
+    unawaited(
+      share.ended.then((why) {
+        // Then the kit can still do it.
+        final isUnused = source != null && share.height == null;
+        if (!isUnused) _end(stream, why);
+      }),
+    );
     // It only looks after the keys, which the program gets.
     final encryption = await CallEncryption.withKeyForEach('');
     if (stream.isOver) {
@@ -231,7 +271,7 @@ class StreamSender implements Streaming {
       return false;
     }
     stream.encryption = encryption;
-    return share.start(_partLimits(stream));
+    return share.start(_partLimits(stream), source: source, encoder: encoder);
   }
 
   PartLimits _partLimits(_Stream stream) {
@@ -454,6 +494,9 @@ class StreamSender implements Streaming {
       channelId: stream.server.channelId,
       streamId: stream.id,
       isEncrypted: isLive && (isOut || keys.viewers.isEmpty),
+      encoder: _support.encodesOnCard
+          ? stream.part?.encoder ?? ShareEncoder.processor
+          : null,
     );
   }
 }

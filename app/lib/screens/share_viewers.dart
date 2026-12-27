@@ -5,6 +5,7 @@ import '../call/watching.dart';
 import '../state/session.dart';
 import '../stream_details/stream_details_button.dart';
 import '../theme/palette.dart';
+import '../ui/share_dialog.dart' show encoderName;
 import 'call_places.dart';
 import 'trust_sign.dart';
 import 'trust_words.dart';
@@ -39,7 +40,7 @@ class OwnSharePanel extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 6),
         minimumSize: const Size(48, 44),
       );
-      final CallState(:isStreaming, :isSharingSound) =
+      final CallState(:isStreaming, :isSharingSound, :shareEncoder) =
           session.calls.state.value;
       return Container(
         padding: const EdgeInsets.all(12),
@@ -88,6 +89,11 @@ class OwnSharePanel extends StatelessWidget {
                   ),
               ],
             ),
+            if (shareEncoder != null)
+              Text(
+                'Encoder: ${encoderName(shareEncoder)}',
+                style: TextStyle(fontSize: 14, color: palette.listMuted),
+              ),
             Row(
               spacing: 8,
               children: [

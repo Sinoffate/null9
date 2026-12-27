@@ -5,6 +5,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/streaming.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -332,6 +333,29 @@ void main() {
     await tapOn(tester, button('Stop streaming').first);
     expect(calls.streaming.state.value.isOn, isFalse);
     expect(find.text('You are streaming'), findsNothing);
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  _testDesktop('starting one asks for the encoder too, and keeps it', (
+    tester,
+  ) async {
+    final encoders = find.byType(DropdownButtonFormField<ShareEncoder>);
+    await open(tester);
+    calls.encoders = [ShareEncoder.nvenc];
+    await openList(tester);
+    await tapOn(tester, button('Start a stream'));
+    await tapOn(tester, encoders);
+    await tapOn(tester, find.text('NVIDIA NVENC').last);
+    await tapOn(tester, find.text('Notes'));
+    await tapOn(tester, button('Start streaming'));
+    const nvenc = EncoderChoice(ShareEncoder.nvenc);
+    expect(calls.streaming.encoder, nvenc);
+    expect(find.text('Encoder: NVIDIA NVENC'), findsOneWidget);
+    await tapOn(tester, button('Stop streaming').first);
+    await openList(tester);
+    await tapOn(tester, button('Start a stream'));
+    expect(find.text('NVIDIA NVENC'), findsOneWidget);
+    await tapOn(tester, find.text('Cancel'));
     await tester.pump(const Duration(seconds: 2));
   });
 

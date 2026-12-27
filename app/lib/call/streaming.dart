@@ -34,6 +34,7 @@ abstract interface class Streaming {
     required int frameRate,
     int? height,
     int? maxKbps,
+    EncoderChoice encoder = const EncoderChoice(),
   });
 
   Future<void> stop();
@@ -61,6 +62,7 @@ class StreamState {
     this.streamId,
     this.isEncrypted = false,
     this.notice,
+    this.encoder,
   });
 
   final StreamPhase phase;
@@ -77,10 +79,13 @@ class StreamState {
   /// Why the last stream ended by itself. Null once there is another one.
   final String? notice;
 
+  /// What encodes the picture, where the person can choose that.
+  final ShareEncoder? encoder;
+
   bool get isOn => phase != StreamPhase.off;
 
-  (Object?, Object?, Object?, Object?, Object?) get _all =>
-      (phase, channelId, streamId, isEncrypted, notice);
+  (Object?, Object?, Object?, Object?, Object?, Object?) get _all =>
+      (phase, channelId, streamId, isEncrypted, notice, encoder);
   @override
   bool operator ==(Object other) => other is StreamState && other._all == _all;
   @override

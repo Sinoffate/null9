@@ -45,6 +45,7 @@ void main() {
     WidgetTester tester, {
     SendTest? sendTest,
     bool? startsWithSound,
+    EncoderChoice? startsWithEncoder,
     bool offersStream = false,
   }) async {
     hold = Completer<void>();
@@ -62,6 +63,7 @@ void main() {
               builder: (_) => ShareDialog(
                 calls: calls,
                 startsWithSound: startsWithSound,
+                startsWithEncoder: startsWithEncoder,
                 offersStream: offersStream,
                 sendTest: sendTest,
               ),
@@ -242,6 +244,85 @@ void main() {
       expect(find.text(title), findsNothing);
       await share(tester);
       expect(choice?.withSound, isNull);
+    });
+  });
+
+  group('encoder', () {
+    final encoders = find.byType(DropdownButtonFormField<ShareEncoder>);
+    final presets = find.byType(DropdownButtonFormField<int>);
+
+    Future<void> pick(WidgetTester tester, Finder list, String item) async {
+      await tester.ensureVisible(list);
+      await tester.tap(list);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('of the graphics card is used unless they choose', (
+      tester,
+    ) async {
+      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      expect(find.text('Automatic (NVIDIA NVENC)'), findsOneWidget);
+      expect(
+        find.text('P5, the best picture (same as P6 and P7)'),
+        findsOneWidget,
+      );
+      expect(textOf(tester, 'Frames per second'), '60');
+      await share(tester);
+      expect(choice?.encoder, const EncoderChoice());
+    });
+
+    testWidgets('and its preset can be chosen', (tester) async {
+      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      await pick(tester, encoders, 'NVIDIA NVENC');
+      await pick(tester, presets, 'P3');
+      await share(tester);
+      expect(choice?.encoder, const EncoderChoice(ShareEncoder.nvenc, 3));
+    });
+
+    testWidgets('has presets only for NVENC', (tester) async {
+      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      await pick(tester, encoders, 'AMD or Intel graphics');
+      expect(presets, findsNothing);
+      expect(textOf(tester, 'Frames per second'), '60');
+      await pick(tester, encoders, 'Processor');
+      expect(presets, findsNothing);
+      expect(textOf(tester, 'Frames per second'), '30');
+      await share(tester);
+      expect(choice?.encoder?.encoder, ShareEncoder.processor);
+    });
+
+    testWidgets('starts as it was left, if it is still there', (tester) async {
+      calls.encoders = [ShareEncoder.card];
+      const left = EncoderChoice(ShareEncoder.nvenc, 2);
+      await open(tester, startsWithEncoder: left);
+      expect(find.text('Automatic (AMD or Intel graphics)'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      calls.encoders = [ShareEncoder.nvenc];
+      await open(tester, startsWithEncoder: left);
+      expect(find.text('P2'), findsOneWidget);
+      await share(tester);
+      expect(choice?.encoder, left);
+    });
+
+    testWidgets('is not offered without one on the card', (tester) async {
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      expect(encoders, findsNothing);
+      await share(tester);
+      expect(choice?.encoder, isNull);
+    });
+
+    testWidgets('is not offered in a test call', (tester) async {
+      calls.encoders = [ShareEncoder.nvenc];
+      await open(tester);
+      expect(encoders, findsNothing);
+      expect(textOf(tester, 'Frames per second'), '30');
     });
   });
 
