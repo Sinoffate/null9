@@ -20,6 +20,7 @@ void main() {
       const Directionality(
         textDirection: TextDirection.ltr,
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(child: ColoredBox(color: Color(0xFFFFFFFF))),
             Expanded(child: ColoredBox(color: Color(0xFF808080))),
