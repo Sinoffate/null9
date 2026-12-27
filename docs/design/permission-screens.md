@@ -73,8 +73,8 @@ some can see the channel, it says that first.
 
 - The channel and its permissions are saved in one step, so it is never open for a moment.
 - Whoever may use a hidden channel can also see it. Choosing one does the other.
-- Limiting only who can send or join keeps everything else that the group says, so a
-  channel in a private group stays private.
+- A limit changes only what it names. The channel keeps everything else that its group
+  says, so one in a private group stays private, and what the group forbids stays so.
 - Only roles and people below the maker's own highest role are offered. Someone who would
   shut themselves out is told so before they make the channel.
 

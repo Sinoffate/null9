@@ -508,6 +508,41 @@ void main() {
       expect(it.permissions.addedToGroup, isTrue);
     });
 
+    testDesktop('keeps what its group forbids when only some can see it', (
+      tester,
+    ) async {
+      it.permissions.stored[const Place.group('staff')] = const [
+        PermissionOverride(Subject.role('all'), deny: {'send_messages'}),
+        PermissionOverride(
+          Subject.role('mod'),
+          allow: {'view_channel', 'send_messages'},
+        ),
+      ];
+      await start(tester);
+      await chooseText(tester);
+      await tapOn(tester, find.text('No group'));
+      await tapOn(tester, find.text('Staff').last);
+      await openAdvanced(tester);
+      await tapOn(tester, only(0));
+      await tapOn(tester, chip('Builder', 0));
+      await tapOn(tester, button('Make channel'));
+      expect(made(), {
+        'all': [
+          <String>{},
+          {'send_messages', 'view_channel'},
+        ],
+        'mod': [
+          {'send_messages'},
+          <String>{},
+        ],
+        'builder': [
+          {'view_channel'},
+          <String>{},
+        ],
+      });
+      expect(it.permissions.addedToGroup, isTrue);
+    });
+
     testDesktop('warns someone who would shut themselves out', (tester) async {
       const held = {
         'view_channel',
