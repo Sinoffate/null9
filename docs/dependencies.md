@@ -33,6 +33,7 @@ would warn us.
 | flutter_rust_bridge_hooks | 2.13.0 | MIT | Not in a database we could reach | Builds the Rust library as part of the app, with native_toolchain_rust 1.2.0 (MIT). Both run only while building |
 | flutter_secure_storage | 11.2.0 | BSD 3-Clause | Not in a database we could reach | Keeps the session and the device key in the system's key store. Linux needs `libsecret` |
 | file_selector | 1.1.0 | BSD 3-Clause | Not in a database we could reach | The system's own windows for opening and saving a file, for sharing themes |
+| path | 1.9.1 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Puts the names of folders together for recordings. The Flutter kit already uses it |
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
 | Inno Setup | 6.7.1 | [Its own](https://jrsoftware.org/files/is/license.txt), any use allowed | Not in a database we could reach | Makes the Windows installer. Already on GitHub's build machine |
@@ -44,6 +45,8 @@ would warn us.
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |
 | symphonia | 0.6.1 | MPL 2.0 | None found | Reads the WAV, OGG Vorbis and MP3 files that people add to their soundboard. All of its parts forbid unsafe Rust, so a damaged file can't break memory. Used unchanged, with only these formats. The "Soundboard" workflow checks it |
+| flacenc | 0.5.1 | Apache 2.0 | None found | Writes recordings of calls as FLAC. It is all Rust. Vorbis would need a C library, MP3 one under the LGPL, and a file with Opus in it is played by fewer apps. Speech takes 30 to 90 MB for each hour. The "Call recorder" workflow checks it |
+| fs4 | 1.1.1 | MIT or Apache 2.0 | None found | Says how much room a disk has, before a recording starts |
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
 | flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
@@ -70,9 +73,11 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   away ([#183](https://github.com/Sinoffate/null9/issues/183),
   [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
   microphone closes while another one records. The Windows and Linux builds compile
-  corrected copies of two of its files, which
+  changed copies of three of its files, which
   [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. They stop when
-  a new version changes those files. Then check whether each fix is still needed.
+  a new version changes those files. Then check whether each fix is still needed. The third
+  one is no fix: it hands the sound of a track to a
+  [recording](call-keys.md#recording-a-call).
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
   sent. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a

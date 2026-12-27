@@ -76,6 +76,8 @@ No other company passes notifications on, so none can see them, or that there ar
 - Protection on a device that is already compromised.
 - Hiding messages in channels from the person who runs the server.
 - Hiding who talked to whom from the person who runs the server.
+- A sign for every recording of a call. The app shows who [records](call-keys.md#recording-a-call),
+  but a changed app or another program can record without it.
 
 ## Hidden listeners
 

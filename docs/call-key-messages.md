@@ -372,6 +372,33 @@ The sizes under "Limits" apply. Besides those: 10 groups for each speaking devic
 most 4 channels besides those it is in, 100 devices in a group with the speaker, and 50
 groups that one device listens to. Devices over the last two limits are not invited.
 
+## Recording
+
+The server passes on who records a call on their own device, and whose app shows that.
+[call-keys.md](call-keys.md#recording-a-call) has the rules for the app. The server's half
+is in `server/src/keys/recording.rs` and the app's in `app/lib/call/recording_agreement.dart`.
+Every message has `channel_id`.
+
+| From the app | Other fields | When |
+| --- | --- | --- |
+| `call_record` | `recording_id` | To start, with a random UUID that was never used before. Then every 3 seconds, to say that it goes on |
+| `call_record_stop` | `recording_id` | Once the file is closed |
+| `call_record_seen` | `recording_id` | The app shows the sign, and its sound was heard. Again after each `call_recordings` that still has it |
+
+| From the server | Other fields | Meaning |
+| --- | --- | --- |
+| `call_recordings` | `recordings`: a list of `recording_id`, `user_id`, `session_id` | Everyone who records now. It replaces the list from before. A device that joins gets it before any keys, unless nobody records |
+| `call_record_seen` | `recording_id`, `seen`: a list of devices | Only for the device that records: whose app shows the sign. It answers each `call_record`, and comes after each change |
+
+- Only a device in the call can start one. Otherwise `call_refused` says `not_in_call`, or
+  `forbidden` where the owner asks people not to record.
+- A recording ends when its connection closes, when its device leaves the call, when the owner
+  switches recording off, or after 15 seconds without `call_record`.
+- The recording app stops by itself when it loses the connection, gets no answer for 8
+  seconds, or is missing from `call_recordings`. It never starts again by itself.
+- A device leaves `seen` when it leaves the call or joins anew. It stays there through a short
+  loss of its connection, because its app goes on showing the sign.
+
 ## An example
 
 Ann is alone in a call when Bob joins. `channel_id` and `group_id` are left out.

@@ -28,6 +28,7 @@ LIBRARIES = {
     "call-keys/bridge": COMPUTERS + PHONES,
     "app/packages/voice_cleaner/rust": COMPUTERS,
     "app/packages/soundboard/rust": COMPUTERS,
+    "app/packages/call_recorder/rust": COMPUTERS,
     "app/share_part": ["x86_64-unknown-linux-gnu"],
 }
 # What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.
@@ -85,6 +86,8 @@ STANDARD_LIBRARY_NOTICES = [
 UNICODE_NOTICE = "share/doc/rust/licenses/Unicode-3.0.txt"
 
 NOTICE = re.compile(r"(un)?licen[cs]e|copying|copyright|notice", re.IGNORECASE)
+# Some crates keep one file for each licence here, with the name of the licence.
+LICENCES = "LICENSES"
 # A file can also only say where to find the licence. These are in the licences themselves.
 WHOLE_LICENCE = re.compile(
     r"Permission is hereby granted, free of charge"
@@ -129,7 +132,11 @@ def shipped_crates(folder, systems, *options, **more):
 def notices_of(package, unused):
     """The texts in a crate that name its licence or its authors."""
     folder = Path(package["manifest_path"]).parent
-    files = sorted(path for path in folder.rglob("*") if path.is_file() and NOTICE.match(path.name))
+    files = sorted(
+        path
+        for path in folder.rglob("*")
+        if path.is_file() and (NOTICE.match(path.name) or path.parent == folder / LICENCES)
+    )
     # A program that is called something like "license.rs" is no notice.
     files = [path for path in files if path.suffix not in (".rs", ".py", ".toml")]
     texts = [path.read_text(encoding="utf-8") for path in files]
@@ -148,7 +155,7 @@ def notices_of(package, unused):
 def is_whole_licence(path, folder):
     """Whether this is for the whole crate, and more than the name of a licence."""
     text = " ".join(path.read_text(encoding="utf-8").split())
-    return path.parent == folder and WHOLE_LICENCE.search(text)
+    return path.parent in (folder, folder / LICENCES) and WHOLE_LICENCE.search(text)
 
 
 def tidy(text):
