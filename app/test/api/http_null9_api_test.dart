@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
@@ -463,6 +464,7 @@ void main() {
       's1',
       name: 'Lounge',
       kind: ChannelKind.voice,
+      sound: const VoiceSound(mode: SoundMode.music, kbps: 128),
     );
     expect(id, 'c9');
     expect((await api.message('m1')).seq, 7);
@@ -472,7 +474,11 @@ void main() {
       [
         ('POST', '/api/v1/servers/s1/search', '{query: hello, before: 9}'),
         ('GET', '/api/v1/servers/s1/threads?before=10', 'null'),
-        ('POST', '/api/v1/servers/s1/channels', '{name: Lounge, kind: voice}'),
+        (
+          'POST',
+          '/api/v1/servers/s1/channels',
+          '{name: Lounge, kind: voice, sound: {mode: music, kbps: 128}}',
+        ),
         ('GET', '/api/v1/messages/m1', 'null'),
         ('PUT', '/api/v1/messages/m1/follow', '{following: false}'),
       ],
