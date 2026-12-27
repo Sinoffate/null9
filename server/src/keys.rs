@@ -4,6 +4,7 @@
 
 mod call;
 mod group;
+mod watch;
 mod whisper;
 mod wire;
 
@@ -24,10 +25,11 @@ use uuid::Uuid;
 
 use self::{
     call::{Call, Device, Saved},
+    watch::{Answer, Watching},
     whisper::{Answers, Question, Whispers},
     wire::{
-        Ask, Code, FromApp, Reason, Say, ToApp, WhisperAsk, WhisperEnd, WhisperFromApp, WhisperSay,
-        WhisperToApp,
+        Ask, Bytes, Code, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp, WatchSay,
+        WatchToApp, WhisperAsk, WhisperEnd, WhisperFromApp, WhisperSay, WhisperToApp,
     },
 };
 use crate::{
@@ -54,6 +56,7 @@ pub struct Calls {
     /// The people in each call who have to go, but who still have its keys.
     removing: Mutex<HashMap<Uuid, HashSet<Uuid>>>,
     whispers: Option<Mutex<Whispers>>,
+    watching: Option<Mutex<Watching>>,
     /// Only one at a time looks up who may whisper to whom. Otherwise an older answer
     /// could be used after a newer one.
     looking_up: tokio::sync::Mutex<()>,
@@ -74,7 +77,8 @@ impl Calls {
     pub fn new(key: Option<[u8; 32]>) -> Self {
         let server = key.map(|key| Arc::new(ServerKey::new(key)));
         let whispers = server.clone().map(|server| Mutex::new(Whispers::new(server)));
-        Self { server, whispers, ..Self::default() }
+        let watching = server.clone().map(|server| Mutex::new(Watching::new(server)));
+        Self { server, whispers, watching, ..Self::default() }
     }
 
     /// The other half gives the messages to send. It ends when the app is too slow, and
@@ -115,6 +119,17 @@ impl Calls {
         self.whispers.as_ref().is_some_and(|all| lock(all).is_member(device, channel_id))
     }
 
+    /// True while this device may see a share in this channel, by its keys.
+    pub fn is_viewer(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
+        let device = Device { user, session };
+        self.watching.as_ref().is_some_and(|all| lock(all).is_viewer(device, channel_id))
+    }
+
+    /// The channel, user and watch group of everyone who shares a screen.
+    pub fn shares(&self) -> Vec<(Uuid, Uuid, Uuid)> {
+        self.watching.as_ref().map(|all| lock(all).shares()).unwrap_or_default()
+    }
+
     /// True if this device is not a member of that call. False while that is not known,
     /// because this server has only just started.
     pub fn is_no_member(&self, device: (Uuid, Uuid), channel_id: Uuid) -> bool {
@@ -129,6 +144,16 @@ impl Calls {
         let done = change(&mut whispers);
         for (line, group_id, say) in whispers.take_outbox() {
             self.send_any(line, &WhisperToApp { group_id, say });
+        }
+        Some(done)
+    }
+
+    /// The same for the watch groups.
+    fn watch<T>(&self, change: impl FnOnce(&mut Watching) -> T) -> Option<T> {
+        let mut watching = lock(self.watching.as_ref()?);
+        let done = change(&mut watching);
+        for (line, group_id, say) in watching.take_outbox() {
+            self.send_any(line, &WatchToApp { group_id, say });
         }
         Some(done)
     }
@@ -177,7 +202,7 @@ pub async fn receive(app: &App, line: &mut Line, text: &str) {
 async fn receive_whisper(app: &App, line: &Line, text: &str) {
     let message: WhisperFromApp = match serde_json::from_str(text) {
         Ok(message) => message,
-        Err(_) => return refuse_broken(app, line, text),
+        Err(_) => return receive_watch(app, line, text).await,
     };
     let (group_id, about) = (message.group_id, message.ask.name());
     if let Err(code) = handle_whisper(app, line, message).await {
@@ -186,10 +211,27 @@ async fn receive_whisper(app: &App, line: &Line, text: &str) {
     }
 }
 
+async fn receive_watch(app: &App, line: &Line, text: &str) {
+    let message: WatchFromApp = match serde_json::from_str(text) {
+        Ok(message) => message,
+        Err(_) => return refuse_broken(app, line, text),
+    };
+    let (group_id, about) = (message.group_id, message.ask.name());
+    if let Err(code) = handle_watch(app, line, message).await {
+        let say = WatchSay::WatchRefused { about, code };
+        app.keys.send_any(line.id, &WatchToApp { group_id, say });
+    }
+}
+
 fn refuse_broken(app: &App, line: &Line, text: &str) {
     let message: Value = serde_json::from_str(text).unwrap_or_default();
-    let about = WhisperAsk::TYPES.into_iter().find(|name| message["type"] == *name);
     let group_id = message["group_id"].as_str().and_then(|id| id.parse().ok());
+    let about = WatchAsk::TYPES.into_iter().find(|name| message["type"] == *name);
+    if let (Some(about), Some(group_id)) = (about, group_id) {
+        let say = WatchSay::WatchRefused { about, code: Code::Invalid };
+        return app.keys.send_any(line.id, &WatchToApp { group_id, say });
+    }
+    let about = WhisperAsk::TYPES.into_iter().find(|name| message["type"] == *name);
     if let (Some(about), Some(group_id)) = (about, group_id) {
         let say = WhisperSay::WhisperRefused { about, code: Code::Invalid };
         return app.keys.send_any(line.id, &WhisperToApp { group_id, say });
@@ -321,6 +363,121 @@ async fn handle_whisper(app: &App, line: &Line, message: WhisperFromApp) -> Resu
         tracing::warn!(?error, "could not look up who accepts a whisper");
     }
     Ok(())
+}
+
+async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(), Code> {
+    let WatchFromApp { group_id, ask } = message;
+    let (from, device, now) = (line.id, line.device, Instant::now());
+    app.limits.watch_message(device.session).map_err(|_| Code::SlowDown)?;
+    if matches!(ask, WatchAsk::WatchStart { .. } | WatchAsk::WatchAsk { .. }) {
+        // These make others do work.
+        app.limits.watch_change(device.session).map_err(|_| Code::SlowDown)?;
+    }
+    let keys = &app.keys;
+    let done = match ask {
+        WatchAsk::WatchStart { channel_id, group_info, without } => {
+            let rights = find_rights(app, channel_id, &[device]).await.map_err(unavailable)?;
+            let own = rights.and_then(|rights| rights.of(device));
+            if !own.is_some_and(|own| own.contains(Permissions::SHARE_IN_CALL)) {
+                return Err(Code::Forbidden);
+            }
+            let about = (group_id, channel_id);
+            keys.watch(|all| all.start(from, device, about, &group_info, without, now))
+        }
+        WatchAsk::WatchAsk { key_package } => {
+            return ask_to_watch(app, line, group_id, key_package).await;
+        }
+        WatchAsk::WatchLetIn { packages } => {
+            keys.watch(|all| all.let_in(from, device, group_id, &packages, now))
+        }
+        WatchAsk::WatchTakeOut { user_id } => {
+            keys.watch(|all| all.take_out(from, device, group_id, user_id, now))
+        }
+        WatchAsk::WatchCommit { epoch, commit, welcome } => {
+            let about = (group_id, epoch);
+            keys.watch(|all| all.commit(from, device, about, commit, welcome, now))
+        }
+        WatchAsk::WatchReady { epoch } => {
+            keys.watch(|all| all.ready(from, device, (group_id, epoch)))
+        }
+        WatchAsk::WatchSending { epoch } => {
+            keys.watch(|all| all.sending(from, device, (group_id, epoch)))
+        }
+        WatchAsk::WatchLeave => keys.watch(|all| all.leave(from, device, group_id, now)),
+        WatchAsk::WatchResume { epoch, confirmation_tag } => keys.watch(|all| {
+            all.resume(from, device, (group_id, epoch), &confirmation_tag, now);
+            Ok(())
+        }),
+    };
+    done.unwrap_or(Err(Code::Unavailable))
+}
+
+async fn ask_to_watch(
+    app: &App,
+    line: &Line,
+    group_id: Uuid,
+    key_package: Bytes,
+) -> Result<(), Code> {
+    let device = line.device;
+    let channel_id = app.keys.watch(|all| all.channel_of(group_id)).ok_or(Code::Unavailable)?;
+    let mut rights = None;
+    if let Some(channel_id) = channel_id {
+        rights = find_rights(app, channel_id, &[device]).await.map_err(unavailable)?;
+    }
+    let own = rights.as_ref().and_then(|rights| rights.of(device));
+    let own = own.filter(|own| own.contains(Permissions::VIEW_CHANNEL));
+    let reason = match (rights, own) {
+        (Some(rights), Some(own)) if own.contains(Permissions::CONNECT) => {
+            let (from, limit, now) = (line.id, rights.max_viewers, Instant::now());
+            let ask = |all: &mut Watching| {
+                all.channel_of(group_id)?;
+                Some(all.ask(from, device, group_id, key_package, limit, now))
+            };
+            match app.keys.watch(ask).flatten() {
+                Some(done) => return done,
+                // It ended just now.
+                None => WatchEnd::Gone,
+            }
+        }
+        (_, Some(_)) => WatchEnd::Removed,
+        // The same for a share that is not there and one that this person can't see.
+        _ => WatchEnd::Gone,
+    };
+    let say = WatchSay::WatchEnded { reason };
+    app.keys.send_any(line.id, &WatchToApp { group_id, say });
+    Ok(())
+}
+
+/// Brings every watch group in line with what people may do at this moment.
+async fn check_watching(app: &App) -> Result<()> {
+    let questions = app.keys.watch(|all| all.questions()).unwrap_or_default();
+    let mut done = Ok(());
+    for question in questions {
+        let mut devices = question.viewers;
+        devices.push(question.sharer);
+        let rights = match find_rights(app, question.channel_id, &devices).await {
+            Ok(rights) => rights,
+            Err(error) => {
+                // Try all of them, even when one fails.
+                done = Err(error);
+                continue;
+            }
+        };
+        let answer = rights.map(|rights| {
+            let refused = devices.into_iter().filter(|device| {
+                let needed = if *device == question.sharer {
+                    Permissions::SHARE_IN_CALL
+                } else {
+                    Permissions::CONNECT
+                };
+                !rights.of(*device).is_some_and(|own| own.contains(needed))
+            });
+            Answer { refused: refused.collect(), limit: rights.max_viewers }
+        });
+        let group_id = question.group_id;
+        app.keys.watch(|all| all.apply(group_id, answer.as_ref(), Instant::now()));
+    }
+    done
 }
 
 /// Brings one whisper group, or all of them, in line with what people may do and want.
@@ -485,6 +642,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
         app.keys.send(line, channel_id, say);
     }
     app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
+    app.keys.watch(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {
         lock(&app.keys.removing).remove(&channel_id);
@@ -519,6 +677,7 @@ pub async fn disconnect(app: &App, line: Line) {
         finish(app, &mut call, channel_id).await;
     }
     app.keys.whisper(|all| all.disconnected(line.id, Instant::now()));
+    app.keys.watch(|all| all.disconnected(line.id, Instant::now()));
 }
 
 /// Keeps calls going, and in line with what people may do, for ever.
@@ -560,6 +719,10 @@ pub async fn watch(app: App) {
         if let Err(error) = check_whispers(&app, None).await {
             tracing::warn!(?error, "could not check the whispers, trying again");
         }
+        app.keys.watch(|all| all.tick(Instant::now()));
+        if let Err(error) = check_watching(&app).await {
+            tracing::warn!(?error, "could not check who watches, trying again");
+        }
     }
 }
 
@@ -586,13 +749,37 @@ async fn permitted(
     channel_id: Uuid,
     devices: &[Device],
 ) -> Result<Option<HashSet<Device>>> {
+    let rights = find_rights(app, channel_id, devices).await?;
+    Ok(rights.map(|rights| {
+        let devices = rights.devices.into_iter();
+        devices.filter(|(_, own)| own.contains(Permissions::CONNECT)).map(|(d, _)| d).collect()
+    }))
+}
+
+/// What some devices may do in one voice channel at this moment.
+struct Rights {
+    /// Those that are signed in, and whose owner is a member of the server.
+    devices: HashMap<Device, Permissions>,
+    max_viewers: usize,
+}
+
+impl Rights {
+    fn of(&self, device: Device) -> Option<Permissions> {
+        self.devices.get(&device).copied()
+    }
+}
+
+/// `None` if there is no such voice channel.
+async fn find_rights(app: &App, channel_id: Uuid, devices: &[Device]) -> Result<Option<Rights>> {
     let mut db = app.db.acquire().await?;
-    let server_id: Option<Uuid> =
-        sqlx::query_scalar("SELECT server_id FROM channels WHERE id = $1 AND kind = 'voice'")
-            .bind(channel_id)
-            .fetch_optional(&mut *db)
-            .await?;
-    let Some(server_id) = server_id else { return Ok(None) };
+    let found: Option<(Uuid, i32)> = sqlx::query_as(
+        "SELECT s.id, s.max_viewers FROM channels c JOIN servers s ON s.id = c.server_id
+         WHERE c.id = $1 AND c.kind = 'voice'",
+    )
+    .bind(channel_id)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some((server_id, max_viewers)) = found else { return Ok(None) };
     let sessions: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT user_id, id FROM sessions WHERE id = ANY($1) AND expires_at > now()",
     )
@@ -600,19 +787,17 @@ async fn permitted(
     .fetch_all(&mut *db)
     .await?;
     let mut people = HashMap::new();
-    let mut allowed = HashSet::new();
+    let mut devices = HashMap::new();
     for (user, session) in sessions {
         if let Entry::Vacant(empty) = people.entry(user) {
             let access = Access::find(&mut db, server_id, user).await?;
-            empty.insert(
-                access.is_some_and(|a| a.channel(channel_id).contains(Permissions::CONNECT)),
-            );
+            empty.insert(access.map(|access| access.channel(channel_id)));
         }
-        if people[&user] {
-            allowed.insert(Device { user, session });
+        if let Some(own) = people[&user] {
+            devices.insert(Device { user, session }, own);
         }
     }
-    Ok(Some(allowed))
+    Ok(Some(Rights { devices, max_viewers: max_viewers.try_into().unwrap_or(0) }))
 }
 
 #[cfg(test)]
@@ -638,6 +823,7 @@ mod tests {
             calls: Some(calls),
             files: None,
             about: Default::default(),
+            setup_code: None,
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

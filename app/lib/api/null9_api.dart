@@ -24,6 +24,14 @@ abstract interface class Null9Api {
   /// does not say gives [HostInfo.nothing].
   Future<HostInfo> about();
   Future<SignedIn> signIn({required String username, required String password});
+
+  /// Makes the first account on a new server, with the setup code that its owner has.
+  Future<SignedIn> setUp({
+    required String code,
+    required String username,
+    required String password,
+    String? displayName,
+  });
   Future<SignedIn> register({
     required String invite,
     required String username,
@@ -40,6 +48,9 @@ abstract interface class Null9Api {
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
   Future<List<Member>> members(String serverId);
+
+  /// The ids of everyone who can see a channel.
+  Future<Set<String>> viewers(String channelId);
   Future<ServerSummary> createServer(String name);
 
   /// Makes another member the owner.

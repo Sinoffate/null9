@@ -71,6 +71,9 @@ class VoiceInput extends ChangeNotifier {
     'microphone',
     calls.microphones,
     calls.useMicrophone,
+    // A call opens the first one, unless told otherwise.
+    startsWithFirst: true,
+    beforeOther: _closeForOther,
   );
   late final _speaker = _Device('speaker', calls.speakers, calls.useSpeaker);
 
@@ -193,6 +196,19 @@ class VoiceInput extends ChangeNotifier {
     }
   }
 
+  /// Nobody chose the microphone that comes next, so it must not open by itself. Answers
+  /// whether the person has to unmute.
+  Future<bool> _closeForOther() async {
+    if (calls.state.value.isMuted) return false;
+    if (_settings.mode == VoiceMode.pushToTalk) {
+      // It opens with the next press.
+      await _applyGate();
+      return false;
+    }
+    await calls.setMuted(true);
+    return true;
+  }
+
   void _tell(String message) {
     if (_isDisposed || message == _notice) return;
     _notice = message;
@@ -211,46 +227,83 @@ class VoiceInput extends ChangeNotifier {
 }
 
 /// Keeps a call on the chosen device, or on another one while that is gone.
-///
-/// It only ever picks a device. Muting is up to the call, so a new microphone
-/// starts out as muted as the old one.
 class _Device {
-  _Device(this.kind, this.load, this.use);
+  _Device(
+    this.kind,
+    this.load,
+    this.use, {
+    this.startsWithFirst = false,
+    this.beforeOther,
+  });
 
   final String kind;
   final Future<List<AudioDevice>> Function() load;
   final Future<void> Function(AudioDevice device) use;
 
+  /// Whether the system's choice is the first one listed. Otherwise it is not known.
+  final bool startsWithFirst;
+
+  /// Runs before a device that the person did not choose is used. Answers whether it
+  /// muted them.
+  final Future<bool> Function()? beforeOther;
+
   AudioDevice? _inUse;
 
-  void reset() => _inUse = null;
+  /// Whether there was none to use at the last look.
+  var _hasNone = false;
+
+  /// The chosen device that another one stands in for.
+  String? _missingId;
+
+  void reset() {
+    _inUse = null;
+    _missingId = null;
+    _hasNone = false;
+  }
 
   /// Returns what to tell the person, if anything changed by itself.
   Future<String?> check(String? chosenId) async {
     final devices = await load();
-    AudioDevice? find(String? id) =>
-        devices.where((device) => device.id == id).firstOrNull;
     final before = _inUse;
-    final chosen = find(chosenId);
+    final chosen = devices.where((device) => device.id == chosenId).firstOrNull;
     if (chosen != null) {
-      if (before?.id == chosen.id) return null;
-      await _use(chosen);
+      if (before != chosen) await _use(chosen);
+      final isBack = chosenId == _missingId;
+      _missingId = null;
+      return isBack ? '${chosen.realName} is connected again.' : null;
+    }
+    if (before == null && chosenId == null && !_hasNone) {
+      // The system handles its own choice, as long as it is there.
+      if (startsWithFirst) {
+        _inUse = devices.firstOrNull;
+        _hasNone = devices.isEmpty;
+      }
       return null;
     }
-    // The system handles its own choice, until this has picked another device.
-    if (before == null && chosenId == null) return null;
-    if (before != null && find(before.id) != null) return null;
+    if (before != null && before.isIn(devices)) return null;
     final next = devices.firstOrNull;
+    if (next == null && _hasNone) return null;
+    final isMuted = await beforeOther?.call() ?? false;
     _inUse = null;
-    if (next == null) return 'No $kind is connected.';
+    _missingId = chosenId;
+    if (next == null) {
+      _hasNone = true;
+      return isMuted
+          ? 'No $kind is connected, so you are muted.'
+          : 'No $kind is connected.';
+    }
     await _use(next);
-    return before == null
-        ? 'Your $kind is not connected. Using ${next.name}.'
-        : '${before.name} was unplugged. Using ${next.name}.';
+    final what = before != null
+        ? '${before.realName} was unplugged'
+        : 'Your $kind was not connected';
+    return isMuted
+        ? '$what, so you are muted. Unmute to use ${next.realName}.'
+        : '$what. Using ${next.realName}.';
   }
 
   Future<void> _use(AudioDevice device) async {
     await use(device);
     _inUse = device;
+    _hasNone = false;
   }
 }

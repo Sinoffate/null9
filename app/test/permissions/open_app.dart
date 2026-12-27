@@ -141,12 +141,22 @@ class OpenApp {
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
 
+  final store = FakeSettingsStore();
+  late final settings = Settings(store);
+
+  /// The server says who is online.
+  void presence(List<String> online) => live.push({
+    'type': 'presence',
+    'server_id': 's1',
+    'online': online,
+    'calls': <String, Object>{},
+  });
+
   Future<void> open(WidgetTester tester, {Size size = desktop}) async {
     tester.view
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final settings = Settings(FakeSettingsStore());
     app = AppModel(
       store: FakeSessionStore()
         ..saved = SavedSession(
