@@ -22,9 +22,11 @@ String joinProblem(Object error) => switch (error) {
     statusCode: 404 || >= 500,
   ) =>
     'Calls are not running on this server. Chat still works. Tell whoever runs the server.',
+  ConnectException(reason: ConnectionErrorReason.Timeout) ||
+  // The kit's own errors. With any other status, something did answer.
   ConnectException(
-    reason: ConnectionErrorReason.Timeout ||
-        ConnectionErrorReason.InternalError,
+    reason: ConnectionErrorReason.InternalError,
+    statusCode: 0 || 503,
   ) ||
   SocketException() ||
   async.TimeoutException() => "Could not reach the server's calls. Check your internet connection and try again.",

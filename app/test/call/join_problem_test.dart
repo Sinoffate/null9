@@ -44,7 +44,14 @@ void main() {
   });
 
   test('names no cause that it does not know, and nothing from the error', () {
-    for (final error in [answered(400), Exception('wss://a?access_token=b')]) {
+    // The kit's word for a web proxy that sends some other page.
+    final odd = ConnectException(
+      '',
+      reason: ConnectionErrorReason.InternalError,
+      statusCode: 302,
+    );
+    final token = Exception('wss://a?access_token=b');
+    for (final error in [answered(400), odd, token]) {
       expect(
         joinProblem(error),
         startsWith('Could not join the call. Try again.'),
