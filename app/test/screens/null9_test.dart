@@ -1616,6 +1616,52 @@ void main() {
       expect(find.textContaining("Watch Ben's screen"), findsNothing);
     });
 
+    _testDesktop('tell missing sound from an encryption problem', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      CallPerson person(CallPerson one, {bool isEncrypted = true}) =>
+          CallPerson(
+            id: one.id,
+            name: one.name,
+            isMe: one.isMe,
+            isMuted: false,
+            isEncrypted: isEncrypted,
+            isSilent: true,
+          );
+      const ben = CallPerson(
+        id: 'ben:2',
+        name: 'Ben',
+        isMe: false,
+        isMuted: false,
+        isEncrypted: false,
+      );
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [person(FakeCallService.me), person(ben, isEncrypted: false)],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted'), findsNothing);
+      expect(find.text('Checking encryption'), findsNothing);
+      expect(find.text('Blocked until encryption is checked'), findsNothing);
+      expect(find.text('Waiting for sound'), findsOneWidget);
+      expect(find.text('No sound from them yet'), findsOneWidget);
+      // In the list of people, and where it says whether others hear you.
+      expect(find.text('Your microphone gives no sound'), findsNWidgets(2));
+
+      // Someone else who can't be checked still counts.
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [FakeCallService.me, person(ben, isEncrypted: false), ben],
+      );
+      await tester.pumpAndSettle();
+      // In the sign, and next to Ben.
+      expect(find.text('Checking encryption'), findsNWidgets(2));
+    });
+
     _testDesktop('share no faster than the server allows', (tester) async {
       api.grant = CallGrant(
         url: 'wss://calls.example',
