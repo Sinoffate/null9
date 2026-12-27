@@ -142,6 +142,14 @@ abstract interface class Null9Api {
   /// Makes this person a priority speaker in the call that this device is in, or ends it.
   Future<void> setPrioritySpeaker(String channelId, {required bool on});
 
+  /// Sends [size] bytes that the server throws away, to time how fast that goes. Gives up
+  /// as soon as [stopped] completes.
+  Future<void> testUpload(
+    int size,
+    Stream<List<int>> content, {
+    required Future<void> stopped,
+  });
+
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
   Future<void> setDoNotDisturb(bool on);

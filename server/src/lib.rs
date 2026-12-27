@@ -22,6 +22,7 @@ pub mod about;
 mod access;
 pub mod accounts;
 pub mod auth;
+mod away;
 mod batches;
 mod calls;
 mod channels;
@@ -50,9 +51,11 @@ mod priority;
 mod reactions;
 mod roles;
 mod servers;
+mod temporary;
 pub mod text;
 mod threads;
 mod timeouts;
+mod upload_test;
 mod voice;
 mod whispers;
 
@@ -72,10 +75,12 @@ pub struct Shared {
     connections: live::Connections,
     phones: live::Connections,
     batches: batches::Batches,
+    upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
+    seats: temporary::Seats,
     old_whispers: calls::OldWhispers,
     priority: priority::Speakers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
@@ -97,6 +102,7 @@ impl App {
             old_whispers: calls::OldWhispers::default(),
             priority: priority::Speakers::default(),
             presence: watch::Sender::default(),
+            seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             config,
             limits: limits::Limits::default(),
@@ -104,6 +110,7 @@ impl App {
             connections: live::Connections::default(),
             phones: live::Connections::default(),
             batches: batches::Batches::default(),
+            upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
             erase: Notify::new(),
         }))
@@ -196,6 +203,7 @@ fn router(app: App) -> Router {
         )
         .route("/servers/{server}/channels", post(channels::create))
         .route("/channels/{channel}", patch(channels::update).delete(channels::delete))
+        .route("/channels/{channel}/temporary", patch(temporary::update))
         .route("/channels/{channel}/overrides", get(overrides::list_for_channel))
         .route("/channels/{channel}/overrides/{role}", put(overrides::set_channel_role))
         .route("/channels/{channel}/overrides/members/{user}", put(overrides::set_channel_member))
@@ -244,9 +252,10 @@ fn router(app: App) -> Router {
             StatusCode::SERVICE_UNAVAILABLE,
             Duration::from_secs(30),
         ))
-        // Below the two limits above, because a file can be large and take a while. It
-        // has its own checks.
+        // Below the two limits above, because a file can be large and take a while, and an
+        // upload test needs a larger body and less time. Both have their own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
+        .route("/api/v1/me/upload-test", post(upload_test::receive))
         .layer(SetResponseHeaderLayer::overriding(
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),

@@ -1,5 +1,5 @@
 use axum::{http::StatusCode, response::Response};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -9,11 +9,12 @@ use crate::{
     auth::Caller,
     error::{Error, Result, invalid},
     events::{self, Event},
-    extract::{Json, Path, Query},
+    extract::{Json, Path, Query, present},
     log::{self, Entry},
     overrides::{self, Override, Place},
     permissions::Permissions,
     previews::{self, Trial},
+    temporary::{self, Temporary},
     text,
 };
 
@@ -67,6 +68,9 @@ pub struct Channel {
     /// ended, or when a moderator lets them.
     #[sqlx(skip)]
     removed: bool,
+    /// Set for a channel that goes away once it has been empty for a while.
+    #[sqlx(skip)]
+    temporary: Option<Temporary>,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +87,8 @@ pub struct Create {
     overrides: Vec<Override>,
     /// Left out: follows the group, unless there are overrides or there is no group.
     follows_group: Option<bool>,
+    /// Makes a voice channel that goes away by itself.
+    temporary: Option<temporary::Create>,
 }
 
 /// A channel keeps its kind, because what it holds depends on it.
@@ -97,10 +103,6 @@ pub struct Update {
     /// True drops the channel's own overrides for those of its group. False copies the
     /// group's, and stops following.
     follows_group: Option<bool>,
-}
-
-fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Option<Uuid>>, D::Error> {
-    Option::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -142,9 +144,11 @@ pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Chann
     )
     .bind(&ids)
     .bind(access.user_id)
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await?;
+    let mut temporary = temporary::among(&mut *db, &ids).await?;
     for channel in &mut channels {
+        channel.temporary = temporary.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
         channel.muted = access.is_muted_in(channel.id);
         channel.removed = access.is_removed_from(channel.id);
@@ -198,15 +202,28 @@ pub async fn create(
 ) -> Result<(StatusCode, Json<Channel>)> {
     let name = text::name("The channel name", &body.name, 60)?;
     let topic = text::line("The topic", &body.topic, 250)?;
+    if body.temporary.is_some() {
+        app.limits.temporary_channel(caller.user_id)?;
+        let plain = body.overrides.is_empty() && body.follows_group != Some(false);
+        if body.kind != Kind::Voice || body.group_id.is_none() || !plain || !topic.is_empty() {
+            return invalid(
+                "A temporary channel is a voice channel that follows a group. It has no topic.",
+            );
+        }
+    }
     let mut tx = app.db.begin().await?;
     let access = overrides::lock(&mut tx, server_id, caller).await?;
     // Someone who manages one group can add channels to that group only.
-    let held = match body.group_id {
-        Some(group_id) => {
-            enter_group(&mut tx, &access, group_id).await?;
+    let held = match (body.group_id, &body.temporary) {
+        (Some(group_id), temporary) => {
+            let allowed = match temporary {
+                Some(_) => access.require_in(group_id, Permissions::MAKE_TEMPORARY_CHANNELS),
+                None => access.require_managing(group_id),
+            };
+            enter_group(&mut tx, &access, group_id, allowed).await?;
             access.group(group_id)
         }
-        None => {
+        (None, _) => {
             access.require(Permissions::MANAGE_CHANNELS)?;
             access.server
         }
@@ -228,6 +245,11 @@ pub async fn create(
     if count >= CHANNELS_PER_SERVER {
         return Err(Error::Conflict("This server has too many channels."));
     }
+    if let Some(temporary) = &body.temporary {
+        temporary.check(&app, &mut tx, server_id).await?;
+    }
+    // Only people who manage channels decide the order.
+    let position = if body.temporary.is_some() { i32::MAX } else { body.position };
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO channels
@@ -239,13 +261,19 @@ pub async fn create(
     .bind(body.group_id)
     .bind(&name)
     .bind(&topic)
-    .bind(body.position)
+    .bind(position)
     .bind(body.kind)
     .bind(follows_group)
     .execute(&mut *tx)
     .await?;
-    let entry = Entry::new("channel_created").place(Place::Channel(id)).detail("name", &name);
-    entry.detail("kind", body.kind).add(&mut tx, &access).await?;
+    let mut entry = Entry::new("channel_created").place(Place::Channel(id)).detail("name", &name);
+    entry = entry.detail("kind", body.kind);
+    let mut temporary = None;
+    if let Some(wanted) = &body.temporary {
+        temporary = Some(wanted.save(&mut tx, id, caller.user_id).await?);
+        entry = entry.detail("temporary", true);
+    }
+    entry.add(&mut tx, &access).await?;
     for change in &body.overrides {
         overrides::write(&mut tx, &access, Place::Channel(id), held, change).await?;
     }
@@ -256,7 +284,7 @@ pub async fn create(
         group_id: body.group_id,
         name,
         topic,
-        position: body.position,
+        position,
         kind: body.kind,
         follows_group,
         read_seq: 0,
@@ -267,6 +295,7 @@ pub async fn create(
             .channel(id),
         muted: false,
         removed: false,
+        temporary,
     };
     Ok((StatusCode::CREATED, Json(channel)))
 }
@@ -293,9 +322,12 @@ pub async fn update(
     // A move alone never changes who can get in: the channel keeps what it had.
     let follow = body.follows_group.unwrap_or(followed && !moved);
     let new_overrides = follow && (moved || !followed);
+    if moved || follow != followed {
+        temporary::keep_following(&mut tx, channel_id).await?;
+    }
     // Also when it is already in the group: following shows who can get in there.
     if let Some(group_id) = group.filter(|_| moved || new_overrides) {
-        enter_group(&mut tx, &access, group_id).await?;
+        enter_group(&mut tx, &access, group_id, access.require_managing(group_id)).await?;
     }
     if new_overrides || (followed && body.follows_group == Some(false)) {
         access.require_in(channel_id, Permissions::MANAGE_ROLES)?;
@@ -354,18 +386,34 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let access = manage_one(&mut tx, channel_id, caller, Permissions::MANAGE_CHANNELS).await?;
-    let place = Place::Channel(channel_id);
-    let name: String = sqlx::query_scalar("SELECT name FROM channels WHERE id = $1")
-        .bind(channel_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    Entry::new("channel_deleted").place(place).detail("name", name).add(&mut tx, &access).await?;
-    log::before_deleting(&mut tx, access.server_id, place).await?;
-    sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *tx).await?;
-    events::emit(&mut tx, access.server_id, Event::ChannelsChanged).await?;
+    remove(&mut tx, access.server_id, channel_id, Some(caller.user_id)).await?;
     tx.commit().await?;
     app.wake_file_removal();
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Lock the server first. `actor` is empty when the server does it by itself.
+pub async fn remove(
+    db: &mut PgConnection,
+    server_id: Uuid,
+    channel_id: Uuid,
+    actor: Option<Uuid>,
+) -> Result<()> {
+    let place = Place::Channel(channel_id);
+    let entry = Entry::new("channel_deleted").place(place);
+    entry.detail("name", name(db, channel_id).await?).add_by(db, server_id, actor).await?;
+    log::before_deleting(db, server_id, place).await?;
+    sqlx::query("DELETE FROM channels WHERE id = $1").bind(channel_id).execute(&mut *db).await?;
+    events::emit(db, server_id, Event::ChannelsChanged).await?;
+    Ok(())
+}
+
+pub async fn name(db: &mut PgConnection, channel_id: Uuid) -> Result<String> {
+    let name = sqlx::query_scalar("SELECT name FROM channels WHERE id = $1")
+        .bind(channel_id)
+        .fetch_one(db)
+        .await?;
+    Ok(name)
 }
 
 pub async fn create_group(
@@ -492,11 +540,17 @@ async fn manage_one(
     Ok(access)
 }
 
-/// Checks that a channel may be put in this group. A group that is hidden from
-/// the person gives the same answer as one that does not exist.
-async fn enter_group(db: &mut PgConnection, access: &Access, group_id: Uuid) -> Result<()> {
+/// Checks that a channel may be put in this group, where `allowed` says whether the person
+/// has the permission for it. A group that is hidden from them gives the same answer as
+/// one that does not exist.
+async fn enter_group(
+    db: &mut PgConnection,
+    access: &Access,
+    group_id: Uuid,
+    allowed: Result<()>,
+) -> Result<()> {
     let found = overrides::require_group(db, access.server_id, group_id).await;
-    match found.and_then(|()| access.require_managing(group_id)) {
+    match found.and(allowed) {
         Err(Error::NotFound) => invalid("There is no such channel group."),
         other => other,
     }
