@@ -4,7 +4,7 @@ How someone can stream from OBS into a voice channel, with nobody but the people
 able to see or hear it. This is the design. It builds on
 [call keys](call-keys.md#sharing-from-a-separate-part) and [watch keys](watch-keys.md), so read
 those first. It is for [#310](https://github.com/Sinoffate/null9/issues/310), and in part
-built: the share part can receive a stream on Linux and Windows, without its sound. The app does not offer it yet.
+built: the share part can receive a stream on Linux and Windows, with its sound. The app does not offer it yet.
 
 ## What people get
 
