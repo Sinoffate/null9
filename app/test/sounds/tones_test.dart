@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/sounds/tones.dart';
 
@@ -14,10 +16,16 @@ void main() {
     return crossings / 2 / (samples.length / toneRate);
   }
 
+  final all = [
+    for (final style in ToneStyle.values)
+      for (final tone in Tone.values) (tone, style),
+  ];
+
   test('is short, quiet, and begins and ends without a click', () {
-    for (final tone in Tone.values) {
-      final samples = tone.samples;
-      expect(samples.length / toneRate, inInclusiveRange(0.1, 0.4));
+    for (final (tone, style) in all) {
+      // At the usual volume.
+      final samples = [for (final x in tone.samples(style)) x ~/ 2];
+      expect(samples.length / toneRate, inInclusiveRange(0.1, 0.5));
       expect(
         samples.map((sample) => sample.abs()).reduce((a, b) => a > b ? a : b),
         inInclusiveRange(2000, 10000),
@@ -28,21 +36,31 @@ void main() {
   });
 
   test('closing falls and opening rises', () {
-    for (final (tone, rises) in [
-      (Tone.mute, false),
-      (Tone.unmute, true),
-      (Tone.deafen, false),
-      (Tone.undeafen, true),
-    ]) {
-      final samples = tone.samples;
+    for (final (tone, style) in all) {
+      final rises = tone == Tone.unmute || tone == Tone.undeafen;
+      final samples = tone.samples(style);
       final first = pitch(samples.take(samples.length ~/ 3));
       final last = pitch(samples.skip(samples.length * 2 ~/ 3));
-      expect(last > first, rises, reason: tone.name);
+      expect(last > first, rises, reason: '$tone $style');
     }
   });
 
+  test('the sound of a recording is three equal notes, and like no other', () {
+    final samples = recordingSound();
+    final third = samples.length ~/ 3;
+    for (var note = 0; note < 3; note++) {
+      expect(pitch(samples.skip(note * third).take(third)), closeTo(880, 20));
+    }
+    expect(samples.reduce(max), inInclusiveRange(5000, 10000));
+    expect([
+      for (final (tone, style) in all) tone.samples(style).join(','),
+    ], isNot(contains(samples.join(','))));
+  });
+
   test('no two are the same', () {
-    final all = {for (final tone in Tone.values) tone.samples.join(',')};
-    expect(all, hasLength(Tone.values.length));
+    final sounds = {
+      for (final (tone, style) in all) tone.samples(style).join(','),
+    };
+    expect(sounds, hasLength(all.length));
   });
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,7 +45,6 @@ void main() {
     tell();
     await tester.pumpAndSettle();
     await tapOn(tester, find.text('Staff room'));
-    await tapOn(tester, button('Join call'));
     it.calls.state.value = CallState(
       phase: CallPhase.inCall,
       people: [
@@ -189,7 +189,9 @@ void main() {
         find.bySemanticsLabel(RegExp('Staff room, voice .*being recorded')),
         findsOneWidget,
       );
-      await tapOn(tester, find.text('Staff room'));
+      await tester.tap(find.text('Staff room'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Open without joining'));
       expect(
         said('Mako is recording this call. You join muted.'),
         findsOneWidget,

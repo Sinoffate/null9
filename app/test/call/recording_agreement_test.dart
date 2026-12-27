@@ -182,5 +182,6 @@ void main() {
     expect(mayRecord(null, seen: {'ben:1'}), isFalse);
     // Even if a changed server says that whispers have seen the sign.
     expect(mayRecord(whisper, seen: {'ben:1', whisper}), isFalse);
+    expect(mayRecord('watch:s1', seen: {'ben:1', 'watch:s1'}), isFalse);
   });
 }

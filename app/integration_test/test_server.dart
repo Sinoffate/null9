@@ -152,7 +152,6 @@ class TestPerson implements KeyChannel {
   final devices = CallDevices();
   @override
   String nameOf(String userId) => 'someone';
-
   final _disconnections = StreamController<void>.broadcast(sync: true);
   @override
   Stream<void> get disconnections => _disconnections.stream;

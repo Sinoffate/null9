@@ -19,10 +19,12 @@ import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
 import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
+import 'sounds/tone_player.dart';
 import 'sounds/tones.dart';
 import 'state/app_model.dart';
+import 'state/known_devices.dart';
 import 'state/saved_hotkeys.dart';
-import 'state/saved_device_key.dart';
+import 'state/system_secret.dart';
 import 'state/session_store.dart';
 import 'state/settings.dart';
 import 'updates/make_updater.dart';
@@ -62,20 +64,35 @@ Future<void> main() async {
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
-  final player = SoundPlayer.forThisSystem();
-  if (player != null) CallSounds(voice: voice, player: player);
+  if (TonePlayer.forThisSystem() case final player?) {
+    CallSounds(voice: voice, player: player);
+    // Now, and not when a choice changes, because that can still be undone.
+    unawaited(
+      player.own.keepOnly([
+        for (final choice in voice.settings.tones.values) ?choice.file,
+      ]),
+    );
+  }
+  final soundPlayer = SoundPlayer.forThisSystem();
   final app = AppModel(
     store: SystemSessionStore(),
-    deviceKey: SavedDeviceKey(settings),
+    deviceKey: SystemSecret.deviceKey(settings),
+    knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
     voice: voice,
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
-    soundPlayer: player,
-    // Nobody can turn this one off.
-    playRecordingSound: () => player == null
-        ? playOnPhone(Tone.recording)
-        : player.play(Tone.recording, speakerId: voice.settings.speakerId),
+    soundPlayer: soundPlayer,
+    // Nobody can turn this one off, or make it quieter.
+    playRecordingSound: () => soundPlayer == null
+        ? playOnPhone(recordingSound())
+        : soundPlayer
+              .start(
+                recordingSound(),
+                name: 'Recording',
+                speakerId: voice.settings.speakerId,
+              )
+              .done,
     hotkeys: keys == null
         ? null
         : Hotkeys(

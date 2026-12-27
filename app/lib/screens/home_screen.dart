@@ -31,6 +31,7 @@ import '../updates/update_checks.dart';
 import 'call_bar.dart';
 import 'call_code.dart';
 import 'channel_list.dart';
+import 'join_call.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
 import 'people_sidebar.dart';
@@ -238,6 +239,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _pane = _Pane.channel;
   });
 
+  /// What a click on [channel] in the list does.
+  Future<void> _choose(Channel channel) async {
+    if (_session.canJoin(channel)) {
+      if (!await joinCall(context, _session, channel) || !mounted) return;
+    }
+    _open(channel);
+  }
+
+  void _goBackToCall() {
+    unawaited(_session.goBack());
+    _showChannel();
+  }
+
+  /// Shows [channel], and joins nothing.
   void _open(Channel channel) {
     _session.selectChannel(channel.id);
     _showChannel();
@@ -366,19 +381,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     ]),
     builder: (context, _) => Column(
       children: [
-        for (final (notice, onDismiss) in [
-          (widget.app.notice, widget.app.dismissNotice),
-          (_session.callNotice, _session.dismissCallNotice),
-          (_session.voice.notice, _session.voice.dismissNotice),
+        for (final (notice, onDismiss, before) in [
+          (widget.app.notice, widget.app.dismissNotice, null),
+          (
+            _session.callNotice,
+            _session.dismissCallNotice,
+            _session.channelBefore,
+          ),
+          (_session.voice.notice, _session.voice.dismissNotice, null),
         ])
           if (notice != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
               child: Note(
                 text: notice,
-                action: OutlinedButton(
-                  onPressed: onDismiss,
-                  child: const Text('OK'),
+                action: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  spacing: 8,
+                  children: [
+                    if (before != null)
+                      ConstrainedBox(
+                        // Leaves room for the reason beside it on a phone.
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width < 760
+                              ? 150
+                              : 320,
+                        ),
+                        child: OutlinedButton(
+                          onPressed: _goBackToCall,
+                          child: Text('Go back to ${before.name}'),
+                        ),
+                      ),
+                    OutlinedButton(
+                      onPressed: onDismiss,
+                      child: const Text('OK'),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -635,7 +673,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             : ChannelList(
                 session: _session,
                 recordings: _recordings,
-                onSelected: _open,
+                onSelected: _choose,
+                onShown: _open,
                 onThreads: () => _show(_Pane.threads),
                 onSettings: () => _openServerSettings(isPhone: true),
                 onPeople: _showPeople,
@@ -738,7 +777,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : ChannelList(
                       session: _session,
                       recordings: _recordings,
-                      onSelected: _open,
+                      onSelected: _choose,
+                      onShown: _open,
                       onThreads: () => _show(_Pane.threads),
                       isInThreads: _pane == _Pane.threads,
                       onSettings: () => _openServerSettings(isPhone: false),

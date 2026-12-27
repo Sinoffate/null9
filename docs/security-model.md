@@ -50,6 +50,11 @@ answer, and has a switch in its settings. GitHub then sees their internet addres
 website does. The request does not say which version they have or anything about them or
 their server.
 
+People who run a server can see its version in the server's settings, and press "Check for
+updates" there. That is the same request, from their app, and says nothing about the server.
+The server itself never asks. It tells its version only to accounts that can create servers,
+so that strangers can't look for old ones.
+
 When someone presses Update, the app also downloads the new version from GitHub, which
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.

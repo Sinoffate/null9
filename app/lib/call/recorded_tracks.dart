@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:call_recorder/call_recorder.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 
-import 'whisper_agreement.dart';
+import 'call_encryption.dart';
 
 /// Lets the sound of some tracks into the recording of a call.
 ///
@@ -58,6 +58,6 @@ class RecordedTracks {
 /// sign, as the Null9 server says.
 ///
 /// What the media server says about a track has no part in this. A whisper has keys of its
-/// own, with a name that no person can have.
+/// own, with a name that no person can have. So has a share that people watch from outside.
 bool mayRecord(String? owner, {required Set<String> seen}) =>
-    owner != null && !Whisper.isName(owner) && seen.contains(owner);
+    owner != null && !CallEncryption.hasOwnKeys(owner) && seen.contains(owner);

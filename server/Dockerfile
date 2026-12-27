@@ -1,8 +1,10 @@
-# Builds the Null9 server. Run from the top folder, because it also needs call-keys:
+# Builds the Null9 server. Run from the top folder, because it also needs call-keys
+# and the patch notes, for the version:
 # docker build -t null9-server -f server/Dockerfile .
 FROM rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS build
 WORKDIR /build/server
 COPY call-keys ../call-keys
+COPY app/CHANGELOG.md ../app/CHANGELOG.md
 COPY server .
 RUN cargo build --release --locked && cp target/release/null9-server /null9-server \
     && mkdir /files

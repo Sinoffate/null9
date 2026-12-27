@@ -3,7 +3,6 @@ import 'dart:typed_data';
 
 import 'package:null9/soundboard/sound_files.dart';
 import 'package:null9/sounds/sound_player.dart';
-import 'package:null9/sounds/tones.dart';
 import 'package:soundboard/soundboard.dart';
 
 /// Sound files in memory.
@@ -43,7 +42,7 @@ class FakeSoundPlayer implements SoundPlayer {
   final played = <FakePlayback>[];
 
   @override
-  Future<void> play(Tone tone, {String? speakerId}) async {}
+  Future<void> play(Int16List samples, {String? speakerId}) async {}
 
   @override
   SoundPlayback start(

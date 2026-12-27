@@ -85,6 +85,17 @@ class KeyAgreement {
   /// Six groups of five digits. Those who see the same code share one group.
   List<int> code = const [];
 
+  /// Twelve groups of five digits that only this device and [identity] can compare, or null
+  /// without one. They change with every epoch.
+  List<int>? personCode(String identity) {
+    if (_phase != KeyPhase.ready) return null;
+    try {
+      return _group?.personCode(other: identity);
+    } on CallKeyError {
+      return null;
+    }
+  }
+
   CallGroup? _group;
 
   /// The group that we are in, or were told to make or wait for.

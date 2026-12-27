@@ -1,3 +1,5 @@
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
@@ -38,6 +40,7 @@ class ChannelList extends StatelessWidget {
     required this.session,
     required this.recordings,
     required this.onSelected,
+    required this.onShown,
     required this.onThreads,
     required this.onSettings,
     this.onPeople,
@@ -47,7 +50,12 @@ class ChannelList extends StatelessWidget {
 
   final Session session;
   final Recordings recordings;
+
+  /// Called when a channel is clicked, which joins the call in a voice channel.
   final void Function(Channel channel) onSelected;
+
+  /// Called to look at a voice channel without joining its call.
+  final void Function(Channel channel) onShown;
 
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
@@ -110,7 +118,11 @@ class ChannelList extends StatelessWidget {
                 !isInThreads &&
                 channel.id == session.channel?.id,
             isInCall: channel.id == session.callChannel?.id,
+            isJoining: session.isJoining(channel),
+            joins: session.canJoin(channel),
+            moves: session.callChannel != null,
             onTap: () => onSelected(channel),
+            onShown: () => onShown(channel),
           ),
         ),
         for (final (id, name, caller) in _callersOf(channel))
@@ -245,7 +257,11 @@ class _ChannelRow extends StatelessWidget {
     required this.isSelected,
     required this.isInCall,
     required this.isRecorded,
+    required this.isJoining,
+    required this.joins,
+    required this.moves,
     required this.onTap,
+    required this.onShown,
   });
 
   final Channel channel;
@@ -254,7 +270,14 @@ class _ChannelRow extends StatelessWidget {
 
   /// Whether anyone in the call records it.
   final bool isRecorded;
+
+  final bool isJoining;
+
+  /// Whether a click joins the call here, and whether that leaves another one.
+  final bool joins;
+  final bool moves;
   final VoidCallback onTap;
+  final VoidCallback onShown;
 
   @override
   Widget build(BuildContext context) {
@@ -268,7 +291,7 @@ class _ChannelRow extends StatelessWidget {
       text: channel.name,
       label: [
         '${channel.name}, $kind channel',
-        if (isInCall) 'you are in this call',
+        if (isJoining) 'joining' else if (isInCall) 'you are in this call',
         if (isRecorded) 'being recorded',
         if (channel.mentions > 0) '${channel.mentions} mentions',
         if (channel.unread > 0) '${channel.unread} unread',
@@ -278,14 +301,22 @@ class _ChannelRow extends StatelessWidget {
       colour: stands ? palette.listText : palette.listMuted,
       trailing: channel.mentions > 0
           ? _Badge(channel.mentions)
-          : isRecorded
+          : isRecorded && !isJoining
           ? RecordingMark(colour: palette.listDanger)
-          : isInCall
+          : isInCall || isJoining
           ? Text(
-              "You're here",
+              isJoining ? 'Joining…' : "You're here",
               style: TextStyle(fontSize: 13, color: palette.listMuted),
             )
           : null,
+      tip: channel.kind == ChannelKind.text
+          ? null
+          : '${!joins
+                ? 'Show'
+                : moves
+                ? 'Move to'
+                : 'Join'} ${channel.name}',
+      menu: [if (joins) ('Open without joining', onShown)],
       onTap: onTap,
     );
   }
@@ -425,6 +456,8 @@ class ListButton extends StatelessWidget {
     this.isBold = false,
     this.isSelected = false,
     this.trailing,
+    this.tip,
+    this.menu = const [],
   });
 
   final IconData icon;
@@ -434,24 +467,59 @@ class ListButton extends StatelessWidget {
   final bool isBold;
   final bool isSelected;
   final Widget? trailing;
+
+  /// What a click does, where the text alone does not say it.
+  final String? tip;
+
+  /// What else can be done, behind a right click, a long press, or the menu key.
+  final List<(String, VoidCallback)> menu;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    if (menu.isEmpty) return _row(context, null);
+    return MenuAnchor(
+      menuChildren: [
+        for (final (text, action) in menu)
+          MenuItemButton(onPressed: action, child: Text(text)),
+      ],
+      builder: (context, controller, _) => CallbackShortcuts(
+        bindings: {
+          for (final key in const [
+            SingleActivator(LogicalKeyboardKey.contextMenu),
+            SingleActivator(LogicalKeyboardKey.f10, shift: true),
+          ])
+            key: controller.open,
+        },
+        child: _row(context, controller),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, MenuController? controller) {
     final palette = context.palette;
     final isTouch = Theme.of(context).platform == TargetPlatform.android;
-    return Semantics(
+    final row = Semantics(
       label: label ?? text,
+      hint: tip,
       button: true,
       selected: isSelected,
       excludeSemantics: true,
       onTap: onTap,
+      customSemanticsActions: {
+        for (final (text, action) in menu)
+          CustomSemanticsAction(label: text): action,
+      },
       child: Material(
         color: isSelected ? palette.selection : Colors.transparent,
         borderRadius: palette.corners,
         child: InkWell(
           borderRadius: palette.corners,
           onTap: onTap,
+          onLongPress: controller?.open,
+          onSecondaryTapUp: controller == null
+              ? null
+              : (details) => controller.open(position: details.localPosition),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               minHeight: isTouch ? 48 : palette.rowHeight,
@@ -481,5 +549,15 @@ class ListButton extends StatelessWidget {
         ),
       ),
     );
+    // A long press opens the menu.
+    return tip == null
+        ? row
+        : Tooltip(
+            message: tip,
+            triggerMode: TooltipTriggerMode.manual,
+            waitDuration: const Duration(milliseconds: 500),
+            excludeFromSemantics: true,
+            child: row,
+          );
   }
 }

@@ -24,10 +24,13 @@ abstract interface class CallService {
   ///
   /// With [isMuted] the person joins muted, and stays so until they unmute.
   /// Someone who may not speak always does, and their microphone stays off.
+  ///
+  /// With [isDeafened] nothing of the call is heard either, from the start.
   Future<void> join(
     CallAccess access, {
     bool microphoneOpen = true,
     bool isMuted = false,
+    bool isDeafened = false,
   });
   Future<void> leave();
 
@@ -55,6 +58,10 @@ abstract interface class CallService {
   /// It keeps going while the microphone is closed or muted, and stays on this
   /// device.
   Stream<double> get microphoneLevel;
+
+  /// The code that only this device and [person]'s can compare, or null while there is none.
+  /// It changes when the call code does.
+  String? personCode(CallPerson person);
 
   /// Changes how loud one person is, for this device only. 1 is normal.
   Future<void> setVolume(CallPerson person, double volume);
@@ -108,6 +115,11 @@ abstract interface class CallService {
 
   /// The microphones to choose from. Empty where the system chooses.
   Future<List<AudioDevice>> microphones();
+
+  /// Whether the system goes on with another microphone by itself, unless the person
+  /// chose one.
+  bool get systemMovesMicrophone;
+
   Future<List<AudioDevice>> speakers();
   Future<void> useMicrophone(AudioDevice device);
   Future<void> useSpeaker(AudioDevice device);

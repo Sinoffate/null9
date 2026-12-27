@@ -1,29 +1,29 @@
-import 'dart:typed_data';
-
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/sounds/call_sounds.dart';
-import 'package:null9/sounds/sound_player.dart';
+import 'package:null9/sounds/own_sounds.dart';
+import 'package:null9/sounds/tone_choice.dart';
+import 'package:null9/sounds/tone_player.dart';
 import 'package:null9/sounds/tones.dart';
 import 'package:null9/voice_input/voice_input.dart';
 
 import '../fake_call_service.dart';
 import '../fake_voice.dart';
 
-class FakePlayer implements SoundPlayer {
+class FakePlayer implements TonePlayer {
   final played = <(Tone, String?)>[];
+  final choices = <ToneChoice>[];
 
   @override
-  Future<void> play(Tone tone, {String? speakerId}) async =>
-      played.add((tone, speakerId));
+  Future<bool> play(Tone tone, ToneChoice choice, {String? speakerId}) async {
+    played.add((tone, speakerId));
+    choices.add(choice);
+    return true;
+  }
 
   @override
-  SoundPlayback start(
-    Int16List samples, {
-    required String name,
-    String? speakerId,
-  }) => throw UnimplementedError();
+  OwnSounds get own => throw UnimplementedError();
 }
 
 void main() {
@@ -104,6 +104,18 @@ void main() {
       calls.setMuted(true);
       time.elapse(const Duration(seconds: 1));
       expect(player.played, [(Tone.mute, 'headphones')]);
+    });
+  });
+
+  test('uses the choice for each sound', () {
+    run((time) {
+      const loudBells = ToneChoice(style: ToneStyle.bells, volume: 1);
+      voice.change(voice.settings.withTones({Tone.mute: loudBells}));
+      calls.setMuted(true);
+      time.elapse(const Duration(seconds: 1));
+      calls.setMuted(false);
+      time.elapse(const Duration(seconds: 1));
+      expect(player.choices, [loudBells, const ToneChoice()]);
     });
   });
 

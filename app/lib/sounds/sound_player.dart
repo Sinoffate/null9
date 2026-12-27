@@ -16,9 +16,9 @@ abstract interface class SoundPlayer {
   static SoundPlayer? forThisSystem() =>
       Platform.isLinux || Platform.isWindows ? const _SystemPlayer() : null;
 
-  /// Plays [tone] on the speaker that the call calls [speakerId], or on the system's own
+  /// Plays [samples], one channel at [toneRate], on the speaker that the call calls [speakerId], or on the system's own
   /// choice if that is null or gone. Never throws: a missing sound must not break a call.
-  Future<void> play(Tone tone, {String? speakerId});
+  Future<void> play(Int16List samples, {String? speakerId});
 
   /// Plays one channel of 16-bit samples at [toneRate], in the same way. The system shows
   /// [name] beside its volume.
@@ -40,11 +40,8 @@ class _SystemPlayer implements SoundPlayer {
   const _SystemPlayer();
 
   @override
-  Future<void> play(Tone tone, {String? speakerId}) => start(
-    tone.samples,
-    name: tone == Tone.recording ? 'Recording' : 'Mute and unmute',
-    speakerId: speakerId,
-  ).done;
+  Future<void> play(Int16List samples, {String? speakerId}) =>
+      start(samples, name: 'Mute and unmute', speakerId: speakerId).done;
 
   @override
   SoundPlayback start(

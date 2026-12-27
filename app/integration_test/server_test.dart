@@ -90,14 +90,14 @@ void main() {
       displayName: 'Ben',
     );
     ben.token = joined.token;
-    await waitFor(tester, find.text('1 online'));
+    await waitFor(tester, find.text('Online, 1'));
     final connection = await connectLive(
       ServerAddress.parse(server),
       joined.token,
     );
-    await waitFor(tester, find.text('2 online'));
+    await waitFor(tester, find.text('Online, 2'));
     connection.close();
-    await waitFor(tester, find.text('1 online'));
+    await waitFor(tester, find.text('Online, 1'));
     final channel = app.session!.channel!.id;
     final hello = await ben.send(
       channel,
