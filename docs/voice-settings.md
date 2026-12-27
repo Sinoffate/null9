@@ -14,6 +14,7 @@ for each figure, one speech clip, and no real microphone or speaker.
 | Silence detection (DTX) | On | Someone who is quiet sends 9 kbps instead of 108, and words stay intact. See below |
 | Opus repair (`useinbandfec`) | On | Repairs a single lost packet without waiting for it to be sent again |
 | Sound in each packet | 20 ms | 10 ms is faster but doubles the packets. See below |
+| Echo removal | WebRTC's own, never Windows' | Windows' one cuts off everything above 7 kHz. See below |
 
 LiveKit has no setting for constant bitrate, in its web client or in the app's Flutter
 kit. The test adds `cbr=1` to the Opus line of the server's answer before the browser
@@ -92,6 +93,33 @@ Without it, a person who is unmuted but quiet uses as much as one who is talking
   now, but people can turn it off, so 65 Mbps stays the worst case.
 - It shows the server when someone speaks. The server can see that anyway, because each
   packet carries a loudness value ([call keys](call-keys.md)).
+
+## Echo removal on Windows
+
+Windows has an echo removal of its own, the Voice Capture DSP. WebRTC uses it whenever it
+finds it and a call asks for echo removal. It then records at 16 kHz with one channel, so
+voices sound narrow, whatever the bitrate. The strong noise removal also needs 48 kHz, so
+it gave up and WebRTC's plain one took its place. The library has no option for this, so
+`app/native/own_echo_removal.h` hides that part of Windows from WebRTC.
+
+How much louder or quieter each range came out, compared with 600 to 1200 Hz:
+
+| Range | Windows' part | WebRTC's own, in the app |
+| --- | --- | --- |
+| 50 to 80 Hz | -8.8 dB | -3.3 dB |
+| 80 to 120 Hz | 0 dB | -0.4 dB |
+| 120 Hz to 5 kHz | 0 dB | Within 0.4 dB |
+| 7 to 7.8 kHz | -10.1 dB | Within 0.2 dB |
+| 8 to 12 kHz | Nothing | -0.2 dB |
+
+- This is noise that is as loud in every octave, going on and off. Speech gave the same
+  for Windows' part, and stayed within 1 dB from 50 Hz to 12 kHz in the app.
+- Windows' part ran by itself on a GitHub machine, with WebRTC's settings, on 2026-12-27.
+- The app ran on Linux, in an encrypted call between two copies of it, with noise removal
+  off. On Linux, WebRTC always removes echo itself.
+- With automatic volume, the range from 12 to 16 kHz comes out 3 to 7 dB quieter.
+- GitHub's machines check on every build that WebRTC picks its own echo removal on
+  Windows. The sound of a call there is not measured yet, nor with a real microphone.
 
 ## Who is talking
 

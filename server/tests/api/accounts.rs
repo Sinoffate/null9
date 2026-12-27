@@ -157,6 +157,9 @@ async fn every_route_but_the_open_ones_needs_a_session(db: PgPool) {
         stranger.token = token;
         for (method, path) in [
             (Method::GET, "/me".to_owned()),
+            (Method::PUT, "/me/picture".to_owned()),
+            (Method::GET, format!("/users/{id}")),
+            (Method::GET, format!("/pictures/{id}")),
             (Method::GET, "/servers".to_owned()),
             (Method::GET, "/ready-made-roles".to_owned()),
             (Method::GET, format!("/servers/{id}")),

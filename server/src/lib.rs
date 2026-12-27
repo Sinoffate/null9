@@ -47,8 +47,10 @@ mod order;
 mod overrides;
 mod permissions;
 mod phones;
+mod png;
 mod presence;
 mod previews;
+mod profiles;
 mod reactions;
 mod roles;
 mod servers;
@@ -166,7 +168,9 @@ fn router(app: App) -> Router {
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
         .route("/sign-out", post(accounts::sign_out))
-        .route("/me", get(accounts::me).patch(accounts::update_me))
+        .route("/me", get(accounts::me).patch(profiles::update))
+        .route("/users/{user}", get(profiles::show))
+        .route("/pictures/{picture}", get(profiles::picture))
         .route("/me/delete", post(deletion::delete_me))
         .route("/me/password", put(accounts::change_password))
         .route("/me/sessions", get(accounts::sessions))
@@ -261,10 +265,11 @@ fn router(app: App) -> Router {
             StatusCode::SERVICE_UNAVAILABLE,
             Duration::from_secs(30),
         ))
-        // Below the two limits above, because a file can be large and take a while, and an
-        // upload test needs a larger body and less time. Both have their own checks.
+        // Below the two limits above, because these take larger bodies, and a file can take a
+        // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
+        .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
         .layer(SetResponseHeaderLayer::overriding(
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),

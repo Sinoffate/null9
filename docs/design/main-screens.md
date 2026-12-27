@@ -61,6 +61,54 @@ it, but not who is talking. Speech activity says a lot about a conversation, and
 the server would have to collect it and pass it on. The project owner can overrule
 this.
 
+### Arranging channels
+
+![A text channel dragged into a group, with a line where it would land](desktop-arrange.png)
+
+Whoever may manage a channel or group can move, rename and delete it in the list.
+
+| With | Move | Rename | Everything else |
+| --- | --- | --- | --- |
+| A mouse | Drag a channel, or a group by its heading | Right click | Right click |
+| The keyboard | Ctrl+Shift+Up or Down | F2 | Menu key |
+| A finger | Long press, then "Move up", "Move down" or "Move to a group" | Long press | Long press |
+
+Screen readers have the same actions on each channel and heading.
+
+- **Dragging** starts after 6 pixels, so a hand that slips during a click still clicks. A
+  line shows where it would land, and the group it would enter is tinted. There is no line
+  where it cannot go or would change nothing. Escape ends it. The list scrolls at its edges.
+- **Voice stays before text** in a group. A channel dropped among the other kind goes to the
+  nearest place it can have.
+- **Another group, other permissions:** the app asks. "Keep its own permissions" is chosen,
+  and beside "Follow the permissions of Staff" it says who gains and loses access. If both
+  have the same rules, nothing is asked.
+- **After a move** a message says the new place and offers "Undo" for 10 seconds. It is
+  missing when a channel gave up its own permissions, because they cannot be brought back.
+- **Deleting** is last in each menu, behind a line and in the warning color.
+- **Renaming** happens in place. Enter saves. Escape or a click elsewhere does not.
+
+### Spacers
+
+![Lines and headings between the channels](desktop-spacers.png)
+
+A spacer is a row between channels that nobody can open: a heading, a line or a gap.
+Whoever may manage channels adds one with "Add a spacer below" in the menu of a channel, or
+"Add a spacer" on a heading. It moves, and is renamed and deleted, like a channel.
+
+- **A heading** says up to 40 characters, on the left, in the center or on the right. On
+  the left it starts where the names of channels start, so that it does not look like a
+  group. It is small and muted, because bold and bright names mean unread messages.
+- **Who sees it** is written in the window: everyone on the server, or only people who can
+  view the group itself. Dragging a heading to another group, or out of one, asks first and
+  says who sees it there.
+- **Voice or text:** in the list it can stand anywhere between the channels of a group.
+- **Deleting** asks nothing, because "Undo" brings it back.
+- **Two gaps or lines side by side** show as one, because the channels between them may be
+  hidden from this person. Whoever may manage the channels sees both.
+- **Screen readers** read a heading as a heading and pass over lines and gaps. For someone
+  who may change them, they are there with the same actions as a channel.
+
 ### Joining a voice channel
 
 **Decided by the project owner, 2026-12-27:** a click on a voice channel joins it.
@@ -168,7 +216,7 @@ other screens, and the full call screen has a large hold-to-talk button.
 | Volume for each person | Kept on the device |
 | "Encrypted" | Every check in [call keys](../call-keys.md) passing, never a fixed label |
 | Call code, opened from the window behind "Encrypted" | All six groups of five digits |
-| "Tess joined", "Tess is back" or a warning that "Tess is on a new device" | Changes to the encryption group, and the device keys seen in this call |
+| "Tess joined", "Tess is back" or "Tess joined on a new device" | Changes to the encryption group, and the device keys seen in this call |
 | Join, move and leave | A call access token, and a clear reason when refused |
 
 ![Desktop call with the call code open and a message about a new device](desktop-call-privacy.png)
@@ -207,6 +255,26 @@ text channel can stay open beside it, and people choose which one.
 | Resolution and frame rate | Read from the video being received |
 | Sound from the shared screen | A separate audio track with its own volume |
 | Pop out and full screen | App only |
+
+### In a window of its own, and in full screen
+
+- On Windows and Linux, two buttons above the picture open the stream in a window of its own
+  or in full screen. A double click on the picture also opens full screen.
+- The app then says where the stream is, and "Show it here" brings it back. Closing the
+  window does too. A stream is drawn in only one place at a time.
+- A window stays while the person reads other channels or minimizes the app. Each stream can
+  have one, so several can stand side by side on any monitor.
+- In the window, F, F11 or a double click changes full screen, and Escape leaves it. A
+  stream that was opened in full screen goes back to the app then.
+- The name and the button lie over the picture. They go away after 3 seconds and come back
+  when the mouse moves or a key moves to the button. With a screen reader they stay.
+- Without a picture, the window says why: "Reconnecting", or that encryption is being
+  checked. When the stream ends it says so, and closes after 10 seconds. When the person
+  leaves the call, it closes at once.
+- Messages in the app stay unread while someone uses such a window.
+- The window is another view of the same app. It shows the picture that the call has already
+  decrypted, joins nothing and gets no key.
+- Phones have full screen only.
 
 ### Choosing what to share
 
@@ -314,10 +382,8 @@ People start from a ready-made theme and change it with a live preview. The
   sound from the call, because that sound may not come from the person shown. Share is
   disabled. The only ways on are to join again or leave. There is no way to continue
   without encryption.
-- **Microphone blocked:** the person can still listen, and is muted. The button asks again,
-  or opens the system's settings where that is not possible. Once the microphone is allowed,
-  they unmute without joining again. Nothing opens it for them. The same screen says when no
-  microphone is connected.
+- **Microphone blocked:** the person can still listen. The button opens the system's
+  settings, and the microphone works as soon as it is allowed, without joining again.
 - **Screen capture refused:** the call goes on. "Try again" opens the choice once more.
   Closing the system's window counts as cancelling and is not treated as a fault.
 - **No permission:** names the channel or action, and says to ask someone who manages the

@@ -6,8 +6,8 @@ threads, files, search and calls. You can make channels and your own themes, and
 roles and permissions.
 
 **Calls are for testing only.** They are encrypted with [keys](../docs/call-keys.md) that the
-people in a call agree on. Compare the call code with the others to check that the server let
-in no impostor. No outside expert has reviewed any of this.
+people in a call agree on, and the app checks that by itself. To check that the server let in
+no impostor, press "Encrypted" in the call and compare a code with someone. No outside expert has reviewed any of this.
 
 ## Run it
 
@@ -295,6 +295,11 @@ ours has, but not `--node-ip 127.0.0.1`: it doesn't listen there, so
 livekit-server --dev --bind 127.0.0.1 --config-body 'rtc: {allow_tcp_fallback: false}'
 export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 ```
+
+`integration_test/stream_windows_test.dart` opens a stream in real windows, on Windows or on
+Linux with X11. It needs a sound system, but no server. The windows for streams in
+`windows/runner` use two functions that Flutter does not document yet. Run this test on
+Windows after every change of the Flutter version.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

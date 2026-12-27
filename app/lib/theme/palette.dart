@@ -26,6 +26,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.listText,
     required this.listMuted,
     required this.listAccent,
+    required this.listDanger,
     required this.accent,
     required this.onAccent,
   });
@@ -56,6 +57,7 @@ class Palette extends ThemeExtension<Palette> {
       listText: listText,
       listMuted: _readable(_mix(listText, list, 0.25), [list, bar, selection]),
       listAccent: _readable(look.accent, [list, bar]),
+      listDanger: _readable(leaveColour, [list, bar]),
       accent: look.accent,
       onAccent: _readable(_ink(look.accent), [look.accent]),
     );
@@ -69,6 +71,7 @@ class Palette extends ThemeExtension<Palette> {
 
   final Color main, panel, code, line, text, muted, warning, danger;
   final Color list, bar, selection, listText, listMuted, listAccent;
+  final Color listDanger;
   final Color accent, onAccent;
 
   /// A name in the colour of a role, on the background or a panel. Null for the usual
@@ -141,6 +144,13 @@ class Palette extends ThemeExtension<Palette> {
       scaffoldBackgroundColor: main,
       dividerColor: line,
       dialogTheme: DialogThemeData(backgroundColor: panel, shape: shape),
+      popupMenuTheme: PopupMenuThemeData(color: panel, shape: shape),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(panel),
+          shape: WidgetStatePropertyAll(shape),
+        ),
+      ),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
         fillColor: panel,

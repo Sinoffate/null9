@@ -177,8 +177,38 @@ class HttpPermissionApi implements PermissionApi {
       _ask('PATCH', '/servers/$serverId/groups/$groupId', body: {'name': name});
 
   @override
+  Future<void> moveGroup(
+    String serverId,
+    String groupId, {
+    required String? after,
+  }) => _ask(
+    'PATCH',
+    '/servers/$serverId/groups/$groupId',
+    body: {'after': after},
+  );
+
+  @override
   Future<void> deleteGroup(String serverId, String groupId) =>
       _ask('DELETE', '/servers/$serverId/groups/$groupId');
+
+  @override
+  Future<void> createSpacer(String serverId, SpacerChange spacer) =>
+      _ask('POST', '/servers/$serverId/spacers', body: spacer.toJson());
+
+  @override
+  Future<void> saveSpacer(
+    String serverId,
+    String spacerId,
+    SpacerChange change,
+  ) => _ask(
+    'PATCH',
+    '/servers/$serverId/spacers/$spacerId',
+    body: change.toJson(),
+  );
+
+  @override
+  Future<void> deleteSpacer(String serverId, String spacerId) =>
+      _ask('DELETE', '/servers/$serverId/spacers/$spacerId');
 
   @override
   Future<Reasons> reasons(String channelId, String userId) => readAnswer(

@@ -315,6 +315,33 @@ void main() {
       expect(await known.delete(), isTrue);
       expect(store.saved, isNull);
     });
+
+    test('refuses to delete leaves the list as it was', () async {
+      final known = await start();
+      await verifyBen(known);
+      store.isBroken = true;
+      expect(await known.delete(), isFalse);
+      expect(known.verified, hasLength(1));
+      store.isBroken = false;
+      expect(await known.delete(), isTrue);
+      expect(known.verified, isEmpty);
+    });
+
+    test('has a problem that the settings can show until it is over', () async {
+      final known = await start();
+      expect(known.problem, isNull);
+      expect(known.isOpen, isTrue);
+      store.isBroken = true;
+      await verifyBen(known);
+      expect(known.problem, KnownDevicesProblem.notKept);
+      store.isBroken = false;
+      await known.saw({('eve', 'e1')});
+      expect(known.problem, isNull);
+      store.isBroken = true;
+      final next = await start();
+      expect(next.problem, KnownDevicesProblem.unreadable);
+      problems.clear();
+    });
   });
 
   test('waits for a key store that is still being unlocked', () async {

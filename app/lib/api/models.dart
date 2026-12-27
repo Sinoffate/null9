@@ -73,6 +73,7 @@ class ServerDetails extends ServerSummary {
     this.roles = const [],
     this.groups = const [],
     this.channels = const [],
+    this.spacers = const [],
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
     this.screenLimits = const ScreenLimits(),
@@ -89,6 +90,7 @@ class ServerDetails extends ServerSummary {
       roles = listOf(json['roles'], Role.fromJson),
       groups = listOf(json['groups'], Group.fromJson),
       channels = listOf(json['channels'], Channel.fromJson),
+      spacers = listOf(json['spacers'] ?? const [], ChannelSpacer.fromJson),
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
@@ -110,6 +112,23 @@ class ServerDetails extends ServerSummary {
   final List<Group> groups;
   final List<Channel> channels;
 
+  /// Rows between the channels that nobody can open.
+  final List<ChannelSpacer> spacers;
+
+  /// The channels and spacers of one [kind] in a group, or outside every group, in order.
+  List<ListRow> rowsOf(ChannelKind kind, String? groupId) {
+    bool isHere(ListRow row) => row.kind == kind && row.groupId == groupId;
+    final rows = <ListRow>[...spacers.where(isHere)];
+    var at = 0;
+    for (final channel in channels.where(isHere)) {
+      while (at < rows.length && rows[at].position < channel.position) {
+        at++;
+      }
+      rows.insert(at++, channel);
+    }
+    return rows;
+  }
+
   /// How many followed threads have unread replies, and unread mentions.
   final int unreadThreads;
   final int mentionedThreads;
@@ -126,6 +145,7 @@ class ServerDetails extends ServerSummary {
     roles: roles,
     groups: groups,
     channels: channels,
+    spacers: spacers,
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
     screenLimits: screenLimits,
@@ -186,14 +206,70 @@ class Group {
 
 enum ChannelKind { text, voice }
 
+/// Something in the list of channels, below a heading.
+abstract interface class ListRow {
+  String get id;
+  ChannelKind get kind;
+  String? get groupId;
+
+  /// Its place among all channels and spacers that the person sees.
+  int get position;
+}
+
+enum SpacerStyle { gap, line, heading }
+
+enum SpacerAlign { left, center, right }
+
+/// A row between channels that nobody can open.
 @immutable
-class Channel {
+class ChannelSpacer implements ListRow {
+  const ChannelSpacer({
+    required this.id,
+    required this.kind,
+    required this.style,
+    this.text = '',
+    this.align = SpacerAlign.left,
+    this.groupId,
+    this.position = 0,
+  });
+
+  ChannelSpacer.fromJson(Json json)
+    : id = json['id'] as String,
+      kind = ChannelKind.values.byName(json['kind'] as String),
+      style = SpacerStyle.values.byName(json['style'] as String),
+      text = json['text'] as String,
+      align = SpacerAlign.values.byName(json['align'] as String),
+      groupId = json['group_id'] as String?,
+      position = json['position'] as int;
+
+  @override
+  final String id;
+
+  /// Whether it stands among the voice or the text channels.
+  @override
+  final ChannelKind kind;
+  final SpacerStyle style;
+
+  /// What a heading says. Empty for the others.
+  final String text;
+  final SpacerAlign align;
+
+  /// People who cannot view this group do not get the spacer.
+  @override
+  final String? groupId;
+  @override
+  final int position;
+}
+
+@immutable
+class Channel implements ListRow {
   const Channel({
     required this.id,
     required this.name,
     required this.kind,
     this.topic = '',
     this.groupId,
+    this.position = 0,
     this.followsGroup = false,
     this.isMutedHere = false,
     this.isTakenOut = false,
@@ -210,6 +286,7 @@ class Channel {
       kind = ChannelKind.values.byName(json['kind'] as String),
       topic = json['topic'] as String,
       groupId = json['group_id'] as String?,
+      position = json['position'] as int? ?? 0,
       followsGroup = json['follows_group'] as bool,
       isMutedHere = json['muted'] as bool? ?? false,
       isTakenOut = json['removed'] as bool? ?? false,
@@ -223,11 +300,16 @@ class Channel {
       },
       permissions = permissionsIn(json['permissions']);
 
+  @override
   final String id;
   final String name;
+  @override
   final ChannelKind kind;
   final String topic;
+  @override
   final String? groupId;
+  @override
+  final int position;
 
   /// Whether it uses its group's permissions instead of its own.
   final bool followsGroup;
@@ -253,6 +335,7 @@ class Channel {
     kind: kind,
     topic: topic,
     groupId: groupId,
+    position: position,
     followsGroup: followsGroup,
     isMutedHere: isMutedHere,
     isTakenOut: isTakenOut,

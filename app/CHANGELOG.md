@@ -19,6 +19,9 @@ The first version of the app, for testing calls between a few people.
 - Ask why someone can or cannot do something, and see the channel list as they do.
 - Make a channel with the + beside a heading in the list of channels, or with a right click
   there. A name is enough.
+- Arrange the list of channels: drag channels and groups to a new place, or use the menu
+  behind a right click or a long press. Rename them right there, and undo a move.
+- Put headings, lines and gaps between channels to sort a long list.
 - Make private channels, and put channels in groups that share their permissions.
 - Choose the bitrate of a voice channel, and whether it is for talking or for music. It is
   in the advanced settings of a new channel, and you can change it later.
@@ -40,8 +43,13 @@ The first version of the app, for testing calls between a few people.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
-- Join a call that is encrypted between the people in it. Compare the call code with
-  someone to be sure that nobody else is in between, and see when a new device joins.
+- Join a call that is encrypted between the people in it. The app checks that by itself,
+  shows how it is doing from the moment you join, and tells you what to do if something goes
+  wrong. Nothing is ever sent or played without encryption.
+- If you want to be sure who is behind a name, compare a code with them once, and the app
+  knows their device in every later call. It warns you when a person you verified comes
+  with another device, or when someone looks like them but is not. The settings list whom
+  you verified, and you can take it back there.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
   Linux, a short sound tells you what happened.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
@@ -63,6 +71,8 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
+  of its own, to keep it on another monitor while you chat or minimize Null9.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say
@@ -78,7 +88,8 @@ The first version of the app, for testing calls between a few people.
 
 ### Known problems
 
-- On Linux with Wayland, only whole screens can be shared, and the desktop asks twice.
+- On Linux with Wayland, sharing works on GNOME and KDE Plasma 5 in our tests, but has not
+  been tried on a computer with a graphics card yet.
 - Calls and screen sharing have not been tried on Windows or Android yet.
 - On Android, you cannot share your screen, and notifications have only been tried on a
   simulated phone.

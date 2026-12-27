@@ -89,7 +89,13 @@ class ChannelsPage extends StatelessWidget {
             PlaceMenu(session: session, place: open),
             if (canMakeGroups)
               TextButton.icon(
-                onPressed: () => makeGroup(context, session),
+                onPressed: () async {
+                  final open = ServerNavigation.of(context);
+                  final place = await makeGroup(context, session);
+                  if (session.manageablePlaces.contains(place)) {
+                    open(ChannelsPlace(place));
+                  }
+                },
                 icon: const Icon(Icons.create_new_folder_outlined),
                 label: const Text('Make a group'),
               ),
