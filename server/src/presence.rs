@@ -17,7 +17,7 @@ use crate::{
     access::Access,
     calls,
     error::Result,
-    media::{Device, Media},
+    media::{Device, Media, Rooms},
     temporary,
 };
 
@@ -61,7 +61,7 @@ pub async fn watch(app: App) {
     let mut ticks = time::interval(EVERY);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
     // As the media server last told.
-    let mut devices = Vec::new();
+    let mut rooms = Rooms::default();
     let mut removing = HashSet::new();
     let mut seen = calls::Seen::default();
     let mut failures = 0;
@@ -70,7 +70,7 @@ pub async fn watch(app: App) {
     loop {
         ticks.tick().await;
         if let Some(media) = &app.media {
-            let answer = media.devices().await;
+            let answer = media.rooms().await;
             let answered = answer.is_ok();
             match answer {
                 Ok(now) => {
@@ -78,7 +78,7 @@ pub async fn watch(app: App) {
                         tracing::info!("the media server answers again");
                     }
                     failures = 0;
-                    devices = now;
+                    rooms = now;
                 }
                 Err(error) => {
                     seen.lost();
@@ -91,7 +91,7 @@ pub async fn watch(app: App) {
             // Also without an answer, because moderators have to know who may still be
             // in a call.
             let media = answered.then_some(media);
-            let done = correct(&app, media, &devices, &mut seen, &mut removing).await;
+            let done = correct(&app, media, &rooms, &mut seen, &mut removing).await;
             match done {
                 Ok(()) if enforcing_failed && answered => {
                     tracing::info!("calls are in line with permissions again");
@@ -106,7 +106,7 @@ pub async fn watch(app: App) {
                 }
             }
         }
-        let calls = list(&devices, &removing, app.keys.being_removed(), failures);
+        let calls = list(&rooms.in_calls, &removing, app.keys.being_removed(), failures);
         let online = app.connections.people();
         if online.is_empty() {
             // Nobody to tell, so leave the database alone.
@@ -133,10 +133,11 @@ pub async fn watch(app: App) {
 async fn correct(
     app: &App,
     media: Option<&Media>,
-    devices: &[Device],
+    rooms: &Rooms,
     seen: &mut calls::Seen,
     removing: &mut HashSet<(Uuid, Uuid)>,
 ) -> Result<()> {
+    let devices = &rooms.in_calls;
     let fixes = calls::find_fixes(app, devices).await;
     if let Ok(fixes) = &fixes {
         *removing = calls::being_removed(fixes);
@@ -149,11 +150,12 @@ async fn correct(
         Ok(fixes) => calls::enforce(media, fixes).await,
         Err(error) => Err(error),
     };
+    let whispers = calls::end_whispers(app, media, &rooms.whispering).await;
     let tidied = async {
         calls::end_removals(app, seen, devices).await?;
         temporary::delete_empty(app, seen, Instant::now()).await
     };
-    enforced.and(tidied.await)
+    enforced.and(whispers).and(tidied.await)
 }
 
 /// Everyone in a call. `removing` and `keyed` have to go: the first are still on the

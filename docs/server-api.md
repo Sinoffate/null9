@@ -216,7 +216,7 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `make_temporary_channels`, `manage_roles`, `connect`, `speak`, `share_screen`, `mute_members`, `move_members` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `make_temporary_channels`, `manage_roles`, `connect`, `speak`, `whisper`, `share_screen`, `mute_members`, `move_members` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
@@ -351,7 +351,7 @@ overrides are the group's. Each entry in `permissions` has `permission`, `allowe
 | `administrator` | The roles in `role_ids` make them an administrator |
 | `cannot_view` | They cannot see the channel, so nothing else is allowed |
 | `timeout` | They are timed out |
-| `mute` | A moderator muted them in this channel |
+| `mute` | A moderator muted them in this channel. For `whisper`, in any channel of the server |
 | `removal` | A moderator took them out of the call in this channel |
 | `override_for_person` | The override for them |
 | `override_for_roles` | The overrides for the roles in `role_ids` |
@@ -552,7 +552,8 @@ call with what they may do now:
 All of these work only on someone ranked below the caller, never on oneself or the owner.
 They hold for every device of that person, and for the one voice channel.
 
-- **Mute.** Takes away `speak`, so also the sound of a shared screen. It lasts until a
+- **Mute.** Takes away `speak`, so also the sound of a shared screen. It also takes away
+  `whisper` in every channel of the server. It lasts until a
   moderator ends it, also after leaving the call or the server.
 - **Removal.** Disconnects the person and takes away `connect`. It lasts until a moderator
   lets them back in, or the call has been empty for 30 seconds. No live update tells them
@@ -570,6 +571,32 @@ move, **the app must keep the microphone off until the person turns it on**.
 
 LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
 any room that is named like a channel.
+
+### Whispers
+
+Someone in a call can talk to only some of the people in voice channels of the same
+server. [whisper-keys.md](whisper-keys.md) explains how, and
+[call-key-messages.md](call-key-messages.md#whispers) has the messages.
+
+| Request | Body |
+| --- | --- |
+| `POST /channels/{channel}/whisper` | |
+| `GET /me/whispers` | |
+| `PUT /me/whispers` | `on` |
+| `PUT` or `DELETE /me/whispers/blocked/{user}` | |
+
+- Whispering to a channel needs `whisper`, `view_channel`, `connect` and `speak` there.
+  Whoever may `speak` has `whisper` too, until someone changes that.
+- `POST /channels/{channel}/whisper` gives a token for
+  [the extra connection](call-key-messages.md#the-extra-connection) to a channel that this
+  device is not in. It returns `url`, `room` and `token`. It answers `409` while nobody
+  there listens to this device, or when the device is in that channel's call.
+- `GET /me/whispers` returns `on`, which starts as `true`, and `blocked`, a list of user
+  ids. These hold for every server and every device of the person. A change reaches
+  running whispers within about a second.
+- Nobody is told that they are blocked, or that someone turned whispers off. To a speaker
+  it looks as if the person were not there.
+- A whisper connection never shows in `presence`. It does not count as being in the call.
 
 ## Live updates
 
@@ -598,6 +625,7 @@ start from now. The server then sends:
 | `call_removed`, `call_let_in` | `by` took them out of `channel_id`, or let them back in | Say who did it |
 | `call_moved` | `by` moved them from `channel_id` to `to_channel_id` | Say who did it, and join the other call with the microphone off |
 | `notifications_changed` | Another device changed a notification setting | Load `GET /me/notifications` again |
+| `whispers_changed` | Another device changed whose whispers the person accepts | Load `GET /me/whispers` again |
 
 | `kind` of event | Carries | What the app does |
 | --- | --- | --- |
@@ -670,6 +698,8 @@ start from now. The server then sends:
 | Temporary channels made or changed by one person | 10, then 1 a minute |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
+| Whisper messages from one device | 200, then 5 a second |
+| Starting a whisper group, choosing its listeners, or reporting a problem with it, from one device | 30, then 1 every 5 seconds |
 | Live connections by one person | 20 |
 
 The first limit counts each address alone, so that a stranger cannot lock someone out

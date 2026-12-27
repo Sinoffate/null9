@@ -38,7 +38,12 @@ starts alongside step 2.
   ([#72](https://github.com/Sinoffate/null9/issues/72)).
 - **Hosting:** an optional way to reach the server over Tailscale, with no router ports
   open ([#69](https://github.com/Sinoffate/null9/issues/69)).
-- **Talking:** microphone setup ([#73](https://github.com/Sinoffate/null9/issues/73)),
+- **Trust:** verifying a person once instead of in every call
+  ([#214](https://github.com/Sinoffate/null9/issues/214)).
+- **Linux:** sharing single windows under Wayland
+  ([#216](https://github.com/Sinoffate/null9/issues/216)).
+- **Talking:** saying when the system blocks the microphone
+  ([#215](https://github.com/Sinoffate/null9/issues/215)), microphone setup ([#73](https://github.com/Sinoffate/null9/issues/73)),
   push to talk while a game is in front
   ([#74](https://github.com/Sinoffate/null9/issues/74)) and less background noise
   ([#75](https://github.com/Sinoffate/null9/issues/75)).
@@ -62,13 +67,21 @@ starts alongside step 2.
 
 ## 4. Match TeamSpeak for gaming voice
 
+The [plan](plans/step-4-gaming-voice.md) says who builds what, and in which order.
+
 - Whisper keys, following [their security design](whisper-keys.md)
+  ([#218](https://github.com/Sinoffate/null9/issues/218), [#219](https://github.com/Sinoffate/null9/issues/219),
+  [#220](https://github.com/Sinoffate/null9/issues/220))
 - Priority speaker, which makes others quieter while a leader talks
+  ([#221](https://github.com/Sinoffate/null9/issues/221))
 - An overlay that shows who is talking, on Windows first
-- A soundboard
-- Temporary voice channels, and moving idle people to an away channel
-- Recording a call on a person's own device, with a sign that everyone in the call sees.
-  A changed app could hide that sign, and the app says so.
+  ([#222](https://github.com/Sinoffate/null9/issues/222))
+- A soundboard ([#223](https://github.com/Sinoffate/null9/issues/223))
+- Temporary voice channels ([#224](https://github.com/Sinoffate/null9/issues/224)), and moving
+  idle people to an away channel ([#225](https://github.com/Sinoffate/null9/issues/225))
+- Recording a call on a person's own device, with a sign that everyone in the call sees
+  ([#226](https://github.com/Sinoffate/null9/issues/226)). A changed app could hide that sign,
+  and the app says so.
 
 **Done when:** the group runs a full game night using whisper keys and the overlay.
 

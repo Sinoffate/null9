@@ -4,6 +4,7 @@
 
 mod call;
 mod group;
+mod whisper;
 mod wire;
 
 use std::{
@@ -15,14 +16,19 @@ use std::{
     time::{Duration, Instant},
 };
 
+use serde::Serialize;
 use serde_json::Value;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use tokio::{sync::mpsc, time};
 use uuid::Uuid;
 
 use self::{
     call::{Call, Device, Saved},
-    wire::{Ask, Code, FromApp, Reason, Say, ToApp},
+    whisper::{Answers, Question, Whispers},
+    wire::{
+        Ask, Code, FromApp, Reason, Say, ToApp, WhisperAsk, WhisperEnd, WhisperFromApp, WhisperSay,
+        WhisperToApp,
+    },
 };
 use crate::{
     App,
@@ -47,6 +53,10 @@ pub struct Calls {
     lines: Mutex<HashMap<u64, mpsc::Sender<String>>>,
     /// The people in each call who have to go, but who still have its keys.
     removing: Mutex<HashMap<Uuid, HashSet<Uuid>>>,
+    whispers: Option<Mutex<Whispers>>,
+    /// Only one at a time looks up who may whisper to whom. Otherwise an older answer
+    /// could be used after a newer one.
+    looking_up: tokio::sync::Mutex<()>,
     next_line: AtomicU64,
 }
 
@@ -60,7 +70,9 @@ pub struct Line {
 
 impl Calls {
     pub fn new(key: Option<[u8; 32]>) -> Self {
-        Self { server: key.map(|key| Arc::new(ServerKey::new(key))), ..Self::default() }
+        let server = key.map(|key| Arc::new(ServerKey::new(key)));
+        let whispers = server.clone().map(|server| Mutex::new(Whispers::new(server)));
+        Self { server, whispers, ..Self::default() }
     }
 
     /// The other half gives the messages to send. It ends when the app is too slow, and
@@ -78,8 +90,40 @@ impl Calls {
         removing.iter().flat_map(|(id, users)| users.iter().map(|user| (*id, *user))).collect()
     }
 
+    /// True while this device is the speaker of a whisper group for this channel.
+    pub fn whispers_to(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
+        let device = Device { user, session };
+        self.whispers.as_ref().is_some_and(|all| lock(all).whispers_to(device, channel_id))
+    }
+
+    /// True once somebody listens to one of them.
+    pub fn is_heard_in(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
+        let device = Device { user, session };
+        self.whispers.as_ref().is_some_and(|all| lock(all).is_heard_in(device, channel_id))
+    }
+
+    pub fn is_in_call(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
+        let device = Device { user, session };
+        self.whispers.as_ref().is_some_and(|all| lock(all).is_in_call(device, channel_id))
+    }
+
+    /// Changes something about the whispers, and sends what follows from it. The messages
+    /// go out before anyone else can change something, so they stay in order.
+    fn whisper<T>(&self, change: impl FnOnce(&mut Whispers) -> T) -> Option<T> {
+        let mut whispers = lock(self.whispers.as_ref()?);
+        let done = change(&mut whispers);
+        for (line, group_id, say) in whispers.take_outbox() {
+            self.send_any(line, &WhisperToApp { group_id, say });
+        }
+        Some(done)
+    }
+
     fn send(&self, line: u64, channel_id: Uuid, say: Say) {
-        let Ok(text) = serde_json::to_string(&ToApp { channel_id, say }) else { return };
+        self.send_any(line, &ToApp { channel_id, say });
+    }
+
+    fn send_any(&self, line: u64, message: &impl Serialize) {
+        let Ok(text) = serde_json::to_string(message) else { return };
         let mut lines = lock(&self.lines);
         if lines.get(&line).is_some_and(|sender| sender.try_send(text).is_err()) {
             lines.remove(&line);
@@ -107,7 +151,7 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub async fn receive(app: &App, line: &mut Line, text: &str) {
     let message: FromApp = match serde_json::from_str(text) {
         Ok(message) => message,
-        Err(_) => return refuse_broken(app, line, text),
+        Err(_) => return receive_whisper(app, line, text).await,
     };
     let (channel_id, about) = (message.channel_id, message.ask.name());
     if let Err(code) = handle(app, line, message).await {
@@ -115,8 +159,26 @@ pub async fn receive(app: &App, line: &mut Line, text: &str) {
     }
 }
 
+async fn receive_whisper(app: &App, line: &Line, text: &str) {
+    let message: WhisperFromApp = match serde_json::from_str(text) {
+        Ok(message) => message,
+        Err(_) => return refuse_broken(app, line, text),
+    };
+    let (group_id, about) = (message.group_id, message.ask.name());
+    if let Err(code) = handle_whisper(app, line, message).await {
+        let say = WhisperSay::WhisperRefused { about, code };
+        app.keys.send_any(line.id, &WhisperToApp { group_id, say });
+    }
+}
+
 fn refuse_broken(app: &App, line: &Line, text: &str) {
     let message: Value = serde_json::from_str(text).unwrap_or_default();
+    let about = WhisperAsk::TYPES.into_iter().find(|name| message["type"] == *name);
+    let group_id = message["group_id"].as_str().and_then(|id| id.parse().ok());
+    if let (Some(about), Some(group_id)) = (about, group_id) {
+        let say = WhisperSay::WhisperRefused { about, code: Code::Invalid };
+        return app.keys.send_any(line.id, &WhisperToApp { group_id, say });
+    }
     let about = Ask::TYPES.into_iter().find(|name| message["type"] == *name);
     let channel_id = message["channel_id"].as_str().and_then(|id| id.parse().ok());
     if let (Some(about), Some(channel_id)) = (about, channel_id) {
@@ -178,6 +240,167 @@ async fn handle(app: &App, line: &mut Line, message: FromApp) -> Result<(), Code
     };
     finish(app, &mut call, channel_id).await;
     done
+}
+
+async fn handle_whisper(app: &App, line: &Line, message: WhisperFromApp) -> Result<(), Code> {
+    let WhisperFromApp { group_id, ask } = message;
+    let (from, device, now) = (line.id, line.device, Instant::now());
+    app.limits.whisper_message(device.session).map_err(|_| Code::SlowDown)?;
+    if matches!(
+        ask,
+        WhisperAsk::WhisperStart { .. }
+            | WhisperAsk::WhisperChoose { .. }
+            | WhisperAsk::WhisperRejected { .. }
+            | WhisperAsk::WhisperOutOfStep
+    ) {
+        // These make others do work.
+        app.limits.whisper_change(device.session).map_err(|_| Code::SlowDown)?;
+    }
+    let keys = &app.keys;
+    let in_call = keys.whisper(|all| (all.require_call(from, device), all.calls_of(device)));
+    let (in_call, speaker_in) = in_call.ok_or(Code::Unavailable)?;
+    in_call?;
+
+    let mut asks_people = false;
+    let done = match ask {
+        WhisperAsk::WhisperStart { channel_id, to, group_info, again } => {
+            let people = HashSet::new();
+            let question = Question { group_id, channel_id, speaker: device, speaker_in, people };
+            let answers = look_up(app, &[question]).await.map_err(unavailable)?;
+            if answers.groups.get(&group_id) != Some(&None) {
+                return Err(Code::Forbidden);
+            }
+            asks_people = true;
+            let target = (channel_id, to, again);
+            keys.whisper(|all| all.start(from, device, group_id, target, &group_info, now))
+        }
+        WhisperAsk::WhisperChoose { to } => {
+            asks_people = true;
+            keys.whisper(|all| all.choose(from, device, group_id, to, now))
+        }
+        WhisperAsk::WhisperLetIn { packages } => {
+            keys.whisper(|all| all.let_in(from, device, group_id, &packages, now))
+        }
+        WhisperAsk::WhisperCommit { epoch, commit, welcome } => {
+            let about = (group_id, epoch);
+            keys.whisper(|all| all.commit(from, device, about, commit, welcome, now))
+        }
+        WhisperAsk::WhisperAccept { key_package } => {
+            keys.whisper(|all| all.accept(from, device, group_id, key_package))
+        }
+        WhisperAsk::WhisperLeave => keys.whisper(|all| all.leave(from, device, group_id, now)),
+        WhisperAsk::WhisperRejected { epoch, what } => {
+            keys.whisper(|all| all.rejected(from, device, (group_id, epoch), what, now))
+        }
+        WhisperAsk::WhisperOutOfStep => {
+            keys.whisper(|all| all.out_of_step(from, device, group_id, now))
+        }
+        WhisperAsk::WhisperResume { epoch, confirmation_tag } => keys.whisper(|all| {
+            all.resume(from, device, (group_id, epoch), &confirmation_tag, now);
+            Ok(())
+        }),
+    };
+    done.unwrap_or(Err(Code::Unavailable))?;
+    if asks_people && let Err(error) = check_whispers(app, Some(group_id)).await {
+        // The next round, within a second, tries again.
+        tracing::warn!(?error, "could not look up who accepts a whisper");
+    }
+    Ok(())
+}
+
+/// Brings one whisper group, or all of them, in line with what people may do and want.
+async fn check_whispers(app: &App, only: Option<Uuid>) -> Result<()> {
+    let _alone = app.keys.looking_up.lock().await;
+    let questions = app.keys.whisper(|all| all.questions(only)).unwrap_or_default();
+    if !questions.is_empty() {
+        let answers = look_up(app, &questions).await?;
+        app.keys.whisper(|all| all.apply(&answers, Instant::now()));
+    }
+    Ok(())
+}
+
+async fn look_up(app: &App, questions: &[Question]) -> Result<Answers> {
+    let mut db = app.db.acquire().await?;
+    let sessions: HashSet<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT user_id, id FROM sessions WHERE id = ANY($1) AND expires_at > now()",
+    )
+    .bind(questions.iter().map(|q| q.speaker.session).collect::<Vec<_>>())
+    .fetch_all(&mut *db)
+    .await?
+    .into_iter()
+    .collect();
+    let channels = questions.iter().flat_map(|q| q.speaker_in.iter().chain([&q.channel_id]));
+    let servers: HashMap<Uuid, Uuid> = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT id, server_id FROM channels WHERE id = ANY($1) AND kind = 'voice'",
+    )
+    .bind(channels.copied().collect::<Vec<_>>())
+    .fetch_all(&mut *db)
+    .await?
+    .into_iter()
+    .collect();
+
+    let mut answers = Answers::default();
+    let mut known = HashMap::new();
+    for question in questions {
+        let speaker = question.speaker;
+        let server = servers.get(&question.channel_id);
+        // Someone who moves is in no call for a moment.
+        let mut calls = question.speaker_in.iter().map(|id| servers.get(id));
+        let refused = if let Some(&server) = server
+            && sessions.contains(&(speaker.user, speaker.session))
+            && (question.speaker_in.is_empty() || calls.any(|call| call == Some(&server)))
+        {
+            let access = match known.entry((server, speaker.user)) {
+                Entry::Occupied(found) => found.into_mut(),
+                Entry::Vacant(empty) => {
+                    empty.insert(Access::find(&mut db, server, speaker.user).await?)
+                }
+            };
+            let may = access.as_ref().is_some_and(|a| a.may_whisper_to(question.channel_id));
+            (!may).then_some(WhisperEnd::Removed)
+        } else {
+            Some(WhisperEnd::Removed)
+        };
+        answers.groups.insert(question.group_id, refused);
+    }
+    find_willing(&mut db, questions, &mut answers).await?;
+    Ok(answers)
+}
+
+/// Finds who accepts whispers from whom.
+async fn find_willing(
+    db: &mut PgConnection,
+    questions: &[Question],
+    answers: &mut Answers,
+) -> Result<()> {
+    let listeners: HashSet<Uuid> = questions.iter().flat_map(|q| &q.people).copied().collect();
+    if listeners.is_empty() {
+        return Ok(());
+    }
+    let listeners: Vec<Uuid> = listeners.into_iter().collect();
+    let willing: HashSet<Uuid> =
+        sqlx::query_scalar("SELECT id FROM users WHERE id = ANY($1) AND accepts_whispers")
+            .bind(&listeners)
+            .fetch_all(&mut *db)
+            .await?
+            .into_iter()
+            .collect();
+    let blocked: HashSet<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT user_id, blocked_id FROM whisper_blocks
+         WHERE user_id = ANY($1) AND blocked_id = ANY($2)",
+    )
+    .bind(&listeners)
+    .bind(questions.iter().map(|q| q.speaker.user).collect::<Vec<_>>())
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect();
+    for question in questions {
+        let pairs = question.people.iter().map(|listener| (*listener, question.speaker.user));
+        let accepts = pairs.filter(|pair| willing.contains(&pair.0) && !blocked.contains(pair));
+        answers.accepts.extend(accepts);
+    }
+    Ok(())
 }
 
 /// Those that can make everyone else do work get a limit of their own.
@@ -246,6 +469,7 @@ async fn finish(app: &App, call: &mut Option<Call>, channel_id: Uuid) {
     for (line, say) in outbox {
         app.keys.send(line, channel_id, say);
     }
+    app.keys.whisper(|all| all.set_call(channel_id, current.places(), Instant::now()));
     let removing = current.being_removed();
     if removing.is_empty() {
         lock(&app.keys.removing).remove(&channel_id);
@@ -279,6 +503,7 @@ pub async fn disconnect(app: &App, line: Line) {
         }
         finish(app, &mut call, channel_id).await;
     }
+    app.keys.whisper(|all| all.disconnected(line.id, Instant::now()));
 }
 
 /// Keeps calls going, and in line with what people may do, for ever.
@@ -311,6 +536,10 @@ pub async fn watch(app: App) {
             }
         }
         app.keys.tidy();
+        app.keys.whisper(|all| all.tick(Instant::now()));
+        if let Err(error) = check_whispers(&app, None).await {
+            tracing::warn!(?error, "could not check the whispers, trying again");
+        }
     }
 }
 

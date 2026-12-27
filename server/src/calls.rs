@@ -3,12 +3,18 @@
 
 use std::{
     collections::{HashMap, HashSet, hash_map::Entry},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 use futures_util::{StreamExt, stream};
 use jsonwebtoken::get_current_timestamp;
 use serde::Serialize;
+use sqlx::PgConnection;
+use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
 
 use crate::{
@@ -86,6 +92,20 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     temporary::require_seat(&app, &mut db, &access, channel_id).await?;
     temporary::note_joining(&mut db, channel_id).await?;
 
+    drop(db);
+    if let Some(media) = &app.media {
+        let device = (caller.user_id, caller.session_id);
+        let heard = app.keys.is_heard_in(device, channel_id);
+        let identity = format!("{}:{}", caller.user_id, caller.session_id);
+        if let Some(turn) = app.old_whispers.find(channel_id, &identity, heard) {
+            let _alone = turn.lock().await;
+            if let Err(error) = media.end_whisper(channel_id, &identity).await {
+                // The app can't connect either while the media server is away.
+                tracing::debug!(?error, "could not look for an old whisper connection");
+            }
+        }
+    }
+
     let permissions = access.channel(channel_id);
     let sources = media::sources(permissions);
     let room = channel_id.to_string();
@@ -109,6 +129,113 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     };
     let token = media::sign(config, &grant)?;
     Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
+}
+
+#[derive(Serialize)]
+pub struct Whisper {
+    url: String,
+    room: String,
+    token: String,
+}
+
+/// Gives the speaker of a whisper group a way to send it into another channel. The
+/// connection can send sound and nothing else, and hears nothing.
+pub async fn whisper(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+) -> Result<Json<Whisper>> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    if !access.may_whisper_to(channel_id) {
+        return Err(Error::Forbidden("You may not whisper to that channel."));
+    }
+    let Some(config) = &app.config.calls else {
+        return Err(Error::Unavailable("Calls are not set up on this server."));
+    };
+    let device = (caller.user_id, caller.session_id);
+    if app.keys.is_in_call(device, channel_id) {
+        // LiveKit would drop the connection to the call.
+        return Err(Error::Conflict("This device is in that channel's call already."));
+    }
+    if !app.keys.is_heard_in(device, channel_id) {
+        // Its people could see the connection, so there is none without a reason.
+        return Err(Error::Conflict("Nobody listens to your whispers there yet."));
+    }
+    let room = channel_id.to_string();
+    let identity = format!("{}:{}", caller.user_id, caller.session_id);
+    app.old_whispers.note(channel_id, &identity);
+    let now = get_current_timestamp();
+    let grant = Grant {
+        iss: config.api_key.clone(),
+        sub: identity,
+        nbf: now,
+        exp: now + SECONDS,
+        // Its app does not show this connection, so it needs no name.
+        name: String::new(),
+        video: Video {
+            room: room.clone(),
+            room_join: true,
+            // This is also how the server tells it from someone in the call.
+            can_subscribe: false,
+            can_publish: true,
+            can_publish_data: false,
+            can_publish_sources: media::WHISPER_SOURCES.to_vec(),
+        },
+    };
+    let token = media::sign(config, &grant)?;
+    Ok(Json(Whisper { url: config.public_url.clone(), room, token }))
+}
+
+/// Which devices may have a whisper connection to a channel, as far as this server knows.
+/// Joining a call has to end that connection first, and nobody else should wait for that.
+#[derive(Default)]
+pub struct OldWhispers {
+    known: Mutex<HashMap<(Uuid, String), Known>>,
+    /// Whether the media server has told who whispers since this server started.
+    is_complete: AtomicBool,
+}
+
+struct Known {
+    last: Instant,
+    /// Held while ending the connection, so that it can't hit the connection to a call that
+    /// the same device opens next.
+    turn: Arc<AsyncMutex<()>>,
+}
+
+impl OldWhispers {
+    /// Longer than a token works, also with a clock that is a minute off.
+    const KEPT: Duration = Duration::from_secs(2 * SECONDS);
+
+    /// This device has such a connection, or can open one from now on.
+    fn note(&self, channel_id: Uuid, identity: &str) -> Arc<AsyncMutex<()>> {
+        let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        let last = Instant::now();
+        let entry = known.entry((channel_id, identity.to_owned()));
+        let entry = entry.or_insert_with(|| Known { last, turn: Arc::default() });
+        entry.last = last;
+        entry.turn.clone()
+    }
+
+    /// The lock to hold while ending the connection. `None` if there can't be one.
+    fn find(&self, channel_id: Uuid, identity: &str, heard: bool) -> Option<Arc<AsyncMutex<()>>> {
+        if heard || !self.is_complete.load(Ordering::Acquire) {
+            return Some(self.note(channel_id, identity));
+        }
+        let known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        known.get(&(channel_id, identity.to_owned())).map(|known| known.turn.clone())
+    }
+
+    /// Takes in every whisper connection that the media server knows of.
+    fn update(&self, devices: &[Device]) {
+        for device in devices {
+            self.note(device.channel_id, &device.identity);
+        }
+        let mut known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        // Not one whose lock is in use, or two could hold a lock for the same device.
+        known.retain(|_, k| k.last.elapsed() < Self::KEPT || Arc::strong_count(&k.turn) > 1);
+        self.is_complete.store(true, Ordering::Release);
+    }
 }
 
 /// A call that has been empty for this long is over. Shorter than that, and people may
@@ -277,6 +404,58 @@ pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a
         }
     }
     Ok(fixes)
+}
+
+/// Disconnects every whisper connection that has no group any more, or whose owner may not
+/// whisper there. This is what stops a changed app with an old token.
+pub async fn end_whispers(app: &App, media: &Media, devices: &[Device]) -> Result<()> {
+    app.old_whispers.update(devices);
+    if devices.is_empty() {
+        return Ok(());
+    }
+    let mut db = app.db.acquire().await?;
+    let mut ending = Vec::new();
+    for device in devices {
+        let mut may = false;
+        if let Some(owner) = device.owner()
+            && app.keys.whispers_to(owner, device.channel_id)
+            && device.may_send(&media::WHISPER_SOURCES)
+        {
+            may = may_whisper(&mut db, owner, device.channel_id).await?;
+        }
+        if !may {
+            ending.push(device);
+        }
+    }
+    drop(db);
+    let mut done = Ok(());
+    for device in ending {
+        // Try all of them, even when one fails.
+        let turn = app.old_whispers.note(device.channel_id, &device.identity);
+        let _alone = turn.lock().await;
+        done = done.and(media.end_whisper(device.channel_id, &device.identity).await);
+    }
+    done
+}
+
+async fn may_whisper(
+    db: &mut PgConnection,
+    (user, session): (Uuid, Uuid),
+    channel_id: Uuid,
+) -> Result<bool> {
+    let server_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT c.server_id FROM channels c, sessions s
+         WHERE c.id = $1 AND c.kind = 'voice'
+             AND s.id = $2 AND s.user_id = $3 AND s.expires_at > now()",
+    )
+    .bind(channel_id)
+    .bind(session)
+    .bind(user)
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some(server_id) = server_id else { return Ok(false) };
+    let access = Access::find(db, server_id, user).await?;
+    Ok(access.is_some_and(|access| access.may_whisper_to(channel_id)))
 }
 
 #[cfg(test)]
