@@ -70,6 +70,7 @@ class FakeStreaming implements Streaming {
   final started = <(ShareSource, int, int?, int?)>[];
   bool? withSound;
   int stops = 0;
+  EncoderChoice? encoder;
 
   @override
   Future<void> start(
@@ -78,8 +79,10 @@ class FakeStreaming implements Streaming {
     required int frameRate,
     int? height,
     int? maxKbps,
+    EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
   }) async {
+    this.encoder = encoder;
     this.withSound = withSound;
     started.add((source, frameRate, height, maxKbps));
     if (choosesNothing) return;
@@ -99,6 +102,9 @@ class FakeStreaming implements Streaming {
       channelId: server.channelId,
       streamId: place.id,
       isEncrypted: true,
+      encoder: encoder.encoder == ShareEncoder.automatic
+          ? null
+          : encoder.encoder,
       hasSound: withSound,
     );
   }
@@ -155,6 +161,8 @@ class FakeCallService implements CallService {
   int? sharedHeight;
   int? sharedKbps;
   bool? isSharedWithSound;
+  EncoderChoice? sharedEncoder;
+  List<ShareEncoder> encoders = const [];
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
@@ -349,12 +357,16 @@ class FakeCallService implements CallService {
   ];
 
   @override
+  Future<List<ShareEncoder>> shareEncoders() async => encoders;
+
+  @override
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
     int? height,
     int? maxKbps,
     bool withSound = false,
+    EncoderChoice encoder = const EncoderChoice(),
   }) async {
     if (shareError case final error?) throw error;
     shared = source;
@@ -362,6 +374,7 @@ class FakeCallService implements CallService {
     sharedHeight = height;
     sharedKbps = maxKbps;
     isSharedWithSound = withSound;
+    sharedEncoder = encoder;
     _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),

@@ -70,6 +70,40 @@ Future<void> untilMoreThan(RemoteTrack track, String what, num before) async {
 /// The share part with a made-up picture. Its README says how to build it.
 final sharePart = Platform.environment['NULL9_SHARE_PART'];
 
+/// A share part on a computer with NVENC, which encodes for so many seconds until the
+/// processor takes over.
+String cardFor(int seconds) => _partWithNvenc(
+  '{ echo "\$first"; cat; } | ENCODED_FOR=$seconds "$sharePart"',
+);
+
+/// One that finds NVENC, but can't capture anything.
+String cardThatFails() => _partWithNvenc('''
+echo '{"is":"done","n":1}'
+  echo '{"is":"ended","why":"cannot_capture"}'
+''');
+
+String _partWithNvenc(String start) {
+  final folder = Directory.systemTemp.createTempSync();
+  addTearDown(() => folder.deleteSync(recursive: true));
+  final script = File('${folder.path}/part')
+    ..writeAsStringSync('''
+#!/bin/sh
+read -r first
+case "\$first" in
+*'"encoders"'*)
+  echo '{"is":"encoders","work":["nvenc"]}'
+  echo '{"is":"done","n":1}'
+  echo '{"is":"ended","why":"stopped"}'
+  ;;
+*)
+  $start
+  ;;
+esac
+''');
+  Process.runSync('chmod', ['+x', script.path]);
+  return script.path;
+}
+
 /// The connection to the Null9 server, which can lie and break.
 class BreakableSocket implements LiveSocket {
   BreakableSocket(this._real) {
@@ -102,14 +136,24 @@ class WatchPerson {
   /// While this is false, there is no Null9 server for this person.
   bool hasServer = true;
 
-  /// Starts the app for [made].
+  /// Starts the app for [made]. [onCard] is a share part for a graphics card's encoder.
   static Future<WatchPerson> start(
     TestPerson made, {
     bool withSharePart = false,
+    String? onCard,
   }) async {
     // Only the app's own connection may speak for them.
     await made.disconnect();
-    final service = withSharePart
+    final service = onCard != null
+        ? LiveKitCallService(
+            sharePart: onCard,
+            shareSupport: const ShareSupport(
+              screens: true,
+              windows: true,
+              encodesOnCard: true,
+            ),
+          )
+        : withSharePart
         ? LiveKitCallService(
             sharePart: sharePart,
             shareSupport: const ShareSupport(

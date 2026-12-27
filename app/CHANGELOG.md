@@ -98,6 +98,9 @@ The first version of the app, for testing calls between a few people.
 - Stream from OBS into a voice channel on Windows and Linux: choose it in the share window, and
   enter the address and token from there in OBS once. Your stream is encrypted on your
   computer, and OBS's picture goes out as it is.
+- On Windows, your graphics card can encode what you share, with NVIDIA NVENC or on AMD and
+  Intel graphics. Choose the encoder and the NVENC preset in the share window. A stream
+  outside your call that has sound still uses the processor.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud a share is for them. Windows needs version 2004 or newer.

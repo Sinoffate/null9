@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/share_part.dart';
+import 'package:null9/call/share_support.dart';
 
 import 'fake_program.dart';
 
@@ -79,6 +80,81 @@ void main() {
         7,
       ]);
     });
+  });
+
+  test('tells the program what to share and how to encode it', () {
+    run((time) {
+      expect(part.encoder, ShareEncoder.processor);
+      part.choose(
+        'a:b:share',
+        _limits,
+        source: (id: 65552, isWindow: true),
+        encoder: const EncoderChoice(ShareEncoder.nvenc, 4),
+      );
+      time.flushMicrotasks();
+      expect(program.commands, [
+        {
+          'start': {
+            'name': 'a:b:share',
+            'cursor': true,
+            'limits': {'frame_rate': 60, 'height': 1080, 'kbps': 8000},
+            'what': {'window': 65552},
+            'encoder': 'nvenc',
+            'preset': 4,
+          },
+        },
+      ]);
+      program.say({'is': 'encoded_by', 'encoder': 'card'});
+      time.flushMicrotasks();
+      expect(part.encoder, ShareEncoder.card);
+      program.say({'is': 'encoded_by', 'encoder': 'processor'});
+      time.flushMicrotasks();
+      expect(part.encoder, ShareEncoder.processor);
+      expect(program.wasKilled, isFalse);
+    });
+  });
+
+  test('asks which encoders work', () {
+    run((time) {
+      List<ShareEncoder>? encoders;
+      part.encoders().then((work) => encoders = work);
+      time.flushMicrotasks();
+      expect(program.commands, ['encoders']);
+      program
+        ..say({
+          'is': 'encoders',
+          'work': ['nvenc', 'card'],
+        })
+        ..say({'is': 'ended', 'why': 'stopped'});
+      time.flushMicrotasks();
+      expect(encoders, [ShareEncoder.nvenc, ShareEncoder.card]);
+    });
+  });
+
+  test('no encoder works when the program ends without a word', () {
+    run((time) {
+      List<ShareEncoder>? encoders;
+      part.encoders().then((work) => encoders = work);
+      program.end();
+      time.flushMicrotasks();
+      expect(encoders, isEmpty);
+    });
+  });
+
+  test('ends a program that names an unknown encoder', () {
+    for (final report in [
+      {
+        'is': 'encoders',
+        'work': ['magic'],
+      },
+      {'is': 'encoded_by', 'encoder': 'automatic'},
+    ]) {
+      run((time) {
+        program.say(report);
+        time.flushMicrotasks();
+        expect(program.wasKilled, isTrue);
+      });
+    }
   });
 
   test('tells the program how to take a stream', () {
@@ -226,7 +302,8 @@ void main() {
         ..say({'is': 'lost'})
         ..say({'is': 'problem', 'what': 'password'})
         ..say({'is': 'problem', 'what': 'settings'})
-        ..say({'is': 'problem', 'what': 'key_frames'});
+        ..say({'is': 'problem', 'what': 'key_frames'})
+        ..say({'is': 'encoded_by', 'encoder': 'nvenc'});
       time.flushMicrotasks();
       expect(reports, ShareReport.values);
     });

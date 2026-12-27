@@ -6,6 +6,7 @@ import 'package:null9/api/models.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -651,12 +652,41 @@ void main() {
         people: [FakeCallService.me],
         notPrivate: null,
         isSharingSound: true,
+        shareEncoder: ShareEncoder.nvenc,
         shares: [
           CallShare(id: 'x', name: 'Ann', isMine: true, isEncrypted: true),
         ],
       );
       await tester.pumpAndSettle();
       expect(find.text('You share your screen and sound'), findsOneWidget);
+      expect(find.text('Encoder: NVIDIA NVENC'), findsOneWidget);
+    });
+
+    _testDesktop('finds the encoder and the preset as they were', (
+      tester,
+    ) async {
+      Future<void> pick(Type list, String item) async {
+        await tapOn(tester, find.byType(list));
+        await tapOn(tester, find.text(item).last);
+      }
+
+      await open(tester);
+      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      await join(tester);
+      await tapOn(tester, button('Share'));
+      await pick(DropdownButtonFormField<ShareEncoder>, 'NVIDIA NVENC');
+      await pick(DropdownButtonFormField<int>, 'P2');
+      await tapOn(tester, find.text('Notes'));
+      await tapOn(tester, find.text('Share Notes'));
+      const chosen = EncoderChoice(ShareEncoder.nvenc, 2);
+      expect(calls.sharedEncoder, chosen);
+
+      await calls.stopShare();
+      await tester.pumpAndSettle();
+      await tapOn(tester, button('Share'));
+      await tapOn(tester, find.text('Notes'));
+      await tapOn(tester, find.text('Share Notes'));
+      expect(calls.sharedEncoder, chosen);
     });
 
     _testDesktop('reads who can watch before anything is shared', (

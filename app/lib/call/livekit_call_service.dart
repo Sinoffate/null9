@@ -13,6 +13,7 @@ import 'call_encryption.dart';
 import 'call_key_link.dart';
 import 'call_room.dart';
 import 'call_service.dart';
+import 'card_encoders.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'join_problem.dart';
@@ -97,6 +98,7 @@ class LiveKitCallService implements CallService {
     watching: watching,
     support: shareSupport,
     sharePart: _sharePart,
+    encoders: _encoders,
     hasBuiltInNoiseRemoval: () =>
         _microphone?.hasBuiltInNoiseRemoval ?? noiseRemoval.isBuiltIn,
   );
@@ -987,6 +989,53 @@ class LiveKitCallService implements CallService {
     }
   }
 
+  late final _encoders = CardEncoders(shareSupport, _sharePart);
+
+  @override
+  Future<List<ShareEncoder>> shareEncoders() => _encoders.find();
+
+  /// Shares with the encoder of the graphics card. False if that did not work, and the kit
+  /// has to do it.
+  Future<bool> _shareOnCard(
+    Room room,
+    PartSource source,
+    EncoderChoice encoder, {
+    required bool withSound,
+  }) async {
+    SeparateShare? share;
+    final bool hasBegun;
+    try {
+      hasBegun = await _startSeparateShare(
+        room,
+        begin: (started) {
+          share = started;
+          return started.start(
+            _partLimits(started),
+            source: source,
+            encoder: encoder,
+          );
+        },
+      );
+    } on CallException {
+      if (share == null) return false;
+      rethrow;
+    }
+    if (hasBegun) {
+      if (withSound) {
+        await _startShareSound(
+          room,
+          window: source.isWindow ? '${source.id}' : null,
+        );
+      }
+      return true;
+    }
+    // Null means that the person stopped it, or that the window is gone.
+    if (share == null || await share!.ended == null) return true;
+    if (_room != room || _share != null || _separateShare != null) return true;
+    _shareNotice = null;
+    return false;
+  }
+
   @override
   Future<void> startShare(
     ShareSource source, {
@@ -994,6 +1043,7 @@ class LiveKitCallService implements CallService {
     int? height,
     int? maxKbps,
     bool withSound = false,
+    EncoderChoice encoder = const EncoderChoice(),
   }) async {
     final room = _room;
     if (room == null || _share != null || _separateShare != null) return;
@@ -1006,8 +1056,10 @@ class LiveKitCallService implements CallService {
     _shareSourceHeight = null;
     _shareSettledAt = 0;
     _shareNotice = null;
+    PartSource? onCard;
     if (_keys != null) {
       try {
+        onCard = await _encoders.sourceFor(source, encoder);
         await watching.prepare();
       } catch (_) {
         throw const CallException('Could not share that.');
@@ -1020,6 +1072,10 @@ class LiveKitCallService implements CallService {
         begin: (share) => share.start(_partLimits(share)),
       );
       if (withSound && hasBegun) await _startShareSound(room);
+      return;
+    }
+    if (onCard != null &&
+        await _shareOnCard(room, onCard, encoder, withSound: withSound)) {
       return;
     }
     final encoding = _shareEncoding = _shareLimits.apply(
@@ -1148,6 +1204,12 @@ class LiveKitCallService implements CallService {
     );
     if (keys.end != null) _onShareKeys();
     if (_ownShare != own) throw StateError('There are no keys for a share.');
+  }
+
+  ShareEncoder? get _shareEncoder {
+    if (!shareSupport.encodesOnCard) return null;
+    if (_separateShare case final share?) return share.encoder;
+    return _share == null ? null : ShareEncoder.processor;
   }
 
   /// Without keys of their own, such as in a test call, shares use those of the call.
@@ -1796,6 +1858,7 @@ class LiveKitCallService implements CallService {
       shareNotice: _shareNotice,
       isSharingSound: _shareSound != null || _maySpeak && isStreaming,
       isStreaming: isStreaming,
+      shareEncoder: _shareEncoder,
     );
     if (keys != null) {
       // Deafening closes the sound of shares too.

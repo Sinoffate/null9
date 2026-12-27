@@ -91,6 +91,10 @@ abstract interface class CallService {
   /// system ask the person for permission.
   Future<List<ShareSource>> shareSources();
 
+  /// The encoders of the graphics card that work on this computer, the best first. Empty
+  /// where a share can't use them.
+  Future<List<ShareEncoder>> shareEncoders();
+
   /// Shares at most [height] lines, or the full size if that is null. Sends at most
   /// [maxKbps] kilobits per second, if that is given. Where the desktop offers what to
   /// share, this completes once the person has chosen.
@@ -98,12 +102,16 @@ abstract interface class CallService {
   /// With [withSound], what the computer plays goes along: only the program of a shared
   /// window, or else everything but Null9 itself. If that does not work, the picture goes
   /// on alone, and [CallState.shareNotice] says why.
+  ///
+  /// [encoder] matters only where [shareEncoders] gives some. [CallState.shareEncoder] says
+  /// what is really used.
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
     int? height,
     int? maxKbps,
     bool withSound = false,
+    EncoderChoice encoder = const EncoderChoice(),
   });
 
   /// Waits for OBS on this computer, which has to know the [password], and then shares its
@@ -214,6 +222,7 @@ class CallState {
     this.shareNotice,
     this.isSharingSound = false,
     this.isStreaming = false,
+    this.shareEncoder,
   });
 
   final CallPhase phase;
@@ -266,6 +275,9 @@ class CallState {
 
   /// Whether what this person shares comes from OBS.
   final bool isStreaming;
+
+  /// What encodes the screen or window that this person shares, where they can choose that.
+  final ShareEncoder? shareEncoder;
 }
 
 @immutable

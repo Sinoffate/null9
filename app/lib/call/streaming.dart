@@ -28,13 +28,15 @@ abstract interface class Streaming {
 
   /// Starts to capture [source], then has [server] begin the stream. So there is none if
   /// the person changes their mind. Throws a [CallException] if it does not work out. The
-  /// other values are as for [CallService.startShare].
+  /// other values are as for [CallService.startShare], but with sound the encoder of the
+  /// graphics card is not used, because the share part sends no sound outside a call yet.
   Future<void> start(
     ShareSource source, {
     required StreamServer server,
     required int frameRate,
     int? height,
     int? maxKbps,
+    EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
   });
 
@@ -65,6 +67,7 @@ class StreamState {
     this.hasSound = false,
     this.soundNotice,
     this.notice,
+    this.encoder,
   });
 
   final StreamPhase phase;
@@ -87,12 +90,24 @@ class StreamState {
   /// Why the last stream ended by itself. Null once there is another one.
   final String? notice;
 
+  /// What encodes the picture, where the person can choose that.
+  final ShareEncoder? encoder;
+
   bool get isOn => phase != StreamPhase.off;
 
-  (Object?, Object?, Object?, Object?, Object?, Object?, Object?) get _all =>
-      (phase, channelId, streamId, isEncrypted, hasSound, soundNotice, notice);
+  List<Object?> get _all => [
+    phase,
+    channelId,
+    streamId,
+    isEncrypted,
+    hasSound,
+    soundNotice,
+    notice,
+    encoder,
+  ];
   @override
-  bool operator ==(Object other) => other is StreamState && other._all == _all;
+  bool operator ==(Object other) =>
+      other is StreamState && listEquals(other._all, _all);
   @override
-  int get hashCode => _all.hashCode;
+  int get hashCode => Object.hashAll(_all);
 }

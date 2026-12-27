@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../call/share_support.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
@@ -51,6 +52,8 @@ Future<Message?> startStream(
           limits: Session.shareLimitsOf(server.screenLimits),
           limitsInWords: limitsInWords(server.screenLimits),
           sendTest: session.api.testUpload,
+          startsWithEncoder: encoderIn(settings),
+          encodesWithSound: false,
           // The program that shares under Wayland sends no sound outside a call yet.
           startsWithSound: session.calls.shareSupport.desktopOffers
               ? null
@@ -71,6 +74,7 @@ Future<Message?> startStream(
       ),
     );
     if (choice == null || !context.mounted) return null;
+    keepEncoder(settings, choice.encoder);
     rememberSound(settings, withSound: choice.withSound);
     Message? made;
     await attemptCall(context, () async {
@@ -81,6 +85,7 @@ Future<Message?> startStream(
         frameRate: choice.frameRate,
         height: choice.height,
         maxKbps: choice.maxKbps,
+        encoder: choice.encoder ?? const EncoderChoice(),
         withSound: choice.withSound ?? false,
       );
     });

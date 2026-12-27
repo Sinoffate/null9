@@ -9,6 +9,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:livekit_client/livekit_client.dart' show TrackSource;
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/call/streaming.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/state/timeline.dart';
@@ -33,10 +34,14 @@ void main() {
     }
   });
 
-  Future<WatchPerson> person({bool withSharePart = false}) async {
+  Future<WatchPerson> person({
+    bool withSharePart = false,
+    String? onCard,
+  }) async {
     final one = await WatchPerson.start(
       await call.person(),
       withSharePart: withSharePart,
+      onCard: onCard,
     );
     people.add(one);
     return one;
@@ -143,6 +148,34 @@ void main() {
     );
   }
 
+  testWidgets('a graphics card encodes it until the processor takes over', (
+    tester,
+  ) async {
+    final sharer = await person(onCard: cardFor(15));
+    final viewer = await person();
+    final made = await stream(sharer);
+    expect(stateOf(sharer).encoder, ShareEncoder.nvenc);
+    await watch(viewer, sharer, made);
+    await until(
+      'the processor takes over',
+      () => stateOf(sharer).encoder == ShareEncoder.processor,
+    );
+    await viewer.sees(sharer);
+    expect(stateOf(sharer).streamId, made.id);
+  }, skip: sharePart == null);
+
+  testWidgets('the app captures it if that does not work on the card', (
+    tester,
+  ) async {
+    final sharer = await person(onCard: cardThatFails());
+    final viewer = await person();
+    final made = await stream(sharer);
+    expect(stateOf(sharer).encoder, ShareEncoder.processor);
+    await watch(viewer, sharer, made);
+    await sharer.session.streams.stop(made);
+    expect(stateOf(sharer).notice, isNull);
+  });
+
   testWidgets('it goes on when its sender joins voice and leaves again', (
     tester,
   ) async {
@@ -220,6 +253,21 @@ void main() {
     await until('it stops', () => !viewer.watched.hasSound);
     await until('it is back', () => stateOf(sharer).phase == StreamPhase.live);
     await hear();
+  });
+
+  testWidgets('its sound goes along, whatever the graphics card can do', (
+    tester,
+  ) async {
+    final sharer = await person(onCard: cardFor(600));
+    final viewer = await person();
+    final made = await stream(sharer, withSound: true);
+    expect(stateOf(sharer).encoder, ShareEncoder.processor);
+    await watch(viewer, sharer, made);
+    await until(
+      'there is sound',
+      () => viewer.watched.hasSound,
+      () => '${stateOf(sharer).soundNotice}',
+    );
   });
 
   testWidgets('a moderator who mutes someone ends the sound of their stream', (

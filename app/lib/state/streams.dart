@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/call_access.dart';
 import '../call/call_service.dart';
+import '../call/share_support.dart';
 import '../call/streaming.dart';
 import 'timeline.dart';
 
@@ -141,6 +142,7 @@ class Streams extends ChangeNotifier {
     required int frameRate,
     int? height,
     int? maxKbps,
+    EncoderChoice encoder = const EncoderChoice(),
     bool withSound = false,
   }) async {
     final server = _StreamServer(this, serverId, channelId, title);
@@ -150,6 +152,7 @@ class Streams extends ChangeNotifier {
       frameRate: frameRate,
       height: height,
       maxKbps: maxKbps,
+      encoder: encoder,
       withSound: withSound,
     );
     return _ownId == server.stream?.id ? server.stream : null;

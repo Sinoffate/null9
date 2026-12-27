@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'media_keys.dart';
+import 'share_support.dart';
 
 /// The most that the program may send. Null [height] means as many lines as there are.
 class PartLimits {
@@ -46,6 +47,9 @@ class PartLimits {
   int get hashCode => Object.hash(frameRate, height, kbps);
 }
 
+/// A screen or window, by the number that Windows and the kit's list give it.
+typedef PartSource = ({int id, bool isWindow});
+
 /// What the program says while it runs.
 enum ShareReport {
   /// It is in the call, and sends nothing yet.
@@ -65,6 +69,9 @@ enum ShareReport {
 
   /// There is too much time between the key frames of OBS.
   fewKeyFrames,
+
+  /// Something else encodes the pictures now. See [SharePart.encoder].
+  otherEncoder,
 }
 
 /// Why a share ended.
@@ -99,9 +106,9 @@ enum ShareEnd {
   crashed,
 }
 
-/// The program that shares a screen or window on Linux under Wayland, or passes on a stream
-/// from OBS, and what we say to it. See "Sharing from a separate part" in
-/// `docs/call-keys.md`, and `docs/obs-streams.md`.
+/// The program that shares a screen or window on Linux under Wayland, or on Windows with the
+/// encoder of the graphics card, or passes on a stream from OBS, and what we say to it. See
+/// "Sharing from a separate part" in `docs/call-keys.md`, and `docs/obs-streams.md`.
 ///
 /// Every command completes once the program has confirmed it, or has ended. Either way it
 /// is true from then on, because a program that has ended sends nothing.
@@ -168,29 +175,58 @@ class SharePart implements KeyHolder {
   /// Longer than anything it says.
   static const _longestLine = 1024;
 
+  static const _onCard = [ShareEncoder.nvenc, ShareEncoder.card];
+
   final Process _program;
   late final Timer _alive;
   final _heard = <int>[];
   final _waiting = <int, ({Completer<void> done, Timer timer})>{};
   final _reports = StreamController<ShareReport>.broadcast();
   final _chosen = Completer<(int, int)?>();
+  final _encoders = Completer<List<ShareEncoder>>();
   final _ended = Completer<ShareEnd>();
   Timer? _leaving;
   ShareEnd? _why;
   int _count = 0;
   bool _hasAnswered = false;
 
+  /// What encodes the pictures now.
+  ShareEncoder get encoder => _encoder;
+  ShareEncoder _encoder = ShareEncoder.processor;
+
   Stream<ShareReport> get reports => _reports.stream;
 
   /// Completes once the program has ended.
   Future<ShareEnd> get ended => _ended.future;
 
-  /// Lets the desktop ask the person what to share. Gives its width and height, or null if
-  /// they chose nothing.
+  /// Asks which encoders of the graphics card work on this computer, the best first. The
+  /// program ends after that.
+  Future<List<ShareEncoder>> encoders() {
+    _say('encoders');
+    return _encoders.future;
+  }
+
+  /// Shares [source] with [encoder]. Without a source, the desktop asks the person what to
+  /// share. Gives its width and height, or null if there is nothing to share.
   /// [name] is what the media server must call it.
-  Future<(int, int)?> choose(String name, PartLimits limits) {
+  Future<(int, int)?> choose(
+    String name,
+    PartLimits limits, {
+    PartSource? source,
+    EncoderChoice? encoder,
+  }) {
     _say({
-      'start': {'name': name, 'cursor': true, 'limits': limits},
+      'start': {
+        'name': name,
+        'cursor': true,
+        'limits': limits,
+        if (source case (:final id, :final isWindow))
+          'what': {isWindow ? 'window' : 'screen': id},
+        if (encoder != null) ...{
+          'encoder': encoder.encoder.name,
+          'preset': encoder.preset,
+        },
+      },
     });
     return _chosen.future;
   }
@@ -318,6 +354,23 @@ class SharePart implements KeyHolder {
           }
           when width > 0 && height > 0 && !_chosen.isCompleted:
         _chosen.complete((width, height));
+      case {'is': 'encoders', 'work': final List<Object?> work}
+          when !_encoders.isCompleted:
+        final known = [
+          for (final name in work)
+            for (final one in _onCard)
+              if (one.name == name) one,
+        ];
+        if (known.length != work.length) return false;
+        _encoders.complete(known);
+      case {'is': 'encoded_by', 'encoder': final String name}:
+        final now = [
+          ..._onCard,
+          ShareEncoder.processor,
+        ].where((one) => one.name == name).firstOrNull;
+        if (now == null) return false;
+        _encoder = now;
+        _reports.add(ShareReport.otherEncoder);
       case {'is': 'connected'}:
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:
@@ -365,6 +418,7 @@ class SharePart implements KeyHolder {
     _leaving?.cancel();
     _ended.complete(_why ?? (isAsked ? ShareEnd.stopped : ShareEnd.crashed));
     if (!_chosen.isCompleted) _chosen.complete(null);
+    if (!_encoders.isCompleted) _encoders.complete(const []);
     for (final waiting in _waiting.values) {
       waiting.timer.cancel();
       waiting.done.complete();
