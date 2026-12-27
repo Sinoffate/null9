@@ -18,6 +18,7 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig}
 
 use super::door::{self, Refusal, Request, Tries};
 use super::h264::{Frame, Rebuilder};
+use super::sound::Decoder;
 use crate::process;
 use crate::protocol::{Password, Problem, Why};
 
@@ -43,6 +44,8 @@ pub enum News {
         /// On OBS's own clock, in microseconds.
         time: i64,
     },
+    /// 48,000 times a second one number for each of two sides.
+    Sound(Vec<i16>),
     Problem(Problem),
 }
 
@@ -192,6 +195,7 @@ fn take(
 ) -> Result<(), str0m::RtcError> {
     let start = Instant::now();
     let mut pictures = Pictures::new(start);
+    let mut decoder = Decoder::new();
     let mut has_connected = false;
     let mut buffer = [0; LONGEST_PACKET];
     while !stop.load(Relaxed) && (has_connected || start.elapsed() < CONNECTING) {
@@ -208,6 +212,12 @@ fn take(
                     Event::IceConnectionStateChange(IceConnectionState::Disconnected) => break,
                     Event::MediaData(data) if data.params.spec().codec == Codec::H264 => {
                         pictures.take(&data, tell);
+                    }
+                    Event::MediaData(data) if data.params.spec().codec == Codec::Opus => {
+                        let decoded = decoder.as_mut().and_then(|d| d.decode(&data.data));
+                        if let Some(samples) = decoded {
+                            tell(News::Sound(samples));
+                        }
                     }
                     _ => {}
                 }

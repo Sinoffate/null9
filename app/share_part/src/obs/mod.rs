@@ -4,3 +4,4 @@ pub mod door;
 pub mod h264;
 pub mod measure;
 pub mod receiver;
+pub mod sound;
