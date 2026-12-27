@@ -47,6 +47,24 @@ brings back the wider spacing and two lines for each person. The rest is the sam
 A theme saved as "roomy" stays so. The ready-made themes became compact, also for people who
 already used one.
 
+### Two channels side by side
+
+![A channel beside another](desktop-two-channels.png)
+
+In a window of at least 1,800 wide, a second channel can stand beside the open one. It can
+be a text channel, or a voice channel with its call and shared screens.
+
+- **Only the person opens it,** with the button at the top of the channel or a right click in
+  the channel list. Opening a voice channel there does not join its call.
+- **It stays** until the person closes it. The device remembers one for each server. In a
+  narrower window it waits, and comes back when there is room.
+- **The channel list, Threads, Search, Streams and a watched screen** open on the left, so a
+  stream can stand beside a chat. Choosing the channel on the right swaps the two, so that
+  no channel is there twice.
+- **Both count as seen** when their newest message is on screen. The list of people is about
+  the channel on the left.
+- Settings take the room of both.
+
 ## Joining a server
 
 ![Desktop form for joining a server](desktop-join.png)
