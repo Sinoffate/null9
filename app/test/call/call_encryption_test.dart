@@ -59,6 +59,9 @@ class _Publication extends Fake implements RemoteTrackPublication<RemoteTrack> {
   final String name;
   @override
   final TrackSource source = TrackSource.microphone;
+  bool isWanted = true;
+  @override
+  Future<void> unsubscribe() async => isWanted = false;
 }
 
 /// The media library, with one receiver that says what a test wants.
@@ -358,6 +361,8 @@ void main() {
       expect(encryption.isWorkingOn(whisper), isTrue);
       encryption.stopHearing('whisper:g');
       expect(encryption.isWorkingOn(whisper), isFalse);
+      // Its keys come with the track, so it has to arrive again for the next ones.
+      expect(whisper.isWanted, isFalse);
     });
 
     testReceiver('never gives a call key to something named a whisper', (

@@ -114,11 +114,19 @@ class CallEncryption extends E2EEManager {
   /// The names of the whispers that we can hear.
   Iterable<String> get heardWhispers => _heardWhispers.keys;
 
-  /// Closes the whisper [name] for good.
+  /// Closes the whisper [name], and tells the media server to send no more of it. If the
+  /// whisper comes back, its track has to be asked for again, because a track gets its keys
+  /// when it arrives.
   void stopHearing(String name) {
     unawaited(_heardWhispers.remove(name)?.keys.clear());
-    for (final MapEntry(key: track, value: owner) in _owners.entries.toList()) {
-      if (owner == name) _close(track);
+    for (final MapEntry(key: publication, value: track)
+        in _received.entries.toList()) {
+      if (_owners[track] != name) continue;
+      _close(track);
+      if (publication is RemoteTrackPublication) {
+        // Without a connection there is nothing to end.
+        publication.unsubscribe().ignore();
+      }
     }
   }
 
