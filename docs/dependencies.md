@@ -89,3 +89,23 @@ Flutter collects those of the Dart packages. `scripts/rust_notices.py` collects 
 Rust code, from each `Cargo.lock` and Rust's standard library, into `app/licenses/rust.txt`.
 Run it after changing a crate or the Rust version. A check fails if you forget. It stops at a
 crate that comes without its licence, and says what to do.
+
+`app/licenses/webrtc.txt` has the notices of WebRTC and the parts inside it. We collected them
+by hand, because WebRTC's own tool for this needs its whole source code. A test fails when the
+app gets another WebRTC version. Then:
+
+1. Look for new parts. The Linux library in the
+   [webrtc-build release](https://github.com/webrtc-sdk/webrtc-build/releases) still has its
+   function names (`nm -C libwebrtc.so`). WebRTC's `tools_webrtc/libs/generate_licenses.py`
+   names each part and its licence file.
+2. Take the licence texts at the commits that WebRTC's `DEPS` names, and update the version
+   and FFmpeg's commit in the file.
+3. Update the address and the hash in `scripts/opus_notice.sh`.
+
+The notice of Opus is not in the repository, because the owner wants to keep its text out.
+`scripts/opus_notice.sh` downloads it, checks its hash and puts it into the app. The builds on
+GitHub run it. Run it yourself before giving anyone a build of your own, and don't commit the
+change.
+
+The builds for Windows and Linux include FFmpeg, under the LGPL 2.1 or later. Its licence also
+asks us to give people its source code.
