@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -78237219;
+  int get rustContentHash => -818808720;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -127,6 +127,11 @@ abstract class RustLibApi extends BaseApi {
     required CallGroup that,
     required PlatformInt64 epoch,
     required List<Uint8List> proposals,
+  });
+
+  Uint8List crateApiCallGroupShareKey({
+    required CallGroup that,
+    required String sender,
   });
 
   void crateApiCallGroupStop({required CallGroup that});
@@ -570,6 +575,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Uint8List crateApiCallGroupShareKey({
+    required CallGroup that,
+    required String sender,
+  }) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCallGroup(
+            that,
+            serializer,
+          );
+          sse_encode_String(sender, serializer);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_prim_u_8_strict,
+          decodeErrorData: sse_decode_call_key_error,
+        ),
+        constMeta: kCrateApiCallGroupShareKeyConstMeta,
+        argValues: [that, sender],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiCallGroupShareKeyConstMeta => const TaskConstMeta(
+    debugName: "CallGroup_share_key",
+    argNames: ["that", "sender"],
+  );
+
+  @override
   void crateApiCallGroupStop({required CallGroup that}) {
     return handler.executeSync(
       SyncTask(
@@ -579,7 +616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -605,7 +642,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
@@ -640,7 +677,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 17,
             port: port_,
           );
         },
@@ -1424,6 +1461,11 @@ class CallGroupImpl extends RustOpaque implements CallGroup {
     epoch: epoch,
     proposals: proposals,
   );
+
+  /// The key for the screen that `sender` shares in this epoch from a separate program.
+  /// Overwrite it after use.
+  Uint8List shareKey({required String sender}) => RustLib.instance.api
+      .crateApiCallGroupShareKey(that: this, sender: sender);
 
   void stop() => RustLib.instance.api.crateApiCallGroupStop(that: this);
 

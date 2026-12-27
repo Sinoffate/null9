@@ -226,7 +226,7 @@ Set LiveKit up like this:
 
 ## Sharing from a separate part
 
-Not built yet. This is the design for
+Not finished: the app can't share this way yet. This is the design for
 [#216](https://github.com/Sinoffate/null9/issues/216). On Linux under Wayland, a small
 program of our own, the **share part**, captures the screen and sends it with LiveKit's Rust
 kit ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
@@ -240,7 +240,7 @@ anyone else's key. So it can't listen to the call, even if something in it goes 
 
 - For each epoch, the app works out one more 32-byte key for each device: MLS exporter label
   `null9 share v1`, context the device's identity. Everyone in the group can work it out,
-  as with the voice keys.
+  as with the voice keys. This is built: `share_key` in `call-keys/`.
 - The share part never encrypts with the voice key. Two connections that encrypt with one
   key could use the same nonce twice, which breaks AES-GCM. It also means that a share can
   never pass for a voice, or a voice for a share.
