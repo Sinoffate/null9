@@ -272,7 +272,8 @@ before. The request is in [server-api.md](server-api.md#calls).
 
 - The server gives one only to a signed-in device that is in the group of that call now
   and has `share_screen`. There is one share part for each device.
-- It allows sending `screen_share` in that room. It does not allow receiving, sending
+- It allows sending `screen_share` in that room. If the app asks for sound and the person
+  has `speak`, it allows `screen_share_audio` too. It does not allow receiving, sending
   data, or changing its own name or details. It is valid for 5 minutes, which only
   limits connecting. The app asks for a new one for each new connection.
 - **Whatever ends or limits the device's place in the call does the same to its share
@@ -285,12 +286,13 @@ before. The request is in [server-api.md](server-api.md#calls).
 - In `presence`, the server counts it as its device sharing, and never as another device.
 - The server's limits for shares apply to it.
 - The part also tells the kit to subscribe to nothing, although its token doesn't allow it.
-- **One fixed set of rights, not the device's.** The token allows `screen_share` only, no
-  receiving and no data. The server's per-second check that corrects a member's rights uses
-  this same fixed set for a share part, and never works it out from the person's
-  permissions. So the check can never widen the share part to its device's rights, such as
+- **Fixed rights, not the device's.** The token allows `screen_share`, or that and
+  `screen_share_audio`, no receiving and no data. The server's per-second check that corrects
+  a member's rights uses these same fixed sets for a share part, and never changes what one
+  may do to fit the person's permissions. So the check can never widen the share part to its device's rights, such as
   the microphone or receiving. A share part that loses `share_screen` is disconnected
-  instead.
+  instead. So is one with sound when the person loses `speak` or is muted, because nobody can
+  check what is in the sound. The app then connects it again for the picture alone.
 
 ### Leaving room for the voice
 
@@ -389,7 +391,7 @@ With real media, next to the tests for the Flutter kit:
 4. A removal, a timeout, losing `share_screen`, leaving, and moving to another channel end
    the share, also with a changed app that keeps the old token. After several rounds of the
    server's per-second check, and after a permission change, the share part never gains any
-   right beyond `screen_share`.
+   right beyond the ones above.
 5. The app is killed during a share, and, separately, the app and the share part are each
    frozen. In every case the share part ends or stops sending, and others see the share go.
    The app waits for a command to be confirmed, or for the process to end, before it reports

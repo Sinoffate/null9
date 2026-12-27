@@ -5,6 +5,18 @@ import '../theme/look.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
 
+/// None is close to the yellow of talking or the coral of warnings.
+const offeredColours = {
+  'Blue': Color(0xFF6FA8FF),
+  'Sky': Color(0xFF7FD4FF),
+  'Teal': Color(0xFF4FD1C5),
+  'Green': Color(0xFF7CD992),
+  'Violet': Color(0xFFB99AFF),
+  'Magenta': Color(0xFFE58CF0),
+  'Pink': Color(0xFFFF9ECB),
+  'Silver': Color(0xFFB4C2CC),
+};
+
 /// Picks the colour of a role, and shows [exampleName] in it.
 class RoleColourPicker extends StatelessWidget {
   const RoleColourPicker({
@@ -20,20 +32,8 @@ class RoleColourPicker extends StatelessWidget {
   /// Null when this person may not change it.
   final ValueChanged<Color?>? onChanged;
 
-  /// None is close to the yellow of talking or the coral of warnings.
-  static const _offers = {
-    'Blue': Color(0xFF6FA8FF),
-    'Sky': Color(0xFF7FD4FF),
-    'Teal': Color(0xFF4FD1C5),
-    'Green': Color(0xFF7CD992),
-    'Violet': Color(0xFFB99AFF),
-    'Magenta': Color(0xFFE58CF0),
-    'Pink': Color(0xFFFF9ECB),
-    'Silver': Color(0xFFB4C2CC),
-  };
-
   Future<void> _pickOther(BuildContext context) async {
-    var picked = colour ?? _offers.values.first;
+    var picked = colour ?? offeredColours.values.first;
     final isKept = await showDialog<bool>(
       context: context,
       builder: (_) => ColourDialog(
@@ -70,8 +70,8 @@ class RoleColourPicker extends StatelessWidget {
     const themes = [Look.standard, Look.light];
     final colour = this.colour;
     final onChanged = this.onChanged;
-    final isOther = colour != null && !_offers.containsValue(colour);
-    Widget choice(String name, Color? offer) => _Swatch(
+    final isOther = colour != null && !offeredColours.containsValue(colour);
+    Widget choice(String name, Color? offer) => ColourSwatch(
       name: name,
       colour: offer,
       isPicked: colour == offer,
@@ -91,7 +91,7 @@ class RoleColourPicker extends StatelessWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             choice('No color', null),
-            for (final MapEntry(:key, :value) in _offers.entries)
+            for (final MapEntry(:key, :value) in offeredColours.entries)
               choice(key, value),
             if (isOther) choice('Your own', colour),
             TextButton(
@@ -119,8 +119,10 @@ class RoleColourPicker extends StatelessWidget {
   }
 }
 
-class _Swatch extends StatelessWidget {
-  const _Swatch({
+/// One colour to pick, or none.
+class ColourSwatch extends StatelessWidget {
+  const ColourSwatch({
+    super.key,
     required this.name,
     required this.colour,
     required this.isPicked,

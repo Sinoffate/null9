@@ -272,7 +272,7 @@ async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
     let mut notices: Vec<Notice> = sqlx::query_as(
         "WITH wanted AS (
              SELECT s.id AS server_id, s.name AS server_name, c.id AS channel_id,
-                 c.name AS channel_name, coalesce(n.level, m.notify) AS level,
+                 c.name AS channel_name, c.kind, coalesce(n.level, m.notify) AS level,
                  coalesce(r.seq, 0) AS read_seq
              FROM members m
              JOIN users u ON u.id = m.user_id AND NOT u.do_not_disturb
@@ -288,7 +288,8 @@ async fn find(db: &mut PgConnection, user_id: Uuid) -> Result<Vec<Notice>> {
                      AND msg.seq > w.read_seq AND msg.deleted_at IS NULL
                      AND msg.author_id <> $1
                  ORDER BY msg.seq DESC LIMIT 1) found
-             WHERE w.level = 'all'
+             -- What a voice channel holds outside of threads are streams, which tell nobody.
+             WHERE w.level = 'all' AND w.kind = 'text'
              UNION ALL
              SELECT w.*, found.id FROM wanted w CROSS JOIN LATERAL (
                  SELECT msg.id FROM mentions x JOIN messages msg ON msg.id = x.message_id
