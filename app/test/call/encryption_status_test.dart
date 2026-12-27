@@ -7,12 +7,14 @@ void main() {
     String id, {
     bool isMuted = false,
     bool isEncrypted = true,
+    bool isSilent = false,
   }) => CallPerson(
     id: id,
     name: id,
     isMe: id == 'me',
     isMuted: isMuted,
     isEncrypted: isEncrypted,
+    isSilent: isSilent,
   );
   CallShare share({bool isMine = false, bool isEncrypted = true}) => CallShare(
     id: 'share',
@@ -59,6 +61,31 @@ void main() {
     );
     expect(
       inCall([person('me'), person('ben')], shares: [share()]).step,
+      EncryptionStep.encrypted,
+    );
+  });
+
+  test('waits for the sound of someone who sends none yet', () {
+    final ben = person('ben', isEncrypted: false, isSilent: true);
+    expect(inCall([person('me'), ben]).step, EncryptionStep.waiting);
+    expect(inCall([person('me'), ben]).words, 'Waiting for sound');
+    final tess = person('tess', isEncrypted: false);
+    expect(inCall([ben, tess]).step, EncryptionStep.checking);
+    expect(inCall([ben, tess], overdue: {'tess'}).step, EncryptionStep.failing);
+    expect(
+      inCall([ben], shares: [share(isEncrypted: false)]).step,
+      EncryptionStep.checking,
+    );
+    final muted = person(
+      'ben',
+      isEncrypted: false,
+      isSilent: true,
+      isMuted: true,
+    );
+    expect(inCall([person('me'), muted]).step, EncryptionStep.encrypted);
+    // Their own microphone stopped after its encryption was checked.
+    expect(
+      inCall([person('me', isSilent: true)]).step,
       EncryptionStep.encrypted,
     );
   });

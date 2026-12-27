@@ -11,10 +11,11 @@ import '../permissions/parts.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../state/session.dart';
+import 'spacers.dart';
 
 /// Where something that is dragged would land, and where the list shows that.
 ///
-/// An item of the list is the [Place] of a channel or of a group's heading, or the
+/// An item of the list is a [Movable], where a group stands for its heading, or the
 /// [ChannelKind] of a heading above channels outside every group.
 @immutable
 class DropSpot {
@@ -23,12 +24,16 @@ class DropSpot {
     required this.after,
     required this.item,
     required this.isBelow,
+    this.kind,
   });
 
-  /// The group that a channel would be in. Null for a dragged group too.
+  /// The group that a channel or spacer would be in. Null for a dragged group too.
   final String? groupId;
 
-  /// The channel or group it would come right after. Null: first.
+  /// Whether a spacer would be among the voice or the text channels.
+  final ChannelKind? kind;
+
+  /// The channel, spacer or group it would come right after. Null: first.
   final String? after;
 
   /// The line is above or below this item.
@@ -39,99 +44,116 @@ class DropSpot {
   bool operator ==(Object other) =>
       other is DropSpot &&
       other.groupId == groupId &&
+      other.kind == kind &&
       other.after == after &&
       other.item == item &&
       other.isBelow == isBelow;
 
   @override
-  int get hashCode => Object.hash(groupId, after, item, isBelow);
+  int get hashCode => Object.hash(groupId, kind, after, item, isBelow);
 }
 
-/// The channels that people can put in order: those of one [kind] in a group, or outside
-/// every group. Temporary ones always come after them.
-List<Channel> _together(
-  ServerDetails server,
-  ChannelKind kind,
-  String? groupId,
-) => [
-  for (final channel in _shown(server, kind, groupId))
-    if (channel.temporary == null) channel,
-];
+/// What stands for [row] when it is moved.
+Movable movableOf(ListRow row) =>
+    row is ChannelSpacer ? SpacerPlace(row.id) : Place.channel(row.id);
 
-/// The same with the temporary ones.
-List<Channel> _shown(ServerDetails server, ChannelKind kind, String? groupId) =>
-    [
-      for (final channel in server.channels)
-        if (channel.kind == kind && channel.groupId == groupId) channel,
-    ];
+ListRow? _rowOf(ServerDetails server, Object item) {
+  final Iterable<ListRow> rows = switch (item) {
+    SpacerPlace() => server.spacers,
+    Place(isGroup: false) => server.channels,
+    _ => const [],
+  };
+  return rows.where((row) => row.id == (item as Movable).id).firstOrNull;
+}
+
+/// Every row of a group. Voice channels, and the spacers among them, come first.
+List<ListRow> rowsIn(ServerDetails server, String? groupId) => [
+  ...server.rowsOf(ChannelKind.voice, groupId),
+  ...server.rowsOf(ChannelKind.text, groupId),
+];
 
 /// Where [dragged] would go when it is dropped on [item], in its lower half or not. Null
 /// where it cannot go, or where it already is.
 DropSpot? dropSpot(
   ServerDetails server,
-  Place dragged,
+  Movable dragged,
   Object item, {
   required bool isLower,
 }) {
   if (item == dragged) return null;
-  Channel? channelOf(String id) =>
-      server.channels.where((channel) => channel.id == id).firstOrNull;
-  final over = item is Place && !item.isGroup ? channelOf(item.id) : null;
+  final over = _rowOf(server, item);
   final groupId =
       over?.groupId ?? (item is Place && item.isGroup ? item.id : null);
-  if (dragged.isGroup) {
+  if (dragged is Place && dragged.isGroup) {
     return _groupSpot(server, dragged.id, groupId, over, isLower);
   }
-  final channel = channelOf(dragged.id);
-  return channel == null
-      ? null
-      : _channelSpot(server, channel, groupId, over, isLower);
+  final row = _rowOf(server, dragged);
+  if (row == null) return null;
+  final kind = row is Channel
+      ? row.kind
+      // A spacer can stand among both kinds. Under a group's heading it comes first.
+      : over?.kind ??
+            (item is ChannelKind
+                ? item
+                : rowsIn(server, groupId)
+                          .where((other) => other.id != row.id)
+                          .firstOrNull
+                          ?.kind ??
+                      row.kind);
+  return _rowSpot(server, row, kind, groupId, over, isLower);
 }
 
-DropSpot? _channelSpot(
+DropSpot? _rowSpot(
   ServerDetails server,
-  Channel channel,
+  ListRow row,
+  ChannelKind kind,
   String? groupId,
-  Channel? over,
+  ListRow? over,
   bool isLower,
 ) {
-  final group = server.groups.where((group) => group.id == groupId).firstOrNull;
-  if (groupId != null &&
-      groupId != channel.groupId &&
-      !(group?.permissions.contains('manage_channels') ?? false)) {
-    return null;
+  if (groupId != row.groupId) {
+    final held = groupId == null
+        // Taking a channel out of a group needs no more than managing the channel.
+        ? (row is Channel ? null : server.permissions)
+        : server.groups
+                  .where((group) => group.id == groupId)
+                  .firstOrNull
+                  ?.permissions ??
+              const {};
+    if (!(held?.contains('manage_channels') ?? true)) return null;
   }
-  final all = _together(server, channel.kind, groupId);
+  final all = server.lastingRowsOf(kind, groupId);
   final others = [
     for (final other in all)
-      if (other.id != channel.id) other,
+      if (other.id != row.id) other,
   ];
   // Voice channels stay before text channels, and before temporary ones.
   final index = over == null
       ? 0
-      : over.kind == channel.kind && over.temporary == null
+      : over.kind == kind && !(over is Channel && over.temporary != null)
       ? others.indexWhere((other) => other.id == over.id) + (isLower ? 1 : 0)
-      : channel.kind == ChannelKind.voice
+      : kind == ChannelKind.voice
       ? others.length
       : 0;
-  if (all.indexWhere((other) => other.id == channel.id) == index) return null;
+  if (all.indexWhere((other) => other.id == row.id) == index) return null;
   final Object item;
   if (index > 0) {
-    item = Place.channel(others[index - 1].id);
+    item = movableOf(others[index - 1]);
   } else if (others.isNotEmpty) {
-    item = Place.channel(others.first.id);
+    item = movableOf(others.first);
   } else {
-    final voice = groupId == null || channel.kind == ChannelKind.voice
+    final voice = groupId == null || kind == ChannelKind.voice
         ? null
-        : _shown(server, ChannelKind.voice, groupId).lastOrNull;
+        : server.rowsOf(ChannelKind.voice, groupId).lastOrNull;
     item = voice != null
-        ? Place.channel(voice.id)
+        ? movableOf(voice)
         : groupId != null
         ? Place.group(groupId)
-        : channel.kind;
+        : kind;
   }
   return DropSpot(
     groupId: groupId,
+    kind: row is ChannelSpacer ? kind : null,
     after: index == 0 ? null : others[index - 1].id,
     item: item,
     isBelow: index > 0 || others.isEmpty,
@@ -142,15 +164,13 @@ DropSpot? _groupSpot(
   ServerDetails server,
   String draggedId,
   String? groupId,
-  Channel? over,
+  ListRow? over,
   bool isLower,
 ) {
   if (groupId == draggedId) return null;
   List<Object> itemsOf(String groupId) => [
     Place.group(groupId),
-    for (final kind in [ChannelKind.voice, ChannelKind.text])
-      for (final channel in _shown(server, kind, groupId))
-        Place.channel(channel.id),
+    ...rowsIn(server, groupId).map(movableOf),
   ];
   final ids = [for (final group in server.groups) group.id];
   final others = [
@@ -161,7 +181,7 @@ DropSpot? _groupSpot(
   if (groupId != null) {
     // A group is one thing here, so its upper half counts as before it.
     final items = itemsOf(groupId);
-    final at = over == null ? 0 : items.indexOf(Place.channel(over.id));
+    final at = over == null ? 0 : items.indexOf(movableOf(over));
     index =
         others.indexOf(groupId) +
         (at + (isLower ? 0.5 : 0) >= items.length / 2 ? 1 : 0);
@@ -177,33 +197,59 @@ DropSpot? _groupSpot(
   );
 }
 
-/// One step up or down for a channel or group. Null when there is no room for it.
-({String? id})? stepAfter(
+/// One step up or down for a channel, spacer or group. Null when there is no room for it.
+/// Only a spacer can change its kind on the way.
+({String? id, ChannelKind? kind})? stepAfter(
   ServerDetails server,
-  Place place, {
+  Movable item, {
   required bool isUp,
 }) {
-  final List<String> ids;
-  if (place.isGroup) {
-    ids = [for (final group in server.groups) group.id];
-  } else {
-    final channel = server.channels
-        .where((channel) => channel.id == place.id)
-        .firstOrNull;
-    if (channel == null) return null;
-    ids = [
-      for (final other in _together(server, channel.kind, channel.groupId))
-        other.id,
-    ];
-  }
-  final from = ids.indexOf(place.id);
+  final row = _rowOf(server, item);
+  if (row is ChannelSpacer) return _spacerStep(server, row, isUp: isUp);
+  final ids = [
+    if (row == null)
+      for (final group in server.groups) group.id
+    else
+      for (final other in server.lastingRowsOf(row.kind, row.groupId)) other.id,
+  ];
+  final from = ids.indexOf(item.id);
   final to = isUp ? from - 1 : from + 1;
   if (from < 0 || to < 0 || to >= ids.length) return null;
   ids.removeAt(from);
-  return (id: to == 0 ? null : ids[to - 1]);
+  return (id: to == 0 ? null : ids[to - 1], kind: null);
 }
 
-/// Puts a channel or group in its new place, and offers to undo that.
+({String? id, ChannelKind? kind})? _spacerStep(
+  ServerDetails server,
+  ChannelSpacer spacer, {
+  required bool isUp,
+}) {
+  if (spacer.groupId == null) {
+    // Outside groups each kind has a heading of its own, and passing that is a step.
+    final own = server.lastingRowsOf(spacer.kind, null);
+    final (edge, next) = isUp
+        ? (own.first, ChannelKind.voice)
+        : (own.last, ChannelKind.text);
+    if (edge.id == spacer.id && spacer.kind != next) {
+      final last = isUp ? server.lastingRowsOf(next, null).lastOrNull : null;
+      return (id: last?.id, kind: next);
+    }
+  }
+  final rows = [
+    ...server.lastingRowsOf(ChannelKind.voice, spacer.groupId),
+    ...server.lastingRowsOf(ChannelKind.text, spacer.groupId),
+  ];
+  final from = rows.indexWhere((row) => row.id == spacer.id);
+  final to = isUp ? from - 1 : from + 1;
+  if (to < 0 || to >= rows.length) return null;
+  // It stands among the same kind as what it passes.
+  final kind = rows[to].kind;
+  rows.removeAt(from);
+  final before = to == 0 ? null : rows[to - 1];
+  return (id: before?.kind == kind ? before!.id : null, kind: kind);
+}
+
+/// Puts a channel, spacer or group in its new place, and offers to undo that.
 class Arranger {
   /// Asks questions above [context], which has to outlast the rows of the list.
   Arranger(this.context, this.session)
@@ -213,12 +259,28 @@ class Arranger {
   final Session session;
   final ScaffoldMessengerState _messenger;
 
+  /// A spacer goes among the channels of [kind].
   Future<void> put(
+    Movable item, {
+    required String? groupId,
+    required String? after,
+    ChannelKind? kind,
+  }) async {
+    switch (item) {
+      case Place(isGroup: true):
+        await _putGroup(item, after);
+      case Place():
+        await _putChannel(item, groupId: groupId, after: after);
+      case SpacerPlace():
+        await _putSpacer(item, groupId: groupId, after: after, kind: kind);
+    }
+  }
+
+  Future<void> _putChannel(
     Place place, {
     required String? groupId,
     required String? after,
   }) async {
-    if (place.isGroup) return _putGroup(place, after);
     final channel = session.channelOf(place.id);
     if (channel == null) return;
     final before = session.server!;
@@ -275,23 +337,103 @@ class Arranger {
     _tellMoved(before, channel, isUnchanged: !change.isFollowing);
   }
 
-  Future<void> step(Place place, {required bool isUp}) async {
+  Future<void> step(Movable item, {required bool isUp}) async {
     final server = session.server;
-    final to = server == null ? null : stepAfter(server, place, isUp: isUp);
+    final to = server == null ? null : stepAfter(server, item, isUp: isUp);
     if (to == null) return;
     await put(
-      place,
-      groupId: session.channelOf(place.id)?.groupId,
+      item,
+      groupId: _rowOf(server!, item)?.groupId,
       after: to.id,
+      kind: to.kind,
+    );
+  }
+
+  ChannelSpacer? _spacer(SpacerPlace place) => switch (session.server) {
+    final server? => _rowOf(server, place) as ChannelSpacer?,
+    null => null,
+  };
+
+  Future<void> _putSpacer(
+    SpacerPlace place, {
+    required String? groupId,
+    required String? after,
+    required ChannelKind? kind,
+  }) async {
+    final spacer = _spacer(place);
+    if (spacer == null) return;
+    final change = SpacerChange(
+      kind: kind == spacer.kind ? null : kind,
+      group: groupId == spacer.groupId ? null : (id: groupId),
+      after: (id: after),
+    );
+    // Only a heading says something that others may not have seen before.
+    if (change.group != null && spacer.style == SpacerStyle.heading) {
+      final isSure = await showDialog<bool>(
+        context: context,
+        builder: (_) => ActionDialog(
+          session: session,
+          title: 'Move ${spacer.text}?',
+          action: 'Move',
+          onAction: () async {},
+          children: [Text(whoSeesSpacers(session, groupId))],
+        ),
+      );
+      if (isSure != true) return;
+    }
+    final serverId = session.serverId!;
+    final back = SpacerChange(
+      kind: spacer.kind,
+      group: (id: spacer.groupId),
+      after: _before(spacer),
+    );
+    final api = session.api.permissions;
+    if (!await _try(() => api.saveSpacer(serverId, spacer.id, change))) return;
+    _tell(
+      'Moved ${spacerName(spacer)}',
+      undo: () => api.saveSpacer(serverId, spacer.id, back),
+    );
+  }
+
+  /// What [spacer] comes right after now.
+  ({String? id}) _before(ChannelSpacer spacer) {
+    final rows = session.server!.lastingRowsOf(spacer.kind, spacer.groupId);
+    final at = rows.indexWhere((row) => row.id == spacer.id);
+    return (id: at <= 0 ? null : rows[at - 1].id);
+  }
+
+  Future<void> deleteSpacer(ChannelSpacer spacer) async {
+    final serverId = session.serverId!;
+    final again = SpacerChange(
+      style: spacer.style,
+      kind: spacer.kind,
+      text: spacer.text,
+      align: spacer.align,
+      group: (id: spacer.groupId),
+      after: _before(spacer),
+    );
+    final api = session.api.permissions;
+    if (!await _try(() => api.deleteSpacer(serverId, spacer.id))) return;
+    _tell(
+      'Deleted ${spacerName(spacer)}',
+      undo: () => api.createSpacer(serverId, again),
+      undone: 'It is back',
     );
   }
 
   /// True once the server has the new name.
-  Future<bool> rename(Place place, String name) => _try(() async {
+  Future<bool> rename(Movable item, String name) => _try(() async {
     final api = session.api.permissions;
-    await (place.isGroup
-        ? api.renameGroup(session.serverId!, place.id, name)
-        : api.saveChannel(place.id, ChannelChange(name: name)));
+    final serverId = session.serverId!;
+    await switch (item) {
+      Place(isGroup: true) => api.renameGroup(serverId, item.id, name),
+      Place() => api.saveChannel(item.id, ChannelChange(name: name)),
+      SpacerPlace() => api.saveSpacer(
+        serverId,
+        item.id,
+        SpacerChange(text: name),
+      ),
+    };
   });
 
   Future<void> _putGroup(Place place, String? after) async {
@@ -320,7 +462,7 @@ class Arranger {
     final channel = session.channelOf(old.id);
     if (channel == null) return;
     final oldIds = [
-      for (final other in _together(before, old.kind, old.groupId)) other.id,
+      for (final other in before.lastingRowsOf(old.kind, old.groupId)) other.id,
     ];
     final oldAt = oldIds.indexOf(old.id);
     final after = (id: oldAt <= 0 ? null : oldIds[oldAt - 1]);
@@ -337,23 +479,36 @@ class Arranger {
     } else {
       back = null;
     }
-    final around = _together(session.server!, channel.kind, channel.groupId);
+    final rows = session.server!.lastingRowsOf(channel.kind, channel.groupId);
+    final around = rows.whereType<Channel>().toList();
     final at = around.indexWhere((other) => other.id == old.id) + 1;
+    final above = rows.reversed
+        .skipWhile((row) => row.id != old.id)
+        .skip(1)
+        .firstOrNull;
+    // Past a spacer, the place among the channels stays the same.
+    final under = above is ChannelSpacer && above.style == SpacerStyle.heading
+        ? ', under ${above.text}'
+        : '';
     final group = session.groupOf(channel.groupId);
     _tell(
       channel.groupId == old.groupId
-          ? 'Moved ${channel.name} to place $at of ${around.length}'
+          ? 'Moved ${channel.name} to place $at of ${around.length}$under'
           : group == null
           ? 'Took ${channel.name} out of its group'
           : 'Moved ${channel.name} to ${group.name}, '
-                'place $at of ${around.length}',
+                'place $at of ${around.length}$under',
       undo: back == null
           ? null
           : () => session.api.permissions.saveChannel(channel.id, back!),
     );
   }
 
-  void _tell(String text, {Future<void> Function()? undo}) => _messenger
+  void _tell(
+    String text, {
+    Future<void> Function()? undo,
+    String undone = 'Moved it back',
+  }) => _messenger
     ..clearSnackBars()
     ..showSnackBar(
       SnackBar(
@@ -366,7 +521,7 @@ class Arranger {
                 label: 'Undo',
                 onPressed: () => unawaited(
                   _try(undo).then((isDone) {
-                    if (isDone) _tell('Moved it back');
+                    if (isDone) _tell(undone);
                   }),
                 ),
               ),

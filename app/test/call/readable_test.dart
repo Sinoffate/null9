@@ -6,12 +6,13 @@ void main() {
   late Readable readable;
   setUp(() => readable = Readable());
 
-  bool sound(int packets, int played, {bool isMuted = false}) {
+  bool sound(int packets, int played, {bool isMuted = false, int? asked}) {
     readable.update('t', [
       StatsReport('c', 'codec', 0, {'mimeType': 'audio/opus'}),
       StatsReport('i', 'inbound-rtp', 0, {
         'packetsReceived': packets,
         'jitterBufferEmittedCount': played,
+        'totalSamplesReceived': ?asked,
       }),
     ], isMuted: isMuted);
     return readable.isReadable('t');
@@ -49,6 +50,29 @@ void main() {
     sound(100, 96000);
     expect(sound(150, 96000, isMuted: true), isTrue);
     expect(sound(150, 96000), isTrue);
+  });
+
+  group('while nothing is played, as when the speaker stalls,', () {
+    test('readable sound stays readable', () {
+      sound(100, 96000, asked: 96000);
+      expect(sound(200, 96000, asked: 96000), isTrue);
+      // It stopped just after the last look.
+      expect(sound(300, 96000, asked: 96480), isTrue);
+    });
+
+    test('unreadable sound stays unreadable', () {
+      sound(100, 96000, asked: 96000);
+      expect(sound(200, 96000, asked: 192000), isFalse);
+      expect(sound(300, 96000, asked: 192000), isFalse);
+      expect(sound(400, 97000, asked: 288000), isTrue);
+    });
+
+    test('what arrives does not count later', () {
+      sound(100, 96000, asked: 96000);
+      sound(200, 96000, asked: 96000);
+      expect(sound(202, 96000, asked: 192000), isTrue);
+      expect(sound(300, 96000, asked: 288000), isFalse);
+    });
   });
 
   test('pictures count by the frames decoded', () {

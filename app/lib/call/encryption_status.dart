@@ -17,6 +17,10 @@ enum EncryptionStep {
   /// Everyone typed the same test key.
   testKey,
 
+  /// No sound came yet from someone who is not muted. That is no problem with the
+  /// encryption, but nothing proves it either.
+  waiting,
+
   /// Nobody sends anything that could be checked.
   ready,
   encrypted,
@@ -62,9 +66,12 @@ class EncryptionStatus {
     if (blocked.isNotEmpty) {
       return EncryptionStatus._(EncryptionStep.failing, blocked);
     }
-    if (!heard.every((person) => person.isEncrypted) ||
+    if (!heard.every((person) => person.isEncrypted || person.isSilent) ||
         !state.shares.every((share) => share.isEncrypted)) {
       return const EncryptionStatus._(EncryptionStep.checking);
+    }
+    if (!heard.every((person) => person.isEncrypted)) {
+      return const EncryptionStatus._(EncryptionStep.waiting);
     }
     return EncryptionStatus._(
       heard.isEmpty && state.shares.isEmpty
@@ -85,6 +92,7 @@ class EncryptionStatus {
     EncryptionStep.reconnecting => 'Reconnecting',
     EncryptionStep.failing => 'Problem with ${_blockedWords()}',
     EncryptionStep.testKey => 'Test key',
+    EncryptionStep.waiting => 'Waiting for sound',
     EncryptionStep.ready => 'Ready to encrypt',
     EncryptionStep.encrypted => 'Encrypted',
   };
