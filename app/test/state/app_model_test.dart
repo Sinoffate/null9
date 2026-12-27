@@ -192,6 +192,23 @@ void main() {
       expect(await key('ben'), 'the key');
     });
 
+    test(
+      'is the one that goes, whatever the server calls the person',
+      () async {
+        await app.start();
+        await signIn();
+        await makeKey();
+        await makeKey('ben');
+        api.account = const Account(id: 'ben', username: 'b', displayName: 'B');
+        app.session!.start();
+        await pumpEventQueue();
+        expect(app.session!.account.id, 'ben');
+        await app.signOut();
+        expect(await key(), isNull);
+        expect(await key('ben'), 'the key');
+      },
+    );
+
     test('stays when the app starts again', () async {
       await makeKey();
       store.saved = SavedSession(address, 'old-token', FakeNull9Api.ann);

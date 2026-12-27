@@ -35,13 +35,17 @@ class AppModel extends ChangeNotifier {
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
        knownDevices = knownDevices ?? KnownDevices(null) {
     this.knownDevices.onLeftBehindDeleted = (server, accountId) =>
-        _eraseDeviceKey(ServerAddress.parse(server), accountId);
+        _erase(_deviceKeys?.of(ServerAddress.parse(server), accountId));
   }
 
   final SessionStore store;
 
   /// Null keeps this device's key in memory only.
   final DeviceKeys? _deviceKeys;
+
+  /// Where the key of whoever signed in is. The server can change its mind about who that
+  /// is, but that does not change this.
+  SecretStore? _deviceKey;
 
   /// Whom each account verified on this device.
   final KnownDevices knownDevices;
@@ -154,7 +158,7 @@ class AppModel extends ChangeNotifier {
       connectLive: () => connectLive(address, token),
       voice: voice,
       onEnded: _onEnded,
-      deviceKey: _deviceKeys?.of(address, account.id),
+      deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
       knownDevices: knownDevices,
     );
     opened.start();
@@ -215,8 +219,7 @@ class AppModel extends ChangeNotifier {
     notifyListeners();
     closing.dispose();
     final left = [
-      if (isByPerson &&
-          !await _eraseDeviceKey(closing.address, closing.account.id))
+      if (isByPerson && !await _erase(_deviceKey))
         "This device's key could not be erased from the system's key store.",
       if (isByPerson && !await knownDevices.delete())
         "The list of people you verified could not be erased from the system's key "
@@ -235,10 +238,10 @@ class AppModel extends ChangeNotifier {
     return !_isSaved;
   }
 
-  /// Answers whether this device has no key of that account any more.
-  Future<bool> _eraseDeviceKey(ServerAddress server, String accountId) async {
+  /// Answers whether nothing is left there.
+  static Future<bool> _erase(SecretStore? deviceKey) async {
     try {
-      await _deviceKeys?.of(server, accountId).clear();
+      await deviceKey?.clear();
       return true;
     } on SecretStoreException {
       return false;
