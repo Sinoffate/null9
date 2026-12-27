@@ -160,6 +160,7 @@ pub struct App {
     pub reports: VecDeque<Value>,
     pub everything: Vec<String>,
     n: u64,
+    has_answered: bool,
 }
 
 impl App {
@@ -182,7 +183,15 @@ impl App {
             }
         });
         let to_part = part.stdin.take();
-        Self { part, to_part, from_part, reports: [].into(), everything: vec![], n: 0 }
+        Self {
+            part,
+            to_part,
+            from_part,
+            reports: [].into(),
+            everything: vec![],
+            n: 0,
+            has_answered: false,
+        }
     }
 
     /// Starts the share part and waits until something is chosen.
@@ -235,12 +244,15 @@ impl App {
     fn is_confirmed(&mut self, command: &Value) -> bool {
         let _ = self.try_to_write(command);
         let done = json!({ "is": "done", "n": self.n });
-        let deadline = Instant::now() + Duration::from_secs(1);
+        // As in share_part.dart: only its first answer may take long.
+        let patience = if self.has_answered { 1 } else { 10 };
+        let deadline = Instant::now() + Duration::from_secs(patience);
         while !self.reports.contains(&done) {
             if !self.read(deadline) {
                 return false;
             }
         }
+        self.has_answered = true;
         self.reports.retain(|report| *report != done);
         true
     }
