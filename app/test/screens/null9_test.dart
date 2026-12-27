@@ -407,6 +407,32 @@ void main() {
       expect(message('a reply'), findsNothing);
     });
 
+    testWidgets('leaves the channel behind a thread unread on a phone', (
+      tester,
+    ) async {
+      final root = api.post('netcode', 'root');
+      final reply = api.post('netcode', 'a reply', root: root.id);
+      await open(tester, size: _phone);
+      await tapOn(tester, find.text('netcode'));
+      await tapOn(tester, find.textContaining('1 reply', findRichText: true));
+      expect(message('a reply'), findsOneWidget);
+      expect(api.log, contains('read thread ${root.id} ${reply.seq}'));
+      api.log.clear();
+
+      final hidden = api.post('netcode', 'behind the thread');
+      live.event('message_created', hidden.seq, message: hidden);
+      final shown = api.post('netcode', 'in the thread', root: root.id);
+      live.event('message_created', shown.seq, message: shown);
+      await tester.pumpAndSettle();
+      expect(message('in the thread'), findsOneWidget);
+      expect(api.log, contains('read thread ${root.id} ${shown.seq}'));
+      expect(api.log, isNot(contains('read netcode ${hidden.seq}')));
+
+      await tapOn(tester, find.byTooltip('Back'));
+      expect(message('behind the thread'), findsOneWidget);
+      expect(api.log, contains('read netcode ${hidden.seq}'));
+    });
+
     _testDesktop('offers only what may be done to a message', (tester) async {
       api.serverList = [
         api.serverList.single.withChannels(const [

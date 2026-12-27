@@ -48,6 +48,10 @@ flutter:
 
   uses-material-design: true
 
+  licenses:
+    # The Rust code in the app. Made by scripts/rust_notices.py.
+    - licenses/rust.txt
+
   assets:
     # The patch notes shown in the app.
     - CHANGELOG.md

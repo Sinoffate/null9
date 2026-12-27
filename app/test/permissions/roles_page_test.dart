@@ -79,7 +79,8 @@ void main() {
     expect(
       it.api.log,
       contains(
-        'change role mod, may from_a_newer_server kick_members view_log',
+        'change role mod, may from_a_newer_server kick_members view_log, '
+        'was from_a_newer_server kick_members',
       ),
     );
   });
@@ -93,6 +94,36 @@ void main() {
     await tapOn(tester, button('Save'));
     expect(find.text('Too long'), findsOneWidget);
     expect(isEnabled(tester, 'Save'), isTrue);
+  });
+
+  testDesktop('shows a role as it is now when someone else changed it', (
+    tester,
+  ) async {
+    await it.openSettings(tester, 'Roles');
+    await tapOn(tester, find.widgetWithText(PickRow, 'Moderator'));
+    await tester.enterText(field('Role name'), 'Mine');
+    await tapOn(tester, tick('Read the log'));
+    it.api.serverList = [
+      serverWith(
+        roles: [
+          for (final role in roles)
+            role.id == 'mod'
+                ? const Role(id: 'mod', name: 'Helper', position: 2)
+                : role,
+        ],
+      ),
+    ];
+    it.permissions.refusal = const ApiException(ApiProblem.conflict, 'Changed');
+    await tapOn(tester, button('Save'));
+    expect(
+      find.textContaining('Someone else changed this role'),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(TextField, 'Helper'), findsOneWidget);
+    for (final permission in ['Read the log', 'Remove people']) {
+      expect(tester.widget<Checkbox>(tick(permission)).value, isFalse);
+    }
+    expect(isEnabled(tester, 'Save'), isFalse);
   });
 
   testDesktop('offers only what this person may give', (tester) async {
