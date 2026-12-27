@@ -1,7 +1,7 @@
 //! Whispers over real connections, with real MLS clients. `src/keys/whisper/tests.rs`
 //! covers what can go wrong within a whisper group.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use null9_call_keys::{Call, rules::read_key_package};
 use openmls::prelude::{OpenMlsProvider, ProtocolVersion};
@@ -358,6 +358,26 @@ async fn joining_a_call_ends_the_whisper_connection_first(db: PgPool) {
     media.set(json!({ (other.as_str()): [host, own] }));
     bob.post(&join, Value::Null).await.ok(200);
     assert_eq!(media.now(&other), json!([host, own]));
+}
+
+#[sqlx::test]
+async fn only_the_device_that_whispered_waits_for_the_media_server(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let voice = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    // Bob's app is changed, and nobody listens. The server takes its time to end that.
+    media.slow_down(Duration::from_secs(1));
+    media.set(json!({ (voice.as_str()): [extra(&bob).await] }));
+    media.wait_until_removing().await;
+    let join = format!("/channels/{voice}/call");
+    let is_ended = || media.now(&voice) == json!([]);
+    ann.post(&join, Value::Null).await.ok(200);
+    assert!(!is_ended());
+    bob.post(&join, Value::Null).await.ok(200);
+    assert!(is_ended());
 }
 
 #[sqlx::test]
