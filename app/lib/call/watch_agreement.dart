@@ -94,10 +94,13 @@ class WatchGroup {
     if (epoch != null) _keys?.load(epoch, {keyName: _mediaKey()});
   }
 
-  void _stop() {
+  /// Completes once a program that had a key has stopped sending. Null without one.
+  Future<void>? _stop() {
     _epoch = null;
     unawaited(_keys?.clear());
+    final stopped = _keys?.lendingStopped;
     _keys = null;
+    return stopped;
   }
 }
 
@@ -147,7 +150,7 @@ const _tryAgainAfter = Duration(seconds: 5);
 const _resumeWithin = Duration(seconds: 30);
 
 /// Why our own share ended.
-enum ShareEnd {
+enum OwnShareEnd {
   stopped,
   notInCall,
 
@@ -169,8 +172,8 @@ class SharedWatch {
   final WatchAgreement _all;
   final String channelId;
 
-  ShareEnd? get end => _end;
-  ShareEnd? _end;
+  OwnShareEnd? get end => _end;
+  OwnShareEnd? _end;
 
   /// Null while there is none, for example without a call.
   WatchGroup? get group => _group;
@@ -198,6 +201,13 @@ class SharedWatch {
   /// The newest epoch that the server knows the picture uses.
   int? _told;
   final _tries = _Tries();
+
+  /// Another program may still send with a key of the last group until then. The server may
+  /// count on that when it hears of a new group.
+  Future<void>? _stopping;
+
+  /// Whether to start once that is over.
+  bool _isDue = false;
   Timer? _removal;
   Timer? _again;
   Timer? _resume;
@@ -258,13 +268,17 @@ class SharedWatch {
   }
 
   /// The person stops sharing.
-  void stop() => _finish(ShareEnd.stopped, tell: true);
+  void stop() => _finish(OwnShareEnd.stopped, tell: true);
 
   void _start() {
     _again?.cancel();
     final serverKey = _all._host.serverKey;
     // Entering the call starts it.
     if (_end != null || _group != null || serverKey == null) return;
+    if (_stopping != null) {
+      _isDue = true;
+      return;
+    }
     final id = _newId();
     final device = _all._host.newDevice();
     final SpeakerGroup keys;
@@ -276,7 +290,7 @@ class SharedWatch {
         channelId: channelId,
       );
     } on CallKeyError {
-      return _finish(ShareEnd.failed);
+      return _finish(OwnShareEnd.failed);
     } finally {
       // The group has its own hold on it.
       device.dispose();
@@ -299,13 +313,23 @@ class SharedWatch {
     _urgent = _told = null;
     _viewers = const [];
     _offers.clear();
-    _group?._stop();
+    _isDue = false;
+    if (_group?._stop() case final stopping?) {
+      _stopping = stopping;
+      unawaited(stopping.then((_) => _hasStopped(stopping)));
+    }
     _group = null;
     _keys?.stop();
     _keys = null;
   }
 
-  void _finish(ShareEnd end, {bool tell = false}) {
+  void _hasStopped(Future<void> stopping) {
+    if (_stopping != stopping) return;
+    _stopping = null;
+    if (_isDue) _startNow();
+  }
+
+  void _finish(OwnShareEnd end, {bool tell = false}) {
     if (_end != null) return;
     _end = end;
     final id = _group?.groupId;
@@ -392,9 +416,9 @@ class SharedWatch {
           case 'gone':
             _startAgain();
           case 'not_in_call':
-            _finish(ShareEnd.notInCall);
+            _finish(OwnShareEnd.notInCall);
           default:
-            _finish(ShareEnd.removed);
+            _finish(OwnShareEnd.removed);
         }
       case 'watch_refused':
         _refused(message['about'], message['code']);
@@ -455,7 +479,7 @@ class SharedWatch {
     } on CallKeyError catch (error) {
       // An honest server never lists someone whom this app did not let in.
       if (error == CallKeyError.brokenRule) {
-        _finish(ShareEnd.notPrivate, tell: true);
+        _finish(OwnShareEnd.notPrivate, tell: true);
       }
       // Otherwise someone was just taken back, and a new list follows.
       return;
@@ -520,9 +544,9 @@ class SharedWatch {
           case 'not_in_call' || 'slow_down' || 'unavailable':
             _startSoon();
           case 'forbidden':
-            _finish(ShareEnd.removed);
+            _finish(OwnShareEnd.removed);
           default:
-            _finish(ShareEnd.failed);
+            _finish(OwnShareEnd.failed);
         }
       case 'watch_let_in' || 'watch_resume' when code != 'stale':
         // Nothing would come of it any more. A new group tells the server everything.

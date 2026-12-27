@@ -122,6 +122,7 @@ sealed class LiveUpdate {
     'notifications_changed' => const LiveNotificationsChanged(),
     // The rest of these are about its keys.
     final String type when type.startsWith('call_') => LiveCall(json),
+    final String type when type.startsWith('watch_') => LiveWatch(json),
     _ => null,
   };
 
@@ -169,6 +170,12 @@ class LiveCallModeration extends LiveUpdate {
 /// Something about the keys of a call, as `docs/call-key-messages.md` describes.
 class LiveCall extends LiveUpdate {
   const LiveCall(this.message);
+  final Json message;
+}
+
+/// Something about watching a share, as `docs/call-key-messages.md` describes.
+class LiveWatch extends LiveUpdate {
+  const LiveWatch(this.message);
   final Json message;
 }
 

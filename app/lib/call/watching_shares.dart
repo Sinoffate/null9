@@ -1,0 +1,431 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:livekit_client/livekit_client.dart'
+    show VideoTrackRenderer, VideoViewFit;
+
+import 'call_access.dart';
+import 'call_key_library.dart';
+import 'call_key_link.dart';
+import 'keys/api.dart';
+import 'received_shares.dart';
+import 'watch_agreement.dart';
+import 'watch_connection.dart';
+import 'watching.dart';
+
+/// The call that this device is in, as far as watching needs it.
+abstract interface class CurrentCall {
+  String get channelId;
+
+  /// The key of the Null9 server, while we are in the group of the call.
+  List<int>? get serverKey;
+
+  /// The device key of everyone in that group, as text.
+  Map<String, String> get deviceKeys;
+
+  /// Where its shares come in. Null while it is not connected.
+  ShareReceiver? get receiver;
+}
+
+/// What this device shares and watches on one Null9 server, in the call or not.
+class WatchingShares implements Watching, WatchHost {
+  WatchingShares({
+    this._connect = _connectAlone,
+    this._loadLibrary = loadCallKeyLibrary,
+    this._makeAgreement = _realAgreement,
+  });
+
+  static WatchAgreement _realAgreement(
+    WatchHost host,
+    void Function() onChanged,
+  ) => WatchAgreement(host: host, onChanged: onChanged);
+
+  static ShareConnection _connectAlone(
+    String channelId,
+    Future<SharePlace?> Function() askForPlace,
+    void Function() onChanged,
+  ) => WatchConnection(askForPlace: askForPlace, onChanged: onChanged);
+
+  final ShareConnection Function(
+    String channelId,
+    Future<SharePlace?> Function() askForPlace,
+    void Function() onChanged,
+  )
+  _connect;
+  final Future<void> Function() _loadLibrary;
+  final WatchAgreement Function(WatchHost host, void Function() onChanged)
+  _makeAgreement;
+
+  @override
+  final ValueNotifier<WatchState> state = ValueNotifier(const WatchState());
+
+  WatchServer? _server;
+  WatchAgreement? _agreement;
+  CallDevice? _device;
+  String? _identity;
+  Future<void>? _preparing;
+  List<StreamSubscription<void>> _listening = const [];
+
+  CurrentCall? _call;
+
+  /// By channel, for those whose call we are not in.
+  final _alone = <String, ShareConnection>{};
+  final _opened = <_Opened>[];
+  int _count = 0;
+
+  /// Runs after every change of the keys, before anything else hears of it. When our
+  /// picture may not be sent any more, that must stop before this returns.
+  void Function()? onKeysChanged;
+
+  @override
+  void use(WatchServer? server) {
+    if (server == _server) return;
+    for (final one in _listening) {
+      unawaited(one.cancel());
+    }
+    _server?.trustChanges.removeListener(_onTrust);
+    _agreement?.close();
+    _agreement = null;
+    _opened.clear();
+    _connections();
+    _device?.dispose();
+    _device = null;
+    _identity = null;
+    _preparing = null;
+    _server = server;
+    _listening = server == null
+        ? const []
+        : [
+            server.messages.listen((one) => _agreement?.receive(one)),
+            server.reconnections.listen((_) => _agreement?.reconnected()),
+            server.presences.listen((_) {
+              _agreement?.sharesChanged();
+              _show();
+            }),
+          ];
+    server?.trustChanges.addListener(_onTrust);
+    _show();
+  }
+
+  void _onTrust() => _agreement?.callChanged();
+
+  /// We came into a call, or left it. The pictures go on over the other connection.
+  void useCall(CurrentCall? call) {
+    _call = call;
+    callChanged();
+  }
+
+  /// Someone came into the group of the call or left it, or the media server has something
+  /// else.
+  void callChanged() {
+    _agreement?.callChanged();
+    _connections();
+    _show();
+  }
+
+  /// A picture came or went.
+  void pictureChanged() => _show();
+
+  /// Gets our own device ready, which has the same key as in a call.
+  Future<void> prepare() =>
+      _preparing ??= _prepare().onError((Object error, StackTrace stack) {
+        // The next one may work.
+        _preparing = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+
+  Future<void> _prepare() async {
+    final server = _server!;
+    await _loadLibrary();
+    final identity = await server.identity();
+    final device = await server.devices.forCall(identity);
+    if (_server != server) return device.dispose();
+    _identity = identity;
+    _device = device;
+    _agreement = _makeAgreement(this, _changed);
+  }
+
+  /// Starts the keys of a share in our call. Null if there is one already. Call [prepare]
+  /// first.
+  SharedWatch? share(String channelId) => _agreement?.share(channelId);
+
+  // What the agreement asks
+
+  @override
+  List<int>? get serverKey => _call?.serverKey;
+  @override
+  String? keyInCall(String identity) => _call?.deviceKeys[identity];
+  @override
+  Iterable<String> sharesOf(String channelId, String userId) =>
+      _server?.sharesOf(channelId, userId) ?? const [];
+  @override
+  CallDevice newDevice() => _device!.forCall();
+  @override
+  void send(Map<String, Object?> message) => _server?.send(message);
+  @override
+  WatchTrust trustOf(String userId, String deviceKey) =>
+      switch (_server?.trustOf(userId, deviceKey)) {
+        DeviceTrust.verified => WatchTrust.known,
+        DeviceTrust.wrongPerson ||
+        DeviceTrust.removed ||
+        DeviceTrust.otherDevice ||
+        DeviceTrust.sameName => WatchTrust.warned,
+        DeviceTrust.newDevice ||
+        DeviceTrust.notVerified ||
+        null => WatchTrust.notCompared,
+      };
+
+  // What the person does
+
+  @override
+  void watch(String channelId, String userId) {
+    // One that ended makes room for the next.
+    _opened.removeWhere(
+      (one) =>
+          one.isEnded && one.channelId == channelId && one.userId == userId,
+    );
+    unawaited(_open(_Opened(++_count, channelId, userId)));
+    _show();
+  }
+
+  Future<void> _open(_Opened opened) async {
+    _opened.add(opened);
+    final server = _server;
+    try {
+      await prepare();
+    } catch (_) {
+      // No connection, or no key for this device. "Try again" does all of it anew.
+      opened.problem = WatchEnd.notAvailable;
+      if (_server == server) _show();
+      return;
+    }
+    if (_server != server || !_opened.contains(opened)) return;
+    for (final groupId in sharesOf(opened.channelId, opened.userId)) {
+      opened.watch = _agreement!.watch(
+        channelId: opened.channelId,
+        userId: opened.userId,
+        groupId: groupId,
+      );
+      if (opened.watch != null) break;
+    }
+    if (opened.watch == null) {
+      final isOpenAlready = _opened.any(
+        (one) =>
+            one != opened &&
+            one.watch != null &&
+            one.channelId == opened.channelId &&
+            one.userId == opened.userId,
+      );
+      if (isOpenAlready) {
+        _opened.remove(opened);
+      } else {
+        opened.problem = WatchEnd.notAvailable;
+      }
+    }
+    _changed();
+  }
+
+  _Opened? _find(WatchedShare share) =>
+      _opened.where((one) => one.id == share.id).firstOrNull;
+
+  @override
+  void tryAgain(WatchedShare share) {
+    final opened = _find(share);
+    if (opened == null || !opened.isEnded) return;
+    watch(opened.channelId, opened.userId);
+  }
+
+  @override
+  void watchAnyway(WatchedShare share) => _find(share)?.watch?.accept();
+
+  @override
+  void close(WatchedShare share) {
+    final opened = _find(share);
+    if (opened == null) return;
+    _opened.remove(opened);
+    opened.watch?.stop();
+    _changed();
+  }
+
+  @override
+  void answer(ShareDevice device, {required bool mayWatch}) {
+    final share = _agreement?.shared;
+    final asked = share?.questions
+        .where(
+          (one) =>
+              one.identity == device.identity &&
+              one.deviceKey == device.deviceKey,
+        )
+        .firstOrNull;
+    if (asked != null) share!.answer(asked, mayWatch: mayWatch);
+  }
+
+  @override
+  void takeOut(String userId) => _agreement?.shared?.takeOut(userId);
+
+  @override
+  String? personCode(ShareDevice device) {
+    bool has(Iterable<WatchDevice> devices) => devices.any(
+      (one) =>
+          one.identity == device.identity && one.deviceKey == device.deviceKey,
+    );
+    final shared = _agreement?.shared;
+    List<int> code = const [];
+    try {
+      if (shared != null && has(shared.viewers)) {
+        code = shared.personCode(device.identity);
+      } else {
+        final watch = _agreement?.watches
+            .where((one) => has([?one.sharer, ...one.viewers]))
+            .firstOrNull;
+        code = watch?.personCode(device.identity) ?? const [];
+      }
+    } on CallKeyError {
+      // Our own device has none.
+    }
+    return code.isEmpty
+        ? null
+        : code.map((group) => '$group'.padLeft(5, '0')).join(' ');
+  }
+
+  @override
+  Widget pictureOf(WatchedShare share) {
+    final watch = _find(share)?.watch;
+    final track = watch == null ? null : _receiverOf(watch)?.trackOf(watch);
+    return track == null
+        ? const SizedBox.shrink()
+        : VideoTrackRenderer(track, fit: VideoViewFit.contain);
+  }
+
+  // The pictures
+
+  void _changed() {
+    onKeysChanged?.call();
+    _connections();
+    _show();
+  }
+
+  ShareReceiver? _receiverOf(Watch watch) =>
+      _call?.channelId == watch.channelId && _call?.receiver != null
+      ? _call!.receiver
+      : _alone[watch.channelId];
+
+  /// Has each share come in over the right connection, and closes those without one.
+  void _connections() {
+    final watches = _agreement?.watches ?? const <Watch>[];
+    final call = _call;
+    final receiver = call?.receiver;
+    receiver?.update([
+      for (final watch in watches)
+        if (watch.channelId == call!.channelId) watch,
+    ]);
+    final outside = <String, List<Watch>>{};
+    for (final watch in watches) {
+      // The server lets in only those who are in the group.
+      if (watch.group == null) continue;
+      if (receiver != null && watch.channelId == call!.channelId) continue;
+      (outside[watch.channelId] ??= []).add(watch);
+    }
+    for (final channelId in _alone.keys.toList()) {
+      if (outside.containsKey(channelId)) continue;
+      unawaited(_alone.remove(channelId)!.close());
+    }
+    final server = _server;
+    for (final MapEntry(key: channelId, value: watches) in outside.entries) {
+      _alone[channelId] ??= _connect(
+        channelId,
+        () => server!.askToWatch(channelId),
+        _show,
+      );
+      _alone[channelId]!.update(watches);
+    }
+  }
+
+  // What the app shows
+
+  void _show() {
+    final server = _server;
+    if (server == null) {
+      state.value = const WatchState();
+      return;
+    }
+    final shared = _agreement?.shared;
+    state.value = WatchState(
+      own: shared == null
+          ? null
+          : OwnShareState(
+              channelId: shared.channelId,
+              viewers: [
+                for (final one in shared.viewers)
+                  _describe(server, shared.channelId, one),
+              ],
+              questions: [
+                for (final one in shared.questions)
+                  _describe(server, shared.channelId, one),
+              ],
+              takingOut: {
+                for (final one in shared.viewers)
+                  if (shared.isTakingOut(one.userId)) one.userId,
+              },
+            ),
+      watched: [for (final one in _opened) _describeShare(server, one)],
+    );
+  }
+
+  WatchedShare _describeShare(WatchServer server, _Opened one) {
+    final watch = one.watch;
+    final sharer = watch?.sharer;
+    return WatchedShare(
+      id: one.id,
+      channelId: one.channelId,
+      userId: one.userId,
+      name: server.nameOf(one.channelId, one.userId),
+      phase: one.isEnded
+          ? WatchPhase.ended
+          : watch?.phase ?? WatchPhase.checking,
+      end: one.problem ?? watch?.end,
+      sharer: sharer == null ? null : _describe(server, one.channelId, sharer),
+      viewers: [
+        for (final viewer in watch?.viewers ?? const <WatchDevice>[])
+          _describe(server, one.channelId, viewer),
+      ],
+      hasPicture: watch != null && _receiverOf(watch)?.trackOf(watch) != null,
+    );
+  }
+
+  ShareDevice _describe(
+    WatchServer server,
+    String channelId,
+    WatchDevice device,
+  ) {
+    final call = _call;
+    return ShareDevice(
+      identity: device.identity,
+      deviceKey: device.deviceKey,
+      name: server.nameOf(channelId, device.userId),
+      trust: server.trustOf(device.userId, device.deviceKey),
+      isMe: device.identity == _identity,
+      // Only those in the call know for sure who else is.
+      isInCall: call?.channelId == channelId && call?.serverKey != null
+          ? call!.deviceKeys.containsKey(device.identity)
+          : server.isInCall(channelId, device.userId),
+    );
+  }
+}
+
+/// A share that the person opened, until they close it.
+class _Opened {
+  _Opened(this.id, this.channelId, this.userId);
+
+  final int id;
+  final String channelId;
+  final String userId;
+
+  /// Null while our device gets ready, or if that did not work.
+  Watch? watch;
+
+  /// Why there is no [watch].
+  WatchEnd? problem;
+
+  bool get isEnded => problem != null || watch?.end != null;
+}

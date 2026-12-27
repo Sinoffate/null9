@@ -684,6 +684,18 @@ class FakeNull9Api implements Null9Api {
     return const ShareGrant(url: 'wss://share.example', token: 'share token');
   }
 
+  @override
+  Future<ShareGrant> watchCall(String channelId) async {
+    _check('watch $channelId');
+    return const ShareGrant(url: 'wss://watch.example', token: 'watch token');
+  }
+
+  @override
+  Future<String> sessionId() async {
+    _check('session id');
+    return 'this-session';
+  }
+
   NotificationSettings notifications = const NotificationSettings();
 
   /// Holds back the notification settings until it completes.

@@ -157,6 +157,13 @@ abstract interface class Null9Api {
   /// Asks for a second connection to the call, which only sends what this device shares.
   Future<ShareGrant> shareInCall(String channelId);
 
+  /// Asks for a connection that only receives shares, for someone who is not in the call.
+  /// The server gives it once this device is among those who watch one there.
+  Future<ShareGrant> watchCall(String channelId);
+
+  /// The id of this sign-in. Together with the person's id, it names this device.
+  Future<String> sessionId();
+
   /// Sends [size] bytes that the server throws away, to time how fast that goes. Gives up
   /// as soon as [stopped] completes.
   Future<void> testUpload(

@@ -19,7 +19,9 @@ import 'key_agreement.dart';
 import 'microphone_access.dart';
 import 'system_microphone.dart';
 import 'noise_removal.dart';
+import 'own_share.dart';
 import 'people_in_call.dart';
+import 'received_shares.dart';
 import 'retry.dart';
 import 'separate_share.dart';
 import 'share_allowance.dart';
@@ -28,6 +30,8 @@ import 'share_part.dart';
 import 'share_support.dart';
 import 'talking.dart';
 import 'tolerant_connectivity.dart';
+import 'watch_agreement.dart';
+import 'watching_shares.dart';
 
 /// Calls through a LiveKit media server.
 ///
@@ -55,6 +59,7 @@ class LiveKitCallService implements CallService {
         microphoneAccess ?? MicrophoneAccess.ofThisSystem(microphones);
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
+    watching.onKeysChanged = _onShareKeys;
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
       ConnectivityPlatform.instance = TolerantConnectivity(
@@ -69,6 +74,9 @@ class LiveKitCallService implements CallService {
   @override
   final ShareSupport shareSupport;
 
+  @override
+  final WatchingShares watching = WatchingShares();
+
   /// The program that shares under Wayland, if the app comes with it.
   final String? _sharePart;
 
@@ -81,6 +89,16 @@ class LiveKitCallService implements CallService {
   EventsListener<RoomEvent>? _events;
   GatedMicrophone? _microphone;
   GatedScreen? _share;
+
+  /// The keys of what we share, whichever way it is sent. Null in a test call.
+  OwnShare? _ownShare;
+
+  /// The publications of [_share] that ended only so that it can have another name.
+  final _renamed = <String>{};
+  Future<void> _publishing = Future.value();
+
+  /// The shares of others that come in over the connection of the call.
+  ReceivedShares? _received;
   Timer? _checks;
   Timer? _looks;
   Talking _talking = Talking();
@@ -220,6 +238,8 @@ class LiveKitCallService implements CallService {
       room = _room = callRoom(
         RoomOptions(
           encryption: E2EEOptions(keyProvider: encryption.keyProvider),
+          // A share can go out again under another name. See [_onUnpublished].
+          stopLocalTrackOnUnpublish: false,
         ),
         CallConnections(
           decrypt: encryption.decrypt,
@@ -241,6 +261,7 @@ class LiveKitCallService implements CallService {
         rethrow;
       }
       if (isCancelled()) return await room.disconnect();
+      if (_keys != null) _received = ReceivedShares(room, encryption);
       _receiveAll(room);
 
       problem = 'Could not use the microphone.';
@@ -284,6 +305,7 @@ class LiveKitCallService implements CallService {
       (_) => _lookWhoIsTalking(),
     );
     _refresh(CallPhase.inCall);
+    if (_keys case final keys?) watching.useCall(_InCall(this, keys));
   }
 
   @override
@@ -300,6 +322,7 @@ class LiveKitCallService implements CallService {
   void _onKeysChanged() {
     final keys = _keys;
     _refresh();
+    if (_received != null) watching.callChanged();
     if (keys == null || _room == null) return;
     if (_keyProblem(keys) case final problem?) {
       unawaited(
@@ -331,6 +354,7 @@ class LiveKitCallService implements CallService {
     final events = _events;
     final encryption = _encryption;
     final keys = _keys;
+    final ownShare = _ownShare;
     // Anything below may take long, or never finish.
     for (final device in devices) {
       device?.mediaStreamTrack.enabled = false;
@@ -345,10 +369,15 @@ class LiveKitCallService implements CallService {
     _microphone = null;
     _stopLevel = null;
     _share = null;
+    _ownShare = null;
+    _received = null;
+    ownShare?.keys.stop();
     final separateShare = _separateShare;
     _separateShare = null;
     unawaited(separateShare?.stop());
     keys?.close();
+    // What we watch there goes on without the call.
+    watching.useCall(null);
     // Stop these first. The room only knows the ones it already sends.
     for (final device in devices) {
       await _briefly(device?.stop());
@@ -388,7 +417,10 @@ class LiveKitCallService implements CallService {
         });
     on<TrackPublishedEvent>((event) => _receive(event.publication));
     on<TrackSubscribedEvent>((event) => _onReceiving(room, event));
-    on<TrackUnsubscribedEvent>((_) => _onTracksChanged(room));
+    on<TrackUnsubscribedEvent>((_) {
+      _onTracksChanged(room);
+      _onSharesChanged();
+    });
     on<LocalTrackPublishedEvent>((event) {
       // A share that is sent again starts at full size.
       if (event.publication.track == _share) {
@@ -398,9 +430,10 @@ class LiveKitCallService implements CallService {
       _onTracksChanged(room);
     });
     on<LocalTrackUnpublishedEvent>((event) {
-      if (event.publication.track == _share) _share = null;
+      _onUnpublished(event.publication);
       _onTracksChanged(room);
     });
+    on<TrackUnpublishedEvent>((_) => _onSharesChanged());
     on<ParticipantConnectedEvent>((_) => _refresh());
     on<ParticipantDisconnectedEvent>((_) => _refresh());
     on<ParticipantNameUpdatedEvent>((_) => _refresh());
@@ -424,7 +457,7 @@ class LiveKitCallService implements CallService {
     });
     on<RoomReconnectedEvent>((_) {
       _refresh(CallPhase.inCall);
-      _receiveAll(room);
+      _receiveAll(room, isNew: true);
       _onTracksChanged(room);
     });
     on<RoomDisconnectedEvent>(
@@ -448,19 +481,28 @@ class LiveKitCallService implements CallService {
   // Receiving
 
   /// The kit announces only what appears while connected, so ask for the rest.
-  void _receiveAll(Room room) => room.remoteParticipants.values
-      .expand((person) => person.trackPublications.values)
-      .forEach(_receive);
+  void _receiveAll(Room room, {bool isNew = false}) {
+    room.remoteParticipants.values
+        .expand((person) => person.trackPublications.values)
+        .forEach(_receive);
+    if (isNew) _received?.askAgain();
+  }
 
   void _receive(RemoteTrackPublication publication) {
-    if (_isOwnShare(publication.participant)) return;
     final isWanted =
         publication.source == TrackSource.microphone ||
-        publication.source == TrackSource.screenShareVideo;
+        // A test call has no keys for each share.
+        publication.source == TrackSource.screenShareVideo && _keys == null;
     if (isWanted && publication.encryptionType != EncryptionType.kNone) {
       unawaited(publication.subscribe());
     }
     _refresh();
+    if (!isWanted) _onSharesChanged();
+  }
+
+  /// The media server has something else, or a share of ours has other keys.
+  void _onSharesChanged() {
+    if (_received != null) watching.callChanged();
   }
 
   Future<void> _onReceiving(Room room, TrackSubscribedEvent event) async {
@@ -590,6 +632,18 @@ class LiveKitCallService implements CallService {
         ?.sid;
     await microphone.stop();
     if (sid != null) await person?.removePublishedTrack(sid);
+  }
+
+  /// The server, or the kit, can let go of something that we send too. Then nothing may
+  /// stay open.
+  void _onUnpublished(LocalTrackPublication publication) {
+    final track = publication.track;
+    if (track == null || _renamed.remove(publication.sid)) return;
+    unawaited(track.stop());
+    if (track != _share) return;
+    _share = null;
+    _encryption?.forgetTrack(track);
+    _ownShare?.keys.stop();
   }
 
   /// Sending a microphone needs to begin anew after [_dropMicrophone].
@@ -786,6 +840,14 @@ class LiveKitCallService implements CallService {
     _shareSourceHeight = null;
     _shareSettledAt = 0;
     _shareNotice = null;
+    if (_keys != null) {
+      try {
+        await watching.prepare();
+      } catch (_) {
+        throw const CallException('Could not share that.');
+      }
+      if (_room != room || _share != null || _separateShare != null) return;
+    }
     if (shareSupport.desktopOffers) return _startSeparateShare(room);
     final encoding = _shareEncoding = _shareLimits.apply(
       frameRate: frameRate,
@@ -799,27 +861,23 @@ class LiveKitCallService implements CallService {
           sourceId: source.id,
           maxFrameRate: encoding.frameRate.toDouble(),
         ),
-        () => _isSending(_share),
+        () => _isSending(_share) && _maySendShare,
       );
       if (_room != room || _share != null) {
         await track.stop();
         return;
       }
       _share = track;
-      await room.localParticipant!.publishVideoTrack(
-        track,
-        publishOptions: VideoPublishOptions(
-          videoCodec: 'vp8',
-          simulcast: false,
-          backupVideoCodec: const BackupVideoCodec(enabled: false),
-          screenShareEncoding: VideoEncoding(
-            maxFramerate: encoding.frameRate,
-            maxBitrate: encoding.bitrate,
-          ),
-        ),
-      );
+      if (_keys == null) {
+        await _publishShare(room, track);
+      } else {
+        _shareWithKeys(_KitPicture(this, room, track));
+        await _publishing;
+      }
     } catch (_) {
       if (_share == track) _share = null;
+      _ownShare?.keys.stop();
+      _ownShare = null;
       await track?.stop();
       throw const CallException('Could not share that.');
     }
@@ -827,12 +885,82 @@ class LiveKitCallService implements CallService {
     _refresh();
   }
 
+  Future<void> _publishShare(Room room, GatedScreen track, [String? name]) {
+    final encoding = _shareEncoding!;
+    return room.localParticipant!.publishVideoTrack(
+      track,
+      publishOptions: VideoPublishOptions(
+        name: name,
+        videoCodec: 'vp8',
+        simulcast: false,
+        backupVideoCodec: const BackupVideoCodec(enabled: false),
+        screenShareEncoding: VideoEncoding(
+          maxFramerate: encoding.frameRate,
+          maxBitrate: encoding.bitrate,
+        ),
+      ),
+    );
+  }
+
+  /// Starts the keys of a share, which [picture] then uses.
+  void _shareWithKeys(SharePicture picture) {
+    final keys = watching.share(_keys!.channel.channelId);
+    if (keys == null) throw StateError('This device shares already.');
+    final own = _ownShare = OwnShare(
+      keys: keys,
+      encryption: _encryption!,
+      picture: picture,
+      onChanged: _refresh,
+      onFailed: () =>
+          _endShare('Your share ended, because its encryption did not work.'),
+    );
+    if (keys.end != null) _onShareKeys();
+    if (_ownShare != own) throw StateError('There are no keys for a share.');
+  }
+
+  /// Without keys of their own, such as in a test call, shares use those of the call.
+  bool get _maySendShare => _ownShare?.maySend ?? _keys == null;
+
+  /// The keys of what we share or watch have changed.
+  void _onShareKeys() {
+    final own = _ownShare;
+    if (own == null) return;
+    own.update();
+    // Before anyone hears of it, the picture has stopped if it has to.
+    if (own.keys.end case final end?) {
+      unawaited(_endShare(whyShareEnded(end)));
+    } else {
+      _refresh();
+    }
+  }
+
+  /// Ends what we share, and says why. Null if the person knows.
+  Future<void> _endShare(String? why) async {
+    final own = _ownShare;
+    final share = _share;
+    if (own == null && share == null && _separateShare == null) return;
+    _shareNotice = why ?? _shareNotice;
+    _ownShare = null;
+    own?.keys.stop();
+    if (_separateShare case final separate?) {
+      _refresh();
+      return unawaited(separate.stop());
+    }
+    if (share == null) return _refresh();
+    final sid = _shareSid;
+    _share = null;
+    share.mediaStreamTrack.enabled = false;
+    _refresh();
+    await share.stop();
+    if (sid != null) await _room?.localParticipant?.removePublishedTrack(sid);
+    _encryption?.forgetTrack(share);
+  }
+
   /// Has a program of its own capture and send it.
   Future<void> _startSeparateShare(Room room) async {
     final ask = _askToShare;
-    final keys = _encryption?.keys;
     const problem = CallException('Could not share that.');
-    if (ask == null || keys == null) throw problem;
+    if (ask == null || _keys == null) throw problem;
     final SharePart part;
     try {
       part = await SharePart.start(_sharePart!);
@@ -843,7 +971,6 @@ class LiveKitCallService implements CallService {
     final share = _separateShare = SeparateShare(
       name: shareConnectionOf(_me),
       part: part,
-      keys: keys,
       askForPlace: ask,
       onChanged: () {
         if (_room != room) return;
@@ -855,16 +982,22 @@ class LiveKitCallService implements CallService {
       share.ended.then((why) {
         if (_separateShare != share) return;
         _separateShare = null;
-        _shareNotice = why;
+        _shareNotice = why ?? _shareNotice;
+        final own = _ownShare;
+        _ownShare = null;
+        own?.keys.stop();
         _refresh();
       }),
     );
-    await share.start(_partLimits(share));
+    final hasChosen = await share.start(_partLimits(share));
+    if (!hasChosen || _separateShare != share) return;
+    try {
+      _shareWithKeys(_PartPicture(share));
+    } on StateError {
+      unawaited(share.stop());
+      throw problem;
+    }
   }
-
-  /// Whether this is the second connection of our own device.
-  bool _isOwnShare(Participant person) =>
-      person.identity == shareConnectionOf(_me);
 
   /// What a separate share would use if the voice needed nothing.
   ShareEncoding _wantedFor(SeparateShare share) => _shareLimits.apply(
@@ -891,9 +1024,12 @@ class LiveKitCallService implements CallService {
 
   @override
   Future<void> stopShare() async {
-    if (_separateShare case final share?) return share.stop();
-    final sid = _shareSid;
-    if (sid != null) await _room?.localParticipant?.removePublishedTrack(sid);
+    if (_separateShare case final share?) {
+      _ownShare?.keys.stop();
+      await share.stop();
+      return;
+    }
+    await _endShare(null);
   }
 
   @override
@@ -1124,6 +1260,7 @@ class LiveKitCallService implements CallService {
       final isWanted = switch (track) {
         // Never one that is on its way out, or that nothing here knows about.
         GatedMicrophone() => track == _microphone && _mayTalk,
+        GatedScreen() => track == _share && _maySendShare,
         LocalTrack() => true,
         RemoteAudioTrack() => !_isDeafened,
         _ => true,
@@ -1168,21 +1305,32 @@ class LiveKitCallService implements CallService {
             id: share.name,
             name: _keys?.channel.nameOf(_me.split(':').first) ?? _me,
             isMine: true,
-            isEncrypted: share.isEncrypted && (_encryption?.hasKeys ?? false),
+            isEncrypted: _isShareReady(share.isEncrypted),
           ),
         for (final person in people)
           for (final publication in person.videoTrackPublications)
             if (publication.source == TrackSource.screenShareVideo &&
-                !_isOwnShare(person))
+                (keys == null || person is LocalParticipant))
               CallShare(
                 id: publication.sid,
                 name: _nameOf(_ownerOf(person, publication), person),
                 isMine: person is LocalParticipant,
-                isEncrypted: _isOpen(publication),
+                isEncrypted: person is LocalParticipant
+                    ? _isShareReady(_isOpen(publication))
+                    : _isOpen(publication),
               ),
       ],
     );
+    if (keys != null) watching.pictureChanged();
   }
+
+  /// Whether what we share is encrypted. Without viewers nothing is sent, so there is
+  /// nothing to check yet.
+  bool _isShareReady(bool isEncrypted) =>
+      isEncrypted ||
+      (_encryption?.hasKeys ?? false) &&
+          (_ownShare?.keys.group != null) &&
+          _ownShare!.keys.viewers.isEmpty;
 
   Sender _describe(Participant person) => Sender(
     identity: person.identity,
@@ -1215,4 +1363,80 @@ class LiveKitCallService implements CallService {
   String _nameOf(String id, Participant person) =>
       _keys?.channel.nameOf(id.split(':').first) ??
       (person.name.isEmpty ? id : person.name);
+}
+
+/// What to tell someone whose share ended. Null if they ended it.
+String? whyShareEnded(OwnShareEnd end) => switch (end) {
+  OwnShareEnd.stopped => null,
+  OwnShareEnd.notInCall => 'Your share ended, because you left the call.',
+  OwnShareEnd.removed =>
+    'Your share ended, because you may not share your screen here.',
+  OwnShareEnd.notPrivate =>
+    'Your share ended, because the server broke a rule that keeps it private.',
+  OwnShareEnd.failed => 'Your share ended, because it could not get its keys.',
+};
+
+/// The call, as far as watching needs it.
+class _InCall implements CurrentCall {
+  _InCall(this._calls, this._keys);
+
+  final LiveKitCallService _calls;
+  final CallKeyLink _keys;
+
+  @override
+  String get channelId => _keys.channel.channelId;
+  @override
+  List<int>? get serverKey => _keys.serverKey;
+  @override
+  Map<String, String> get deviceKeys => _keys.deviceKeys;
+  @override
+  ShareReceiver? get receiver => _calls._received;
+}
+
+/// A share that the kit captures and sends.
+class _KitPicture implements SharePicture {
+  _KitPicture(this._calls, this._room, this._track);
+
+  final LiveKitCallService _calls;
+  final Room _room;
+  final GatedScreen _track;
+
+  @override
+  void use(SentKeys? keys) {
+    // Nothing goes out under the old name any more.
+    _track.mediaStreamTrack.enabled = false;
+    final before = _calls._publishing;
+    _calls._publishing = _change(before, keys);
+    // Whoever starts a share waits for it, and nobody does later.
+    _calls._publishing.ignore();
+  }
+
+  Future<void> _change(Future<void> before, SentKeys? keys) async {
+    await before.onError((_, _) {});
+    bool isOver() => _calls._room != _room || _calls._share != _track;
+    if (isOver()) return;
+    if (_calls._shareSid case final sid?) {
+      _calls._renamed.add(sid);
+      await _room.localParticipant!.removePublishedTrack(sid);
+      _calls._encryption?.forgetTrack(_track);
+    }
+    if (keys == null || isOver()) return;
+    _calls._encryption!.useFor(_track, keys);
+    try {
+      await _calls._publishShare(_room, _track, keys.name);
+    } catch (_) {
+      if (!isOver()) unawaited(_calls._endShare('Could not share that.'));
+      rethrow;
+    }
+  }
+}
+
+/// A share that a program of its own captures and sends.
+class _PartPicture implements SharePicture {
+  _PartPicture(this._share);
+
+  final SeparateShare _share;
+
+  @override
+  void use(SentKeys? keys) => _share.use(keys?.keys);
 }

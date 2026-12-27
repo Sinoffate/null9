@@ -14,7 +14,6 @@ class SeparateShare {
   SeparateShare({
     required this.name,
     required this._part,
-    required this._keys,
     required this._askForPlace,
     required this._onChanged,
   }) {
@@ -27,10 +26,13 @@ class SeparateShare {
   /// How long to try to connect before the share ends.
   static const _longestBreak = Duration(seconds: 30);
 
-  /// What the media server must call it, and the name of its key.
+  /// What the media server must call it.
   final String name;
   final SharePart _part;
-  final MediaKeys _keys;
+
+  /// What it sends with now. They belong to its watch group.
+  MediaKeys? _keys;
+  Future<void> _work = Future.value();
   final Future<SharePlace?> Function() _askForPlace;
   final void Function() _onChanged;
 
@@ -49,22 +51,47 @@ class SeparateShare {
   int? _height;
 
   /// Whether pictures go out, encrypted. The program has seen that itself.
-  bool get isEncrypted => _isSending && _keys.slot != null;
+  bool get isEncrypted {
+    final keys = _keys;
+    return _isSending &&
+        keys != null &&
+        keys.slot != null &&
+        !keys.isLendingPaused;
+  }
 
   /// Completes once the program has ended, with what to tell the person. That is null when
   /// they ended it themselves.
   Future<String?> get ended => _ended.future;
 
-  /// Lets the person choose, and connects. Completes once it has a place in the call, or
-  /// has ended.
-  Future<void> start(PartLimits limits) async {
+  /// Lets the person choose. False if they chose nothing, or it was stopped meanwhile. It
+  /// sends nothing before [use].
+  Future<bool> start(PartLimits limits) async {
     _limits = limits;
     final chosen = await _part.choose(name, limits);
-    if (chosen == null || _isStopping) return;
+    if (chosen == null || _isStopping) return false;
     _height = chosen.$2;
-    unawaited(_keys.lend(_part, name));
     _onChanged();
-    await _connect();
+    return true;
+  }
+
+  /// From now on, the picture goes out under the name of [keys] and with nothing else. With
+  /// null, nothing goes out.
+  void use(MediaKeys? keys) {
+    final before = _keys;
+    if (keys == before) return;
+    _keys = keys;
+    _isSending = false;
+    _nextTry?.cancel();
+    _work = _work.then((_) async {
+      if (before != null) {
+        // The same slots come next, so nothing of the old keys may be left to do.
+        await before.clear();
+        before.takeBack(_part);
+      }
+      if (_isStopping || keys == null || _keys != keys) return;
+      unawaited(keys.lend(_part, keys.me));
+      await _connect(keys);
+    });
   }
 
   void limit(PartLimits limits) {
@@ -75,13 +102,14 @@ class SeparateShare {
 
   /// Completes once the program has ended.
   Future<void> stop() {
+    if (_isStopping) return ended;
     _isStopping = true;
     _stopTrying();
     unawaited(_part.stop());
     return ended;
   }
 
-  Future<void> _connect() async {
+  Future<void> _connect(MediaKeys keys) async {
     _giveUp ??= Timer(
       _longestBreak,
       () => _stopFor('Your share ended, because its connection was lost.'),
@@ -94,14 +122,20 @@ class SeparateShare {
     } on CallAccessException catch (error) {
       return _stopFor(error.message);
     }
-    if (_isStopping) return;
+    if (_isStopping || _keys != keys) return;
     if (place == null) return _tryAgain();
-    await _part.connect(address: place.server, token: place.token);
+    await _part.connect(
+      address: place.server,
+      token: place.token,
+      track: keys.me,
+    );
   }
 
   void _tryAgain() {
     _nextTry?.cancel();
-    _nextTry = Timer(_tryAgainAfter, _connect);
+    final keys = _keys;
+    if (keys == null) return;
+    _nextTry = Timer(_tryAgainAfter, () => _connect(keys));
   }
 
   void _stopTrying() {
@@ -134,7 +168,7 @@ class SeparateShare {
     _isStopping = true;
     _isSending = false;
     _stopTrying();
-    _keys.takeBack(_part);
+    _keys?.takeBack(_part);
     _ended.complete(switch (end) {
       ShareEnd.stopped ||
       ShareEnd.nothingChosen ||
