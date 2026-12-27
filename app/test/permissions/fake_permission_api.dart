@@ -178,6 +178,21 @@ class FakePermissionApi implements PermissionApi {
       _save('delete group $groupId');
 
   @override
+  Future<void> createSpacer(String serverId, SpacerChange spacer) async =>
+      _save('make spacer ${jsonEncode(spacer)}');
+
+  @override
+  Future<void> saveSpacer(
+    String serverId,
+    String spacerId,
+    SpacerChange change,
+  ) async => _save('save spacer $spacerId ${jsonEncode(change)}');
+
+  @override
+  Future<void> deleteSpacer(String serverId, String spacerId) async =>
+      _save('delete spacer $spacerId');
+
+  @override
   Future<Reasons> reasons(String channelId, String userId) async {
     _note('why $channelId $userId');
     return whyAnswer;

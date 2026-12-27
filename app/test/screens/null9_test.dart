@@ -23,6 +23,7 @@ import 'package:null9/screens/parts.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_gate.dart';
@@ -36,6 +37,7 @@ import '../fake_session_store.dart';
 import '../fake_releases.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
+import '../stream_windows/fake_windows.dart';
 import '../voice_input/fake_watcher.dart';
 import '../notifications/fake_notices.dart';
 
@@ -107,6 +109,7 @@ void main() {
     WidgetTester tester, {
     Size size = _desktop,
     bool isSignedIn = true,
+    StreamWindows? streamWindows,
   }) async {
     // A ring that turns would never let the test go on.
     tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -143,6 +146,7 @@ void main() {
         settings: settings,
         updates: updates,
         notifications: notifications,
+        streamWindows: streamWindows,
       ),
     );
     await app.start();
@@ -1617,6 +1621,52 @@ void main() {
       expect(find.textContaining("Watch Ben's screen"), findsNothing);
     });
 
+    _testDesktop('tell missing sound from an encryption problem', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      CallPerson person(CallPerson one, {bool isEncrypted = true}) =>
+          CallPerson(
+            id: one.id,
+            name: one.name,
+            isMe: one.isMe,
+            isMuted: false,
+            isEncrypted: isEncrypted,
+            isSilent: true,
+          );
+      const ben = CallPerson(
+        id: 'ben:2',
+        name: 'Ben',
+        isMe: false,
+        isMuted: false,
+        isEncrypted: false,
+      );
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [person(FakeCallService.me), person(ben, isEncrypted: false)],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted'), findsNothing);
+      expect(find.text('Checking encryption'), findsNothing);
+      expect(find.text('Blocked until encryption is checked'), findsNothing);
+      expect(find.text('Waiting for sound'), findsOneWidget);
+      expect(find.text('No sound from them yet'), findsOneWidget);
+      // In the list of people, and where it says whether others hear you.
+      expect(find.text('Your microphone gives no sound'), findsNWidgets(2));
+
+      // Someone else who can't be checked still counts.
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [FakeCallService.me, person(ben, isEncrypted: false), ben],
+      );
+      await tester.pumpAndSettle();
+      // In the sign, and next to Ben.
+      expect(find.text('Checking encryption'), findsNWidgets(2));
+    });
+
     _testDesktop('share no faster than the server allows', (tester) async {
       api.grant = CallGrant(
         url: 'wss://calls.example',
@@ -2329,6 +2379,21 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
       await tester.pumpAndSettle();
       expect(copied, 'first\nBen 2:01 PM\n- **one**\n- two\nBen 2:01 PM\nlast');
+    });
+
+    _testDesktop('stay unread while a stream window has the keyboard', (
+      tester,
+    ) async {
+      final system = FakeWindows(tester);
+      await open(tester, streamWindows: StreamWindows(system));
+      bool isInView() => app.session!.inView.isNotEmpty;
+      expect(isInView(), isTrue);
+      system.focus(101, true);
+      await tester.pumpAndSettle();
+      expect(isInView(), isFalse);
+      system.focus(101, false);
+      await tester.pumpAndSettle();
+      expect(isInView(), isTrue);
     });
 
     _testDesktop('lists followed threads and opens one', (tester) async {
