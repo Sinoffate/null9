@@ -28,6 +28,14 @@ class Sender {
   /// Everything they send. The owner is the person whose keys it is decrypted with. This
   /// app works out the rest too.
   final List<SentTrack> tracks;
+
+  Sender _onlySound() => Sender(
+    identity: identity,
+    name: name,
+    isMe: isMe,
+    isMuted: isMuted,
+    tracks: [...tracks.where((track) => track.isAudio)],
+  );
 }
 
 /// Everyone in the call: who is on the media server, and who only has the keys.
@@ -36,7 +44,9 @@ class Sender {
 /// [nameOf] gives someone's name on the Null9 server. It is null in a test call, which has
 /// no such server. [deviceKeys] has the public key of each device in the keys.
 ///
-/// A connection that only sends what a device shares is not someone in the call.
+/// A connection that only sends what a device shares, or only receives shares, is not
+/// someone in the call. A picture says nothing about the people either, because it has keys
+/// of its own. Only a test call has none for it.
 List<CallPerson> peopleInCall({
   required String me,
   required Iterable<Sender> senders,
@@ -47,12 +57,14 @@ List<CallPerson> peopleInCall({
   required bool isMuted,
 }) {
   final sentBy = <String, List<Sender>>{};
-  for (final sender in senders) {
+  for (var sender in senders) {
+    if (nameOf != null) sender = sender._onlySound();
     final owners = {
       if (sender.isMe) me else for (final track in sender.tracks) track.owner,
     };
     for (final id in owners.isEmpty ? {sender.identity} : owners) {
-      if (!isShareConnection(id)) (sentBy[id] ??= []).add(sender);
+      if (isShareConnection(id) || isWatchConnection(id)) continue;
+      (sentBy[id] ??= []).add(sender);
     }
   }
   return [

@@ -12,6 +12,7 @@ abstract interface class PermissionApi {
     String serverId, {
     String? name,
     ScreenLimits? screenLimits,
+    int? maxViewers,
   });
 
   Future<void> createRole(

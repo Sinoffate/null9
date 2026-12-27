@@ -23,6 +23,7 @@ import 'channel_look.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
 import 'trust_sign.dart';
+import 'watch_parts.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -399,6 +400,7 @@ class _ChannelListState extends State<ChannelList> {
                     session.talking,
                   ]),
                   builder: (_, _) => _CallerRow(
+                    session: session,
                     id: id,
                     name: name,
                     colour: palette.roleOnList(session.colourRoleOf(id)?.color),
@@ -764,6 +766,7 @@ typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
 /// Someone in the call in a voice channel.
 class _CallerRow extends StatelessWidget {
   const _CallerRow({
+    required this.session,
     required this.id,
     required this.name,
     required this.colour,
@@ -773,6 +776,7 @@ class _CallerRow extends StatelessWidget {
     this.sign,
   });
 
+  final Session session;
   final String id;
   final String name;
 
@@ -791,7 +795,7 @@ class _CallerRow extends StatelessWidget {
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
     Widget sign(IconData icon) =>
         Icon(icon, size: 16, color: palette.listMuted);
-    return Semantics(
+    final about = Semantics(
       container: true,
       label: [
         name,
@@ -804,7 +808,7 @@ class _CallerRow extends StatelessWidget {
       ].join(', '),
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(35, 0, 12, 0),
+        padding: const EdgeInsets.fromLTRB(35, 0, 8, 0),
         child: Row(
           spacing: 5,
           children: [
@@ -839,11 +843,14 @@ class _CallerRow extends StatelessWidget {
                   if (this.sign
                       case (:final trust, :final isBlocked, :final words)?)
                     if (trust == null && !isBlocked)
-                      Text(
-                        words,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: palette.listMuted,
+                      Flexible(
+                        child: Text(
+                          words,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: palette.listMuted,
+                          ),
                         ),
                       )
                     else
@@ -860,11 +867,22 @@ class _CallerRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (caller.isSharing) sign(Icons.screen_share_outlined),
             if (caller.isMuted) sign(Icons.mic_off_outlined),
           ],
         ),
       ),
+    );
+    return Row(
+      children: [
+        Expanded(child: about),
+        WatchButton(
+          session: session,
+          channelId: channel.id,
+          userId: id,
+          place: SignPlace.list,
+        ),
+        const SizedBox(width: 12),
+      ],
     );
   }
 }

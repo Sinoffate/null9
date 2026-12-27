@@ -73,6 +73,8 @@ The first version of the app, for testing calls between a few people.
 - See who is in each voice channel, who is talking, and who shares a screen there, without
   joining. You hear them only once you join.
 - Change how loud each person in a call is for you.
+- Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
+  watches is on a list that all of them can see, and you can take someone out of your share.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.

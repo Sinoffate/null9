@@ -34,16 +34,21 @@ void main() {
   late MediaKeys keys;
   late int failures;
 
+  /// The slots that everything has switched to, in order.
+  late List<int> used;
+
   /// Runs a test on a clock that only moves when told to.
   void testKeys(String name, Future<void> Function(WidgetTester) body) =>
       testWidgets(name, (tester) async {
         library = _Library();
         failures = 0;
+        used = [];
         keys = MediaKeys(
           me: 'me',
           write: library.write,
           use: library.use,
           onFailed: () => failures++,
+          onUsing: used.add,
         );
         unawaited(keys.place('you', 'you'));
         await body(tester);
@@ -330,6 +335,61 @@ void main() {
         'use 0',
         'use null',
       ]);
+    });
+
+    testLending('can pause, and goes on with the newest key', (tester) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      part.said.clear();
+      keys.isLendingPaused = true;
+      expect(part.said, ['use null']);
+      loadAll(1);
+      keys.everyoneHas(1);
+      await tester.pump();
+      expect(part.said, ['use null', 'key 1 202']);
+      keys.isLendingPaused = false;
+      await tester.pump();
+      expect(part.said.last, 'use 1');
+    });
+
+    testLending('starts paused if it has to', (tester) async {
+      keys.isLendingPaused = true;
+      loadAll(0);
+      await keys.lend(part, 'share');
+      expect(part.said, ['key 0 201']);
+      keys.isLendingPaused = false;
+      await tester.pump();
+      expect(part.said.last, 'use 0');
+    });
+
+    testLending('stays silent when the group ends during a pause', (
+      tester,
+    ) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      keys.isLendingPaused = true;
+      unawaited(keys.clear());
+      keys.isLendingPaused = false;
+      await tester.pump();
+      expect(part.said.where((one) => one == 'use 0'), hasLength(1));
+    });
+
+    testLending('says that a key is in use once the program confirmed it', (
+      tester,
+    ) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      used.clear();
+      loadAll(1);
+      await tester.pump();
+      part.isFrozen = true;
+      keys.everyoneHas(1);
+      await tester.pump();
+      expect(library.slot, 1);
+      expect(used, isEmpty);
+      part.thaw();
+      await tester.pump();
+      expect(used, [1]);
     });
 
     testLending('says when it has stopped', (tester) async {

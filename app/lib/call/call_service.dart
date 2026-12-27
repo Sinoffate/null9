@@ -5,6 +5,7 @@ import 'call_access.dart';
 import 'noise_removal.dart';
 import 'share_support.dart';
 import 'voice_sound.dart';
+import 'watching.dart';
 
 /// Everything the app needs from a call.
 ///
@@ -100,6 +101,9 @@ abstract interface class CallService {
 
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
+
+  /// What this device shares and watches through a Null9 server, in the call or not.
+  Watching get watching;
 }
 
 /// Something went wrong in a call. [message] is for the user.
@@ -198,6 +202,9 @@ class CallState {
   /// How long a packet takes to reach the server and come back, once known.
   final Duration? delay;
   final List<CallPerson> people;
+
+  /// What this person shares. In a test call also what the others share. Through a Null9
+  /// server, those are only seen by who opens them, in [CallService.watching].
   final List<CallShare> shares;
 
   /// The [CallPerson.id] and [CallShare.id] of what should be open, but stays closed for

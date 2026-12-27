@@ -42,13 +42,14 @@ class CallAccess {
     askToShare: askToShare == null
         ? null
         : () async => switch (await askToShare()) {
-            (:final server, :final token) => (
-              server: _address(server),
-              token: token.trim(),
-            ),
+            final place? => checked(place),
             null => null,
           },
   );
+
+  /// The same place, if we may connect to it. Otherwise throws a [CallAccessException].
+  static SharePlace checked(SharePlace place) =>
+      (server: _address(place.server), token: place.token.trim());
 
   /// Checks what was typed, and throws a [CallAccessException] if it is unusable.
   factory CallAccess.parse({

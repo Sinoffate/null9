@@ -25,6 +25,7 @@ class MediaKeys {
     required this._write,
     required this._use,
     required this._onFailed,
+    this._onUsing,
   });
 
   static const _slots = 16;
@@ -40,6 +41,9 @@ class MediaKeys {
   final Future<void> Function(String place, int slot, Uint8List key) _write;
   final Future<void> Function(int slot) _use;
   final void Function() _onFailed;
+
+  /// Runs when everything that we send, also from another program, uses a slot.
+  final void Function(int slot)? _onUsing;
 
   /// The keys of each epoch that may still be needed, oldest first.
   final _epochs = <int, Map<String, Uint8List>>{};
@@ -116,9 +120,25 @@ class MediaKeys {
     _run(() async {
       if (_holder != holder) return;
       _holderHasKeys = true;
+      if (_isLendingPaused) return;
       if (_slot case final slot?) await holder.useSlot(slot);
     }, always: true);
     return _work;
+  }
+
+  /// While this is true, the other program sends nothing, though it keeps its keys.
+  bool get isLendingPaused => _isLendingPaused;
+  bool _isLendingPaused = false;
+  set isLendingPaused(bool isPaused) {
+    if (isPaused == _isLendingPaused) return;
+    _isLendingPaused = isPaused;
+    if (!_holderHasKeys) return;
+    // Stopping waits for nothing.
+    if (isPaused) return unawaited(_holder?.useSlot(null));
+    _run(() async {
+      if (_isLendingPaused) return;
+      if (_slot case final slot?) await _holder?.useSlot(slot);
+    });
   }
 
   /// Call this once the program has ended.
@@ -159,9 +179,10 @@ class MediaKeys {
       if (_sending != epoch) return;
       final slot = _slot = epoch % _slots;
       await Future.wait([
-        if (_holderHasKeys) ?_holder?.useSlot(slot),
+        if (_holderHasKeys && !_isLendingPaused) ?_holder?.useSlot(slot),
         _use(slot),
       ]);
+      if (_sending == epoch) _onUsing?.call(slot);
     });
     final done = _epochs.keys.where((other) => other < epoch).toList();
     _after(_forgetAfter, () {
