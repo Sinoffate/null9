@@ -33,8 +33,9 @@ starts alongside step 2.
 - **Permissions:** settings for channel groups and single people, timeouts, voice
   moderation and a log ([#44](https://github.com/Sinoffate/null9/issues/44)).
 - **Screen sharing:** recommended settings when someone starts a share
-  ([#29](https://github.com/Sinoffate/null9/issues/29)), and watching a share without
-  joining the voice channel ([#269](https://github.com/Sinoffate/null9/issues/269)).
+  ([#29](https://github.com/Sinoffate/null9/issues/29)), watching a share without
+  joining the voice channel ([#269](https://github.com/Sinoffate/null9/issues/269)),
+  and streaming from OBS ([#310](https://github.com/Sinoffate/null9/issues/310)).
 - **Voice:** shorter gaps when a network loses packets in bursts
   ([#72](https://github.com/Sinoffate/null9/issues/72)).
 - **Hosting:** an optional way to reach the server over Tailscale, with no router ports
@@ -55,6 +56,8 @@ starts alongside step 2.
   ([#80](https://github.com/Sinoffate/null9/issues/80)).
 - **App screens:** settings, the theme maker, making channels, search and followed
   threads ([#92](https://github.com/Sinoffate/null9/issues/92)).
+- **Profiles:** a picture that can move, and a few words about yourself
+  ([#312](https://github.com/Sinoffate/null9/issues/312)).
 - **Updates:** patch notes in the app, asking whether to check for new versions
   ([#100](https://github.com/Sinoffate/null9/issues/100)), signed releases
   ([#102](https://github.com/Sinoffate/null9/issues/102)) and installing updates from the app
@@ -93,7 +96,7 @@ The [plan](plans/step-4-gaming-voice.md) says who builds what, and in which orde
   sent there too, so search runs on each device. `security-engineer` designs this before
   it is built.
 - Cameras in calls, and sharing a screen from Android
-- Profile pictures, and a status people write themselves
+- A status people write themselves
 - Pinned messages, voice messages, custom emoji and polls
 - Link previews. `security-engineer` first picks a way to fetch them that exposes neither
   the reader's address nor the server's private network.

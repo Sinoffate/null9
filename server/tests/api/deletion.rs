@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::{
     common::{Client, PASSWORD, TestServer, text},
     files::wait_until_empty,
+    profiles::picture,
 };
 
 /// The username of the person who goes, and a word in everything that they write or that
@@ -40,6 +41,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.body", "emptied. Other people's messages stay as they are"),
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
+    ("pictures.user_id", "goes with the row, and the picture with it"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
@@ -49,6 +51,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("timeouts.given_by", "emptied"),
     ("timeouts.reason", "goes with the timeout on them"),
     ("timeouts.user_id", "goes with the row"),
+    ("users.about", "goes with the row"),
     ("users.display_name", "goes with the row"),
     ("users.id", "goes with the row"),
     ("users.username", "goes with the row"),
@@ -77,6 +80,7 @@ const OTHERS: &str = "
     mentions: message_id channel_id seq
     messages: id channel_id seq thread_root_id nonce created_at edited_at deleted_at
     overrides: server_id channel_id group_id role_id allow deny
+    pictures: id image
     reactions: message_id emoji created_at
     read_markers: channel_id seq
     removed_files: id
@@ -158,7 +162,8 @@ async fn every_column_is_on_a_list(db: PgPool) {
 
 /// Gives the person something in every column about people.
 async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
-    zan.patch("/me", json!({ "display_name": "Zanzibar" })).await.ok(200);
+    zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
+    zan.set_picture(picture()).await.ok(200);
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;
     let voice = ann.voice_channel(id).await;
