@@ -72,6 +72,9 @@ The first version of the app, for testing calls between a few people.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows
   who streams and starts a stream of your own. You hear nobody, and your microphone stays off.
   You can join and leave voice meanwhile. A stream has no sound yet.
+- Watch up to four shared screens and streams at once. Click one to make it large, or open
+  each in a window of its own. If your connection is too slow for all of them, some pause so
+  that your call stays clear.
 - Every stream has a chat beside the picture. It stays open when the stream ends, and you
   find it later under Ended streams.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height

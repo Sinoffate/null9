@@ -438,6 +438,21 @@ void main() {
       expect(sizeOf(1), sizeOf(2));
       expect(sizeOf(1), sizeOf(3));
 
+      // One that is not checked yet counts for all of them.
+      await show(tester, [
+        ...three.take(2),
+        share(
+          id: 3,
+          user: 'tess',
+          name: 'Tess',
+          phase: WatchPhase.checking,
+          hasPicture: false,
+        ),
+      ]);
+      expect(find.text('Encrypted'), findsNothing);
+      await show(tester, three);
+      expect(find.text('Encrypted'), findsOneWidget);
+
       await tapOn(tester, find.byTooltip("Make Dax's screen large"));
       expect(watching().preferred, 2);
       expect(sizeOf(2).width, greaterThan(sizeOf(1).width * 2));

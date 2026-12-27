@@ -617,10 +617,15 @@ class WatchPanel extends StatelessWidget {
             ),
           );
         }
+        // It says "Encrypted" only when that holds for all of them.
+        final shown = now.firstWhere(
+          (one) => !one.hasPicture,
+          orElse: () => first,
+        );
         final isWaiting =
-            first.phase == WatchPhase.checking ||
-            first.phase == WatchPhase.asking;
-        final status = watchStatus(first);
+            shown.phase == WatchPhase.checking ||
+            shown.phase == WatchPhase.asking;
+        final status = watchStatus(shown);
         return Semantics(
           container: true,
           explicitChildNodes: true,
@@ -643,7 +648,7 @@ class WatchPanel extends StatelessWidget {
                       Row(
                         spacing: 6,
                         children: [
-                          if (first.hasPicture)
+                          if (shown.hasPicture)
                             Icon(
                               Icons.lock_outline,
                               size: 16,

@@ -167,6 +167,10 @@ Someone who is not in the call connects to the channel's room as
   could squeeze the voice. When the voice of the call suffers, the app pauses the picture,
   because a share has only one quality to choose from. It tries again after 15 seconds, and
   waits longer each time that this does not help, up to 2 minutes.
+- With several pictures, half of them pause, then half of the rest if the voice still
+  suffers. They come back one by one. The one that the person made large is the last to
+  pause. The first one of their own call never does, because it shares the connection of the
+  voice, but others in that call do. A paused one keeps its place in the group.
 - The server's check every second disconnects a watch connection that is in no watch group,
   whose owner may not watch, or that has any other right. It never changes the rights to
   fit, so the connection can't grow into one that sends.
