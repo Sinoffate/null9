@@ -77,9 +77,9 @@ class ChannelAccess {
     if (viewers == null && users == null) {
       return (overrides: const <PermissionOverride>[], addsToGroup: false);
     }
-    // Its own settings take the place of the group's. Without a choice of who sees it,
-    // that would open a channel in a private group, so it starts with the group's then.
-    final addsToGroup = groupId != null && viewers == null && users != null;
+    // Its own settings take the place of the group's, which would allow what the group
+    // forbids. So it starts with the group's.
+    final addsToGroup = groupId != null;
     final old = {
       if (addsToGroup)
         for (final entry in await session.api.permissions.overrides(
@@ -271,17 +271,16 @@ class AdvancedChannelSettings extends StatelessWidget {
                 Muted(
                   [
                     'The owner and administrators can always do everything.',
-                    if (group != null &&
-                        value.viewers == null &&
-                        !session.isOwner)
+                    if (group != null && !session.isOwner)
                       'Roles above yours keep what they may do in $group.',
                   ].join(' '),
                 ),
               if (!_hasMe(session, value.viewers))
-                const Note(
+                Note(
                   text:
                       'You will not see this channel yourself, unless you allow a '
-                      'role that you have.',
+                      'role that you have'
+                      '${group == null ? '' : ', or $group already does'}.',
                 )
               else if (!_hasMe(session, value.users))
                 Note(
