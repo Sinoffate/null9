@@ -22,7 +22,7 @@ const _parts = <(String, IconData, ServerPlace)>[
   ('People', Icons.people_outline, PeoplePlace()),
   ('Invites', Icons.person_add_alt, InvitesPlace()),
   ('Log', Icons.history, LogPlace()),
-  ('Updates', Icons.system_update_outlined, UpdatesPlace()),
+  ('Updates', Icons.download_outlined, UpdatesPlace()),
 ];
 
 extension ServerSettings on Session {

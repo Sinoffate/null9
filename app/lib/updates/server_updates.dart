@@ -110,6 +110,7 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
     final latest = checks.latest;
     final known = [...ownNotes, ...?latest];
     final newer = version?.newerIn(known) ?? const [];
+    final needsUpdate = version == null || newer.isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 16,
@@ -127,7 +128,7 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
         ],
         if (newer.isNotEmpty)
           Note(
-            icon: Icons.system_update_outlined,
+            icon: Icons.download_outlined,
             text: 'Null9 ${newer.first.version} is out.',
           )
         else if (version != null && latest != null && !_isChecking)
@@ -138,22 +139,29 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
               style: TextStyle(fontSize: 16),
             ),
           ),
-        if (version == null || newer.isNotEmpty) ...[
+        if (needsUpdate)
           const Text(
             'You update it on the machine that it runs on. That ends calls in '
             'progress, so pick a quiet moment, and make a backup first.',
             style: TextStyle(fontSize: 16),
           ),
-          FilledButton(
-            onPressed: _openGuide,
-            child: const Text('Show how to update'),
-          ),
-        ],
+        Wrap(
+          spacing: 12,
+          runSpacing: 16,
+          children: [
+            if (needsUpdate)
+              FilledButton(
+                onPressed: _openGuide,
+                child: const Text('Show how to update'),
+              ),
+            if (version != null)
+              OutlinedButton(
+                onPressed: _isChecking ? null : () => _check(checks, version),
+                child: Text(_isChecking ? 'Checking…' : 'Check for updates'),
+              ),
+          ],
+        ),
         if (version != null) ...[
-          OutlinedButton(
-            onPressed: _isChecking ? null : () => _check(checks, version),
-            child: Text(_isChecking ? 'Checking…' : 'Check for updates'),
-          ),
           if (_problem case final problem?) Problem(problem),
           Muted(
             testUpdates == null
@@ -164,10 +172,15 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
                       'not GitHub.',
           ),
         ],
-        if (newer.isNotEmpty) ...[
-          const SectionTitle('What is new'),
-          for (final release in newer) ReleaseNotes(release),
-        ],
+        if (newer.isNotEmpty)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SectionTitle('What is new'),
+              // Each has the space above it.
+              for (final release in newer) ReleaseNotes(release),
+            ],
+          ),
       ],
     );
   }
