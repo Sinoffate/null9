@@ -2710,6 +2710,9 @@ void main() {
             )
             .first,
       );
+      // It can be there and still be below the edge of the screen.
+      await tester.ensureVisible(button('Delete account'));
+      await tester.pumpAndSettle();
       await tapOn(tester, button('Delete account'));
     }
 
