@@ -39,13 +39,16 @@ endfunction()
 
 # The crash, as issue 183 describes. WebRTC's own thread changes the lists of received
 # tracks and streams while the app's main thread looks things up in them, without a lock.
-# The app then crashes if it uses something that is just going away.
+# The app then crashes if it uses something that is just going away. Issue 199 is the same
+# fault in the lists of tracks that each received stream has, inside WebRTC's library.
 read_original(flutter_peerconnection.cc
   65dd7c9d12559ebe3d09e9c46dd3cfb1136b0d4747b1d0d1dd3fc5fe2f573c42)
 
 replace_code([[
 namespace flutter_webrtc_plugin {
 ]] [[
+#include "base/refcountedobject.h"
+
 namespace flutter_webrtc_plugin {
 
 namespace {
@@ -72,6 +75,84 @@ void End(std::map<std::string, scoped_refptr<T>>& received,
   received.erase(it);
 }
 
+// A received stream as it was at one moment. WebRTC's library changes the lists in its
+// own streams on its thread, without a lock. So only that thread may read those, and the
+// main thread gets this instead.
+class StreamCopy : public RTCMediaStream {
+ public:
+  StreamCopy(const scoped_refptr<RTCMediaStream>& stream,
+             const std::string& without_track = "")
+      : label_(stream->label()), id_(stream->id()) {
+    for (const auto& track : stream->audio_tracks().std_vector()) {
+      if (track->id().std_string() != without_track)
+        audio_tracks_.push_back(track);
+    }
+    for (const auto& track : stream->video_tracks().std_vector()) {
+      if (track->id().std_string() != without_track)
+        video_tracks_.push_back(track);
+    }
+  }
+
+  // Only the other person can change what they send.
+  bool AddTrack(scoped_refptr<RTCAudioTrack>) override { return false; }
+  bool AddTrack(scoped_refptr<RTCVideoTrack>) override { return false; }
+  bool RemoveTrack(scoped_refptr<RTCAudioTrack>) override { return false; }
+  bool RemoveTrack(scoped_refptr<RTCVideoTrack>) override { return false; }
+
+  vector<scoped_refptr<RTCAudioTrack>> audio_tracks() override {
+    return audio_tracks_;
+  }
+  vector<scoped_refptr<RTCVideoTrack>> video_tracks() override {
+    return video_tracks_;
+  }
+  vector<scoped_refptr<RTCMediaTrack>> tracks() override {
+    std::vector<scoped_refptr<RTCMediaTrack>> tracks;
+    for (const auto& track : audio_tracks_)
+      tracks.push_back(track);
+    for (const auto& track : video_tracks_)
+      tracks.push_back(track);
+    return tracks;
+  }
+  scoped_refptr<RTCAudioTrack> FindAudioTrack(const string id) override {
+    for (const auto& track : audio_tracks_) {
+      if (track->id().std_string() == id.std_string())
+        return track;
+    }
+    return nullptr;
+  }
+  scoped_refptr<RTCVideoTrack> FindVideoTrack(const string id) override {
+    for (const auto& track : video_tracks_) {
+      if (track->id().std_string() == id.std_string())
+        return track;
+    }
+    return nullptr;
+  }
+  const string label() override { return label_; }
+  const string id() override { return id_; }
+
+ private:
+  const string label_;
+  const string id_;
+  std::vector<scoped_refptr<RTCAudioTrack>> audio_tracks_;
+  std::vector<scoped_refptr<RTCVideoTrack>> video_tracks_;
+};
+
+using Streams = std::map<std::string, scoped_refptr<RTCMediaStream>>;
+
+// These two need the lock, and run on WebRTC's thread.
+void KeepCopy(Streams& streams, const scoped_refptr<RTCMediaStream>& stream) {
+  const std::string id = stream->id().std_string();
+  End(streams, ended_streams, id);
+  streams[id] = new RefCountedObject<StreamCopy>(stream);
+}
+
+void TakeOut(Streams& streams, const std::string& track_id) {
+  for (auto& known : streams) {
+    ended_streams.push_back(known.second);
+    known.second = new RefCountedObject<StreamCopy>(known.second, track_id);
+  }
+}
+
 }  // namespace
 ]])
 
@@ -91,6 +172,7 @@ replace_code([[
     const std::string id = track->id().std_string();
     std::lock_guard<std::mutex> lock(received_mutex);
     End(remote_tracks_, ended_tracks, id);
+    TakeOut(remote_streams_, id);
 ]])
 
 replace_code([[
@@ -98,8 +180,21 @@ replace_code([[
 ]] [[
   {
     std::lock_guard<std::mutex> lock(received_mutex);
-    End(remote_streams_, ended_streams, streamId);
-    remote_streams_[streamId] = stream;
+    KeepCopy(remote_streams_, stream);
+  }
+]])
+
+# In OnTrack. A track can also come to a stream that is known already, or move to another.
+replace_code([[
+  auto streams = receiver->streams();
+]] [[
+  auto streams = receiver->streams();
+  {
+    std::lock_guard<std::mutex> lock(received_mutex);
+    if (track.get())
+      TakeOut(remote_streams_, track->id().std_string());
+    for (const auto& stream : streams.std_vector())
+      KeepCopy(remote_streams_, stream);
   }
 ]])
 
@@ -127,10 +222,12 @@ replace_code([[
     auto remoteStream = (*it).second;
 ]] [[
   std::vector<scoped_refptr<RTCMediaTrack>> ended;
+  std::vector<scoped_refptr<RTCMediaStream>> also_ended;
   std::vector<scoped_refptr<RTCMediaStream>> streams;
   {
     std::lock_guard<std::mutex> lock(received_mutex);
     ended.swap(ended_tracks);
+    also_ended.swap(ended_streams);
     auto known = remote_tracks_.find(id);
     if (known != remote_tracks_.end())
       return (*known).second;

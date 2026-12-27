@@ -53,6 +53,9 @@ For changes in `call-keys/`, run the same four there, each for the whole
 workspace (`cargo fmt --all --check`, and `--workspace` for the others but `cargo deny`).
 They need no database.
 
+After changing a crate or the Rust version of the app, run `python3 -I scripts/rust_notices.py`
+to update the licence notices.
+
 For changes in `app/packages/voice_cleaner/rust/`, run the same four there, with
 `--release` for clippy and the tests. They need no database, and download the noise model.
 
