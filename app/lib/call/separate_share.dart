@@ -209,8 +209,8 @@ class SeparateShare {
         _tryAgain();
       case ShareReport.wrongPassword:
         _onProblem?.call(
-          'OBS tried to connect with another password. Copy the one here into '
-          'its Bearer Token.',
+          'OBS tried to connect with another token. Copy the one here into its '
+          'Bearer Token.',
         );
       case ShareReport.wrongSettings:
         _onProblem?.call(

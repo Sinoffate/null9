@@ -1,13 +1,14 @@
 # Share part
 
-A small program that shares one screen or window into a call, or a stream from OBS. The Linux app starts it
-under Wayland, where Flutter's kit can't share single windows
-([#216](https://github.com/Sinoffate/null9/issues/216)). The app's side is in
+A small program that shares one screen or window into a call, or a stream from OBS. The
+Linux app starts it under Wayland, where Flutter's kit can't share single windows
+([#216](https://github.com/Sinoffate/null9/issues/216)). The apps for Windows and Linux start
+it for OBS ([#310](https://github.com/Sinoffate/null9/issues/310)). The app's side is in
 `app/lib/call/separate_share.dart` and `share_part.dart`.
 
 Read "Sharing from a separate part" in [docs/call-keys.md](../../docs/call-keys.md) before
 changing anything here. It says what the program may know, and when it must stop. The design
-for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md). The app can't use that part yet.
+for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 
 | File | What is in it |
 | --- | --- |
@@ -66,11 +67,11 @@ export NULL9_SHARE_PART=$PWD/target/debug/examples/made_up_picture
 
 ```sh
 cargo build --release
-(cd .. && flutter build linux --release)
+(cd .. && flutter build linux --release) # Or windows.
 ```
 
 The build of the app puts the program next to the app if it is there. Without it, the app
-still shares whole screens under Wayland, but not single windows. On GitHub, the app builds
+offers no stream from OBS, and shares no single windows under Wayland. On GitHub, the app builds
 do both steps, and fail without the program.
 
 ## A new version of the kit

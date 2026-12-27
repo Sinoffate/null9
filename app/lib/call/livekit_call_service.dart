@@ -919,11 +919,11 @@ class LiveKitCallService implements CallService {
       if (_room != room || _share != null || _separateShare != null) return;
     }
     if (shareSupport.desktopOffers) {
-      await _startSeparateShare(
+      final hasBegun = await _startSeparateShare(
         room,
         begin: (share) => share.start(_partLimits(share)),
       );
-      if (withSound && _separateShare != null) await _startShareSound(room);
+      if (withSound && hasBegun) await _startShareSound(room);
       return;
     }
     final encoding = _shareEncoding = _shareLimits.apply(
@@ -1127,7 +1127,7 @@ class LiveKitCallService implements CallService {
     }
     if (_room != room || _share != null || _separateShare != null) return false;
     SeparateShare? share;
-    await _startSeparateShare(
+    final hasBegun = await _startSeparateShare(
       room,
       begin: (started) {
         share = started;
@@ -1143,15 +1143,14 @@ class LiveKitCallService implements CallService {
         _refresh();
       },
     );
-    if (share == null) return false;
-    if (_separateShare == share) return true;
-    // It ended before it began.
+    if (hasBegun || share == null) return hasBegun;
     if (await share!.ended case final why?) throw CallException(why);
     return false;
   }
 
-  /// Has a program of its own capture and send it. [begin] tells it what.
-  Future<void> _startSeparateShare(
+  /// Has a program of its own capture and send it. [begin] tells it what. False if it ended
+  /// before that.
+  Future<bool> _startSeparateShare(
     Room room, {
     required Future<bool> Function(SeparateShare share) begin,
     void Function(String problem)? onProblem,
@@ -1165,7 +1164,10 @@ class LiveKitCallService implements CallService {
     } on ProcessException {
       throw problem;
     }
-    if (_room != room || _separateShare != null) return part.stop();
+    if (_room != room || _separateShare != null) {
+      await part.stop();
+      return false;
+    }
     late final SeparateShare share;
     share = _separateShare = SeparateShare(
       name: shareConnectionOf(_me),
@@ -1193,9 +1195,10 @@ class LiveKitCallService implements CallService {
       }),
     );
     final hasChosen = await begin(share);
-    if (!hasChosen || _separateShare != share) return;
+    if (!hasChosen || _separateShare != share) return false;
     try {
       _shareWithKeys(_PartPicture(share), isWithSound: share.isStream);
+      return true;
     } on StateError {
       unawaited(share.stop());
       throw problem;

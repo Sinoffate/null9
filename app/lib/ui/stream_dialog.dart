@@ -183,8 +183,8 @@ class _StreamDialogState extends State<StreamDialog> {
             ),
             Text(
               [
-                'Under Settings, Output, choose an H.264 encoder and set '
-                    'Keyframe Interval to 1 s.',
+                'Under Settings, Output, set Output Mode to Advanced, choose an '
+                    'H.264 encoder, and set Keyframe Interval to 1 s.',
                 if (kbps != null)
                   'A bitrate of up to $kbps Kbps suits your connection.',
                 ?widget.limitsInWords,
