@@ -79,6 +79,19 @@ void main() {
     expect(support.desktopOffers, isFalse);
   });
 
+  test('OBS can stream where the share part is', () {
+    for (final system in ['windows', 'linux', 'android']) {
+      for (final isThere in [true, false]) {
+        final support = ShareSupport.detect(
+          operatingSystem: system,
+          environment: {'DISPLAY': ':0'},
+          hasSharePart: isThere,
+        );
+        expect(support.streams, isThere && system != 'android');
+      }
+    }
+  });
+
   test('Linux without any display shares nothing', () {
     final support = ShareSupport.detect(
       operatingSystem: 'linux',

@@ -791,8 +791,11 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
-  Future<ShareGrant> shareInCall(String channelId) async {
-    _check('share $channelId');
+  Future<ShareGrant> shareInCall(
+    String channelId, {
+    bool withSound = false,
+  }) async {
+    _check('share $channelId${withSound ? ' with sound' : ''}');
     return const ShareGrant(url: 'wss://share.example', token: 'share token');
   }
 

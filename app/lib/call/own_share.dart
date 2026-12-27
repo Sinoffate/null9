@@ -11,13 +11,15 @@ abstract interface class ShareOutput {
 /// Keeps the picture that we share, and its sound, on the keys of its watch group.
 class OwnShare {
   /// [_onChanged] runs when [maySend] or [maySendSound] may have changed, and [onFailed]
-  /// when the picture could not be encrypted.
+  /// when the picture could not be encrypted. With [_isWithSound], [picture] sends the
+  /// sound too, as far as the server lets it.
   OwnShare({
     required this.keys,
     required this._encryption,
     required ShareOutput picture,
     required this._onChanged,
     required void Function() onFailed,
+    this._isWithSound = false,
   }) {
     _picture = _Sent(picture, onFailed, WatchTrack.picture);
     update();
@@ -26,6 +28,7 @@ class OwnShare {
   final SharedWatch keys;
   final CallEncryption _encryption;
   final void Function() _onChanged;
+  final bool _isWithSound;
   late final _Sent _picture;
   _Sent? _sound;
 
@@ -71,10 +74,12 @@ class OwnShare {
     if (group != sent.group) {
       sent.group = group;
       sent.needsNewKey = true;
+      final withSound = _isWithSound && sent == _picture;
       final made = sent.keys = group == null
           ? null
           : _encryption.sendWith(
               group.nameOf(sent.track),
+              sound: withSound ? group.nameOf(WatchTrack.sound) : null,
               onChanged: () => _onUsing(sent, group),
               // The media library misses the keys of a group that is gone.
               onFailed: () {
@@ -84,7 +89,7 @@ class OwnShare {
       sent.output.use(made);
       if (made != null) {
         made.keys.isLendingPaused = true;
-        group!.giveKeysTo(made.keys, sent.track);
+        group!.giveKeysTo(made.keys, sent.track, withSound: withSound);
       }
     }
     if (!keys.maySend) sent.needsNewKey = true;

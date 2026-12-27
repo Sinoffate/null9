@@ -195,13 +195,13 @@ jobs:
           echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$folder" >> "$GITHUB_ENV"
       # The build puts it next to the app.
       - name: Build the share part
-        if: matrix.name == 'Linux'
+        if: matrix.name != 'Android'
         working-directory: app/share_part
-        env:
-          CC: clang-21
-          CXX: clang++-21
         run: |
-          ./install_build_tools.sh
+          if [ "$RUNNER_OS" = Linux ]; then
+            ./install_build_tools.sh
+            export CC=clang-21 CXX=clang++-21
+          fi
           python3 -I prepare_kit.py
           cargo build --release --locked
       - name: Add the licence notice of Opus
@@ -266,6 +266,7 @@ jobs:
         if: matrix.name == 'Windows'
         run: |
           app=app/build/windows/x64/runner/Release
+          test -f "$app/null9-share.exe"
           # The app needs these from Microsoft, and a new Windows does not have them.
           runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
           cp "$runtime"/{msvcp140,vcruntime140,vcruntime140_1}.dll "$app/"

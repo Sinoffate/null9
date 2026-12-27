@@ -1535,7 +1535,8 @@ class Session extends ChangeNotifier {
       server: grant.url,
       token: grant.token,
       keys: _CallKeyChannel(this, serverId!, channel.id),
-      askToShare: () => _askForPlace(() => api.shareInCall(channel.id)),
+      askToShare: ({required withSound}) =>
+          _askForPlace(() => api.shareInCall(channel.id, withSound: withSound)),
     );
     // Everyone would see us under the name that it holds.
     if (access.identity.split(':').first != account.id) {
