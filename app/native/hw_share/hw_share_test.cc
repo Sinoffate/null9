@@ -1,0 +1,574 @@
+// Checks the encoder on this computer's graphics cards, and measures what it saves.
+//
+// Without a graphics card, it checks everything around the encoder with Windows' own one.
+#include <d3d11_4.h>
+#include <d3dcompiler.h>
+#include <dxgi1_6.h>
+#include <mfapi.h>
+#include <mferror.h>
+#include <mftransform.h>
+#include <pdh.h>
+#include <pdhmsg.h>
+#include <wmcodecdsp.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "encoder.h"
+#include "to_nv12.h"
+
+namespace {
+
+using hw_share::Encoder;
+using hw_share::Failure;
+using hw_share::Frame;
+using hw_share::Wanted;
+using Microsoft::WRL::ComPtr;
+using Clock = std::chrono::steady_clock;
+
+int problems = 0;
+
+void Check(HRESULT code, const char* where) {
+  if (FAILED(code)) throw Failure{code, where};
+}
+
+void Expect(bool is_right, const char* what) {
+  if (is_right) return;
+  ++problems;
+  std::printf("  WRONG: %s\n", what);
+}
+
+// Something like a desktop with a game on it: lines of text that scroll, soft colors that
+// move, and a corner with noise, which is hard to encode.
+constexpr char kScene[] = R"(
+cbuffer Settings : register(b0) {
+  float2 size;
+  float frame;
+  float unused;
+};
+
+float4 WholePicture(uint corner : SV_VertexID) : SV_Position {
+  return float4(corner == 1 ? 3 : -1, corner == 2 ? -3 : 1, 0, 1);
+}
+
+float Random(float2 at) {
+  return frac(sin(dot(at, float2(12.9898, 78.233))) * 43758.5453);
+}
+
+float4 Scene(float4 place : SV_Position) : SV_Target {
+  float2 at = place.xy / size;
+  float3 color = 0.5 + 0.5 * sin(float3(at.x * 9, at.y * 7, (at.x + at.y) * 5)
+                                 + frame * float3(0.05, 0.04, 0.03));
+  if (at.x < 0.5) {
+    float2 letter = floor((place.xy + float2(0, frame * 3)) / float2(2, 3));
+    bool is_line = fmod(floor(letter.y / 7), 2) < 1;
+    color = is_line && Random(letter) > 0.55 ? 0.1 : 0.95;
+  } else if (at.x > 0.8 && at.y > 0.8) {
+    color = Random(floor(place.xy / 2) + fmod(frame, 61));
+  }
+  return float4(color, 1);
+}
+)";
+
+class Scene {
+ public:
+  Scene(ID3D11Device* device, int width, int height)
+      : device_(device), width_(width), height_(height), to_nv12_(device) {
+    device_->GetImmediateContext(&context_);
+    const auto vertex = Compile("WholePicture", "vs_4_0");
+    Check(device_->CreateVertexShader(vertex->GetBufferPointer(), vertex->GetBufferSize(),
+                                      nullptr, &vertex_),
+          "CreateVertexShader");
+    const auto pixel = Compile("Scene", "ps_4_0");
+    Check(device_->CreatePixelShader(pixel->GetBufferPointer(), pixel->GetBufferSize(), nullptr,
+                                     &pixel_),
+          "CreatePixelShader");
+    const CD3D11_BUFFER_DESC settings(16, D3D11_BIND_CONSTANT_BUFFER);
+    Check(device_->CreateBuffer(&settings, nullptr, &settings_), "CreateBuffer");
+    const CD3D11_TEXTURE2D_DESC about(DXGI_FORMAT_B8G8R8A8_UNORM, width, height, 1, 1,
+                                      D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
+    Check(device_->CreateTexture2D(&about, nullptr, &texture_), "CreateTexture2D");
+    Check(device_->CreateRenderTargetView(texture_.Get(), nullptr, &target_), "target");
+    Check(device_->CreateShaderResourceView(texture_.Get(), nullptr, &view_), "view");
+  }
+
+  void Draw(int frame, ID3D11Texture2D* to) {
+    const float settings[] = {static_cast<float>(width_), static_cast<float>(height_),
+                              static_cast<float>(frame), 0};
+    context_->UpdateSubresource(settings_.Get(), 0, nullptr, settings, 0, 0);
+    context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    context_->VSSetShader(vertex_.Get(), nullptr, 0);
+    context_->PSSetShader(pixel_.Get(), nullptr, 0);
+    context_->PSSetConstantBuffers(0, 1, settings_.GetAddressOf());
+    const D3D11_VIEWPORT whole = {0, 0, settings[0], settings[1], 0, 1};
+    context_->RSSetViewports(1, &whole);
+    context_->OMSetRenderTargets(1, target_.GetAddressOf(), nullptr);
+    context_->Draw(3, 0);
+    context_->ClearState();
+    to_nv12_.Convert(view_.Get(), to, width_, height_);
+  }
+
+  // The brightness of every pixel, as the encoder gets it.
+  std::vector<uint8_t> Read(ID3D11Texture2D* nv12) {
+    D3D11_TEXTURE2D_DESC about;
+    nv12->GetDesc(&about);
+    about.BindFlags = 0;
+    about.MiscFlags = 0;
+    about.Usage = D3D11_USAGE_STAGING;
+    about.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> readable;
+    Check(device_->CreateTexture2D(&about, nullptr, &readable), "readable texture");
+    context_->CopyResource(readable.Get(), nv12);
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    Check(context_->Map(readable.Get(), 0, D3D11_MAP_READ, 0, &mapped), "Map");
+    std::vector<uint8_t> result(static_cast<size_t>(width_) * height_);
+    for (int y = 0; y < height_; ++y) {
+      std::memcpy(&result[static_cast<size_t>(y) * width_],
+                  static_cast<const uint8_t*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch,
+                  width_);
+    }
+    context_->Unmap(readable.Get(), 0);
+    return result;
+  }
+
+ private:
+  static ComPtr<ID3DBlob> Compile(const char* function, const char* target) {
+    ComPtr<ID3DBlob> code;
+    ComPtr<ID3DBlob> errors;
+    Check(D3DCompile(kScene, sizeof(kScene) - 1, nullptr, nullptr, nullptr, function, target, 0,
+                     0, &code, &errors),
+          function);
+    return code;
+  }
+
+  ComPtr<ID3D11Device> device_;
+  ComPtr<ID3D11DeviceContext> context_;
+  const int width_;
+  const int height_;
+  hw_share::ToNv12 to_nv12_;
+  ComPtr<ID3D11VertexShader> vertex_;
+  ComPtr<ID3D11PixelShader> pixel_;
+  ComPtr<ID3D11Buffer> settings_;
+  ComPtr<ID3D11Texture2D> texture_;
+  ComPtr<ID3D11RenderTargetView> target_;
+  ComPtr<ID3D11ShaderResourceView> view_;
+};
+
+// Opens frames again with Windows' own decoder, on the processor.
+class Decoder {
+ public:
+  Decoder(int width, int height) : width_(width), height_(height) {
+    Check(CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER,
+                           IID_PPV_ARGS(&transform_)),
+          "decoder");
+    ComPtr<IMFMediaType> type;
+    Check(MFCreateMediaType(&type), "MFCreateMediaType");
+    Check(type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video), "major type");
+    Check(type->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264), "subtype");
+    Check(MFSetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, width, height), "size");
+    Check(transform_->SetInputType(0, type.Get(), 0), "decoder's input");
+    ChooseOutput();
+  }
+
+  void Put(const Frame& frame) {
+    ComPtr<IMFSample> sample;
+    ComPtr<IMFMediaBuffer> buffer;
+    const DWORD length = static_cast<DWORD>(frame.data.size());
+    Check(MFCreateSample(&sample), "MFCreateSample");
+    Check(MFCreateMemoryBuffer(length, &buffer), "MFCreateMemoryBuffer");
+    BYTE* bytes = nullptr;
+    Check(buffer->Lock(&bytes, nullptr, nullptr), "Lock");
+    std::memcpy(bytes, frame.data.data(), length);
+    buffer->Unlock();
+    buffer->SetCurrentLength(length);
+    Check(sample->AddBuffer(buffer.Get()), "AddBuffer");
+    Check(sample->SetSampleTime(frame.time_us * 10), "SetSampleTime");
+    Check(transform_->ProcessInput(0, sample.Get(), 0), "decoder's ProcessInput");
+    Receive();
+  }
+
+  void Finish() {
+    Check(transform_->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0), "drain");
+    Receive();
+  }
+
+  // The brightness of every pixel, by time.
+  std::map<int64_t, std::vector<uint8_t>> pictures;
+
+ private:
+  void ChooseOutput() {
+    for (DWORD i = 0;; ++i) {
+      ComPtr<IMFMediaType> type;
+      Check(transform_->GetOutputAvailableType(0, i, &type), "decoder's output");
+      GUID format = {};
+      type->GetGUID(MF_MT_SUBTYPE, &format);
+      if (format != MFVideoFormat_NV12) continue;
+      Check(transform_->SetOutputType(0, type.Get(), 0), "decoder's output");
+      stride_ = static_cast<int>(MFGetAttributeUINT32(type.Get(), MF_MT_DEFAULT_STRIDE, 0));
+      if (stride_ == 0) {
+        UINT32 coded_width = 0;
+        UINT32 coded_height = 0;
+        MFGetAttributeSize(type.Get(), MF_MT_FRAME_SIZE, &coded_width, &coded_height);
+        stride_ = static_cast<int>(coded_width);
+      }
+      return;
+    }
+  }
+
+  void Receive() {
+    for (;;) {
+      MFT_OUTPUT_STREAM_INFO info = {};
+      Check(transform_->GetOutputStreamInfo(0, &info), "decoder's GetOutputStreamInfo");
+      ComPtr<IMFSample> sample;
+      ComPtr<IMFMediaBuffer> buffer;
+      Check(MFCreateSample(&sample), "MFCreateSample");
+      Check(MFCreateMemoryBuffer(info.cbSize, &buffer), "MFCreateMemoryBuffer");
+      Check(sample->AddBuffer(buffer.Get()), "AddBuffer");
+      MFT_OUTPUT_DATA_BUFFER output = {};
+      output.pSample = sample.Get();
+      DWORD status = 0;
+      const HRESULT got = transform_->ProcessOutput(0, 1, &output, &status);
+      if (output.pEvents) output.pEvents->Release();
+      if (got == MF_E_TRANSFORM_NEED_MORE_INPUT) return;
+      if (got == MF_E_TRANSFORM_STREAM_CHANGE) {
+        ChooseOutput();
+        continue;
+      }
+      Check(got, "decoder's ProcessOutput");
+      LONGLONG time = 0;
+      sample->GetSampleTime(&time);
+      BYTE* bytes = nullptr;
+      DWORD length = 0;
+      Check(buffer->Lock(&bytes, nullptr, &length), "Lock");
+      std::vector<uint8_t> picture;
+      if (length >= static_cast<DWORD>(stride_) * height_) {
+        picture.resize(static_cast<size_t>(width_) * height_);
+        for (int y = 0; y < height_; ++y) {
+          std::memcpy(&picture[static_cast<size_t>(y) * width_],
+                      bytes + static_cast<size_t>(y) * stride_, width_);
+        }
+      }
+      buffer->Unlock();
+      pictures[time / 10] = std::move(picture);
+    }
+  }
+
+  const int width_;
+  const int height_;
+  int stride_ = 0;
+  ComPtr<IMFTransform> transform_;
+};
+
+// How alike two pictures are, in decibels. Above 30 looks right.
+double Likeness(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+  if (a.empty() || a.size() != b.size()) return 0;
+  double sum = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    const double difference = static_cast<double>(a[i]) - b[i];
+    sum += difference * difference;
+  }
+  return sum == 0 ? 99 : 10 * std::log10(255.0 * 255.0 * static_cast<double>(a.size()) / sum);
+}
+
+int64_t ProcessorMicroseconds() {
+  FILETIME created, ended, kernel, user;
+  GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user);
+  const auto ticks = [](FILETIME time) {
+    return static_cast<int64_t>(time.dwHighDateTime) << 32 | time.dwLowDateTime;
+  };
+  return (ticks(kernel) + ticks(user)) / 10;
+}
+
+// How busy this program keeps the graphics card's part for video, as Windows measures it.
+// This is what the Task Manager shows.
+class VideoPart {
+ public:
+  VideoPart() {
+    if (PdhOpenQueryW(nullptr, 0, &query_) != ERROR_SUCCESS) return;
+    if (PdhAddEnglishCounterW(query_, L"\\GPU Engine(*)\\Utilization Percentage", 0,
+                              &counter_) != ERROR_SUCCESS) {
+      counter_ = nullptr;
+      return;
+    }
+    PdhCollectQueryData(query_);
+  }
+  ~VideoPart() {
+    if (query_) PdhCloseQuery(query_);
+  }
+  VideoPart(const VideoPart&) = delete;
+  VideoPart& operator=(const VideoPart&) = delete;
+
+  // In percent since the last call, or below 0 if Windows does not say.
+  double Busy() {
+    if (!counter_ || PdhCollectQueryData(query_) != ERROR_SUCCESS) return -1;
+    DWORD bytes = 0;
+    DWORD count = 0;
+    if (PdhGetFormattedCounterArrayW(counter_, PDH_FMT_DOUBLE, &bytes, &count, nullptr) !=
+        static_cast<PDH_STATUS>(PDH_MORE_DATA)) {
+      return -1;
+    }
+    std::vector<uint8_t> space(bytes);
+    auto* const items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(space.data());
+    if (PdhGetFormattedCounterArrayW(counter_, PDH_FMT_DOUBLE, &bytes, &count, items) !=
+        ERROR_SUCCESS) {
+      return -1;
+    }
+    const std::wstring ours = L"pid_" + std::to_wstring(GetCurrentProcessId()) + L"_";
+    double busy = -1;
+    for (DWORD i = 0; i < count; ++i) {
+      const std::wstring name = items[i].szName;
+      if (name.find(ours) != 0 || name.find(L"engtype_Video") == std::wstring::npos) continue;
+      if (items[i].FmtValue.CStatus != ERROR_SUCCESS) continue;
+      busy = std::max(busy, 0.0) + items[i].FmtValue.doubleValue;
+    }
+    return busy;
+  }
+
+ private:
+  PDH_HQUERY query_ = nullptr;
+  PDH_HCOUNTER counter_ = nullptr;
+};
+
+using Open = std::unique_ptr<Encoder> (*)(ID3D11Device*, const Wanted&);
+
+std::unique_ptr<Encoder> OpenCard(ID3D11Device* device, const Wanted& wanted) {
+  Failure failure = {};
+  auto encoder = hw_share::OpenOnCard(device, wanted, &failure);
+  if (!encoder && failure.code) throw failure;
+  return encoder;
+}
+
+// Waits for the frames that are still being encoded.
+void TakeRest(Encoder* encoder, size_t sent, std::vector<Frame>* frames) {
+  const auto until = Clock::now() + std::chrono::seconds(1);
+  while (frames->size() < sent && Clock::now() < until) {
+    Frame frame;
+    if (encoder->Take(&frame)) {
+      frames->push_back(std::move(frame));
+    } else {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  }
+}
+
+// Whether the pictures arrive, whole and in order, with key frames only when asked for.
+void CheckPictures(ID3D11Device* device, Open open) {
+  constexpr Wanted kWanted = {1280, 720, 30, 6000};
+  constexpr int kCount = 90;
+  constexpr int kAskAt = 45;
+  Scene scene(device, kWanted.width, kWanted.height);
+  const auto encoder = open(device, kWanted);
+  if (!encoder) return;
+
+  std::map<int64_t, std::vector<uint8_t>> drawn;
+  std::vector<Frame> frames;
+  for (int i = 0; i < kCount; ++i) {
+    ID3D11Texture2D* target = nullptr;
+    for (int attempt = 0; attempt < 100 && !target; ++attempt) {
+      Frame frame;
+      while (encoder->Take(&frame)) frames.push_back(std::move(frame));
+      target = encoder->Target();
+      if (!target) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    if (!target) throw Failure{E_FAIL, "the encoder stopped taking pictures"};
+    scene.Draw(i, target);
+    const int64_t time = 1'000'000LL * i / kWanted.frame_rate;
+    if (i % 15 == 14) drawn[time] = scene.Read(target);
+    encoder->Send(time, i == kAskAt);
+  }
+  TakeRest(encoder.get(), kCount, &frames);
+
+  Expect(frames.size() == kCount, "one frame has to come out for each picture");
+  Decoder decoder(kWanted.width, kWanted.height);
+  std::string keys;
+  int64_t last = -1;
+  bool is_in_order = true;
+  for (const Frame& frame : frames) {
+    is_in_order &= frame.time_us > last;
+    last = frame.time_us;
+    if (frame.is_key) {
+      keys += " " + std::to_string((frame.time_us * kWanted.frame_rate + 500'000) / 1'000'000);
+    }
+    decoder.Put(frame);
+  }
+  decoder.Finish();
+  Expect(is_in_order, "frames have to come out in order");
+  Expect(keys == " 0 " + std::to_string(kAskAt), "key frames have to come when asked for only");
+  double worst = 99;
+  for (const auto& [time, picture] : drawn) {
+    worst = std::min(worst, Likeness(picture, decoder.pictures[time]));
+  }
+  std::printf("  Pictures: %zu of %d arrived, likeness at least %.1f dB, key frames at%s\n",
+              frames.size(), kCount, worst, keys.c_str());
+  Expect(worst > 25, "the decoded picture has to look like the drawn one");
+}
+
+// Encodes at full speed for a while, as a share would.
+void Measure(ID3D11Device* device, Open open, const Wanted& wanted, bool is_on_card) {
+  constexpr int kSeconds = 6;
+  Scene scene(device, wanted.width, wanted.height);
+  const auto encoder = open(device, wanted);
+  if (!encoder) return;
+  VideoPart video;
+
+  const int count = wanted.frame_rate * kSeconds;
+  std::vector<Frame> frames;
+  size_t sent = 0;
+  const auto start = Clock::now();
+  const int64_t processor = ProcessorMicroseconds();
+  for (int i = 0; i < count; ++i) {
+    std::this_thread::sleep_until(start + std::chrono::microseconds(1'000'000LL * i /
+                                                                   wanted.frame_rate));
+    Frame frame;
+    while (encoder->Take(&frame)) frames.push_back(std::move(frame));
+    // Halfway, as when the connection gets worse.
+    if (i == count / 2) encoder->SetBitrate(wanted.kbps / 2);
+    ID3D11Texture2D* const target = encoder->Target();
+    if (!target) continue;
+    scene.Draw(i, target);
+    encoder->Send(1'000'000LL * i / wanted.frame_rate, i == 0);
+    ++sent;
+  }
+  const double busy = video.Busy();
+  TakeRest(encoder.get(), sent, &frames);
+  const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+  const double used = static_cast<double>(ProcessorMicroseconds() - processor) / 1e6;
+
+  std::vector<int64_t> took;
+  // The first second of each half is left out, while the encoder settles.
+  double bits[2] = {};
+  for (const Frame& frame : frames) {
+    took.push_back(frame.took_us);
+    const double at = static_cast<double>(frame.time_us) / 1e6;
+    const int half = at < kSeconds / 2.0 ? 0 : 1;
+    if (at - half * kSeconds / 2.0 >= 1) bits[half] += static_cast<double>(frame.data.size()) * 8;
+  }
+  std::sort(took.begin(), took.end());
+  const auto at = [&](double part) {
+    return took.empty() ? 0
+                        : static_cast<double>(took[static_cast<size_t>(
+                              part * static_cast<double>(took.size() - 1))]) / 1000;
+  };
+  const double full = bits[0] / (kSeconds / 2.0 - 1) / 1000;
+  const double half = bits[1] / (kSeconds / 2.0 - 1) / 1000;
+  std::printf("  %dx%d at %d: %.1f frames a second, processor %.0f%% of one core, "
+              "%.1f ms a frame (slowest 1%%: %.1f), %.0f then %.0f kbps of %d then %d",
+              wanted.width, wanted.height, wanted.frame_rate,
+              static_cast<double>(frames.size()) / seconds, used / seconds * 100, at(0.5),
+              at(0.99), full, half, wanted.kbps, wanted.kbps / 2);
+  if (busy >= 0) {
+    std::printf(", video part of the card %.0f%% busy\n", busy);
+  } else {
+    std::printf(", video part of the card not used\n");
+  }
+  std::fflush(stdout);
+  if (!is_on_card) return;
+  Expect(frames.size() >= static_cast<size_t>(count) * 95 / 100, "too many frames were left out");
+  Expect(half < full * 0.75, "the bitrate has to follow a change");
+  Expect(busy > 0, "Windows has to see the card's video part at work");
+}
+
+ComPtr<ID3D11Device> MakeDevice(IDXGIAdapter1* adapter) {
+  ComPtr<ID3D11Device> device;
+  Check(D3D11CreateDevice(adapter, adapter ? D3D_DRIVER_TYPE_UNKNOWN : D3D_DRIVER_TYPE_WARP,
+                          nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                          D3D11_SDK_VERSION, &device, nullptr, nullptr),
+        "D3D11CreateDevice");
+  ComPtr<ID3D11Multithread> threads;
+  Check(device.As(&threads), "ID3D11Multithread");
+  threads->SetMultithreadProtected(TRUE);
+  return device;
+}
+
+// Runs one part of the test, and goes on with the next if it fails.
+template <typename Part>
+void Try(const char* what, Part part) {
+  try {
+    part();
+  } catch (const Failure& failure) {
+    ++problems;
+    std::printf("  WRONG: %s failed at \"%s\" with 0x%08lX\n", what, failure.where,
+                static_cast<unsigned long>(failure.code));
+  }
+  std::fflush(stdout);
+}
+
+int Run() {
+  Check(CoInitializeEx(nullptr, COINIT_MULTITHREADED), "CoInitializeEx");
+  timeBeginPeriod(1);
+  constexpr Wanted kSizes[] = {
+      {1920, 1080, 60, 12000}, {2560, 1440, 60, 20000}, {3840, 2160, 60, 40000}};
+
+  ComPtr<IDXGIFactory1> factory;
+  Check(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
+  ComPtr<ID3D11Device> any;
+  int working = 0;
+  ComPtr<IDXGIAdapter1> adapter;
+  for (UINT i = 0; factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()) == S_OK; ++i) {
+    DXGI_ADAPTER_DESC1 about;
+    Check(adapter->GetDesc1(&about), "GetDesc1");
+    if (about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+    std::printf("Graphics card: %ls\n", about.Description);
+    Try("this card", [&] {
+      const auto device = MakeDevice(adapter.Get());
+      Failure failure = {};
+      const auto encoder = hw_share::OpenOnCard(device.Get(), kSizes[0], &failure);
+      if (!encoder) {
+        std::printf("  No H.264 encoder that works here (\"%s\", 0x%08lX)\n",
+                    failure.where ? failure.where : "none found",
+                    static_cast<unsigned long>(failure.code));
+        return;
+      }
+      std::printf("  Encoder: %ls\n", encoder->name().c_str());
+      ++working;
+      if (!any) any = device;
+    });
+    Try("the check of the pictures", [&] {
+      const auto device = MakeDevice(adapter.Get());
+      CheckPictures(device.Get(), OpenCard);
+    });
+    for (const Wanted& wanted : kSizes) {
+      Try("the measurement", [&] {
+        const auto device = MakeDevice(adapter.Get());
+        Measure(device.Get(), OpenCard, wanted, true);
+      });
+    }
+  }
+
+  std::printf("For comparison, Windows' own encoder on the processor\n");
+  Try("the processor", [&] {
+    if (!any) any = MakeDevice(nullptr);
+    CheckPictures(any.Get(), hw_share::OpenOnProcessor);
+    Measure(any.Get(), hw_share::OpenOnProcessor, kSizes[0], false);
+  });
+
+  if (problems) {
+    std::printf("%d things are wrong.\n", problems);
+  } else if (working == 0) {
+    std::printf("No graphics card here can encode, so shares would use the processor.\n");
+  } else {
+    std::printf("Everything is right. The graphics card encodes.\n");
+  }
+  return problems ? 1 : 0;
+}
+
+}  // namespace
+
+int main() {
+  try {
+    return Run();
+  } catch (const Failure& failure) {
+    std::printf("Failed at \"%s\" with 0x%08lX\n", failure.where,
+                static_cast<unsigned long>(failure.code));
+    return 1;
+  }
+}
