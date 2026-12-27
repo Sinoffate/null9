@@ -28,6 +28,8 @@ import 'state/saved_hotkeys.dart';
 import 'state/system_secret.dart';
 import 'state/session_store.dart';
 import 'state/settings.dart';
+import 'stream_windows/stream_windows.dart';
+import 'stream_windows/window_system.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
 import 'updates/update_checks.dart';
@@ -119,6 +121,7 @@ Future<void> main() async {
       settings: settings,
       updates: updates,
       notifications: notifications,
+      streamWindows: StreamWindows(DesktopWindows.forThisSystem()),
     ),
   );
   unawaited(updates.start());

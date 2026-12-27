@@ -165,9 +165,10 @@ overlay, and a short sound plays, because the person is looking at a game.
   Windows can't tell one from the other, so it leaves the overlay out of the person's own
   recordings too.
 - Where it works comes from the trial in
-  [#222](https://github.com/Sinoffate/null9/issues/222), on a machine without a graphics
-  card. Exclusive full screen still has to be tried with real games. If Windows says that a
-  game has the screen to itself, this page says so.
+  [#222](https://github.com/Sinoffate/null9/issues/222). On a computer with a graphics card,
+  the overlay showed in a window, borderless and in exclusive full screen. That was one
+  computer and a stand-in for a game, so the page also says what to do if a real game hides
+  it. If Windows says that a game has the screen to itself, this page says so.
 - It uses the person's theme and can't be reached with a screen reader, because everything
   in it is announced by the app already.
 

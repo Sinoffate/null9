@@ -80,6 +80,14 @@ abstract interface class PermissionApi {
   });
   Future<void> deleteGroup(String serverId, String groupId);
 
+  Future<void> createSpacer(String serverId, SpacerChange spacer);
+  Future<void> saveSpacer(
+    String serverId,
+    String spacerId,
+    SpacerChange change,
+  );
+  Future<void> deleteSpacer(String serverId, String spacerId);
+
   /// Why one person can or cannot do each thing in a channel.
   Future<Reasons> reasons(String channelId, String userId);
   Future<Preview> preview(String serverId, Subject subject);

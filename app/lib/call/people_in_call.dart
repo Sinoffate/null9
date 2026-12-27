@@ -9,6 +9,7 @@ typedef SentTrack = ({
   bool isSoundboard,
   bool isOpen,
   bool isTalking,
+  bool isSilent,
 });
 
 /// Someone on the media server, and what that server says about them. It can say anything,
@@ -105,6 +106,14 @@ CallPerson _describe(
     isConnected: senders.isNotEmpty,
     isTalking: isHeard(onSoundboard: false),
     isPlayingSound: isHeard(onSoundboard: true),
+    isSilent:
+        checked.any((track) => track.isAudio) &&
+        // Others only send while they talk. That says nothing once they were checked.
+        checked.every(
+          (track) => track.isAudio
+              ? track.isSilent && (isMe || !track.isOpen)
+              : track.isOpen,
+        ),
     volume: volume,
     deviceKey: deviceKey,
   );
