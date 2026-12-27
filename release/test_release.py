@@ -449,6 +449,7 @@ class TestBuildsTest(unittest.TestCase):
         self.set_state({
             "releases?per_page=100": releases,
             f"compare/0.3.0-test.9...{COMMIT}": change,
+            "releases/tags/0.3.0-test.9": {"body": "- Before."},
         })
         return self.run_script(
             "test_builds.py", "publish", str(number), self.built, GITHUB_SHA=COMMIT, **secret)
@@ -475,7 +476,7 @@ class TestBuildsTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         out = self.home / "out"
         self.assertTrue((out / "notes.md").read_text().startswith(
-            "- Second (#2)\n- First (#1)\n\nThe server changed too."))
+            "- Second (#2)\n- First (#1)\n\nThe server last changed in 0.3.0-test.10. "))
         listed = json.loads((out / "null9-update.json").read_text())
         self.assertEqual(listed["version"], "0.3.0-test.10")
         for file in listed["files"]:
@@ -521,6 +522,17 @@ class TestBuildsTest(unittest.TestCase):
             done = self.run_script("make_test_keys.py")
             self.assertIn("open to more than main", done.stderr)
         self.assertEqual(self.calls("secret"), [])
+
+    def test_goes_on_saying_when_the_server_changed(self):
+        def notes(number, file, before):
+            change = {"commits": [{"commit": {"message": "A"}}], "files": [{"filename": file}]}
+            return test_builds.notes(f"0.3.0-test.{number}", change, before)
+        self.assertNotIn("server", notes(2, "app/pubspec.yaml", "- A\n"))
+        third = notes(3, "deploy/setup.sh", "- A\n")
+        self.assertIn("changed in 0.3.0-test.3. If", third)
+        fourth = notes(4, "app/pubspec.yaml", third)
+        self.assertIn("changed in 0.3.0-test.3. If", fourth)
+        self.assertIn("changed in 0.3.0-test.5. If", notes(5, "server/Cargo.toml", fourth))
 
     def test_names_the_next_version(self):
         def name(heading, version="0.3.0", number="57"):

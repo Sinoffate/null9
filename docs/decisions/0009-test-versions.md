@@ -73,7 +73,8 @@ can be trusted.
 - The workflow keeps the newest 5 test versions and deletes older ones. It deletes only tags
   that look exactly like a test version.
 - The rule that protects version tags leaves out `*-test.*`.
-- A test version can need a newer server. The notes say when the server changed too.
+- A test version can need a newer server. The notes say in which test version
+  the server last changed.
 - With test versions, the app looks for a new one at most once an hour, not once a day, and
   still only when it starts.
 

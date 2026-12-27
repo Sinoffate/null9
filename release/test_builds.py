@@ -22,7 +22,8 @@ ROOT = HERE.parent
 # Exactly this and nothing around it, because what matches can be deleted.
 TEST = re.compile(r"(\d{1,5})\.(\d{1,5})\.(\d{1,5})-test\.(\d{1,5})", re.ASCII)
 KEEP = 5
-# The app shows every version since its own, and GitHub lists at most this many files.
+SERVER = "The server last changed in "
+# GitHub lists at most this many files of a comparison.
 MOST_FILES = 300
 
 
@@ -80,8 +81,11 @@ def published(releases):
     return sorted(tags, key=order, reverse=True)
 
 
-def notes(change):
-    """What changed since the test version before. Null means that there is none."""
+def notes(name, change, before=""):
+    """What changed since the test version before, whose own notes are before.
+
+    Without a change, there was no version before.
+    """
     if change is None:
         return "- The first test version that the app can install by itself.\n"
     titles = [
@@ -89,11 +93,17 @@ def notes(change):
     ]
     files = change.get("files") or []
     lines = [f"- {title}" for title in reversed(titles)] or ["- Nothing in the app."]
-    # Who runs a server has to know, because an app can need what only the newer one has.
+    # An app can need what only a newer server has. The line stays in later versions, for
+    # people who skip some.
+    changed = re.search(re.escape(SERVER) + rf"({TEST.pattern})\.", before or "", re.ASCII)
+    since = changed and changed[1]
     if len(files) >= MOST_FILES or any(
         file["filename"].startswith(("server/", "deploy/")) for file in files
     ):
-        lines += ["", "The server changed too. Update it as well, or some of this may not work."]
+        since = name
+    if since:
+        lines += ["", f"{SERVER}{since}. If yours is from before that, update it too, or some of "
+                  "this may not work."]
     return "\n".join(lines) + "\n"
 
 
@@ -132,10 +142,11 @@ def publish(number, folder):
     if before and order(before[0]) >= order(name):
         raise sign.Refused(f"{before[0]} is already out, so {name} would be older.")
     change = sign.api(f"compare/{before[0]}...{commit}") if before else None
+    said = sign.api(f"releases/tags/{before[0]}")["body"] if before else ""
     with tempfile.TemporaryDirectory() as keys:
         sign_files(folder, name, Path(keys))
         text = Path(keys) / "notes.md"
-        text.write_text(notes(change), encoding="utf-8")
+        text.write_text(notes(name, change, said), encoding="utf-8")
         # It stays a draft until all files are there.
         sign.run(
             "gh", "release", "create", name, "-R", sign.REPO, "--prerelease", "--latest=false",
