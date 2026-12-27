@@ -4,6 +4,7 @@ import 'package:livekit_client/livekit_client.dart'
 
 import 'call_service.dart';
 import 'noise_removal.dart';
+import 'steady_recording.dart';
 import 'system_microphone.dart';
 
 /// Plays a person's own voice back to them, so that they can check their
@@ -101,7 +102,7 @@ class _Loop {
     _check();
 
     // Without servers to ask, both ends only know this device's own addresses.
-    const nobodyElse = {'iceServers': <Object>[]};
+    const nobodyElse = {'iceServers': <Object>[], ...anyAddress};
     final from = _from = await rtc.createPeerConnection(nobodyElse);
     _check();
     final to = _to = await rtc.createPeerConnection(nobodyElse);
