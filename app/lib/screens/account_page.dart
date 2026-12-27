@@ -27,11 +27,19 @@ class _AccountPageState extends State<AccountPage> {
   bool _isDeleting = false;
   HostInfo? _host;
   bool _hasFailed = false;
+  late final StreamSubscription<void> _reconnections;
 
   @override
   void initState() {
     super.initState();
+    _reconnections = widget.session.reconnections.listen((_) => _loadHost());
     unawaited(_loadHost());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_reconnections.cancel());
+    super.dispose();
   }
 
   Future<void> _loadHost() async {

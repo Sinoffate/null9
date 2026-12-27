@@ -2764,6 +2764,18 @@ void main() {
       expect(find.textContaining('You are joining'), findsNothing);
     });
 
+    _testDesktop('follows a server that was updated', (tester) async {
+      api.host = HostInfo.nothing;
+      await openAccount(tester);
+      expect(find.text('Run by: Ann'), findsNothing);
+      api.host = const HostInfo(name: 'Ann');
+      live.drop();
+      await tester.pump(const Duration(seconds: 5));
+      live.ready({'s1': 100});
+      await tester.pumpAndSettle();
+      expect(find.text('Run by: Ann'), findsOneWidget);
+    });
+
     _testDesktop('says when it cannot, and tries again', (tester) async {
       await open(tester);
       api.failure = ApiException.offline;
