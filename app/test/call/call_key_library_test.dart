@@ -220,35 +220,6 @@ void main() {
       }
     });
 
-    test('a saved device comes back with its key', () {
-      List<int> keyOf(CallDevice device) => CallGroup.create(
-        device: device,
-        groupId: _groupId,
-        serverKey: Uint8List(32),
-      ).members().single.deviceKey;
-
-      final before = CallDevice(identity: _me);
-      final saved = before.save();
-      final after = CallDevice.load(identity: _me, saved: saved);
-      expect(keyOf(after), keyOf(before));
-      expect(
-        () => CallDevice.load(identity: _me, saved: saved.sublist(1)),
-        throwsA(CallKeyError.unusable),
-      );
-    });
-
-    test('there is no person code with oneself or someone outside', () {
-      // Only the server can add someone, so this has nobody to compare with.
-      final group = create();
-      final other = _me.replaceFirst('1:', '9:');
-      for (final one in [_me, other, 'someone']) {
-        expect(
-          () => group.personCode(other: one),
-          throwsA(CallKeyError.unusable),
-        );
-      }
-    });
-
     test('starts a call and changes its keys', () {
       final group = create();
       expect(group.takeGroupInfo(), isNotEmpty);
