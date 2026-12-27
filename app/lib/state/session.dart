@@ -22,6 +22,7 @@ import 'known_devices.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
+import 'typing.dart';
 
 /// A message that someone else sent while this app was connected.
 class ArrivedMessage {
@@ -99,6 +100,7 @@ class Session extends ChangeNotifier {
     required this._onEnded,
     required this.knownDevices,
     this.asksAboutLists = false,
+    bool Function()? sharesTyping,
     SecretStore? deviceKey,
   }) {
     knownDevices.listen(
@@ -138,6 +140,7 @@ class Session extends ChangeNotifier {
       known: knownDevices,
       personCodeOf: calls.personCode,
     );
+    typing = Typing(send: _live.send, isShared: sharesTyping ?? () => true);
     calls.state.addListener(_onCallState);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
@@ -157,6 +160,7 @@ class Session extends ChangeNotifier {
   /// Whether to ask about the lists that other accounts left on this device, because the
   /// person has just signed in.
   bool asksAboutLists;
+  late final Typing typing;
   late final channelPeople = ChannelPeople(api);
   late final _talking = TalkingNews(_live.send);
   late final pictures = ProfilePictures(api);
@@ -201,6 +205,11 @@ class Session extends ChangeNotifier {
   /// Closed threads that still have something to send or to finish writing, by
   /// the message that started them.
   final Map<String, Timeline> _closedThreads = {};
+
+  /// The streams whose chat is open in a window of their own, by the message that started
+  /// them, once for each place that shows it. It is among [_closedThreads] unless it is
+  /// [thread] too.
+  final _inWindows = <String>[];
 
   Iterable<Timeline> get _open => [
     ..._timelines.values,
@@ -575,6 +584,26 @@ class Session extends ChangeNotifier {
     openThread(stream);
   }
 
+  /// Keeps the chat of [stream] open for a window, whatever the app itself shows.
+  Timeline openInWindow(Message stream) {
+    _inWindows.add(stream.id);
+    final open = chatInWindow(stream.id);
+    if (open != null) return open;
+    final chat = _closedThreads[stream.id] = Timeline.thread(api, stream);
+    unawaited(chat.load());
+    return chat;
+  }
+
+  /// Null when its channel is gone.
+  Timeline? chatInWindow(String streamId) =>
+      thread?.root?.id == streamId ? thread : _closedThreads[streamId];
+
+  /// The window with the chat of this stream is gone.
+  void leaveWindow(String streamId) {
+    if (_isDisposed || !_inWindows.remove(streamId)) return;
+    _forgetClosed();
+  }
+
   /// Puts the chat of a stream away, unless this device streams it.
   void leaveStream(String streamId) {
     if (_isDisposed || thread?.root?.id != streamId || _isOwnStreamOpen) return;
@@ -650,9 +679,16 @@ class Session extends ChangeNotifier {
   void _closeThread() {
     if (thread case final closing?) _closedThreads[closing.root!.id] = closing;
     thread = null;
+    _forgetClosed();
+  }
+
+  void _forgetClosed() {
     final done = [
       for (final MapEntry(:key, :value) in _closedThreads.entries)
-        if (value.pending.isEmpty && value.draft.trim().isEmpty) key,
+        if (!_inWindows.contains(key) &&
+            value.pending.isEmpty &&
+            value.draft.trim().isEmpty)
+          key,
     ];
     _disposeLater([for (final id in done) _closedThreads.remove(id)!]);
   }
@@ -707,6 +743,9 @@ class Session extends ChangeNotifier {
         if (serverId == _serverId) unawaited(thread?.load());
         for (final open in [?thread, ..._closedThreads.values]) {
           if (channels.any((channel) => channel.id == open.channelId)) {
+            if (open != thread && _inWindows.contains(open.root!.id)) {
+              unawaited(open.load());
+            }
             unawaited(_reloadRoot(open));
           }
         }
@@ -735,6 +774,8 @@ class Session extends ChangeNotifier {
         notifyListeners();
       case LiveTalking(:final serverId, :final channels):
         if (_cursors.containsKey(serverId)) _talking.hear(serverId, channels);
+      case LiveTyping():
+        typing.onNews(update);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -915,7 +956,9 @@ class Session extends ChangeNotifier {
     _wasReady = true;
     for (final timeline in _open) {
       // A closed thread loads when it is opened again.
-      final isClosed = _closedThreads.containsValue(timeline);
+      final isClosed =
+          _closedThreads.containsValue(timeline) &&
+          !_inWindows.contains(timeline.root!.id);
       if (timeline.needsLoad && !isClosed) unawaited(timeline.load());
       unawaited(timeline.sendWaiting());
     }
@@ -930,6 +973,7 @@ class Session extends ChangeNotifier {
         final message = event.message;
         if (message == null) return;
         _onMessage(message);
+        if (event.kind == 'message_created') typing.onMessage(message);
         streams.apply(
           serverId,
           message,
@@ -1491,7 +1535,8 @@ class Session extends ChangeNotifier {
       server: grant.url,
       token: grant.token,
       keys: _CallKeyChannel(this, serverId!, channel.id),
-      askToShare: () => _askForPlace(() => api.shareInCall(channel.id)),
+      askToShare: ({required withSound}) =>
+          _askForPlace(() => api.shareInCall(channel.id, withSound: withSound)),
     );
     // Everyone would see us under the name that it holds.
     if (access.identity.split(':').first != account.id) {
@@ -1749,6 +1794,7 @@ class Session extends ChangeNotifier {
     channelPeople.dispose();
     _talking.dispose();
     pictures.dispose();
+    typing.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [

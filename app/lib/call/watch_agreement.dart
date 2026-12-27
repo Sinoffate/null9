@@ -87,9 +87,13 @@ class WatchGroup {
   int? get epoch => _epoch;
   int? _epoch;
   final _keys = <WatchTrack, MediaKeys>{};
+  bool _hasBoth = false;
 
   /// From now on, [keys] gets every key for [track] in this group, and nothing else does.
-  void giveKeysTo(MediaKeys? keys, WatchTrack track) {
+  /// [withSound] gives those of the picture the ones of the sound too, for a program that
+  /// sends both.
+  void giveKeysTo(MediaKeys? keys, WatchTrack track, {bool withSound = false}) {
+    if (track == WatchTrack.picture) _hasBoth = withSound;
     unawaited(_keys.remove(track)?.clear());
     if (keys == null) return;
     _keys[track] = keys;
@@ -104,7 +108,13 @@ class WatchGroup {
   void _give(WatchTrack track) {
     final epoch = _epoch;
     if (epoch == null) return;
-    _keys[track]?.load(epoch, {nameOf(track): _makeKey[track]!()});
+    _keys[track]?.load(epoch, {
+      for (final made in [
+        track,
+        if (_hasBoth && track == WatchTrack.picture) WatchTrack.sound,
+      ])
+        nameOf(made): _makeKey[made]!(),
+    });
   }
 
   /// Everyone can use the keys of this epoch.

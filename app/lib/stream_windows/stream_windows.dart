@@ -210,12 +210,30 @@ class _WindowContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) => TapRegionSurface(
     // The app's own one hears nothing of what is pressed in this window.
-    child: Overlay.wrap(
-      child: StreamStage(
-        source: window.source,
-        isFullScreen: window.isFullScreen,
-        onFullScreen: (isFullScreen) =>
-            windows.setFullScreen(window, isFullScreen),
+    // Neither do the app's own shortcuts hear its keys, such as Backspace.
+    child: Shortcuts(
+      shortcuts: WidgetsApp.defaultShortcuts,
+      child: DefaultTextEditingShortcuts(child: _pages()),
+    ),
+  );
+
+  // Dialogs and messages at the bottom belong to this window too.
+  Widget _pages() => ScaffoldMessenger(
+    child: HeroControllerScope.none(
+      child: Navigator(
+        onGenerateRoute: (_) => PageRouteBuilder<void>(
+          pageBuilder: (_, _, _) => Scaffold(
+            body: ListenableBuilder(
+              listenable: windows,
+              builder: (_, _) => StreamStage(
+                source: window.source,
+                isFullScreen: window.isFullScreen,
+                onFullScreen: (isFullScreen) =>
+                    windows.setFullScreen(window, isFullScreen),
+              ),
+            ),
+          ),
+        ),
       ),
     ),
   );

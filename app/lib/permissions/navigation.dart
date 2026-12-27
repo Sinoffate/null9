@@ -67,7 +67,11 @@ class ServerNavigation extends InheritedWidget {
   final void Function(ServerPlace place) open;
 
   static void Function(ServerPlace place) of(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<ServerNavigation>()!.open;
+      maybeOf(context)!;
+
+  /// Null in the window of a stream, which has none of these places.
+  static void Function(ServerPlace place)? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ServerNavigation>()?.open;
 
   @override
   bool updateShouldNotify(ServerNavigation old) => false;

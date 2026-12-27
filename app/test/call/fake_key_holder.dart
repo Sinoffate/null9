@@ -26,8 +26,9 @@ class FakeKeyHolder implements KeyHolder {
   }
 
   @override
-  Future<void> setKey(int slot, Uint8List key) =>
-      _hear('key $slot ${key.first}');
+  Future<void> setKey(int slot, Uint8List key, [Uint8List? sound]) => _hear(
+    ['key $slot ${key.first}', if (sound != null) '${sound.first}'].join(' '),
+  );
   @override
   Future<void> forget(int slot) => _hear('forget $slot');
   @override

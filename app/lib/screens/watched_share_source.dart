@@ -5,6 +5,7 @@ import '../state/session.dart';
 import '../stream_details/stream_details_button.dart';
 import '../stream_windows/stream_source.dart';
 import 'share_volume.dart';
+import 'stream_view.dart';
 import 'watching_view.dart';
 
 /// A share that this person watches.
@@ -64,4 +65,16 @@ class WatchedShareSource implements StreamSource {
       onHold: onHold,
     ),
   ];
+
+  @override
+  Widget? side({required VoidCallback onClose}) =>
+      switch (_session.streams.find(_share?.streamId ?? '')) {
+        final stream? => StreamSide(
+          session: _session,
+          stream: stream,
+          isInWindow: true,
+          onClose: onClose,
+        ),
+        null => null,
+      };
 }

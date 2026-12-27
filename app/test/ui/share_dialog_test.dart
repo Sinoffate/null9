@@ -45,6 +45,7 @@ void main() {
     WidgetTester tester, {
     SendTest? sendTest,
     bool? startsWithSound,
+    bool offersStream = false,
   }) async {
     hold = Completer<void>();
     tester.view.physicalSize = const Size(1200, 1200);
@@ -61,6 +62,7 @@ void main() {
               builder: (_) => ShareDialog(
                 calls: calls,
                 startsWithSound: startsWithSound,
+                offersStream: offersStream,
                 sendTest: sendTest,
               ),
             ),
@@ -241,5 +243,25 @@ void main() {
       await share(tester);
       expect(choice?.withSound, isNull);
     });
+  });
+
+  testWidgets('leaves everything to OBS for a stream', (tester) async {
+    await open(tester, startsWithSound: true, offersStream: true);
+    expect(field('Picture height'), findsOneWidget);
+    await tester.tap(find.text('Stream from OBS'));
+    await tester.pumpAndSettle();
+    expect(field('Picture height'), findsNothing);
+    expect(find.text('Share sound too'), findsNothing);
+    expect(find.textContaining('Recommended'), findsNothing);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(choice?.source, ShareSource.obs);
+    // Without a check of the upload, there is nothing to advise.
+    expect(choice?.maxKbps, isNull);
+  });
+
+  testWidgets('offers no stream where OBS can not send one', (tester) async {
+    await open(tester);
+    expect(find.text('Stream from OBS'), findsNothing);
   });
 }

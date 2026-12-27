@@ -30,6 +30,10 @@ class _StreamStageState extends State<StreamStage> {
   var _areControlsShown = true;
   var _isButtonFocused = false;
 
+  /// Whether what the stream has beside its picture is shown, such as its chat.
+  late var _hasSide = !widget.isFullScreen;
+  final _picture = FocusNode();
+
   /// How many controls someone is using.
   var _holds = 0;
 
@@ -42,6 +46,7 @@ class _StreamStageState extends State<StreamStage> {
   @override
   void dispose() {
     _hiding?.cancel();
+    _picture.dispose();
     super.dispose();
   }
 
@@ -71,17 +76,50 @@ class _StreamStageState extends State<StreamStage> {
 
   void _toggle() => widget.onFullScreen(!widget.isFullScreen);
 
+  /// Leaves the picture most of the window.
+  static const _sideWidth = 340.0, _leastBeside = 700.0;
+
+  bool _hasRoom(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= _leastBeside;
+
   @override
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {
       const SingleActivator(LogicalKeyboardKey.f11): _toggle,
-      const SingleActivator(LogicalKeyboardKey.keyF): _toggle,
       const SingleActivator(LogicalKeyboardKey.escape): () {
         if (widget.isFullScreen) widget.onFullScreen(false);
       },
     },
+    child: ListenableBuilder(
+      listenable: widget.source.changes,
+      builder: (context, stage) {
+        final side = _hasSide && _hasRoom(context)
+            ? widget.source.side(
+                onClose: () => setState(() => _hasSide = false),
+              )
+            : null;
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: stage!),
+            if (side != null)
+              SizedBox(
+                width: _sideWidth,
+                child: Material(child: side),
+              ),
+          ],
+        );
+      },
+      child: _stage(),
+    ),
+  );
+
+  // Not around what stands beside it, where an F is only a letter.
+  Widget _stage() => CallbackShortcuts(
+    bindings: {const SingleActivator(LogicalKeyboardKey.keyF): _toggle},
     child: Focus(
       autofocus: true,
+      focusNode: _picture,
       child: Material(
         color: Colors.black,
         textStyle: Theme.of(context).textTheme.bodyLarge
@@ -97,7 +135,10 @@ class _StreamStageState extends State<StreamStage> {
               // Not around the controls, whose button would then wait for a second click.
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: _show,
+                onTap: () {
+                  _picture.requestFocus();
+                  _show();
+                },
                 onDoubleTap: _toggle,
                 child: ListenableBuilder(
                   listenable: widget.source.changes,
@@ -143,7 +184,21 @@ class _StreamStageState extends State<StreamStage> {
                     listenable: widget.source.changes,
                     builder: (context, _) => Row(
                       mainAxisSize: MainAxisSize.min,
-                      children: widget.source.controls(onHold: _hold),
+                      children: [
+                        ...widget.source.controls(onHold: _hold),
+                        if (_hasRoom(context) &&
+                            widget.source.side(onClose: () {}) != null)
+                          IconButton(
+                            tooltip: _hasSide ? 'Hide chat' : 'Show chat',
+                            icon: Icon(
+                              _hasSide
+                                  ? Icons.chat_bubble
+                                  : Icons.chat_bubble_outline,
+                            ),
+                            onPressed: () =>
+                                setState(() => _hasSide = !_hasSide),
+                          ),
+                      ],
                     ),
                   ),
                   IconButton(

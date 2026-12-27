@@ -81,6 +81,7 @@ void main() {
   late _Picture picture;
   late OwnShare own;
   late int changes;
+  var isWithSound = false;
   late int failures;
 
   void testShare(String name, Future<void> Function(WidgetTester) body) =>
@@ -110,6 +111,7 @@ void main() {
           keys: watching.share('here')!,
           encryption: encryption,
           picture: picture,
+          isWithSound: isWithSound,
           onChanged: () => changes++,
           onFailed: () => failures++,
         );
@@ -196,6 +198,41 @@ void main() {
     await tester.pump();
     expect(own.maySend, isTrue);
     expect(part.said.last, 'use 2');
+  });
+
+  group('from a program that sends sound too', () {
+    setUp(() => isWithSound = true);
+    tearDown(() => isWithSound = false);
+
+    testShare('has the keys of both in every group', (tester) async {
+      say('watch_started');
+      change(['ben:1']);
+      await tester.pump(const Duration(seconds: 2));
+      for (var i = 0; i < 2; i++) {
+        final sent = picture.used.last!;
+        expect(sent.sound, own.keys.group!.nameOf(WatchTrack.sound));
+        final part = FakeKeyHolder();
+        await sent.keys.lend(part, sent.name, sound: sent.sound);
+        expect(part.said, contains('key 1 101 201'));
+        if (i == 1) break;
+        say('watch_ended', {'reason': 'gone'});
+        await tester.pump();
+        say('watch_started');
+        change(['ben:1']);
+        await tester.pump(const Duration(seconds: 2));
+      }
+    });
+  });
+
+  testShare('has no key for sound that it does not send', (tester) async {
+    say('watch_started');
+    change(['ben:1']);
+    await tester.pump(const Duration(seconds: 2));
+    final sent = picture.used.last!;
+    expect(sent.sound, isNull);
+    final part = FakeKeyHolder();
+    await sent.keys.lend(part, sent.name, sound: 'watch-sound:x');
+    expect(part.said, contains('key 1 101'));
   });
 
   testShare('goes on under another name in the next group', (tester) async {
