@@ -66,7 +66,9 @@ class KitShare implements SharePicture {
     if (_publication case final old?) {
       _publication = null;
       _renamed.add(old.sid);
-      await _room.localParticipant!.removePublishedTrack(old.sid);
+      await track.keepWhile(
+        () => _room.localParticipant!.removePublishedTrack(old.sid),
+      );
       _encryption.forgetTrack(track);
     }
     if (keys == null || _isOver()) return;

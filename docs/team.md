@@ -66,6 +66,9 @@ review for security-engineer" with no open "must fix" finding, stands in for the
 security approval. When `qc-reviewer` wrote the change, `security-engineer` does the
 same with a separate QC sub-agent. An author's own approval never counts.
 
+For some pull requests, a [second reviewer](#second-reviewers) can give an approval in
+place of the lead.
+
 Merge the exact commit both reviewers named, by passing its hash to GitHub, so that
 a late push is refused. A new commit needs a fresh look from both reviewers.
 
@@ -75,7 +78,32 @@ closes it.
 
 Every agent posts from the owner's GitHub account. A review is a comment from that
 account that starts with "Review by" or, in the case above, "Independent review for"
-and the role name, and names the commit reviewed. The same words from any other account count for nothing.
+and the role name, and names the commit reviewed. A second reviewer adds "(second
+reviewer)" after the role name. The same words from any other account count for nothing.
+
+### Second reviewers
+
+The owner agreed to this once, to clear the reviews that had piled up on 2026-12-27. Using
+it for later pull requests needs the owner's new agreement.
+
+`qc-reviewer` and `security-engineer` each have a second reviewer, who works in a thread of
+their own. Their approval counts like the lead's when all of these are true:
+
+- The pull request was opened before 2026-12-27 07:10 UTC.
+- The lead gave them this pull request, in a comment on it from the owner's account.
+- Neither they nor their helpers took part in writing the change.
+- The change does not touch call keys, encryption, sign-in, the signing of releases, the
+  checks or the rules for reviews. The lead reviews those.
+- The approval starts with this line, with the full hash of the commit:
+
+```text
+Review by security-engineer (second reviewer) at `<commit>`: approved.
+```
+
+For QC, the role name is `qc-reviewer`. A lead can take a pull request back at any time,
+and an open "must fix" finding from either of them stops the merge. Only the `qc-reviewer`
+lead merges. A second reviewer signs everything else "Pre-review for" and the role name,
+and that does not count.
 
 ## Changes from outside
 
@@ -124,7 +152,8 @@ A lead whose work piles up can start sub-agents in its own role:
 - A sub-agent may check its own team's work before review. It signs that comment
   "Pre-review for" and the lead's role, never "Review by". Only the reviews by the
   `qc-reviewer` and `security-engineer` leads themselves count towards a merge,
-  apart from the independent review described under "Merging".
+  apart from the independent review and the [second reviewers](#second-reviewers)
+  described under "Merging".
 - Stop them when the extra work is done, because each one adds cost.
 
 Before changing files another lead owns, say so on that lead's issue or pull request.

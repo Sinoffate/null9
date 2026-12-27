@@ -22,6 +22,7 @@ The first version of the app, for testing calls between a few people.
 - Arrange the list of channels: drag channels and groups to a new place, or use the menu
   behind a right click or a long press. Rename them right there, and undo a move.
 - Put headings, lines and gaps between channels to sort a long list.
+- Give a channel an emoji and its icon a color. You can hide them for yourself.
 - Make private channels, and put channels in groups that share their permissions.
 - Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed

@@ -79,6 +79,13 @@ pub fn share_of(device: &Value) -> Value {
     share
 }
 
+/// The same, when it may send sound with the picture.
+fn share_with_sound_of(device: &Value) -> Value {
+    let mut share = share_of(device);
+    share["permission"]["can_publish_sources"] = json!(["SCREEN_SHARE", "SCREEN_SHARE_AUDIO"]);
+    share
+}
+
 fn person(sharing: bool, being_removed: bool) -> Value {
     json!({ "sharing_screen": sharing, "muted": false, "being_removed": being_removed })
 }
@@ -116,6 +123,36 @@ async fn a_share_gets_a_token_that_only_sends_a_screen(db: PgPool) {
     s.bob.post(&s.token(), Value::Null).await.ok(403);
     let stranger = s.server.admin("eve").await;
     stranger.post(&s.token(), Value::Null).await.ok(404);
+}
+
+#[sqlx::test]
+async fn a_share_may_send_sound_only_when_asked_and_allowed(db: PgPool) {
+    let s = Scene::start(db).await;
+    let with_sound = format!("{}?sound=true", s.token());
+    let rights = async |path: &str| {
+        let token = s.bob.post(path, Value::Null).await.ok(200);
+        claims(&token)["video"].clone()
+    };
+    let expected = |sources: Value| {
+        json!({
+            "room": s.lounge, "roomJoin": true, "canSubscribe": false, "canPublish": true,
+            "canPublishData": false, "canPublishSources": sources,
+        })
+    };
+    let (both, picture) = (
+        expected(json!(["screen_share", "screen_share_audio"])),
+        expected(json!(["screen_share"])),
+    );
+    assert_eq!(rights(&with_sound).await, both);
+    assert_eq!(rights(&format!("{}?sound=false", s.token())).await, picture);
+    // Nobody can check what is in it, so it would be a way around a mute.
+    s.ann.put(&s.member("mute"), Value::Null).await.ok(204);
+    assert_eq!(rights(&with_sound).await, picture);
+    s.ann.delete(&s.member("mute")).await.ok(204);
+    s.deny(json!(["speak"])).await;
+    assert_eq!(rights(&with_sound).await, picture);
+    s.deny(json!(["share_screen"])).await;
+    s.bob.post(&with_sound, Value::Null).await.ok(403);
 }
 
 #[sqlx::test]
@@ -223,6 +260,8 @@ async fn a_share_never_gets_other_rights(db: PgPool) {
     for (right, value) in [
         ("can_subscribe", json!(true)),
         ("can_publish_sources", json!(["SCREEN_SHARE", "MICROPHONE"])),
+        ("can_publish_sources", json!(["SCREEN_SHARE", "SCREEN_SHARE_AUDIO", "MICROPHONE"])),
+        ("can_publish_sources", json!(["SCREEN_SHARE_AUDIO"])),
         ("can_publish_sources", json!([])),
     ] {
         let mut wrong = share.clone();
@@ -230,6 +269,27 @@ async fn a_share_never_gets_other_rights(db: PgPool) {
         s.room(&[&bobs, &wrong]);
         s.wait_for(&[&bobs]).await;
     }
+}
+
+#[sqlx::test]
+async fn a_share_with_sound_ends_when_its_owner_may_not_speak(db: PgPool) {
+    let s = Scene::start(db).await;
+    let bobs = device(&s.bob, json!([])).await;
+    let share = share_with_sound_of(&bobs);
+    s.room(&[&bobs, &share]);
+    s.assert_stays(&[&bobs, &share]).await;
+
+    let mut muted = bobs.clone();
+    muted["permission"]["can_publish_sources"] = json!(["SCREEN_SHARE"]);
+    s.ann.put(&s.member("mute"), Value::Null).await.ok(204);
+    s.wait_for(&[&muted]).await;
+    // An old token brings a changed app back in, but not for long.
+    s.room(&[&muted, &share]);
+    s.wait_for(&[&muted]).await;
+    // The app can go on with the picture.
+    let quiet = share_of(&bobs);
+    s.room(&[&muted, &quiet]);
+    s.assert_stays(&[&muted, &quiet]).await;
 }
 
 #[sqlx::test]

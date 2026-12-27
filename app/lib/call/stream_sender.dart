@@ -102,7 +102,8 @@ class StreamSender implements Streaming {
       if (stream.part case final part?) {
         stream.own = _ownShare(stream, stream.encryption!, _PartPicture(part));
       } else {
-        unawaited(_run(stream, keys));
+        // The kit takes the publication away with a lost connection, before we hear of it.
+        unawaited(stream.track!.keepWhile(() => _run(stream, keys)));
       }
       // They can have ended before we knew of them.
       keysChanged();

@@ -12,7 +12,7 @@ use std::{
 
 use futures_util::{StreamExt, stream};
 use jsonwebtoken::get_current_timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use tokio::sync::Mutex as AsyncMutex;
 use uuid::Uuid;
@@ -24,7 +24,7 @@ use crate::{
     channels::Kind,
     config::CallConfig,
     error::{Error, Result},
-    extract::{Json, Path},
+    extract::{Json, Path, Query},
     media::{self, Device, Media, Rooms},
     permissions::Permissions,
     servers::ScreenLimits,
@@ -179,17 +179,27 @@ fn extra(
     Ok(Json(Extra { url: config.public_url.clone(), room, token, screen_limits: None }))
 }
 
-/// Lets a device send its screen over a connection of its own, which can send a screen and
-/// nothing else, and hears nothing. It has to be in the call, or have started a stream that
-/// does not need the call.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wanted {
+    /// Only for a share that has some, because losing `speak` ends such a connection.
+    #[serde(default)]
+    sound: bool,
+}
+
+/// Lets a device send its screen over a connection of its own, which can send a screen, its
+/// sound if the person may speak, and nothing else, and hears nothing. The device has to be in
+/// the call, or have started a stream that does not need the call.
 pub async fn share(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
+    Query(wanted): Query<Wanted>,
 ) -> Result<Json<Extra>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
-    if !access.channel(channel_id).contains(Permissions::SHARE_IN_CALL) {
+    let permissions = access.channel(channel_id);
+    if !permissions.contains(Permissions::SHARE_IN_CALL) {
         return Err(Error::Forbidden("You may not share your screen in that channel."));
     }
     let Some(config) = &app.config.calls else {
@@ -202,7 +212,12 @@ pub async fn share(
     let limits = screen_limits(&mut db, access.server_id).await?;
     let suffix = media::SHARE_SUFFIX;
     let identity = format!("{}:{}{suffix}", caller.user_id, caller.session_id);
-    let mut made = extra(config, channel_id, identity, &media::SHARE_SOURCES)?;
+    let sources: &[_] = if wanted.sound && permissions.contains(Permissions::SPEAK) {
+        &media::SHARE_WITH_SOUND
+    } else {
+        &media::SHARE_SOURCES
+    };
+    let mut made = extra(config, channel_id, identity, sources)?;
     made.0.screen_limits = Some(limits);
     Ok(made)
 }
@@ -498,7 +513,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             fixes.push((device, Fix::Remove));
         } else if is_alone
             || !permissions.contains(Permissions::SHARE_IN_CALL)
-            || !device.has_share_rights()
+            || !device.has_share_rights(permissions)
         {
             fixes.push((device, Fix::EndShare));
         }

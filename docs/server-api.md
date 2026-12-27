@@ -654,8 +654,12 @@ as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It retur
   device is in the call and has its keys, or has the watch group of a
   [stream](streams.md) that needs no call.
 - The token lasts 5 minutes and allows sending `screen_share` only. It does not allow
-  hearing or seeing anyone. Its identity is `<user id>:<session id>:share`, and it has no
-  name.
+  hearing or seeing anyone.
+- With `?sound=true` it also allows `screen_share_audio`, if the person has `speak`. Without
+  `speak`, they get a token for the picture alone. Ask for sound only when the share has some:
+  when the person loses `speak` or is muted, that connection ends, and the app needs a new
+  token to go on with the picture.
+- Its identity is `<user id>:<session id>:share`, and it has no name.
 - In `presence` it counts as its device sharing, and never as someone in the call.
 
 `POST /channels/{channel}/watch` lets a device receive a share without being in the call, as
