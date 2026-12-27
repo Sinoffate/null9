@@ -833,7 +833,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _desktop(Palette palette, double width) {
     final pane = _paneView(isPhone: false);
     final hasThread = _session.thread != null && pane == null;
-    final isThreadBeside = width >= 1040;
+    final isThreadBeside = _session.hasRoomForThread;
     const listWidth = 300.0, threadWidth = 360.0, leastForMessages = 400.0;
     final peopleRoom =
         width -
@@ -974,9 +974,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: LeftBehindQuestion(
               session: _session,
               child: LayoutBuilder(
-                builder: (context, box) => box.maxWidth < phoneWidth
-                    ? _phone(palette)
-                    : _desktop(palette, box.maxWidth),
+                builder: (context, box) {
+                  _session.hasRoomForThread = box.maxWidth >= 1040;
+                  return box.maxWidth < phoneWidth
+                      ? _phone(palette)
+                      : _desktop(palette, box.maxWidth);
+                },
               ),
             ),
           ),

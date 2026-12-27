@@ -534,9 +534,12 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether a thread stands beside a channel. Otherwise it stands in its place.
+  bool hasRoomForThread = true;
+
   void selectChannel(String channelId) {
     // Whoever streams reads its chat beside anything else.
-    if (!_isOwnStreamOpen) _closeThread();
+    if (!_isOwnStreamOpen || !hasRoomForThread) _closeThread();
     _channelIds[_serverId!] = channelId;
     _openTimeline();
     notifyListeners();
