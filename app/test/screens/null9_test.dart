@@ -2456,8 +2456,7 @@ void main() {
     testWidgets('can be turned off in the settings', (tester) async {
       updates.isOn = true;
       await open(tester);
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tapOn(tester, find.text('Updates'));
       await tapOn(tester, find.text('Check when Null9 starts'));
       expect(
@@ -2496,8 +2495,7 @@ void main() {
       await open(tester);
       await mention(tester);
       expect(notices.visible.values.single.body, 'New build, @Ann');
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tapOn(tester, find.byTooltip('Add a server'));
       notices.click(notices.visible.keys.single);
       await tester.pumpAndSettle();
@@ -2516,8 +2514,7 @@ void main() {
       );
       await tapOn(tester, find.text('All messages'));
       expect(api.log, contains('notify netcode all'));
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tapOn(tester, find.text('Notifications'));
       await tapOn(tester, find.text('Mentions only'));
       await tapOn(tester, find.text('Nothing'));
@@ -2531,8 +2528,7 @@ void main() {
       Size size = _desktop,
     }) async {
       await open(tester, size: size);
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       if (size == _phone) await tapOn(tester, find.text('Account'));
     }
 
@@ -2566,8 +2562,7 @@ void main() {
     _testDesktop('says when it cannot, and tries again', (tester) async {
       await open(tester);
       api.failure = ApiException.offline;
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       expect(find.text('Could not reach the server'), findsOneWidget);
       api.failure = null;
       await tapOn(tester, button('Try again'));
@@ -2632,8 +2627,7 @@ void main() {
     ) async {
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tapOn(tester, button('Delete account'));
       expect(find.text('You will leave the call you are in.'), findsOneWidget);
       await tapOn(tester, button('Mute'));
@@ -2680,8 +2674,7 @@ void main() {
 
   group('settings', () {
     Future<void> openSettings(WidgetTester tester) async {
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
     }
 
     _testDesktop('open beside the call controls', (tester) async {
@@ -2698,6 +2691,23 @@ void main() {
       await openSettings(tester);
       await tapOn(tester, find.text('In Workshop'));
       expect(find.text('Colors'), findsNothing);
+    });
+
+    _testDesktop('open and close with one button that says so', (tester) async {
+      await open(tester);
+      expect(find.text('Settings'), findsOneWidget);
+      await tapOn(tester, find.text('Settings'));
+      expect(find.text('Null9 settings'), findsOneWidget);
+      await tapOn(tester, find.text('Settings'));
+      expect(find.text('Null9 settings'), findsNothing);
+      expect(find.text('netcode'), findsWidgets);
+    });
+
+    testWidgets('are one tap away on a phone', (tester) async {
+      await open(tester, size: _phone);
+      await tapOn(tester, find.byIcon(Icons.settings_outlined).first);
+      expect(find.text('Null9 settings'), findsOneWidget);
+      expect(find.text('Voice and sound'), findsOneWidget);
     });
 
     _testDesktop('hold the microphone choices, also in a call', (tester) async {

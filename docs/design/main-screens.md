@@ -310,6 +310,19 @@ targets.
 - On Linux with Wayland, the system shows its own window for choosing a screen. The
   app then asks only about quality and sound.
 
+## Finding the settings
+
+**Asked for by the project owner, 2026-12-27:** the settings of the app are easy to find,
+not behind a menu.
+
+- They open with one click on "Settings" at the right end of the top bar, beside the
+  person's own picture. The button shows when they are open, and a second click closes them.
+- The word stands beside the gear, because a server has a gear of its own. On Android and
+  with large text there is only the gear.
+- The page and the button's tooltip say "Null9 settings". A server's settings carry the
+  server's name.
+- The menu behind the person's picture keeps the account's name and "Sign out".
+
 ## Look settings
 
 ![Settings with ready-made themes, colours, layout and a live preview](desktop-look-settings.png)
