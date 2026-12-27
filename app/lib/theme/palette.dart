@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 
 import 'look.dart';
+import 'raised_border.dart';
 
 /// Every colour and size that the screens use, worked out from a [Look].
 ///
@@ -122,7 +123,11 @@ class Palette extends ThemeExtension<Palette> {
   bool get _roomy => look.spacing == Spacing.roomy;
   double get rowHeight => _roomy ? 36 : 28;
   double get gap => _roomy ? 22 : 12;
-  Radius get _corner => Radius.circular(look.corners == Corners.round ? 10 : 2);
+  Radius get _corner => switch (look.corners) {
+    Corners.round => const Radius.circular(10),
+    Corners.square => const Radius.circular(2),
+    Corners.raised => Radius.zero,
+  };
   BorderRadius get corners => BorderRadius.all(_corner);
 
   double get textScale => switch (look.textSize) {
@@ -146,7 +151,10 @@ class Palette extends ThemeExtension<Palette> {
           outlineVariant: line,
           error: danger,
         );
-    final shape = RoundedRectangleBorder(borderRadius: corners);
+    final isRaised = look.corners == Corners.raised;
+    final shape = isRaised
+        ? const RaisedBorder()
+        : RoundedRectangleBorder(borderRadius: corners);
     final border = OutlineInputBorder(
       borderRadius: corners,
       borderSide: BorderSide(color: muted),
@@ -195,7 +203,8 @@ class Palette extends ThemeExtension<Palette> {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: text,
-          side: BorderSide(color: muted),
+          backgroundColor: isRaised ? panel : null,
+          side: isRaised ? BorderSide.none : BorderSide(color: muted),
           shape: shape,
           minimumSize: const Size(48, 48),
           textStyle: buttonText,
