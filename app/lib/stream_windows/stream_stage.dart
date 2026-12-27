@@ -79,20 +79,21 @@ class _StreamStageState extends State<StreamStage> {
               ? SystemMouseCursors.basic
               : SystemMouseCursors.none,
           onHover: (_) => _show(),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _show,
-            onDoubleTap: _toggle,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ListenableBuilder(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Not around the controls, whose button would then wait for a second click.
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _show,
+                onDoubleTap: _toggle,
+                child: ListenableBuilder(
                   listenable: widget.source.changes,
                   builder: (context, _) => StreamView(source: widget.source),
                 ),
-                Align(alignment: Alignment.topCenter, child: _controls()),
-              ],
-            ),
+              ),
+              Align(alignment: Alignment.topCenter, child: _controls()),
+            ],
           ),
         ),
       ),
