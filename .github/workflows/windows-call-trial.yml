@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: 9ec624d
+          ref: 9ec624d7301cf291edbf1be07b76e0a0d7e770a8
           path: before
       - run: cp app/integration_test/{test_server,tabs_tmp_test,alone_tmp_test}.dart before/app/integration_test/
       - name: Add a sound cable
