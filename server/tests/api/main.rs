@@ -20,3 +20,4 @@ mod reactions;
 mod temporary;
 mod timeouts;
 mod voice;
+mod whispers;

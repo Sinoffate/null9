@@ -359,6 +359,14 @@ impl Group {
         Ok(package)
     }
 
+    /// Checks a key package, and gives the name that MLS has for it.
+    pub fn reference(&self, device: Identity, package: &[u8]) -> Result<Vec<u8>> {
+        let reference = self.check_package(device, package)?.hash_ref(self.provider.crypto());
+        reference
+            .map(|reference| reference.as_slice().to_vec())
+            .map_err(|_| Refusal::Invalid("a broken key package"))
+    }
+
     /// Some values look like a key, but nothing can be encrypted to them.
     fn check_encryption_key(&self, key: &[u8]) -> Result<()> {
         self.provider

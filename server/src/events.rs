@@ -69,6 +69,8 @@ pub enum Personal {
     },
     /// The person changed what they want to be notified about.
     NotificationsChanged,
+    /// The person changed whose whispers they accept.
+    WhispersChanged,
 }
 
 #[derive(Clone, Copy)]

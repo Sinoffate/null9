@@ -61,6 +61,8 @@ pub struct Limits {
     temporary_channels: Bucket<Uuid>,
     call_messages: Bucket<Uuid>,
     call_changes: Bucket<Uuid>,
+    whisper_messages: Bucket<Uuid>,
+    whisper_changes: Bucket<Uuid>,
 }
 
 impl Default for Limits {
@@ -80,6 +82,9 @@ impl Default for Limits {
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
             call_messages: Bucket::new(60.0, 5.0),
             call_changes: Bucket::new(10.0, 0.1),
+            // Someone may have to set up 10 groups at once, or answer 50 invites.
+            whisper_messages: Bucket::new(200.0, 5.0),
+            whisper_changes: Bucket::new(30.0, 0.2),
         }
     }
 }
@@ -150,6 +155,15 @@ impl Limits {
     /// For messages that can change the keys of everyone in a call.
     pub fn call_change(&self, session: Uuid) -> Result<()> {
         self.call_changes.take(session)
+    }
+
+    pub fn whisper_message(&self, session: Uuid) -> Result<()> {
+        self.whisper_messages.take(session)
+    }
+
+    /// For messages that make others in a whisper group do work.
+    pub fn whisper_change(&self, session: Uuid) -> Result<()> {
+        self.whisper_changes.take(session)
     }
 }
 

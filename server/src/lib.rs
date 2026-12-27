@@ -55,6 +55,7 @@ pub mod text;
 mod threads;
 mod timeouts;
 mod voice;
+mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
@@ -77,6 +78,7 @@ pub struct Shared {
     erase: Notify,
     media: Option<media::Media>,
     seats: temporary::Seats,
+    old_whispers: calls::OldWhispers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
 }
 
@@ -93,6 +95,7 @@ impl App {
             db,
             files: config.files.clone().map(files::Store::new).map(Arc::new),
             media: config.calls.clone().map(media::Media::new),
+            old_whispers: calls::OldWhispers::default(),
             presence: watch::Sender::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
@@ -160,6 +163,8 @@ fn router(app: App) -> Router {
         .route("/me/notifications", get(notifications::get))
         .route("/me/notifications/live", get(phones::connect))
         .route("/me/do-not-disturb", put(notifications::set_do_not_disturb))
+        .route("/me/whispers", get(whispers::get).put(whispers::set))
+        .route("/me/whispers/blocked/{user}", put(whispers::block).delete(whispers::unblock))
         .route("/invites/accept", post(invites::accept))
         .route("/servers", get(servers::list).post(servers::create))
         .route(
@@ -208,6 +213,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/read", put(messages::mark_read))
         .route("/channels/{channel}/notifications", put(notifications::set_channel))
         .route("/channels/{channel}/call", post(calls::join))
+        .route("/channels/{channel}/whisper", post(calls::whisper))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route(
             "/channels/{channel}/call/members/{user}/mute",

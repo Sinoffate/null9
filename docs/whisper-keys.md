@@ -2,8 +2,9 @@
 
 How someone in a call can hold a key and talk only to chosen people or channels, so that
 nobody else can hear it. This is the security design for
-[#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. Nothing here
-is built yet. It builds on [call keys](call-keys.md), so read that first.
+[#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. Only the
+Null9 server's half is built. It builds on [call keys](call-keys.md), so read that first. The exact
+messages are in [call-key-messages.md](call-key-messages.md#whispers).
 
 ## The idea
 
@@ -38,9 +39,10 @@ It follows [call keys](call-keys.md), with these differences:
 | A commit fails for some | Strikes, or a new group | The server removes those devices and adds them again. If it fails for half or more, the speaker starts a new group. A device that rejects twice is left out until the speaker chooses it again |
 | The Null9 server restarts | The group is loaded again | The group ends, and the speaker makes a new one |
 
-- **Adding takes both sides.** The speaker chooses the targets. The server proposes the
-  matching devices, signed with its key. The speaker's app commits only devices that pass
-  the checks below.
+- **Adding takes both sides.** The speaker chooses the targets. The server passes the
+  matching devices to the speaker's app, which lets in only those that pass the checks
+  below. The server then proposes these, signed with its key, and the app commits them. A
+  device that still waits for a check therefore never holds up a removal.
 - **The speaker is the group's first member.** A listener's app accepts a group only if
   that entry also signed the welcome, and it refuses a commit or sound from anyone else.
   It takes the speaker's name from that entry, never from the server's word. It also
@@ -48,7 +50,8 @@ It follows [call keys](call-keys.md), with these differences:
 - **Key packages** are asked for when needed, because everyone involved is online. Each is
   used once.
 - **Limits:** 10 whisper groups for each speaker, in at most 4 channels besides the
-  speaker's own, 100 devices in each, and 50 groups that one device listens to.
+  speaker's own, 100 devices in each, and 50 groups that one device listens to. The
+  speaker and the listeners must be in calls of the same server.
 
 ### Which devices may be added
 
@@ -70,6 +73,18 @@ chose. So the name is not enough:
 - **Listeners check the speaker the same way.** If both are in the same call, the device
   key must match or the listener's app refuses the group. Otherwise it shows the speaker
   as "not verified", unless their key was verified before.
+
+Three more rules keep this true later on:
+
+- **Letting a device in counts for one key package, once.** A confirmation belongs to the
+  device key that was on the screen, and never to a newer offer with another key. Letting in ends
+  when the device is removed or its owner is no longer chosen.
+- **Dropping someone takes effect at once.** The app knows its own choice, so it does not
+  wait for the server to propose the removal. It sends nothing until nobody else is in the
+  group.
+- **Checking again.** Whenever a call's group changes, both sides compare their whisper
+  groups with it. Someone who was confirmed as "not verified" may turn up in the same call
+  with another device key. Then the whisper ends.
 
 Remembering verified keys comes with step 3 in [call keys](call-keys.md), which is before
 whispers.
@@ -101,7 +116,8 @@ If the key is still held when the commit is accepted, the whisper goes on by its
 
 ## How the sound travels
 
-The whisper is a second audio track. It never shares a track with normal voice.
+The whisper is a second audio track. It never shares a track with normal voice. Each group
+has its own key, so each needs a track of its own.
 
 - **To people in the same call:** the speaker publishes it in the same room, and tells the
   media server to send it only to the listeners.
@@ -140,7 +156,8 @@ therefore closes its whisper connection to a channel before the person moves int
 The two are never open together, or the whole call would hear the whisper.
 
 **Without the Null9 server** there are no whispers, because the speaker's app would not
-learn of removals. Normal voice carries on, as described in call keys.
+learn of removals. Normal voice carries on, as described in call keys. After reconnecting,
+the app sends nothing until it has the current list of changes.
 
 **Speed.** The group, connections, tracks and encryption are ready before the key is
 pressed: from joining a call, for targets saved earlier, or from the moment they are
@@ -163,7 +180,8 @@ normal voice.
   server must refuse the speaker's audio on every connection, whatever the app calls it.
 - **Timed out, kicked, banned, or without permission:** the server ends the person's
   whisper groups, proposes removing them from everyone else's, disconnects their extra
-  connections, and gives them no new token. The rules in call keys for removals apply.
+  connections, and gives them no new token. An old token does not help: the server
+  disconnects it again each time. The rules in call keys for removals apply.
 - **Listeners decide too.** Each person can turn whispers off, or block one person's. The
   server then does not propose them, and their app does not give a key package.
 
@@ -232,7 +250,6 @@ first four:
 
 ## Still to settle when it is built
 
-- The exact messages, to be added to the page on call key messages.
 - What each extra connection costs. `network-engineer` suggested starting with 4, and
   measures this before the limits above are final.
 - Whether a hidden connection can work with a small patch to the kit, so that a channel
