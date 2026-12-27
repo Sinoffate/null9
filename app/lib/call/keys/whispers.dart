@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ListenerGroup>>
 abstract class ListenerGroup implements RustOpaqueInterface {
-  /// Six groups of five digits, the same for everyone in this group.
+  /// Six groups of five digits, the same for everyone in this group. A share has none.
   Uint32List code();
 
   Uint8List confirmationTag();
@@ -41,11 +41,35 @@ abstract class ListenerGroup implements RustOpaqueInterface {
     welcome: welcome,
   );
 
+  /// The same for a screen that `sharer` shares.
+  static ListenerGroup joinShare({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+    required String sharer,
+    required PlatformInt64 epoch,
+    required List<int> confirmationTag,
+    required List<int> welcome,
+  }) => RustLib.instance.api.crateWhispersListenerGroupJoinShare(
+    device: device,
+    groupId: groupId,
+    serverKey: serverKey,
+    channelId: channelId,
+    sharer: sharer,
+    epoch: epoch,
+    confirmationTag: confirmationTag,
+    welcome: welcome,
+  );
+
   /// The key to decrypt the whisper with in this epoch. Overwrite it after use.
   Uint8List mediaKey();
 
   /// The speaker, and then everyone who hears it in this channel.
   List<CallMember> members();
+
+  /// Twelve groups of five digits that only this device and `other` can compare.
+  Uint32List personCode({required String other});
 
   CommitResult receiveCommit({
     required PlatformInt64 epoch,
@@ -62,7 +86,7 @@ abstract class ListenerGroup implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SpeakerGroup>>
 abstract class SpeakerGroup implements RustOpaqueInterface {
-  /// Six groups of five digits, the same for everyone in this group.
+  /// Six groups of five digits, the same for everyone in this group. A share has none.
   Uint32List code();
 
   NewCommit commit();
@@ -75,6 +99,19 @@ abstract class SpeakerGroup implements RustOpaqueInterface {
     required List<int> serverKey,
     required String channelId,
   }) => RustLib.instance.api.crateWhispersSpeakerGroupCreate(
+    device: device,
+    groupId: groupId,
+    serverKey: serverKey,
+    channelId: channelId,
+  );
+
+  /// The same for a screen that this device shares in that channel.
+  static SpeakerGroup createForShare({
+    required CallDevice device,
+    required String groupId,
+    required List<int> serverKey,
+    required String channelId,
+  }) => RustLib.instance.api.crateWhispersSpeakerGroupCreateForShare(
     device: device,
     groupId: groupId,
     serverKey: serverKey,
@@ -98,6 +135,9 @@ abstract class SpeakerGroup implements RustOpaqueInterface {
 
   /// Checks a key package that the server offered. It lets nobody in yet.
   WhisperOffer offer({required String device, required List<int> keyPackage});
+
+  /// Twelve groups of five digits that only this device and `other` can compare.
+  Uint32List personCode({required String other});
 
   CommitResult receiveCommit({
     required PlatformInt64 epoch,

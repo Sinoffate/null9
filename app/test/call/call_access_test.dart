@@ -112,6 +112,22 @@ void main() {
         throwsA(isA<CallAccessException>()),
       );
     });
+
+    test('checks the place for a share too', () async {
+      Future<SharePlace?> ask(SharePlace? answer) => CallAccess.withCallKeys(
+        server: 'wss://a.org',
+        token: 'a',
+        keys: _NoChannel(),
+        askToShare: () async => answer,
+      ).askToShare!();
+      const good = (server: 'wss://b.org', token: 'b');
+      expect(await ask(good), good);
+      expect(await ask(null), isNull);
+      await expectLater(
+        ask((server: 'ws://b.org', token: 'b')),
+        throwsA(isA<CallAccessException>()),
+      );
+    });
   });
 }
 
