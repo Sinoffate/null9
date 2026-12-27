@@ -87,7 +87,7 @@ void main() {
     Future<void> change() async {
       await tester.tap(row('games'), buttons: kSecondaryButton);
       await tester.pumpAndSettle();
-      await tapOn(tester, find.text('Change the look of games'));
+      await tapOn(tester, find.text('Settings for games'));
     }
 
     await change();
@@ -114,6 +114,6 @@ void main() {
     expect(inRow('games', find.text('🎮')), findsOne);
     await tester.tap(row('Arena'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Change the look'), findsNothing);
+    expect(find.textContaining('Settings for'), findsNothing);
   });
 }
