@@ -34,6 +34,10 @@ final _tokens = [
 CallAccess _access(int person, {String key = 'integration test key'}) =>
     CallAccess.parse(server: _server, token: _tokens[person], testKey: key);
 
+Matcher _saying(String words) => throwsA(
+  isA<CallException>().having((e) => e.message, 'message', contains(words)),
+);
+
 Future<void> _until(String what, bool Function() isTrue) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (!isTrue()) {
@@ -832,11 +836,29 @@ void main() {
           testKey: 'integration test key',
         ),
       ),
-      throwsA(isA<CallException>()),
+      _saying('did not let you'),
     );
     expect(a.state.value.phase, CallPhase.idle);
     await a.join(_access(0));
     expect(a.state.value.phase, CallPhase.inCall);
+  });
+
+  testWidgets('says why it could not join', (tester) async {
+    // As a web proxy whose media server is down.
+    final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    proxy.listen((request) {
+      request.response.statusCode = HttpStatus.badGateway;
+      request.response.close();
+    });
+    final access = CallAccess.parse(
+      server: 'ws://127.0.0.1:${proxy.port}',
+      token: _tokens[0],
+      testKey: 'integration test key',
+    );
+    await expectLater(a.join(access), _saying('not running'));
+    await proxy.close(force: true);
+    await expectLater(a.join(access), _saying('Could not reach'));
+    expect(a.state.value.phase, CallPhase.idle);
   });
 
   testWidgets('leaving while joining cancels it', (tester) async {
