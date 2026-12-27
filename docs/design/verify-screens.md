@@ -31,7 +31,7 @@ line that fits wins:
 | The connection or the keys are lost, and the app is getting them back | Yellow triangle | "Reconnecting" |
 | Someone's sound or share has not passed the check for 5 seconds | Coral triangle | "Problem with Tess's sound", or "Problem with 2 people" |
 | Someone's sound or share is still being checked | Turning ring | "Checking encryption" |
-| No sound came yet from someone who is not muted, for example because their microphone does not work | Crossed-out microphone, muted | "Waiting for sound" |
+| No sound came yet from someone who is not muted, for example because their microphone does not work | Lock, muted | "Waiting for sound" |
 | The keys are there, but nobody sends anything that could prove the rest, for example alone in a call | Lock, muted | "Ready to encrypt" |
 | Every check passes | Lock | "Encrypted" |
 
