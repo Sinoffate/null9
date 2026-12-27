@@ -564,10 +564,7 @@ void main() {
     expect(a.builtInNoiseRemoval, isFalse);
     await _until('b still hears a', () => b.other!.isTalking);
     await expectOneSize(music);
-    expect(
-      await settings(),
-      allOf(contains('stereo=1'), contains('cbr=1'), isNot(contains('dtx=1'))),
-    );
+    expect(await settings(), allOf(contains('cbr=1'), isNot(contains('dtx'))));
     // Closed, it still sends, but little.
     await a.setMuted(true);
     await Future<void>.delayed(const Duration(seconds: 1));
@@ -584,10 +581,7 @@ void main() {
     expect(a.state.value.isForMusic, isFalse);
     expect(cleaner.status, CleanerStatus.cleaning);
     await expectOneSize();
-    expect(
-      await settings(),
-      allOf(contains('cbr=1'), contains('usedtx=1'), isNot(contains('stereo'))),
-    );
+    expect(await settings(), allOf(contains('cbr=1'), contains('usedtx=1')));
     await a.setMuted(true);
     await Future<void>.delayed(const Duration(seconds: 1));
     expect(await packetsPerSecond(), lessThan(10));

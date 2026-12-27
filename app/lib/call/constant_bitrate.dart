@@ -9,8 +9,8 @@ import 'call_socket.dart';
 /// nothing about the words. See `docs/voice-settings.md`.
 ///
 /// The Opus encoder does this when the other side asks for it, and LiveKit's server never
-/// asks, so this adds it to each of the server's answers. The same goes for music, which
-/// LiveKit's kit has no setting for.
+/// asks, so this adds it to each of the server's answers. For music, it also
+/// takes out silence detection. The kit can only choose that before it sends anything.
 class ConstantBitrateSignals extends SignalClient {
   ConstantBitrateSignals({bool Function()? isForMusic})
     : _edited = _EditedSignals(isForMusic ?? () => false),
@@ -45,14 +45,10 @@ class _EditedSignals extends EventsEmitter<SignalEvent> {
 /// A dishonest server may write it so that the media library reads it differently from
 /// us. So this first removes all it says on the subject, whichever codec that is for.
 ///
-/// With [isForMusic], it also asks for Opus's way of sending music, which the media library
-/// uses for two channels only. Silence detection is off then, because it can cut off quiet
-/// notes.
+/// With [isForMusic], it also turns off silence detection, which can cut off quiet notes. Not
+/// stereo: the microphone has one channel, and a second one only takes half of the bitrate.
 String withConstantBitrate(String sdp, {bool isForMusic = false}) {
-  final ours = [
-    'cbr',
-    if (isForMusic) ...['stereo', 'usedtx'],
-  ];
+  final ours = ['cbr', if (isForMusic) 'usedtx'];
   final edited = StringBuffer();
   for (final line in sdp.split(RegExp('[\r\n]+'))) {
     if (line.isEmpty) continue;
@@ -70,11 +66,7 @@ String withConstantBitrate(String sdp, {bool isForMusic = false}) {
     }
     // A codec can have more than one line of settings.
     final opus = _opus.firstMatch(line);
-    if (opus != null) {
-      edited.write(
-        'a=fmtp:${opus[1]} cbr=1${isForMusic ? ';stereo=1' : ''}\r\n',
-      );
-    }
+    if (opus != null) edited.write('a=fmtp:${opus[1]} cbr=1\r\n');
   }
   return edited.toString();
 }

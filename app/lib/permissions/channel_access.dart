@@ -305,8 +305,13 @@ class AdvancedChannelSettings extends StatelessWidget {
                       'you allow a role that you have'
                       '${group == null ? '' : ', or $group already does'}.',
                 ),
-              if (kind == ChannelKind.voice)
+              if (kind == ChannelKind.voice) ...[
+                Semantics(
+                  header: true,
+                  child: const Text('Sound', style: TextStyle(fontSize: 15)),
+                ),
                 SoundPicker(value: sound, onChanged: onSoundChanged),
+              ],
             ],
           ),
         ],
