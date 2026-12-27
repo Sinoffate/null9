@@ -130,6 +130,18 @@ class _UpdatesViewState extends State<UpdatesView> {
             child: Text('Patch notes', style: theme.textTheme.titleLarge),
           ),
           for (final release in _installed) _ReleaseNotes(release),
+          const SizedBox(height: 32),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OutlinedButton(
+              onPressed: () => showLicensePage(
+                context: context,
+                applicationName: 'Null9',
+                applicationVersion: '${_installed.first.version}',
+              ),
+              child: const Text('Licences of the parts in Null9'),
+            ),
+          ),
         ],
       ),
     );
