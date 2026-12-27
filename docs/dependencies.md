@@ -65,8 +65,10 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
 - **Our fixes to `flutter_webrtc`.** Version 1.8.0 can crash when a received track goes
   away ([#183](https://github.com/Sinoffate/null9/issues/183)), and freeze when a
   microphone closes while another one records. The Windows and Linux builds compile
-  corrected copies of two of its files, which
-  [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. They stop when
+  changed copies of three of its files, which
+  [fix_flutter_webrtc.cmake](../app/native/fix_flutter_webrtc.cmake) makes. The third one
+  only sets how long to wait for [lost voice](voice-settings.md#sending-lost-voice-again).
+  The builds stop when
   a new version changes those files. Then check whether each fix is still needed.
 - **`audioswitch` against its source.** Android's sound switching library comes from
   JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
