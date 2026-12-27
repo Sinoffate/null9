@@ -1,0 +1,48 @@
+// Pictures of a shared screen or window for as long as it is on an HDR screen.
+//
+// flutter_webrtc asks Windows for ordinary pictures. On an HDR screen, Windows cuts off
+// everything brighter than 80 nits to make them, so even an ordinary white page is far
+// over the limit and the share looks washed out. This asks for the HDR picture instead,
+// and converts it itself.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+
+#include "planes.h"
+
+namespace hdr_share {
+
+enum class Answer {
+  // It is not on an HDR screen, or this can't capture it. Use the ordinary picture.
+  kUseOrdinary,
+  // The first picture has not come yet.
+  kWait,
+  // Nothing has changed since the last picture.
+  kSame,
+  kNew,
+};
+
+// Use it from one thread at a time.
+class HdrShare {
+ public:
+  virtual ~HdrShare() = default;
+
+  // Gives the newest picture to `take` if the answer is kNew. Never throws, unless `take`
+  // does.
+  virtual Answer Next(const std::function<void(const Planes&)>& take) = 0;
+};
+
+struct Options {
+  bool with_cursor = true;
+  // For tests, on computers without an HDR screen.
+  bool also_without_hdr = false;
+};
+
+// `window` is an HWND.
+std::unique_ptr<HdrShare> ForWindow(intptr_t window, Options options);
+// `number` is the screen's number in flutter_webrtc's list.
+std::unique_ptr<HdrShare> ForScreen(int number, Options options);
+
+}  // namespace hdr_share
