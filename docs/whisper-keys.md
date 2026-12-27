@@ -61,18 +61,20 @@ chose. So the name is not enough:
 | The device | What the speaker's app does |
 | --- | --- |
 | Belongs to someone chosen from the speaker's call | Adds it only if the call's group has the same identity with the same device key. A compared call code then covers the whisper too |
-| Has a key that the speaker verified before | Adds it |
+| Has the same user id and the same key as a verified device | Adds it |
 | Any other | Shows the person's name and "not verified", and adds it only after the speaker confirms. It asks once for each device key |
 
 - **A key that does not match** is never added, and there is no way to confirm it. The app
-  says that the device is not the one in the call.
+  says that the device is not the one in the call. A verified key offered under another user
+  id is refused the same way, with no way to confirm it.
 - **A new device while the key is held** follows the same table. One that needs confirming
   stays outside the group and hears nothing until then. The whisper goes on for the others.
 - **A code to compare.** Each whisper group has a code like the call code, with the label
-  `null9 whisper code v1`. People who are not in the same call can compare it.
+  `null9 whisper code v1`. People who are not in the same call can compare it. To verify
+  each other for good, they compare their person code.
 - **Listeners check the speaker the same way.** If both are in the same call, the device
   key must match or the listener's app refuses the group. Otherwise it shows the speaker
-  as "not verified", unless their key was verified before.
+  as "not verified", unless the same user id and key were verified before.
 
 Three more rules keep this true later on:
 
@@ -86,8 +88,8 @@ Three more rules keep this true later on:
   groups with it. Someone who was confirmed as "not verified" may turn up in the same call
   with another device key. Then the whisper ends.
 
-Remembering verified keys comes with step 3 in [call keys](call-keys.md), which is before
-whispers.
+"Verifying a person once" in [call keys](call-keys.md) says how verified keys are
+remembered. That comes before whispers.
 
 ### When the listeners change
 
