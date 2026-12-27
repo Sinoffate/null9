@@ -995,6 +995,12 @@ void main() {
       await join(tester);
       expect(find.text('You did not join the call'), findsOneWidget);
       expect(find.text('No keys.'), findsNothing);
+      // One button for one thing, and no promise beside the error.
+      expect(button('Join call'), findsNothing);
+      expect(find.textContaining('Calls are encrypted'), findsNothing);
+      await tapOn(tester, find.byTooltip('Close this message'));
+      expect(find.text('You did not join the call'), findsNothing);
+      await tapOn(tester, button('Join call'));
       calls.joinError = null;
       await tapOn(tester, button('Try again'));
       expect(find.text('You did not join the call'), findsNothing);

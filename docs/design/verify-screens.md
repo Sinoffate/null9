@@ -99,7 +99,9 @@ Each error says what happened, whether anyone could hear the person, and what to
   also goes away when their sound passes the check.
 - It shows above whatever is open, also a text channel. If the window is not in front, the
   app sends a desktop or Android notification, "Null9 took you out of the call", without
-  the name of the channel or of anyone in it.
+  the name of the channel or of anyone in it. Below that it says "Open Null9 to see why."
+  It ignores Null9's own do not disturb, because the person thinks that they are still in
+  the call. It follows the system's.
 - A screen reader reads errors out at once. They do not move the focus.
 - Other reasons for a call to end, such as a full channel, keep their own words and never
   mention encryption.
@@ -150,7 +152,7 @@ Only people who compared a code before can get one.
 
 - The picture shows all four to give their words. In a call, only the most serious one is
   open, with "and 2 more" that opens the window.
-- `wrongPerson` comes first, then `otherDevice`, `removed` and `sameName`.
+- `wrongPerson` comes first, then `removed`, `otherDevice` and `sameName`.
 - Closing a message leaves the sign on the person and on the call. It comes back in the
   next call.
 - While one is open, "Check who is here" stands beside "Encrypted", in coral. It opens the
@@ -160,7 +162,7 @@ Only people who compared a code before can get one.
 
 ![Looking closer at one warning](desktop-verify-closer.png)
 
-- `wrongPerson` comes first, then `removed`, `otherDevice` and `sameName`.
+"Look closer" explains one warning:
 
 | Warning | It says | It offers |
 | --- | --- | --- |

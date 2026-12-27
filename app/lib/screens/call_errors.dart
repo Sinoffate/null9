@@ -29,44 +29,23 @@ class CallMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final words = Semantics(
-      container: true,
-      liveRegion: true,
-      child: Row(
-        spacing: 16,
-        children: [
-          if (isError)
-            Icon(Icons.warning_amber_rounded, size: 28, color: palette.danger)
-          else
-            CheckingRing(colour: palette.text, size: 28),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 6,
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(text, style: const TextStyle(fontSize: 16, height: 1.5)),
-              ],
-            ),
-          ),
-        ],
-      ),
+    final icon = isError
+        ? Icon(Icons.warning_amber_rounded, size: 28, color: palette.danger)
+        : CheckingRing(colour: palette.text, size: 28);
+    final heading = Text(
+      title,
+      style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
     );
-    final buttons = [
-      ?action,
-      if (onClose case final onClose?)
-        IconButton(
-          tooltip: 'Close this message',
-          onPressed: onClose,
-          icon: const Icon(Icons.close),
-        ),
-    ];
+    final body = Text(text, style: const TextStyle(fontSize: 16, height: 1.5));
+    final close = onClose == null
+        ? null
+        : IconButton(
+            tooltip: 'Close this message',
+            onPressed: onClose,
+            icon: const Icon(Icons.close),
+          );
+    Widget words(Widget child) =>
+        Semantics(container: true, liveRegion: true, child: child);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -75,26 +54,55 @@ class CallMessage extends StatelessWidget {
         borderRadius: palette.corners,
       ),
       child: LayoutBuilder(
-        builder: (context, box) => box.maxWidth < 600 && action != null
+        builder: (context, box) => box.maxWidth < 600
+            // The text gets the whole width, or this would fill much of a phone.
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: 12,
+                spacing: 8,
                 children: [
-                  words,
-                  if (buttons.isNotEmpty)
-                    Wrap(
-                      alignment: WrapAlignment.end,
+                  words(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 8,
-                      runSpacing: 8,
-                      children: buttons,
+                      children: [
+                        Row(
+                          spacing: 12,
+                          children: [
+                            icon,
+                            Expanded(child: heading),
+                            ?close,
+                          ],
+                        ),
+                        body,
+                      ],
                     ),
+                  ),
+                  if (action case final action?)
+                    Align(alignment: Alignment.centerRight, child: action),
                 ],
               )
             : Row(
                 spacing: 16,
                 children: [
-                  Expanded(child: words),
-                  ...buttons,
+                  Expanded(
+                    child: words(
+                      Row(
+                        spacing: 16,
+                        children: [
+                          icon,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: 6,
+                              children: [heading, body],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  ?action,
+                  ?close,
                 ],
               ),
       ),

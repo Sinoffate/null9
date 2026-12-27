@@ -59,6 +59,11 @@ class _Join extends StatefulWidget {
 class _JoinState extends State<_Join> {
   bool _isBusy = false;
 
+  /// Whether a message above says that the encryption of this call did not work.
+  bool get _hasError =>
+      widget.session.failedCall?.trouble != null &&
+      widget.session.callToRetry?.id == widget.channel.id;
+
   Future<void> _join() async {
     if (_isBusy) return;
     setState(() => _isBusy = true);
@@ -98,7 +103,8 @@ class _JoinState extends State<_Join> {
                   'server.',
                   style: TextStyle(fontSize: 16),
                 )
-              else ...[
+              // The error about this call has the button.
+              else if (!_hasError) ...[
                 const Text(
                   'Calls are encrypted between the people in them.',
                   style: TextStyle(fontSize: 16, height: 1.5),
