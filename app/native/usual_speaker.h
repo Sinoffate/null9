@@ -54,6 +54,8 @@ inline void PickUsualSpeaker(libwebrtc::RTCAudioDevice* devices) {
   static int last_place = -1;
   if (has_chosen_speaker)
     return;
+  if (GetEnvironmentVariableA("TRIAL_AS_BEFORE", nullptr, 0) != 0)
+    return;
   const std::string usual = UsualSpeaker();
   if (usual.empty())
     return;

@@ -87,11 +87,8 @@ jobs:
           }
           export TRIAL_AS_BEFORE=1
           try "as before"
-          powershell -c 'New-Item -Force HKCU:\Software\Microsoft\Multimedia\Audio | Out-Null; Set-ItemProperty HKCU:\Software\Microsoft\Multimedia\Audio UserDuckingPreference 3 -Type DWord'
-          try "with the setting of Windows off"
-          powershell -c 'Remove-ItemProperty HKCU:\Software\Microsoft\Multimedia\Audio UserDuckingPreference'
           unset TRIAL_AS_BEFORE
-          try "as Null9 asks Windows now"
+          try "with the usual speaker picked"
           sleep 10
           # Only where it changes.
           for one in level1.log level2.log; do awk '$3 != last {print} {last = $3}' "$one" | head -150; tail -1 "$one"; done
