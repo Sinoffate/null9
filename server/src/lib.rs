@@ -56,6 +56,7 @@ mod roles;
 mod servers;
 pub mod setup;
 mod spacers;
+mod streams;
 mod temporary;
 pub mod text;
 mod threads;
@@ -140,6 +141,7 @@ pub async fn serve(
         tokio::spawn(presence::watch(app.clone())),
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
+        tokio::spawn(streams::watch(app.clone())),
     ];
     if let Some(store) = &app.files {
         store.prepare().await?;
@@ -252,6 +254,9 @@ fn router(app: App) -> Router {
         .route("/messages/{message}/follow", put(threads::set_following))
         .route("/messages/{message}/read", put(threads::mark_read))
         .route("/servers/{server}/threads", get(threads::list))
+        .route("/servers/{server}/streams", get(streams::list))
+        .route("/channels/{channel}/streams", post(streams::create))
+        .route("/streams/{stream}/end", post(streams::end))
         .route("/channels/{channel}/files", post(files::announce))
         .route("/files/{file}", get(files::download).delete(files::cancel))
         .route("/live", get(live::connect));
