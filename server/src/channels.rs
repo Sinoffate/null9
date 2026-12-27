@@ -7,6 +7,7 @@ use crate::{
     App,
     access::{self, Access},
     auth::Caller,
+    color::Color,
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, Query, present},
@@ -16,6 +17,7 @@ use crate::{
     permissions::Permissions,
     previews::{self, Trial},
     sound::Sound,
+    spacers::{self, Spacer},
     temporary::{self, Temporary},
     text,
 };
@@ -52,12 +54,16 @@ pub struct Channel {
     group_id: Option<Uuid>,
     name: String,
     topic: String,
-    /// Its place among the channels that this person sees, for the same reason.
-    position: i32,
+    /// Its place among the channels and spacers that this person sees, for the same reason.
+    pub position: i32,
     kind: Kind,
     /// Only voice channels use it.
     #[sqlx(flatten)]
     sound: Sound,
+    /// Shown with the name in the list.
+    emoji: Option<String>,
+    /// The color of its icon in the list.
+    color: Option<Color>,
     /// Whether it uses its group's overrides instead of having its own.
     follows_group: bool,
     /// The newest message this person has read.
@@ -108,7 +114,8 @@ pub struct Update {
     /// Left out: no change. Null: take the channel out of its group.
     #[serde(default, deserialize_with = "present")]
     group_id: Option<Option<Uuid>>,
-    /// The channel in the same group that this one should come right after. Null: first.
+    /// The channel or spacer in the same group that this one should come right after. Null:
+    /// first.
     /// Left out: a channel that moves to another group comes last there.
     #[serde(default, deserialize_with = "present")]
     after: Option<Option<Uuid>>,
@@ -117,6 +124,11 @@ pub struct Update {
     follows_group: Option<bool>,
     /// Only for a voice channel.
     sound: Option<Sound>,
+    /// Left out: no change. Null: none.
+    #[serde(default, deserialize_with = "present")]
+    emoji: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    color: Option<Option<Color>>,
 }
 
 #[derive(Deserialize)]
@@ -132,11 +144,30 @@ pub struct UpdateGroup {
     after: Option<Option<Uuid>>,
 }
 
-/// The channels that `access` can see, each with its unread counts.
-pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>> {
+/// What one person sees in the channel list.
+pub struct Listed {
+    pub groups: Vec<Group>,
+    pub channels: Vec<Channel>,
+    pub spacers: Vec<Spacer>,
+}
+
+pub async fn listed(db: &mut PgConnection, access: &Access) -> Result<Listed> {
+    let mut channels = visible(&mut *db, access).await?;
+    let groups = groups(&mut *db, access, &channels).await?;
+    let mut spacers = spacers::visible(db, access).await?;
+    // A group without anything to open in it is left out, and so are its spacers.
+    spacers.retain(|s| s.group_id.is_none_or(|id| groups.iter().any(|g| g.id == id)));
+    order::number(&mut channels, &mut spacers);
+    Ok(Listed { groups, channels, spacers })
+}
+
+/// The channels that `access` can see, each with its unread counts and the position that is
+/// stored.
+async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Channel>> {
     let ids = access.visible_channels(&mut *db).await?;
     let mut channels: Vec<Channel> = sqlx::query_as(
-        "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind, c.sound_mode, c.sound_kbps,
+        "SELECT c.id, c.group_id, c.name, c.topic, c.position, c.kind, c.emoji, c.color,
+             c.sound_mode, c.sound_kbps,
              c.follows_group,
              read.seq AS read_seq, unread.count AS unread, mentioned.count AS mentions
          FROM channels c
@@ -162,8 +193,7 @@ pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Chann
     .fetch_all(&mut *db)
     .await?;
     let mut temporary = temporary::among(&mut *db, &ids).await?;
-    for (place, channel) in (0..).zip(&mut channels) {
-        channel.position = place;
+    for channel in &mut channels {
         channel.temporary = temporary.remove(&channel.id);
         channel.permissions = access.channel(channel.id);
         channel.muted = access.is_muted_in(channel.id);
@@ -174,7 +204,7 @@ pub async fn visible(db: &mut PgConnection, access: &Access) -> Result<Vec<Chann
 
 /// Leaves out groups that hold nothing the person can see or manage, because the name
 /// alone could give a private group away.
-pub async fn groups(
+async fn groups(
     db: &mut PgConnection,
     access: &Access,
     channels: &[Channel],
@@ -316,14 +346,17 @@ pub async fn create(
     tx.commit().await?;
     let mut db = app.db.acquire().await?;
     let access = Access::load(&mut db, server_id, caller.user_id).await?;
+    let seen = listed(&mut db, &access).await?.channels;
     let channel = Channel {
         id,
         group_id: body.group_id,
         name,
         topic,
-        position: order::shown_place(&mut db, &access, id).await?,
+        position: seen.iter().find(|c| c.id == id).map_or(0, |c| c.position),
         kind: body.kind,
         sound,
+        emoji: None,
+        color: None,
         follows_group: follows_group && !changed,
         read_seq: 0,
         unread: 0,
@@ -344,6 +377,7 @@ pub async fn update(
     Json(body): Json<Update>,
 ) -> Result<Response> {
     let name = body.name.map(|n| text::name("The channel name", &n, 60)).transpose()?;
+    let emoji = body.emoji.map(|e| e.map(|e| one_emoji(&e)).transpose()).transpose()?;
     let topic = body.topic.map(|t| text::line("The topic", &t, 250)).transpose()?;
     let sound = body.sound.map(Sound::check).transpose()?;
     let mut tx = app.db.begin().await?;
@@ -359,6 +393,13 @@ pub async fn update(
             .bind(channel_id)
             .fetch_one(&mut *tx)
             .await?;
+    let (old_emoji, old_color): (Option<String>, Option<Color>) =
+        sqlx::query_as("SELECT emoji, color FROM channels WHERE id = $1")
+            .bind(channel_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let emoji = emoji.unwrap_or_else(|| old_emoji.clone());
+    let color = body.color.unwrap_or(old_color);
     let before = overrides::in_force(&mut tx, channel_id).await?;
     let group = body.group_id.unwrap_or(old_group);
     let moved = group != old_group;
@@ -398,8 +439,10 @@ pub async fn update(
              group_id = $4,
              follows_group = $5,
              position = coalesce($6, position),
-             sound_mode = $7,
-             sound_kbps = $8
+             emoji = $7,
+             color = $8,
+             sound_mode = $9,
+             sound_kbps = $10
          WHERE id = $1",
     )
     .bind(channel_id)
@@ -408,6 +451,8 @@ pub async fn update(
     .bind(group)
     .bind(follow)
     .bind(last)
+    .bind(&emoji)
+    .bind(color)
     .bind(sound.mode())
     .bind(sound.kbps())
     .execute(&mut *tx)
@@ -416,17 +461,15 @@ pub async fn update(
         if temporary::find(&mut tx, channel_id).await?.is_some() {
             return Err(Error::Conflict("A temporary channel is always last in its group."));
         }
-        // The same answer as for one that does not exist.
-        if after.is_some_and(|id| !access.can_view(id)) {
-            return invalid("There is no such channel to put it after.");
-        }
-        order::place_channel(&mut tx, server_id, group, channel_id, after).await?;
+        order::place_channel(&mut tx, &access, group, channel_id, after).await?;
     }
     // Not which groups: the other one may be hidden from whoever reads this.
     Entry::new("channel_updated")
         .place(Place::Channel(channel_id))
         .change("name", &old_name, name.as_ref().unwrap_or(&old_name))
         .change("topic", &old_topic, topic.as_ref().unwrap_or(&old_topic))
+        .change("emoji", &old_emoji, &emoji)
+        .change("color", old_color, color)
         .change("moved", false, moved)
         .change("follows_group", followed, follow)
         .change("sound_mode", old_sound.mode(), sound.mode())
@@ -550,8 +593,8 @@ pub async fn update_group(
     if let Some(after) = body.after {
         // The same answer for a group that is hidden from them as for no group.
         if let Some(id) = after {
-            let listed = listed_groups(&mut tx, &access).await?;
-            if !listed.iter().any(|g| g.id == id) {
+            let listed = listed(&mut tx, &access).await?;
+            if !listed.groups.iter().any(|g| g.id == id) {
                 return invalid("There is no such channel group to put it after.");
             }
         }
@@ -571,7 +614,7 @@ pub async fn update_group(
     Ok(Json(group))
 }
 
-/// Deletes only the group. Its channels stay, without a group. Those that followed it
+/// Deletes the group and its spacers. Its channels stay, without a group. Those that followed it
 /// keep a copy of its overrides, so that nothing private opens.
 pub async fn delete_group(
     app: State,
@@ -608,13 +651,8 @@ async fn one_group(
     caller: Caller,
 ) -> Result<Group> {
     let access = Access::load(&mut *db, server_id, caller.user_id).await?;
-    let groups = listed_groups(db, &access).await?;
-    groups.into_iter().find(|g| g.id == group_id).ok_or(Error::NotFound)
-}
-
-async fn listed_groups(db: &mut PgConnection, access: &Access) -> Result<Vec<Group>> {
-    let channels = visible(db, access).await?;
-    groups(db, access, &channels).await
+    let listed = listed(db, &access).await?;
+    listed.groups.into_iter().find(|g| g.id == group_id).ok_or(Error::NotFound)
 }
 
 async fn group_name(db: &mut PgConnection, group_id: Uuid) -> Result<String> {
@@ -650,10 +688,18 @@ async fn manage_one(
     Ok(access)
 }
 
+/// One spelling for each emoji.
+fn one_emoji(value: &str) -> Result<String> {
+    let Some(emoji) = emojis::get(value) else {
+        return invalid("The emoji must be a single emoji.");
+    };
+    Ok(emoji.as_str().to_owned())
+}
+
 /// Checks that a channel may be put in this group, where `allowed` says whether the person
 /// has the permission for it. A group that is hidden from them gives the same answer as
 /// one that does not exist.
-async fn enter_group(
+pub async fn enter_group(
     db: &mut PgConnection,
     access: &Access,
     group_id: Uuid,

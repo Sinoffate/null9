@@ -121,9 +121,9 @@ wording:
 
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
-`channels` they can see. `max_file_bytes` is the largest file that can be shared, or
+`channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
+`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
 `removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
 manage it. The
@@ -191,9 +191,11 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `moved`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
 | `group_updated` | Changed: `name` |
 | `channel_deleted`, `group_created`, `group_deleted` | `name`. When the server deletes an empty temporary channel, `by_server` is true |
+| `spacer_created`, `spacer_deleted` | `style`, `text` |
+| `spacer_updated` | Changed: `style`, `text`, `align`. For one that moved to another group or out of one: `moved`, with the `style` and `text` it has now |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`. `user_id` is who made it |
 | `server_updated` | Changed: `name`, `screen_limits`, `max_viewers` |
@@ -250,7 +252,7 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 | Request | Body | Needs |
 | --- | --- | --- |
 | `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `sound`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
 | `DELETE /channels/{channel}` | | `manage_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name` | `manage_channels` |
@@ -270,14 +272,45 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 - `people` lists the ids of all members who can see the channel, including those who are
   there because they own the server or are an administrator. Everyone who can see the
   channel may ask. Ask again after `access_changed`, `member_joined` or `member_left`.
+- `emoji` and `color` are how a channel looks in the list: a single emoji and a color such
+  as `#5aa9e6`, or `null` for none. Everyone who sees the channel gets them.
 - `after` puts a channel or group right after another one: its id, or `null` for first. For
-  a channel, that one is in the same group, or in the group it moves to with the same
+  a channel, that one is another channel or a [spacer](#spacers) in the same group, or in the group it moves to with the same
   request. The others keep their order, so two people can arrange different channels at
   once. If the other one has gone, or the caller cannot see it, the answer is `400`.
 - A new channel or group comes last. So does a channel that moves to another group without
   `after`. When a group is deleted, its channels go after those outside every group.
 - `position` is the place in the list of what the caller sees. It differs between people,
   because the real numbers would tell someone that hidden channels lie in between.
+  Channels and spacers are numbered together.
+
+### Spacers
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `POST /servers/{server}/spacers` | `style`, `kind`, `text`?, `align`?, `group_id`?, `after`? | `manage_channels` |
+| `PATCH /servers/{server}/spacers/{spacer}` | The same, all optional | `manage_channels`, also in a new group |
+| `DELETE /servers/{server}/spacers/{spacer}` | | `manage_channels` |
+
+A spacer is a row in the channel list that nobody can open. It has no permissions of its
+own. `POST` and `PATCH` answer with the spacer: `id`, `group_id`, `position`, `kind`,
+`style`, `text` and `align`.
+
+- `style` is `gap`, `line` or `heading`. Only a heading has `text`: one line of up to 40
+  characters. For the others it is always empty. `align` is `left`, `center` or `right`.
+- `kind` says whether it stands among the `text` channels or the `voice` channels.
+- **Who sees it.** One in a group is for people who can view the group itself. Someone who
+  only sees a channel in the group does not get it, because a heading can say what the
+  group is about. Nor does anyone who sees nothing to open in the group and does not
+  manage it. One outside every group is for every member of the server, so an app should
+  say so before someone writes a heading there or moves one out of a group.
+- Changing spacers in a group takes seeing the group as well as `manage_channels` there.
+- `after` works as it does for channels, and may name a channel or a spacer. A new one
+  comes last without it.
+- Deleting a group deletes its spacers. Outside the group, everyone would see them.
+- What is between two spacers may be hidden from someone. An app should then show only one
+  of the gaps or lines that end up next to each other.
+- A server can have 200. `channels_changed` arrives when one is made, changed or deleted.
 
 ### Temporary channels
 

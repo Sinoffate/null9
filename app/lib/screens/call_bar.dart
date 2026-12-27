@@ -235,6 +235,11 @@ class CallBar extends StatelessWidget {
                     session.muteReason(channel),
                     style: TextStyle(fontSize: 14, color: palette.listText),
                   ),
+                if (state.isForMusic)
+                  Text(
+                    'Music channel, noise removal is off',
+                    style: TextStyle(fontSize: 14, color: palette.listText),
+                  ),
               ],
             ],
           ),

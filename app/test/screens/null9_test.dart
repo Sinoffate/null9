@@ -11,6 +11,7 @@ import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -1375,6 +1376,16 @@ void main() {
       expect(find.byIcon(Icons.mic), findsNWidgets(2));
       await tapOn(tester, button('Mute'));
       expect(find.text('You are muted'), findsOneWidget);
+    });
+
+    _testDesktop('say that a music channel keeps the noise', (tester) async {
+      await open(tester);
+      await join(tester);
+      final note = find.text('Music channel, noise removal is off');
+      expect(note, findsNothing);
+      await calls.setSound(const VoiceSound(mode: SoundMode.music));
+      await tester.pumpAndSettle();
+      expect(note, findsOneWidget);
     });
 
     _testDesktop('say how to talk with a key', (tester) async {

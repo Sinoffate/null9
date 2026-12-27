@@ -45,9 +45,10 @@ class SoundPicker extends StatelessWidget {
         Muted(
           sound.isForMusic
               ? 'Keeps instruments and background sound. Noise removal is off, '
-                    'so use headphones.'
+                    'so others also hear the room you are in.'
               : 'Clear speech. Noise removal works as each person set it.',
         ),
+        const SizedBox(height: 4),
         DropdownButtonFormField<int>(
           initialValue: sound.kbps,
           isExpanded: true,
@@ -63,8 +64,8 @@ class SoundPicker extends StatelessWidget {
               onChanged(VoiceSound(mode: sound.mode, kbps: kbps!)),
         ),
         Muted(
-          'Each person who talks sends about ${sound.kbpsSent} kbps. Everyone '
-          'else in the call receives that much for each of them.'
+          'Everyone who talks sends about ${sound.kbpsSent} kbps, and everyone '
+          'else receives that from each of them.'
           '${sound.isForMusic ? ' With music, that goes on for as long as their microphone is open, also in pauses.' : ''}'
           '${sound.kbps > _normal ? ' In our tests, this sounded no better than $_normal kbps.' : ''}'
           '${sound.kbps >= _slow ? ' It may break up on slow connections.' : ''}',

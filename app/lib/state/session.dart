@@ -338,6 +338,15 @@ class Session extends ChangeNotifier {
         if (serverId == _callServerId) {
           _limitShare(details.screenLimits);
           if (callChannel case final channel?) {
+            final before = _channel(old, channel.id)?.sound;
+            if (before != null && before.mode != channel.sound.mode) {
+              // It changes what others hear of this person's room.
+              callNotice = channel.sound.isForMusic
+                  ? '${channel.name} is for music now. Noise removal is off, so '
+                        'others also hear the room you are in.'
+                  : '${channel.name} is for voice now. Noise removal works as '
+                        'you set it.';
+            }
             unawaited(calls.setSound(channel.sound));
           }
         }

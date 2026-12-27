@@ -883,6 +883,16 @@ void main() {
       live.event('channels_changed', 101);
       await pumpEventQueue();
       expect(calls.sound, const VoiceSound(kbps: 32));
+      expect(session.callNotice, contains('for voice now'));
+      session.dismissCallNotice();
+      set(const VoiceSound(kbps: 64));
+      live.event('channels_changed', 102);
+      await pumpEventQueue();
+      expect(session.callNotice, isNull);
+      set(music);
+      live.event('channels_changed', 103);
+      await pumpEventQueue();
+      expect(session.callNotice, contains('others also hear the room'));
     });
 
     /// Joins while an older call, still closing, sets the state to idle.
