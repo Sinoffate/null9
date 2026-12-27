@@ -6,12 +6,15 @@ class ShareSupport {
     required this.screens,
     required this.windows,
     this.desktopAsks = false,
+    this.desktopOffers = false,
   });
 
-  /// Works it out from the operating system and its environment variables.
+  /// Works it out from the operating system and its environment variables. With
+  /// [hasSharePart], the program that shares under Wayland is there.
   factory ShareSupport.detect({
     required String operatingSystem,
     required Map<String, String> environment,
+    bool hasSharePart = false,
   }) {
     bool has(String name) => environment[name]?.isNotEmpty ?? false;
     switch (operatingSystem) {
@@ -24,8 +27,9 @@ class ShareSupport {
         // Listing windows under Wayland crashes the kit's screen capture.
         return ShareSupport(
           screens: isWayland || has('DISPLAY'),
-          windows: !isWayland && has('DISPLAY'),
+          windows: isWayland ? hasSharePart : has('DISPLAY'),
           desktopAsks: isWayland,
+          desktopOffers: isWayland && hasSharePart,
         );
       default:
         return const ShareSupport(screens: false, windows: false);
@@ -37,6 +41,9 @@ class ShareSupport {
 
   /// Whether the desktop shows its own permission window before sharing.
   final bool desktopAsks;
+
+  /// Whether the person picks what to share in that window, so that we have no list.
+  final bool desktopOffers;
 }
 
 /// Reads a typed frame rate, or returns null if it is not a whole number from 1

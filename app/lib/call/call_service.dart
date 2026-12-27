@@ -81,7 +81,8 @@ abstract interface class CallService {
   Future<List<ShareSource>> shareSources();
 
   /// Shares at most [height] lines, or the full size if that is null. Sends at most
-  /// [maxKbps] kilobits per second, if that is given.
+  /// [maxKbps] kilobits per second, if that is given. Where the desktop offers what to
+  /// share, this completes once the person has chosen.
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
@@ -179,6 +180,7 @@ class CallState {
     this.notPrivate = NotPrivate.agreeing,
     this.notice,
     this.whispers = const CallWhispers(),
+    this.shareNotice,
   });
 
   final CallPhase phase;
@@ -213,6 +215,9 @@ class CallState {
   final String? notice;
 
   final CallWhispers whispers;
+
+  /// Why the last share ended by itself. Null once there is another one.
+  final String? shareNotice;
 }
 
 @immutable

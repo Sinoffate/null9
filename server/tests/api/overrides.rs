@@ -83,6 +83,93 @@ async fn channels_follow_their_group_until_they_are_changed(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn a_new_channel_can_start_from_its_group(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let [bob, cat] = [server.join(&ann, &id, "bob").await, server.join(&ann, &id, "cat").await];
+    let base = everyone(&ann, &id).await;
+    let staff = group(&ann, &id).await;
+    let rules = format!("/servers/{id}/groups/{staff}/overrides");
+    ann.put(&format!("{rules}/{base}"), hide()).await.ok(204);
+    ann.put(&format!("{rules}/members/{}", bob.id), show()).await.ok(204);
+
+    // What the list leaves out stays as in the group, so it is private from the start.
+    let quiet = json!({ "role_id": base, "deny": ["view_channel", "send_messages"] });
+    let channels = format!("/servers/{id}/channels");
+    let body = |group: Option<&str>| {
+        json!({ "name": "news", "kind": "text", "group_id": group, "follows_group": true,
+                "overrides": [quiet] })
+    };
+    let made = ann.post(&channels, body(Some(&staff))).await.ok(201);
+    let news = text(&made["id"]);
+    assert_eq!(made["follows_group"], false);
+    assert_eq!((status(&bob, &news).await, status(&cat, &news).await), (200, 404));
+    bob.post(&format!("/channels/{news}/messages"), json!({ "body": "hi", "nonce": id }))
+        .await
+        .ok(403);
+    let own = ann.get(&format!("/channels/{news}/overrides")).await.ok(200);
+    assert_eq!(own.as_array().unwrap().len(), 2);
+
+    // The group itself did not change, and a later change to it does not reach the channel.
+    assert_eq!(ann.get(&rules).await.ok(200)[0]["deny"], json!(["view_channel"]));
+    ann.put(&format!("{rules}/members/{}", bob.id), json!({})).await.ok(204);
+    assert_eq!(status(&bob, &news).await, 200);
+
+    // Without a group there is nothing to start from.
+    ann.post(&channels, body(None)).await.ok(400);
+}
+
+#[sqlx::test]
+async fn a_new_channel_never_opens_what_its_group_closed(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let [bob, cat] = [server.join(&ann, &id, "bob").await, server.join(&ann, &id, "cat").await];
+    let base = everyone(&ann, &id).await;
+    let staff = group(&ann, &id).await;
+    let rules = format!("/servers/{id}/groups/{staff}/overrides");
+    let closed = json!({ "deny": ["view_channel", "send_messages"] });
+    ann.put(&format!("{rules}/{base}"), closed).await.ok(204);
+    ann.put(&format!("{rules}/members/{}", bob.id), show()).await.ok(204);
+    let powers = json!(["manage_channels", "manage_roles"]);
+    ann.give_role(&id, &bob, powers).await;
+
+    let channels = format!("/servers/{id}/channels");
+    let body = |follows: Option<bool>, overrides: Value| {
+        let mut body = json!({ "name": "news", "kind": "text", "group_id": staff,
+                               "overrides": overrides });
+        if let Some(follows) = follows {
+            body["follows_group"] = json!(follows);
+        }
+        body
+    };
+    let other = json!([{ "role_id": base, "deny": ["view_channel", "send_messages",
+                                                   "manage_channels"] }]);
+    for (follows, overrides) in [
+        (Some(false), json!([])),
+        (Some(false), other.clone()),
+        (None, other.clone()),
+        (Some(true), other),
+    ] {
+        let made = bob.post(&channels, body(follows, overrides)).await.ok(201);
+        let news = text(&made["id"]);
+        assert_eq!(made["follows_group"], false);
+        assert_eq!((status(&bob, &news).await, status(&cat, &news).await), (200, 404));
+        let say = json!({ "body": "hi", "nonce": id });
+        bob.post(&format!("/channels/{news}/messages"), say).await.ok(403);
+    }
+
+    // Opening it is a change like any other: bob can't give what they lack in the group.
+    let open = json!([{ "role_id": base, "deny": ["view_channel"] }]);
+    for follows in [None, Some(false), Some(true)] {
+        bob.post(&channels, body(follows, open.clone())).await.ok(403);
+    }
+    let made = ann.post(&channels, body(None, json!([{ "role_id": base }]))).await.ok(201);
+    assert_eq!(status(&cat, &text(&made["id"])).await, 200);
+}
+
+#[sqlx::test]
 async fn moving_a_channel_or_deleting_its_group_never_opens_it(db: PgPool) {
     let server = TestServer::start(db).await;
     let ann = server.admin("ann").await;

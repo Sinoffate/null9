@@ -73,13 +73,16 @@ abstract interface class Null9Api {
   Future<String> acceptInvite(String code);
 
   /// Answers with the new channel's id. A channel in a group follows it, unless
-  /// it gets [overrides] of its own.
+  /// it gets [overrides] of its own. Those take the place of all the group's, unless
+  /// it [addsToGroup]: then the channel starts with a copy of them, and [overrides]
+  /// replace what is set there for the same role or person.
   Future<String> createChannel(
     String serverId, {
     required String name,
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    bool addsToGroup = false,
   });
 
   Future<Message> message(String messageId);
@@ -153,6 +156,9 @@ abstract interface class Null9Api {
 
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
   Future<WhisperGrant> whisperTo(String channelId);
+
+  /// Asks for a second connection to the call, which only sends what this device shares.
+  Future<ShareGrant> shareInCall(String channelId);
 
   /// Sends [size] bytes that the server throws away, to time how fast that goes. Gives up
   /// as soon as [stopped] completes.

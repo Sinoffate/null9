@@ -372,6 +372,7 @@ class HttpNull9Api implements Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    bool addsToGroup = false,
   }) => readAnswer(
     _ask(
       'POST',
@@ -382,6 +383,8 @@ class HttpNull9Api implements Null9Api {
         'group_id': ?groupId,
         if (overrides.isNotEmpty)
           'overrides': [for (final entry in overrides) entry.toJson()],
+        // A server that can't do this refuses, so the channel is never too open.
+        if (addsToGroup) 'follows_group': true,
       },
     ),
     (json) => json['id'] as String,
@@ -636,6 +639,12 @@ class HttpNull9Api implements Null9Api {
   Future<WhisperGrant> whisperTo(String channelId) => readAnswer(
     _ask('POST', '/channels/$channelId/whisper'),
     WhisperGrant.fromJson,
+  );
+
+  @override
+  Future<ShareGrant> shareInCall(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/share'),
+    ShareGrant.fromJson,
   );
 
   @override

@@ -191,11 +191,33 @@ jobs:
           folder=$(echo "$PWD"/*)
           [ "$RUNNER_OS" != Windows ] || folder=$(cygpath -m "$folder")
           echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$folder" >> "$GITHUB_ENV"
+      # The build puts it next to the app.
+      - name: Build the share part
+        if: matrix.name == 'Linux'
+        working-directory: app/share_part
+        env:
+          CC: clang-21
+          CXX: clang++-21
+        run: |
+          ./install_build_tools.sh
+          python3 -I prepare_kit.py
+          cargo build --release --locked
       - name: Add the licence notice of Opus
         run: scripts/opus_notice.sh
       - name: Build
         working-directory: app
         run: ${{ matrix.command }}
+      # Windows' own echo removal would cut off the high tones of every voice.
+      - name: Check that WebRTC removes echo itself
+        if: matrix.name == 'Windows'
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir "%RUNNER_TEMP%\echo" || exit /b 1
+          copy "%FLUTTER_WEBRTC_LIBWEBRTC_DIR:/=\%\lib\libwebrtc.dll" "%RUNNER_TEMP%\echo\" || exit /b 1
+          cl /nologo /std:c++17 /EHsc /W4 /WX /MD /DLIB_WEBRTC_API_DLL /DRTC_DESKTOP_DEVICE /external:W0 /external:I "%FLUTTER_WEBRTC_LIBWEBRTC_DIR%/include" app\native\test\own_echo_removal_test.cpp /Fe:"%RUNNER_TEMP%\echo\test.exe" /Fo:"%RUNNER_TEMP%\echo\\" "%FLUTTER_WEBRTC_LIBWEBRTC_DIR%/lib/libwebrtc.dll.lib" ole32.lib || exit /b 1
+          "%RUNNER_TEMP%\echo\test.exe" own || exit /b 1
+          "%RUNNER_TEMP%\echo\test.exe" windows || exit /b 1
       - name: Check that the app has the notice
         run: scripts/opus_notice.sh --check
       # An artifact does not keep Linux file permissions, so pack it first.
@@ -203,6 +225,7 @@ jobs:
         if: matrix.name == 'Linux'
         run: |
           mkdir out
+          test -x app/build/linux/x64/release/bundle/null9-share
           cp release/linux/install.sh app/icon/null9.svg app/build/linux/x64/release/bundle/
           tar -C app/build/linux/x64/release --transform 's/^bundle/null9/' \
             -czf out/null9-linux-x64.tar.gz bundle
