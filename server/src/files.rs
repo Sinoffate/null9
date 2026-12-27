@@ -29,7 +29,6 @@ use uuid::Uuid;
 use crate::{
     App, access,
     auth::Caller,
-    channels::Kind,
     config::FileConfig,
     deletion,
     error::{Error, Result, invalid},
@@ -139,12 +138,16 @@ pub async fn announce(
     deletion::hold_off(&mut tx, caller.user_id).await?;
     let access = access::for_channel(&mut tx, channel_id, caller.user_id).await?;
     access.require_in(channel_id, Permissions::SEND_MESSAGES | Permissions::ATTACH_FILES)?;
-    let kind: Kind = sqlx::query_scalar("SELECT kind FROM channels WHERE id = $1")
-        .bind(channel_id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if kind != Kind::Text {
-        return Err(Error::Forbidden("Voice channels do not hold files."));
+    // `messages::create` checks that it goes into the chat of a stream.
+    let holds_messages: bool = sqlx::query_scalar(
+        "SELECT kind = 'text' OR EXISTS (SELECT FROM streams WHERE channel_id = $1)
+         FROM channels WHERE id = $1",
+    )
+    .bind(channel_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !holds_messages {
+        return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
     }
     // One reservation at a time, or two could both take the last of the space.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('null9 file space'))")
