@@ -158,9 +158,23 @@ class WatchPerson {
     session.server!.channels.firstWhere((one) => one.id == channel),
   );
 
-  Future<void> share({int? maxKbps}) async {
+  /// The sound that comes from the one other person in [room].
+  RemoteTrack? soundOf(Room? room, {required bool isShare}) => room
+      ?.remoteParticipants
+      .values
+      .expand((person) => person.audioTrackPublications)
+      .where((one) => one.name.startsWith('watch-sound:') == isShare)
+      .firstOrNull
+      ?.track;
+
+  Future<void> share({int? maxKbps, bool withSound = false}) async {
     final source = (await service.shareSources()).first;
-    await service.startShare(source, frameRate: 30, maxKbps: maxKbps);
+    await service.startShare(
+      source,
+      frameRate: 30,
+      maxKbps: maxKbps,
+      withSound: withSound,
+    );
     await until(
       'the share is sent',
       () => service.state.value.shares.any((one) => one.isEncrypted),

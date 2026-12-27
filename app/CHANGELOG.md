@@ -51,6 +51,8 @@ The first version of the app, for testing calls between a few people.
   others as a file.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
   night city or northern lights. Change the scene and its color, or turn it off.
+- Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
+  same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
@@ -86,6 +88,9 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- Share sound too: switch it on in the share window. With a window, viewers hear only its
+  program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
+  how loud a share is for them. Windows needs version 2004 or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
@@ -97,6 +102,8 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- Choose on the Updates page whether you get stable versions, or test versions with the newest
+  changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
 
 ### For people who run a server

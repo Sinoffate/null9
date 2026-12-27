@@ -1,83 +1,125 @@
 import 'call_encryption.dart';
 import 'watch_agreement.dart';
 
-/// Sends the picture of our own share: this app, or a program of its own.
-abstract interface class SharePicture {
-  /// From now on, the picture goes out under the name of [keys], with these keys and no
-  /// others. With null, nothing goes out.
+/// Sends the picture of our own share, or its sound: this app, or a program of its own.
+abstract interface class ShareOutput {
+  /// From now on, it goes out under the name of [keys], with these keys and no others.
+  /// With null, nothing goes out.
   void use(SentKeys? keys);
 }
 
-/// Keeps the picture that we share on the keys of its watch group.
+/// Keeps the picture that we share, and its sound, on the keys of its watch group.
 class OwnShare {
-  /// [_onChanged] runs when [maySend] may have changed, and [_onFailed] when something
-  /// could not be encrypted.
+  /// [_onChanged] runs when [maySend] or [maySendSound] may have changed, and [onFailed]
+  /// when the picture could not be encrypted.
   OwnShare({
     required this.keys,
     required this._encryption,
-    required this._picture,
+    required ShareOutput picture,
     required this._onChanged,
-    required this._onFailed,
+    required void Function() onFailed,
   }) {
+    _picture = _Sent(picture, onFailed, WatchTrack.picture);
     update();
   }
 
   final SharedWatch keys;
   final CallEncryption _encryption;
-  final SharePicture _picture;
   final void Function() _onChanged;
-  final void Function() _onFailed;
-
-  WatchGroup? _group;
-  SentKeys? _sent;
-
-  /// Someone had to go, so the keys from before that must not be used again.
-  bool _needsNewKey = true;
+  late final _Sent _picture;
+  _Sent? _sound;
 
   /// Whether a picture may leave this device now.
-  bool get maySend =>
-      keys.maySend && !_needsNewKey && _sent != null && _encryption.hasKeys;
+  bool get maySend => _maySend(_picture);
+
+  /// Whether sound may.
+  bool get maySendSound => switch (_sound) {
+    final sound? => _maySend(sound),
+    null => false,
+  };
+
+  bool _maySend(_Sent sent) =>
+      keys.maySend &&
+      !sent.needsNewKey &&
+      sent.keys != null &&
+      _encryption.hasKeys;
+
+  /// Sends sound too, until [removeSound]. [onFailed] runs when it could not be encrypted.
+  void addSound(ShareOutput sound, {required void Function() onFailed}) {
+    removeSound();
+    _sound = _Sent(sound, onFailed, WatchTrack.sound);
+    update();
+  }
+
+  void removeSound() {
+    final sound = _sound;
+    if (sound == null) return;
+    _sound = null;
+    sound.group?.giveKeysTo(null, WatchTrack.sound);
+    sound.output.use(null);
+  }
 
   /// Call this whenever the keys have changed.
   void update() {
-    final group = keys.group;
-    if (group != _group) {
-      _group = group;
-      _needsNewKey = true;
-      final sent = _sent = group == null
-          ? null
-          : _encryption.sendWith(
-              group.keyName,
-              onChanged: () => _onUsing(group),
-              // The media library misses the keys of a group that is gone.
-              onFailed: () {
-                if (_group == group) _onFailed();
-              },
-            );
-      _picture.use(sent);
-      if (sent != null) {
-        sent.keys.isLendingPaused = true;
-        group!.giveKeysTo(sent.keys);
-      }
+    for (final sent in [_picture, ?_sound]) {
+      _update(sent);
     }
-    if (!keys.maySend) _needsNewKey = true;
-    _look();
   }
 
-  void _onUsing(WatchGroup group) {
-    if (_group != group) return;
-    _look();
+  void _update(_Sent sent) {
+    final group = keys.group;
+    if (group != sent.group) {
+      sent.group = group;
+      sent.needsNewKey = true;
+      final made = sent.keys = group == null
+          ? null
+          : _encryption.sendWith(
+              group.nameOf(sent.track),
+              onChanged: () => _onUsing(sent, group),
+              // The media library misses the keys of a group that is gone.
+              onFailed: () {
+                if (sent.group == group && _isInUse(sent)) sent.onFailed();
+              },
+            );
+      sent.output.use(made);
+      if (made != null) {
+        made.keys.isLendingPaused = true;
+        group!.giveKeysTo(made.keys, sent.track);
+      }
+    }
+    if (!keys.maySend) sent.needsNewKey = true;
+    _look(sent);
+  }
+
+  bool _isInUse(_Sent sent) => sent == _picture || sent == _sound;
+
+  void _onUsing(_Sent sent, WatchGroup group) {
+    if (sent.group != group || !_isInUse(sent)) return;
+    _look(sent);
     _onChanged();
   }
 
-  void _look() {
-    final epoch = _group?.epoch;
-    final sent = _sent;
-    if (epoch == null || sent == null) return;
-    if (sent.isUsing(epoch)) {
-      if (keys.maySend) _needsNewKey = false;
-      keys.pictureUses(epoch);
+  void _look(_Sent sent) {
+    final epoch = sent.group?.epoch;
+    final used = sent.keys;
+    if (epoch == null || used == null) return;
+    if (used.isUsing(epoch)) {
+      if (keys.maySend) sent.needsNewKey = false;
+      if (sent == _picture) keys.pictureUses(epoch);
     }
-    sent.keys.isLendingPaused = !maySend;
+    used.keys.isLendingPaused = !_maySend(sent);
   }
+}
+
+class _Sent {
+  _Sent(this.output, this.onFailed, this.track);
+
+  final ShareOutput output;
+  final void Function() onFailed;
+  final WatchTrack track;
+  WatchGroup? group;
+  SentKeys? keys;
+
+  /// Someone had to go, so the keys from before that must not be used again.
+  bool needsNewKey = true;
 }

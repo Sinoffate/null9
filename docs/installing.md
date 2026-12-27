@@ -12,6 +12,18 @@ the [releases page](https://github.com/Sinoffate/null9/releases).
 Windows may warn about an unknown publisher, because we have no paid certificate. Check
 the download first, as described below, then choose **More info** and **Run anyway**.
 
+## Test versions
+
+Test versions have the newest changes, and their faults. To get them, turn on **Get test
+versions** on the app's Updates page. Turn it off to go back to stable ones. You can also
+install one from the releases page, where they are marked as pre-releases.
+
+On Android, a test version can't replace a stable one, or the other way round. Remove the app
+first, and sign in again afterwards.
+
+Test versions are less protected than stable ones: whoever took over our GitHub account could
+send a harmful one. [Decision 0009](decisions/0009-test-versions.md) explains why.
+
 ## Linux
 
 ```sh

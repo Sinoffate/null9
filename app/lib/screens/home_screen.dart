@@ -151,7 +151,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   /// Does what the button for [action] does, with the same limits.
   void _onHotkey(HotkeyAction action) {
-    final call = CallActions(context, _session);
+    final call = CallActions(context, _session, widget.settings);
     switch (action) {
       case HotkeyAction.talk:
         // Held, so the microphone choices watch it.
@@ -811,6 +811,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           Expanded(child: Backdrop(child: page)),
           CallBar(
             session: _session,
+            settings: widget.settings,
             onOpen: _openCall,
             onWatch: _openWatched,
             isPhone: true,
@@ -885,6 +886,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             CallBar(
               session: _session,
+              settings: widget.settings,
               onOpen: _openCall,
               onWatch: _openWatched,
             ),
@@ -962,6 +964,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           open: _openServer,
           child: CallPlaces(
             session: _session,
+            settings: widget.settings,
             openCall: _openCall,
             openVerified: _openVerified,
             watch: _watch,
@@ -1244,8 +1247,8 @@ class _ServerTab extends StatelessWidget {
     final palette = context.palette;
     final isOpen = server.id == session.serverId;
     final hasUnread = !isOpen && session.hasUnread(server.id);
-    const corner = Radius.circular(10);
-    const shape = BorderRadius.only(topLeft: corner, topRight: corner);
+    final corner = palette.corners.topLeft;
+    final shape = BorderRadius.only(topLeft: corner, topRight: corner);
     return Semantics(
       button: true,
       selected: isOpen,

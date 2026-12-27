@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/state/settings.dart';
+import 'package:null9/updates/release.dart';
 import 'package:null9/updates/update_checks.dart';
 
 import '../fake_releases.dart';
@@ -43,6 +44,46 @@ void main() {
     now = now.add(const Duration(minutes: 1));
     await checks.start();
     expect(releases.checks, 2);
+  });
+
+  test('looks for test versions once an hour, for who wants them', () async {
+    await checks.answer(true);
+    expect(releases.withTests, isFalse);
+    checks.chooseTests(true);
+    expect((checks.found.length, checks.hasNews), (0, false));
+    now = now.add(const Duration(minutes: 59));
+    await checks.start();
+    expect(releases.checks, 1);
+    now = now.add(const Duration(minutes: 1));
+    await checks.start();
+    expect((releases.checks, releases.withTests), (2, true));
+  });
+
+  test('offers test versions unasked only to test versions', () {
+    expect(checks.getsTests(const AppVersion(0, 3, 0)), isFalse);
+    expect(checks.getsTests(const AppVersion(0, 3, 0, 1)), isTrue);
+    checks.chooseTests(false);
+    expect(checks.getsTests(const AppVersion(0, 3, 0, 1)), isFalse);
+  });
+
+  test('goes back no further than the last release it came with', () {
+    AppVersion? oldest(String changelog) =>
+        oldestToGoBackTo(parseChangelog(changelog));
+    const old =
+        '## 0.3.0 - 2027-01-31\n\n- A.\n\n## 0.2.0 - 2027-01-01\n\n- B.\n';
+    expect(
+      oldest('## 0.3.1-test.4 - 2027-02-01\n\n- C.\n\n$old'),
+      const AppVersion(0, 3, 0),
+    );
+    expect(
+      oldest(
+        '## 0.4.0-test.4 - 2027-02-01\n\n- C.\n\n'
+        '## 0.4.0 - Not released yet\n\n- D.\n\n$old',
+      ),
+      const AppVersion(0, 3, 0),
+    );
+    expect(oldest(old), isNull);
+    expect(oldest('## 0.3.0-test.1 - 2027-01-02\n\n- C.\n'), isNull);
   });
 
   test('says nothing about a failed check, and waits a day', () async {

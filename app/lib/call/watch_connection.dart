@@ -47,6 +47,12 @@ class WatchConnection implements ShareConnection {
   VideoTrack? trackOf(Watch watch) => _shares?.trackOf(watch);
 
   @override
+  bool hasSound(Watch watch) => _shares?.hasSound(watch) ?? false;
+
+  @override
+  void applyVolumes() => _shares?.applyVolumes();
+
+  @override
   Future<void> close() async {
     if (_isClosed) return;
     _shares?.update(const []);
@@ -78,14 +84,16 @@ class WatchConnection implements ShareConnection {
   /// Completes once the connection has ended. True if there was one.
   Future<bool> _connect(SharePlace place) async {
     final encryption = await CallEncryption.withKeyForEach('');
+    final connections = CallConnections(
+      decrypt: encryption.decrypt,
+      encrypt: (_, _) async =>
+          throw StateError('This connection only receives.'),
+    );
     final room = callRoom(
       RoomOptions(encryption: E2EEOptions(keyProvider: encryption.keyProvider)),
-      CallConnections(
-        decrypt: encryption.decrypt,
-        encrypt: (_, _) async =>
-            throw StateError('This connection only receives.'),
-      ),
+      connections,
     );
+    connections.isStereo = (track) => isShareSoundIn(room, track);
     final ended = Completer<void>();
     final events = room.createListener();
     Timer? checks;

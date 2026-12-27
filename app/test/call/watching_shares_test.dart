@@ -44,6 +44,8 @@ class _Group extends Fake implements ListenerGroup, SpeakerGroup {
   @override
   Uint8List mediaKey() => Uint8List(32);
   @override
+  Uint8List soundKey() => Uint8List(32);
+  @override
   Uint8List? takeGroupInfo() => Uint8List(4);
   @override
   Uint32List personCode({required String other}) =>
@@ -113,6 +115,14 @@ class _Receiver implements ShareConnection {
   @override
   VideoTrack? trackOf(Watch watch) =>
       watches.contains(watch) && watch.mayReceive ? picture : null;
+  @override
+  bool hasSound(Watch watch) => trackOf(watch) != null && isLoud;
+  bool isLoud = false;
+
+  /// The volume of each share when it was last asked for.
+  List<double> volumes = const [];
+  @override
+  void applyVolumes() => volumes = [for (final one in watches) one.volume];
   @override
   Future<void> close() async => isClosed = true;
 }
@@ -238,6 +248,34 @@ void main() {
     server.streams = {'hills': 'g'};
     await open(tester);
     expect(shown().streamId, 'hills');
+  });
+
+  testWatching('says when there is sound, and keeps its volume', (
+    tester,
+  ) async {
+    await open(tester);
+    var changes = 0;
+    void count() => changes++;
+    watching.state.addListener(count);
+    addTearDown(() => watching.state.removeListener(count));
+    final there = alone['here']!..picture = _Picture();
+    pictureChanged();
+    expect((shown().hasSound, shown().volume, changes), (false, 1, 1));
+    there.isLoud = true;
+    pictureChanged();
+    expect((shown().hasSound, changes), (true, 2));
+
+    watching.setVolume(shown(), 0.5);
+    expect((shown().volume, changes), (0.5, 3));
+    expect(there.volumes, [0.5]);
+    // Also over another connection, and for what they share next.
+    final call = _Call('here');
+    watching.useCall(call);
+    expect(call.receiver.watches.single.volume, 0.5);
+    watching.close(shown());
+    server.shares['ben'] = ['g2'];
+    watching.watch('here', 'ben');
+    expect(shown().volume, 0.5);
   });
 
   testWatching('uses the connection of the call, and goes on after it', (

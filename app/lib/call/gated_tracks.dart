@@ -8,6 +8,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:livekit_client/livekit_client.dart';
 
 import 'loudness.dart';
+import 'share_sound.dart';
 import 'steady_recording.dart';
 
 /// Keeps a track closed until [isAllowed] says that it may carry something.
@@ -176,6 +177,46 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
       },
     );
   }
+
+  @override
+  final bool Function() isAllowed;
+}
+
+/// The sound of what we share. It comes from [ShareSound], not from a microphone.
+class GatedShareSound extends LocalAudioTrack with _Gated {
+  GatedShareSound(
+    rtc.MediaStream stream,
+    rtc.MediaStreamTrack track,
+    this.isAllowed, {
+    required this.hasBuiltInNoiseRemoval,
+  }) : super(
+         TrackSource.screenShareAudio,
+         stream,
+         track,
+         _options(hasBuiltInNoiseRemoval),
+       ) {
+    track.enabled = false;
+  }
+
+  /// WebRTC cleans no sound that comes from here. But the options of the newest track count
+  /// for all of them, so [builtInNoiseRemoval] has to be that of the microphone.
+  static Future<GatedShareSound> open(
+    bool Function() isAllowed, {
+    required bool builtInNoiseRemoval,
+  }) async {
+    final stream = await LocalTrack.createStream(_options(builtInNoiseRemoval));
+    return GatedShareSound(
+      stream,
+      stream.getAudioTracks().first,
+      isAllowed,
+      hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+    );
+  }
+
+  static AudioCaptureOptions _options(bool builtInNoiseRemoval) =>
+      GatedMicrophone._options(builtInNoiseRemoval, ShareSound.deviceId);
+
+  final bool hasBuiltInNoiseRemoval;
 
   @override
   final bool Function() isAllowed;

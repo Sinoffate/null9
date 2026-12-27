@@ -6,7 +6,8 @@ enum ListSide { left, right }
 
 enum Spacing { roomy, compact }
 
-enum Corners { round, square }
+/// [raised] is square, and buttons and windows also get a light and a dark edge.
+enum Corners { round, square, raised }
 
 enum TextSize { small, medium, large }
 
@@ -88,6 +89,16 @@ class Look {
       background: Color(0xFF000000),
       text: Color(0xFFFFFFFF),
       accent: Color(0xFFFFE600),
+    ),
+    // The green game launcher of the early 2000s.
+    Look(
+      name: 'Nostalgia',
+      list: Color(0xFF4C5844),
+      background: Color(0xFF3E4637),
+      text: Color(0xFFD8DED3),
+      accent: Color(0xFFC4B550),
+      spacing: Spacing.compact,
+      corners: Corners.raised,
     ),
     Look(
       name: 'Neon grid',
