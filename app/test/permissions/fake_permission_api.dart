@@ -24,6 +24,9 @@ class FakePermissionApi implements PermissionApi {
   /// Thrown by the next save only.
   ApiException? refusal;
 
+  /// Places whose overrides can't be read.
+  final unread = <Place>{};
+
   /// The group and overrides that the last new channel was made with.
   (String?, List<PermissionOverride>)? madeWith;
 
@@ -103,6 +106,7 @@ class FakePermissionApi implements PermissionApi {
     Place place,
   ) async {
     _note('overrides ${_of(place)}');
+    if (unread.contains(place)) throw ApiException.offline;
     return stored[place] ?? const [];
   }
 

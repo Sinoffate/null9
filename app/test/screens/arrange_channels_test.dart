@@ -336,6 +336,16 @@ void main() {
     );
   });
 
+  testDesktop('a move says so when the permissions do not load', (
+    tester,
+  ) async {
+    await app.open(tester);
+    app.permissions.unread.add(const Place.group('Ops'));
+    await drag(tester, 'notes', tester.getCenter(_row('Ops')));
+    expect(find.text(ApiException.offline.message), findsOne);
+    expect(sent().where((call) => call.startsWith('save')), isEmpty);
+  });
+
   testDesktop('a group can be dragged by its heading', (tester) async {
     await app.open(tester);
     app.api.log.clear();

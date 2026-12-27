@@ -386,10 +386,11 @@ class Arranger {
     if (!group.permissions.contains('manage_roles')) return false;
     final api = session.api.permissions;
     final serverId = session.serverId!;
-    final [own, others] = await [
+    // Unlike `.wait` on the list, this throws the ApiException that [_try] shows.
+    final [own, others] = await Future.wait([
       api.overrides(serverId, Place.channel(channel.id)),
       api.overrides(serverId, Place.group(group.id)),
-    ].wait;
+    ]);
     Map<Subject, PermissionOverride> rules(List<PermissionOverride> all) => {
       for (final rule in all)
         if (!rule.isEmpty) rule.subject: rule,
