@@ -62,6 +62,9 @@ For changes in `app/packages/voice_cleaner/rust/`, run the same four there, with
 For changes in `app/packages/soundboard/rust/`, run the same four there, also with
 `--release`. They need no database.
 
+For changes in `app/share_part/`, run the same four there, after `python3 -I prepare_kit.py`.
+They need no database, but clang 21 or newer and a LiveKit server, as its README says.
+
 For changes in `app/`, run these there:
 
 ```sh

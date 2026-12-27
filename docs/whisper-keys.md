@@ -124,6 +124,8 @@ has its own key, so each needs a track of its own.
 
 - **To people in the same call:** the speaker publishes it in the same room. Apps ask the
   media server only for whispers that they have the keys of, so nobody else gets it.
+  They stop asking when the whisper ends for them. If they are chosen again, the track
+  arrives anew and gets the new keys then.
 - **To another channel:** the speaker's app opens another connection to that channel's
   room. Its token allows sending audio and nothing else. The LiveKit server we use cannot
   pass a track from one room to another: that request answers "not implemented" in 1.14.1.

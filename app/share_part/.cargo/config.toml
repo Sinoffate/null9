@@ -1,0 +1,3 @@
+# The copy that prepare_kit.py checked, so that the build downloads nothing unchecked.
+[env]
+LK_CUSTOM_WEBRTC = { value = "kit/webrtc", relative = true }

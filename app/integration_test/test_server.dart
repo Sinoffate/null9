@@ -209,7 +209,7 @@ class TestPerson implements KeyChannel {
     final me = (await access()).identity;
     final keys = KeyAgreement(
       channelId: channelId,
-      device: devices.forCall(me),
+      device: await devices.forCall(me),
       keys: MediaKeys(
         me: me,
         write: (_, _, _) async {},

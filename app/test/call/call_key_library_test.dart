@@ -13,6 +13,40 @@ const _me =
     '2f1d3b5a-0000-4000-8000-000000000001:2f1d3b5a-0000-4000-8000-000000000002';
 const _groupId = '2f1d3b5a-0000-4000-8000-000000000003';
 
+class _Store implements DeviceKeyStore {
+  String? saved;
+  bool isBroken = false;
+  final log = <String>[];
+
+  @override
+  bool wasSaved = false;
+
+  void _note(String what) {
+    if (isBroken) throw const DeviceKeyStoreException();
+    log.add(what);
+  }
+
+  @override
+  Future<String?> load() async {
+    _note('load');
+    return saved;
+  }
+
+  @override
+  Future<void> save(String key) async {
+    _note('save');
+    saved = key;
+    wasSaved = true;
+  }
+
+  @override
+  Future<void> clear() async {
+    _note('clear');
+    saved = null;
+    wasSaved = false;
+  }
+}
+
 void main() {
   test('opens only the library that came with the app', () {
     expect(
@@ -45,40 +79,126 @@ void main() {
       serverKey: Uint8List(32),
     );
 
-    test('a device has the same key in its next call', () {
-      List<int> keyOf(CallDevice device, String identity) => CallGroup.create(
-        device: device,
-        groupId: _groupId,
-        serverKey: Uint8List(32),
-      ).members().single.deviceKey;
+    List<int> keyOf(CallDevice device) => CallGroup.create(
+      device: device,
+      groupId: _groupId,
+      serverKey: Uint8List(32),
+    ).members().single.deviceKey;
 
+    test('a device has the same key in its next call', () async {
       final devices = CallDevices();
-      final first = devices.forCall(_me);
-      final key = keyOf(first, _me);
+      final first = await devices.forCall(_me);
+      final key = keyOf(first);
       first.dispose();
-      expect(keyOf(devices.forCall(_me), _me), key);
+      expect(keyOf(await devices.forCall(_me)), key);
       // Another server can give out the same name.
-      expect(keyOf(CallDevices().forCall(_me), _me), isNot(key));
+      expect(keyOf(await CallDevices().forCall(_me)), isNot(key));
       // Another account, or the same one after signing in again.
       final other = _me.replaceFirst(
         RegExp('.\$'),
         _me.endsWith('0') ? '1' : '0',
       );
-      expect(keyOf(devices.forCall(other), other), isNot(key));
+      expect(keyOf(await devices.forCall(other)), isNot(key));
 
-      final last = devices.forCall(_me);
+      final last = await devices.forCall(_me);
       devices.dispose();
-      expect(keyOf(last, _me), key);
-      expect(keyOf(devices.forCall(_me), _me), isNot(key));
+      expect(keyOf(last), key);
+      expect(keyOf(await devices.forCall(_me)), isNot(key));
+    });
+
+    group('a device key that is kept', () {
+      late _Store store;
+      late List<DeviceKeyProblem> problems;
+      setUp(() {
+        store = _Store();
+        problems = [];
+      });
+      CallDevices open() => CallDevices(
+        accountId: _me.split(':').first,
+        store: store,
+        onProblem: problems.add,
+      );
+      Future<List<int>> key([String identity = _me]) async =>
+          keyOf(await open().forCall(identity));
+
+      test('is the same after the app restarts', () async {
+        final first = await key();
+        expect(await key(), first);
+        expect(problems, isEmpty);
+      });
+
+      test('is the same after signing in again', () async {
+        final first = await key();
+        final again = _me.replaceFirst(RegExp(':.{4}'), ':4e5f');
+        expect(again, isNot(_me));
+        expect(await key(again), first);
+        expect(problems, isEmpty);
+      });
+
+      test('is made once when two calls ask for it together', () async {
+        final devices = open();
+        final both = await Future.wait([
+          devices.forCall(_me),
+          devices.forCall(_me),
+        ]);
+        expect(keyOf(both.first), keyOf(both.last));
+        expect(store.log, ['load', 'save']);
+      });
+
+      test('is replaced when the store has lost it, and says so', () async {
+        final first = await key();
+        store.saved = null;
+        final second = await key();
+        expect(second, isNot(first));
+        expect(problems, [DeviceKeyProblem.lost]);
+        expect(await key(), second);
+        expect(problems, hasLength(1));
+      });
+
+      test('is replaced when it is damaged, and says so', () async {
+        await key();
+        final good = store.saved!;
+        for (final bad in ['', '[]', good.replaceFirst('I', 'J')]) {
+          expect(bad, isNot(good));
+          store.saved = bad;
+          problems.clear();
+          await key();
+          expect(problems, [DeviceKeyProblem.lost], reason: bad);
+        }
+      });
+
+      test('is never used under another name', () async {
+        final first = await key();
+        final other = _me.replaceFirst('2f1d', '3f1d');
+        final devices = open();
+        // The server can give us a false name at any time.
+        expect(keyOf(await devices.forCall(other)), isNot(first));
+        expect(keyOf(await devices.forCall(_me)), first);
+        expect(store.log, ['load', 'save', 'load']);
+        expect(await key(), first);
+        expect(problems, isEmpty);
+      });
+
+      test('is left alone in a store that is locked', () async {
+        final first = await key();
+        store.isBroken = true;
+        expect(await key(), isNot(first));
+        expect(problems, [DeviceKeyProblem.notKept]);
+        store.isBroken = false;
+        expect(await key(), first);
+      });
+
+      test('is not saved after signing out in the meantime', () async {
+        final devices = open();
+        final asked = devices.forCall(_me);
+        devices.dispose();
+        await asked;
+        await devices.forCall(_me);
+        expect(store.log, ['load']);
+      });
     });
 
     test('a saved device comes back with its key', () {
-      List<int> keyOf(CallDevice device) => CallGroup.create(
-        device: device,
-        groupId: _groupId,
-        serverKey: Uint8List(32),
-      ).members().single.deviceKey;
-
       final before = CallDevice(identity: _me);
       final saved = before.save();
       final after = CallDevice.load(identity: _me, saved: saved);
@@ -108,6 +228,9 @@ void main() {
       expect(group.callCode(), hasLength(6));
       final key = group.mediaKey(sender: _me);
       expect(key, hasLength(32));
+      final shareKey = group.shareKey(sender: _me);
+      expect(shareKey, hasLength(32));
+      expect(shareKey, isNot(key));
 
       final sent = group.commit();
       expect(sent.welcome, isNull);
@@ -117,6 +240,7 @@ void main() {
       );
       expect(group.epoch(), 1);
       expect(group.mediaKey(sender: _me), isNot(key));
+      expect(group.shareKey(sender: _me), isNot(shareKey));
     });
 
     test('starts a whisper, which has other keys than a call', () {
@@ -165,6 +289,7 @@ void main() {
       );
       // It stopped, so it has no keys any more.
       expect(() => group.mediaKey(sender: _me), throwsA(CallKeyError.unusable));
+      expect(() => group.shareKey(sender: _me), throwsA(CallKeyError.unusable));
       expect(
         () => create().setProposals(epoch: -1, proposals: []),
         throwsA(CallKeyError.unusable),

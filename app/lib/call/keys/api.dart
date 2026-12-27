@@ -88,6 +88,10 @@ abstract class CallGroup implements RustOpaqueInterface {
     required List<Uint8List> proposals,
   });
 
+  /// The key for the screen that `sender` shares in this epoch from a separate program.
+  /// Overwrite it after use.
+  Uint8List shareKey({required String sender});
+
   void stop();
 
   /// For the server, right after [`CallGroup::create`]. Empty otherwise.

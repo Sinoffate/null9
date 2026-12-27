@@ -41,6 +41,13 @@ updates:
     directory: "/app/packages/soundboard/rust"
     schedule:
       interval: "weekly"
+  - package-ecosystem: "cargo"
+    directory: "/app/share_part"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # A new version needs a new patch and new files. See app/share_part/README.md.
+      - dependency-name: "livekit"
   - package-ecosystem: "docker"
     directory: "/server"
     schedule:

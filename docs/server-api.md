@@ -534,6 +534,17 @@ apply them before a share starts, and again when `server_updated` arrives. They 
 the owner's connection, but a changed app could ignore them: the media server cannot
 see inside encrypted video. Setting `screen_limits` replaces all three.
 
+`POST /channels/{channel}/share` lets the device send its screen from a separate program,
+as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It returns `url`,
+`room` and `token`.
+
+- It needs `connect` and `share_screen`, or it answers `403`. It answers `409` unless this
+  device is in the call and has its keys.
+- The token lasts 5 minutes and allows sending `screen_share` only. It does not allow
+  hearing or seeing anyone. Its identity is `<user id>:<session id>:share`, and it has no
+  name.
+- In `presence` it counts as its device sharing, and never as someone in the call.
+
 The apps agree on the keys over [live updates](#live-updates), with the messages in
 [call-key-messages.md](call-key-messages.md).
 
@@ -545,6 +556,9 @@ call with what they may do now:
   channel. Coming back with an old token does not last.
 - Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
   LiveKit tells the app about its new permissions. Getting one back works the same way.
+- A share from a separate program ends with its device's place in the call, whatever the
+  reason. It also ends when its owner loses `share_screen`, or when it may do anything
+  other than what its token allowed. Its rights are never changed.
 - This also works after either server restarts. While LiveKit cannot be reached, the
   server keeps trying.
 

@@ -161,12 +161,17 @@ class _KeyThief {
     final given = <HeardWhisper>{};
     thief.whispers = WhisperAgreement(
       me: me,
-      host: _ThiefHost(person, me, () => call.serverKey, () {
-        return {
-          for (final one in call.members)
-            one.identity: base64Encode(one.deviceKey),
-        };
-      }),
+      host: _ThiefHost(
+        person,
+        await person.devices.forCall(me),
+        () => call.serverKey,
+        () {
+          return {
+            for (final one in call.members)
+              one.identity: base64Encode(one.deviceKey),
+          };
+        },
+      ),
       answers: WhisperAnswers(),
       onChanged: () {
         for (final whisper in thief.whispers.heard) {
@@ -190,10 +195,10 @@ class _KeyThief {
 }
 
 class _ThiefHost implements WhisperHost {
-  _ThiefHost(this._server, this._me, this._serverKey, this._inCall);
+  _ThiefHost(this._server, this._device, this._serverKey, this._inCall);
 
   final TestPerson _server;
-  final String _me;
+  final CallDevice _device;
   final List<int>? Function() _serverKey;
   final Map<String, String> Function() _inCall;
 
@@ -209,7 +214,7 @@ class _ThiefHost implements WhisperHost {
   @override
   bool accepts(String userId) => true;
   @override
-  CallDevice newDevice() => _server.devices.forCall(_me);
+  CallDevice newDevice() => _device.forCall();
   @override
   void send(Map<String, Object?> message) => _server.send(message);
 }
@@ -365,6 +370,48 @@ void main() {
     expect(after.decoded, 0);
     final ofB = await _Person.during(() => b.from(a, whispers: true));
     expect(ofB.decoded, greaterThan(48000));
+  });
+
+  testWidgets('someone who is removed and chosen again hears the whisper', (
+    tester,
+  ) async {
+    final [a, b, c] = await three();
+    Future<void> choose(Set<_Person> chosen) async {
+      await a.aimAt({for (final one in chosen) one.id});
+      await _until(
+        '${chosen.length} listen',
+        () =>
+            a.isReady &&
+            a.whispers.sent.single.listeners.length == chosen.length,
+      );
+      await _until(
+        'only they have it',
+        () => [b, c].every(
+          (one) => one.whispers.toMe.length == (chosen.contains(one) ? 1 : 0),
+        ),
+      );
+    }
+
+    await choose({b, c});
+    await a.app.startWhisper('k');
+    for (var i = 0; i < 3; i++) {
+      await _until('it is heard', () => a.whispers.isHeard);
+      await _wait(1500);
+      for (final one in [b, c]) {
+        final got = await _Person.during(() => one.from(a, whispers: true));
+        expect(got.decoded, greaterThan(48000));
+        expect(
+          one.app.encryption!.isWorkingOn(one.from(a, whispers: true).single),
+          isTrue,
+        );
+      }
+      await choose({c});
+      // The media server sends them no more of it.
+      await _wait(500);
+      final nothing = await _Person.during(() => b.from(a, whispers: true));
+      expect(nothing.packets, 0);
+      await choose({b, c});
+    }
   });
 
   testWidgets('the app lets in none of the server\'s own devices (3)', (

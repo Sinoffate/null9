@@ -9,9 +9,11 @@ import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../call/call_key_link.dart';
 import '../hotkeys/hotkeys.dart';
 import '../voice_input/voice_input.dart';
 import 'call_volumes.dart';
+import 'device_keys.dart';
 import 'session.dart';
 import 'session_store.dart';
 import 'settings.dart';
@@ -31,9 +33,17 @@ class AppModel extends ChangeNotifier {
     this.hotkeys,
     this.soundFiles = const SystemSoundFiles(),
     this.soundPlayer,
-  });
+    DeviceKeyStore? deviceKey,
+  }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey);
 
   final SessionStore store;
+
+  /// Null keeps this device's key in memory only.
+  final DeviceKeys? _deviceKeys;
+
+  /// Where the key of whoever signed in is. The server can change its mind about who that
+  /// is, but that does not change this.
+  DeviceKeyStore? _deviceKey;
 
   /// Every call goes through this, so that the microphone starts closed.
   final VoiceInput voice;
@@ -54,6 +64,7 @@ class AppModel extends ChangeNotifier {
   final Settings settings;
 
   bool isStarting = true;
+  bool _isSigningOut = false;
 
   /// Whether the key store holds a session.
   bool _isSaved = false;
@@ -148,16 +159,19 @@ class AppModel extends ChangeNotifier {
       connectLive: () => connectLive(address, token),
       voice: voice,
       onEnded: _onEnded,
+      deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
     );
     opened.start();
   }
 
   void _onEnded(SessionEnd end) {
+    // The server may say so before it answers, and the person asked for more than that.
+    if (_isSigningOut) return;
     if (end case SessionEnd.deleted || SessionEnd.deletedElsewhere) {
       CallVolumes.forget(settings);
     }
     unawaited(
-      _close(switch (end) {
+      _close(isByPerson: end == SessionEnd.deleted, switch (end) {
         SessionEnd.signedOut => 'You were signed out. Sign in to go on.',
         SessionEnd.deleted =>
           'Your account was deleted. Removing your messages and files can take '
@@ -172,13 +186,16 @@ class AppModel extends ChangeNotifier {
     final api = session?.api;
     // This device forgets the session whatever the answer is.
     api?.onSignedOut = null;
+    _isSigningOut = true;
     var hasEnded = true;
     try {
       await api?.signOut();
     } on ApiException catch (error) {
       hasEnded = error.problem == ApiProblem.signedOut;
+    } finally {
+      _isSigningOut = false;
     }
-    final isErased = await _close(null);
+    final isErased = await _close(null, isByPerson: true);
     if (!hasEnded && !isErased) {
       notice =
           'The server could not be reached, and the session could not be erased '
@@ -188,14 +205,22 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  /// Answers whether no session is left on this device.
-  Future<bool> _close(String? reason) async {
+  /// Answers whether no session is left on this device. Only the person can end it for
+  /// good, so only then does the device forget its key.
+  Future<bool> _close(String? reason, {required bool isByPerson}) async {
     final closing = session;
     if (closing == null) return true;
     session = null;
     notice = reason;
     notifyListeners();
     closing.dispose();
+    if (isByPerson && !await _eraseDeviceKey()) {
+      notice = [
+        ?reason,
+        "This device's key could not be erased from the system's key store.",
+      ].join(' ');
+      notifyListeners();
+    }
     try {
       await store.clear();
       _isSaved = false;
@@ -203,6 +228,16 @@ class AppModel extends ChangeNotifier {
       // Nothing to erase if it was never saved.
     }
     return !_isSaved;
+  }
+
+  /// Answers whether this device has no key of that account any more.
+  Future<bool> _eraseDeviceKey() async {
+    try {
+      await _deviceKey?.clear();
+      return true;
+    } on DeviceKeyStoreException {
+      return false;
+    }
   }
 
   void dismissNotice() {

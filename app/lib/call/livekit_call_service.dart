@@ -485,6 +485,18 @@ class LiveKitCallService implements CallService {
       .expand((person) => person.trackPublications.values)
       .forEach(_receive);
 
+  Future<void> _subscribe(RemoteTrackPublication publication) async {
+    final owner = _encryption?.ownerOf(publication);
+    // A whisper can end while its track is on the way. The track then got no keys, and
+    // would never get those of the next one.
+    if (Whisper.isName(publication.name) &&
+        owner != null &&
+        owner != publication.name) {
+      await publication.unsubscribe();
+    }
+    await publication.subscribe();
+  }
+
   void _receive(RemoteTrackPublication publication) {
     final isWanted = Whisper.isName(publication.name)
         ? publication.source == TrackSource.microphone &&
@@ -496,7 +508,7 @@ class LiveKitCallService implements CallService {
         : publication.source == TrackSource.microphone ||
               publication.source == TrackSource.screenShareVideo;
     if (isWanted && publication.encryptionType != EncryptionType.kNone) {
-      unawaited(publication.subscribe());
+      unawaited(_subscribe(publication));
     }
     _refresh();
   }
