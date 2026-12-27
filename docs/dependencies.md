@@ -27,6 +27,8 @@ would warn us.
 | str0m | 0.26.0 | MIT or Apache 2.0 | None found | Receives the stream from OBS in the share part, on this computer only. LiveKit's kit can't give us frames without decoding them |
 | str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |
 | rcgen | 0.14.12 | MIT or Apache 2.0 | None found | Makes the certificate for that connection. Uses `ring`, which the Rust kit already brings in |
+| socket2 | 0.6 | MIT or Apache 2.0 | None found | On Windows, keeps other programs off the port for OBS. The Rust kit already uses it |
+| windows-sys | 0.61.2 | MIT or Apache 2.0 | None found | Microsoft's own list of Windows calls, for the pipes, the port and the memory of the share part. The Rust kit already uses it |
 | subtle | 2.6.1 | BSD 3-Clause | None found | Compares the password from OBS in constant time |
 | rand (Rust) | 0.9 | MIT or Apache 2.0 | None found | Overwrites old keys in the share part. The Rust kit already uses it |
 | OpenMLS | 0.10.0 | MIT | Five in its own changelog, all fixed by this version | [Decision 0002](decisions/0002-call-keys-with-mls.md) |

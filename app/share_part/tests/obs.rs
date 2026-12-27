@@ -523,10 +523,22 @@ fn can_be_read(part: u32) -> bool {
 
 #[cfg(target_os = "windows")]
 fn can_be_read(part: u32) -> bool {
+    use std::ptr::{null, null_mut};
     use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Security::{AdjustTokenPrivileges, TOKEN_ADJUST_PRIVILEGES};
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_VM_READ, PROCESS_VM_WRITE, PROCESS_WRITE_DAC,
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_VM_READ, PROCESS_VM_WRITE,
+        PROCESS_WRITE_DAC,
     };
+    // An administrator can have the right to look into every process. Other programs of the
+    // same person don't, so give it up.
+    // SAFETY: the token is open while we use it, and nothing else is written.
+    unsafe {
+        let mut token = null_mut();
+        assert_ne!(OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &mut token), 0);
+        assert_ne!(AdjustTokenPrivileges(token, 1, null(), 0, null_mut(), null_mut()), 0);
+        CloseHandle(token);
+    }
     // SAFETY: each handle is closed once, if there is one.
     [PROCESS_VM_READ, PROCESS_VM_WRITE, PROCESS_WRITE_DAC].into_iter().any(|right| unsafe {
         let process = OpenProcess(right, 0, part);
