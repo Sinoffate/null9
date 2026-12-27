@@ -73,6 +73,13 @@ class Settings extends ChangeNotifier {
     _changed();
   }
 
+  static const _roleColours = 'look.role_colors';
+
+  /// Whether names have the colour of the person's role.
+  bool get showsRoleColours => choice<bool>(_roleColours) ?? true;
+  set showsRoleColours(bool shows) =>
+      setChoice(_roleColours, shows ? null : false);
+
   /// The themes that the person saved, oldest first.
   List<Look> get themes => _themes;
 

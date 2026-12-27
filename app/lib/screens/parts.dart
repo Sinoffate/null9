@@ -116,6 +116,8 @@ class LabelledField extends StatelessWidget {
     required this.label,
     required this.controller,
     this.hint,
+    this.help,
+    this.button,
     this.isSecret = false,
     this.isEnabled = true,
     this.autofocus = false,
@@ -128,6 +130,12 @@ class LabelledField extends StatelessWidget {
   final String label;
   final TextEditingController controller;
   final String? hint;
+
+  /// Shown under the field.
+  final String? help;
+
+  /// Shown at the end of the field.
+  final Widget? button;
   final bool isSecret;
   final bool isEnabled;
   final bool autofocus;
@@ -160,7 +168,12 @@ class LabelledField extends StatelessWidget {
               : TextInputAction.done,
           onChanged: onChanged,
           onSubmitted: onSubmitted == null ? null : (_) => onSubmitted!(),
-          decoration: InputDecoration(hintText: hint),
+          decoration: InputDecoration(
+            hintText: hint,
+            helperText: help,
+            helperMaxLines: 5,
+            suffixIcon: button,
+          ),
         ),
       ),
     ],

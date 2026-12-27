@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../permissions/ranks.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'message_tile.dart';
@@ -69,6 +70,9 @@ class _ThreadsViewState extends State<ThreadsView> {
       child: MessageFrame(
         authorId: root.authorId,
         name: root.authorId == _session.account.id ? 'You' : root.authorName,
+        nameColour: palette.roleOnMain(
+          _session.colourRoleOf(root.authorId)?.color,
+        ),
         time: root.createdAt,
         detail: 'in ${channel?.name ?? 'a channel that is gone'}',
         trailing: IconButton(

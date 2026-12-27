@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import '../api/models.dart';
 import 'models.dart';
 
@@ -20,7 +22,8 @@ abstract interface class PermissionApi {
   Future<List<ReadyMadeRole>> readyMadeRoles();
 
   /// [expected] is what the role allowed before [permissions] was worked out.
-  /// Fails with a conflict if it allows something else by now.
+  /// Fails with a conflict if it allows something else by now. [color] is null to
+  /// leave the colour as it is, and holds null to take it away.
   Future<void> updateRole(
     String serverId,
     String roleId, {
@@ -28,6 +31,7 @@ abstract interface class PermissionApi {
     Set<String>? permissions,
     Set<String>? expected,
     int? position,
+    ({Color? to})? color,
   });
   Future<void> deleteRole(String serverId, String roleId);
   Future<void> setMemberRole(

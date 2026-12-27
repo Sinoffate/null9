@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")"
 
+lk_server=$(sed -n 's/^ *image: \(livekit.*\)/\1/p' compose.yaml)
 lk_image=livekit/livekit-cli:v3.0.2@sha256:c9b4ac38e81d7eecb261ae7854e53750e1519e1d3f16239d56f4fadd25f8620c
 
 if [ -e .env ] || [ -e secrets ] || [ -e files ] || [ -e settings.env ]; then
@@ -34,7 +35,17 @@ passed=false
 clean_up() {
     [ "$passed" = true ] || docker compose logs --tail 100 >&2 || true
     docker compose down --volumes --rmi local >/dev/null 2>&1 || true
+    twins del || true
     rm -rf .env secrets files settings.env "$work"
+}
+# Two network interfaces with one address, which nothing else uses.
+twins() {
+    # shellcheck disable=SC2016
+    docker run --rm --network host --cap-add NET_ADMIN --entrypoint sh "$lk_server" -c '
+        for name in null9-twin-a null9-twin-b; do
+            ip link "$0" "$name" type bridge || exit 1
+            [ "$0" = del ] || { ip addr add 192.0.2.10/32 dev "$name" && ip link set "$name" up; } || exit 1
+        done' "$1" 2>/dev/null
 }
 trap clean_up EXIT
 trap 'exit 1' INT TERM
@@ -122,7 +133,8 @@ if [ -n "$(./setup.sh machine.example.ts.net 100.99.0.5 2>&1 >/dev/null)" ]; the
 fi
 echo "ok: setup warns about addresses that only work nearby"
 
-if ! ./setup.sh localhost < /dev/null | grep -q NULL9_HOST_CONTACT || [ -e settings.env ]; then
+first=$(./setup.sh localhost < /dev/null)
+if ! echo "$first" | grep -q NULL9_HOST_CONTACT || [ -e settings.env ]; then
     echo "FAIL: setup.sh did not say that a contact is missing" >&2
     exit 1
 fi
@@ -136,6 +148,10 @@ if ./setup.sh localhost < /dev/null | grep -q NULL9_HOST_CONTACT || [ "$answers"
     echo "FAIL: setup.sh did not keep the answers" >&2
     exit 1
 fi
+# Unraid can give a second interface the machine's own address. The media server must still
+# start.
+docker pull -q "$lk_server" >/dev/null
+twins add || { echo "FAIL: could not add two interfaces with one address" >&2; exit 1; }
 docker compose up -d --build --quiet-pull --wait --wait-timeout 120
 
 # "localhost" gets a certificate from Caddy's own test authority.
@@ -147,12 +163,12 @@ until docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/
     [ "$tries" -lt 30 ] || { echo "FAIL: the server did not start in 30 seconds" >&2; exit 1; }
     sleep 1
 done
-echo "ok: starts with HTTPS"
+echo "ok: starts with HTTPS, also when two network interfaces have the same address"
 
 curl -s --cacert "$work/ca.crt" "https://$site/api/v1/about" | NAME=$name CONTACT=$contact python3 -Ic '
 import json, os, sys
 about = json.load(sys.stdin)
-wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None}
+wanted = {"host_name": os.environ["NAME"], "host_contact": os.environ["CONTACT"], "youngest_age": 18, "privacy_url": None, "needs_setup": True}
 if about != wanted:
     sys.exit(f"FAIL: expected {wanted}, got {about}")
 '
@@ -163,16 +179,22 @@ expect "joining needs a token" 401 "https://$site/rtc/validate?access_token=not-
 
 keys_before=$(cat secrets/livekit-keys.yaml)
 signing_key=$(cat secrets/call-signing-key)
-./setup.sh localhost >/dev/null
-if [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ] || [ "$signing_key" != "$(cat secrets/call-signing-key)" ]; then
+setup_code=$(cat secrets/setup-code)
+if ./setup.sh localhost | grep -q "$setup_code" || [ "$setup_code" != "$(cat secrets/setup-code)" ] ||
+    [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ] || [ "$signing_key" != "$(cat secrets/call-signing-key)" ]; then
     echo "FAIL: setup.sh replaced the keys" >&2
     exit 1
 fi
 echo "ok: running setup again keeps the keys"
 
-# As on a server from before calls had a signing key.
+# As on a server from before calls had a signing key and setup had a code.
 mv secrets/call-signing-key "$work/signing-key"
-./setup.sh localhost >/dev/null
+mv secrets/setup-code "$work/setup-code"
+if ./setup.sh localhost | grep -q 'setup code' || [ ! -s secrets/setup-code ]; then
+    echo "FAIL: setup.sh should add a setup code to an older server without a word" >&2
+    exit 1
+fi
+mv "$work/setup-code" secrets/setup-code
 added=$(cat secrets/call-signing-key)
 if ! printf %s "$added" | grep -Eqx '[0-9a-f]{64}' || [ "$added" = "$signing_key" ] ||
     [ "$(stat -c '%a %u' secrets/call-signing-key)" != "600 $(stat -c %u secrets/livekit-keys.yaml)" ] ||
@@ -188,7 +210,26 @@ fi
 echo "ok: the server gets a signing key for calls, and setup adds a missing one"
 
 password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
-echo "$password" | docker compose exec -T server /null9-server create-admin tester
+set_up() {
+    curl -s --cacert "$work/ca.crt" -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+        -d "{\"code\":\"$1\",\"username\":\"$2\",\"password\":\"$password\"}" "https://$site/api/v1/setup"
+}
+if ! printf %s "$setup_code" | grep -Eqx '([0-9a-f]{4}-){4}[0-9a-f]{4}' ||
+    [ "$(stat -c '%a %u' secrets/setup-code)" != "600 $(stat -c %u secrets/livekit-keys.yaml)" ]; then
+    echo "FAIL: setup.sh did not make a private setup code" >&2
+    exit 1
+fi
+wrong=$(set_up 0000-0000-0000-0000-0000 stranger) right=$(set_up "$setup_code" tester)
+again=$(set_up "$setup_code" stranger)
+if [ "$wrong $right $again" != "403 201 409" ]; then
+    echo "FAIL: the setup code should make the first account only: $wrong $right $again" >&2
+    exit 1
+fi
+if docker compose logs | grep -q "$setup_code"; then
+    echo "FAIL: the setup code is in the logs" >&2
+    exit 1
+fi
+echo "ok: only the setup code makes the first account, and only once"
 sign_in
 server=$(api POST /servers id '{"name":"Test"}')
 channel=$(api POST "/servers/$server/channels" id '{"name":"lobby","kind":"voice"}')

@@ -101,6 +101,13 @@ move with buttons, so ordering works by keyboard.
 | Which roles the viewer may change | The viewer's highest role |
 | Permissions for the whole server | What the role has, and what the viewer may give |
 
+![Choosing the colour of a role](desktop-role-color.png)
+
+A role can have a colour, which names of the people who have it are written in. Whoever
+may change the role picks a ready-made colour, one of their own, or none. None of the
+ready-made ones is close to the yellow of talking or the coral of warnings. An example
+shows a name on a dark and on a light theme. The role that everyone has cannot have one.
+
 ## Acting on one person
 
 ![The menu for one person on desktop](desktop-person-menu.png)

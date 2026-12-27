@@ -51,6 +51,29 @@ void main() {
     expect(all[1].volume, 0.5);
   });
 
+  test('a share part is never someone in the call', () {
+    final all = people([me, _sender('2:b'), _sender('2:b:share')]);
+    expect(all.map((one) => one.id), ['1:a', '2:b', '3:c']);
+
+    final silent = Sender(
+      identity: '3:c:share',
+      name: '',
+      isMe: false,
+      isMuted: true,
+      tracks: const [],
+    );
+    final mal = people([me, silent]).last;
+    expect(mal.isConnected, isFalse);
+    expect(mal.isEncrypted, isFalse);
+  });
+
+  test('sound that uses the keys of a person is shown for them', () {
+    final all = people([me, _sender('2:b:share', keys: '3:c')]);
+    final mal = all.singleWhere((one) => one.id == '3:c');
+    expect(mal.isConnected, isTrue);
+    expect(mal.isEncrypted, isTrue);
+  });
+
   test('device keys follow the keys, not the media server', () {
     final all = people(
       [me, _sender('3:c', keys: '2:b'), _sender('4:d')],

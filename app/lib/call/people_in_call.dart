@@ -1,4 +1,5 @@
 import 'call_service.dart';
+import 'share_connection.dart';
 
 /// What someone sends. The media server can mark anything as a soundboard, so
 /// [isSoundboard] must never decide whether something is played.
@@ -36,6 +37,8 @@ class Sender {
 /// Sound belongs to the person whose keys it uses, because only they can have sent it.
 /// [nameOf] gives someone's name on the Null9 server. It is null in a test call, which has
 /// no such server. [deviceKeys] has the public key of each device in the keys.
+///
+/// A connection that only sends what a device shares is not someone in the call.
 List<CallPerson> peopleInCall({
   required String me,
   required Iterable<Sender> senders,
@@ -51,7 +54,7 @@ List<CallPerson> peopleInCall({
       if (sender.isMe) me else for (final track in sender.tracks) track.owner,
     };
     for (final id in owners.isEmpty ? {sender.identity} : owners) {
-      (sentBy[id] ??= []).add(sender);
+      if (!isShareConnection(id)) (sentBy[id] ??= []).add(sender);
     }
   }
   return [

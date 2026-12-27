@@ -12,6 +12,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'media_gate.dart';
 import 'media_keys.dart';
 import 'readable.dart';
+import 'share_connection.dart';
 import 'whisper_agreement.dart';
 
 /// Encrypts everything sent, decrypts everything received, and checks both.
@@ -279,7 +280,11 @@ class CallEncryption extends E2EEManager {
     // The server may never say that what this receiver carried before has ended.
     if (cryptor.track case final old? when old != track) _close(old);
     _received[event.publication] = track;
-    final right = _keysFor(event);
+    // A share can never pass for a voice. Its key is only for pictures.
+    final mayOpen =
+        !isShareConnection(event.participant.identity) ||
+        track is RemoteVideoTrack;
+    final right = mayOpen ? _keysFor(event) : null;
     final owner = _owners[track] = right?.name ?? event.participant.identity;
     _gate.add(track);
     cryptor.release();
@@ -291,6 +296,7 @@ class CallEncryption extends E2EEManager {
         _incoming[receiver] == cryptor &&
         _received[event.publication] == track;
 
+    if (!mayOpen && keys == null) return;
     if (keys != null) {
       final before = cryptor.keys;
       cryptor.keys = right?.keys;
