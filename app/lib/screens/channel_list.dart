@@ -11,6 +11,7 @@ import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/models.dart';
+import '../permissions/navigation.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
@@ -20,6 +21,7 @@ import '../theme/palette.dart';
 import 'arrange_channels.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
+import 'channel_settings.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
 import 'trust_sign.dart';
@@ -285,16 +287,23 @@ class _ChannelListState extends State<ChannelList> {
       Group? group,
     ) => [
       if (channel.may('manage_channels')) ...[
+        (
+          'Settings for ${channel.name}',
+          () => unawaited(
+            showChannelSettings(
+              context,
+              session,
+              channel,
+              open: ServerNavigation.of(context),
+            ),
+          ),
+        ),
         ...arrangers(Place.channel(channel.id), channel.name),
         if (server.groups.isNotEmpty)
           (
             'Move ${channel.name} to a group',
             () => _arrange((it) => it.chooseGroup(channel)),
           ),
-        (
-          'Change the look of ${channel.name}',
-          () => unawaited(showChannelLook(context, session, channel)),
-        ),
       ],
       ...makers(group),
       if (maySpace(group))

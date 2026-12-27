@@ -1,11 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../permissions/models.dart';
 import '../permissions/parts.dart';
 import '../permissions/role_colour.dart';
 import '../reactions/reaction_dialogs.dart';
-import '../state/session.dart';
 import '../theme/palette.dart';
 
 /// What stands before the name of a channel in the list. An emoji takes the place of the #
@@ -51,33 +49,29 @@ class ChannelIcon extends StatelessWidget {
   }
 }
 
-/// Has the person choose an emoji and a color for [channel].
-Future<void> showChannelLook(
-  BuildContext context,
-  Session session,
-  Channel channel,
-) => showDialog<void>(
-  context: context,
-  builder: (_) => _LookDialog(session: session, channel: channel),
-);
+/// The emoji of a channel and the color of its icon, each null for none.
+typedef ChannelLook = ({String? emoji, Color? color});
 
-class _LookDialog extends StatefulWidget {
-  const _LookDialog({required this.session, required this.channel});
+/// Chooses an emoji and a color for a channel, with an example of it in the list.
+class ChannelLookPicker extends StatelessWidget {
+  const ChannelLookPicker({
+    super.key,
+    required this.kind,
+    required this.name,
+    required this.value,
+    required this.onChanged,
+  });
 
-  final Session session;
-  final Channel channel;
+  final ChannelKind kind;
+  final String name;
+  final ChannelLook value;
+  final ValueChanged<ChannelLook> onChanged;
 
-  @override
-  State<_LookDialog> createState() => _LookDialogState();
-}
-
-class _LookDialogState extends State<_LookDialog> {
-  late String? _emoji = widget.channel.emoji;
-  late Color? _colour = widget.channel.color;
-
-  Future<void> _chooseEmoji() async {
+  Future<void> _chooseEmoji(BuildContext context) async {
     final emoji = await chooseEmoji(context, title: 'Choose an emoji');
-    if (emoji != null && mounted) setState(() => _emoji = emoji);
+    if (emoji != null && context.mounted) {
+      onChanged((emoji: emoji, color: value.color));
+    }
   }
 
   Widget _example(Palette palette) => Container(
@@ -89,10 +83,10 @@ class _LookDialogState extends State<_LookDialog> {
     child: Row(
       spacing: 8,
       children: [
-        ChannelIcon(kind: widget.channel.kind, emoji: _emoji, colour: _colour),
+        ChannelIcon(kind: kind, emoji: value.emoji, colour: value.color),
         Expanded(
           child: Text(
-            widget.channel.name,
+            name,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(fontSize: 16, color: palette.listText),
           ),
@@ -104,24 +98,17 @@ class _LookDialogState extends State<_LookDialog> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final isOther = _colour != null && !offeredColours.containsValue(_colour);
+    final (:emoji, :color) = value;
+    final isOther = color != null && !offeredColours.containsValue(color);
     Widget choice(String name, Color? colour) => ColourSwatch(
       name: name,
       colour: colour,
-      isPicked: _colour == colour,
-      onTap: () => setState(() => _colour = colour),
+      isPicked: color == colour,
+      onTap: () => onChanged((emoji: emoji, color: colour)),
     );
-    return ActionDialog(
-      session: widget.session,
-      title: 'Change the look of ${widget.channel.name}',
-      action: 'Save',
-      onAction: () async {
-        await widget.session.api.permissions.saveChannel(
-          widget.channel.id,
-          ChannelChange(look: (emoji: _emoji, color: _colour)),
-        );
-        await widget.session.reload();
-      },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
       children: [
         _example(palette),
         Wrap(
@@ -130,12 +117,12 @@ class _LookDialogState extends State<_LookDialog> {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             OutlinedButton(
-              onPressed: _chooseEmoji,
-              child: Text(_emoji == null ? 'Add an emoji' : 'Change the emoji'),
+              onPressed: () => _chooseEmoji(context),
+              child: Text(emoji == null ? 'Add an emoji' : 'Change the emoji'),
             ),
-            if (_emoji != null)
+            if (emoji != null)
               TextButton(
-                onPressed: () => setState(() => _emoji = null),
+                onPressed: () => onChanged((emoji: null, color: color)),
                 child: const Text('Remove the emoji'),
               ),
           ],
@@ -152,17 +139,14 @@ class _LookDialogState extends State<_LookDialog> {
                 choice('No color', null),
                 for (final MapEntry(:key, :value) in offeredColours.entries)
                   choice(key, value),
-                if (isOther) choice('Another color', _colour),
+                if (isOther) choice('Another color', color),
               ],
             ),
           ],
         ),
         Muted(
           [
-            if (widget.channel.kind == ChannelKind.text &&
-                _emoji != null &&
-                _colour != null)
-              'The emoji takes the place of the # sign, so the color does not show.',
+            if (kind == ChannelKind.text && emoji != null && color != null) 'The emoji takes the place of the # sign, so the color does not show.',
             if (!palette.showsChannelLooks) 'You turned these off for yourself, under "Look" in the settings.',
             'Everyone who can see the channel sees this.',
           ].join(' '),
