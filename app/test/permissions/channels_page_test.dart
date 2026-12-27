@@ -350,6 +350,14 @@ void main() {
         entry.subject.id: [entry.allow, entry.deny],
     };
 
+    testDesktop('is ready for a name at once', (tester) async {
+      await start(tester);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText).last).focusNode,
+        FocusManager.instance.primaryFocus,
+      );
+    });
+
     testDesktop('keeps the choices out of the way until asked', (tester) async {
       await start(tester);
       expect(find.text('Everyone can see it and join it'), findsOneWidget);
