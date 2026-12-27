@@ -73,6 +73,8 @@ The first version of the app, for testing calls between a few people.
   stay smooth. The result stays on your device.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
+- See how the connection of a stream does, and who watches it: hold the mouse over the icon
+  above the picture, or press it. It also says what to look at when a stream stutters.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say
