@@ -135,6 +135,10 @@ class SharePart implements KeyHolder {
   /// How long it may take to confirm.
   static const _patience = Duration(seconds: 1);
 
+  /// How long it may take to give its first answer. Loading it from a slow disk can take
+  /// seconds. It has no key before that.
+  static const _starting = Duration(seconds: 10);
+
   /// How long it may take to leave the call. By then it sends nothing.
   static const _goodbye = Duration(seconds: 2);
 
@@ -151,6 +155,7 @@ class SharePart implements KeyHolder {
   Timer? _leaving;
   ShareEnd? _why;
   int _count = 0;
+  bool _hasAnswered = false;
 
   Stream<ShareReport> get reports => _reports.stream;
 
@@ -207,9 +212,21 @@ class SharePart implements KeyHolder {
     }
     final n = ++_count;
     final done = Completer<void>();
-    _waiting[n] = (done: done, timer: Timer(_patience, _end));
+    _waiting[n] = (done: done, timer: _wait());
     _program.stdin.writeln(jsonEncode({'n': n, 'do': command}));
     return done.future;
+  }
+
+  Timer _wait() => Timer(_hasAnswered ? _patience : _starting, _end);
+
+  /// It runs now, so what it has not confirmed yet has to come as fast as anything later.
+  void _answered() {
+    if (_hasAnswered) return;
+    _hasAnswered = true;
+    _waiting.updateAll((_, waiting) {
+      waiting.timer.cancel();
+      return (done: waiting.done, timer: _wait());
+    });
   }
 
   void _hear(List<int> bytes) {
@@ -236,6 +253,7 @@ class SharePart implements KeyHolder {
         final waiting = _waiting.remove(n);
         waiting?.timer.cancel();
         waiting?.done.complete();
+        _answered();
         return waiting != null;
       case {
             'is': 'chosen',

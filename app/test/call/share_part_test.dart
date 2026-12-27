@@ -113,6 +113,8 @@ void main() {
 
   test('ends a program that does not confirm in time', () {
     run((time) {
+      part.useSlot(null);
+      time.flushMicrotasks();
       program.answers = false;
       var isDone = false;
       ShareEnd? end;
@@ -123,6 +125,33 @@ void main() {
       // Nothing is sent any more, so whoever waited can go on.
       expect(isDone, isTrue);
       expect(end, ShareEnd.crashed);
+    });
+  });
+
+  test('gives the program time to start', () {
+    run((time) {
+      program.answers = false;
+      part.choose('a:b:share', _limits);
+      time.elapse(const Duration(seconds: 9));
+      expect(program.wasKilled, isFalse);
+
+      // From its first answer on, it has to be as quick as ever.
+      program.say({'is': 'done', 'n': 1});
+      time.elapse(const Duration(milliseconds: 900));
+      expect(program.wasKilled, isFalse);
+      time.elapse(const Duration(milliseconds: 200));
+      expect(program.wasKilled, isTrue);
+    });
+  });
+
+  test('ends a program that never starts to answer', () {
+    run((time) {
+      program.answers = false;
+      ShareEnd? why;
+      part.ended.then((end) => why = end);
+      time.elapse(const Duration(seconds: 12));
+      expect(program.wasKilled, isTrue);
+      expect(why, ShareEnd.crashed);
     });
   });
 
