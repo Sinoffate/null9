@@ -771,6 +771,19 @@ void main() {
       });
     });
 
+    test('are not joined again after signing out', () {
+      onFakeClock((wait) {
+        join(wait);
+        calls.state.value = takenOut;
+        wait();
+        final leaves = calls.leaveCount;
+        session.dispose();
+        wait(2);
+        expect(asked(), 1);
+        expect(calls.leaveCount, leaves);
+      });
+    });
+
     test('are asked for once more when that happened while joining', () {
       onFakeClock((wait) {
         final hold = calls.holdJoin = Completer();
