@@ -332,7 +332,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       : const SizedBox.shrink();
 
   Future<void> _startStream() async {
-    final stream = await startStream(context, _session);
+    final stream = await startStream(context, _session, widget.settings);
     if (stream != null && mounted) _openStream(stream);
   }
 

@@ -92,6 +92,8 @@ class LiveKitCallService implements CallService {
     watching: watching,
     support: shareSupport,
     sharePart: _sharePart,
+    hasBuiltInNoiseRemoval: () =>
+        _microphone?.hasBuiltInNoiseRemoval ?? noiseRemoval.isBuiltIn,
   );
 
   /// The program that shares under Wayland, if the app comes with it.
@@ -888,12 +890,16 @@ class LiveKitCallService implements CallService {
   /// the strong one.
   Future<void> _applyNoiseRemoval() async {
     final microphone = _microphone;
-    if (microphone == null) await _shareSound?.followNoiseRemoval();
+    if (microphone == null) {
+      await _shareSound?.followNoiseRemoval();
+      await streaming.followNoiseRemoval();
+    }
     if (microphone == null || _isReopening) return;
     if (microphone.hasBuiltInNoiseRemoval == noiseRemoval.isBuiltIn) return;
     _isReopening = true;
     try {
       await _shareSound?.pause();
+      await streaming.pauseSound();
       await _stopLevel?.call();
       _stopLevel = null;
       await microphone.setBuiltInNoiseRemoval(noiseRemoval.isBuiltIn);
@@ -902,6 +908,7 @@ class LiveKitCallService implements CallService {
     } finally {
       _isReopening = false;
       unawaited(_shareSound?.followNoiseRemoval());
+      unawaited(streaming.followNoiseRemoval());
     }
     if (_microphone != microphone) {
       // The call ended or a moderator muted them meanwhile, so nothing else closes

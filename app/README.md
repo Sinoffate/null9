@@ -305,8 +305,8 @@ with `null9-server create-admin ann` first.
   It needs the same as `private_call_test.dart`, and a screen of 1920 by 1080 with something
   that moves. All of it signs up more people than a Null9 server allows at once, so parts of
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
-- `stream_test.dart` streams without joining voice, and joins and leaves voice meanwhile. It
-  needs the same as `watch_share_test.dart`.
+- `stream_test.dart` streams without joining voice, with and without sound, and joins and
+  leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
   picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
   the packets, which needs root and `iptables`.

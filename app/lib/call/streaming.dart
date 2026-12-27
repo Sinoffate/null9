@@ -15,9 +15,10 @@ abstract interface class StreamServer {
   /// Says that this device streams from now on. Throws a [CallException] if it may not.
   Future<StreamPlace> begin();
 
-  /// Asks for a connection that only sends a picture. Null if there is none right now.
-  /// Throws a [CallException] if this person may not share there.
-  Future<SharePlace?> askForPlace();
+  /// Asks for a connection that only sends a picture, and with [withSound] its sound if
+  /// this person may speak there. Null if there is none right now. Throws a
+  /// [CallException] if this person may not share there.
+  Future<SharePlace?> askForPlace({required bool withSound});
 }
 
 /// Sends this device's screen without being in a call, or beside it. See
@@ -34,6 +35,7 @@ abstract interface class Streaming {
     required int frameRate,
     int? height,
     int? maxKbps,
+    bool withSound = false,
   });
 
   Future<void> stop();
@@ -60,6 +62,8 @@ class StreamState {
     this.channelId,
     this.streamId,
     this.isEncrypted = false,
+    this.hasSound = false,
+    this.soundNotice,
     this.notice,
   });
 
@@ -74,13 +78,19 @@ class StreamState {
   /// Whether everything that goes out is encrypted. Without viewers nothing does.
   final bool isEncrypted;
 
+  /// Whether the sound goes along.
+  final bool hasSound;
+
+  /// Why the sound that the person wanted is not there, while the stream goes on.
+  final String? soundNotice;
+
   /// Why the last stream ended by itself. Null once there is another one.
   final String? notice;
 
   bool get isOn => phase != StreamPhase.off;
 
-  (Object?, Object?, Object?, Object?, Object?) get _all =>
-      (phase, channelId, streamId, isEncrypted, notice);
+  (Object?, Object?, Object?, Object?, Object?, Object?, Object?) get _all =>
+      (phase, channelId, streamId, isEncrypted, hasSound, soundNotice, notice);
   @override
   bool operator ==(Object other) => other is StreamState && other._all == _all;
   @override

@@ -42,6 +42,7 @@ class ShareDialog extends StatefulWidget {
     this.limitsInWords,
     this.channelName,
     this.startsWithSound,
+    this.maySpeak,
     this.sendTest,
     this.title = 'Share your screen',
     this.button,
@@ -60,6 +61,9 @@ class ShareDialog extends StatefulWidget {
 
   /// Whether the sound is on at first. Null in a test call, which can't share it.
   final bool? startsWithSound;
+
+  /// Whether the person may send sound there. Null for the call that they are in.
+  final bool? maySpeak;
 
   /// Null where there is no Null9 server to test the upload with.
   final SendTest? sendTest;
@@ -196,7 +200,7 @@ class _ShareDialogState extends State<ShareDialog> {
   bool get _offersSound =>
       widget.startsWithSound != null &&
       widget.calls.shareSupport.sound &&
-      widget.calls.state.value.maySpeak;
+      (widget.maySpeak ?? widget.calls.state.value.maySpeak);
 
   String get _aboutSound {
     final onlyProgram =

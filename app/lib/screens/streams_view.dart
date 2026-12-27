@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../api/null9_api.dart';
 import '../call/watching.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 import '../state/streams.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
@@ -29,7 +30,11 @@ List<Channel> channelsToStreamIn(Session session) {
 }
 
 /// Asks what to stream, and where. Answers with the stream once it has begun.
-Future<Message?> startStream(BuildContext context, Session session) async {
+Future<Message?> startStream(
+  BuildContext context,
+  Session session,
+  Settings settings,
+) async {
   final channels = channelsToStreamIn(session);
   final server = session.server;
   if (channels.isEmpty || server == null) return null;
@@ -46,6 +51,11 @@ Future<Message?> startStream(BuildContext context, Session session) async {
           limits: Session.shareLimitsOf(server.screenLimits),
           limitsInWords: limitsInWords(server.screenLimits),
           sendTest: session.api.testUpload,
+          // The program that shares under Wayland sends no sound outside a call yet.
+          startsWithSound: session.calls.shareSupport.desktopOffers
+              ? null
+              : sharesSound(settings),
+          maySpeak: channel.may('speak'),
           title: 'Start a stream',
           button: 'Start streaming',
           header: _About(
@@ -61,6 +71,7 @@ Future<Message?> startStream(BuildContext context, Session session) async {
       ),
     );
     if (choice == null || !context.mounted) return null;
+    rememberSound(settings, withSound: choice.withSound);
     Message? made;
     await attemptCall(context, () async {
       made = await session.startStream(
@@ -70,6 +81,7 @@ Future<Message?> startStream(BuildContext context, Session session) async {
         frameRate: choice.frameRate,
         height: choice.height,
         maxKbps: choice.maxKbps,
+        withSound: choice.withSound ?? false,
       );
     });
     return made;
