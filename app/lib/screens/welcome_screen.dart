@@ -10,7 +10,7 @@ import '../updates/updates_view.dart';
 import 'host_panel.dart';
 import 'parts.dart';
 
-/// Signing in, or making an account with an invite.
+/// Signing in, or making an account: with an invite, or as the first on a new server.
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key, required this.app});
 
@@ -68,8 +68,8 @@ class WelcomeScreen extends StatelessWidget {
 }
 
 /// Making an account takes two steps, because only the invite says which server to ask who
-/// runs it.
-enum _Step { signIn, invite, register }
+/// runs it. A server without accounts leads to [setUp] instead, from either way in.
+enum _Step { signIn, invite, register, setUp }
 
 class _Form extends StatefulWidget {
   const _Form({required this.app});
@@ -83,6 +83,7 @@ class _Form extends StatefulWidget {
 class _FormState extends State<_Form> {
   final _address = TextEditingController();
   final _invite = TextEditingController();
+  final _code = TextEditingController();
   final _displayName = TextEditingController();
   final _username = TextEditingController();
   final _password = TextEditingController();
@@ -91,6 +92,11 @@ class _FormState extends State<_Form> {
   /// What the invite led to. Set in the last step.
   Invitation? _invitation;
   HostInfo _host = HostInfo.nothing;
+
+  /// The server without accounts, and the step that led to it. Set in [_Step.setUp].
+  ServerAddress? _newServer;
+  _Step _cameFrom = _Step.signIn;
+  bool _showsPassword = false;
   bool _isBusy = false;
   String? _problem;
 
@@ -99,6 +105,7 @@ class _FormState extends State<_Form> {
     for (final field in [
       _address,
       _invite,
+      _code,
       _displayName,
       _username,
       _password,
@@ -118,20 +125,46 @@ class _FormState extends State<_Form> {
       final username = _username.text.trim().toLowerCase();
       switch (_step) {
         case _Step.signIn:
-          await widget.app.signIn(
-            ServerAddress.parse(_address.text),
-            username: username,
-            password: _password.text,
-          );
+          final address = ServerAddress.parse(_address.text);
+          // Asked first, so that a new server gets no password before its owner knows.
+          if ((await widget.app.about(address)).needsSetup) {
+            _startSetup(address);
+          } else {
+            await widget.app.signIn(
+              address,
+              username: username,
+              password: _password.text,
+            );
+          }
         case _Step.invite:
           final invitation = Invitation.parse(_invite.text);
           _host = await widget.app.about(invitation.address);
-          _invitation = invitation;
-          _step = _Step.register;
+          if (_host.needsSetup) {
+            _code.text = invitation.code;
+            _startSetup(invitation.address);
+          } else {
+            _invitation = invitation;
+            _step = _Step.register;
+          }
         case _Step.register:
           final displayName = _displayName.text.trim();
           await widget.app.register(
             _invitation!,
+            username: username,
+            password: _password.text,
+            displayName: displayName.isEmpty ? null : displayName,
+          );
+        case _Step.setUp:
+          if (_password.text.runes.length < 10) {
+            throw const FormatException(
+              'The password needs at least 10 characters.',
+            );
+          }
+          final displayName = _displayName.text.trim();
+          await widget.app.setUp(
+            _newServer!,
+            // Whoever pastes `address#code` means the code.
+            code: _code.text.split('#').last.trim(),
             username: username,
             password: _password.text,
             displayName: displayName.isEmpty ? null : displayName,
@@ -141,8 +174,20 @@ class _FormState extends State<_Form> {
       _problem = error.message;
     } on ApiException catch (error) {
       _problem = error.message;
+      if (_step == _Step.setUp && error.problem == ApiProblem.conflict) {
+        // Someone else was first, so this one has to sign in like everybody.
+        _address.text = '$_newServer';
+        _step = _Step.signIn;
+      }
     }
     if (mounted) setState(() => _isBusy = false);
+  }
+
+  void _startSetup(ServerAddress address) {
+    _newServer = address;
+    _cameFrom = _step;
+    _showsPassword = false;
+    _step = _Step.setUp;
   }
 
   void _go(_Step step) => setState(() {
@@ -151,8 +196,19 @@ class _FormState extends State<_Form> {
   });
 
   List<Widget> _fields() {
-    final isNew = _step == _Step.register;
+    final isSetup = _step == _Step.setUp;
+    final isNew = isSetup || _step == _Step.register;
     return [
+      if (isSetup)
+        LabelledField(
+          key: const ValueKey('setup code'),
+          label: 'Setup code',
+          help:
+              'The setup script showed it. It is also in secrets/setup-code on '
+              'the server.',
+          controller: _code,
+          isEnabled: !_isBusy,
+        ),
       if (isNew)
         LabelledField(
           key: const ValueKey('display name'),
@@ -183,7 +239,21 @@ class _FormState extends State<_Form> {
         label: isNew ? 'Password, at least 10 characters' : 'Password',
         controller: _password,
         isEnabled: !_isBusy,
-        isSecret: true,
+        isSecret: !(isSetup && _showsPassword),
+        // Nobody else can reset the first password in the app, so a typing mistake
+        // would lock the owner out.
+        button: isSetup
+            ? IconButton(
+                icon: Icon(
+                  _showsPassword
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                ),
+                tooltip: _showsPassword ? 'Hide password' : 'Show password',
+                onPressed: () =>
+                    setState(() => _showsPassword = !_showsPassword),
+              )
+            : null,
         autofillHints: [
           isNew ? AutofillHints.newPassword : AutofillHints.password,
         ],
@@ -219,11 +289,19 @@ class _FormState extends State<_Form> {
         'Back',
         _Step.invite,
       ),
+      _Step.setUp => (
+        'Set up this server',
+        'Make account',
+        'Setting up…',
+        'Back',
+        _cameFrom,
+      ),
     };
+    final isSecondStep = _step == _Step.register || _step == _Step.setUp;
     return PopScope(
-      canPop: _step != _Step.register,
+      canPop: !isSecondStep,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && !_isBusy) _go(_Step.invite);
+        if (!didPop && !_isBusy) _go(otherStep);
       },
       child: AutofillGroup(
         child: Column(
@@ -235,13 +313,13 @@ class _FormState extends State<_Form> {
               title,
               key: ValueKey(_step),
               size: 34,
-              takesFocus: _step == _Step.register,
+              takesFocus: isSecondStep,
             ),
             if (widget.app.notice case final notice?) Note(text: notice),
             if (_step == _Step.invite) ...[
               LabelledField(
                 key: const ValueKey('invite'),
-                label: 'Invite',
+                label: 'Invite or setup code',
                 hint: 'voice.example.org#code',
                 controller: _invite,
                 isEnabled: !_isBusy,
@@ -256,6 +334,12 @@ class _FormState extends State<_Form> {
             ] else ...[
               if (_step == _Step.register)
                 HostPanel(info: _host, joining: '${_invitation!.address}'),
+              if (_step == _Step.setUp)
+                Text(
+                  '$_newServer is new and has no accounts yet. Yours will be the '
+                  'first. It can create servers and invite people.',
+                  style: const TextStyle(fontSize: 16, height: 1.5),
+                ),
               ..._fields(),
               ...problem,
             ],
@@ -275,9 +359,15 @@ class _FormState extends State<_Form> {
             ),
             if (_step != _Step.invite)
               Text(
-                'Whoever runs this server can read its text messages and see who '
-                'is in a call and when they talk. Calls are encrypted between the '
-                'people in them.',
+                _step == _Step.setUp
+                    ? 'You run this server, so you can read its text messages and '
+                          'see who is in a call and when they talk. Calls are '
+                          'encrypted between the people in them.\n\n'
+                          'Not your server? Ask the person who runs it to set it '
+                          'up first.'
+                    : 'Whoever runs this server can read its text messages and see '
+                          'who is in a call and when they talk. Calls are encrypted '
+                          'between the people in them.',
                 style: small,
               ),
             const _UpdatesButton(),

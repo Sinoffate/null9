@@ -638,6 +638,7 @@ mod tests {
             calls: Some(calls),
             files: None,
             about: Default::default(),
+            setup_code: None,
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());
