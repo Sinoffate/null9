@@ -19,7 +19,7 @@ use crate::{
     overrides::Place,
     permissions::Permissions,
     reactions::{self, Reaction},
-    text, threads,
+    streams, text, threads,
 };
 
 type State = axum::extract::State<App>;
@@ -53,6 +53,11 @@ pub struct Message {
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_reply_at: Option<OffsetDateTime>,
     pub last_reply_by: Option<Uuid>,
+    /// In a voice channel: the thread is the chat of a stream, and the body is its title.
+    pub is_stream: bool,
+    /// Empty while it is running.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub stream_ended_at: Option<OffsetDateTime>,
 }
 
 /// Selects `Message` from `messages m`. The arguments complete the query.
@@ -67,8 +72,10 @@ macro_rules! select_messages {
                  coalesce((SELECT json_agg(json_build_object('id', f.id, 'name', f.name,
                          'size', f.size) ORDER BY f.position)
                      FROM files f WHERE f.message_id = m.id), '[]') AS files,
-                 replies.last AS last_reply_at, replies.last_by AS last_reply_by
+                 replies.last AS last_reply_at, replies.last_by AS last_reply_by,
+                 st.message_id IS NOT NULL AS is_stream, st.ended_at AS stream_ended_at
              FROM messages m LEFT JOIN users u ON u.id = m.author_id
+             LEFT JOIN streams st ON st.message_id = m.id
              CROSS JOIN LATERAL (
                  SELECT count(*) AS count, max(r.created_at) AS last,
                      (array_agg(r.author_id ORDER BY r.seq DESC))[1] AS last_by
@@ -227,6 +234,11 @@ pub async fn by_ids(
     Ok(messages)
 }
 
+/// One that is certain to exist.
+pub async fn by_id(db: &mut PgConnection, id: Uuid, viewer: Uuid) -> Result<Message> {
+    by_ids(db, &[id], Some(viewer)).await?.pop().ok_or(Error::NotFound)
+}
+
 /// Finds a message in a channel that the person can see.
 pub async fn find_visible(
     db: &mut PgConnection,
@@ -271,8 +283,9 @@ pub async fn create(
         .bind(channel_id)
         .fetch_one(&mut *tx)
         .await?;
-    if kind != Kind::Text {
-        return Err(Error::Forbidden("Voice channels do not hold messages."));
+    // Only streams start a thread in a voice channel.
+    if kind != Kind::Text && body.thread_root_id.is_none() {
+        return Err(Error::Forbidden("Voice channels only hold the chats of streams."));
     }
     if let Some(root_id) = body.thread_root_id {
         let root: Option<(Option<Uuid>, bool)> = sqlx::query_as(
@@ -343,7 +356,7 @@ pub async fn create(
     Ok((StatusCode::CREATED, Json(message)))
 }
 
-const NONCE_USED: Error = Error::Conflict("That nonce was already used for another message.");
+pub const NONCE_USED: Error = Error::Conflict("That nonce was already used for another message.");
 
 /// Only the author can edit: nobody can put words in someone else's mouth.
 pub async fn update(
@@ -358,19 +371,25 @@ pub async fn update(
     if message.author_id != caller.user_id {
         return Err(Error::Forbidden("Only the author can edit a message."));
     }
-    text::message(&body.body, !message.files.is_empty())?;
+    let new = if message.is_stream {
+        streams::title(&body.body)?
+    } else {
+        text::message(&body.body, !message.files.is_empty())?.to_owned()
+    };
     access.require_in(message.channel_id, Permissions::SEND_MESSAGES)?;
     let changed = sqlx::query(
         "UPDATE messages SET body = $2, edited_at = now() WHERE id = $1 AND deleted_at IS NULL",
     )
     .bind(message_id)
-    .bind(&body.body)
+    .bind(&new)
     .execute(&mut *tx)
     .await?;
     if changed.rows_affected() == 0 {
         return Err(Error::NotFound);
     }
-    let mentioned = set_mentions(&mut tx, access.server_id, message_id, &body.body).await?;
+    // The title of a stream tells nobody.
+    let text = if message.is_stream { "" } else { &new };
+    let mentioned = set_mentions(&mut tx, access.server_id, message_id, text).await?;
     if let Some(root_id) = message.thread_root_id {
         let reply = threads::Reply { root_id, channel_id: message.channel_id, seq: message.seq };
         threads::follow(&mut tx, reply, &access, mentioned).await?;
@@ -394,6 +413,9 @@ pub async fn delete(
     let (message, access) = lock_message(&mut tx, message_id, caller.user_id).await?;
     if message.author_id != caller.user_id {
         access.require_in(message.channel_id, Permissions::MANAGE_MESSAGES)?;
+    }
+    if message.is_stream && message.stream_ended_at.is_none() {
+        return Err(Error::Conflict("That stream is still running."));
     }
     let deleted = sqlx::query(
         "UPDATE messages SET body = '', deleted_at = now() WHERE id = $1 AND deleted_at IS NULL",
