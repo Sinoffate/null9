@@ -170,10 +170,13 @@ class HdrShareImpl : public HdrShare {
       look_at_ = {};
       if (from_take) std::rethrow_exception(from_take);
       // For example, the graphics card was reset, or this Windows can't capture this.
+      failure_ = winrt::to_hresult();
       paused_until_ = Clock::now() + kPause;
       return Answer::kUseOrdinary;
     }
   }
+
+  int32_t failure() const override { return failure_; }
 
  private:
   void Look() {
@@ -229,6 +232,7 @@ class HdrShareImpl : public HdrShare {
   std::unique_ptr<Session> session_;
   Clock::time_point look_at_{};
   Clock::time_point paused_until_{};
+  int32_t failure_ = 0;
 };
 
 }  // namespace

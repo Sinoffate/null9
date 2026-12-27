@@ -214,7 +214,7 @@ HWND MakeWindow(const POINT& corner) {
     return RegisterClassW(&about);
   }();
   const HWND window =
-      CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, MAKEINTATOM(kind), L"Null9 HDR share test",
+      CreateWindowExW(WS_EX_TOPMOST | WS_EX_APPWINDOW, MAKEINTATOM(kind), L"Null9 HDR share test",
                       WS_POPUP, corner.x + 100, corner.y + 100, 400, 300, nullptr, nullptr,
                       GetModuleHandleW(nullptr), nullptr);
   ShowWindow(window, SW_SHOWNOACTIVATE);
@@ -242,6 +242,13 @@ hdr_share::Answer Capture(hdr_share::HdrShare& share, Picture& picture) {
     Wait(33);
   }
   return has_picture ? hdr_share::Answer::kNew : answer;
+}
+
+std::string Reason(const hdr_share::HdrShare& share) {
+  if (share.failure() == 0) return "";
+  char text[32];
+  std::snprintf(text, sizeof(text), " (0x%08x)", static_cast<unsigned>(share.failure()));
+  return text;
 }
 
 void CheckPatches(const std::string& what, const Picture& picture, int left, int top,
@@ -302,7 +309,7 @@ void DrawLikeAGame(HWND window, float white) {
     Wait(16);
   }
   if (!has_picture) {
-    Check(false, "A window that draws like an HDR game gives a picture");
+    Check(false, "A window that draws like an HDR game gives a picture" + Reason(*share));
     return;
   }
   CheckColor("A window that draws like an HDR game", picture.At(200, 150), {177, 128, 128}, 2);
@@ -328,7 +335,8 @@ void TestScreen(int number, const hdr_share::Display& display) {
 
   Picture of_window;
   auto share = hdr_share::ForWindow(id, {false, true});
-  Check(Capture(*share, of_window) == hdr_share::Answer::kNew, "A window gives a picture");
+  bool has_picture = Capture(*share, of_window) == hdr_share::Answer::kNew;
+  Check(has_picture, "A window gives a picture" + Reason(*share));
   CheckPatches("Window", of_window, 0, 0, display.is_hdr);
 
   SetWindowPos(window, nullptr, 0, 0, 501, 401, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
@@ -344,7 +352,8 @@ void TestScreen(int number, const hdr_share::Display& display) {
 
   Picture of_screen;
   share = hdr_share::ForScreen(number, {false, true});
-  Check(Capture(*share, of_screen) == hdr_share::Answer::kNew, "The screen gives a picture");
+  has_picture = Capture(*share, of_screen) == hdr_share::Answer::kNew;
+  Check(has_picture, "The screen gives a picture" + Reason(*share));
   CheckPatches("Screen", of_screen, 100, 100, display.is_hdr);
 
   DrawLikeAGame(window, white);

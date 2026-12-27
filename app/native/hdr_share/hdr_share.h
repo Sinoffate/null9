@@ -32,6 +32,9 @@ class HdrShare {
   // Gives the newest picture to `take` if the answer is kNew. Never throws, unless `take`
   // does.
   virtual Answer Next(const std::function<void(const Planes&)>& take) = 0;
+
+  // Windows' code for why it last failed, or 0.
+  virtual int32_t failure() const = 0;
 };
 
 struct Options {
