@@ -456,7 +456,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             // Beside the picture it says so in place of it.
             if (_pane != _Pane.watching)
               for (final share in _watching.state.value.watched)
-                if (share.phase == WatchPhase.ended)
+                if (share.phase == WatchPhase.ended &&
+                    (share.streamId == null ||
+                        share.streamId != _shownStream?.id))
                   if (noteOf(
                         share,
                         isInCall: _session.callChannel?.id == share.channelId,

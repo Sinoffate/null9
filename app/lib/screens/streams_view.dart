@@ -55,11 +55,8 @@ Future<Message?> startStream(BuildContext context, Session session) async {
             onChannel: (other) => setState(() => channel = other),
           ),
           whoSeesIt:
-              'Everyone who can see ${channel.name} sees the title and the '
-              'chat. Those who may join it can watch, and you see everyone who '
-              'does. ${session.callChannel == null ? 'You do not join voice, '
-                        'and your microphone stays off.' : 'Your call goes on '
-                        'as before.'}',
+              'Those who may join ${channel.name} can watch, and you see everyone '
+              'who does. ${session.callChannel == null ? 'You do not join voice, and your microphone stays off.' : 'Your call goes on as before.'}',
         ),
       ),
     );
@@ -103,8 +100,12 @@ class _About extends StatelessWidget {
         controller: title,
         autofocus: true,
         maxLength: 100,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           labelText: 'What are you streaming? (optional)',
+          helperText:
+              'Everyone who can see ${channel.name} sees the title and the chat, '
+              'also those who may not join it.',
+          helperMaxLines: 5,
         ),
       ),
       const SizedBox(height: 4),

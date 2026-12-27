@@ -283,6 +283,7 @@ void main() {
     );
     await show(tester, [share(phase: WatchPhase.ended, end: WatchEnd.over)]);
     expect(find.text('Mako stopped streaming'), findsOneWidget);
+    expect(find.textContaining('stopped sharing'), findsNothing);
     expect(chatField, findsOneWidget);
     await tapOn(tester, button('Back to streams'));
     expect(find.text('Ended streams'), findsOneWidget);
@@ -296,7 +297,8 @@ void main() {
     await tapOn(tester, button('Start a stream'));
     expect(
       find.textContaining(
-        'Everyone who can see Workshop sees the title and the chat.',
+        'Everyone who can see Workshop sees the title and the chat, also those '
+        'who may not join it.',
       ),
       findsOneWidget,
     );
