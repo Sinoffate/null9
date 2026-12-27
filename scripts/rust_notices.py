@@ -40,7 +40,6 @@ KIT = ROOT / "app/share_part/kit"
 WITHOUT_A_LICENCE = {
     "anymap3": "anymap3",
     "bmrng": "bmrng",
-    "crc-catalog": "crc-catalog",
     "dart-sys": "dart-sys",
     "device-info": "livekit",
     "flutter_rust_bridge": "flutter_rust_bridge",
