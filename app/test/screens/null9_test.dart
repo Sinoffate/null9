@@ -1183,6 +1183,163 @@ void main() {
     });
   });
 
+  group('a priority speaker', () {
+    void tell({bool ann = false, bool ben = false}) => live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': const <String>[],
+      'calls': {
+        'workshop': {
+          'ann': {'priority': ann},
+          benId: {'priority': ben},
+          'cleo': {'priority': false},
+        },
+      },
+    });
+
+    void talk({required bool isHeard}) {
+      CallPerson someone(String id, String name, {bool isTalking = false}) =>
+          CallPerson(
+            id: '$id:1',
+            name: name,
+            isMe: false,
+            isMuted: false,
+            isEncrypted: true,
+            isTalking: isTalking,
+          );
+      calls.state.value = CallState(
+        phase: CallPhase.inCall,
+        people: [
+          FakeCallService.me,
+          someone(benId, 'Ben', isTalking: isHeard),
+          someone('cleo', 'Cleo'),
+        ],
+        notPrivate: null,
+        isPriorityHeard: isHeard,
+      );
+    }
+
+    Future<void> join(WidgetTester tester, {bool mayBeOne = true}) async {
+      api.serverList = [
+        ServerDetails(
+          id: 's1',
+          name: 'nullHybrid',
+          seq: 100,
+          channels: [
+            Channel(
+              id: 'workshop',
+              name: 'Workshop',
+              kind: ChannelKind.voice,
+              permissions: {
+                ...FakeNull9Api.everything,
+                if (mayBeOne) 'priority_speaker',
+              },
+            ),
+          ],
+        ),
+      ];
+      await open(tester);
+      await tapOn(tester, find.text('Workshop'));
+      await tapOn(tester, button('Join call'));
+    }
+
+    _testDesktop('is turned on behind "More", and says so', (tester) async {
+      await join(tester);
+      expect(find.text('You are a priority speaker'), findsNothing);
+      await tapOn(tester, find.text('More'));
+      expect(find.text('Off'), findsOneWidget);
+      await tapOn(tester, find.text('Priority speaker'));
+      expect(api.log.last, 'priority workshop true');
+      tell(ann: true);
+      await tester.pumpAndSettle();
+      expect(find.text('You are a priority speaker'), findsOneWidget);
+      // Nobody has to explain it to them.
+      expect(find.text('Change how much'), findsNothing);
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('On'));
+      expect(api.log.last, 'priority workshop false');
+      api.failure = ApiException.offline;
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('Priority speaker').last);
+      expect(find.text(ApiException.offline.message), findsWidgets);
+      api.failure = null;
+    });
+
+    _testDesktop('needs the permission', (tester) async {
+      await join(tester, mayBeOne: false);
+      expect(find.text('More'), findsNothing);
+    });
+
+    _testDesktop('shows to everyone, and who is quieter', (tester) async {
+      await join(tester);
+      tell(ben: true);
+      talk(isHeard: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Priority speaker'), findsOneWidget);
+      expect(find.text('Priority'), findsOneWidget);
+      expect(find.textContaining('Quieter'), findsNothing);
+      talk(isHeard: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Quieter while Ben talks'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('in Workshop, priority speaker')),
+        findsOneWidget,
+      );
+    });
+
+    _testDesktop('is explained once, with the way to change it', (
+      tester,
+    ) async {
+      await join(tester);
+      tell(ben: true);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('While Ben talks, the others are quieter for you'),
+        findsOneWidget,
+      );
+      await tapOn(tester, find.text('Change how much'));
+      expect(find.textContaining('the others are quieter'), findsNothing);
+      await tester.ensureVisible(find.text('Follow priority speakers'));
+      expect(calls.othersDuringPriority, closeTo(0.4, 1e-9));
+      await tapOn(tester, find.text('Follow priority speakers'));
+      expect(calls.othersDuringPriority, 1);
+      expect(find.textContaining('Quieter while a priority'), findsNothing);
+    });
+
+    testWidgets('fits on a phone with very large text', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      store.saved = null;
+      await open(tester, size: _phone);
+      api.serverList = [
+        for (final server in api.serverList)
+          ServerDetails(
+            id: server.id,
+            name: server.name,
+            seq: server.seq,
+            channels: [
+              for (final channel in server.channels)
+                Channel(
+                  id: channel.id,
+                  name: channel.name,
+                  kind: channel.kind,
+                  permissions: {...channel.permissions, 'priority_speaker'},
+                ),
+            ],
+          ),
+      ];
+      live.event('channels_changed', 101);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Workshop'));
+      await tapOn(tester, button('Join call'));
+      tell(ann: true, ben: true);
+      talk(isHeard: true);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('More'), findsOneWidget);
+    });
+  });
+
   group('who is here', () {
     void presence({
       List<String> online = const ['ann', benId, 'gone'],

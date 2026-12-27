@@ -39,6 +39,12 @@ final updatesPage = SettingsPage(
   (_, _, _) => const UpdatesView(),
 );
 
+final soundPage = SettingsPage(
+  'Voice and sound',
+  Icons.mic_none,
+  (settings, _, _) => SoundPage(settings: settings),
+);
+
 /// Every page of the settings. Add one here to show it.
 final settingsPages = [
   SettingsPage(
@@ -66,11 +72,7 @@ final settingsPages = [
     Icons.image_outlined,
     (settings, _, _) => FilesPage(settings: settings),
   ),
-  SettingsPage(
-    'Voice and sound',
-    Icons.mic_none,
-    (_, _, _) => const SoundPage(),
-  ),
+  soundPage,
   hotkeysPage,
   updatesPage,
 ];

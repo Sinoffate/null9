@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
@@ -10,6 +11,7 @@ import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
 import 'call_code.dart';
 import 'parts.dart';
+import 'priority_parts.dart';
 
 bool canShare(CallService calls) =>
     calls.shareSupport.screens || calls.shareSupport.windows;
@@ -61,10 +63,11 @@ String? _inWords(ScreenLimits limits) {
 /// What a person can do to their call right now, by a button or by a hotkey. Null is what
 /// they can't do.
 class CallActions {
-  CallActions(this._context, this._session);
+  CallActions(this._context, this._session, this._priority);
 
   final BuildContext _context;
   final Session _session;
+  final PrioritySpeakers _priority;
 
   CallService get _calls => _session.calls;
   CallState get _state => _calls.state.value;
@@ -105,6 +108,19 @@ class CallActions {
       ? () => pickShare(_context, _session)
       : null;
 
+  /// Turns "priority speaker" on or off. Leaving the call turns it off too.
+  Future<void> Function()? get priority =>
+      _hasSound && (_priority.isAllowed || _priority.isOn)
+      ? _togglePriority
+      : null;
+
+  Future<void> _togglePriority() async {
+    final messenger = ScaffoldMessenger.of(_context);
+    if (await _priority.toggle() case final problem?) {
+      messenger.showSnackBar(SnackBar(content: Text(problem)));
+    }
+  }
+
   Future<void> leave() => attemptCall(_context, _session.leaveCall);
 }
 
@@ -113,12 +129,14 @@ class CallBar extends StatelessWidget {
   const CallBar({
     super.key,
     required this.session,
+    required this.priority,
     required this.onOpen,
     this.isPhone = false,
     this.isCallOpen = true,
   });
 
   final Session session;
+  final PrioritySpeakers priority;
 
   /// Opens the voice channel.
   final VoidCallback onOpen;
@@ -133,11 +151,12 @@ class CallBar extends StatelessWidget {
     if (channel == null) return const SizedBox.shrink();
     final palette = context.palette;
     final calls = session.calls;
-    return ValueListenableBuilder(
-      valueListenable: calls.state,
-      builder: (context, state, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([calls.state, priority]),
+      builder: (context, _) {
+        final state = calls.state.value;
         final isIn = state.phase == CallPhase.inCall;
-        final actions = CallActions(context, session);
+        final actions = CallActions(context, session, priority);
         final maySpeak = actions.maySpeak;
         final watch = state.shares
             .where((share) => !share.isMine && share.isEncrypted)
@@ -236,12 +255,32 @@ class CallBar extends StatelessWidget {
             ],
           ),
         );
+        final more = switch (actions.priority) {
+          null => null,
+          final toggle => _MoreButton(
+            isPriority: priority.isOn,
+            toggle: toggle,
+          ),
+        };
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            opener,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: opener),
+                if (!isPhone) ?more,
+              ],
+            ),
             CodeSign(checks: session.codeChecks),
+            if (priority.isOn)
+              PrioritySign(
+                'You are a priority speaker',
+                colour: palette.listAccent,
+              ),
+            // Beside the title it would leave no room for the words.
+            if (isPhone) ?more,
           ],
         );
         return Semantics(
@@ -286,6 +325,42 @@ class CallBar extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Everything else to do in a call. What this person can't use is left out.
+class _MoreButton extends StatelessWidget {
+  const _MoreButton({required this.isPriority, required this.toggle});
+
+  final bool isPriority;
+  final VoidCallback toggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return MenuAnchor(
+      menuChildren: [
+        Semantics(
+          toggled: isPriority,
+          child: MenuItemButton(
+            leadingIcon: const Icon(Icons.star_outline),
+            trailingIcon: Text(isPriority ? 'On' : 'Off'),
+            onPressed: toggle,
+            child: const Text('Priority speaker'),
+          ),
+        ),
+      ],
+      builder: (context, menu, _) => FilledButton.icon(
+        style: FilledButton.styleFrom(
+          backgroundColor: palette.selection,
+          foregroundColor: palette.listText,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+        ),
+        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        icon: const Icon(Icons.more_horiz, size: 18),
+        label: const Text('More', semanticsLabel: 'More for this call'),
+      ),
     );
   }
 }

@@ -260,12 +260,15 @@ class Caller {
     this.isMuted = false,
     this.isBeingRemoved = false,
     this.isSharing = false,
+    this.isPriority = false,
   });
 
   Caller.fromJson(Json json)
     : isMuted = json['muted'] as bool? ?? false,
       isBeingRemoved = json['being_removed'] as bool? ?? false,
-      isSharing = json['sharing_screen'] as bool? ?? false;
+      isSharing = json['sharing_screen'] as bool? ?? false,
+      // An older server has none.
+      isPriority = json['priority'] as bool? ?? false;
 
   /// By a moderator. The server does not know who muted themselves.
   final bool isMuted;
@@ -276,18 +279,24 @@ class Caller {
   /// Whether any of their devices is sharing a screen.
   final bool isSharing;
 
+  /// Whether they turned on "priority speaker", and may.
+  final bool isPriority;
+
   @override
   bool operator ==(Object other) =>
       other is Caller &&
       other.isMuted == isMuted &&
       other.isBeingRemoved == isBeingRemoved &&
-      other.isSharing == isSharing;
+      other.isSharing == isSharing &&
+      other.isPriority == isPriority;
 
   @override
-  int get hashCode => Object.hash(isMuted, isBeingRemoved, isSharing);
+  int get hashCode =>
+      Object.hash(isMuted, isBeingRemoved, isSharing, isPriority);
 
   @override
-  String toString() => 'Caller($isMuted, $isBeingRemoved, $isSharing)';
+  String toString() =>
+      'Caller($isMuted, $isBeingRemoved, $isSharing, $isPriority)';
 }
 
 @immutable

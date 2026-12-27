@@ -174,11 +174,15 @@ class Note extends StatelessWidget {
     required this.text,
     this.icon = Icons.warning_amber_rounded,
     this.action,
+    this.isActionBelow = false,
   });
 
   final String text;
   final IconData icon;
   final Widget? action;
+
+  /// For more than one button on a phone, which would leave no room for the text.
+  final bool isActionBelow;
 
   @override
   Widget build(BuildContext context) {
@@ -198,12 +202,19 @@ class Note extends StatelessWidget {
             Icon(icon, color: palette.warning),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                text,
-                style: TextStyle(fontSize: 16, color: palette.text),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  Text(
+                    text,
+                    style: TextStyle(fontSize: 16, color: palette.text),
+                  ),
+                  if (isActionBelow) ?action,
+                ],
               ),
             ),
-            if (action case final action?) ...[
+            if (action case final action? when !isActionBelow) ...[
               const SizedBox(width: 12),
               action,
             ],

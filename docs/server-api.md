@@ -216,7 +216,7 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `whisper`, `share_screen`, `mute_members`, `move_members` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `whisper`, `share_screen`, `mute_members`, `move_members`, `priority_speaker` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
@@ -546,6 +546,26 @@ move, **the app must keep the microphone off until the person turns it on**.
 LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
 any room that is named like a channel.
 
+### Priority speakers
+
+While a priority speaker talks, each app plays the others more quietly for its own person.
+
+| Request | Needs |
+| --- | --- |
+| `PUT /channels/{channel}/call/priority` | `priority_speaker`, and this device in the call |
+| `DELETE /channels/{channel}/call/priority` | |
+
+- Nobody has `priority_speaker` at first, other than the owner and administrators. Having it
+  does not make anyone a priority speaker until they ask for it.
+- `presence` says who is one, with `priority`. Everyone who sees the channel gets that, within
+  about a second. An app must believe only this, and never what another app says.
+- The server does not know when they talk. Each app notices it in the sound that it
+  decrypted, and only then makes the others quieter.
+- It ends for the device that leaves the call or loses the connection for good. It also ends
+  when the person loses the permission, and when this server restarts. Getting the
+  permission back does not start it again.
+- `DELETE` ends it for all of the person's devices in that call.
+
 ### Whispers
 
 Someone in a call can talk to only some of the people in voice channels of the same
@@ -626,7 +646,7 @@ start from now. The server then sends:
   "type": "presence",
   "server_id": "<server id>",
   "online": ["<user id>"],
-  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false } } }
+  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "priority": false } } }
 }
 ```
 
@@ -636,6 +656,7 @@ start from now. The server then sends:
   can take 75 seconds to end.
 - `sharing_screen` is true if any of the person's devices is sharing.
 - `muted` means muted by a moderator. The server does not know who muted themselves.
+- `priority` means that the person is a [priority speaker](#priority-speakers) now.
 - `being_removed` means that the person has a device that may not be in the call any more,
   but may still hear it: the media server has not disconnected it, or the call's keys have
   not changed yet. This normally lasts a second or two. It lasts longer when the media

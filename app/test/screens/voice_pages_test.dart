@@ -5,11 +5,13 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/voice_pages.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
+import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
 import '../fake_call_service.dart';
+import '../fake_settings_store.dart';
 import '../fake_voice.dart';
 
 void main() {
@@ -27,7 +29,13 @@ void main() {
     VoiceSettings? saved;
     final voice = voiceFor(calls, save: (settings) => saved = settings);
     addTearDown(voice.dispose);
-    await show(tester, VoiceScope(voice: voice, child: const SoundPage()));
+    await show(
+      tester,
+      VoiceScope(
+        voice: voice,
+        child: SoundPage(settings: Settings(FakeSettingsStore())),
+      ),
+    );
     expect(calls.noiseSuppression, NoiseSuppression.strong);
     await tester.tap(find.text('Remove some'));
     await tester.pump();

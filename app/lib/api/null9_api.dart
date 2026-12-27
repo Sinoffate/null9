@@ -139,6 +139,9 @@ abstract interface class Null9Api {
   /// Lets a call whisper to people in another voice channel, and do nothing else there.
   Future<WhisperGrant> whisperTo(String channelId);
 
+  /// Makes this person a priority speaker in the call that this device is in, or ends it.
+  Future<void> setPrioritySpeaker(String channelId, {required bool on});
+
   /// What the person chose on all of their devices.
   Future<NotificationSettings> notificationSettings();
   Future<void> setDoNotDisturb(bool on);

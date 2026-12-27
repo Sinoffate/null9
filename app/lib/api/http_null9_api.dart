@@ -595,6 +595,10 @@ class HttpNull9Api implements Null9Api {
       readAnswer(_ask('POST', '/channels/$channelId/call'), CallGrant.fromJson);
 
   @override
+  Future<void> setPrioritySpeaker(String channelId, {required bool on}) =>
+      _ask(on ? 'PUT' : 'DELETE', '/channels/$channelId/call/priority');
+
+  @override
   Future<WhisperGrant> whisperTo(String channelId) => readAnswer(
     _ask('POST', '/channels/$channelId/whisper'),
     WhisperGrant.fromJson,

@@ -6,6 +6,7 @@ import '../permissions/server_settings.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
+import 'priority_parts.dart';
 import 'people_dialog.dart';
 import 'server_dialogs.dart';
 
@@ -95,7 +96,19 @@ class ChannelList extends StatelessWidget {
           onTap: () => onSelected(channel),
         ),
         for (final (id, name, caller) in _callersOf(channel))
-          _CallerRow(id: id, name: name, caller: caller, channel: channel),
+          if (channel.id == session.callChannel?.id && id != session.account.id)
+            ValueListenableBuilder(
+              valueListenable: session.calls.state,
+              builder: (_, state, _) => _CallerRow(
+                id: id,
+                name: name,
+                caller: caller,
+                channel: channel,
+                isQuieter: state.isPriorityHeard && !caller.isPriority,
+              ),
+            )
+          else
+            _CallerRow(id: id, name: name, caller: caller, channel: channel),
       ],
     );
 
@@ -228,12 +241,16 @@ class _CallerRow extends StatelessWidget {
     required this.name,
     required this.caller,
     required this.channel,
+    this.isQuieter = false,
   });
 
   final String id;
   final String name;
   final Caller caller;
   final Channel channel;
+
+  /// While a priority speaker talks, on this device.
+  final bool isQuieter;
 
   @override
   Widget build(BuildContext context) {
@@ -246,6 +263,8 @@ class _CallerRow extends StatelessWidget {
       label: [
         name,
         'in ${channel.name}',
+        if (caller.isPriority) 'priority speaker',
+        if (isQuieter) 'quieter for now',
         if (caller.isSharing) 'sharing a screen',
         if (caller.isMuted) 'muted by a moderator',
         if (isLeaving) 'not yet removed',
@@ -264,6 +283,13 @@ class _CallerRow extends StatelessWidget {
                 style: TextStyle(fontSize: 15, color: palette.listMuted),
               ),
             ),
+            if (caller.isPriority)
+              PrioritySign('Priority', colour: palette.listAccent, fontSize: 13)
+            else if (isQuieter)
+              Text(
+                'Quieter',
+                style: TextStyle(fontSize: 13, color: palette.listMuted),
+              ),
             if (caller.isSharing) sign(Icons.screen_share_outlined),
             if (caller.isMuted) sign(Icons.mic_off_outlined),
           ],

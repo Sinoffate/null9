@@ -8,12 +8,14 @@ import '../permissions/person_menu.dart';
 import '../permissions/timeouts.dart';
 import '../state/call_volumes.dart';
 import '../state/code_checks.dart';
+import '../state/priority_speakers.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show canShare;
 import 'hold_to_talk.dart';
 import 'parts.dart';
+import 'priority_parts.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
 class VoiceView extends StatelessWidget {
@@ -22,11 +24,13 @@ class VoiceView extends StatelessWidget {
     required this.session,
     required this.channel,
     required this.volumes,
+    required this.priority,
   });
 
   final Session session;
   final Channel channel;
   final CallVolumes volumes;
+  final PrioritySpeakers priority;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
@@ -37,6 +41,7 @@ class VoiceView extends StatelessWidget {
             state: state,
             channel: channel,
             volumes: volumes,
+            priority: priority,
           )
         : _Join(session: session, channel: channel),
   );
@@ -125,12 +130,14 @@ class _InCall extends StatelessWidget {
     required this.state,
     required this.channel,
     required this.volumes,
+    required this.priority,
   });
 
   final Session session;
   final Channel channel;
   final CallState state;
   final CallVolumes volumes;
+  final PrioritySpeakers priority;
 
   @override
   Widget build(BuildContext context) {
@@ -209,6 +216,7 @@ class _InCall extends StatelessWidget {
                     person: person,
                     state: state,
                     volumes: volumes,
+                    priority: priority,
                     checks: session.codeChecks,
                   ),
                 CallLimits(session: session, channel: channel),
@@ -255,6 +263,7 @@ class _Person extends StatelessWidget {
     required this.person,
     required this.state,
     required this.volumes,
+    required this.priority,
     required this.checks,
   });
 
@@ -263,6 +272,7 @@ class _Person extends StatelessWidget {
   final CallPerson person;
   final CallState state;
   final CallVolumes volumes;
+  final PrioritySpeakers priority;
   final CodeChecks checks;
 
   @override
@@ -270,6 +280,7 @@ class _Person extends StatelessWidget {
     final palette = context.palette;
     final isTalking = person.isTalking && !person.isMuted;
     final volume = (person.volume * 100).round();
+    final isPriority = priority.isOne(person.userId);
     final caller = session.callers(channel.id)[person.userId];
     final maySpeak = state.maySpeak && !channel.isMutedHere;
     final about = [
@@ -293,6 +304,14 @@ class _Person extends StatelessWidget {
       if (!person.isEncrypted && !person.isMuted)
         'Blocked until encryption is checked',
       if (volume != 100) 'Volume $volume%',
+      if (state.isPriorityHeard &&
+          !person.isMe &&
+          !isPriority &&
+          !person.isMuted)
+        switch (priority.names) {
+          [final name] => 'Quieter while $name talks',
+          _ => 'Quieter while a priority speaker talks',
+        },
     ].join('. ');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -324,6 +343,8 @@ class _Person extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+                if (isPriority)
+                  PrioritySign('Priority speaker', colour: palette.warning),
                 Text(
                   about,
                   style: TextStyle(fontSize: 14, color: palette.muted),

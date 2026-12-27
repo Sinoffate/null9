@@ -659,6 +659,10 @@ class Session extends ChangeNotifier {
   Map<String, Caller> callers(String channelId) =>
       _calls[_serverId]?[channelId] ?? const {};
 
+  /// Who the server says is in the call that this device is in.
+  Map<String, Caller> get callersInCall =>
+      _calls[_callServerId]?[_callChannelId] ?? const {};
+
   void _onReady(Map<String, int> cursors) {
     // The server says it again if there is still a call.
     _calls.clear();
@@ -960,6 +964,8 @@ class Session extends ChangeNotifier {
 
   /// Changes whenever a call is joined or left.
   int _callAttempt = 0;
+
+  String? get callServerId => _callServerId;
 
   /// The voice channel that this device is in.
   Channel? get callChannel => _channel(_details[_callServerId], _callChannelId);

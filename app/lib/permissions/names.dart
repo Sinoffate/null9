@@ -63,6 +63,13 @@ const allPermissions = [
   PermissionInfo._('speak', _calls, _Reach.voice, 'Talk in calls'),
   PermissionInfo._('share_screen', _calls, _Reach.voice, 'Share a screen'),
   PermissionInfo._(
+    'priority_speaker',
+    _calls,
+    _Reach.voice,
+    'Be a priority speaker',
+    detail: 'While they talk, the others are quieter',
+  ),
+  PermissionInfo._(
     'mute_members',
     _calls,
     _Reach.voice,
