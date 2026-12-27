@@ -55,6 +55,10 @@ line that fits wins:
 Pressing the sign opens this window. In any other state, the title is the words of the
 sign, and only the checks that pass now have a tick.
 
+While the app waits for sound, the first line says whose: "No sound has come yet from Tess, so Null9
+can't check it. It does so as soon as they talk." More than one are "2 people". For this
+device it is "Your microphone gives no sound, so there is nothing to check yet."
+
 | What the app knows of a device | Sign in the window | Words | In the list of channels |
 | --- | --- | --- | --- |
 | `verified` | Shield with a tick | "Verified" | The same sign |
