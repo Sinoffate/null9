@@ -932,6 +932,30 @@ void main() {
     await recording.stop();
   });
 
+  testWidgets('no program records once a call is over, or never began', (
+    tester,
+  ) async {
+    await addTwoMicrophones();
+    await chooseForSystem('Null9TestSecond');
+    Future<void> isClosed(String when) async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(await microphonesInUse(), isEmpty, reason: when);
+    }
+
+    final microphone = await GatedMicrophone.open(() => false);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(await microphonesInUse(), {'Null9TestSecond'});
+    await microphone.stop();
+    await isClosed('after one that was never sent');
+    for (final wait in [0, 100, 1000]) {
+      a = LiveKitCallService();
+      await a.join(_access(0));
+      await Future<void>.delayed(Duration(milliseconds: wait));
+      await a.leave();
+      await isClosed('$wait ms after joining');
+    }
+  });
+
   testWidgets('joining for push to talk never opens the microphone', (
     tester,
   ) async {
