@@ -54,6 +54,7 @@ mod roles;
 mod servers;
 pub mod setup;
 mod spacers;
+mod talking;
 mod temporary;
 pub mod text;
 mod threads;
@@ -87,6 +88,8 @@ pub struct Shared {
     seats: temporary::Seats,
     old_whispers: calls::OldWhispers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
+    talking: talking::Talking,
+    talkers: watch::Sender<Arc<talking::Everywhere>>,
 }
 
 impl Deref for App {
@@ -104,6 +107,8 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             presence: watch::Sender::default(),
+            talking: talking::Talking::default(),
+            talkers: watch::Sender::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             config,
@@ -136,6 +141,7 @@ pub async fn serve(
         tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
         tokio::spawn(events::clean_up(app.db.clone())),
         tokio::spawn(presence::watch(app.clone())),
+        tokio::spawn(talking::watch(app.clone())),
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
     ];

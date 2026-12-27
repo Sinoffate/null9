@@ -1879,6 +1879,57 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('in Workshop')), findsNothing);
     });
 
+    void talking(List<String> people) => live.push({
+      'type': 'talking',
+      'server_id': 's1',
+      'channels': {if (people.isNotEmpty) 'workshop': people},
+    });
+
+    _testDesktop('shows who is talking, also from outside the call', (
+      tester,
+    ) async {
+      await open(tester);
+      presence();
+      talking([benId]);
+      await tester.pumpAndSettle();
+      final ben = find.bySemanticsLabel(
+        'Ben, in Workshop, talking, sharing a screen',
+      );
+      expect(ben, findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Ann, .*talking')), findsNothing);
+      final place = tester.getRect(find.text('Ben').first);
+      talking([]);
+      await tester.pumpAndSettle();
+      expect(ben, findsNothing);
+      expect(tester.getRect(find.text('Ben').first), place);
+    });
+
+    _testDesktop('trusts only this app about their own call', (tester) async {
+      await open(tester);
+      presence();
+      await app.session!.joinCall(
+        app.session!.server!.channels.firstWhere((c) => c.id == 'workshop'),
+      );
+      talking(['ann']);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [
+          CallPerson(
+            id: '$benId:1',
+            name: 'Ben',
+            isMe: false,
+            isMuted: false,
+            isEncrypted: true,
+            isTalking: true,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('^Ben, .*talking')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Ann, .*talking')), findsNothing);
+    });
+
     for (final isModerator in [true, false]) {
       _testDesktop('${isModerator ? 'tells' : 'does not tell'} '
           '${isModerator ? 'moderators' : 'others'} who is not yet removed', (

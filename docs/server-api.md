@@ -756,6 +756,7 @@ start from now. The server then sends:
 | `joined` | The person joined `server_id` | Load it |
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
+| `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
@@ -821,6 +822,40 @@ start from now. The server then sends:
 | 4000 | The first message was not a valid `resume` |
 | 4001 | The session has ended. Sign in again |
 | 4002 | The account was deleted |
+
+### Talking
+
+While a device is in a call, its app says over the same connection when the others in that
+call start and stop hearing its microphone:
+
+```json
+{ "type": "talking", "channel_id": "<channel id>", "talking": true }
+```
+
+- Say it again every few seconds for as long as it goes on. The server forgets it after 10
+  seconds, when the live connection ends, and once the device is no longer in the call.
+- The server ignores it from a device that is not in that call, and shows nothing for someone
+  who is muted by a moderator or being removed. There is no answer. Someone who says it more
+  than 5 times a second for long is not heard.
+- Never say it about a whisper, or while the microphone is muted or closed. It says nothing
+  about loudness.
+
+The server tells everyone who can see the channel, in the call or not:
+
+```json
+{
+  "type": "talking",
+  "server_id": "<server id>",
+  "channels": { "<channel id>": ["<user id>"] }
+}
+```
+
+- It always holds everyone who is talking in that server, at most 4 times a second, and only
+  when something changed. Channels that the person cannot see are left out.
+- After `ready`, take nobody to be talking until the first one arrives. While nobody talks,
+  none arrives.
+- For the call that the app is in, use its own measurement instead.
+- The server keeps this in memory only. It is never stored or logged.
 
 ## Limits
 

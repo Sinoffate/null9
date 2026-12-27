@@ -98,6 +98,19 @@ debug build:
 - It appeared 7 to 137 ms after the sound in 24 of 25 tries, and after 288 ms in one.
 - With 24 other people sending, it took 9 to 10% of one processor core more.
 
+### Seen from outside the call
+
+People who can see the channel also see who is talking in its call, without hearing it. Each
+app tells the Null9 server when its own microphone starts and stops being heard in the call,
+as [talking](server-api.md#talking) describes. It says nothing while the person is muted or
+their microphone is closed, and nothing about [whispers](whisper-keys.md).
+
+- Outside a call, the sign is therefore the word of the talker's app and of the server.
+  Inside it, the app goes on trusting only its own measurement.
+- It shows about a quarter of a second later than in the call, at most, plus the network.
+- An app from before this says nothing about itself, so its person never shows as talking to
+  people outside.
+
 ## Where the delay goes
 
 | Part | 20 ms packets | 10 ms packets |

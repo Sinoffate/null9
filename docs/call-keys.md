@@ -680,6 +680,8 @@ The server must:
   sizes. LiveKit reads a loudness value from each audio packet, so turning off quiet
   detection would not hide this. The app sends voice at a constant bitrate, which hides
   what packet sizes reveal. See [voice settings](voice-settings.md).
+- **People who can see the channel** can see who is in its call and who is talking, also
+  without joining. They can't hear it. The Null9 server passes this on and keeps none of it.
 - **A member faking another member.** Everyone in a call can work out every sender's
   key, so someone who also controls the media server could fake another member's audio
   or share.

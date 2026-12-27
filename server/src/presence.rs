@@ -19,6 +19,7 @@ use crate::{
     error::Result,
     keys,
     media::{Media, Rooms},
+    talking::Talkers,
     temporary,
 };
 
@@ -57,6 +58,18 @@ impl Present {
     pub fn seen_by(&self, access: &Access) -> Self {
         let calls = self.calls.iter().filter(|(id, _)| access.can_view(**id));
         Self { online: self.online.clone(), calls: calls.map(|(k, v)| (*k, v.clone())).collect() }
+    }
+
+    /// Those in `talking`, by channel and user, whom the others in a call can hear.
+    pub fn talkers(&self, talking: &HashSet<(Uuid, Uuid)>) -> Talkers {
+        let mut talkers = Talkers::new();
+        for (channel, user) in talking {
+            let person = self.calls.get(channel).and_then(|people| people.get(user));
+            if person.is_some_and(|person| !person.muted && !person.being_removed) {
+                talkers.entry(*channel).or_default().insert(*user);
+            }
+        }
+        talkers
     }
 }
 
@@ -110,6 +123,7 @@ pub async fn watch(app: App) {
                 }
             }
         }
+        app.talking.set_devices(&rooms.in_calls);
         let calls = list(&rooms, &removing, &app.keys, failures);
         let online = app.connections.people();
         if online.is_empty() {
