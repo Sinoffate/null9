@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -92,7 +91,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  XFile named(String name) => XFile('${Directory.systemTemp.path}/$name');
   final reset = find.text('Use the original sounds');
 
   testWidgets('one sound changes without the others', (tester) async {
@@ -140,7 +138,7 @@ void main() {
     tester,
   ) async {
     await show(tester);
-    picked = named('door.wav');
+    picked = XFile('door.wav');
     await choose(tester, Tone.mute, 'Choose a file…');
     expect(choices[Tone.mute]!.file!.name, 'door.wav');
     expect(find.text('door.wav'), findsOneWidget);
@@ -161,7 +159,7 @@ void main() {
     picked = null;
     await choose(tester, Tone.mute, 'Choose a file…');
     expect(choices, isEmpty);
-    picked = named('long.wav');
+    picked = XFile('long.wav');
     player.own.problem = const SoundProblem('Too long.');
     await choose(tester, Tone.mute, 'Choose a file…');
     expect(choices, isEmpty);

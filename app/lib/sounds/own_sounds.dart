@@ -48,7 +48,9 @@ class OwnSounds {
       final half = File('${folder.path}/$id.part');
       await half.writeAsBytes(kept, flush: true);
       await half.rename('${folder.path}/$id');
-      return OwnSound(id: id, name: file.name);
+      // On Windows, this can begin with a part of the folder.
+      final name = file.name.split(RegExp(r'[/\\]')).last;
+      return OwnSound(id: id, name: name);
     } on SoundProblem {
       rethrow;
     } on Object {
