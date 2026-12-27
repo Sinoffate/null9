@@ -377,6 +377,35 @@ void main() {
     });
   });
 
+  group('a second device that joins', () {
+    final phone = person('ben:2', 'b2');
+
+    test('is new if this person never had it before', () {
+      show('1', [ben]);
+      expect(checks.trustOf(ben), DeviceTrust.notVerified);
+      show('2', [ben, phone]);
+      expect(checks.warnings, [phone]);
+      expect(checks.trustOf(phone), DeviceTrust.newDevice);
+    });
+
+    test('is not new if it was in an earlier call or is verified', () async {
+      await known.saw({('ben', 'b2')});
+      await known.verify(
+        userId: 'ben',
+        deviceKey: 'b3',
+        name: 'ben',
+        username: 'ben.name',
+      );
+      show('1', [ben]);
+      final third = person('ben:3', 'b3');
+      show('2', [ben, phone, third]);
+      expect(checks.warnings, isEmpty);
+      expect(checks.isNew(phone), isFalse);
+      expect(checks.trustOf(third), DeviceTrust.verified);
+      expect(checks.news, 'ben and ben joined');
+    });
+  });
+
   group('who was in a call', () {
     test('is kept once, when it ends', () async {
       show('1', [ben]);

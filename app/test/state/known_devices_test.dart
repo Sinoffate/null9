@@ -121,6 +121,26 @@ void main() {
     });
   });
 
+  test('a warning can name who was verified', () async {
+    final known = await start();
+    await verifyBen(known);
+    today = DateTime(2026, 12, 30);
+    await known.verify(
+      userId: 'ben',
+      deviceKey: 'b2',
+      name: 'Ben',
+      username: 'ben.ito',
+    );
+    names['eve'] = ['Ben', 'eve'];
+    expect(known.trustOf('eve', 'e1'), DeviceTrust.sameName);
+    expect(known.mixedUpWith('eve', 'e1')!.username, 'ben.ito');
+    expect(known.mixedUpWith('eve', 'b1')!.userId, 'ben');
+    // The last one of several.
+    expect(known.mixedUpWith('ben', 'b3')!.day, DateTime.utc(2026, 12, 30));
+    expect(known.mixedUpWith('ben', 'b1'), isNull);
+    expect(known.mixedUpWith('tess', 't1'), isNull);
+  });
+
   test('a key that is verified for one person is never so for two', () async {
     final known = await start();
     await verifyBen(known);
@@ -177,6 +197,7 @@ void main() {
 
       await known.keepLeftBehind(known.leftBehind.single);
       expect(known.leftBehind, isEmpty);
+      expect(known.kept.single.username, 'ann');
       expect((await start(zoe)).leftBehind, isEmpty);
       final again = await start();
       expect(again.trustOf('ben', 'b1'), DeviceTrust.verified);
@@ -184,9 +205,15 @@ void main() {
       expect((await start(zoe)).leftBehind, hasLength(1));
     });
 
-    test('of another account can be deleted', () async {
+    test('of another account can be deleted, also once it is kept', () async {
       await verifyBen(await start());
-      final known = await start(zoe);
+      var known = await start(zoe);
+      await known.keepLeftBehind(known.leftBehind.single);
+      await known.deleteLeftBehind(known.kept.single);
+      expect(known.kept, isEmpty);
+
+      await verifyBen(await start());
+      known = await start(zoe);
       await known.deleteLeftBehind(known.leftBehind.single);
       expect(known.leftBehind, isEmpty);
       expect((await start()).verified, isEmpty);
@@ -248,7 +275,7 @@ void main() {
     });
 
     test('never had one is no problem', () async {
-      await start();
+      expect((await start()).isReadable, isTrue);
       expect(problems, isEmpty);
     });
 
@@ -258,6 +285,7 @@ void main() {
       store.isBroken = true;
       final known = await start(zoe);
       expect(problems, [KnownDevicesProblem.unreadable]);
+      expect(known.isReadable, isFalse);
       // Even when it opens later, because the lists in it were never read.
       store.isBroken = false;
       await verifyBen(known);

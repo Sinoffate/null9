@@ -86,6 +86,10 @@ class KnownDevices extends ChangeNotifier {
   /// the rest.
   bool _isRead = false;
 
+  /// False while the key store has a list that can't be read. An empty list then does not
+  /// mean that nobody was verified.
+  bool get isReadable => _isRead || !_wasSaved;
+
   /// Runs one use of the store after another.
   Future<void> _last = Future.value();
 
@@ -222,23 +226,43 @@ class KnownDevices extends ChangeNotifier {
     if (mine.verified.any((one) => one.userId == userId)) {
       return DeviceTrust.otherDevice;
     }
-    if (_looksVerified(userId)) return DeviceTrust.sameName;
+    if (_lookAlikes(userId).isNotEmpty) return DeviceTrust.sameName;
     final keys = _seenKeys(userId);
     return keys.isEmpty || keys.contains(deviceKey)
         ? DeviceTrust.notVerified
         : DeviceTrust.newDevice;
   }
 
+  /// Whether this person was in an earlier call with this device, or it was verified.
+  bool hasMet(String userId, String deviceKey) =>
+      verifiedAs(userId, deviceKey) != null ||
+      _mine.seen.containsKey((userId: userId, key: deviceKey));
+
+  /// The verified device that a warning about this one is about, or null if there is none.
+  /// The last one, if there are several.
+  VerifiedDevice? mixedUpWith(String userId, String deviceKey) =>
+      switch (trustOf(userId, deviceKey)) {
+        DeviceTrust.wrongPerson => _mine.verified.lastWhere(
+          (one) => one.deviceKey == deviceKey,
+        ),
+        DeviceTrust.otherDevice => _mine.verified.lastWhere(
+          (one) => one.userId == userId,
+        ),
+        DeviceTrust.sameName => _lookAlikes(userId).last,
+        _ => null,
+      };
+
   Set<String> _seenKeys(String userId) => {
     for (final device in _mine.seen.keys)
       if (device.userId == userId) device.key,
   };
 
-  bool _looksVerified(String userId) {
+  /// The verified devices whose person has a name like this one.
+  Iterable<VerifiedDevice> _lookAlikes(String userId) {
     final verified = _mine.verified;
-    if (verified.isEmpty) return false;
+    if (verified.isEmpty) return const [];
     final own = {for (final name in _namesOf(userId)) ..._shapes(name)};
-    return verified.any(
+    return verified.where(
       (one) => [
         one.name,
         one.username,
@@ -311,9 +335,14 @@ class KnownDevices extends ChangeNotifier {
 
   /// Lists of other accounts, which the person has not decided about yet. Only the person
   /// may delete one, because a server can say that an account changed or is gone.
-  List<LeftBehind> get leftBehind => [
+  List<LeftBehind> get leftBehind => _others(mayStay: false);
+
+  /// Lists of other accounts that the person wanted to keep.
+  List<LeftBehind> get kept => _others(mayStay: true);
+
+  List<LeftBehind> _others({required bool mayStay}) => [
     for (final MapEntry(:key, :value) in _lists.entries)
-      if (key != _owner && !value.mayStay && !value.isEmpty)
+      if (key != _owner && value.mayStay == mayStay && !value.isEmpty)
         LeftBehind._(key, value.username, value.verified.length),
   ];
 

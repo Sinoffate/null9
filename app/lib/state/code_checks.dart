@@ -86,7 +86,8 @@ class CodeChecks extends ChangeNotifier {
 
   bool isCompared(CallPerson person) => _compared.contains(_device(person));
 
-  /// Whether they first came with another device in this call.
+  /// Whether they first came with another device in this call, and never had this one in an
+  /// earlier call.
   bool isNew(CallPerson person) => _new.contains(_device(person));
 
   int get comparedCount => _others.where(isCompared).length;
@@ -147,7 +148,10 @@ class CodeChecks extends ChangeNotifier {
 
   /// What the app knows about [person]'s device from this and earlier calls.
   DeviceTrust trustOf(CallPerson person) => switch (person.deviceKey) {
-    final key? => _known.trustOf(person.userId, key),
+    final key? => switch (_known.trustOf(person.userId, key)) {
+      DeviceTrust.notVerified when isNew(person) => DeviceTrust.newDevice,
+      final trust => trust,
+    },
     null => DeviceTrust.notVerified,
   };
 
@@ -277,7 +281,7 @@ class CodeChecks extends ChangeNotifier {
     seen.add(key);
     // Those who were here before us did not arrive.
     if (_isFirst) return;
-    if (!isKnown && hasOthers) {
+    if (!isKnown && hasOthers && !_known.hasMet(person.userId, key)) {
       _new.add(device);
       _warned.add(device);
       return;
