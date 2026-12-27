@@ -81,7 +81,9 @@ class CodeChecks extends ChangeNotifier {
   final Set<(String userId, String key)> _met = {};
   final Set<_Device> _compared = {};
   final Set<_Device> _new = {};
-  final Set<_Device> _warned = {};
+
+  /// The messages about someone that the person has closed, by what they said.
+  final Set<(_Device?, DeviceTrust)> _dismissed = {};
   bool _isFirst = true;
 
   bool isCompared(CallPerson person) => _compared.contains(_device(person));
@@ -92,11 +94,32 @@ class CodeChecks extends ChangeNotifier {
 
   int get comparedCount => _others.where(isCompared).length;
 
-  /// Those on a new device that nobody has looked at yet.
+  /// Everyone whose device is new or needs a warning, unless the person closed that
+  /// message in this call. The most serious one is first.
   List<CallPerson> get warnings => [
-    for (final person in _others)
-      if (_warned.contains(_device(person))) person,
+    for (final person in sorted)
+      if (trustOf(person) case final trust
+          when (trust.isWarning || trust == DeviceTrust.newDevice) &&
+              !_dismissed.contains((_device(person), trust)))
+        person,
   ];
+
+  /// [others], with those who need a look first and the verified ones last.
+  List<CallPerson> get sorted {
+    int place(CallPerson person) {
+      final trust = trustOf(person);
+      // The rest of the list goes from the most serious to the least.
+      return trust == DeviceTrust.verified
+          ? DeviceTrust.values.length
+          : trust.index;
+    }
+
+    final all = [
+      for (final (index, person) in _others.indexed)
+        (place(person), index, person),
+    ]..sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2 - b.$2);
+    return [for (final (_, _, person) in all) person];
+  }
 
   /// Someone's name, with their username when someone else here has the same name.
   String personName(CallPerson person) {
@@ -142,7 +165,7 @@ class CodeChecks extends ChangeNotifier {
       return;
     }
     matches ? _compared.add(device) : _compared.remove(device);
-    if (matches) _warned.remove(device);
+    if (matches) _dismissed.add((device, DeviceTrust.newDevice));
     notifyListeners();
   }
 
@@ -154,6 +177,20 @@ class CodeChecks extends ChangeNotifier {
     },
     null => DeviceTrust.notVerified,
   };
+
+  int get verifiedCount =>
+      _others.where((person) => trustOf(person) == DeviceTrust.verified).length;
+
+  /// Whom the person verified before, and why that makes them warn about [person]. Null if
+  /// it does not.
+  VerifiedDevice? verifiedInstead(CallPerson person) =>
+      switch (person.deviceKey) {
+        final key? => _known.mixedUpWith(person.userId, key),
+        null => null,
+      };
+
+  /// What is wrong with the list of verified people, if anything is.
+  KnownDevicesProblem? get knownProblem => _known.problem;
 
   /// Whether every other device that has the keys was verified.
   bool get isAllVerified =>
@@ -193,7 +230,6 @@ class CodeChecks extends ChangeNotifier {
         .where((other) => _device(other) == (seen.id, seen.deviceKey))
         .firstOrNull;
     if (person == null || checkOf(person) != seen) return false;
-    _warned.remove(_device(person));
     await _known.verify(
       userId: person.userId,
       deviceKey: seen.deviceKey,
@@ -203,8 +239,10 @@ class CodeChecks extends ChangeNotifier {
     return true;
   }
 
-  void dismissWarnings() {
-    _warned.clear();
+  /// Closes the message about [person]. It comes back in the next call, or when there is
+  /// something else to say.
+  void dismissWarning(CallPerson person) {
+    _dismissed.add((_device(person), trustOf(person)));
     notifyListeners();
   }
 
@@ -255,7 +293,6 @@ class CodeChecks extends ChangeNotifier {
       _arrivals++;
     }
     _compared.retainAll(now);
-    _warned.retainAll(now);
     for (final person in state.people) {
       // Another device on this person's own account needs a warning too.
       if (person.deviceKey case final key? when person.isMe) {
@@ -283,7 +320,6 @@ class CodeChecks extends ChangeNotifier {
     if (_isFirst) return;
     if (!isKnown && hasOthers && !_known.hasMet(person.userId, key)) {
       _new.add(device);
-      _warned.add(device);
       return;
     }
     _news.remove(device)?.ends.cancel();
@@ -323,7 +359,7 @@ class CodeChecks extends ChangeNotifier {
     _others = const [];
     _seen.clear();
     _new.clear();
-    _warned.clear();
+    _dismissed.clear();
     _isFirst = true;
   }
 

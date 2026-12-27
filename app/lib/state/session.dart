@@ -71,6 +71,7 @@ class Session extends ChangeNotifier {
     required this.voice,
     required this._onEnded,
     required this.knownDevices,
+    this.asksAboutLists = false,
     SecretStore? deviceKey,
   }) {
     knownDevices.listen(
@@ -81,18 +82,7 @@ class Session extends ChangeNotifier {
             member.username,
           ],
       ],
-      onProblem: (problem) => _sayOfCall(switch (problem) {
-        KnownDevicesProblem.lost =>
-          'The list of people you verified is gone from the system\'s key store. '
-              'Compare codes with them again.',
-        KnownDevicesProblem.unreadable =>
-          "The list of people you verified can't be read from the system's key "
-              'store, so everyone shows as not verified until you start Null9 '
-              'again.',
-        KnownDevicesProblem.notKept =>
-          "The system's key store can't be used, so this change is gone once you "
-              'close Null9.',
-      }),
+      onProblem: (problem) => _sayOfCall(problem.message),
     );
     unawaited(knownDevices.open(address, account));
     _callDevices = CallDevices(
@@ -133,6 +123,10 @@ class Session extends ChangeNotifier {
 
   /// Whom the person verified, in all calls.
   final KnownDevices knownDevices;
+
+  /// Whether to ask about the lists that other accounts left on this device, because the
+  /// person has just signed in.
+  bool asksAboutLists;
   bool _isDisposed = false;
 
   Account account;
@@ -239,6 +233,12 @@ class Session extends ChangeNotifier {
   String nameOf(String userId, {String? serverId}) =>
       _members[serverId ?? _serverId]?[userId]?.displayName ?? 'Someone';
 
+  /// The name that any server here gives them now, or null.
+  String? currentNameOf(String userId) => [
+    ?_members[_callServerId]?[userId],
+    for (final members in _members.values) ?members[userId],
+  ].firstOrNull?.displayName;
+
   /// Everyone on the server on screen, by name.
   List<Member> get members => [...?_members[_serverId]?.values]
     ..sort(
@@ -271,7 +271,10 @@ class Session extends ChangeNotifier {
       final before = account.id;
       account = await api.me();
       // Another account must not see what this one knew.
-      if (account.id != before) await knownDevices.open(address, account);
+      if (account.id != before) {
+        await knownDevices.open(address, account);
+        asksAboutLists = true;
+      }
       final found = await api.servers();
       if (_isDisposed) return;
       servers = found;

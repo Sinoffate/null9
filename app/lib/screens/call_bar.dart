@@ -8,8 +8,8 @@ import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
-import 'call_code.dart';
 import 'parts.dart';
+import 'who_is_here.dart';
 
 bool canShare(CallService calls) =>
     calls.shareSupport.screens || calls.shareSupport.windows;
@@ -205,43 +205,60 @@ class CallBar extends StatelessWidget {
             onTap: actions.leave,
           ),
         ];
-        final opener = InkWell(
+
+        /// The same way in for a finger. A screen reader finds it on the title.
+        Widget opens(Widget child) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
           onTap: onOpen,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: palette.listText,
-                ),
-              ),
-              if (isIn) ...[
-                EncryptionSign(state: state, colour: palette.listText),
-                if (maySpeak)
-                  MicrophoneSign(
-                    voice: session.voice,
-                    state: state,
-                    isCallOpen: isCallOpen,
-                  )
-                else
-                  Text(
-                    session.muteReason(channel),
-                    style: TextStyle(fontSize: 14, color: palette.listText),
-                  ),
-              ],
-            ],
-          ),
+          child: child,
         );
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            opener,
-            CodeSign(checks: session.codeChecks),
+            InkWell(
+              onTap: onOpen,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: isPhone ? 48 : 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: palette.listText,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (isIn)
+                  opens(EncryptionSign(state: state, colour: palette.listText)),
+                WhoSign(checks: session.codeChecks),
+              ],
+            ),
+            if (isIn)
+              opens(
+                maySpeak
+                    ? MicrophoneSign(
+                        voice: session.voice,
+                        state: state,
+                        isCallOpen: isCallOpen,
+                      )
+                    : Text(
+                        session.muteReason(channel),
+                        style: TextStyle(fontSize: 14, color: palette.listText),
+                      ),
+              ),
+            ArrivalNews(checks: session.codeChecks),
           ],
         );
         return Semantics(

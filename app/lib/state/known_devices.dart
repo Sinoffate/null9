@@ -10,13 +10,26 @@ import '../call/keys/names.dart';
 /// Why the app may know less about people than the person expects.
 enum KnownDevicesProblem {
   /// The key store has lost everything, or it is damaged.
-  lost,
+  lost(
+    "The list of people you verified is gone from the system's key store. Compare codes "
+    'with them again.',
+  ),
 
   /// The key store can't be read now, so nobody is known until the app starts again.
-  unreadable,
+  unreadable(
+    "The list of people you verified can't be read from the system's key store, so "
+    'everyone shows as not verified until you start Null9 again.',
+  ),
 
   /// The last change is gone once the app closes.
-  notKept,
+  notKept(
+    "The system's key store can't be used, so this change is gone once you close Null9.",
+  );
+
+  const KnownDevicesProblem(this.message);
+
+  /// For the person.
+  final String message;
 }
 
 /// A device that the person verified.
@@ -81,6 +94,20 @@ class KnownDevices extends ChangeNotifier {
 
   Map<_Owner, _DeviceList> _lists = {};
   _Owner? _owner;
+
+  /// What is wrong with the key store now, or was since the app started.
+  KnownDevicesProblem? get problem => _problem;
+  KnownDevicesProblem? _problem;
+
+  void _report(KnownDevicesProblem problem) {
+    _problem = problem;
+    _onProblem(problem);
+    notifyListeners();
+  }
+
+  /// Whether the list of whoever is signed in was looked for. Before that, an empty
+  /// [verified] says nothing.
+  bool get isOpen => _lists.containsKey(_owner);
 
   /// Whether [_lists] has everything that is in the store. Saving would otherwise erase
   /// the rest.
@@ -147,10 +174,11 @@ class KnownDevices extends ChangeNotifier {
     try {
       saved = await _store?.load();
     } on SecretStoreException {
-      if (_wasSaved) _onProblem(KnownDevicesProblem.unreadable);
+      if (_wasSaved) _report(KnownDevicesProblem.unreadable);
       return;
     }
     _isRead = true;
+    if (_problem == KnownDevicesProblem.unreadable) _problem = null;
     if (saved != null) {
       if (_decode(saved) case final lists?) {
         _lists = lists;
@@ -158,7 +186,7 @@ class KnownDevices extends ChangeNotifier {
       }
     }
     if (saved == null && !_wasSaved) return;
-    _onProblem(KnownDevicesProblem.lost);
+    _report(KnownDevicesProblem.lost);
     try {
       // So that this is said only once.
       await _store?.clear();
@@ -181,6 +209,10 @@ class KnownDevices extends ChangeNotifier {
       } else {
         await _store?.save(_encode(lists));
       }
+      if (_problem == KnownDevicesProblem.notKept) {
+        _problem = null;
+        notifyListeners();
+      }
       return true;
     } on SecretStoreException {
       return false;
@@ -188,7 +220,13 @@ class KnownDevices extends ChangeNotifier {
   });
 
   Future<void> _change() async {
-    if (!await _tryChange()) _onProblem(KnownDevicesProblem.notKept);
+    if (await _tryChange()) return;
+    // Then it was said already, and is the reason for this.
+    if (_problem == KnownDevicesProblem.unreadable) {
+      _onProblem(KnownDevicesProblem.notKept);
+    } else {
+      _report(KnownDevicesProblem.notKept);
+    }
   }
 
   Future<bool> _tryChange() {
@@ -365,11 +403,18 @@ class KnownDevices extends ChangeNotifier {
       await _inTurn(_read);
       if (!_isRead) return !_wasSaved;
     }
-    final username = _mine.username;
-    _lists.remove(owner);
-    if (_owner == owner) _lists[owner!] = _DeviceList(username);
+    final before = _lists.remove(owner);
+    final after = _owner == owner && before != null
+        ? _lists[owner!] = _DeviceList(before.username)
+        : null;
     notifyListeners();
-    return await _save() || !_wasSaved;
+    if (await _save() || !_wasSaved) return true;
+    // It is still in the store, so nobody may take it for gone.
+    if (before != null && _lists[owner] == after && (after?.isEmpty ?? true)) {
+      _lists[owner!] = before;
+      notifyListeners();
+    }
+    return false;
   }
 
   String _encode(Map<_Owner, _DeviceList> lists) => jsonEncode({

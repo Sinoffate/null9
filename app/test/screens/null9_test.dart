@@ -782,14 +782,16 @@ void main() {
       await tester.pumpAndSettle();
       // One sign never stands for both.
       expect(find.text('Encrypted'), findsOneWidget);
-      await tapOn(tester, find.text('Code not compared'));
+      await tapOn(tester, find.text('None of 2 verified'));
+      await tapOn(tester, button('Compare the call code'));
       for (final group in code.split(' ')) {
         expect(find.text(group), findsOneWidget);
       }
       await tapOn(tester, find.byType(CheckboxListTile).first);
-      expect(find.text('Compared with 1 of 2 devices'), findsOneWidget);
+      expect(find.text('Compared'), findsOneWidget);
+      expect(find.text('None of 2 verified'), findsOneWidget);
       await tapOn(tester, find.byType(CheckboxListTile).last);
-      expect(find.text('Code compared'), findsOneWidget);
+      expect(find.text('Code compared'), findsWidgets);
       withCode(nextCode, [
         device('ben:1', 'Ben'),
         device('tess:1', 'Tess'),
@@ -799,7 +801,8 @@ void main() {
       expect(find.text('40718'), findsNothing);
       expect(find.text('00006'), findsOneWidget);
       expect(find.textContaining('Someone joined'), findsOneWidget);
-      expect(find.text('Code not compared'), findsOneWidget);
+      expect(find.text('Compared'), findsNothing);
+      expect(find.text('None of 3 verified'), findsOneWidget);
       expect(find.text('Orrin joined'), findsOneWidget);
       calls.state.value = const CallState();
       await tester.pumpAndSettle();
@@ -814,16 +817,16 @@ void main() {
       await tapOn(tester, find.text('netcode'));
       withCode(nextCode, [device('ben:1', 'Ben'), device('ben:2', 'Ben')]);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Ben joined on a new device'), findsOneWidget);
-      await tapOn(tester, button('Show code'));
-      expect(find.textContaining('Ben is here on 2 devices'), findsOneWidget);
-      expect(find.textContaining('New device'), findsOneWidget);
-      await tapOn(tester, button('Done'));
-      await tapOn(tester, find.byTooltip('Dismiss'));
-      expect(find.textContaining('on a new device'), findsNothing);
+      final note = find.textContaining('Ben, device 2 is on a new device.');
+      expect(note, findsOneWidget);
+      await tapOn(tester, find.byTooltip('Close this message'));
+      expect(note, findsNothing);
       await tapOn(tester, find.text('Workshop').first);
       expect(find.text('Ben, device 2'), findsOneWidget);
-      expect(find.textContaining('New device'), findsOneWidget);
+      expect(find.textContaining('On a new device'), findsOneWidget);
+      await tapOn(tester, find.text('None of 2 verified'));
+      await tapOn(tester, button('Compare the call code'));
+      expect(find.textContaining('Ben is here on 2 devices'), findsOneWidget);
     });
 
     _testDesktop('show who can listen without being connected', (tester) async {
@@ -847,7 +850,10 @@ void main() {
       await join(tester);
       withCode(code, [device('ben:1', 'Ben'), device('ben:2', 'Ben')]);
       await tester.pumpAndSettle();
-      await tapOn(tester, find.text('Code not compared'));
+      await tapOn(tester, find.text('None of 2 verified'));
+      await tester.ensureVisible(button('Compare the call code'));
+      await tester.pumpAndSettle();
+      await tapOn(tester, button('Compare the call code'));
       expect(find.text('57462'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

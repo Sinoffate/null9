@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call/call_key_link.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/server_settings.dart';
 import '../state/session.dart';
@@ -8,6 +9,7 @@ import '../theme/palette.dart';
 import 'parts.dart';
 import 'people_dialog.dart';
 import 'server_dialogs.dart';
+import 'trust_sign.dart';
 
 /// The channels of [server] under their headings, in the order of the list.
 List<(String, List<Channel>)> channelSections(ServerDetails server) {
@@ -57,6 +59,21 @@ class ChannelList extends StatelessWidget {
       (id, session.nameOf(id), caller),
   ]..sort((a, b) => a.$2.toLowerCase().compareTo(b.$2.toLowerCase()));
 
+  /// What the app knows about someone in this person's own call, and in words. That is
+  /// about their most doubtful device, because all of them are one row here.
+  (DeviceTrust, String)? _trustOf(Channel channel, String userId) {
+    if (channel.id != session.callChannel?.id || userId == session.account.id) {
+      return null;
+    }
+    final checks = session.codeChecks;
+    final person = checks.sorted
+        .where((person) => person.userId == userId)
+        .firstOrNull;
+    return person == null
+        ? (DeviceTrust.notVerified, 'Not verified')
+        : (checks.trustOf(person), trustWords(checks, person));
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -95,7 +112,16 @@ class ChannelList extends StatelessWidget {
           onTap: () => onSelected(channel),
         ),
         for (final (id, name, caller) in _callersOf(channel))
-          _CallerRow(id: id, name: name, caller: caller, channel: channel),
+          ListenableBuilder(
+            listenable: session.codeChecks,
+            builder: (_, _) => _CallerRow(
+              id: id,
+              name: name,
+              caller: caller,
+              channel: channel,
+              trust: _trustOf(channel, id),
+            ),
+          ),
       ],
     );
 
@@ -228,12 +254,16 @@ class _CallerRow extends StatelessWidget {
     required this.name,
     required this.caller,
     required this.channel,
+    this.trust,
   });
 
   final String id;
   final String name;
   final Caller caller;
   final Channel channel;
+
+  /// Null outside this person's own call.
+  final (DeviceTrust, String)? trust;
 
   @override
   Widget build(BuildContext context) {
@@ -246,6 +276,7 @@ class _CallerRow extends StatelessWidget {
       label: [
         name,
         'in ${channel.name}',
+        if (trust case (_, final words)?) words,
         if (caller.isSharing) 'sharing a screen',
         if (caller.isMuted) 'muted by a moderator',
         if (isLeaving) 'not yet removed',
@@ -258,10 +289,22 @@ class _CallerRow extends StatelessWidget {
           children: [
             Avatar(id: id, name: name, size: 22),
             Expanded(
-              child: Text(
-                isLeaving ? '$name, not yet removed' : name,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 15, color: palette.listMuted),
+              child: Row(
+                spacing: 6,
+                children: [
+                  Flexible(
+                    child: Text(
+                      isLeaving ? '$name, not yet removed' : name,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15, color: palette.listMuted),
+                    ),
+                  ),
+                  if (trust case (final trust, final words)?)
+                    Tooltip(
+                      message: words,
+                      child: TrustIcon(trust, place: SignPlace.list, size: 16),
+                    ),
+                ],
               ),
             ),
             if (caller.isSharing) sign(Icons.screen_share_outlined),

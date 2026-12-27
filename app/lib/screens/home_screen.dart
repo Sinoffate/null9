@@ -21,7 +21,7 @@ import '../theme/palette.dart';
 import '../ui/raise_window.dart';
 import '../updates/update_checks.dart';
 import 'call_bar.dart';
-import 'call_code.dart';
+import 'call_places.dart';
 import 'channel_list.dart';
 import 'parts.dart';
 import 'server_dialogs.dart';
@@ -30,7 +30,9 @@ import 'settings_view.dart';
 import 'threads_view.dart';
 import 'timeline_view.dart';
 import 'voice_pages.dart';
+import 'verified_page.dart';
 import 'voice_view.dart';
+import 'who_is_here.dart';
 
 /// What takes the place of the channel.
 enum _Pane { channel, threads, search, settings, server }
@@ -212,6 +214,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
+  void _openVerified() => setState(() {
+    _pane = _Pane.settings;
+    _settingsPage = verifiedPage;
+  });
+
   void _closePane() => _show(_Pane.channel);
 
   Future<void> _openMessage(Message message) async {
@@ -253,56 +260,64 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.updates,
       _session.voice,
     ]),
-    builder: (context, _) => Column(
-      children: [
-        for (final (notice, onDismiss) in [
-          (widget.app.notice, widget.app.dismissNotice),
-          (_session.callNotice, _session.dismissCallNotice),
-          (_session.voice.notice, _session.voice.dismissNotice),
-        ])
-          if (notice != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-              child: Note(
-                text: notice,
-                action: OutlinedButton(
-                  onPressed: onDismiss,
-                  child: const Text('OK'),
+    // With large text, several of them would push everything else off a phone.
+    builder: (context, _) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.4,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          children: [
+            for (final (notice, onDismiss) in [
+              (widget.app.notice, widget.app.dismissNotice),
+              (_session.callNotice, _session.dismissCallNotice),
+              (_session.voice.notice, _session.voice.dismissNotice),
+            ])
+              if (notice != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                  child: Note(
+                    text: notice,
+                    action: OutlinedButton(
+                      onPressed: onDismiss,
+                      child: const Text('OK'),
+                    ),
+                  ),
+                ),
+            TrustNote(checks: _session.codeChecks),
+            if (widget.updates.hasNews)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                child: Note(
+                  icon: Icons.system_update_outlined,
+                  text: 'Null9 ${widget.updates.found.first.version} is out.',
+                  action: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      OutlinedButton(
+                        onPressed: _showUpdate,
+                        child: const Text('See'),
+                      ),
+                      IconButton(
+                        tooltip: 'Not now',
+                        onPressed: widget.updates.dismiss,
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-        NewDeviceNote(checks: _session.codeChecks),
-        if (widget.updates.hasNews)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-            child: Note(
-              icon: Icons.system_update_outlined,
-              text: 'Null9 ${widget.updates.found.first.version} is out.',
-              action: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 4,
-                children: [
-                  OutlinedButton(
-                    onPressed: _showUpdate,
-                    child: const Text('See'),
-                  ),
-                  IconButton(
-                    tooltip: 'Not now',
-                    onPressed: widget.updates.dismiss,
-                    icon: const Icon(Icons.close),
-                  ),
-                ],
+            if (_session.liveStatus.value
+                case LiveStatus(isConnected: false, :final retryAt?)
+                when _session.problem == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
+                child: _OfflineNote(session: _session, retryAt: retryAt),
               ),
-            ),
-          ),
-        if (_session.liveStatus.value
-            case LiveStatus(isConnected: false, :final retryAt?)
-            when _session.problem == null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
-            child: _OfflineNote(session: _session, retryAt: retryAt),
-          ),
-      ],
+          ],
+        ),
+      ),
     ),
   );
 
@@ -637,10 +652,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         listenable: _session,
         builder: (context, _) => ServerNavigation(
           open: _openServer,
-          child: LayoutBuilder(
-            builder: (context, box) => box.maxWidth < 760
-                ? _phone(palette)
-                : _desktop(palette, box.maxWidth),
+          child: CallPlaces(
+            session: _session,
+            openCall: _openCall,
+            openVerified: _openVerified,
+            child: LeftBehindQuestion(
+              session: _session,
+              child: LayoutBuilder(
+                builder: (context, box) => box.maxWidth < phoneWidth
+                    ? _phone(palette)
+                    : _desktop(palette, box.maxWidth),
+              ),
+            ),
           ),
         ),
       ),

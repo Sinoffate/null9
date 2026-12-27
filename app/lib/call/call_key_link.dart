@@ -56,7 +56,8 @@ enum DeviceKeyProblem {
   notKept,
 }
 
-/// What this app knows about one device in a call. Only [verified] is a sign of trust.
+/// What this app knows about one device in a call. Only [verified] is a sign of trust. The
+/// others go from the most serious to the least.
 enum DeviceTrust {
   /// The person compared a code with this person on this device.
   verified,
@@ -75,7 +76,13 @@ enum DeviceTrust {
 
   /// This person was in an earlier call, and never with this device.
   newDevice,
-  notVerified,
+  notVerified;
+
+  /// Whether something is wrong, or may well be.
+  bool get isWarning => switch (this) {
+    wrongPerson || removed || otherDevice || sameName => true,
+    verified || newDevice || notVerified => false,
+  };
 }
 
 /// Our device key on one server, from signing in to signing out. So others can tell that

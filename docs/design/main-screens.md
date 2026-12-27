@@ -109,8 +109,8 @@ other screens, and the full call screen has a large hold-to-talk button.
 | Delay to the server | Measured by the app |
 | Volume for each person | Kept on the device |
 | "Encrypted" | Every check in [call keys](../call-keys.md) passing, never a fixed label |
-| "Code compared", "Compared with 1 of 4 devices" or "Code not compared" | Which devices this person has ticked, kept on the device until the call ends |
-| Call code, opened from either sign | All six groups of five digits |
+| "Everyone verified", "Code compared", "2 of 3 verified" or "Check who is here" | Whom this person [verified](verify-screens.md), and which devices they ticked in this call |
+| Call code, opened from the window behind that sign | All six groups of five digits |
 | "Tess joined", "Tess is back" or a warning that "Tess is on a new device" | Changes to the encryption group, and the device keys seen in this call |
 | Join, move and leave | A call access token, and a clear reason when refused |
 
@@ -118,8 +118,8 @@ other screens, and the full call screen has a large hold-to-talk button.
 
 - The call code vouches only for people who have compared it. The text beside it says
   so, and says that comparing outside Null9 is safer than reading it aloud.
-- In step 2 the new-device warning covers changes during one call. From roadmap step 3
-  the app remembers devices between calls too.
+- The app remembers devices between calls too, as [verify-screens.md](verify-screens.md)
+  shows.
 - "Encrypted" and "code compared" are two signs, each with its own icon and words. No
   single sign stands for both, because an impostor's call is encrypted too.
 - Every device in the call has its own row, here and in the list of people. Two devices
@@ -132,7 +132,7 @@ other screens, and the full call screen has a large hold-to-talk button.
   a device joined, the ticks clear and the window says "Someone joined, so the code
   changed. Compare it again."
 - When any other device joins, even one seen earlier in the call, or a new group starts,
-  every tick clears and the sign says "Code not compared". Someone leaving and the hourly
+  every tick clears and the sign no longer says "Code compared". Someone leaving and the hourly
   key change alter the code but keep the ticks.
 - The same device key returning is announced as "back". A different key is announced as a
   new device.

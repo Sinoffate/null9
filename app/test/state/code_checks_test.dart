@@ -232,6 +232,50 @@ void main() {
     expect(checks.warnings, isEmpty);
   });
 
+  test('close one message at a time, until there is something else', () async {
+    final phone = person('ben:2', 'b2');
+    final eve = person('eve:1', 'e');
+    await known.saw({('eve', 'old')});
+    show('1', [ben]);
+    show('2', [ben, phone, eve]);
+    expect(checks.warnings, [phone, eve]);
+    checks.dismissWarning(phone);
+    expect(checks.warnings, [eve]);
+    show('3', [ben, phone, eve]);
+    expect(checks.warnings, [eve]);
+    // More serious than what was closed.
+    await known.verify(
+      userId: 'tess',
+      deviceKey: 'b2',
+      name: 'Tess',
+      username: 'tess',
+    );
+    expect(checks.warnings, [phone, eve]);
+    expect(checks.verifiedInstead(phone)?.name, 'Tess');
+    expect(checks.verifiedInstead(eve), isNull);
+    checks.dismissWarning(phone);
+    state.value = const CallState();
+    show('4', [ben, phone]);
+    expect(checks.warnings, [phone], reason: 'the next call warns again');
+  });
+
+  test('sort those who need a look first, and the verified last', () async {
+    final eve = person('eve:1', 'e');
+    final orrin = person('orrin:1', 'o');
+    for (final (userId, key) in [('ben', 'b'), ('tess', 'other')]) {
+      await known.verify(
+        userId: userId,
+        deviceKey: key,
+        name: userId,
+        username: userId,
+      );
+    }
+    await known.saw({('eve', 'old')});
+    show('1', [ben, orrin, eve, tess]);
+    expect(checks.sorted, [tess, eve, orrin, ben]);
+    expect(checks.verifiedCount, 1);
+  });
+
   test('warn about another device on your own account', () {
     show('1');
     final other = person('ann:2', 'a2');
@@ -356,7 +400,9 @@ void main() {
       show('2', [ben, phone]);
       expect(checks.warnings, [phone]);
       await checks.confirm(checks.checkOf(phone)!);
-      expect(checks.warnings, isEmpty);
+      // Now the first one is not the device that was verified.
+      expect(checks.warnings, [ben]);
+      expect(checks.trustOf(ben), DeviceTrust.otherDevice);
     });
 
     test('shows the name from then beside a new one', () async {
@@ -399,8 +445,8 @@ void main() {
       show('1', [ben]);
       final third = person('ben:3', 'b3');
       show('2', [ben, phone, third]);
-      expect(checks.warnings, isEmpty);
       expect(checks.isNew(phone), isFalse);
+      expect(checks.isNew(third), isFalse);
       expect(checks.trustOf(third), DeviceTrust.verified);
       expect(checks.news, 'ben and ben joined');
     });

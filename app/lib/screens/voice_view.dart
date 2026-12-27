@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
+import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show attempt;
@@ -14,6 +15,8 @@ import '../ui/device_picker.dart';
 import 'call_bar.dart' show canShare;
 import 'hold_to_talk.dart';
 import 'parts.dart';
+import 'trust_sign.dart';
+import 'who_is_here.dart';
 
 /// A voice channel: a way in, or the people and screens in the call.
 class VoiceView extends StatelessWidget {
@@ -272,6 +275,8 @@ class _Person extends StatelessWidget {
     final volume = (person.volume * 100).round();
     final caller = session.callers(channel.id)[person.userId];
     final maySpeak = state.maySpeak && !channel.isMutedHere;
+    final hasSign =
+        !person.isMe && checks.code != null && person.deviceKey != null;
     final about = [
       if (isTalking) 'Talking',
       // Known only for this device.
@@ -289,7 +294,8 @@ class _Person extends StatelessWidget {
       if (!person.isConnected) 'Can listen, but is not connected',
       if (checks.code != null && person.deviceKey == null)
         'Cannot listen yet, no keys',
-      if (checks.isNew(person)) 'New device',
+      // Always about others who have keys, so that nobody goes without a sign.
+      if (hasSign) trustWords(checks, person),
       if (!person.isEncrypted && !person.isMuted)
         'Blocked until encryption is checked',
       if (volume != 100) 'Volume $volume%',
@@ -317,12 +323,26 @@ class _Person extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  person.isMe ? '${person.name} (you)' : checks.nameOf(person),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+                Row(
+                  spacing: 6,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        person.isMe
+                            ? '${person.name} (you)'
+                            : checks.nameOf(person),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (hasSign)
+                      TrustIcon(
+                        checks.trustOf(person),
+                        place: SignPlace.window,
+                      ),
+                  ],
                 ),
                 Text(
                   about,
@@ -337,6 +357,24 @@ class _Person extends StatelessWidget {
               userId: person.userId,
               call: channel,
               before: [
+                if (hasSign && checks.trustOf(person) != DeviceTrust.verified)
+                  MenuItemButton(
+                    leadingIcon: TrustIcon(
+                      checks.trustOf(person),
+                      place: SignPlace.window,
+                      size: 24,
+                    ),
+                    onPressed:
+                        checks.trustOf(person).isWarning ||
+                            checks.checkOf(person) != null
+                        ? () => lookAt(context, person)
+                        : null,
+                    child: Text(
+                      checks.trustOf(person).isWarning
+                          ? 'Look closer'
+                          : 'Verify',
+                    ),
+                  ),
                 MenuItemButton(
                   leadingIcon: Icon(
                     person.volume == 0
