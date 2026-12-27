@@ -23,6 +23,7 @@ use crate::{
     log::Entry,
     overrides::Place,
     permissions::Permissions,
+    temporary,
 };
 
 type State = axum::extract::State<App>;
@@ -192,6 +193,7 @@ pub async fn move_to(
     if !person.channel(to).contains(Permissions::CONNECT) {
         return Err(Error::Forbidden("They may not join that channel."));
     }
+    temporary::require_seat(&app, &mut tx, &person, to).await?;
     let Some(media) = &app.media else {
         return Err(Error::Unavailable("Calls are not set up on this server."));
     };

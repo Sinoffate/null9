@@ -9,7 +9,8 @@ How apps talk to the Null9 server. The code is in `server/`.
 - Except for `about`, `register` and `sign-in`, send `Authorization: Bearer <token>`. Send
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
-- A request body can be up to 64 KB, except when uploading a file.
+- A request body can be up to 64 KB, except when uploading a file or
+  [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -94,7 +95,7 @@ wording:
 | `GET /servers` | | |
 | `POST /servers` | `name` | `is_admin` |
 | `GET /servers/{server}` | | Membership |
-| `PATCH /servers/{server}` | `name`?, `screen_limits`? | `manage_server` |
+| `PATCH /servers/{server}` | `name`?, `screen_limits`?, `away`? | `manage_server` |
 | `DELETE /servers/{server}` | | Being the owner |
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
@@ -114,7 +115,7 @@ wording:
 `GET /servers/{server}` returns everything needed to draw the server: `name`,
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` they can see. `max_file_bytes` is the largest file that can be shared, or
-`null` when file sharing is off. Each channel has `name`, `topic`, `group_id`, `position`,
+`null` when file sharing is off. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
 `kind`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
 `removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
@@ -182,13 +183,15 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
-| `channel_created` | `name`, `kind` |
-| `channel_updated` | Changed: `name`, `topic`, `moved`, `follows_group` |
+| `channel_created` | `name`, `kind`. Also `temporary` for a temporary channel |
+| `channel_updated` | Changed: `name`, `topic`, `moved`, `follows_group`, `max_people` |
 | `group_updated` | Changed: `name` |
-| `channel_deleted`, `group_created`, `group_deleted` | `name` |
+| `channel_deleted`, `group_created`, `group_deleted` | `name`. When the server deletes an empty temporary channel, `by_server` is true |
 | `invite_created` | `invite_id`, `expires_in_hours`, `max_uses` |
 | `invite_deleted` | `invite_id`. `user_id` is who made it |
 | `server_updated` | Changed: `name`, `screen_limits` |
+| `away_channel_set` | `minutes` |
+| `away_channel_unset` | None. Turned off, or replaced by another channel |
 
 A changed setting is `{ "from": …, "to": … }`, and settings that stayed the same are left
 out. The log never holds message text or invite codes.
@@ -221,7 +224,7 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | For the whole server | Also settable for a channel or group |
 | --- | --- |
-| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `manage_roles`, `connect`, `speak`, `whisper`, `share_screen`, `mute_members`, `move_members` |
+| `administrator`, `manage_server`, `kick_members`, `ban_members`, `time_out_members`, `view_log`, `create_invites` | `view_channel`, `send_messages`, `add_reactions`, `attach_files`, `manage_messages`, `manage_channels`, `make_temporary_channels`, `manage_roles`, `connect`, `speak`, `whisper`, `share_screen`, `mute_members`, `move_members` |
 
 - Every member has the role at position 0. A higher position outranks a lower one.
 - People can only change, give or take roles below their own highest role, and only
@@ -247,6 +250,32 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.
 - `position` orders channels and groups. Equal positions fall back to age.
+
+### Temporary channels
+
+| Request | Body | Needs |
+| --- | --- | --- |
+| `POST /servers/{server}/channels` | `name`, `kind`: `voice`, `group_id`, `temporary`: `{ "max_people"? }` | `make_temporary_channels` in the group |
+| `PATCH /channels/{channel}/temporary` | `name`?, `max_people`? | Having made it and still holding `make_temporary_channels` there, or `manage_channels` |
+
+A temporary channel is a voice channel that the server deletes once nobody has been in its
+call for 5 minutes. That includes a new one that nobody joins. After either server restarts,
+the 5 minutes start again.
+
+- Nobody has `make_temporary_channels` at first, apart from the owner and administrators.
+  `manage_channels` does not include it.
+- The channel always follows its group, and is listed last in it. Giving it overrides or
+  moving it answers `409`. If its group is deleted, it keeps the permissions it had.
+- Making one gives no permission in it. The maker can only use the second request above.
+- A channel has `temporary` with `made_by` and `max_people`, or `null` for one that stays.
+  `made_by` is `null` once that person has deleted their account.
+- `max_people` is from 1 to 100, and `null` means no limit. A person counts once, however
+  many devices they use. When it is full, joining and moving someone in answer `409`, except
+  for people with `move_members` there. If two people join at the same moment, the server
+  takes one of them out again within a second or two. That app should ask to join once
+  more, and gets the `409`. Lowering the limit takes nobody out.
+- `channels_changed` arrives when one is made, changed or deleted.
+- A server holds up to 50 at once.
 
 ### Permissions in a channel or group
 
@@ -505,6 +534,17 @@ apply them before a share starts, and again when `server_updated` arrives. They 
 the owner's connection, but a changed app could ignore them: the media server cannot
 see inside encrypted video. Setting `screen_limits` replaces all three.
 
+`POST /channels/{channel}/share` lets the device send its screen from a separate program,
+as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It returns `url`,
+`room` and `token`.
+
+- It needs `connect` and `share_screen`, or it answers `403`. It answers `409` unless this
+  device is in the call and has its keys.
+- The token lasts 5 minutes and allows sending `screen_share` only. It does not allow
+  hearing or seeing anyone. Its identity is `<user id>:<session id>:share`, and it has no
+  name.
+- In `presence` it counts as its device sharing, and never as someone in the call.
+
 The apps agree on the keys over [live updates](#live-updates), with the messages in
 [call-key-messages.md](call-key-messages.md).
 
@@ -516,8 +556,24 @@ call with what they may do now:
   channel. Coming back with an old token does not last.
 - Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
   LiveKit tells the app about its new permissions. Getting one back works the same way.
+- A share from a separate program ends with its device's place in the call, whatever the
+  reason. It also ends when its owner loses `share_screen`, or when it may do anything
+  other than what its token allowed. Its rights are never changed.
 - This also works after either server restarts. While LiveKit cannot be reached, the
   server keeps trying.
+
+### Testing the upload
+
+`POST /me/upload-test` takes up to 1 MB (1,000,000 bytes) of filler, throws it away as it
+arrives and answers `204`. An app times this to recommend settings, while someone chooses
+what to share.
+
+- `Content-Length` is needed, and can be 0 to time the way there and back.
+- One test at a time for each device, or the answer is `409`. Only a few run on the whole
+  server at once, or it is `503`.
+- A test that takes longer than 5 seconds is stopped with `400`.
+- The app sends random bytes at a steady speed, a little faster each time, and stops when
+  they arrive late, because voice would then be late too. It never sends the result.
 
 ### Moderating a call
 
@@ -550,6 +606,30 @@ move, **the app must keep the microphone off until the person turns it on**.
 
 LiveKit must be used by Null9 alone: people whom Null9 did not let in are removed from
 any room that is named like a channel.
+
+### Away channel
+
+A server can have a voice channel for people who are away. Set it with `away` in
+`PATCH /servers/{server}`: `{ "channel_id": …, "minutes": … }`, or `null` to turn it off. It
+starts turned off. `minutes` is from 5 to 1440, and the channel has to be a voice channel
+that the person can see and that is not temporary.
+
+The server only keeps this setting. Each person's own app does the rest, so that the server
+never learns who talks or whether someone is at their computer:
+
+- The app decides that the person is idle, and warns them shortly before `minutes` is over.
+  It sends the server nothing about that.
+- It then leaves its call and joins the away channel like any other, with the microphone off.
+  It says why, and offers the way back.
+- It moves only its own device, never the person's other ones. There is no request to move
+  someone for being away, and no `call_moved` arrives, so that one always means a moderator.
+- It stays where it is while it shares a screen, when the person lacks `connect` in the away
+  channel, or when the call is in another server.
+
+`GET /servers/{server}` gives `away` in the same form, or `null` when it is off. It is also
+`null` for someone who cannot see the channel. Deleting the channel turns this off. The owner
+and administrators then get `channel_id` as `null` with the old `minutes`, so that the
+settings can say why.
 
 ### Whispers
 
@@ -674,10 +754,13 @@ start from now. The server then sends:
 | Reactions added or removed by one person | 20, then 1 a second |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
+| Temporary channels made or changed by one person | 10, then 1 a minute |
 | Call key messages from one device | 60, then 5 a second |
 | Joining a call, or reporting a problem with its keys, from one device | 10, then 1 every 10 seconds |
 | Whisper messages from one device | 200, then 5 a second |
 | Starting a whisper group, choosing its listeners, or reporting a problem with it, from one device | 30, then 1 every 5 seconds |
+| Upload tests by one person | 12 MB, then 50 KB a second |
+| Upload tests on the whole server | 40 MB, then 2 MB a second |
 | Live connections by one person | 20 |
 
 The first limit counts each address alone, so that a stranger cannot lock someone out

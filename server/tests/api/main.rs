@@ -1,6 +1,7 @@
 //! Tests the server the way an app uses it: over HTTP and WebSocket.
 
 mod accounts;
+mod away;
 mod common;
 mod deletion;
 mod files;
@@ -16,6 +17,9 @@ mod phones;
 mod presence;
 mod previews;
 mod reactions;
+mod shares;
+mod temporary;
 mod timeouts;
+mod upload_test;
 mod voice;
 mod whispers;

@@ -131,6 +131,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   `media_keys.dart` hands them to LiveKit at the right moment, and `readable.dart` notices
   sound that cannot be decrypted. `call_key_link.dart` joins these for one call.
   `people_in_call.dart` says who is who, by the keys that each sound uses.
+  `microphone_access.dart` asks the system whether Null9 may use the microphone. On Windows,
+  `windows_microphone.dart` opens it for a moment to find out.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`

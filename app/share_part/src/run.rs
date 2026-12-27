@@ -1,0 +1,255 @@
+//! Runs one share: does what the app says, and ends when it should.
+
+use std::fs::File;
+use std::io::Write;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tokio::runtime::Runtime;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::capture::Source;
+use crate::process;
+use crate::protocol::{Command, LONGEST_LINE, Message, Reader, Report, Settings, Token, Why};
+use crate::share::{Ended, Share};
+
+/// How long the app may say nothing. It says that it is still there every second.
+const SILENCE: Duration = Duration::from_secs(4);
+
+/// How long the media server may take to say goodbye. Nothing is sent any more by then.
+const GOODBYE: Duration = Duration::from_secs(1);
+
+/// Talks to the app until the share ends, and then ends the process.
+pub fn run(source: impl Source) -> ! {
+    let Ok((from_app, to_app)) = process::take_pipes() else { process::end() };
+    let Ok(runtime) = Runtime::new() else { process::end() };
+    let session = Arc::new(Session {
+        to_app: Mutex::new(to_app.into()),
+        runtime,
+        share: OnceLock::new(),
+        connection: Mutex::new(None),
+    });
+    let why = session.follow(from_app, source);
+    session.finish(why);
+}
+
+struct Session {
+    to_app: Mutex<File>,
+    runtime: Runtime,
+    share: OnceLock<Share>,
+    /// There is only ever one. Dropping the sender closes it.
+    connection: Mutex<Option<(oneshot::Sender<()>, JoinHandle<()>)>>,
+}
+
+impl Session {
+    fn tell(&self, report: &Report) {
+        let mut line = serde_json::to_vec(report).unwrap_or_default();
+        line.push(b'\n');
+        let mut to_app = lock(&self.to_app);
+        if to_app.write_all(&line).is_err() || matches!(report, Report::Ended { .. }) {
+            // The app has gone, or this was the last thing to say.
+            process::end();
+        }
+    }
+
+    /// Does what the app says. Returns why the share must end, or nothing if the app has
+    /// gone.
+    ///
+    /// The commands about keys are done right here, so that a slow connection never keeps an
+    /// old key in use, and the app's confirmation means what it says.
+    fn follow(self: &Arc<Self>, from_app: OwnedFd, source: impl Source) -> Option<Why> {
+        let mut lines = Lines::new(from_app);
+        let mut reader = Reader::default();
+        let mut source = Some(source);
+        loop {
+            let message = match lines.next(SILENCE)? {
+                Ok(line) => reader.read(&line),
+                Err(TooLong) => return Some(Why::NotUnderstood),
+            };
+            let Ok(Message { n, command }) = message else { return Some(Why::NotUnderstood) };
+            match (command, self.share.get()) {
+                (Command::Alive, _) => {}
+                (Command::Stop, share) => {
+                    if let Some(share) = share {
+                        share.use_slot(None);
+                    }
+                    self.tell(&Report::Done { n });
+                    return Some(Why::Stopped);
+                }
+                (Command::Start(settings), None) => self.start(settings, source.take()?),
+                (Command::Connect { address, token }, Some(share)) if share.has_picture() => {
+                    self.connect(address, token);
+                }
+                (Command::Key { slot, key }, Some(share)) if share.has_picture() => {
+                    if !share.set_key(slot, &key) {
+                        return Some(Why::NotEncrypted);
+                    }
+                }
+                (Command::Forget { slot }, Some(share)) => {
+                    if !share.forget(slot) {
+                        return Some(Why::NotEncrypted);
+                    }
+                }
+                (Command::Use { slot }, Some(share)) => share.use_slot(slot),
+                (Command::Limit(limits), Some(share)) => share.limit(limits),
+                // Out of order.
+                _ => return Some(Why::NotUnderstood),
+            }
+            self.tell(&Report::Done { n });
+        }
+    }
+
+    fn start(self: &Arc<Self>, settings: Settings, source: impl Source) {
+        let session = self.clone();
+        let report = Box::new(move |report| session.tell(&report));
+        let _ = self.share.set(Share::new(settings.clone(), report));
+        let session = self.clone();
+        thread::spawn(move || {
+            let shown = session.clone();
+            let show = Box::new(move |picture| match shown.share.get() {
+                Some(share) => share.show(picture),
+                None => 1, // It is set before this thread starts.
+            });
+            let why = source.run(&settings, show);
+            session.finish(Some(why));
+        });
+    }
+
+    /// Connects to the media server, once any connection before this one is closed.
+    fn connect(self: &Arc<Self>, address: String, token: Token) {
+        let mut connection = lock(&self.connection);
+        let before = connection.take();
+        let session = self.clone();
+        let (close, closing) = oneshot::channel();
+        let task = self.runtime.spawn(async move {
+            if let Some((close, task)) = before {
+                drop(close);
+                let _ = task.await;
+            }
+            let Some(share) = session.share.get() else { return };
+            match share.connect(&address, &token, closing).await {
+                Ended::Closed => {}
+                Ended::Lost => session.tell(&Report::Lost),
+                Ended::Wrong(why) => session.tell(&Report::Ended { why }),
+            }
+        });
+        *connection = Some((close, task));
+    }
+
+    /// Stops sending, leaves the call, tells the app why, and ends the process.
+    fn finish(&self, why: Option<Why>) -> ! {
+        if let Some(share) = self.share.get() {
+            share.use_slot(None);
+        }
+        // Held to the end, so that a second reason to stop doesn't cut this short.
+        let mut connection = lock(&self.connection);
+        if let Some((close, task)) = connection.take() {
+            drop(close);
+            let _ = self.runtime.block_on(async { timeout(GOODBYE, task).await });
+        }
+        if let Some(why) = why {
+            self.tell(&Report::Ended { why });
+        }
+        process::end();
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+struct TooLong;
+
+/// Reads lines, and gives up when the app closes the pipe or says nothing.
+struct Lines {
+    pipe: OwnedFd,
+    buffer: Zeroizing<Vec<u8>>,
+}
+
+impl Lines {
+    fn new(pipe: OwnedFd) -> Self {
+        // It never grows, so it never leaves a copy of a key behind.
+        Self { pipe, buffer: Zeroizing::new(Vec::with_capacity(LONGEST_LINE + 1)) }
+    }
+
+    /// The next line, or nothing if the app has gone or is frozen.
+    fn next(&mut self, patience: Duration) -> Option<Result<Zeroizing<Vec<u8>>, TooLong>> {
+        let deadline = Instant::now() + patience;
+        loop {
+            if let Some(end) = self.buffer.iter().position(|byte| *byte == b'\n') {
+                let line = Zeroizing::new(self.buffer[..end].to_vec());
+                let rest = self.buffer.len() - end - 1;
+                self.buffer.copy_within(end + 1.., 0);
+                self.buffer[rest..].zeroize();
+                self.buffer.truncate(rest);
+                return Some(Ok(line));
+            }
+            if self.buffer.len() > LONGEST_LINE {
+                return Some(Err(TooLong));
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            if !process::wait_for_input(self.pipe.as_raw_fd(), left) {
+                return None;
+            }
+            let have = self.buffer.len();
+            self.buffer.resize(LONGEST_LINE + 1, 0);
+            let count = process::read(self.pipe.as_raw_fd(), &mut self.buffer[have..]);
+            self.buffer.truncate(have + count);
+            if count == 0 {
+                return None;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pipe() -> (Lines, std::io::PipeWriter) {
+        let (from, to) = std::io::pipe().unwrap();
+        (Lines::new(from.into()), to)
+    }
+
+    const SHORT: Duration = Duration::from_millis(50);
+
+    #[test]
+    fn reads_lines_however_they_arrive() {
+        let (mut lines, mut to) = pipe();
+        let mut next = || lines.next(SHORT)?.ok().map(|line| line.to_vec());
+        to.write_all(b"one\ntwo\nth").unwrap();
+        assert_eq!(next().unwrap(), b"one");
+        assert_eq!(next().unwrap(), b"two");
+        to.write_all(b"ree\n").unwrap();
+        assert_eq!(next().unwrap(), b"three");
+    }
+
+    #[test]
+    fn gives_up_on_silence_and_on_half_a_line() {
+        let (mut lines, mut to) = pipe();
+        assert!(lines.next(SHORT).is_none());
+        to.write_all(b"half").unwrap();
+        assert!(lines.next(SHORT).is_none());
+    }
+
+    #[test]
+    fn gives_up_when_the_pipe_closes() {
+        let (mut lines, to) = pipe();
+        drop(to);
+        let start = Instant::now();
+        assert!(lines.next(Duration::from_secs(5)).is_none());
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn refuses_an_endless_line() {
+        let (mut lines, mut to) = pipe();
+        to.write_all(&[b'a'; LONGEST_LINE + 1]).unwrap();
+        assert!(matches!(lines.next(SHORT), Some(Err(TooLong))));
+    }
+}
