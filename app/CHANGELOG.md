@@ -40,6 +40,9 @@ The first version of the app, for testing calls between a few people.
 - Click a voice channel to join it, and click another one to move there, as muted as you
   were. A right click, or a long press on a phone, opens it without joining.
 - Stay in a voice channel while you read and write elsewhere.
+- Pick a profile picture, still or moving, and write a few words about yourself. Click
+  someone's picture or their name in the people list to see their profile. Moving pictures
+  play when you point at them, always or never, as you choose.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
@@ -70,6 +73,7 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See who runs a server, how to reach them and its youngest age before you make an account.
