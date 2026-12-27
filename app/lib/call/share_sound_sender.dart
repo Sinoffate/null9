@@ -20,8 +20,8 @@ class ShareSoundSender implements ShareOutput {
     required this._hasBuiltInNoiseRemoval,
     required this._onChanged,
     required this._onFailed,
-    this._sound = const ShareSound(),
-  });
+    ShareSound? sound,
+  }) : _sound = sound ?? ShareSound();
 
   final Room _room;
   final CallConnections _connections;
@@ -44,13 +44,12 @@ class ShareSoundSender implements ShareOutput {
   GatedShareSound? _track;
   bool _isClosed = false;
 
-  /// Recording, publishing and taking back take turns.
+  /// Publishing and taking back take turns.
   Future<void> _turn = Future.value();
 
   /// Starts recording. Throws a [CallException] if this sound can't be shared. [window] is
   /// the shared window, or null for everything that this computer plays.
-  Future<void> start({String? window}) => _inTurn(() async {
-    if (_isClosed) return;
+  Future<void> start({String? window}) async {
     final answer = await _sound.start(window: window);
     final problem = switch (answer) {
       ShareSoundAnswer.started => null,
@@ -64,7 +63,7 @@ class ShareSoundSender implements ShareOutput {
     if (problem != null) {
       throw CallException('You share without sound. $problem');
     }
-  });
+  }
 
   bool isOpen(LocalTrack track) =>
       !_isClosed &&
@@ -186,8 +185,10 @@ class ShareSoundSender implements ShareOutput {
     if (_isClosed) return _turn;
     _isClosed = true;
     _track?.mediaStreamTrack.enabled = false;
+    // Not after what is still being published, which can take long.
+    final stopped = _sound.stop();
     return _inTurn(() async {
-      await _sound.stop();
+      await stopped;
       await _takeBack();
     });
   }

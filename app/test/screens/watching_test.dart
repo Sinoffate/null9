@@ -277,6 +277,13 @@ void main() {
       expect(find.text('0%'), findsOneWidget);
       await tapOn(tester, find.byTooltip('Hear this share'));
       expect(watching().asked.last, 'volume 1 1.0');
+
+      // Never louder than it was.
+      await show(tester, [share(hasSound: true, volume: 0.2)]);
+      await tapOn(tester, find.byTooltip('Silence this share'));
+      await show(tester, [share(hasSound: true, volume: 0)]);
+      await tapOn(tester, find.byTooltip('Hear this share'));
+      expect(watching().asked.last, 'volume 1 0.2');
       handle.dispose();
     });
 

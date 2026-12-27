@@ -2,6 +2,8 @@ import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/foundation.dart';
+
 /// How starting to record went. `native/share_sound/share_sound.h` has the same list.
 enum ShareSoundAnswer {
   started,
@@ -19,10 +21,22 @@ enum ShareSoundAnswer {
 /// Records what this computer plays, without Null9 and so without the call.
 ///
 /// It hands the sound to WebRTC, which sends it on the track that comes from asking for a
-/// microphone called [deviceId]. The app has one place for it, so only one of these can
-/// record at a time.
+/// microphone called [deviceId]. The app has one place for it, so starting one of these ends
+/// the one before.
 class ShareSound {
-  const ShareSound();
+  ShareSound({
+    @visibleForTesting this._record = _recordHere,
+    @visibleForTesting this._end = _endHere,
+  });
+
+  final Future<ShareSoundAnswer> Function(int window) _record;
+  final Future<void> Function() _end;
+
+  /// The one that records now.
+  static ShareSound? _recording;
+
+  /// Starting and stopping take turns, whichever of these it is for.
+  static Future<void> _turn = Future.value();
 
   /// See `native/fix_flutter_webrtc.cmake`.
   static const deviceId = 'null9-share-sound';
@@ -33,13 +47,32 @@ class ShareSound {
     final number = window == null ? 0 : int.tryParse(window) ?? 0;
     // Never everything in place of a window.
     if (window != null && number == 0) return ShareSoundAnswer.unknownWindow;
+    return _inTurn(() async {
+      _recording = null;
+      final answer = await _record(number);
+      if (answer == ShareSoundAnswer.started) _recording = this;
+      return answer;
+    });
+  }
+
+  /// Leaves the recording of any other one alone.
+  Future<void> stop() => _inTurn(() async {
+    if (_recording != this) return;
+    _recording = null;
+    await _end();
+  });
+
+  static Future<T> _inTurn<T>(Future<T> Function() step) {
+    final done = _turn.then((_) => step());
+    _turn = done.then<void>((_) {}, onError: (_, _) {});
+    return done;
+  }
+
+  static Future<ShareSoundAnswer> _recordHere(int window) async {
     try {
-      final path = webRtcPath(
-        Platform.operatingSystem,
-        Platform.resolvedExecutable,
-      );
+      final path = _library;
       // It waits for the system, and that must not stop the app.
-      final answer = await Isolate.run(() => _start(path, number));
+      final answer = await Isolate.run(() => _start(path, window));
       return ShareSoundAnswer.values[answer];
     } on ArgumentError {
       // The library is not there, or has no such function.
@@ -47,17 +80,13 @@ class ShareSound {
     }
   }
 
-  Future<void> stop() async {
-    final path = webRtcPath(
-      Platform.operatingSystem,
-      Platform.resolvedExecutable,
-    );
-    try {
-      await Isolate.run(() => _stop(path));
-    } on ArgumentError {
-      // Then nothing was recording.
-    }
+  static Future<void> _endHere() {
+    final path = _library;
+    return Isolate.run(() => _stop(path));
   }
+
+  static String get _library =>
+      webRtcPath(Platform.operatingSystem, Platform.resolvedExecutable);
 
   static int _start(String path, int window) => DynamicLibrary.open(path)
       .lookupFunction<Int32 Function(Uint64), int Function(int)>(

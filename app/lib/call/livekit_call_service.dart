@@ -1355,9 +1355,10 @@ class LiveKitCallService implements CallService {
       final volumes = {
         for (final person in room.remoteParticipants.values)
           for (final publication in person.audioTrackPublications)
-            publication.track?.mediaStreamTrack.id: _isDeafened
-                ? 0.0
-                : _volumes[_ownerOf(person, publication)] ?? 1.0,
+            if (!_isShareSound(publication))
+              publication.track?.mediaStreamTrack.id: _isDeafened
+                  ? 0.0
+                  : _volumes[_ownerOf(person, publication)] ?? 1.0,
       };
       final isChanged = _talking.hear(
         reports,
