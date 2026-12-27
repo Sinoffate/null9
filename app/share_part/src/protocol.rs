@@ -33,9 +33,21 @@ pub enum Command {
     Open { port: u16, password: Password },
     /// Connect to the media server and share, or connect again with a new token. The picture
     /// gets the name `track`, which tells the viewers which key it uses.
-    Connect { address: String, token: Token, track: String },
-    /// Put a key in a slot.
-    Key { slot: u8, key: Key },
+    /// The sound of a stream goes along only if this gives its track a name.
+    Connect {
+        address: String,
+        token: Token,
+        track: String,
+        #[serde(default)]
+        sound: Option<String>,
+    },
+    /// Put a key in a slot, and the one for the sound in the slot next to it.
+    Key {
+        slot: u8,
+        key: Key,
+        #[serde(default)]
+        sound: Option<Key>,
+    },
     /// Encrypt with this slot from now on, or with none, and then nothing is sent.
     Use {
         #[serde(deserialize_with = "Option::deserialize")] // It may be null, not missing.
@@ -59,10 +71,14 @@ impl Command {
             Command::Start(settings) => !settings.name.is_empty() && settings.limits.make_sense(),
             Command::Receive(stream) => !stream.name.is_empty() && stream.limits.make_sense(),
             Command::Open { port, password } => *port != 0 && password.0.len() >= 32,
-            Command::Key { slot, .. } | Command::Forget { slot } => *slot < KEY_SLOTS,
+            // One key must never encrypt two things.
+            Command::Key { slot, key, sound } => *slot < KEY_SLOTS && sound.as_ref() != Some(key),
+            Command::Forget { slot } => *slot < KEY_SLOTS,
             Command::Use { slot } => slot.is_none_or(|slot| slot < KEY_SLOTS),
             Command::Limit(limits) => limits.make_sense(),
-            Command::Connect { track, .. } => !track.is_empty(),
+            Command::Connect { track, sound, .. } => {
+                !track.is_empty() && sound.as_ref().is_none_or(|name| !name.is_empty())
+            }
             Command::Hold(_) | Command::Alive | Command::Stop => true,
         }
     }
@@ -272,13 +288,33 @@ mod tests {
             Ok(Command::Connect {
                 address: "wss://a.example".into(),
                 token: Token("t".into()),
-                track: "w".into()
+                track: "w".into(),
+                sound: None
+            })
+        );
+        assert_eq!(
+            read(
+                r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":"s"}}}"#
+            ),
+            Ok(Command::Connect {
+                address: "wss://a.example".into(),
+                token: Token("t".into()),
+                track: "w".into(),
+                sound: Some("s".into())
             })
         );
         let key = Key(std::array::from_fn(|i| i as u8));
         assert_eq!(
             read(&format!(r#"{{"n":1,"do":{{"key":{{"slot":15,"key":"{KEY}"}}}}}}"#)),
-            Ok(Command::Key { slot: 15, key })
+            Ok(Command::Key { slot: 15, key, sound: None })
+        );
+        let (key, sound) = (Key(std::array::from_fn(|i| i as u8)), Some(Key([0xab; 32])));
+        let other = "ab".repeat(32);
+        assert_eq!(
+            read(&format!(
+                r#"{{"n":1,"do":{{"key":{{"slot":0,"key":"{KEY}","sound":"{other}"}}}}}}"#
+            )),
+            Ok(Command::Key { slot: 0, key, sound })
         );
         assert_eq!(read(r#"{"n":1,"do":{"use":{"slot":3}}}"#), Ok(Command::Use { slot: Some(3) }));
         assert_eq!(read(r#"{"n":1,"do":{"use":{"slot":null}}}"#), Ok(Command::Use { slot: None }));
@@ -322,6 +358,10 @@ mod tests {
             r#"{"n":1,"do":{"use":{"slot":16}}}"#,
             r#"{"n":1,"do":{"forget":{"slot":16}}}"#,
             r#"{"n":1,"do":{"open":{"port":47009,"password":"short"}}}"#,
+            r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":""}}}"#,
+            &format!(r#"{{"n":1,"do":{{"key":{{"slot":1,"key":"{KEY}","sound":"0011"}}}}}}"#),
+            // The same key for both.
+            &format!(r#"{{"n":1,"do":{{"key":{{"slot":1,"key":"{KEY}","sound":"{KEY}"}}}}}}"#),
             &format!(r#"{{"n":1,"do":{{"open":{{"port":0,"password":"{KEY}"}}}}}}"#),
             &format!(r#"{{"n":1,"do":{{"key":{{"slot":16,"key":"{KEY}"}}}}}}"#),
             r#"{"n":1,"do":{"key":{"slot":1,"key":"0011"}}}"#,
@@ -377,6 +417,7 @@ mod tests {
             address: "a".into(),
             token: Token("secret".into()),
             track: "w".into(),
+            sound: None,
         };
         assert!(!format!("{connect:?}").contains("secret"));
         assert_eq!(format!("{:?}", Key([7; 32])), "Key");

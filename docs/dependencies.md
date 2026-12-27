@@ -85,7 +85,8 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   The builds stop when
   a new version changes those files. Then check whether each fix is still needed.
 - **Our changes to the LiveKit Rust kit.** Encryption is attached before anything can be
-  sent. The
+  sent, sound has keys of its own, only Opus is offered for it, and all its packets have
+  the same size. The
   [patch](../app/share_part/patches/livekit-0.15.0.patch) fits only this version. With a
   new one, check whether it is still needed, and run the tests in `app/share_part`.
 - **Our change to `str0m-rust-crypto`.** It would bring in one more crypto library in C, only to
