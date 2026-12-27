@@ -162,6 +162,13 @@ class FakePermissionApi implements PermissionApi {
   ) async => _save('rename group $groupId $name');
 
   @override
+  Future<void> moveGroup(
+    String serverId,
+    String groupId, {
+    required String? after,
+  }) async => _save('put group $groupId after $after');
+
+  @override
   Future<void> deleteGroup(String serverId, String groupId) async =>
       _save('delete group $groupId');
 
