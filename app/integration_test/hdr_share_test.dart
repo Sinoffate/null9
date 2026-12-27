@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -27,6 +28,7 @@ void main() {
       ),
     );
     // The window first shows when the app has drawn something.
+    await const MethodChannel('null9/window').invokeMethod<void>('raise');
     await Future<void>.delayed(const Duration(seconds: 2));
 
     final screens = await desktopCapturer.getSources(
@@ -64,6 +66,9 @@ void main() {
     }
 
     final file = await received!.captureFrame();
+    if (Platform.environment['NULL9_TEST_PICTURE'] case final path?) {
+      await File(path).writeAsBytes(file.asUint8List());
+    }
     final codec = await ui.instantiateImageCodec(file.asUint8List());
     final picture = (await codec.getNextFrame()).image;
     final bytes = (await picture.toByteData())!;

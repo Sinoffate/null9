@@ -2,10 +2,18 @@ name: HDR share
 
 on:
   pull_request:
-    paths: ["app/native/hdr_share/**", ".github/workflows/hdr-share.yml"]
+    paths:
+      - "app/native/hdr_share/**"
+      - "app/native/fix_flutter_webrtc.cmake"
+      - "app/integration_test/hdr_share_test.dart"
+      - ".github/workflows/hdr-share.yml"
   push:
     branches: [main]
-    paths: ["app/native/hdr_share/**", ".github/workflows/hdr-share.yml"]
+    paths:
+      - "app/native/hdr_share/**"
+      - "app/native/fix_flutter_webrtc.cmake"
+      - "app/integration_test/hdr_share_test.dart"
+      - ".github/workflows/hdr-share.yml"
   workflow_dispatch:
 
 permissions:
@@ -34,3 +42,45 @@ jobs:
       # This machine has a screen, but no HDR and no graphics card.
       - name: Test
         run: out/Release/hdr-share-test.exe
+
+  app:
+    name: Share a screen on Windows
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      # The same as in app-builds.yml.
+      FLUTTER_VERSION: 3.50.4
+      FLUTTER_COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          [ "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT" ]
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+          cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - name: Share an ordinary screen
+        env:
+          NULL9_TEST_PICTURE: ${{ runner.temp }}/ordinary.png
+        run: flutter test integration_test/hdr_share_test.dart -d windows
+      # This builds the app again, as if every screen showed HDR.
+      - name: Share a screen as if it showed HDR
+        if: always()
+        env:
+          NULL9_TEST_HDR_PEAK: 400
+          NULL9_TEST_PICTURE: ${{ runner.temp }}/converted.png
+        run: flutter test integration_test/hdr_share_test.dart -d windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: received-pictures
+          path: ${{ runner.temp }}/*.png
+          retention-days: 14

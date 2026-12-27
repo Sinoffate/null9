@@ -32,7 +32,7 @@ share looks washed out. What was cut off can't be brought back later.
 | `hdr_share_test.cc` | The test, also for a real HDR screen |
 
 `integration_test/hdr_share_test.dart` in the app checks that a converted picture really
-arrives in a share. "App builds" runs it on Windows.
+arrives in a share. The "HDR share" checks run it on Windows.
 
 ## Limits
 

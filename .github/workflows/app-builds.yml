@@ -262,13 +262,6 @@ jobs:
           path: ${{ matrix.output }}
           if-no-files-found: error
           retention-days: 14
-      # After the upload, because this builds the app again, as if every screen showed HDR.
-      - name: Share a screen on Windows
-        if: matrix.name == 'Windows'
-        working-directory: app
-        env:
-          NULL9_TEST_HDR_PEAK: 400
-        run: flutter test integration_test/hdr_share_test.dart -d windows
 
   signing:
     name: Signing script
