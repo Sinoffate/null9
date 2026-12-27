@@ -5,6 +5,8 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/stream_details.dart';
+import 'package:null9/call/streaming.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/watching.dart';
 
@@ -23,12 +25,15 @@ class FakeWatching implements Watching {
   @override
   void use(WatchServer? server) => this.server = server;
   @override
-  void watch(String channelId, String userId) =>
-      asked.add('watch $channelId $userId');
+  void watch(String channelId, String userId, {String? streamId}) =>
+      asked.add(['watch', channelId, userId, ?streamId].join(' '));
   @override
   bool canWatch(String channelId, String userId) =>
       !takenOutBy.contains(userId) &&
       (server?.sharesOf(channelId, userId).isNotEmpty ?? false);
+  @override
+  bool canWatchStream(String channelId, String streamId) =>
+      server?.streamsIn(channelId).containsKey(streamId) ?? false;
   @override
   void tryAgain(WatchedShare share) => asked.add('try again ${share.id}');
   @override
@@ -37,6 +42,10 @@ class FakeWatching implements Watching {
   void close(WatchedShare share) => asked.add('close ${share.id}');
   @override
   Widget pictureOf(WatchedShare share) => Text('picture ${share.id}');
+
+  StreamDetails? details;
+  @override
+  Stream<StreamDetails?> detailsOf(WatchedShare share) => Stream.value(details);
   @override
   void setVolume(WatchedShare share, double volume) =>
       asked.add('volume ${share.id} $volume');
@@ -49,6 +58,56 @@ class FakeWatching implements Watching {
   String? personCode(ShareDevice device) => code;
 }
 
+/// Starts streams that nobody can see.
+class FakeStreaming implements Streaming {
+  @override
+  final ValueNotifier<StreamState> state = ValueNotifier(const StreamState());
+
+  /// Set to have the person choose nothing.
+  bool choosesNothing = false;
+  ShareLimits? limits;
+  final started = <(ShareSource, int, int?, int?)>[];
+  int stops = 0;
+
+  @override
+  Future<void> start(
+    ShareSource source, {
+    required StreamServer server,
+    required int frameRate,
+    int? height,
+    int? maxKbps,
+  }) async {
+    started.add((source, frameRate, height, maxKbps));
+    if (choosesNothing) return;
+    state.value = StreamState(
+      phase: StreamPhase.starting,
+      channelId: server.channelId,
+    );
+    final StreamPlace place;
+    try {
+      place = await server.begin();
+    } catch (_) {
+      state.value = const StreamState();
+      rethrow;
+    }
+    state.value = StreamState(
+      phase: StreamPhase.live,
+      channelId: server.channelId,
+      streamId: place.id,
+      isEncrypted: true,
+    );
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    state.value = const StreamState();
+  }
+
+  @override
+  Future<void> limit(ShareLimits limits) async => this.limits = limits;
+}
+
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
   FakeCallService({
@@ -58,6 +117,9 @@ class FakeCallService implements CallService {
       sound: true,
     ),
   });
+
+  @override
+  final FakeStreaming streaming = FakeStreaming();
 
   @override
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());
@@ -300,9 +362,37 @@ class FakeCallService implements CallService {
     );
   }
 
+  /// Set while it waits for OBS.
+  Completer<bool>? stream;
+  String? streamPassword;
+  late void Function(String problem) sayProblem;
+
   @override
-  Future<void> stopShare() async => _change(shares: const []);
+  Future<bool> startStream({
+    required String password,
+    required void Function(String problem) onProblem,
+  }) {
+    streamPassword = password;
+    sayProblem = onProblem;
+    return (stream = Completer()).future;
+  }
+
+  @override
+  Future<void> stopShare() async {
+    if (stream case final stream? when !stream.isCompleted) {
+      stream.complete(false);
+    }
+    _change(shares: const []);
+  }
 
   @override
   Widget pictureOf(CallShare share) => Text('picture ${share.id}');
+
+  StreamDetails? details;
+
+  /// Whether the device can measure what it shares.
+  bool canMeasure = true;
+  @override
+  Stream<StreamDetails?>? detailsOf(CallShare share) =>
+      canMeasure ? Stream.value(details) : null;
 }

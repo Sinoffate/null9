@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../call/call_service.dart';
+import '../stream_details/stream_details_button.dart';
 
 /// Someone's shared screen, for as long as it goes on. The app and the windows show it
 /// through this, so that a window goes on when the app shows something else.
@@ -22,6 +23,14 @@ abstract interface class StreamSource {
   StreamEnd? get end;
 
   Widget picture();
+
+  /// What stands beside the buttons for the window and the full screen. While someone uses
+  /// one of them, it calls [onHold] with true, so that the controls stay on screen.
+  List<Widget> controls({ValueChanged<bool>? onHold});
+
+  /// What stands beside the picture in a window, with a way to close it. Null if there is
+  /// nothing.
+  Widget? side({required VoidCallback onClose});
 }
 
 class StreamEnd {
@@ -78,4 +87,17 @@ class CallShareSource implements StreamSource {
     final share = _share;
     return share == null ? const SizedBox.shrink() : _calls.pictureOf(share);
   }
+
+  @override
+  List<Widget> controls({ValueChanged<bool>? onHold}) => [
+    if (_share case final share?)
+      StreamDetailsButton(
+        sharer: name,
+        measure: () => _calls.detailsOf(share),
+        onHold: onHold,
+      ),
+  ];
+
+  @override
+  Widget? side({required VoidCallback onClose}) => null;
 }

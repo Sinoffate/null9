@@ -3,14 +3,15 @@
 How someone can stream from OBS into a voice channel, with nobody but the people who watch
 able to see or hear it. This is the design. It builds on
 [call keys](call-keys.md#sharing-from-a-separate-part) and [watch keys](watch-keys.md), so read
-those first. It is for [#310](https://github.com/Sinoffate/null9/issues/310), and in part
-built: the share part can receive a stream on Linux and Windows, with its sound. The app does not offer it yet.
+those first. It is for [#310](https://github.com/Sinoffate/null9/issues/310). It works in the app for Linux, and is
+built for Windows, where nobody has tried it with OBS yet.
 
 ## What people get
 
 - In a voice channel, the share window offers **Stream from OBS**, next to screens and windows.
 - It shows an address and a password to put into OBS once: service **WHIP**, the address as
   the server, and the password as the bearer token.
+- It then waits, and says so if OBS has another password or a setting that does not work.
 - When they press Start Streaming in OBS, the stream appears in the channel like any other
   share, with picture and sound. When OBS stops, the share ends.
 - The picture goes out as OBS made it. The app does not encode it again, so it loses no
@@ -112,8 +113,11 @@ The app can't make a ready-made picture smaller, so it says what to change in OB
 - The app shows the time between key frames when it is longer than 2 seconds, and says to set
   **Keyframe Interval** to 1 second.
 - [Leaving room for the voice](call-keys.md#leaving-room-for-the-voice) can't lower the
-  bitrate here. When the voice suffers, the share part holds the picture and goes on
-  with a later key frame. If that keeps happening, the app says to lower the bitrate in OBS.
+  bitrate here. When our voice takes longer than usual or gets lost, the share part holds the
+  picture for 15 seconds, and longer each time that it happens again. It goes on with a later
+  key frame. The app says so once, and to lower the bitrate in OBS if it happens often.
+- The server's limits are all that ends a stream. The app also names a bitrate that suits the
+  upload, if it could measure that, but does not insist on it.
 
 ## Sound
 
@@ -129,6 +133,8 @@ The app can't make a ready-made picture smaller, so it says what to change in OB
   another key on it.
 - The app names the track when it connects. Without a name, or if the token does not allow
   sound, only the picture goes out.
+- When a moderator mutes the person, the server ends the connection. The share part comes back
+  with the picture alone, and with the sound once they may speak again.
 - This changes two rules of the share part. Its token would also allow `screen_share_audio`, if the
   person has `speak` too, as for the sound of any share. And other apps would accept that one
   kind of sound from its connection, and open it only with that key.

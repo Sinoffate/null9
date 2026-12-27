@@ -11,6 +11,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
+| Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 
 ## Who we defend against
 

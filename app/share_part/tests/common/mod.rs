@@ -90,6 +90,11 @@ fn start_server() -> Option<(Child, String)> {
     Some((server, port))
 }
 
+/// The command to connect, with a picture that has the name `TRACK`.
+pub fn to_server(token: impl Into<String>) -> Value {
+    json!({ "connect": { "address": server(), "token": token.into(), "track": TRACK } })
+}
+
 pub fn room() -> String {
     static NEXT: AtomicU16 = AtomicU16::new(0);
     format!("room-{}", NEXT.fetch_add(1, Relaxed))
@@ -101,11 +106,6 @@ pub fn token(room: &str, name: &str, grants: VideoGrants) -> String {
         .with_grants(VideoGrants { room_join: true, room: room.into(), ..grants })
         .to_jwt()
         .unwrap()
-}
-
-/// The command to connect, with a picture that has the name `TRACK`.
-pub fn to_server(token: impl Into<String>) -> Value {
-    json!({ "connect": { "address": server(), "token": token.into(), "track": TRACK } })
 }
 
 /// What the Null9 server gives a share part.

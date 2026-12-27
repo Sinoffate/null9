@@ -1,8 +1,7 @@
 # Screens for watching a share without joining voice
 
 **Status:** Built for release 0.3.0
-([#269](https://github.com/Sinoffate/null9/issues/269)), except full screen and a window of
-its own. The project owner asked for this, and has not seen the screens yet.
+([#269](https://github.com/Sinoffate/null9/issues/269)). The project owner asked for this, and has not seen the screens yet.
 
 Who may watch, and how the app knows who does, is in the security design for the same
 issue. This page says how it looks. The rules from [main screens](main-screens.md) and
@@ -46,7 +45,8 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 - The list takes the place of a chat, thread or list of people that is open on that side.
   That comes back when the list is closed.
 - In full screen and in a window of its own, the number of viewers stays with the other
-  controls.
+  controls. It opens the list together with [the details of the
+  stream](main-screens.md#the-details-of-a-stream).
 - With several shares, each one is a tab with a list of its own.
 
 ![Watching a share in one channel while talking in another](desktop-watch-other-call.png)

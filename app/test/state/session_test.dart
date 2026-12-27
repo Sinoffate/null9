@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/voice_sound.dart';
@@ -147,6 +148,49 @@ void main() {
     live.push({'type': 'notifications_changed'});
     await pumpEventQueue();
     expect(changes, 2);
+  });
+
+  group('a stream', () {
+    Message stream({DateTime? ended}) => Message(
+      id: 'hills',
+      channelId: 'workshop',
+      seq: 101,
+      authorId: benId,
+      authorName: 'Ben',
+      body: 'Hills',
+      nonce: 'n',
+      createdAt: DateTime(2026, 12, 27),
+      isStream: true,
+      streamEndedAt: ended,
+    );
+
+    test('tells nobody that it started, and stands in the list', () async {
+      await start();
+      final arrived = <String>[];
+      session.arrivals.listen((one) => arrived.add(one.message.id));
+      live.event('message_created', 101, message: stream());
+      await pumpEventQueue();
+      expect(arrived, isEmpty);
+      expect(channel('workshop').unread, 0);
+      expect(session.streams.of('s1')!.running.single.id, 'hills');
+    });
+
+    test('opens with its chat, also from an answer in it', () async {
+      await start();
+      api.posted.add(stream());
+      live.event('message_created', 101, message: stream());
+      final reply = api.post('workshop', 'Nice', root: 'hills');
+      await pumpEventQueue();
+      expect((await session.streamOf(reply))!.id, 'hills');
+      expect(await session.streamOf(api.post('netcode', 'hi')), isNull);
+      session.openStream(stream());
+      await pumpEventQueue();
+      expect(session.thread!.messages.single.body, 'Nice');
+      session.leaveStream('other');
+      expect(session.thread, isNotNull);
+      session.leaveStream('hills');
+      expect(session.thread, isNull);
+    });
   });
 
   group('unread', () {
@@ -814,12 +858,15 @@ void main() {
     test('get a place for a share from the server', () async {
       await start();
       await session.joinCall(channel('workshop'));
-      final ask = calls.joined!.askToShare!;
+      final askToShare = calls.joined!.askToShare!;
+      Future<SharePlace?> ask() => askToShare(withSound: false);
       expect(await ask(), (
         server: 'wss://share.example',
         token: 'share token',
       ));
       expect(api.log, contains('share workshop'));
+      await askToShare(withSound: true);
+      expect(api.log, contains('share workshop with sound'));
 
       for (final problem in ApiProblem.values) {
         api.failure = ApiException(problem, 'Why.');

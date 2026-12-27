@@ -36,6 +36,13 @@ const AGREEING: Duration = Duration::from_secs(10);
 /// An encoder gets no lower goal than this. WebRTC asks for 0 when it wants a pause.
 const LEAST_KBPS: u32 = 100;
 
+/// The most that WebRTC may look for, in kilobits per second. A server without a limit of its
+/// own allows more, but WebRTC then tests the connection with that much.
+const MOST_KBPS: u32 = 100_000;
+
+/// Twice what most people stream with. An encoder of the graphics card begins with it too.
+const FIRST_ENCODED_KBPS: u32 = 12_000;
+
 /// How long we wait for a connection to be closed. It may not answer any more.
 const CLOSING: Duration = Duration::from_secs(1);
 
@@ -193,7 +200,9 @@ impl State {
         if source.take_keyframe_request() || !encoded.goes_on || self.checks.needs_proof() {
             encoded.keys.need();
         }
-        wanted.kbps = encoded.kbps.map_or(kbps, |now| now.clamp(LEAST_KBPS.min(kbps), kbps));
+        wanted.kbps = encoded
+            .kbps
+            .map_or(first_kbps(self.limits, true), |now| now.clamp(LEAST_KBPS.min(kbps), kbps));
         wanted.key_frame = encoded.keys.ask(now);
         wanted
     }
@@ -575,7 +584,7 @@ impl Share {
                 VideoEncoderBackend::Auto
             },
             video_encoding: Some(VideoEncoding {
-                max_bitrate: u64::from(limits.kbps) * 1000,
+                max_bitrate: u64::from(first_kbps(limits, is_encoded)) * 1000,
                 max_framerate: f64::from(limits.frame_rate),
             }),
             simulcast: false,
@@ -694,10 +703,16 @@ fn is_broken(event: &RoomEvent) -> bool {
     )
 }
 
+/// What to begin with. WebRTC takes most of it for granted until it has found out more, and a
+/// stream has its size already, whatever the server allows.
+fn first_kbps(limits: Limits, is_encoded: bool) -> u32 {
+    limits.kbps.min(if is_encoded { FIRST_ENCODED_KBPS } else { MOST_KBPS })
+}
+
 fn limit(sender: &RtpSender, limits: Limits) {
     let mut parameters = sender.parameters();
     for encoding in &mut parameters.encodings {
-        encoding.max_bitrate = Some(u64::from(limits.kbps) * 1000);
+        encoding.max_bitrate = Some(u64::from(limits.kbps.min(MOST_KBPS)) * 1000);
         encoding.max_framerate = Some(f64::from(limits.frame_rate));
     }
     // It can only fail when the connection is on its way out.

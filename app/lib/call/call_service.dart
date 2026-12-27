@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import 'call_access.dart';
 import 'noise_removal.dart';
 import 'share_support.dart';
+import 'stream_details.dart';
+import 'streaming.dart';
 import 'voice_sound.dart';
 import 'watching.dart';
 
@@ -99,6 +101,20 @@ abstract interface class CallService {
     int? maxKbps,
     bool withSound = false,
   });
+
+  /// Waits for OBS on this computer, which has to know the [password], and then shares its
+  /// stream with its sound. Completes once it has begun, with false if [stopShare] came
+  /// first. [onProblem] says what to change in OBS meanwhile. Later,
+  /// [CallState.shareNotice] does.
+  Future<bool> startStream({
+    required String password,
+    required void Function(String problem) onProblem,
+  });
+
+  /// Where OBS has to send to.
+  static const streamPort = 47009;
+  static const streamAddress = 'http://127.0.0.1:$streamPort/obs';
+
   Future<void> stopShare();
 
   /// Sets the server's limits, for this share and later ones.
@@ -107,8 +123,16 @@ abstract interface class CallService {
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
 
+  /// Measures a [CallShare] while someone listens. It gives null while nothing goes over
+  /// the network. Null instead of a stream where this device can't measure it.
+  Stream<StreamDetails?>? detailsOf(CallShare share);
+
   /// What this device shares and watches through a Null9 server, in the call or not.
   Watching get watching;
+
+  /// Streams through a Null9 server, in the call or not. This and [startShare] exclude
+  /// each other, because a device has one share at most.
+  Streaming get streaming;
 }
 
 /// Something went wrong in a call. [message] is for the user.
@@ -186,6 +210,7 @@ class CallState {
     this.trouble,
     this.shareNotice,
     this.isSharingSound = false,
+    this.isStreaming = false,
   });
 
   final CallPhase phase;
@@ -237,6 +262,9 @@ class CallState {
 
   /// Whether the sound goes along with what this person shares.
   final bool isSharingSound;
+
+  /// Whether what this person shares comes from OBS.
+  final bool isStreaming;
 }
 
 @immutable
@@ -334,11 +362,18 @@ class AudioDevice {
   int get hashCode => Object.hash(id, name);
 }
 
-enum ShareKind { screen, window }
+enum ShareKind { screen, window, stream }
 
 @immutable
 class ShareSource {
   const ShareSource({required this.id, required this.name, required this.kind});
+
+  /// What OBS sends. See [CallService.startStream].
+  static const obs = ShareSource(
+    id: 'obs',
+    name: 'Stream from OBS',
+    kind: ShareKind.stream,
+  );
 
   final String id;
   final String name;

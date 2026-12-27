@@ -5,7 +5,8 @@ import 'dart:typed_data';
 /// A program of its own that encrypts with one of the keys. Each command completes once it
 /// has been done, or once the program has ended.
 abstract interface class KeyHolder {
-  Future<void> setKey(int slot, Uint8List key);
+  /// Puts a key in a slot. [sound] is the one for the sound that goes along, if any.
+  Future<void> setKey(int slot, Uint8List key, [Uint8List? sound]);
 
   /// Overwrites a key.
   Future<void> forget(int slot);
@@ -89,21 +90,26 @@ class MediaKeys {
   Future<void> place(String place, String? person) {
     _run(() async {
       person == null ? _places.remove(place) : _places[place] = person;
-      final keys = {
+      final epochs = [
         for (final MapEntry(key: epoch, value: keys) in _epochs.entries)
-          epoch % _slots: ?keys[person],
-      };
-      for (final slot in {...?_filled[place]}.difference({...keys.keys})) {
+          if (keys.containsKey(person)) epoch,
+      ];
+      for (final slot in {
+        ...?_filled[place],
+      }.difference({...epochs.map(slotOf)})) {
         await _empty(place, slot);
       }
-      for (final MapEntry(key: slot, value: key) in keys.entries) {
-        await _fill(place, slot, key);
+      for (final epoch in epochs) {
+        await _fill(place, epoch);
       }
     }, always: true);
     return _work;
   }
 
   KeyHolder? _holder;
+
+  /// Whose keys are for the sound that [_holder] sends.
+  String? _holderSound;
   bool _holderHasKeys = false;
 
   /// The place of [_holder], which the library does not know.
@@ -111,10 +117,12 @@ class MediaKeys {
 
   /// Gives the key of [person] to a program, and every later one too. It says which of
   /// them to use. Only one program may have a key at a time, so that no two ever encrypt
-  /// with the same one.
-  Future<void> lend(KeyHolder holder, String person) {
+  /// with the same one. With [sound], it gets the keys of that name too, each together
+  /// with the other key of the same epoch.
+  Future<void> lend(KeyHolder holder, String person, {String? sound}) {
     if (_holder != null) throw StateError('Another program has a key.');
     _holder = holder;
+    _holderSound = sound;
     _holderHasKeys = false;
     unawaited(place(_holderPlace, person));
     _run(() async {
@@ -214,15 +222,13 @@ class MediaKeys {
   /// key we send with has to be written last.
   void _rewriteCurrent() {
     final epoch = _sending;
-    final key = _epochs[epoch]?[me];
-    if (epoch == null || key == null) return;
-    _run(() => _fill(me, epoch % _slots, key));
+    if (epoch != null) _run(() => _fill(me, epoch));
   }
 
   Future<void> _writeAll(int epoch, Map<String, Uint8List> keys) async {
-    for (final MapEntry(key: sender, value: key) in keys.entries) {
+    for (final sender in keys.keys) {
       for (final place in _placesOf(sender)) {
-        await _fill(place, epoch % _slots, key);
+        await _fill(place, epoch);
       }
     }
   }
@@ -232,11 +238,17 @@ class MediaKeys {
       if (owner == person) place,
   ];
 
-  Future<void> _fill(String place, int slot, Uint8List key) {
+  /// Gives a place its key of [epoch], unless that has been overwritten since.
+  Future<void> _fill(String place, int epoch) {
+    final keys = _epochs[epoch];
+    final key = keys?[_places[place]];
     final isLent = place == _holderPlace;
-    if (isLent && _holder == null) return Future.value();
+    if (key == null || isLent && _holder == null) return Future.value();
+    final slot = slotOf(epoch);
     (_filled[place] ??= {}).add(slot);
-    return isLent ? _holder!.setKey(slot, key) : _write(place, slot, key);
+    return isLent
+        ? _holder!.setKey(slot, key, keys![_holderSound])
+        : _write(place, slot, key);
   }
 
   Future<void> _empty(String place, int slot) async {

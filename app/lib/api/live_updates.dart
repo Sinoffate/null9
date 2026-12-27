@@ -114,12 +114,30 @@ sealed class LiveUpdate {
               userId: Caller.fromJson(person as Json),
           },
       },
+      streams: {
+        for (final MapEntry(key: channelId, value: streams)
+            in (json['streams'] as Json? ?? const {}).entries)
+          channelId: {
+            for (final MapEntry(key: id, value: stream)
+                in (streams as Json).entries)
+              id: (
+                userId: (stream as Json)['user_id'] as String,
+                watchGroup: stream['watch_group'] as String,
+              ),
+          },
+      },
     ),
     'talking' => LiveTalking(json['server_id'] as String, {
       for (final MapEntry(key: channelId, value: people)
           in (json['channels'] as Json).entries)
         channelId: {for (final id in people as List) id as String},
     }),
+    'typing' => LiveTyping(
+      channelId: json['channel_id'] as String,
+      rootId: json['root_id'] as String?,
+      userId: json['user_id'] as String,
+      isTyping: json['typing'] as bool,
+    ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
     'call_removed' => _moderated(json, CallModeration.takenOut),
@@ -141,17 +159,24 @@ sealed class LiveUpdate {
       );
 }
 
+/// A stream that others can ask to watch, in the call or not.
+typedef LiveStream = ({String userId, String watchGroup});
+
 /// Who is online in a server, and who is in each of its calls, by channel.
 class LivePresence extends LiveUpdate {
   const LivePresence(
     this.serverId, {
     required this.online,
     required this.calls,
+    this.streams = const {},
   });
 
   final String serverId;
   final Set<String> online;
   final Map<String, Map<String, Caller>> calls;
+
+  /// By channel, and then by the id of the stream.
+  final Map<String, Map<String, LiveStream>> streams;
 }
 
 /// Who is talking in each call of a server, by channel.
@@ -252,6 +277,21 @@ class LiveChannelRead extends LiveUpdate {
   final int seq;
 }
 
+/// Someone else is typing in a channel, or in the thread [rootId] there, or stopped.
+class LiveTyping extends LiveUpdate {
+  const LiveTyping({
+    required this.channelId,
+    required this.userId,
+    required this.isTyping,
+    this.rootId,
+  });
+
+  final String channelId;
+  final String? rootId;
+  final String userId;
+  final bool isTyping;
+}
+
 /// Another device changed a notification setting.
 class LiveNotificationsChanged extends LiveUpdate {
   const LiveNotificationsChanged();
@@ -320,8 +360,8 @@ class LiveUpdates {
     _socket = null;
   }
 
-  /// Sends something about a call. Without a connection it is lost, and the call catches up
-  /// after the next [LiveReady].
+  /// Sends something about a call, or about typing. Without a connection it is lost, and a
+  /// call catches up after the next [LiveReady].
   void send(Json message) {
     if (status.value.isConnected) _socket?.send(jsonEncode(message));
   }
