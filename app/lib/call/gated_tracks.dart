@@ -119,8 +119,11 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
 
   SteadyRecording? _recording;
 
+  /// Closes the track first. WebRTC only counts open ones, and would go on recording
+  /// without any if one goes away while it is open.
   @override
   Future<bool> stop() async {
+    mediaStreamTrack.enabled = false;
     final recording = _recording;
     _recording = null;
     try {
@@ -128,6 +131,14 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     } finally {
       await recording?.stop();
     }
+  }
+
+  /// The kit drops the old track without calling [stop], so this closes it too.
+  @override
+  Future<void> restartTrack([LocalTrackOptions? options]) async {
+    // Without a sender, the kit throws and keeps the old one.
+    if (sender != null) mediaStreamTrack.enabled = false;
+    await super.restartTrack(options);
   }
 
   static AudioCaptureOptions _options(
