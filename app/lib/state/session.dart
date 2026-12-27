@@ -13,6 +13,7 @@ import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../permissions/models.dart';
 import '../voice_input/voice_input.dart';
+import 'channel_people.dart';
 import 'code_checks.dart';
 import 'timeline.dart';
 
@@ -105,6 +106,7 @@ class Session extends ChangeNotifier {
   CallService get calls => voice.calls;
   late final LiveUpdates _live;
   late final CodeChecks codeChecks;
+  late final channelPeople = ChannelPeople(api);
   bool _isDisposed = false;
 
   Account account;
@@ -550,6 +552,7 @@ class Session extends ChangeNotifier {
       case LiveResync(:final serverId, :final seq):
         _cursors[serverId] = seq;
         _members.remove(serverId);
+        channelPeople.changed();
         final channels = _details[serverId]?.channels ?? const [];
         for (final channel in channels) {
           unawaited(_timelines[channel.id]?.load());
@@ -729,8 +732,12 @@ class Session extends ChangeNotifier {
         }
       case 'member_joined' || 'member_left' || 'member_updated':
         unawaited(_loadMembers(serverId));
+        channelPeople.changed();
       case _:
-        if (event.kind == 'access_changed') unawaited(_loadMembers(serverId));
+        if (event.kind == 'access_changed') {
+          unawaited(_loadMembers(serverId));
+          channelPeople.changed();
+        }
         if (isNew) unawaited(_load(serverId));
     }
   }
@@ -1253,6 +1260,7 @@ class Session extends ChangeNotifier {
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
     codeChecks.dispose();
+    channelPeople.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [

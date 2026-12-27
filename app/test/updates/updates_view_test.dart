@@ -58,6 +58,7 @@ void main() {
     await open(tester);
     final button = find.text('Licences of the parts in Null9');
     await tester.scrollUntilVisible(button, 300);
+    // Only its first line may be there yet.
     await tester.ensureVisible(button);
     await tester.pump();
     await tester.tap(button);

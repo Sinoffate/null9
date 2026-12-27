@@ -99,6 +99,14 @@ void main() {
   }
 
   group('uploading', () {
+    test('reads who can see a channel', () async {
+      answer = (request, _) => reply(request, 200, ['u1', 'u2']);
+      expect(await api.viewers('c1'), {'u1', 'u2'});
+      expect(requests.single.$2, contains('/channels/c1/people'));
+      answer = (request, _) => reply(request, 200, {'ids': 1});
+      await expectLater(api.viewers('c1'), throwsA(ApiException.notNull9));
+    });
+
     test('announces a file, sends it, and can take it back', () async {
       answer = (request, _) => reply(request, 201, {'id': 'f1'});
       expect(await api.announceFile('c1', name: 'a.txt', size: 3), 'f1');

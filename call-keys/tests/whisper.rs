@@ -273,3 +273,68 @@ fn keys_come_from_the_agreed_labels() {
     let first = code[..5].iter().fold(0, |number, byte| number * 256 + u64::from(*byte));
     assert_eq!(u64::from(whisper.code().unwrap()[0]), first % 100_000);
 }
+
+/// A share uses the same groups with keys of its own, as in `docs/watch-keys.md`. Another app
+/// has to get the same ones, so these labels can never change.
+#[test]
+fn keys_of_a_share_come_from_labels_of_their_own() {
+    let (server, sharer) = (Server::new(), device());
+    let (channel, name) = (Uuid::from_u128(7), sharer.identity());
+    let mut share = Whispering::create_for_share(sharer, server.call, channel).unwrap().0;
+    let (viewer, plain) = (device(), PlainDevice::new());
+    let packages =
+        [(viewer.identity(), viewer.key_package().unwrap()), (plain.identity, plain.key_package())];
+    let adds = packages.map(|(identity, package)| {
+        let offer = share.offer(identity, &package).unwrap();
+        share.let_in(&offer.reference).unwrap();
+        server.add(0, &package)
+    });
+    share.set_proposals(0, &adds).unwrap();
+    let sent = share.commit().unwrap();
+    share.receive_commit(0, &sent.commit).unwrap();
+    let message = sent.welcome.unwrap();
+    let group = plain.join(&message);
+    let confirmation_tag = share.confirmation_tag().unwrap();
+    let welcome = Welcome { epoch: 1, confirmation_tag, message };
+    let watching =
+        Listening::join_share(viewer.clone(), server.call, channel, name, &welcome).unwrap();
+
+    let export = |label, context: &[u8], length| {
+        let crypto = plain.provider.crypto();
+        group.export_secret(crypto, label, context, length).unwrap().as_slice().to_vec()
+    };
+    let context = [channel.as_bytes(), name.to_string().as_bytes()].concat();
+    let key = export("null9 watch v1", &context, 32);
+    assert_eq!(share.media_key().unwrap().to_vec(), key);
+    assert_eq!(watching.media_key().unwrap().to_vec(), key);
+    assert_ne!(export("null9 whisper v1", &context, 32), key);
+
+    // Both see the same code for the two of them, and none for themselves or a stranger.
+    let code = share.person_code(viewer.identity()).unwrap();
+    assert_eq!(watching.person_code(name).unwrap(), code);
+    assert_ne!(share.person_code(plain.identity).unwrap(), code);
+    assert_eq!(share.person_code(name).err(), Some(Error::NotInGroup));
+    assert_eq!(watching.person_code(identity()).err(), Some(Error::NotInGroup));
+    let entry = |identity: Identity| {
+        let people = share.members().unwrap();
+        let person = people.into_iter().find(|person| person.identity == identity).unwrap();
+        [identity.user.as_bytes(), identity.session.as_bytes(), &person.device_key[..]].concat()
+    };
+    let mut entries = [entry(name), entry(viewer.identity())];
+    entries.sort();
+    let bytes = export("null9 watch person code v1", &entries.concat(), 60);
+    let first = bytes[..5].iter().fold(0, |number, byte| number * 256 + u64::from(*byte));
+    assert_eq!(u64::from(code[0]), first % 100_000);
+    // A share has no code for the whole group.
+    assert_eq!(share.code().err(), Some(Error::NotAllowed));
+}
+
+#[test]
+fn a_whisper_has_person_codes_of_its_own() {
+    let mut room = Room::new();
+    let listeners = room.listeners(2);
+    let (name, listener) = &listeners[0];
+    let code = room.whisper.person_code(*name).unwrap();
+    assert_eq!(listener.person_code(room.speaker).unwrap(), code);
+    assert_ne!(room.whisper.person_code(listeners[1].0).unwrap(), code);
+}

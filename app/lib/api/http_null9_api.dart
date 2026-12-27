@@ -303,6 +303,12 @@ class HttpNull9Api implements Null9Api {
       readAnswer(_ask('GET', '/servers/$serverId'), ServerDetails.fromJson);
 
   @override
+  Future<Set<String>> viewers(String channelId) => readAnswer(
+    _ask('GET', '/channels/$channelId/people').then((ids) => {'ids': ids}),
+    (json) => {for (final id in json['ids'] as List) id as String},
+  );
+
+  @override
   Future<List<Member>> members(String serverId) async {
     const pageSize = 200;
     final all = <Member>[];

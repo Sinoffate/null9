@@ -12,6 +12,7 @@ import 'package:livekit_client/livekit_client.dart';
 import 'media_gate.dart';
 import 'media_keys.dart';
 import 'readable.dart';
+import 'share_connection.dart';
 
 /// Encrypts everything sent, decrypts everything received, and checks both.
 ///
@@ -182,6 +183,9 @@ class CallEncryption extends E2EEManager {
         _incoming[receiver] == cryptor &&
         _received[event.publication] == track;
 
+    // A share can never pass for a voice. Its key is only for pictures.
+    final mayOpen = !isShareConnection(owner) || track is RemoteVideoTrack;
+    if (!mayOpen) return keys?.place(receiver!, null);
     if (keys case final keys?) {
       final hadKeys = cryptor.hasHadKeys;
       cryptor.hasHadKeys = true;

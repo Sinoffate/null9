@@ -52,6 +52,9 @@ abstract interface class Null9Api {
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
   Future<List<Member>> members(String serverId);
+
+  /// The ids of everyone who can see a channel.
+  Future<Set<String>> viewers(String channelId);
   Future<ServerSummary> createServer(String name);
 
   /// Makes another member the owner.
