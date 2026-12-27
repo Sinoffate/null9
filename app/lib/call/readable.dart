@@ -8,7 +8,10 @@ class Readable {
   /// Fewer packets than this may still be on their way to the decoder.
   static const _enough = 3;
 
-  final _counts = <Object, ({num arrived, num decoded})>{};
+  /// Samples that must have been asked for before missing sound means anything, 1 second.
+  static const _asked = 48000;
+
+  final _counts = <Object, ({num arrived, num decoded, num? asked})>{};
   final _unreadable = <Object>{};
 
   bool isReadable(Object track) => !_unreadable.contains(track);
@@ -25,6 +28,9 @@ class Readable {
       final now = (
         arrived: values['packetsReceived'] as num? ?? 0,
         decoded: decodedSoFar([report]),
+        asked: values['framesDecoded'] == null
+            ? values['totalSamplesReceived'] as num?
+            : null,
       );
       final before = _counts[track];
       _counts[track] = now;
@@ -32,12 +38,18 @@ class Readable {
       // The server sends its own silence for a muted person, which is dropped.
       if (isMuted || now.decoded > before.decoded) {
         _unreadable.remove(track);
-      } else if (now.arrived - before.arrived >= _enough) {
+      } else if (now.arrived - before.arrived >= _enough &&
+          _isPlaying(before.asked, now.asked)) {
         _unreadable.add(track);
       }
       return;
     }
   }
+
+  /// Sound is only decoded while something plays it. A speaker that stalls says nothing
+  /// about the encryption.
+  static bool _isPlaying(num? before, num? now) =>
+      before == null || now == null || now - before >= _asked;
 
   void remove(Object track) {
     _counts.remove(track);
