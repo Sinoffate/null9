@@ -559,6 +559,22 @@ It lists the text channels of the open server where they may send files.
 - With "Load pictures by themselves" off, a theme waits for "Show" too.
 - A file that is not a theme inside shows as any other file, and says so.
 
+### The themes of a server
+
+![Three themes on a server, with who shared them and a button to use each](desktop-server-themes.png)
+
+"Themes on" and the server's name, at the top of the look settings, opens the list for the
+server on screen.
+
+- The newest come first, twelve at a time. Each one is a file of up to 1 MB to load.
+- "Share" adds the theme that someone uses now. It is there only for people who may send
+  messages and files on the whole server.
+- Whoever shared a theme can take it out, and so can people who may delete the messages of
+  others. The app asks first. People who use it already keep it.
+- Themes wait for "Show" when "Load pictures by themselves" is off.
+- One that the app can not use keeps its name in the list, with the reason.
+- A server that is too old for the list says so.
+
 ### Ready-made themes
 
 ![The ten ready-made themes with a backdrop, taken from the app](desktop-themes.png)

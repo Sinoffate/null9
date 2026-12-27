@@ -19,6 +19,7 @@ const logActions = {
   'member_moved_out': 'People moved between calls',
   'message_deleted': 'Messages deleted',
   'reaction_removed': 'Reactions removed',
+  'theme_removed': 'Themes taken out',
   'role_given': 'Roles given',
   'role_taken': 'Roles taken',
   'role_withheld': 'Roles an invite could not give',
@@ -80,6 +81,7 @@ String logText(Session session, LogEntry entry) {
     'member_moved_in' => 'moved $whom into the call in $place',
     'message_deleted' => 'deleted a message by $whom in $place',
     'reaction_removed' => 'removed a reaction by $whom in $place',
+    'theme_removed' => 'took out a theme that $whom shared',
     'role_given' when details['invite_id'] != null =>
       'gave $whom the role $role, through an invite',
     'role_given' => 'gave $whom the role $role',

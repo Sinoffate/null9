@@ -5,11 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../api/null9_api.dart';
-import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
 import '../theme_sharing/theme_attachment.dart';
 import '../theme_sharing/theme_card.dart';
+import '../theme_sharing/theme_loader.dart';
 import 'file_saver.dart';
 import 'file_settings.dart';
 import 'image_check.dart';
@@ -290,7 +290,7 @@ class _PictureState extends State<_Picture> {
   }
 }
 
-class _Theme extends StatefulWidget {
+class _Theme extends StatelessWidget {
   const _Theme({
     super.key,
     required this.api,
@@ -303,69 +303,15 @@ class _Theme extends StatefulWidget {
   final FileSaver saver;
 
   @override
-  State<_Theme> createState() => _ThemeState();
-}
-
-class _ThemeState extends State<_Theme> {
-  late Look? _theme = loadedTheme(widget.api, widget.file.id);
-  bool _isAsked = false;
-
-  /// Why it does not show, and whether another try could help.
-  String? _problem;
-  bool _mayTryAgain = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_isAsked && _theme == null && FileSettings.loadsPictures(context)) {
-      _isAsked = true;
-      unawaited(_load());
-    }
-  }
-
-  void _ask() {
-    setState(() {
-      _isAsked = true;
-      _problem = null;
-    });
-    unawaited(_load());
-  }
-
-  Future<void> _load() async {
-    try {
-      final theme = await loadTheme(widget.api, widget.file.id);
-      if (mounted) setState(() => _theme = theme);
-    } on ApiException catch (error) {
-      _fail(error.message, mayTryAgain: true);
-    } on ThemeFileException catch (error) {
-      _fail(error.message);
-    }
-  }
-
-  void _fail(String problem, {bool mayTryAgain = false}) {
-    if (!mounted) return;
-    setState(() {
-      _problem = problem;
-      _mayTryAgain = mayTryAgain;
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final save = _SaveButton(widget.api, widget.file, widget.saver);
-    if (_theme case final theme?) {
-      return ThemeCard(theme: theme, note: 'Theme', actions: [save]);
-    }
-    return _FileRow(
-      widget.file,
-      save: save,
-      note: _problem ?? (_isAsked ? 'Loading' : null),
-      action: !_isAsked || _mayTryAgain && _problem != null
-          ? TextButton(
-              onPressed: _ask,
-              child: Text(_isAsked ? 'Try again' : 'Show'),
-            )
-          : null,
+    final save = _SaveButton(api, file, saver);
+    return ThemeLoader(
+      api: api,
+      id: file.id,
+      read: () => api.readFile(file.id, limit: largestThemeFile),
+      builder: (theme, wait) => theme != null
+          ? ThemeCard(theme: theme, note: 'Theme', actions: [save])
+          : _FileRow(file, save: save, note: wait.note, action: wait.action),
     );
   }
 }

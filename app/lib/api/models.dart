@@ -525,6 +525,27 @@ class SharedFile {
   final int size;
 }
 
+/// A look for the app that someone shared with everyone on a server.
+@immutable
+class ServerTheme {
+  const ServerTheme({
+    required this.id,
+    required this.name,
+    required this.sharedBy,
+  });
+
+  ServerTheme.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      sharedBy = json['shared_by'] as String;
+
+  final String id;
+  final String name;
+
+  /// The id of a person.
+  final String sharedBy;
+}
+
 /// The author of messages whose account was deleted. The server keeps no more of them.
 const deletedAccountId = '00000000-0000-0000-0000-000000000000';
 

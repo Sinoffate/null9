@@ -126,6 +126,7 @@ void main() {
       entry('invite_created', role: 'builder', details: {'max_uses': 1}):
           'made an invite for 1 person that gives the role Builder',
       entry('invite_deleted', user: 'tess'): 'deleted an invite that Tess made',
+      entry('theme_removed', user: 'tess'): 'took out a theme that Tess shared',
       entry('from_a_newer_server'):
           'did something that this version of the app does not know',
     };

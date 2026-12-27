@@ -27,13 +27,23 @@ final _loaded = Expando<Map<String, Look>>();
 const _mostLoaded = 20;
 
 /// A theme that is here already, or null.
-Look? loadedTheme(Null9Api api, String fileId) => _loaded[api]?[fileId];
+Look? loadedTheme(Null9Api api, String id) => _loaded[api]?[id];
 
-/// Loads a shared file as a theme. Throws an [ApiException] or a [ThemeFileException].
-Future<Look> loadTheme(Null9Api api, String fileId) async {
-  final bytes = await api.readFile(fileId, limit: largestThemeFile);
-  final theme = await readTheme(bytes);
+/// Loads a shared theme with [read], and keeps it under [id]. Throws an [ApiException] or
+/// a [ThemeFileException].
+Future<Look> loadTheme(
+  Null9Api api,
+  String id,
+  Future<List<int>> Function() read,
+) async {
+  final theme = await readTheme(await read());
+  keepLoadedTheme(api, id, theme);
+  return theme;
+}
+
+/// So that [theme] does not have to load.
+void keepLoadedTheme(Null9Api api, String id, Look theme) {
   final all = _loaded[api] ??= {};
   if (all.length >= _mostLoaded) all.remove(all.keys.first);
-  return all[fileId] = theme;
+  all[id] = theme;
 }

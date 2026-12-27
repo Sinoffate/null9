@@ -9,6 +9,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/theme/theme_file.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
 
@@ -286,6 +287,45 @@ class FakeNull9Api implements Null9Api {
     _check('picture $pictureId');
     return pictures[pictureId] ??
         (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  /// Null for a server that is too old to keep any.
+  List<ServerTheme>? themeList = [];
+  final Map<String, Uint8List> themeFiles = {};
+
+  @override
+  Future<List<ServerTheme>?> serverThemes(String serverId) async {
+    _check('themes of $serverId');
+    return themeList;
+  }
+
+  @override
+  Future<ServerTheme> shareTheme(String serverId, Uint8List theme) async {
+    _check('share a theme on $serverId');
+    final shared = ServerTheme(
+      id: 't${themeFiles.length + 1}',
+      name: readThemeHere(theme).name,
+      sharedBy: account.id,
+    );
+    themeFiles[shared.id] = theme;
+    themeList = [shared, ...themeList!];
+    return shared;
+  }
+
+  @override
+  Future<Uint8List> readServerTheme(
+    String serverId,
+    String themeId, {
+    required int limit,
+  }) async {
+    _check('theme $themeId of $serverId');
+    return themeFiles[themeId]!;
+  }
+
+  @override
+  Future<void> removeServerTheme(String serverId, String themeId) async {
+    _check('remove theme $themeId of $serverId');
+    themeList = [...themeList!.where((theme) => theme.id != themeId)];
   }
 
   @override
