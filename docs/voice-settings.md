@@ -121,6 +121,26 @@ How much louder or quieter each range came out, compared with 600 to 1200 Hz:
 - GitHub's machines check on every build that WebRTC picks its own echo removal on
   Windows. The sound of a call there is not measured yet, nor with a real microphone.
 
+## Other programs during a call
+
+Windows lowers every other program while something plays on "the speaker for communication",
+unless the person turned that off in its sound settings. WebRTC asks for that speaker, so
+each call made games too quiet, for the player and for those who hear them in a share. Now
+`app/native/usual_speaker.h` picks the same speaker from the list instead. Windows then
+leaves other programs alone.
+
+Two programs played a tone at a level of 6001 on a GitHub Windows machine with a virtual
+sound cable, on 2026-12-27:
+
+| | Before the call | During it | After it |
+| --- | --- | --- | --- |
+| WebRTC's choice | 6001 | 757 | 6001 |
+| Picked from the list | 6001 | 6001 | 6001 |
+
+- Telling Windows that Null9's sounds are no reason for it (`SetDuckingPreference`) changed
+  nothing.
+- Not tried with a real sound card or headset.
+
 ## Opening by voice
 
 The device records during the whole call, also while the microphone is closed or muted, so
