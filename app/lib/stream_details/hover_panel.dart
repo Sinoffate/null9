@@ -1,0 +1,215 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/palette.dart';
+
+/// An icon that opens a panel while the mouse is over it or the keyboard is on it. A press
+/// keeps the panel open, which is also the way for a finger. Escape, another press, or a
+/// press somewhere else closes it.
+class HoverPanel extends StatefulWidget {
+  const HoverPanel({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.builder,
+    this.text,
+    this.colour,
+    this.onOpen,
+  });
+
+  /// What a screen reader calls the icon. There is no tooltip, because the panel would
+  /// cover it.
+  final String label;
+  final IconData icon;
+
+  /// Stands beside the icon.
+  final String? text;
+
+  /// The content, which can be scrolled if it is long. It is built only while it is open.
+  final WidgetBuilder builder;
+  final Color? colour;
+
+  /// Hears when the panel opens and closes, also when it goes away while it is open.
+  final ValueChanged<bool>? onOpen;
+
+  @override
+  State<HoverPanel> createState() => _HoverPanelState();
+}
+
+class _HoverPanelState extends State<HoverPanel> {
+  static const _width = 340.0;
+  static const _margin = 8.0;
+
+  /// Lets the mouse go from the icon to the panel.
+  static const _grace = Duration(milliseconds: 200);
+
+  final _panel = OverlayPortalController();
+  Timer? _leaving;
+  bool _isHovered = false;
+  bool _isFocused = false;
+  bool _isPinned = false;
+  bool _isOpen = false;
+
+  @override
+  void dispose() {
+    _leaving?.cancel();
+    if (_isOpen) {
+      FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+      widget.onOpen?.call(false);
+    }
+    super.dispose();
+  }
+
+  void _update() {
+    final isOpen = _isHovered || _isFocused || _isPinned;
+    if (isOpen == _isOpen) return;
+    setState(() => _isOpen = isOpen);
+    if (isOpen) {
+      _panel.show();
+      FocusManager.instance.addEarlyKeyEventHandler(_onKey);
+    } else {
+      _panel.hide();
+      FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    }
+    widget.onOpen?.call(isOpen);
+  }
+
+  void _close() {
+    _leaving?.cancel();
+    _isHovered = _isFocused = _isPinned = false;
+    _update();
+  }
+
+  /// Before anything else, because Escape may also leave the full screen.
+  KeyEventResult _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    _close();
+    return KeyEventResult.handled;
+  }
+
+  void _enter() {
+    _leaving?.cancel();
+    _isHovered = true;
+    _update();
+  }
+
+  void _exit() {
+    _leaving?.cancel();
+    _leaving = Timer(_grace, () {
+      _isHovered = false;
+      _update();
+    });
+  }
+
+  void _press() {
+    if (_isPinned) return _close();
+    _isPinned = true;
+    _update();
+  }
+
+  void _focus(bool isFocused) {
+    // A press gives the focus too, and is no reason to open it twice.
+    _isFocused =
+        isFocused &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    _update();
+  }
+
+  @override
+  Widget build(BuildContext context) => TapRegion(
+    groupId: this,
+    onTapOutside: _isOpen ? (_) => _close() : null,
+    child: OverlayPortal.overlayChildLayoutBuilder(
+      controller: _panel,
+      overlayChildBuilder: _place,
+      child: MouseRegion(
+        onEnter: (_) => _enter(),
+        onExit: (_) => _exit(),
+        child: Semantics(
+          expanded: _isOpen,
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: _focus,
+            child: IconButton(
+              color: widget.colour,
+              onPressed: _press,
+              icon: Builder(
+                builder: (context) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Icon(widget.icon, semanticLabel: widget.label),
+                    if (widget.text case final text?)
+                      Text(
+                        text,
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: IconTheme.of(context).color,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// Below the icon, or above it where there is more room, and never outside the window.
+  Widget _place(BuildContext context, OverlayChildLayoutInfo info) {
+    final palette = context.palette;
+    final room = info.overlaySize;
+    final icon = MatrixUtils.transformRect(
+      info.childPaintTransform,
+      Offset.zero & info.childSize,
+    );
+    final width = min(_width, room.width - 2 * _margin);
+    final left = (icon.right - width).clamp(
+      _margin,
+      max(_margin, room.width - width - _margin),
+    );
+    final below = room.height - icon.bottom - _margin;
+    final isBelow = below >= icon.top - _margin;
+    return Positioned(
+      left: left.toDouble(),
+      width: width,
+      top: isBelow ? icon.bottom : null,
+      bottom: isBelow ? null : room.height - icon.top,
+      child: TapRegion(
+        groupId: this,
+        child: MouseRegion(
+          onEnter: (_) => _enter(),
+          onExit: (_) => _exit(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: max(0, isBelow ? below : icon.top - _margin),
+            ),
+            child: Material(
+              color: palette.panel,
+              textStyle: Theme.of(context).textTheme.bodyLarge
+                  ?.copyWith(color: palette.text),
+              elevation: 6,
+              shape: RoundedRectangleBorder(
+                borderRadius: palette.corners,
+                side: BorderSide(color: palette.line),
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: widget.builder(context),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

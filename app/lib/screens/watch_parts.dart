@@ -47,7 +47,9 @@ class WatchButton extends StatelessWidget {
         final channel = session.loadedChannel(channelId);
         if (caller == null ||
             channel == null ||
-            !caller.isSharing && caller.watchGroups.isEmpty) {
+            !caller.isSharing &&
+                caller.watchGroups.isEmpty &&
+                !watching.canWatch(channelId, userId)) {
           return const SizedBox.shrink();
         }
         final palette = context.palette;

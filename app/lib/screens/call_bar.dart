@@ -17,6 +17,7 @@ import 'call_places.dart';
 import 'encryption_sign.dart';
 import 'parts.dart';
 import 'share_viewers.dart';
+import 'streaming_panel.dart';
 import 'watching_view.dart';
 import 'who_is_here.dart';
 
@@ -50,7 +51,7 @@ Future<void> pickShare(
     builder: (_) => ShareDialog(
       calls: session.calls,
       limits: session.shareLimits,
-      limitsInWords: _inWords(session.screenLimits),
+      limitsInWords: limitsInWords(session.screenLimits),
       channelName: session.callChannel?.name,
       offersStream: session.calls.shareSupport.streams,
       startsWithSound: settings.choice<bool>(_shareSound) ?? false,
@@ -66,7 +67,7 @@ Future<void> pickShare(
         calls: session.calls,
         password: StreamPassword(SystemSecret.streamPassword(settings)),
         kbps: choice.maxKbps,
-        limitsInWords: _inWords(session.screenLimits, isStream: true),
+        limitsInWords: limitsInWords(session.screenLimits, isStream: true),
       ),
     );
   }
@@ -85,7 +86,8 @@ Future<void> pickShare(
   );
 }
 
-String? _inWords(ScreenLimits limits, {bool isStream = false}) {
+/// What a server allows for shared screens. Null without limits.
+String? limitsInWords(ScreenLimits limits, {bool isStream = false}) {
   final all = [
     if (limits.maxHeight case final height?) '$height lines',
     if (limits.maxFps case final rate?) '$rate frames per second',
@@ -138,7 +140,10 @@ class CallActions {
 
   /// Asks what to share. Nothing is shared before the person chooses.
   Future<void> Function()? get share =>
-      _state.phase == CallPhase.inCall && !isSharing && canShare(_calls)
+      _state.phase == CallPhase.inCall &&
+          !isSharing &&
+          !_calls.streaming.state.value.isOn &&
+          canShare(_calls)
       ? () => pickShare(_context, _session, _settings)
       : null;
 
@@ -155,6 +160,7 @@ class CallBar extends StatelessWidget {
     required this.onWatch,
     this.isPhone = false,
     this.isCallOpen = true,
+    this.isStreamOpen = false,
   });
 
   final Session session;
@@ -169,6 +175,9 @@ class CallBar extends StatelessWidget {
 
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
+
+  /// Whether a stream is on screen, whose page has all that the panels here have.
+  final bool isStreamOpen;
 
   /// Who shares a screen in this person's own call that they don't watch yet.
   String? _nextShare(Channel channel) {
@@ -193,12 +202,23 @@ class CallBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = session.callChannel;
     if (channel == null) {
-      return WatchPanel(session: session, onOpen: onWatch);
+      if (isStreamOpen) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StreamingPanel(session: session),
+          WatchPanel(session: session, onOpen: onWatch),
+        ],
+      );
     }
     final palette = context.palette;
     final calls = session.calls;
     return ListenableBuilder(
-      listenable: Listenable.merge([calls.state, calls.watching.state]),
+      listenable: Listenable.merge([
+        calls.state,
+        calls.watching.state,
+        calls.streaming.state,
+      ]),
       builder: (context, _) {
         final state = calls.state.value;
         final isIn = state.phase == CallPhase.inCall;
@@ -354,9 +374,12 @@ class CallBar extends StatelessWidget {
               icon: const Icon(Icons.monitor),
               label: Text("Watch ${session.nameOf(next)}'s screen"),
             ),
-          if (watched.any((one) => one.phase != WatchPhase.ended))
+          if (!isStreamOpen &&
+              watched.any((one) => one.phase != WatchPhase.ended))
             WatchPanel(session: session, onOpen: onWatch),
-          if (calls.watching.state.value.own != null)
+          if (calls.streaming.state.value.isOn) ...[
+            if (!isStreamOpen) StreamingPanel(session: session),
+          ] else if (calls.watching.state.value.own != null)
             OwnSharePanel(session: session, onStop: actions.stopSharing),
         ];
         return Semantics(

@@ -483,6 +483,34 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<StreamList> streams(String serverId, {int? before}) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/streams',
+      query: {if (before != null) 'before': '$before'},
+    ),
+    StreamList.fromJson,
+  );
+
+  @override
+  Future<StartedStream> startStream(
+    String channelId, {
+    required String title,
+    required String nonce,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/streams',
+      body: {'title': title, 'nonce': nonce},
+    ),
+    StartedStream.fromJson,
+  );
+
+  @override
+  Future<void> endStream(String streamId) =>
+      _ask('POST', '/streams/$streamId/end');
+
+  @override
   Future<void> follow(String rootId, {required bool isFollowing}) =>
       _ask('PUT', '/messages/$rootId/follow', body: {'following': isFollowing});
 

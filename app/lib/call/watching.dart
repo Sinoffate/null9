@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
 import 'call_key_link.dart';
+import 'stream_details.dart';
 import 'watch_agreement.dart';
 
 export 'watch_agreement.dart' show WatchEnd, WatchPhase;
@@ -33,6 +34,9 @@ abstract interface class WatchServer {
   /// The groups of the shares of someone in a channel, as the server says.
   List<String> sharesOf(String channelId, String userId);
   bool isInCall(String channelId, String userId);
+
+  /// The streams in a channel by id, each with the group of its share.
+  Map<String, String> streamsIn(String channelId);
   DeviceTrust trustOf(String userId, String deviceKey);
   String nameOf(String channelId, String userId);
 
@@ -48,12 +52,16 @@ abstract interface class Watching {
   void use(WatchServer? server);
 
   /// Opens what someone shares in a voice channel, also without being in its call. A
-  /// person with several shares gets the next one that is not open.
-  void watch(String channelId, String userId);
+  /// person with several shares gets the next one that is not open, or the stream with
+  /// [streamId].
+  void watch(String channelId, String userId, {String? streamId});
 
   /// Whether someone shares something there that this device was not taken out of. The
   /// Null9 server decides who may ask for it.
   bool canWatch(String channelId, String userId);
+
+  /// The same for one stream.
+  bool canWatchStream(String channelId, String streamId);
 
   /// Asks once more for a share that has ended for us.
   void tryAgain(WatchedShare share);
@@ -65,6 +73,9 @@ abstract interface class Watching {
   /// Stops watching, or puts away the message about how it ended.
   void close(WatchedShare share);
   Widget pictureOf(WatchedShare share);
+
+  /// Measures a share while someone listens. It gives null while no picture comes in.
+  Stream<StreamDetails?> detailsOf(WatchedShare share);
 
   /// Changes how loud the sound of a share is, for this device only. 1 is normal.
   void setVolume(WatchedShare share, double volume);
@@ -140,6 +151,7 @@ class OwnShareState {
     this.viewers = const [],
     this.questions = const [],
     this.takingOut = const {},
+    this.streamId,
   });
 
   final String channelId;
@@ -153,16 +165,21 @@ class OwnShareState {
   /// The ids of those who were taken out and are not gone yet.
   final Set<String> takingOut;
 
+  /// Null for a share that belongs to the call.
+  final String? streamId;
+
   @override
   bool operator ==(Object other) =>
       other is OwnShareState &&
       other.channelId == channelId &&
+      other.streamId == streamId &&
       listEquals(other.viewers, viewers) &&
       listEquals(other.questions, questions) &&
       setEquals(other.takingOut, takingOut);
   @override
   int get hashCode => Object.hash(
     channelId,
+    streamId,
     Object.hashAll(viewers),
     Object.hashAll(questions),
     Object.hashAllUnordered(takingOut),
@@ -184,6 +201,7 @@ class WatchedShare {
     this.hasSound = false,
     this.volume = 1,
     this.isPaused = false,
+    this.streamId,
   });
 
   /// Tells it apart from others on this device, for as long as it is open.
@@ -215,7 +233,11 @@ class WatchedShare {
   /// comes back by itself.
   final bool isPaused;
 
+  /// The stream that this is the picture of. Null for a share that belongs to a call.
+  final String? streamId;
+
   (
+    Object?,
     Object?,
     Object?,
     Object?,
@@ -240,6 +262,7 @@ class WatchedShare {
     hasSound,
     volume,
     isPaused,
+    streamId,
   );
   @override
   bool operator ==(Object other) =>

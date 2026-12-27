@@ -81,6 +81,11 @@ The first version of the app, for testing calls between a few people.
 - Change how loud each person in a call is for you.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
+- Stream your screen without joining voice: Streams, at the top of the list of channels, shows
+  who streams and starts a stream of your own. You hear nobody, and your microphone stays off.
+  You can join and leave voice meanwhile. A stream has no sound yet.
+- Every stream has a chat beside the picture. It stays open when the stream ends, and you
+  find it later under Ended streams.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
@@ -93,6 +98,8 @@ The first version of the app, for testing calls between a few people.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
+- See how the connection of a stream does, and who watches it: hold the mouse over the icon
+  above the picture, or press it. It also says what to look at when a stream stutters.
 - See who runs a server, how to reach them and its youngest age before you make an account.
 - Delete your account, with your messages and files, from the new Account page.
 - Read what changed in each version, and check whether a newer one is out. If you say
