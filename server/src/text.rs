@@ -28,6 +28,21 @@ pub fn line(field: &str, value: &str, max: usize) -> Result<String> {
     Ok(value.to_owned())
 }
 
+/// What someone says about themselves: a few lines, or nothing.
+pub fn about(value: &str) -> Result<String> {
+    const FIELD: &str = "The text about you";
+    let lines: Vec<&str> = value.trim().lines().map(str::trim_end).collect();
+    if lines.iter().any(|line| hides_something(line)) {
+        return invalid(format!("{FIELD} contains characters that are not allowed."));
+    }
+    let value = lines.join("\n");
+    at_most(FIELD, value.chars().count(), 300)?;
+    if lines.len() > 10 {
+        return invalid(format!("{FIELD} has more than 10 lines."));
+    }
+    Ok(value)
+}
+
 /// Message text keeps its line breaks and spacing, which matter in code.
 pub fn message(value: &str, has_files: bool) -> Result<&str> {
     if value.trim().is_empty() && !has_files {
@@ -248,6 +263,16 @@ mod tests {
             "Zoë 東京 한국",
         ] {
             assert_eq!(name("Name", good, 40).unwrap(), good);
+        }
+    }
+
+    #[test]
+    fn text_about_someone_is_a_few_plain_lines() {
+        assert_eq!(about(" Hi \r\n\nI fix bikes 🚲 ").unwrap(), "Hi\n\nI fix bikes 🚲");
+        assert_eq!(about(" \n ").unwrap(), "");
+        assert!(about(&"é".repeat(300)).is_ok());
+        for bad in ["a\u{202E}b", "a\tb", "a\rb", &"é".repeat(301), &"a\n".repeat(11)] {
+            assert!(about(bad).is_err(), "{bad:?}");
         }
     }
 
