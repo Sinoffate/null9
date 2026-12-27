@@ -4,21 +4,12 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import 'call_key_link.dart' show DeviceTrust;
 import 'key_messages.dart';
 import 'keys/api.dart';
 import 'keys/whispers.dart';
 import 'media_keys.dart';
 import 'whispers.dart';
-
-/// What the app knows about a device key from before this call.
-enum DeviceTrust {
-  /// The person verified this key for this user id.
-  verified,
-
-  /// A key that the person verified for someone else. Nobody can confirm it.
-  wrongPerson,
-  notVerified,
-}
 
 /// What whispers need from the call that they are part of.
 abstract interface class WhisperHost {

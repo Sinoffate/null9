@@ -33,8 +33,7 @@ abstract interface class KeyChannel {
   /// The name to show for someone, by their user id.
   String nameOf(String userId);
 
-  /// What is known about a device key from before this call. The key is as in
-  /// [CallKeyLink.deviceKeys].
+  /// What this app knows about someone's device, by its public key as text.
   DeviceTrust trustOf(String userId, String deviceKey);
 
   /// Whom the person let listen to their whispers on that server.
@@ -49,21 +48,21 @@ abstract interface class KeyChannel {
   Future<({String server, String token})> whisperAccess(String channelId);
 }
 
-/// Keeps a device key in the system's key store and nowhere else.
-abstract interface class DeviceKeyStore {
-  /// Whether a key was saved and never deleted on purpose. This is known even if the key
+/// Keeps one secret in the system's key store, and nowhere else.
+abstract interface class SecretStore {
+  /// Whether one was saved and never deleted on purpose. This is known even if the key
   /// store has lost it.
   bool get wasSaved;
 
-  /// What was saved, or null. Throws a [DeviceKeyStoreException] if it can't be read now.
+  /// What was saved, or null. Throws a [SecretStoreException] if it can't be read now.
   Future<String?> load();
-  Future<void> save(String key);
+  Future<void> save(String secret);
   Future<void> clear();
 }
 
 /// The system's key store could not be used.
-class DeviceKeyStoreException implements Exception {
-  const DeviceKeyStoreException();
+class SecretStoreException implements Exception {
+  const SecretStoreException();
 }
 
 /// Why others will see this device as a new one.
@@ -75,6 +74,28 @@ enum DeviceKeyProblem {
   notKept,
 }
 
+/// What this app knows about one device in a call. Only [verified] is a sign of trust.
+enum DeviceTrust {
+  /// The person compared a code with this person on this device.
+  verified,
+
+  /// It has the key of a device that was verified for someone else.
+  wrongPerson,
+
+  /// It was verified once, and the person took that back.
+  removed,
+
+  /// Another device of this person was verified, and this one was not.
+  otherDevice,
+
+  /// It has a name that looks like that of someone else who was verified.
+  sameName,
+
+  /// This person was in an earlier call, and never with this device.
+  newDevice,
+  notVerified,
+}
+
 /// Our device key for one account, until the person signs out. So others can tell that the
 /// same device came back.
 class CallDevices {
@@ -83,7 +104,7 @@ class CallDevices {
   CallDevices({this._accountId, this._store, this._onProblem});
 
   final String? _accountId;
-  final DeviceKeyStore? _store;
+  final SecretStore? _store;
   final void Function(DeviceKeyProblem problem)? _onProblem;
   final _kept = <String, Future<CallDevice>>{};
   bool _isDisposed = false;
@@ -102,12 +123,12 @@ class CallDevices {
     }
   }
 
-  Future<CallDevice> _open(String identity, DeviceKeyStore? store) async {
+  Future<CallDevice> _open(String identity, SecretStore? store) async {
     if (store == null) return CallDevice(identity: identity);
     final String? saved;
     try {
       saved = await store.load();
-    } on DeviceKeyStoreException {
+    } on SecretStoreException {
       // It may only be locked, so the key in there is left alone.
       _onProblem?.call(DeviceKeyProblem.notKept);
       return CallDevice(identity: identity);
@@ -122,7 +143,7 @@ class CallDevices {
     if (_isDisposed) return device;
     try {
       await store.save(_encode(device));
-    } on DeviceKeyStoreException {
+    } on SecretStoreException {
       if (!_isDisposed) _onProblem?.call(DeviceKeyProblem.notKept);
     }
     return device;
@@ -257,9 +278,17 @@ class CallKeyLink implements WhisperHost {
   };
 
   /// The call code as people read it to each other, or null without keys.
-  String? get code => _keys.code.isEmpty
-      ? null
-      : _keys.code.map((group) => '$group'.padLeft(5, '0')).join(' ');
+  String? get code => _keys.code.isEmpty ? null : _asText(_keys.code);
+
+  /// The code to compare with the person on one device, or null without keys. It shows that
+  /// both apps mean the same two devices.
+  String? personCode(String identity) {
+    final code = _keys.personCode(identity);
+    return code == null ? null : _asText(code);
+  }
+
+  static String _asText(List<int> code) =>
+      code.map((group) => '$group'.padLeft(5, '0')).join(' ');
 
   /// Completes once there are keys, or when it is clear that there will be none.
   Future<void> join() {

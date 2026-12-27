@@ -241,6 +241,29 @@ void main() {
       });
     });
 
+    test('unplugging a headset from a phone mutes, and it still chooses', () {
+      const inside = AudioDevice(id: 'microphone-bottom', name: 'Built-in');
+      const headset = AudioDevice(id: 'wired-headset', name: 'Headset');
+      run(const VoiceSettings(), (async) {
+        calls
+          ..systemMovesMicrophone = true
+          ..microphoneList = const [inside];
+        join(async);
+        for (var i = 0; i < 2; i++) {
+          // The phone moves to it by itself.
+          calls.microphoneList = const [headset, inside];
+          async.elapse(VoiceInput.deviceCheck);
+          expect(calls.state.value.isMuted, isFalse);
+          calls.microphoneList = const [inside];
+          async.elapse(VoiceInput.deviceCheck);
+          expect(calls.state.value.isMuted, isTrue);
+          expect(input.notice, startsWith('Headset was unplugged'));
+          expect(calls.microphone, isNull);
+          calls.setMuted(false);
+        }
+      });
+    });
+
     test('joining without the chosen microphone mutes', () {
       run(const VoiceSettings(microphoneId: 'gone'), (async) {
         join(async);

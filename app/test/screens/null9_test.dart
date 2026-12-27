@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind, SemanticsAction;
 
+import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:global_keys/global_keys.dart';
@@ -922,7 +924,194 @@ void main() {
   group('calls', () {
     Future<void> join(WidgetTester tester) async {
       await tapOn(tester, find.text('Workshop'));
+    }
+
+    void share() {
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        shares: [
+          CallShare(id: 'mine', name: 'Ana', isMine: true, isEncrypted: true),
+        ],
+      );
+    }
+
+    /// Screen readers get it as a hint instead, so byTooltip does not find it.
+    Finder tip(String text) => find.byWidgetPredicate(
+      (widget) => widget is Tooltip && widget.message == text,
+    );
+
+    Iterable<String> asked() =>
+        api.log.where((line) => line.startsWith('call'));
+
+    _testDesktop('start with one click, and move with another', (tester) async {
+      api.addLounge();
+      await open(tester);
+      expect(tip('Join Workshop'), findsOneWidget);
+      await join(tester);
+      expect(find.text('In Workshop'), findsOneWidget);
+      expect(tip('Show Workshop'), findsOneWidget);
+      await tapOn(tester, tip('Move to Lounge'));
+      expect(find.text('In Lounge'), findsOneWidget);
+      expect(find.text('Ana (you)'), findsOneWidget);
+      expect(asked(), ['call workshop', 'call lounge']);
+    });
+
+    _testDesktop('take a double click as one, and are not joined twice', (
+      tester,
+    ) async {
+      final hold = api.holdCall = Completer();
+      await open(tester);
+      await tester.tap(find.text('Workshop'));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(find.text('Joining…'), findsNWidgets(2));
+      await tester.tap(tip('Show Workshop'));
+      hold.complete();
+      await tester.pumpAndSettle();
+      await tapOn(tester, tip('Show Workshop'));
+      expect(asked(), ['call workshop']);
+      expect(calls.leaveCount, 0);
+      expect(find.text('Ana (you)'), findsOneWidget);
+    });
+
+    _testDesktop('stay closed to a right click that only looks', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.text('Workshop'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Open without joining'));
+      expect(asked(), isEmpty);
       await tapOn(tester, button('Join call'));
+      expect(find.text('In Workshop'), findsOneWidget);
+      await tester.tap(tip('Show Workshop'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Open without joining'), findsNothing);
+    });
+
+    _testDesktop('are joined with Enter, never by moving the focus', (
+      tester,
+    ) async {
+      await open(tester);
+      final row = tip('Join Workshop');
+      bool isOnRow() {
+        final focused = FocusManager.instance.primaryFocus?.context;
+        return focused != null &&
+            find
+                .descendant(
+                  of: row,
+                  matching: find.byElementPredicate((e) => e == focused),
+                )
+                .evaluate()
+                .isNotEmpty;
+      }
+
+      for (var n = 0; n < 40 && !isOnRow(); n++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+      }
+      expect(isOnRow(), isTrue);
+      expect(asked(), isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(find.text('Open without joining'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(asked(), isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('In Workshop'), findsOneWidget);
+    });
+
+    testWidgets('start with a tap on a phone, and not by scrolling', (
+      tester,
+    ) async {
+      await open(tester, size: _phone);
+      await tester.drag(find.text('Workshop'), const Offset(0, 60));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('Workshop'));
+      await tester.pumpAndSettle();
+      expect(asked(), isEmpty);
+      await tapOn(tester, find.text('Open without joining'));
+      expect(button('Join call'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Back'));
+      expect(asked(), isEmpty);
+      await join(tester);
+      expect(find.text('Ana (you)'), findsOneWidget);
+    });
+
+    _testDesktop('tell a screen reader what a press does', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      final row = find.semantics.byLabel('Workshop, voice channel');
+      expect(row, findsOne);
+      expect(row.evaluate().single.hint, 'Join Workshop');
+      tester.semantics.customAction(
+        row,
+        const CustomSemanticsAction(label: 'Open without joining'),
+      );
+      await tester.pumpAndSettle();
+      expect(asked(), isEmpty);
+      expect(button('Join call'), findsOneWidget);
+      handle.dispose();
+    });
+
+    _testDesktop('only show a channel that this person may not join', (
+      tester,
+    ) async {
+      api.addLounge(permissions: {'view_channel'});
+      await open(tester);
+      await tapOn(tester, tip('Show Lounge'));
+      expect(asked(), isEmpty);
+      expect(
+        find.textContaining('You may not join calls here.'),
+        findsOneWidget,
+      );
+    });
+
+    _testDesktop('ask before a move ends a share', (tester) async {
+      api.addLounge();
+      await open(tester);
+      await join(tester);
+      share();
+      await tester.pumpAndSettle();
+      final lounge = tip('Move to Lounge');
+      await tester.tap(lounge);
+      await tester.pump(const Duration(milliseconds: 80));
+      // The second click of a double click.
+      await tester.tap(lounge, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Stop sharing and move to Lounge?'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('In Workshop'), findsOneWidget);
+      expect(asked(), ['call workshop']);
+
+      await tapOn(tester, lounge);
+      await tapOn(tester, button('Move'));
+      expect(find.text('In Lounge'), findsOneWidget);
+    });
+
+    for (final size in [_desktop, _phone]) {
+      testWidgets('offer the way back when a move fails, at $size', (
+        tester,
+      ) async {
+        api.addLounge();
+        if (size == _phone) {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        }
+        await open(tester, size: size);
+        await join(tester);
+        if (size == _phone) await tapOn(tester, find.byTooltip('Back'));
+        calls.joinError = const CallException('No connection.');
+        await tapOn(tester, find.text('Lounge'));
+        expect(find.text('No connection.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        calls.joinError = null;
+        await tapOn(tester, button('Go back to Workshop'));
+        expect(find.text('In Workshop'), findsOneWidget);
+        expect(find.text('No connection.'), findsNothing);
+      });
     }
 
     _testDesktop('keep their controls whatever is open', (tester) async {
@@ -1524,7 +1713,6 @@ void main() {
       ];
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
-      await tapOn(tester, button('Join call'));
     }
 
     _testDesktop('is turned on behind "More", and says so', (tester) async {
@@ -1616,7 +1804,6 @@ void main() {
       live.event('channels_changed', 101);
       await tester.pumpAndSettle();
       await tapOn(tester, find.text('Workshop'));
-      await tapOn(tester, button('Join call'));
       tell(ann: true, ben: true);
       talk(isHeard: true);
       await tester.pumpAndSettle();
@@ -2256,7 +2443,6 @@ void main() {
     ) async {
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
-      await tapOn(tester, button('Join call'));
       await tapOn(tester, find.byTooltip('You'));
       await tapOn(tester, find.text('Settings'));
       await tapOn(tester, button('Delete account'));
@@ -2312,7 +2498,6 @@ void main() {
     _testDesktop('open beside the call controls', (tester) async {
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
-      await tapOn(tester, button('Join call'));
       await openSettings(tester);
       expect(find.text('About this server'), findsOneWidget);
       await tapOn(tester, button('Mute'));

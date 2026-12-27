@@ -3,47 +3,17 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/state/device_keys.dart';
 
-class _Store implements DeviceKeyStore {
-  String? saved;
-  bool isLocked = false;
-
-  @override
-  bool wasSaved = false;
-
-  void _open() {
-    if (isLocked) throw const DeviceKeyStoreException();
-  }
-
-  @override
-  Future<String?> load() async {
-    _open();
-    return saved;
-  }
-
-  @override
-  Future<void> save(String key) async {
-    _open();
-    saved = key;
-    wasSaved = true;
-  }
-
-  @override
-  Future<void> clear() async {
-    _open();
-    saved = null;
-    wasSaved = false;
-  }
-}
+import '../fake_secret_store.dart';
 
 void main() {
   final here = ServerAddress.parse('voice.example.org');
   final there = ServerAddress.parse('other.example.org');
-  const failure = TypeMatcher<DeviceKeyStoreException>();
-  late _Store store;
-  setUp(() => store = _Store());
+  const failure = TypeMatcher<SecretStoreException>();
+  late FakeSecretStore store;
+  setUp(() => store = FakeSecretStore());
 
   /// As after a restart of the app.
-  DeviceKeyStore of(ServerAddress server, String account) =>
+  SecretStore of(ServerAddress server, String account) =>
       DeviceKeys(store).of(server, account);
 
   test('each account on each server has a key of its own', () async {
@@ -102,16 +72,16 @@ void main() {
   });
 
   test('a store that is locked says so and changes nothing', () async {
-    store.isLocked = true;
+    store.isBroken = true;
     // Nothing was ever saved, so nothing can be left.
     await of(here, 'ann').clear();
-    store.isLocked = false;
+    store.isBroken = false;
     await of(here, 'ann').save('1');
-    store.isLocked = true;
+    store.isBroken = true;
     await expectLater(of(here, 'ann').load(), throwsA(failure));
     await expectLater(of(here, 'ben').save('2'), throwsA(failure));
     await expectLater(of(here, 'ann').clear(), throwsA(failure));
-    store.isLocked = false;
+    store.isBroken = false;
     expect(await of(here, 'ann').load(), '1');
   });
 }

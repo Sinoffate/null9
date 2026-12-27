@@ -9,13 +9,14 @@ use crate::{
     access::Access,
     auth::Caller,
     away::{self, Away},
-    channels::{self, Channel, Group},
+    channels::{self, Channel, Group, Listed},
     error::{Error, Result, invalid},
     events::{self, Event},
     extract::{Json, Path, present},
     log::Entry,
     permissions::Permissions,
     roles::{self, Role},
+    spacers::Spacer,
     text, threads,
 };
 
@@ -82,6 +83,8 @@ pub struct Details {
     groups: Vec<Group>,
     /// Only the channels the caller can see.
     channels: Vec<Channel>,
+    /// The rows between them that nobody can open.
+    spacers: Vec<Spacer>,
     threads: threads::Summary,
     /// The largest file that can be shared, or null when file sharing is off.
     max_file_bytes: Option<i64>,
@@ -180,10 +183,9 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
     .fetch_one(&mut *db)
     .await?;
     let access = Access::load(&mut db, id, user_id).await?;
-    let channels = channels::visible(&mut db, &access).await?;
+    let Listed { groups, channels, spacers } = channels::listed(&mut db, &access).await?;
     let visible: Vec<Uuid> = channels.iter().map(|c| c.id).collect();
     let threads = threads::summary(&mut db, user_id, &visible).await?;
-    let groups = channels::groups(&mut db, &access, &channels).await?;
     let max_file_bytes = app.files.as_ref().map(|store| store.config.max_file_bytes);
     let roles = roles::all(&mut db, id).await?;
     let away = away::seen_by(&mut db, &access).await?;
@@ -194,6 +196,7 @@ async fn details(app: &App, user_id: Uuid, id: Uuid) -> Result<Details> {
         roles,
         groups,
         channels,
+        spacers,
         threads,
         max_file_bytes,
         away,

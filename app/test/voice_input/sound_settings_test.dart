@@ -4,6 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
+import 'package:null9/sounds/tone_player.dart';
+import 'package:null9/sounds/tone_settings.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 import 'package:null9/voice_input/sound_settings.dart';
 import 'package:null9/voice_input/voice_settings.dart';
 
@@ -31,6 +35,7 @@ void main() {
     speakers = const [];
     await tester.pumpWidget(
       MaterialApp(
+        theme: Palette.of(Look.standard).theme,
         home: Scaffold(
           body: SingleChildScrollView(
             child: StatefulBuilder(
@@ -42,6 +47,7 @@ void main() {
                 test: test,
                 callLevel: callLevel,
                 usesButton: usesButton,
+                sounds: usesButton ? null : TonePlayer.forThisSystem(),
               ),
             ),
           ),
@@ -115,12 +121,14 @@ void main() {
 
   testWidgets('choosing a key hides the level to open at', (tester) async {
     await show(tester);
-    expect(find.byType(Slider), findsOneWidget);
+    // Four of them are for the sounds.
+    expect(find.byType(Slider), findsNWidgets(5));
     expect(find.textContaining('while you are muted'), findsOneWidget);
+    await tester.ensureVisible(find.text('While I hold a key'));
     await tester.tap(find.text('While I hold a key'));
     await tester.pump();
     expect(settings.mode, VoiceMode.pushToTalk);
-    expect(find.byType(Slider), findsNothing);
+    expect(find.byType(Slider), findsNWidgets(4));
     expect(find.textContaining('while you are muted'), findsNothing);
   });
 
@@ -247,10 +255,12 @@ void main() {
   testWidgets('the sounds can be turned off', (tester) async {
     await show(tester);
     const name = 'Play a sound when I mute or deafen';
+    expect(find.byType(ToneSettings), findsOneWidget);
     await tester.ensureVisible(find.text(name));
     await tester.tap(find.text(name));
     await tester.pump();
     expect(settings.sounds, isFalse);
+    expect(find.byType(ToneSettings), findsNothing);
     expect(VoiceSettings.fromJson(settings.toJson()).sounds, isFalse);
   });
 
