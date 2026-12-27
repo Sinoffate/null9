@@ -41,7 +41,10 @@ class ChannelIcon extends StatelessWidget {
           SizedBox.square(
             dimension: 18,
             // As wide as an icon, so that the names stay in line.
-            child: FittedBox(child: Text(emoji)),
+            // Without the space above and below a line of text, which would make it small.
+            child: FittedBox(
+              child: Text(emoji, style: const TextStyle(height: 1)),
+            ),
           ),
       ],
     );
@@ -124,6 +127,7 @@ class _LookDialogState extends State<_LookDialog> {
         Wrap(
           spacing: 10,
           runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             OutlinedButton(
               onPressed: _chooseEmoji,
@@ -140,7 +144,7 @@ class _LookDialogState extends State<_LookDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 6,
           children: [
-            const Muted('Color of the icon'),
+            const Text('Color of the icon', style: TextStyle(fontSize: 15)),
             Wrap(
               spacing: 4,
               runSpacing: 4,
