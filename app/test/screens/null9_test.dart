@@ -100,6 +100,10 @@ void main() {
     Size size = _desktop,
     bool isSignedIn = true,
   }) async {
+    // A ring that turns would never let the test go on.
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     tester.view
       ..physicalSize = size
       ..devicePixelRatio = 1;
@@ -1246,19 +1250,19 @@ void main() {
     _testDesktop('compare their code device by device', (tester) async {
       await open(tester);
       await join(tester);
-      expect(find.textContaining('compared'), findsNothing);
       withCode(code, [device('ben:1', 'Ben'), device('tess:1', 'Tess')]);
       await tester.pumpAndSettle();
-      // One sign never stands for both.
-      expect(find.text('Encrypted'), findsOneWidget);
-      await tapOn(tester, find.text('Code not compared'));
+      await tapOn(tester, find.text('Encrypted'));
+      await tapOn(tester, button('Compare one code for the whole call'));
       for (final group in code.split(' ')) {
         expect(find.text(group), findsOneWidget);
       }
       await tapOn(tester, find.byType(CheckboxListTile).first);
-      expect(find.text('Compared with 1 of 2 devices'), findsOneWidget);
+      expect(find.text('Compared'), findsOneWidget);
       await tapOn(tester, find.byType(CheckboxListTile).last);
-      expect(find.text('Code compared'), findsOneWidget);
+      expect(find.text('Compared'), findsNWidgets(2));
+      // One sign never stands for both.
+      expect(find.text('Encrypted'), findsOneWidget);
       withCode(nextCode, [
         device('ben:1', 'Ben'),
         device('tess:1', 'Tess'),
@@ -1268,7 +1272,7 @@ void main() {
       expect(find.text('40718'), findsNothing);
       expect(find.text('00006'), findsOneWidget);
       expect(find.textContaining('Someone joined'), findsOneWidget);
-      expect(find.text('Code not compared'), findsOneWidget);
+      expect(find.text('Compared'), findsNothing);
       expect(find.text('Orrin joined'), findsOneWidget);
       calls.state.value = const CallState();
       await tester.pumpAndSettle();
@@ -1276,23 +1280,203 @@ void main() {
       await tapOn(tester, button('Done'));
     });
 
-    _testDesktop('warn about a new device whatever is open', (tester) async {
+    _testDesktop('tell of a new device whatever is open', (tester) async {
       await open(tester);
       await join(tester);
       withCode(code, [device('ben:1', 'Ben')]);
       await tapOn(tester, find.text('netcode'));
       withCode(nextCode, [device('ben:1', 'Ben'), device('ben:2', 'Ben')]);
       await tester.pumpAndSettle();
-      expect(find.textContaining('Ben joined on a new device'), findsOneWidget);
-      await tapOn(tester, button('Show code'));
-      expect(find.textContaining('Ben is here on 2 devices'), findsOneWidget);
-      expect(find.textContaining('New device'), findsOneWidget);
-      await tapOn(tester, button('Done'));
-      await tapOn(tester, find.byTooltip('Dismiss'));
-      expect(find.textContaining('on a new device'), findsNothing);
+      final news = find.text('Ben joined on a new device');
+      expect(news, findsOneWidget);
+      expect(find.byTooltip('Close this message'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(news, findsNothing);
       await tapOn(tester, find.text('Workshop').first);
       expect(find.text('Ben, device 2'), findsOneWidget);
-      expect(find.textContaining('New device'), findsOneWidget);
+      expect(find.textContaining('On a new device'), findsNothing);
+      await tapOn(tester, find.text('Encrypted'));
+      expect(find.text('On a new device. Code not compared'), findsOneWidget);
+      await tapOn(tester, button('Compare one code for the whole call'));
+      expect(find.textContaining('Ben is here on 2 devices'), findsOneWidget);
+    });
+
+    _testDesktop('show that encryption is checked while joining', (
+      tester,
+    ) async {
+      await open(tester);
+      calls.holdJoin = Completer();
+      await tapOn(tester, find.text('Workshop').first);
+      expect(find.text('Joining Workshop'), findsOneWidget);
+      // The large message and the sign.
+      expect(find.text('Checking encryption'), findsNWidgets(2));
+      expect(find.textContaining('you hear nothing until'), findsOneWidget);
+      // Also in the list of people beside it.
+      expect(find.text('Ann (you)'), findsNWidgets(2));
+      expect(tester.widget<ButtonStyleButton>(button('Share')).enabled, false);
+      expect(find.text('Leave'), findsNothing);
+      await tapOn(tester, button('Mute'));
+      calls.holdJoin!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Checking encryption'), findsNothing);
+      expect(button('Unmute'), findsOneWidget);
+      expect(find.text('Encrypted'), findsOneWidget);
+      expect(button('Leave'), findsOneWidget);
+    });
+
+    _testDesktop('can be cancelled while joining', (tester) async {
+      await open(tester);
+      calls.holdJoin = Completer();
+      await tapOn(tester, find.text('Workshop').first);
+      await tapOn(tester, button('Cancel'));
+      expect(find.text('Joining Workshop'), findsNothing);
+      expect(calls.leaveCount, 1);
+      calls.holdJoin!.complete();
+      await tester.pumpAndSettle();
+      expect(button('Join call'), findsOneWidget);
+    });
+
+    void withBlocked(
+      Set<String> overdue, {
+      bool isMe = false,
+      bool isPassed = false,
+    }) => calls.state.value = CallState(
+      phase: CallPhase.inCall,
+      people: [
+        CallPerson(
+          id: FakeCallService.me.id,
+          name: FakeCallService.me.name,
+          isMe: true,
+          isMuted: false,
+          isEncrypted: !isMe,
+        ),
+        CallPerson(
+          id: 'ben:1',
+          name: 'Ben',
+          isMe: false,
+          isMuted: false,
+          isEncrypted: isPassed || isMe,
+          deviceKey: 'key',
+        ),
+      ],
+      code: code,
+      overdue: overdue,
+      notPrivate: null,
+    );
+
+    _testDesktop('say whose sound did not pass, until it does', (tester) async {
+      await open(tester);
+      await join(tester);
+      withBlocked({});
+      await tester.pumpAndSettle();
+      expect(find.text('Checking encryption'), findsWidgets);
+      expect(find.text("You can't hear Ben"), findsNothing);
+      withBlocked({'ben:1'});
+      await tester.pumpAndSettle();
+      expect(find.text("Problem with Ben's sound"), findsOneWidget);
+      expect(find.text("You can't hear Ben"), findsOneWidget);
+      expect(find.text('Sound off, encryption not confirmed'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Close this message'));
+      expect(find.text("You can't hear Ben"), findsNothing);
+      expect(find.text("Problem with Ben's sound"), findsOneWidget);
+      // It passes, and later there is a new problem.
+      withBlocked({}, isPassed: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Encrypted'), findsOneWidget);
+      withBlocked({'ben:1'});
+      await tester.pumpAndSettle();
+      expect(find.text("You can't hear Ben"), findsOneWidget);
+      withBlocked({}, isPassed: true);
+      await tester.pumpAndSettle();
+      expect(find.text("You can't hear Ben"), findsNothing);
+    });
+
+    _testDesktop('offer to join again when nobody hears you', (tester) async {
+      await open(tester);
+      await join(tester);
+      withBlocked({FakeCallService.me.id}, isMe: true);
+      await tester.pumpAndSettle();
+      expect(find.text('Problem with your sound'), findsOneWidget);
+      expect(find.text("The others can't hear you"), findsOneWidget);
+      await tapOn(tester, button('Join again'));
+      expect(calls.leaveCount, 1);
+      expect(find.text('Encrypted'), findsOneWidget);
+    });
+
+    _testDesktop('tick only the checks that pass now', (tester) async {
+      await open(tester);
+      await join(tester);
+      withBlocked({FakeCallService.me.id}, isMe: true);
+      await tester.pumpAndSettle();
+      await tapOn(tester, find.text('Problem with your sound'));
+      // The title says no more than the sign.
+      expect(find.text('This call is encrypted'), findsNothing);
+      expect(find.bySemanticsLabel(RegExp('^Passes')), findsNWidgets(2));
+      expect(
+        find.bySemanticsLabel(RegExp('^Not checked now\nSound and screens')),
+        findsOneWidget,
+      );
+      withBlocked({}, isPassed: true);
+      await tester.pumpAndSettle();
+      expect(find.text('This call is encrypted'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('^Passes')), findsNWidgets(3));
+      calls.state.value = const CallState();
+      await tester.pumpAndSettle();
+      expect(find.text('The call is over'), findsOneWidget);
+    });
+
+    _testDesktop('offer to try again when there was no encryption', (
+      tester,
+    ) async {
+      await open(tester);
+      calls.joinError = const CallException(
+        'No keys.',
+        trouble: CallTrouble.encryption,
+      );
+      await join(tester);
+      expect(find.text('You did not join the call'), findsOneWidget);
+      expect(find.text('No keys.'), findsNothing);
+      // One button for one thing, and no promise beside the error.
+      expect(button('Join call'), findsNothing);
+      expect(find.textContaining('Calls are encrypted'), findsNothing);
+      await tapOn(tester, find.byTooltip('Close this message'));
+      expect(find.text('You did not join the call'), findsNothing);
+      await tapOn(tester, button('Join call'));
+      calls.joinError = null;
+      await tapOn(tester, button('Try again'));
+      expect(find.text('You did not join the call'), findsNothing);
+      expect(find.text('In Workshop'), findsOneWidget);
+    });
+
+    for (final (trouble, words) in [
+      (CallTrouble.encryption, 'Encryption stopped working.'),
+      (CallTrouble.brokenRule, 'The server broke a rule that keeps calls'),
+    ]) {
+      _testDesktop('say that you were taken out: ${trouble.name}', (
+        tester,
+      ) async {
+        await open(tester);
+        await join(tester);
+        await tapOn(tester, find.text('netcode'));
+        calls.state.value = CallState(notice: 'Over.', trouble: trouble);
+        await tester.pumpAndSettle();
+        expect(find.text('Null9 took you out of the call'), findsOneWidget);
+        expect(find.textContaining(words), findsOneWidget);
+        await tapOn(tester, button('Join again'));
+        expect(find.text('Null9 took you out of the call'), findsNothing);
+        expect(find.text('In Workshop'), findsOneWidget);
+      });
+    }
+
+    _testDesktop('never blame encryption for a full channel', (tester) async {
+      await open(tester);
+      calls.joinError = const CallException('This call is full.');
+      await join(tester);
+      expect(find.text('This call is full.'), findsOneWidget);
+      expect(find.text('You did not join the call'), findsNothing);
+      await tapOn(tester, button('OK'));
+      expect(find.text('This call is full.'), findsNothing);
     });
 
     _testDesktop('show who can listen without being connected', (tester) async {
@@ -1316,7 +1500,10 @@ void main() {
       await join(tester);
       withCode(code, [device('ben:1', 'Ben'), device('ben:2', 'Ben')]);
       await tester.pumpAndSettle();
-      await tapOn(tester, find.text('Code not compared'));
+      await tapOn(tester, find.text('Encrypted'));
+      await tester.ensureVisible(button('Compare one code for the whole call'));
+      await tester.pumpAndSettle();
+      await tapOn(tester, button('Compare one code for the whole call'));
       expect(find.text('57462'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -1419,10 +1606,12 @@ void main() {
         shares: [
           CallShare(id: 'x', name: 'Ben', isMine: false, isEncrypted: false),
         ],
+        notPrivate: null,
       );
       await tester.pumpAndSettle();
       expect(find.text('Encrypted'), findsNothing);
-      expect(find.text('Checking encryption'), findsOneWidget);
+      // The sign, and beside Ben.
+      expect(find.text('Checking encryption'), findsNWidgets(2));
       expect(find.text('picture x'), findsNothing);
       expect(find.textContaining("Watch Ben's screen"), findsNothing);
     });
@@ -1469,7 +1658,8 @@ void main() {
         people: [FakeCallService.me, person(ben, isEncrypted: false), ben],
       );
       await tester.pumpAndSettle();
-      expect(find.text('Checking encryption'), findsOneWidget);
+      // In the sign, and next to Ben.
+      expect(find.text('Checking encryption'), findsNWidgets(2));
     });
 
     _testDesktop('share no faster than the server allows', (tester) async {
@@ -1567,17 +1757,6 @@ void main() {
       expect(find.text('Encryption stopped.'), findsNothing);
     });
 
-    _testDesktop('offer mute once it works', (tester) async {
-      final hold = calls.holdJoin = Completer();
-      await open(tester);
-      await join(tester);
-      expect(find.text('Joining Workshop'), findsOneWidget);
-      expect(tester.widget<ButtonStyleButton>(button('Mute')).enabled, isFalse);
-      hold.complete();
-      await tester.pumpAndSettle();
-      expect(tester.widget<ButtonStyleButton>(button('Mute')).enabled, isTrue);
-    });
-
     _testDesktop('show no lock until they are known to be private', (
       tester,
     ) async {
@@ -1670,7 +1849,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Encrypted'), findsNothing);
-      expect(find.text('Everyone is muted'), findsOneWidget);
+      expect(find.text('Ready to encrypt'), findsOneWidget);
     });
 
     _testDesktop('check what a muted person shares', (tester) async {

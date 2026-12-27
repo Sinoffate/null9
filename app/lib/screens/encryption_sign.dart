@@ -1,0 +1,135 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../call/call_service.dart';
+import '../call/encryption_status.dart';
+import '../theme/palette.dart';
+
+/// A short line in the call panel that opens something.
+class SignButton extends StatelessWidget {
+  const SignButton({
+    super.key,
+    required this.icon,
+    required this.text,
+    required this.colour,
+    required this.onTap,
+  });
+
+  final Widget icon;
+  final String text;
+  final Color colour;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
+    return Semantics(
+      button: true,
+      child: InkWell(
+        borderRadius: context.palette.corners,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: isTouch ? 48 : 28),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              icon,
+              Flexible(
+                child: Text(
+                  text,
+                  style: TextStyle(fontSize: 14, color: colour),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How far the app is with checking the encryption of the call. This says nothing about who
+/// the others are.
+class EncryptionSign extends StatefulWidget {
+  const EncryptionSign({super.key, required this.state, required this.onTap});
+
+  final CallState state;
+  final VoidCallback onTap;
+
+  @override
+  State<EncryptionSign> createState() => _EncryptionSignState();
+}
+
+class _EncryptionSignState extends State<EncryptionSign> {
+  /// Whether a screen reader has said that the call is encrypted. Once is enough, and
+  /// problems have messages of their own.
+  late bool _wasSaid = _step == EncryptionStep.encrypted;
+
+  EncryptionStep get _step => EncryptionStatus.of(widget.state).step;
+
+  @override
+  void didUpdateWidget(EncryptionSign old) {
+    super.didUpdateWidget(old);
+    if (_step == EncryptionStep.joining) {
+      _wasSaid = false;
+    } else if (EncryptionStatus.of(old.state).step ==
+        EncryptionStep.encrypted) {
+      _wasSaid = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final status = EncryptionStatus.of(widget.state);
+    final (icon, colour) = switch (status.step) {
+      EncryptionStep.joining ||
+      EncryptionStep.checking => (null, palette.listText),
+      EncryptionStep.reconnecting || EncryptionStep.testKey => (
+        Icons.warning_amber_rounded,
+        palette.listAccent,
+      ),
+      EncryptionStep.failing => (
+        Icons.warning_amber_rounded,
+        palette.listDanger,
+      ),
+      EncryptionStep.waiting => (Icons.mic_off_outlined, palette.listMuted),
+      EncryptionStep.ready => (Icons.lock_outline, palette.listMuted),
+      EncryptionStep.encrypted => (Icons.lock_outline, palette.listText),
+    };
+    return Semantics(
+      liveRegion: !_wasSaid,
+      child: SignButton(
+        icon: icon == null
+            ? CheckingRing(colour: colour, size: 16)
+            : Icon(icon, size: 16, color: colour),
+        text: status.words,
+        colour: colour,
+        onTap: widget.onTap,
+      ),
+    );
+  }
+}
+
+/// Turns while something is being checked, unless the person wants less motion.
+class CheckingRing extends StatelessWidget {
+  const CheckingRing({super.key, required this.colour, required this.size});
+
+  final Color colour;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox.square(
+      dimension: size,
+      child: Padding(
+        padding: EdgeInsets.all(size / 12),
+        child: CircularProgressIndicator(
+          value: MediaQuery.disableAnimationsOf(context) ? 0.75 : null,
+          strokeWidth: size / 9,
+          color: colour,
+        ),
+      ),
+    ),
+  );
+}

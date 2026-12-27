@@ -15,11 +15,13 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_encryption.dart';
 import 'package:null9/call/call_room.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/encryption_status.dart';
 import 'package:null9/call/gated_tracks.dart';
 import 'package:null9/call/incoming_tracks.dart';
 import 'package:null9/call/livekit_call_service.dart';
 import 'package:null9/call/microphone_access.dart';
 import 'package:null9/call/noise_removal.dart';
+import 'package:null9/call/overdue.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
@@ -301,8 +303,10 @@ void main() {
     await bothJoin();
     await a.setMuted(true);
     await _until('b sees a muted', () => b.other!.isMuted);
-    // Long enough for the server to send its own silence in a's place.
-    await Future<void>.delayed(const Duration(seconds: 2));
+    // Long enough for the server to send its own silence in a's place, and for the app
+    // to call it a problem, which it is not.
+    await Future<void>.delayed(Overdue.patience + const Duration(seconds: 3));
+    expect(b.state.value.overdue, isEmpty);
     await a.setMuted(false);
     await _until(
       'b hears a again',
@@ -512,12 +516,18 @@ void main() {
         'ana': Uint8List(32)..setAll(0, 'wrong'.codeUnits),
       });
       await _until('b no longer hears a', () => !b.other!.isEncrypted);
+      await _until(
+        'b is told of the problem',
+        () => b.state.value.overdue.contains(b.other!.id),
+      );
+      expect(a.state.value.overdue, isEmpty);
 
       a.encryption!.keys!
         ..load(2, keys(2))
         ..everyoneHas(2);
       b.encryption!.keys!.load(2, keys(2));
       await _until('b hears a again', () => b.other!.isEncrypted);
+      expect(b.state.value.overdue, isEmpty);
     });
 
     testWidgets('hears and sees people again who come back', (tester) async {
@@ -599,6 +609,15 @@ void main() {
               (b.other?.isSilent ?? false),
         );
         expect(a.other!.isEncrypted || b.other!.isEncrypted, isFalse);
+        // Longer than the check of someone's encryption may take.
+        await Future<void>.delayed(const Duration(seconds: 6));
+        for (final one in [a, b]) {
+          expect(one.state.value.overdue, isEmpty);
+          expect(
+            EncryptionStatus.of(one.state.value).step,
+            isNot(anyOf(EncryptionStep.failing, EncryptionStep.encrypted)),
+          );
+        }
       });
       await _until(
         'both hear each other',
@@ -1727,14 +1746,35 @@ void main() {
     await _until('it is back', () => a.state.value.phase == CallPhase.inCall);
     // Opening a second one would complete isAsked again, which throws.
     await a.setMuted(false);
-    expect(a.state.value.isMuted, isTrue);
+    expect(a.state.value.isMuted, isFalse);
     slow.mayOpen.complete();
     await joining;
-    expect(a.state.value.isMuted, isTrue);
+    expect(a.state.value.isMuted, isFalse);
     expect(a.room!.localParticipant!.audioTrackPublications, hasLength(1));
-    expect(a.microphone!.mediaStreamTrack.enabled, isFalse);
-    await a.setMuted(false);
     await _until('a is heard', () => a.me!.isEncrypted);
+  });
+
+  testWidgets('muting and deafening while joining count', (tester) async {
+    await b.join(_access(1));
+    // Before there is a connection, and once the microphone opens.
+    for (final isEarly in [true, false]) {
+      final slow = _SlowMicrophone();
+      a = LiveKitCallService(openMicrophone: slow.open);
+      final joining = a.join(_access(0));
+      if (!isEarly) await slow.isAsked.future;
+      await a.setDeafened(true);
+      expect(a.state.value.isDeafened, isTrue);
+      expect(a.state.value.isMuted, isTrue);
+      expect(a.state.value.phase, CallPhase.joining);
+      slow.mayOpen.complete();
+      await joining;
+      expect(a.state.value.isDeafened, isTrue);
+      expect(a.microphone!.mediaStreamTrack.enabled, isFalse);
+      await a.setDeafened(false);
+      await _until('a is heard', () => b.other?.isEncrypted ?? false);
+      await a.leave();
+      await _until('b sees a gone', () => b.other == null);
+    }
   });
 
   testWidgets('a mute that ends while the microphone opens still counts', (

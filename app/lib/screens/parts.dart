@@ -187,15 +187,24 @@ class Note extends StatelessWidget {
     required this.text,
     this.icon = Icons.warning_amber_rounded,
     this.action,
+    this.isBelow = false,
+    this.isError = false,
   });
 
   final String text;
   final IconData icon;
   final Widget? action;
 
+  /// Whether [action] gets a line of its own, for more than a small button on a phone.
+  final bool isBelow;
+
+  /// Whether something went wrong, and not only needs a look.
+  final bool isError;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final colour = isError ? palette.danger : palette.warning;
     return Semantics(
       container: true,
       liveRegion: true,
@@ -203,23 +212,30 @@ class Note extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: palette.main,
-          border: Border.all(color: palette.warning),
+          border: Border.all(color: colour),
           borderRadius: palette.corners,
         ),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 8,
           children: [
-            Icon(icon, color: palette.warning),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(fontSize: 16, color: palette.text),
-              ),
+            Row(
+              children: [
+                Icon(icon, color: colour),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    text,
+                    style: TextStyle(fontSize: 16, color: palette.text),
+                  ),
+                ),
+                if (action case final action? when !isBelow) ...[
+                  const SizedBox(width: 12),
+                  action,
+                ],
+              ],
             ),
-            if (action case final action?) ...[
-              const SizedBox(width: 12),
-              action,
-            ],
+            if (isBelow) ?action,
           ],
         ),
       ),
@@ -294,6 +310,30 @@ class _PageHeadingState extends State<PageHeading> {
       child: widget.takesFocus ? Focus(focusNode: _focus, child: text) : text,
     );
   }
+}
+
+/// Below this width, the app looks as it does on a phone.
+const phoneWidth = 760.0;
+
+const windowTitle = TextStyle(fontSize: 24, fontWeight: FontWeight.bold);
+
+/// Such as "3 December".
+String dayInWords(DateTime day, {bool withYear = false}) {
+  const months = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+  return '${day.day} ${months[day.month - 1]}${withYear ? ' ${day.year}' : ''}';
 }
 
 /// Whether text is so large that things side by side on a phone need lines of their own.
