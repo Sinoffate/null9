@@ -73,11 +73,13 @@ ServerDetails serverWith({
   List<Role> roles = roles,
   ScreenLimits screenLimits = const ScreenLimits(),
   VoiceSound sound = const VoiceSound(),
+  int? maxViewers = 25,
   DateTime? timedOutUntil,
 }) => ServerDetails(
   id: 's1',
   name: name,
   screenLimits: screenLimits,
+  maxViewers: maxViewers,
   seq: seq,
   timedOutUntil: timedOutUntil,
   ownerId: ownerId,

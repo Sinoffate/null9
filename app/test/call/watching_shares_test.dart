@@ -1,0 +1,433 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:livekit_client/livekit_client.dart' show VideoTrack;
+import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_key_link.dart';
+import 'package:null9/call/keys/api.dart';
+import 'package:null9/call/keys/whispers.dart';
+import 'package:null9/call/received_shares.dart';
+import 'package:null9/call/watch_agreement.dart';
+import 'package:null9/call/watching.dart';
+import 'package:null9/call/watching_shares.dart';
+
+final _bytes = base64Encode([1, 2, 3]);
+const _me = 'me:1';
+const _ben = 'ben:1';
+
+class _Device extends Fake implements CallDevice {
+  @override
+  CallDevice forCall() => _Device();
+  @override
+  Uint8List keyPackage() => Uint8List(3);
+  @override
+  void dispose() {}
+}
+
+class _Devices extends Fake implements CallDevices {
+  @override
+  Future<CallDevice> forCall(String identity) async => _Device();
+}
+
+/// A group that [_ben] shares in, or this device.
+class _Group extends Fake implements ListenerGroup, SpeakerGroup {
+  _Group(this.people);
+  List<String> people;
+
+  @override
+  int epoch() => 1;
+  @override
+  Uint8List confirmationTag() => Uint8List(2);
+  @override
+  Uint8List mediaKey() => Uint8List(32);
+  @override
+  Uint8List? takeGroupInfo() => Uint8List(4);
+  @override
+  Uint32List personCode({required String other}) =>
+      other == _me ? throw CallKeyError.unusable : Uint32List(12)
+        ..[0] = 7;
+  @override
+  List<CallMember> members() => [
+    for (final (key, identity) in people.indexed)
+      CallMember(identity: identity, deviceKey: Uint8List.fromList([key])),
+  ];
+  @override
+  void stop() {}
+}
+
+class _Server implements WatchServer {
+  final fromServer = StreamController<Map<String, Object?>>.broadcast(
+    sync: true,
+  );
+  final back = StreamController<void>.broadcast(sync: true);
+  final present = StreamController<void>.broadcast(sync: true);
+  final trust = ValueNotifier(DeviceTrust.notVerified);
+  final sent = <Object?>[];
+  Map<String, List<String>> shares = {
+    'ben': ['g'],
+  };
+  bool isDown = false;
+
+  @override
+  Stream<Map<String, Object?>> get messages => fromServer.stream;
+  @override
+  Stream<void> get reconnections => back.stream;
+  @override
+  Stream<void> get presences => present.stream;
+  @override
+  Listenable get trustChanges => trust;
+  @override
+  void send(Map<String, Object?> message) => sent.add(message['type']);
+  @override
+  CallDevices get devices => _Devices();
+  @override
+  Future<String> identity() async => isDown ? throw StateError('no') : _me;
+  @override
+  List<String> sharesOf(String channelId, String userId) =>
+      shares[userId] ?? const [];
+  @override
+  bool isInCall(String channelId, String userId) => userId == 'ben';
+  @override
+  DeviceTrust trustOf(String userId, String deviceKey) => trust.value;
+  @override
+  String nameOf(String channelId, String userId) => userId.toUpperCase();
+  @override
+  Future<SharePlace?> askToWatch(String channelId) async => null;
+}
+
+class _Picture extends Fake implements VideoTrack {}
+
+class _Receiver implements ShareConnection {
+  List<Watch> watches = const [];
+  bool isClosed = false;
+  VideoTrack? picture;
+
+  @override
+  void update(Iterable<Watch> watches) => this.watches = [...watches];
+  @override
+  VideoTrack? trackOf(Watch watch) =>
+      watches.contains(watch) && watch.mayReceive ? picture : null;
+  @override
+  Future<void> close() async => isClosed = true;
+}
+
+class _Call implements CurrentCall {
+  _Call(this.channelId);
+  @override
+  final String channelId;
+  @override
+  List<int>? serverKey = [9];
+  @override
+  Map<String, String> deviceKeys = {
+    _me: base64Encode([1]),
+    _ben: base64Encode([0]),
+  };
+  @override
+  _Receiver receiver = _Receiver();
+}
+
+void main() {
+  late _Server server;
+  late WatchingShares watching;
+  late Map<String, _Receiver> alone;
+  late void Function() pictureChanged;
+
+  /// Runs a test on a clock that only moves when told to.
+  void testWatching(String name, Future<void> Function(WidgetTester) body) =>
+      testWidgets(name, (tester) async {
+        server = _Server();
+        alone = {};
+        watching = WatchingShares(
+          loadLibrary: () async {},
+          connect: (channelId, _, onChanged) {
+            pictureChanged = onChanged;
+            return alone[channelId] = _Receiver();
+          },
+          makeAgreement: (host, onChanged) => WatchAgreement(
+            host: host,
+            onChanged: onChanged,
+            create: ({
+              required device,
+              required groupId,
+              required serverKey,
+              required channelId,
+            }) => _Group([_me, 'cleo:1']),
+            join: ({
+              required device,
+              required groupId,
+              required serverKey,
+              required channelId,
+              required sharer,
+              required epoch,
+              required confirmationTag,
+              required welcome,
+            }) => _Group([sharer, _me, 'cleo:1']),
+          ),
+        )..use(server);
+        await body(tester);
+        watching.use(null);
+        await tester.pump();
+      });
+
+  WatchedShare shown() => watching.state.value.watched.single;
+
+  void say(String type, [Map<String, Object?> more = const {}]) =>
+      server.fromServer.add({'type': type, 'group_id': 'g', ...more});
+
+  void welcome() => say('watch_welcome', {
+    'epoch': 1,
+    'confirmation_tag': _bytes,
+    'welcome': _bytes,
+    'sharer': _ben,
+    'server_key': base64Encode([9]),
+  });
+
+  Future<void> open(WidgetTester tester) async {
+    watching.watch('here', 'ben');
+    await tester.pump();
+    welcome();
+    say('watch_sending', {'epoch': 1});
+  }
+
+  testWatching('watches without being in the call', (tester) async {
+    watching.watch('here', 'ben');
+    expect((shown().phase, shown().name), (WatchPhase.checking, 'BEN'));
+    await tester.pump();
+    expect(server.sent, ['watch_ask']);
+    // The server has no place for us before we are in the group.
+    expect(alone, isEmpty);
+    welcome();
+    expect(alone.keys, ['here']);
+    expect(shown().hasPicture, isFalse);
+    say('watch_sending', {'epoch': 1});
+    alone['here']!.picture = _Picture();
+    pictureChanged();
+    expect((shown().phase, shown().hasPicture), (WatchPhase.watching, true));
+    expect([for (final one in shown().viewers) one.name], ['ME', 'CLEO']);
+    expect([for (final one in shown().viewers) one.isMe], [true, false]);
+    expect((shown().sharer!.name, shown().sharer!.isInCall), ('BEN', true));
+
+    watching.close(shown());
+    expect(server.sent.last, 'watch_leave');
+    expect(alone['here']!.isClosed, isTrue);
+    expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('uses the connection of the call, and goes on after it', (
+    tester,
+  ) async {
+    final call = _Call('here');
+    watching.useCall(call);
+    await open(tester);
+    expect(alone, isEmpty);
+    expect(call.receiver.watches, hasLength(1));
+    // In the group of the call, and not only as the server says.
+    expect(shown().viewers.last.isInCall, isFalse);
+
+    watching.useCall(null);
+    expect(alone['here']!.watches, hasLength(1));
+    expect(shown().phase, WatchPhase.watching);
+
+    watching.useCall(_Call('here'));
+    expect(alone['here']!.isClosed, isTrue);
+    expect(server.sent, isNot(contains('watch_leave')));
+  });
+
+  testWatching('watches in one channel during a call in another', (
+    tester,
+  ) async {
+    final call = _Call('elsewhere');
+    watching.useCall(call);
+    await open(tester);
+    expect(alone['here']!.watches, hasLength(1));
+    expect(call.receiver.watches, isEmpty);
+  });
+
+  testWatching('pauses the picture when the voice of another call suffers', (
+    tester,
+  ) async {
+    var (now, received, lost) = (Duration.zero, 0, 0);
+    void hear(int looks, {required int losing}) {
+      for (var i = 0; i < looks; i++) {
+        now += const Duration(seconds: 2);
+        received += 100 - losing;
+        lost += losing;
+        watching.lookAtVoice(
+          now: now,
+          delay: const Duration(milliseconds: 30),
+          received: received,
+          lost: lost,
+        );
+      }
+    }
+
+    watching.useCall(_Call('elsewhere'));
+    await open(tester);
+    final there = alone['here']!..picture = _Picture();
+    pictureChanged();
+    hear(3, losing: 0);
+    expect((shown().hasPicture, shown().isPaused), (true, false));
+    hear(2, losing: 30);
+    expect(there.watches, isEmpty);
+    expect((shown().hasPicture, shown().isPaused), (false, true));
+    // We stay in the list of viewers all the while.
+    expect(there.isClosed, isFalse);
+    expect(server.sent, isNot(contains('watch_leave')));
+    hear(8, losing: 0);
+    expect(there.watches, hasLength(1));
+    expect((shown().hasPicture, shown().isPaused), (true, false));
+
+    // In the same call, the connection itself puts the voice first.
+    hear(2, losing: 30);
+    expect(shown().isPaused, isTrue);
+    final here = _Call('here');
+    watching.useCall(here);
+    expect(here.receiver.watches, hasLength(1));
+    expect(shown().isPaused, isFalse);
+  });
+
+  testWatching('closes a share that is over by itself, after a while', (
+    tester,
+  ) async {
+    await open(tester);
+    say('watch_ended', {'reason': 'over'});
+    expect((shown().phase, shown().end), (WatchPhase.ended, WatchEnd.over));
+    await tester.pump(const Duration(seconds: 9));
+    expect(watching.state.value.watched, hasLength(1));
+    await tester.pump(const Duration(seconds: 2));
+    expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('offers nothing more of a share that took us out', (
+    tester,
+  ) async {
+    expect(watching.canWatch('here', 'ben'), isTrue);
+    expect(watching.canWatch('here', 'cleo'), isFalse);
+    await open(tester);
+    say('watch_ended', {'reason': 'taken_out'});
+    expect(shown().end, WatchEnd.takenOut);
+    expect(watching.canWatch('here', 'ben'), isFalse);
+    watching.close(shown());
+    expect(watching.canWatch('here', 'ben'), isFalse);
+    server.shares['ben'] = ['g2'];
+    expect(watching.canWatch('here', 'ben'), isTrue);
+  });
+
+  testWatching('says the same thing only once', (tester) async {
+    await open(tester);
+    var changes = 0;
+    watching.state.addListener(() => changes++);
+    watching.pictureChanged();
+    server.present.add(null);
+    expect(changes, 0);
+  });
+
+  testWatching('leaves the media server while it asks for keys again', (
+    tester,
+  ) async {
+    await open(tester);
+    final first = alone['here']!;
+    say('watch_refused', {'about': 'watch_resume', 'code': 'stale'});
+    expect(first.isClosed, isTrue);
+    expect(shown().phase, WatchPhase.reconnecting);
+    welcome();
+    expect(alone['here'], isNot(first));
+  });
+
+  testWatching('says why it ended until that is put away', (tester) async {
+    await open(tester);
+    say('watch_ended', {'reason': 'taken_out'});
+    expect((shown().phase, shown().end), (WatchPhase.ended, WatchEnd.takenOut));
+    watching.tryAgain(shown());
+    await tester.pump();
+    expect(shown().phase, WatchPhase.checking);
+    watching.close(shown());
+    expect(watching.state.value.watched, isEmpty);
+  });
+
+  testWatching('can try again when nothing worked', (tester) async {
+    server.isDown = true;
+    watching.watch('here', 'ben');
+    await tester.pump();
+    expect(shown().end, WatchEnd.notAvailable);
+    server
+      ..isDown = false
+      ..shares = {};
+    watching.tryAgain(shown());
+    await tester.pump();
+    expect(shown().end, WatchEnd.notAvailable);
+    server.shares = {
+      'ben': ['g'],
+    };
+    watching.tryAgain(shown());
+    await tester.pump();
+    expect((shown().phase, shown().end), (WatchPhase.checking, null));
+  });
+
+  testWatching('opens the next share of a person, and none twice', (
+    tester,
+  ) async {
+    server.shares = {
+      'ben': ['g', 'h'],
+    };
+    for (var i = 0; i < 3; i++) {
+      watching.watch('here', 'ben');
+    }
+    await tester.pump();
+    expect(watching.state.value.watched, hasLength(2));
+    expect(server.sent, ['watch_ask', 'watch_ask']);
+  });
+
+  testWatching('stops at once when it is closed while it gets ready', (
+    tester,
+  ) async {
+    watching.watch('here', 'ben');
+    watching.close(shown());
+    await tester.pump();
+    expect(server.sent, isEmpty);
+  });
+
+  testWatching('asks before it shows a device with a warning', (tester) async {
+    server.trust.value = DeviceTrust.otherDevice;
+    await open(tester);
+    expect(shown().phase, WatchPhase.asking);
+    expect(shown().sharer!.trust, DeviceTrust.otherDevice);
+    watching.watchAnyway(shown());
+    expect(shown().phase, WatchPhase.watching);
+  });
+
+  testWatching('has a code to compare with each device but our own', (
+    tester,
+  ) async {
+    await open(tester);
+    final code = watching.personCode(shown().sharer!);
+    expect(code, startsWith('00007 00000'));
+    expect(watching.personCode(shown().viewers.last), isNotNull);
+    expect(watching.personCode(shown().viewers.first), isNull);
+  });
+
+  testWatching('shows who watches our own share', (tester) async {
+    watching.useCall(_Call('here'));
+    await watching.prepare();
+    var changes = 0;
+    watching.onKeysChanged = () => changes++;
+    final share = watching.share('here')!;
+    expect(changes, 1);
+    expect(watching.state.value.own!.channelId, 'here');
+    share.stop();
+    expect(watching.state.value.own, isNull);
+  });
+
+  testWatching('ends everything when the person signs out', (tester) async {
+    await open(tester);
+    watching.use(null);
+    expect(server.sent.last, 'watch_leave');
+    expect(alone['here']!.isClosed, isTrue);
+    expect(watching.state.value.watched, isEmpty);
+    welcome();
+    expect(watching.state.value.watched, isEmpty);
+  });
+}

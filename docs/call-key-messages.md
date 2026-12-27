@@ -433,7 +433,8 @@ A device is written as `<user id>:<session id>`, as in its credential.
 - The server proposes a removal like that at once. All other changes wait until 2 seconds after
   the last commit, unless they can go along with such a removal.
 - **When someone can't use a commit or a welcome,** or missed something, their app sends
-  `watch_ask` again. The server has the device removed first, and then added. If the sharer's
+  `watch_ask` again. The server has the device removed first. Only then does it pass on the
+  offer, and the device is added as anyone else. If the sharer's
   app can't go on, it starts a new group. The server then ends the old one.
 - If a change is not committed within 10 seconds, the server ends the group.
 - A device has 30 seconds to come back after a lost connection. If it is the sharer, the group
