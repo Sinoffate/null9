@@ -1115,6 +1115,7 @@ class Session extends ChangeNotifier {
   }
 
   void _onCallState() {
+    _onMicrophone();
     // An older call can report its end while the next one is being joined.
     if (_runningJoin != null) return;
     final state = calls.state.value;
@@ -1122,6 +1123,19 @@ class Session extends ChangeNotifier {
     callNotice = state.notice ?? callNotice;
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
     _endCall();
+  }
+
+  MicrophoneProblem? _microphoneProblem;
+
+  /// Nobody's microphone opens by itself, so say when it can be opened.
+  void _onMicrophone() {
+    final state = calls.state.value;
+    final before = _microphoneProblem;
+    final now = _microphoneProblem = state.microphoneProblem;
+    if (before == null || now != null) return;
+    if (state.phase == CallPhase.inCall && state.isMuted && state.maySpeak) {
+      _sayOfCall('Your microphone works now. Unmute when you are ready.');
+    }
   }
 
   /// Who muted this person, by channel. Nobody says so after starting again.
