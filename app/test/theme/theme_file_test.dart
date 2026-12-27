@@ -49,7 +49,13 @@ void main() {
       );
 
   test('reads back what it wrote', () {
-    for (final look in [mine, drawn, ...Look.readyMade]) {
+    for (final look in [
+      mine,
+      drawn,
+      mine.copyWith(corners: Corners.raised),
+      drawn.copyWith(corners: Corners.raised),
+      ...Look.readyMade,
+    ]) {
       expect(read(writeTheme(look)), look);
     }
   });
@@ -97,7 +103,10 @@ void main() {
       (json) => json['null9_theme'] = 1,
       drawn,
     ),
-    'version 2 without a backdrop': changed((json) => json['null9_theme'] = 2),
+    'version 2 with nothing new': changed((json) => json['null9_theme'] = 2),
+    'raised corners in version 1': changed(
+      (json) => json['layout']['corners'] = 'raised',
+    ),
     'a backdrop as text': changed((json) => json['backdrop'] = 'city', drawn),
     'an unknown backdrop': redrawn((backdrop) => backdrop['scene'] = 'beach'),
     'a backdrop that is none': redrawn(
