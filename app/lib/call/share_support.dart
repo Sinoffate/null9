@@ -8,10 +8,11 @@ class ShareSupport {
     this.desktopAsks = false,
     this.desktopOffers = false,
     this.sound = false,
+    this.streams = false,
   });
 
   /// Works it out from the operating system and its environment variables. With
-  /// [hasSharePart], the program that shares under Wayland is there.
+  /// [hasSharePart], the program that shares under Wayland and takes streams is there.
   factory ShareSupport.detect({
     required String operatingSystem,
     required Map<String, String> environment,
@@ -27,6 +28,7 @@ class ShareSupport {
           screens: true,
           windows: true,
           sound: int.parse(build ?? '0') >= 19041,
+          streams: hasSharePart,
         );
       case 'linux':
         final isWayland =
@@ -39,6 +41,7 @@ class ShareSupport {
           desktopAsks: isWayland,
           desktopOffers: isWayland && hasSharePart,
           sound: true,
+          streams: hasSharePart,
         );
       default:
         return const ShareSupport(screens: false, windows: false);
@@ -56,6 +59,9 @@ class ShareSupport {
 
   /// Whether what the computer plays can go along.
   final bool sound;
+
+  /// Whether OBS can stream through this app.
+  final bool streams;
 }
 
 /// Reads a typed frame rate, or returns null if it is not a whole number from 1

@@ -366,8 +366,28 @@ class FakeCallService implements CallService {
     );
   }
 
+  /// Set while it waits for OBS.
+  Completer<bool>? stream;
+  String? streamPassword;
+  late void Function(String problem) sayProblem;
+
   @override
-  Future<void> stopShare() async => _change(shares: const []);
+  Future<bool> startStream({
+    required String password,
+    required void Function(String problem) onProblem,
+  }) {
+    streamPassword = password;
+    sayProblem = onProblem;
+    return (stream = Completer()).future;
+  }
+
+  @override
+  Future<void> stopShare() async {
+    if (stream case final stream? when !stream.isCompleted) {
+      stream.complete(false);
+    }
+    _change(shares: const []);
+  }
 
   @override
   Widget pictureOf(CallShare share) => Text('picture ${share.id}');

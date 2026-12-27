@@ -10,6 +10,8 @@ The first version of the app, for testing calls between a few people.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
+- See who is typing in a channel or thread. If you don't want others to see when you are,
+  turn it off in Null9 settings, under Account.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
@@ -90,6 +92,9 @@ The first version of the app, for testing calls between a few people.
 - Share a screen or a window from Windows or Linux, at the frame rate and picture height
   you choose. Null9 checks your upload while you choose, and recommends settings that should
   stay smooth. The result stays on your device.
+- Stream from OBS into a voice channel on Windows and Linux: choose it in the share window, and
+  enter the address and token from there in OBS once. Your stream is encrypted on your
+  computer, and OBS's picture goes out as it is.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud a share is for them. Windows needs version 2004 or newer.

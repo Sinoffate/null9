@@ -491,6 +491,7 @@ void main() {
         },
         '/api/v1/servers/s1/channels' => {'id': 'c9', 'name': 'Lounge'},
         '/api/v1/messages/m1' => _message,
+        '/api/v1/channels/c1/share' => {'url': 'wss://x', 'token': 't'},
         _ => null,
       },
     );
@@ -508,6 +509,9 @@ void main() {
     expect(id, 'c9');
     expect((await api.message('m1')).seq, 7);
     await api.follow('m1', isFollowing: false);
+    for (final withSound in [false, true]) {
+      await api.shareInCall('c1', withSound: withSound);
+    }
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
@@ -520,6 +524,8 @@ void main() {
         ),
         ('GET', '/api/v1/messages/m1', 'null'),
         ('PUT', '/api/v1/messages/m1/follow', '{following: false}'),
+        ('POST', '/api/v1/channels/c1/share', 'null'),
+        ('POST', '/api/v1/channels/c1/share?sound=true', 'null'),
       ],
     );
   });

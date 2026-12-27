@@ -144,6 +144,10 @@ async fn connects_again_and_checks_everything_again() {
     friend.sees_more().await;
 }
 
+fn names(viewer: &Viewer) -> Vec<String> {
+    viewer.tracks().into_iter().map(|(_, name)| name).collect()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn closes_a_connection_in_good_order_when_it_is_replaced_early() {
     let room = room();
@@ -228,7 +232,7 @@ async fn gives_the_picture_the_name_of_its_keys() {
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
-    assert_eq!(friend.names(), [TRACK]);
+    assert_eq!(names(&friend), [TRACK]);
 
     // The app goes on with another group.
     app.say(json!({ "use": { "slot": null } }));
@@ -237,7 +241,7 @@ async fn gives_the_picture_the_name_of_its_keys() {
     }));
     app.expect(json!({ "is": "connected" }));
     app.wait(1).await;
-    assert_eq!(friend.names(), ["watch:next"]);
+    assert_eq!(names(&friend), ["watch:next"]);
     let seen = friend.right();
     app.wait(1).await;
     assert_eq!(friend.right(), seen);

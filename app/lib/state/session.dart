@@ -22,6 +22,7 @@ import 'known_devices.dart';
 import 'streams.dart';
 import 'talking_news.dart';
 import 'timeline.dart';
+import 'typing.dart';
 
 /// A message that someone else sent while this app was connected.
 class ArrivedMessage {
@@ -99,6 +100,7 @@ class Session extends ChangeNotifier {
     required this._onEnded,
     required this.knownDevices,
     this.asksAboutLists = false,
+    bool Function()? sharesTyping,
     SecretStore? deviceKey,
   }) {
     knownDevices.listen(
@@ -138,6 +140,7 @@ class Session extends ChangeNotifier {
       known: knownDevices,
       personCodeOf: calls.personCode,
     );
+    typing = Typing(send: _live.send, isShared: sharesTyping ?? () => true);
     calls.state.addListener(_onCallState);
     calls.watching.use(_WatchServer(this));
     streams.addListener(notifyListeners);
@@ -157,6 +160,7 @@ class Session extends ChangeNotifier {
   /// Whether to ask about the lists that other accounts left on this device, because the
   /// person has just signed in.
   bool asksAboutLists;
+  late final Typing typing;
   late final channelPeople = ChannelPeople(api);
   late final _talking = TalkingNews(_live.send);
   late final pictures = ProfilePictures(api);
@@ -771,6 +775,8 @@ class Session extends ChangeNotifier {
         notifyListeners();
       case LiveTalking(:final serverId, :final channels):
         if (_cursors.containsKey(serverId)) _talking.hear(serverId, channels);
+      case LiveTyping():
+        typing.onNews(update);
       case LiveCallModeration():
         unawaited(_onModerated(update));
       case LiveJoined(:final serverId, :final seq):
@@ -968,6 +974,7 @@ class Session extends ChangeNotifier {
         final message = event.message;
         if (message == null) return;
         _onMessage(message);
+        if (event.kind == 'message_created') typing.onMessage(message);
         streams.apply(
           serverId,
           message,
@@ -1531,7 +1538,8 @@ class Session extends ChangeNotifier {
       server: grant.url,
       token: grant.token,
       keys: _CallKeyChannel(this, serverId!, channel.id),
-      askToShare: () => _askForPlace(() => api.shareInCall(channel.id)),
+      askToShare: ({required withSound}) =>
+          _askForPlace(() => api.shareInCall(channel.id, withSound: withSound)),
     );
     // Everyone would see us under the name that it holds.
     if (access.identity.split(':').first != account.id) {
@@ -1789,6 +1797,7 @@ class Session extends ChangeNotifier {
     channelPeople.dispose();
     _talking.dispose();
     pictures.dispose();
+    typing.dispose();
     _startAgain?.cancel();
     _live.stop();
     for (final timer in [

@@ -822,6 +822,7 @@ start from now. The server then sends:
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
 | `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
+| `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
@@ -883,6 +884,25 @@ start from now. The server then sends:
   app shows who can listen from the call's own member list, as in
   [call-keys.md](call-keys.md).
 
+### Who is typing
+
+While someone writes, their app sends this over the same connection:
+
+```json
+{ "type": "typing", "channel_id": "<channel id>", "root_id": "<message id>", "typing": true }
+```
+
+- `root_id` is the message that started a thread, and is left out for the channel itself.
+- Send it when they start, and again at most every 4 seconds while they go on. Send it once
+  with `typing` set to `false` when they send the message, empty the box or go elsewhere.
+- Never send anything about the text, not even its length.
+- Send nothing if the person turned this off. Null9's app has a switch for it, for each device.
+- The server passes it on, with their `user_id`, to everyone else who can see the channel. It
+  keeps and logs nothing.
+- It needs `send_messages`. In a voice channel it works only with the `root_id` of a stream,
+  for its chat. Anything else is ignored without an answer.
+- Stop showing someone after 8 seconds without news, or when their message arrives.
+
 | Close code | Meaning |
 | --- | --- |
 | 1012 | The server is restarting. Connect again |
@@ -937,6 +957,7 @@ The server tells everyone who can see the channel, in the call or not:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
 | Reactions added or removed by one person | 20, then 1 a second |
+| News about typing from one device | 10, then 1 a second |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |

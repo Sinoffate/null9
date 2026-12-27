@@ -61,6 +61,7 @@ pub struct Limits {
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
+    typing: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
@@ -88,6 +89,7 @@ impl Default for Limits {
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
+            typing: Bucket::new(10.0, 1.0),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
@@ -153,6 +155,10 @@ impl Limits {
 
     pub fn reaction(&self, user: Uuid) -> Result<()> {
         self.reactions.take(user)
+    }
+
+    pub fn typing(&self, session: Uuid) -> Result<()> {
+        self.typing.take(session)
     }
 
     pub fn search(&self, user: Uuid) -> Result<()> {

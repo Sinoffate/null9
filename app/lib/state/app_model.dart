@@ -183,6 +183,7 @@ class AppModel extends ChangeNotifier {
       deviceKey: _deviceKey = _deviceKeys?.of(address, account.id),
       knownDevices: knownDevices,
       asksAboutLists: isNewSignIn,
+      sharesTyping: () => settings.sharesTyping,
     );
     opened.start();
   }
