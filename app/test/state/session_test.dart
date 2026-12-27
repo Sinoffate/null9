@@ -82,6 +82,64 @@ void main() {
     expect(session.server, isNotNull);
   });
 
+  group('talking', () {
+    CallState inCall({bool isTalking = true, bool isMuted = false}) =>
+        CallState(
+          phase: CallPhase.inCall,
+          people: [
+            CallPerson(
+              id: 'ann:1',
+              name: 'Ann',
+              isMe: true,
+              isMuted: isMuted,
+              isEncrypted: true,
+              isTalking: isTalking,
+            ),
+          ],
+        );
+    List<Object?> said() => [
+      for (final message in live.socket.sent.cast<Json>())
+        if (message['type'] == 'talking')
+          (message['channel_id'], message['talking']),
+    ];
+
+    test('in a call is told to the people outside it', () async {
+      await start();
+      calls.state.value = inCall();
+      expect(said(), isEmpty, reason: 'It is not a call of this server');
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall();
+      calls.state.value = inCall();
+      expect(said(), [('workshop', true)]);
+      calls.state.value = inCall(isMuted: true);
+      calls.state.value = inCall(isTalking: false);
+      expect(said().skip(1), [('workshop', false)]);
+      calls.state.value = inCall();
+      await session.leaveCall();
+      expect(said().skip(2), [('workshop', true), ('workshop', false)]);
+    });
+
+    test('is told again after the connection was lost', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall();
+      live.push({
+        'type': 'talking',
+        'server_id': 's1',
+        'channels': {
+          'lounge': [benId],
+        },
+      });
+      await pumpEventQueue();
+      expect(session.isTalkingIn('lounge', benId), isTrue);
+      expect(session.isTalkingIn('workshop', benId), isFalse);
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      expect(session.isTalkingIn('lounge', benId), isFalse);
+      expect(said(), [('workshop', true), ('workshop', true)]);
+    });
+  });
+
   test('says when the notification settings may have changed', () async {
     var changes = 0;
     session.notificationChanges.listen((_) => changes++);
