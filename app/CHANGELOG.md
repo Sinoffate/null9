@@ -38,8 +38,13 @@ The first version of the app, for testing calls between a few people.
 - Stay in a voice channel while you read and write elsewhere.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
-- Join a call that is encrypted between the people in it. Compare the call code with
-  someone to be sure that nobody else is in between, and see when a new device joins.
+- Join a call that is encrypted between the people in it. The app checks that by itself,
+  shows how it is doing from the moment you join, and tells you what to do if something goes
+  wrong. Nothing is ever sent or played without encryption.
+- If you want to be sure who is behind a name, compare a code with them once, and the app
+  knows their device in every later call. It warns you when a person you verified comes
+  with another device, or when someone looks like them but is not. The settings list whom
+  you verified, and you can take it back there.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
   Linux, a short sound tells you what happened.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,

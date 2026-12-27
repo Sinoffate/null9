@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_service.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/notifications/server_settings.dart';
@@ -26,11 +27,15 @@ void main() {
   late Settings device;
   late AppModel app;
   late AppNotifications notifications;
+  late FakeCallService calls;
+  late bool isInFront;
 
   setUp(() async {
     api = FakeNull9Api();
     live = FakeLive();
     system = FakeNotices();
+    calls = FakeCallService();
+    isInFront = true;
     device = Settings(FakeSettingsStore());
     final store = FakeSessionStore()
       ..saved = SavedSession(
@@ -40,12 +45,17 @@ void main() {
       );
     app = AppModel(
       store: store,
-      voice: voiceFor(FakeCallService()),
+      voice: voiceFor(calls),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: device,
     );
-    notifications = AppNotifications(app: app, device: device, system: system);
+    notifications = AppNotifications(
+      app: app,
+      device: device,
+      system: system,
+      isInFront: () => isInFront,
+    );
     addTearDown(() {
       notifications.dispose();
       app.dispose();
@@ -73,6 +83,43 @@ void main() {
     await pumpEventQueue();
     return message;
   }
+
+  group('a call that the app ended', () {
+    Future<void> join() async {
+      await connect();
+      final session = app.session!;
+      await session.joinCall(
+        session.server!.channels.firstWhere((one) => one.id == 'workshop'),
+      );
+    }
+
+    Future<void> end(CallTrouble? trouble) async {
+      calls.state.value = CallState(notice: 'Over.', trouble: trouble);
+      await pumpEventQueue();
+    }
+
+    test('is told to someone who looks at another app', () async {
+      await join();
+      isInFront = false;
+      await end(CallTrouble.encryption);
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Null9 took you out of the call');
+      expect('${notice.title} ${notice.body}', isNot(contains('Workshop')));
+      app.session!.dismissCallNotice();
+      await pumpEventQueue();
+      expect(system.visible, isEmpty);
+    });
+
+    test('is not told to someone who sees it, or for other reasons', () async {
+      await join();
+      await end(CallTrouble.brokenRule);
+      expect(system.visible, isEmpty);
+      await join();
+      isInFront = false;
+      await end(null);
+      expect(system.visible, isEmpty);
+    });
+  });
 
   test('a mention is shown with names, and cleared once it is read', () async {
     await connect();
