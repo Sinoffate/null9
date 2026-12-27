@@ -67,6 +67,10 @@ class ServerSummary {
 class Away {
   const Away({required this.channelId, required this.minutes});
 
+  /// Apps wait at least this long whatever the server says. A server that sent less could
+  /// see from the moves, almost at once, who is at their computer.
+  static const leastMinutes = 5;
+
   Away.fromJson(Json json)
     : channelId = json['channel_id'] as String?,
       minutes = json['minutes'] as int;

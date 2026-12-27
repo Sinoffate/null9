@@ -134,6 +134,18 @@ void main() {
     });
   });
 
+  run('waits 5 minutes, even if the server says less', (person) {
+    person.wait(minutes: 3, seconds: 55);
+    expect(person.readings, 0);
+    expect(person.watch.secondsLeft, isNull);
+    person.wait(seconds: 6);
+    expect(person.watch.secondsLeft, isNotNull);
+    expect(person.callId, 'workshop');
+    person.wait(seconds: 61);
+    expect(person.callId, 'away');
+    expect(person.session.movedAway!.minutes, 5);
+  }, server: _server(away: const Away(channelId: 'away', minutes: 1)));
+
   run('asks a minute before, and then moves this device, muted', (person) {
     person.wait(minutes: 18, seconds: 55);
     expect(person.watch.secondsLeft, isNull);

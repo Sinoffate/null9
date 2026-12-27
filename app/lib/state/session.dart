@@ -1392,7 +1392,7 @@ class Session extends ChangeNotifier {
         calls.state.value.shares.any((share) => share.isMine)) {
       return null;
     }
-    return (to: to, minutes: away.minutes);
+    return (to: to, minutes: max(Away.leastMinutes, away.minutes));
   }
 
   /// The move that brought this device to the away channel, until it leaves.

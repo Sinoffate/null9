@@ -128,6 +128,9 @@ It is only a length of time. It is read once someone has been quiet for long eno
 and dropped. **Never send, log or keep it**, or anything that follows from it. When nothing
 answers, the person counts as there.
 
+The app never waits less than 5 minutes, even if the server says so. Otherwise a dishonest
+server could see from the moves, almost at once, who is at their computer.
+
 On Android the question is a notification while Null9 is not on screen. Turning on the screen
 answers it. While notifications are off nobody is moved, because nothing could ask them
 first.
