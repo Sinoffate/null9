@@ -189,7 +189,13 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
-  Future<void> signOut() async => _check('sign out');
+  Future<void> signOut() async {
+    _check('sign out');
+    await onSignOut?.call();
+  }
+
+  /// Runs before the server answers that the session is over.
+  Future<void> Function()? onSignOut;
 
   @override
   Future<Account> me() async {

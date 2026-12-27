@@ -3,9 +3,11 @@
 
 Flutter adds that file to the app's licence page. Run this after a change in a Cargo.lock
 or of the Rust version. With --check it changes nothing, and fails if the file is out of
-date. It needs the part of Rust that holds the source of its standard library:
+date. It needs the part of Rust that holds the source of its standard library, and the
+parts of the share part that Cargo doesn't fetch:
 
     rustup component add rust-src
+    python3 -I app/share_part/prepare_kit.py
 """
 
 import json
@@ -25,15 +27,21 @@ PHONES = ["aarch64-linux-android", "armv7-linux-androideabi", "x86_64-linux-andr
 LIBRARIES = {
     "call-keys/bridge": COMPUTERS + PHONES,
     "app/packages/voice_cleaner/rust": COMPUTERS,
+    "app/share_part": ["x86_64-unknown-linux-gnu"],
 }
+# What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.
+KIT = ROOT / "app/share_part/kit"
 
 # Crates that are published without the text of their licence. The texts come from their
-# repositories, at the commit that the crate was made from. anymap3 and hpke-rs only name
-# their licences there too, so theirs are the standard texts.
+# repositories, at the commit that the crate was made from. anymap3, from_variants and
+# hpke-rs only name their licences there too, so theirs are the standard texts.
 WITHOUT_A_LICENCE = {
     "anymap3": "anymap3",
+    "bmrng": "bmrng",
     "dart-sys": "dart-sys",
+    "device-info": "livekit",
     "flutter_rust_bridge": "flutter_rust_bridge",
+    "from_variants": "from_variants",
     "hpke-rs": "hpke-rs",
     "hpke-rs-crypto": "hpke-rs",
     "hpke-rs-rust-crypto": "hpke-rs",
@@ -41,12 +49,24 @@ WITHOUT_A_LICENCE = {
     "libcrux-secrets": "libcrux",
     "libcrux-sha3": "libcrux",
     "libcrux-traits": "libcrux",
+    "libwebrtc": "livekit",
+    "livekit": "livekit",
+    "livekit-common": "livekit",
+    "livekit-data-stream": "livekit",
+    "livekit-datatrack": "livekit",
+    "livekit-net": "livekit",
+    "livekit-protocol": "livekit",
+    "livekit-region": "livekit",
+    "livekit-rpc": "livekit",
+    "livekit-signaling": "livekit",
     "nom-language": "nom-language",
     "openmls": "openmls",
     "openmls_basic_credential": "openmls",
     "openmls_memory_storage": "openmls",
     "openmls_rust_crypto": "openmls",
     "openmls_traits": "openmls",
+    "pbjson": "pbjson",
+    "pbjson-types": "pbjson",
     "tract-extra": "tract",
     "tract-transformers": "tract",
 }
@@ -70,6 +90,7 @@ WHOLE_LICENCE = re.compile(
     r"|TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION"
     r"|Redistribution and use in source and binary forms"
     r"|Permission is granted to anyone to use this software"
+    r"|Permission to use, copy, modify, and/or distribute this software"
 )
 # What Flutter puts between two notices.
 SEPARATOR = "\n" + "-" * 80 + "\n"
@@ -145,9 +166,12 @@ def collect():
 
     unused = set(WITHOUT_A_LICENCE)
     source_wanted = set()
+    if not KIT.is_dir():
+        sys.exit("Run app/share_part/prepare_kit.py first.")
     for library, systems in LIBRARIES.items():
         for package in shipped_crates(ROOT / library, systems):
-            if package["source"] is None:
+            is_from_kit = KIT in Path(package["manifest_path"]).parents
+            if package["source"] is None and not is_from_kit:
                 continue  # Our own.
             for text in notices_of(package, unused):
                 add(package["name"], text)
@@ -160,6 +184,14 @@ def collect():
     for name, version in source_wanted:
         add(name, f"Null9 uses {name} {version} unchanged. Its source code is at\n"
                   f"https://crates.io/crates/{name}/{version}")
+
+    # It comes with the notices of everything in it. The one of Opus stays out of the
+    # repository: scripts/opus_notice.sh puts it into the app.
+    webrtc = (KIT / "webrtc/LICENSE.md").read_text(encoding="utf-8")
+    webrtc, count = re.subn(r"^# opus\n```\n.*?^```\n+", "", webrtc, flags=re.M | re.S)
+    if count != 1:
+        sys.exit("The notice of Opus is not where it was in the notices of WebRTC.")
+    add("WebRTC", webrtc)
 
     # Every Rust library holds a part of the standard library, and of the crates in that.
     sysroot = Path(run("rustc", "--print", "sysroot", folder=ROOT / "call-keys/bridge").strip())

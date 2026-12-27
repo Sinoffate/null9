@@ -17,7 +17,7 @@ use crate::{
     access::Access,
     calls,
     error::Result,
-    media::{Device, Media, Rooms},
+    media::{Media, Rooms},
     temporary,
 };
 
@@ -106,7 +106,7 @@ pub async fn watch(app: App) {
                 }
             }
         }
-        let calls = list(&rooms.in_calls, &removing, app.keys.being_removed(), failures);
+        let calls = list(&rooms, &removing, app.keys.being_removed(), failures);
         let online = app.connections.people();
         if online.is_empty() {
             // Nobody to tell, so leave the database alone.
@@ -138,7 +138,7 @@ async fn correct(
     removing: &mut HashSet<(Uuid, Uuid)>,
 ) -> Result<()> {
     let devices = &rooms.in_calls;
-    let fixes = calls::find_fixes(app, devices).await;
+    let fixes = calls::find_fixes(app, rooms).await;
     if let Ok(fixes) = &fixes {
         *removing = calls::being_removed(fixes);
     }
@@ -161,18 +161,26 @@ async fn correct(
 /// Everyone in a call. `removing` and `keyed` have to go: the first are still on the
 /// media server, and the second still have a call's keys.
 fn list(
-    devices: &[Device],
+    rooms: &Rooms,
     removing: &HashSet<(Uuid, Uuid)>,
     keyed: HashSet<(Uuid, Uuid)>,
     failures: u32,
 ) -> Calls {
     let mut calls = Calls::new();
-    for device in devices {
+    for device in &rooms.in_calls {
         let Some((user, _)) = device.owner() else { continue };
         // After a while without news, only those who have to go still matter.
         if failures < FAILURES_ALLOWED || removing.contains(&(device.channel_id, user)) {
             let people = calls.entry(device.channel_id).or_default();
             people.entry(user).or_default().sharing_screen |= device.sharing_screen;
+        }
+    }
+    for share in &rooms.sharing {
+        // Not someone in the call by itself.
+        if let Some((user, _)) = share.owner()
+            && let Some(person) = calls.get_mut(&share.channel_id).and_then(|c| c.get_mut(&user))
+        {
+            person.sharing_screen |= share.sharing_screen;
         }
     }
     for (channel, user) in removing.iter().copied().chain(keyed) {

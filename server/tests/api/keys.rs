@@ -101,6 +101,10 @@ impl Phone {
         self.ready().await;
     }
 
+    pub async fn leave(&mut self) {
+        self.say("call_leave", json!({})).await;
+    }
+
     pub async fn wait_for_welcome(&mut self) {
         self.group = self.hear_of("call_wait").await["group_id"].clone();
         let welcome = self.hear_of("call_welcome").await;
@@ -290,6 +294,37 @@ async fn someone_who_deletes_their_account_leaves_the_call_and_its_saved_copy(db
     assert_ne!(anns.app.tag(), bobs.app.tag());
     let saved = saved_call(&server).await;
     assert!(saved.contains(&ann.id) && !saved.contains(&bob.id));
+}
+
+/// An app keeps its key when the server ends a sign-in, so that others still know it.
+#[sqlx::test]
+async fn a_device_comes_back_with_its_key_after_its_sign_in_was_ended(db: PgPool) {
+    let server = TestServer::start(db).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let channel = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let (mut anns, mut bobs) = (Phone::new(&ann, &channel).await, Phone::new(&bob, &channel).await);
+    anns.join().await;
+    anns.create_group().await;
+    bobs.join().await;
+    anns.commit().await;
+    bobs.wait_for_welcome().await;
+    anns.hear_of("call_everyone_ready").await;
+
+    let elsewhere = server.sign_in("bob").await;
+    let session = bobs.app.name.split_once(':').unwrap().1.to_owned();
+    elsewhere.delete(&format!("/me/sessions/{session}")).await.ok(204);
+    anns.commit().await;
+    anns.hear_of("call_everyone_ready").await;
+
+    let mut again = Phone::new(&server.sign_in("bob").await, &channel).await;
+    assert_ne!(again.app.name, bobs.app.name);
+    again.app.signer = bobs.app.signer;
+    again.join().await;
+    anns.commit().await;
+    again.wait_for_welcome().await;
+    assert_eq!(anns.app.tag(), again.app.tag());
 }
 
 /// The saved copy of the only call, with everything in it that is base64 made readable.

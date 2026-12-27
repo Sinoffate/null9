@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/state/app_model.dart';
+import 'package:null9/state/device_keys.dart';
 import 'package:null9/state/session.dart';
 import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
@@ -15,12 +18,39 @@ import '../fake_session_store.dart';
 import '../fake_settings_store.dart';
 import '../fake_voice.dart';
 
+class _DeviceKey implements DeviceKeyStore {
+  bool isBroken = false;
+
+  @override
+  bool wasSaved = false;
+
+  String? saved;
+
+  @override
+  Future<String?> load() async =>
+      isBroken ? throw const DeviceKeyStoreException() : saved;
+
+  @override
+  Future<void> save(String key) async {
+    saved = key;
+    wasSaved = true;
+  }
+
+  @override
+  Future<void> clear() async {
+    if (isBroken) throw const DeviceKeyStoreException();
+    saved = null;
+    wasSaved = false;
+  }
+}
+
 void main() {
   late FakeNull9Api api;
   late FakeSessionStore store;
   late AppModel app;
   late FakeLive live;
   late Settings settings;
+  late _DeviceKey deviceKey;
   final address = ServerAddress.parse('voice.example.org');
 
   setUp(() {
@@ -28,8 +58,10 @@ void main() {
     store = FakeSessionStore();
     live = FakeLive();
     settings = Settings(FakeSettingsStore());
+    deviceKey = _DeviceKey();
     app = AppModel(
       store: store,
+      deviceKey: deviceKey,
       voice: voiceFor(FakeCallService()),
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
@@ -109,6 +141,111 @@ void main() {
     store.isBroken = true;
     await app.signOut();
     expect(app.notice, isNull);
+  });
+
+  group("this device's key", () {
+    Future<void> signIn() =>
+        app.signIn(address, username: 'ann', password: 'long enough');
+
+    /// As the first call does.
+    Future<void> makeKey([String accountId = 'ann']) =>
+        DeviceKeys(deviceKey).of(address, accountId).save('the key');
+
+    Future<String?> key([String accountId = 'ann']) =>
+        DeviceKeys(deviceKey).of(address, accountId).load();
+
+    test('goes when the person signs out', () async {
+      await app.start();
+      await signIn();
+      await makeKey();
+      await app.signOut();
+      expect(deviceKey.saved, isNull);
+      expect(deviceKey.wasSaved, isFalse);
+    });
+
+    test('also when the server is quicker to say so than to answer', () async {
+      await app.start();
+      await signIn();
+      await makeKey();
+      await pumpEventQueue();
+      api.onSignOut = () {
+        live.drop(4001);
+        return pumpEventQueue();
+      };
+      await app.signOut();
+      expect(app.session, isNull);
+      expect(app.notice, isNull);
+      expect(deviceKey.saved, isNull);
+    });
+
+    test('stays when only the server ends the sign-in', () async {
+      for (final code in [4001, 4002]) {
+        await app.start();
+        await signIn();
+        await makeKey();
+        await pumpEventQueue();
+        live.drop(code);
+        await pumpEventQueue();
+        expect(app.session, isNull);
+        expect(await key(), 'the key');
+        await signIn();
+        expect(await key(), 'the key');
+      }
+    });
+
+    test('goes when the person deletes the account here', () async {
+      await app.start();
+      await signIn();
+      await makeKey();
+      await app.session!.deleteAccount('long enough');
+      await pumpEventQueue();
+      expect(app.session, isNull);
+      expect(deviceKey.saved, isNull);
+    });
+
+    test("of another account is neither used nor deleted", () async {
+      await makeKey('ben');
+      await app.start();
+      await signIn();
+      expect(await key(), isNull);
+      await makeKey();
+      await app.signOut();
+      expect(await key(), isNull);
+      expect(await key('ben'), 'the key');
+    });
+
+    test(
+      'is the one that goes, whatever the server calls the person',
+      () async {
+        await app.start();
+        await signIn();
+        await makeKey();
+        await makeKey('ben');
+        api.account = const Account(id: 'ben', username: 'b', displayName: 'B');
+        app.session!.start();
+        await pumpEventQueue();
+        expect(app.session!.account.id, 'ben');
+        await app.signOut();
+        expect(await key(), isNull);
+        expect(await key('ben'), 'the key');
+      },
+    );
+
+    test('stays when the app starts again', () async {
+      await makeKey();
+      store.saved = SavedSession(address, 'old-token', FakeNull9Api.ann);
+      await app.start();
+      expect(await key(), 'the key');
+    });
+
+    test('is not left behind without a word', () async {
+      await app.start();
+      await signIn();
+      await makeKey();
+      deviceKey.isBroken = true;
+      await app.signOut();
+      expect(app.notice, contains('key could not be erased'));
+    });
   });
 
   test('says why when the session has ended', () async {

@@ -22,9 +22,10 @@ use crate::{
     access::{self, Access},
     auth::Caller,
     channels::Kind,
+    config::CallConfig,
     error::{Error, Result},
     extract::{Json, Path},
-    media::{self, Device, Media},
+    media::{self, Device, Media, Rooms},
     permissions::Permissions,
     servers::ScreenLimits,
     temporary::{self, EMPTY_FOR, Guest},
@@ -131,11 +132,66 @@ pub async fn join(app: State, caller: Caller, Path(channel_id): Path<Uuid>) -> R
     Ok(Json(Call { url: config.public_url.clone(), room, token, screen_limits }))
 }
 
+/// The way in for an extra connection of a device.
 #[derive(Serialize)]
-pub struct Whisper {
+pub struct Extra {
     url: String,
     room: String,
     token: String,
+}
+
+/// A token for a connection that sends one thing and hears nothing.
+fn extra(
+    config: &CallConfig,
+    channel_id: Uuid,
+    identity: String,
+    sources: &[&'static str],
+) -> Result<Json<Extra>> {
+    let room = channel_id.to_string();
+    let now = get_current_timestamp();
+    let grant = Grant {
+        iss: config.api_key.clone(),
+        sub: identity,
+        nbf: now,
+        exp: now + SECONDS,
+        // Apps don't show this connection, so it needs no name.
+        name: String::new(),
+        video: Video {
+            room: room.clone(),
+            room_join: true,
+            // This is also how the server tells it from someone in the call.
+            can_subscribe: false,
+            can_publish: true,
+            can_publish_data: false,
+            can_publish_sources: sources.to_vec(),
+        },
+    };
+    let token = media::sign(config, &grant)?;
+    Ok(Json(Extra { url: config.public_url.clone(), room, token }))
+}
+
+/// Lets a device in the call send its screen from a separate program. That one can send a
+/// screen and nothing else, and hears nothing.
+pub async fn share(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+) -> Result<Json<Extra>> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    if !access.channel(channel_id).contains(Permissions::SHARE_IN_CALL) {
+        return Err(Error::Forbidden("You may not share your screen in that channel."));
+    }
+    let Some(config) = &app.config.calls else {
+        return Err(Error::Unavailable("Calls are not set up on this server."));
+    };
+    let device = (caller.user_id, caller.session_id);
+    if !app.keys.is_member(device, channel_id) {
+        return Err(Error::Conflict("This device is not in that channel's call."));
+    }
+    let suffix = media::SHARE_SUFFIX;
+    let identity = format!("{}:{}{suffix}", caller.user_id, caller.session_id);
+    extra(config, channel_id, identity, &media::SHARE_SOURCES)
 }
 
 /// Gives the speaker of a whisper group a way to send it into another channel. The
@@ -144,7 +200,7 @@ pub async fn whisper(
     app: State,
     caller: Caller,
     Path(channel_id): Path<Uuid>,
-) -> Result<Json<Whisper>> {
+) -> Result<Json<Extra>> {
     let mut db = app.db.acquire().await?;
     let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
     if !access.may_whisper_to(channel_id) {
@@ -162,29 +218,9 @@ pub async fn whisper(
         // Its people could see the connection, so there is none without a reason.
         return Err(Error::Conflict("Nobody listens to your whispers there yet."));
     }
-    let room = channel_id.to_string();
     let identity = format!("{}:{}", caller.user_id, caller.session_id);
     app.old_whispers.note(channel_id, &identity);
-    let now = get_current_timestamp();
-    let grant = Grant {
-        iss: config.api_key.clone(),
-        sub: identity,
-        nbf: now,
-        exp: now + SECONDS,
-        // Its app does not show this connection, so it needs no name.
-        name: String::new(),
-        video: Video {
-            room: room.clone(),
-            room_join: true,
-            // This is also how the server tells it from someone in the call.
-            can_subscribe: false,
-            can_publish: true,
-            can_publish_data: false,
-            can_publish_sources: media::WHISPER_SOURCES.to_vec(),
-        },
-    };
-    let token = media::sign(config, &grant)?;
-    Ok(Json(Whisper { url: config.public_url.clone(), room, token }))
+    extra(config, channel_id, identity, &media::WHISPER_SOURCES)
 }
 
 /// Which devices may have a whisper connection to a channel, as far as this server knows.
@@ -304,6 +340,8 @@ pub async fn end_removals(app: &App, seen: &mut Seen, devices: &[Device]) -> Res
 /// What has to happen to a device so that it matches what its owner may do now.
 pub enum Fix {
     Remove,
+    /// Only a share, and its owner may still be in the call.
+    EndShare,
     Limit(Vec<&'static str>),
 }
 
@@ -326,7 +364,7 @@ pub async fn enforce(media: &Media, fixes: Fixes<'_>) -> Result<()> {
 
 async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
     match fix {
-        Fix::Remove => media.remove(device).await,
+        Fix::Remove | Fix::EndShare => media.remove(device).await,
         Fix::Limit(sources) => media.limit(device, &sources).await,
     }
 }
@@ -335,13 +373,14 @@ async fn apply(media: &Media, device: &Device, fix: Fix) -> Result<()> {
 /// kicked, banned, signed out or limited reaches a call. It compares everything instead
 /// of following changes, so nothing is lost when either server restarts, and someone who
 /// comes back with an old token is taken out again.
-pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a>> {
+pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
+    let devices: Vec<&Device> = rooms.in_calls.iter().chain(&rooms.sharing).collect();
     if devices.is_empty() {
         app.seats.assign(&[]);
         return Ok(Vec::new());
     }
     let mut db = app.db.acquire().await?;
-    let session_ids: Vec<Uuid> = devices.iter().filter_map(Device::owner).map(|o| o.1).collect();
+    let session_ids: Vec<Uuid> = devices.iter().filter_map(|d| d.owner()).map(|o| o.1).collect();
     let sessions: HashSet<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT user_id, id FROM sessions WHERE id = ANY($1) AND expires_at > now()",
     )
@@ -363,15 +402,19 @@ pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a
     .map(|(id, server, max_people): (Uuid, Uuid, Option<i32>)| (id, (server, max_people)))
     .collect();
 
+    let in_calls: HashSet<_> = rooms.in_calls.iter().map(|d| (d.channel_id, d.owner())).collect();
+
     let mut known = HashMap::<(Uuid, Uuid), Option<Access>>::new();
     let mut fixes = Vec::new();
     // The devices that may be in their call, if there is room for the person.
     let mut allowed = Vec::new();
     let mut guests = Vec::new();
+    // They take no place of their own.
+    let mut sharing = Vec::new();
     for device in devices {
         let owner = device.owner().filter(|owner| sessions.contains(owner));
         let channel = channels.get(&device.channel_id);
-        let (Some((user, _)), Some(&(server, max_people))) = (owner, channel) else {
+        let (Some((user, session)), Some(&(server, max_people))) = (owner, channel) else {
             // Signed out, the channel is gone, or this server never let them in.
             fixes.push((device, Fix::Remove));
             continue;
@@ -384,6 +427,10 @@ pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a
             access.as_ref().map_or(Permissions::NONE, |access| access.channel(device.channel_id));
         if !permissions.contains(Permissions::CONNECT) {
             fixes.push((device, Fix::Remove));
+            continue;
+        }
+        if device.is_share() {
+            sharing.push((device, (user, session), permissions));
             continue;
         }
         allowed.push(device);
@@ -401,6 +448,19 @@ pub async fn find_fixes<'a>(app: &App, devices: &'a [Device]) -> Result<Fixes<'a
             fixes.push((device, Fix::Remove));
         } else if !device.may_send(&sources) {
             fixes.push((device, Fix::Limit(sources)));
+        }
+    }
+    for (device, owner, permissions) in sharing {
+        // Never changed to fit, or it could end up with the rights of its device.
+        let is_alone = !in_calls.contains(&(device.channel_id, Some(owner)))
+            || app.keys.is_no_member(owner, device.channel_id);
+        if too_many.contains(&(device.channel_id, owner.0)) {
+            fixes.push((device, Fix::Remove));
+        } else if is_alone
+            || !permissions.contains(Permissions::SHARE_IN_CALL)
+            || !device.has_share_rights()
+        {
+            fixes.push((device, Fix::EndShare));
         }
     }
     Ok(fixes)
