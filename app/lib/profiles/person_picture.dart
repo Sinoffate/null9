@@ -1,0 +1,132 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../screens/parts.dart';
+import '../state/session.dart';
+import '../state/settings.dart';
+import 'profile_pictures.dart';
+import 'profile_window.dart';
+
+/// Gives everything below it, windows included, the pictures of the people that the
+/// signed-in person shares a server with.
+class ProfileScope extends InheritedNotifier<Session> {
+  const ProfileScope({
+    super.key,
+    required Session? session,
+    required this.motion,
+    required super.child,
+  }) : super(notifier: session);
+
+  final PictureMotion motion;
+
+  static ProfileScope? _of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ProfileScope>();
+
+  @override
+  bool updateShouldNotify(ProfileScope oldWidget) =>
+      motion != oldWidget.motion || super.updateShouldNotify(oldWidget);
+}
+
+/// The picture that someone chose for themselves, or their letter without one.
+///
+/// It is no proof of who someone is, because anyone can copy a picture. Where people
+/// check that, use a plain [Avatar].
+class PersonPicture extends StatefulWidget {
+  const PersonPicture({
+    super.key,
+    required this.id,
+    required this.name,
+    this.size = 38,
+    this.isLarge = false,
+    this.opensProfile = false,
+    this.takesFocus = true,
+  });
+
+  final String id;
+  final String name;
+  final double size;
+
+  /// Whether it is what the person came to see, so that it moves without being pointed at.
+  final bool isLarge;
+
+  /// Whether a press shows the person's profile.
+  final bool opensProfile;
+
+  /// Whether the keyboard stops at it. For a long list with another way to the profile.
+  final bool takesFocus;
+
+  @override
+  State<PersonPicture> createState() => _PersonPictureState();
+}
+
+class _PersonPictureState extends State<PersonPicture> {
+  bool _isPointedAt = false;
+
+  /// The picture that has been on screen. While it starts or stops moving, it stays there.
+  String? _shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final PersonPicture(:id, :name, :size) = widget;
+    final scope = ProfileScope._of(context);
+    final session = scope?.notifier;
+    final picture = session?.pictureOf(id);
+    final letter = Avatar(id: id, name: name, size: size);
+    Widget result = letter;
+    if (scope != null && session != null && picture != null) {
+      final isMoving =
+          !MediaQuery.disableAnimationsOf(context) &&
+          switch (scope.motion) {
+            PictureMotion.always => true,
+            PictureMotion.pointedAt => widget.isLarge || _isPointedAt,
+            PictureMotion.never => false,
+          };
+      result = MouseRegion(
+        onEnter: (_) => setState(() => _isPointedAt = true),
+        onExit: (_) => setState(() => _isPointedAt = false),
+        child: ClipRRect(
+          borderRadius: Avatar.cornersOf(size),
+          child: Image(
+            image: ProfileImage(session.pictures, picture, isMoving: isMoving),
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+            gaplessPlayback: _shown == picture,
+            excludeFromSemantics: true,
+            frameBuilder: (_, image, frame, _) {
+              if (frame != null) _shown = picture;
+              return _shown == picture ? image : letter;
+            },
+            errorBuilder: (_, _, _) => letter,
+          ),
+        ),
+      );
+    }
+    if (!widget.opensProfile || session == null || !hasProfile(session, id)) {
+      return result;
+    }
+    void open() => showProfile(context, id);
+    return Semantics(
+      container: true,
+      button: true,
+      label: id == session.account.id ? 'Your profile' : 'Profile of $name',
+      onTap: open,
+      excludeSemantics: true,
+      child: Stack(
+        children: [
+          result,
+          Positioned.fill(
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                canRequestFocus: widget.takesFocus,
+                borderRadius: Avatar.cornersOf(size),
+                onTap: open,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

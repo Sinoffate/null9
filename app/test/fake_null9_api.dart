@@ -234,6 +234,60 @@ class FakeNull9Api implements Null9Api {
     return account;
   }
 
+  /// The files behind the ids of pictures.
+  final Map<String, Uint8List> pictures = {};
+
+  /// What people say about themselves.
+  final Map<String, String> abouts = {};
+
+  Account _changeMe({String? displayName, String? about, String? picture}) =>
+      account = Account(
+        id: account.id,
+        username: account.username,
+        displayName: displayName ?? account.displayName,
+        isAdmin: account.isAdmin,
+        about: about ?? account.about,
+        picture: picture,
+      );
+
+  @override
+  Future<Account> updateMe({String? displayName, String? about}) async {
+    _check('call me $displayName, $about');
+    return _changeMe(
+      displayName: displayName,
+      about: about,
+      picture: account.picture,
+    );
+  }
+
+  @override
+  Future<Account> setPicture(Uint8List picture) async {
+    _check('set picture');
+    final id = 'own-${pictures.length}';
+    pictures[id] = picture;
+    return _changeMe(picture: id);
+  }
+
+  @override
+  Future<Account> removePicture() async {
+    _check('remove picture');
+    return _changeMe();
+  }
+
+  @override
+  Future<Profile> profile(String userId) async {
+    _check('profile $userId');
+    final member = memberList.firstWhere((member) => member.id == userId);
+    return Profile(username: member.username, about: abouts[userId] ?? '');
+  }
+
+  @override
+  Future<Uint8List> readPicture(String pictureId) async {
+    _check('picture $pictureId');
+    return pictures[pictureId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
   @override
   Future<List<ServerSummary>> servers() async {
     _check('servers');

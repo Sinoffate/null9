@@ -43,6 +43,17 @@ abstract interface class Null9Api {
   Future<void> signOut();
   Future<Account> me();
 
+  /// Changes what others see of the person. Leaves out what is null.
+  Future<Account> updateMe({String? displayName, String? about});
+
+  /// Takes a picture as the app makes them.
+  Future<Account> setPicture(Uint8List picture);
+  Future<Account> removePicture();
+  Future<Profile> profile(String userId);
+
+  /// Someone's picture. It is untrusted.
+  Future<Uint8List> readPicture(String pictureId);
+
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
 
