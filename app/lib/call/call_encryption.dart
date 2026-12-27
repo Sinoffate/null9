@@ -33,20 +33,36 @@ class CallEncryption extends E2EEManager {
   static Future<CallEncryption> withKeyForEach(String me) async {
     final provider = await _Keys.create(shared: false);
     final encryption = CallEncryption._(provider);
-    encryption.keys = MediaKeys(
+    encryption.keys = encryption._makeKeys(
+      me,
+      onFailed: () => encryption.onSendingFailed?.call(),
+    );
+    return encryption;
+  }
+
+  /// A place for keys under the name [me]. What is sent with them uses that name too.
+  MediaKeys _makeKeys(
+    String me, {
+    required void Function() onFailed,
+    void Function(int slot)? onUsing,
+  }) {
+    late final MediaKeys made;
+    return made = MediaKeys(
       me: me,
       write: (place, slot, key) async {
-        final isSet = await provider.keyProvider.setKey(
+        final isSet = await keyProvider.keyProvider.setKey(
           participantId: place,
           index: slot,
           key: key,
         );
         if (!isSet) throw StateError('The media library refused a key.');
       },
-      use: encryption._sendWith,
-      onFailed: () => encryption.onSendingFailed?.call(),
+      use: (slot) async {
+        await _sendWith(made, slot);
+        onUsing?.call(slot);
+      },
+      onFailed: onFailed,
     );
-    return encryption;
   }
 
   /// The key of each person, or null with a test key.
@@ -55,9 +71,106 @@ class CallEncryption extends E2EEManager {
   /// Whether we are in the group of the call. Without it, nothing is sent or played.
   bool hasKeys = true;
 
-  Future<void> _sendWith(int slot) async {
+  // Some tracks have keys of their own, which never mix with those of the call. Such a
+  // track is published under the name of its keys.
+
+  /// How the names of such tracks begin. They are never opened with a key of the call.
+  static const _ownKeys = ['watch:', 'whisper:'];
+
+  final _sentWith = <LocalTrack, SentKeys>{};
+  final _receivedWith =
+      <String, ({String sender, TrackSource source, MediaKeys keys})>{};
+
+  /// Makes a place for keys that we send something with. [onChanged] runs when new ones
+  /// are in use, and [onFailed] when something cannot be encrypted.
+  SentKeys sendWith(
+    String name, {
+    required void Function() onChanged,
+    required void Function() onFailed,
+  }) {
+    late final SentKeys made;
+    return made = SentKeys._(
+      name,
+      _makeKeys(
+        name,
+        onFailed: onFailed,
+        onUsing: (slot) {
+          made._slot = slot;
+          onChanged();
+        },
+      ),
+      onFailed,
+    );
+  }
+
+  /// Everything sent on [track] is encrypted with [keys] and nothing else. Call this
+  /// before publishing it.
+  void useFor(LocalTrack track, SentKeys keys) => _sentWith[track] = keys;
+
+  /// Call this once [track] has stopped for good.
+  void forgetTrack(LocalTrack track) => _sentWith.remove(track);
+
+  /// Lets us open the track [name] when it is a [source] from [sender], who is an
+  /// identity in the room.
+  MediaKeys receiveWith(
+    String name, {
+    required String sender,
+    required TrackSource source,
+  }) {
+    final keys = _makeKeys(name, onFailed: () => stopReceiving(name));
+    _receivedWith[name] = (sender: sender, source: source, keys: keys);
+    return keys;
+  }
+
+  /// Closes the track [name], and tells the media server to send no more of it. To open it
+  /// again, it has to be asked for again, because a track gets its keys when it arrives.
+  void stopReceiving(String name) {
+    unawaited(_receivedWith.remove(name)?.keys.clear());
+    for (final MapEntry(key: publication, value: track)
+        in _received.entries.toList()) {
+      if (_owners[track] != name) continue;
+      _close(track);
+      if (publication is RemoteTrackPublication) {
+        // Without a connection there is nothing to end.
+        publication.unsubscribe().ignore();
+      }
+    }
+  }
+
+  /// The keys that something from someone else must use, and the name that they are under.
+  /// With null, it is never opened. What the media server says here is not trusted: with
+  /// the wrong keys, there is nothing to hear or see.
+  ({String name, MediaKeys keys})? _keysFor(TrackSubscribedEvent event) {
+    final sender = event.participant.identity;
+    // A share can never pass for a voice. Its key is only for pictures.
+    if (isShareConnection(sender) && event.track is! RemoteVideoTrack) {
+      return null;
+    }
+    final name = event.publication.name;
+    if (!_ownKeys.any(name.startsWith)) {
+      final call = keys;
+      return call == null ? null : (name: sender, keys: call);
+    }
+    final own = _receivedWith[name];
+    final isIt =
+        own != null &&
+        own.sender == sender &&
+        own.source == event.publication.source &&
+        // The server says what the source is, but not what kind of track this is.
+        (own.source == TrackSource.microphone) ==
+            (event.track is RemoteAudioTrack);
+    return isIt ? (name: name, keys: own.keys) : null;
+  }
+
+  /// Whether what we send on [track] has the keys that it should have.
+  bool _hasRightKeys(Track track) =>
+      track is! LocalTrack ||
+      keys == null ||
+      _own[track]?.keys == (_sentWith[track]?.keys ?? keys);
+
+  Future<void> _sendWith(MediaKeys keys, int slot) async {
     for (final sender in _senders.values.toList()) {
-      if (!sender.mayStart) continue;
+      if (!sender.mayStart || sender.keys != keys) continue;
       var isSet = false;
       try {
         isSet = await sender.start(slot);
@@ -94,11 +207,15 @@ class CallEncryption extends E2EEManager {
   /// Whether a track may be sent or played.
   bool isWorkingOn(TrackPublication publication) => switch (publication.track) {
     final track? =>
-      hasKeys && _gate.isOpen(track) && _readable.isReadable(track),
+      hasKeys &&
+          _gate.isOpen(track) &&
+          _readable.isReadable(track) &&
+          _hasRightKeys(track),
     null => false,
   };
 
-  /// The person whose keys a received track is decrypted with. The media server can
+  /// The person whose keys a received track is decrypted with, or the name of the track
+  /// if it has keys of its own. The media server can
   /// change its mind about who sends it, but that does not change this.
   String? ownerOf(TrackPublication publication) => _owners[publication.track];
 
@@ -156,7 +273,7 @@ class CallEncryption extends E2EEManager {
         final cryptor = _incoming[receiver];
         if (cryptor == null || cryptor.track != track) return;
         cryptor.release();
-        unawaited(keys?.place(receiver!, null));
+        unawaited(cryptor.keys?.place(receiver!, null));
       });
   }
 
@@ -172,7 +289,8 @@ class CallEncryption extends E2EEManager {
     // The server may never say that what this receiver carried before has ended.
     if (cryptor.track case final old? when old != track) _close(old);
     _received[event.publication] = track;
-    final owner = _owners[track] = event.participant.identity;
+    final right = _keysFor(event);
+    final owner = _owners[track] = right?.name ?? event.participant.identity;
     _gate.add(track);
     cryptor.release();
     cryptor.track = track;
@@ -183,13 +301,14 @@ class CallEncryption extends E2EEManager {
         _incoming[receiver] == cryptor &&
         _received[event.publication] == track;
 
-    // A share can never pass for a voice. Its key is only for pictures.
-    final mayOpen = !isShareConnection(owner) || track is RemoteVideoTrack;
-    if (!mayOpen) return keys?.place(receiver!, null);
-    if (keys case final keys?) {
+    if (keys != null) {
+      final before = cryptor.keys;
+      cryptor.keys = right?.keys;
+      if (before != right?.keys) await before?.place(receiver!, null);
+      if (right == null || !isCurrent()) return;
       final hadKeys = cryptor.hasHadKeys;
       cryptor.hasHadKeys = true;
-      await keys.place(receiver!, owner);
+      await right.keys.place(receiver!, owner);
       // Its last report was about someone else's keys, and the library does not repeat
       // it. So wait until something is decoded with these ones.
       if (hadKeys && !await _isDecoding(track, isCurrent)) return;
@@ -233,7 +352,12 @@ class CallEncryption extends E2EEManager {
   Future<void> decrypt(rtc.RTCRtpReceiver receiver) async {
     if (_isStopped) throw StateError('The call has ended.');
     // A rebuilt connection uses the same names again. This one starts without keys.
-    await keys?.place(receiver.receiverId, null);
+    for (final keys in [
+      ?keys,
+      for (final own in _receivedWith.values) own.keys,
+    ]) {
+      await keys.place(receiver.receiverId, null);
+    }
     final cryptor = _Cryptor(
       await rtc.frameCryptorFactory.createFrameCryptorForRtpReceiver(
         participantId: receiver.receiverId,
@@ -290,7 +414,11 @@ class CallEncryption extends E2EEManager {
     onChanged = onSendingFailed = null;
     _gate.clear();
     // The provider takes no more keys once it is gone.
-    await keys?.clear();
+    await Future.wait([
+      ?keys?.clear(),
+      for (final own in _sentWith.values) own.keys.clear(),
+      for (final own in _receivedWith.values) own.keys.clear(),
+    ]);
     await _events?.dispose();
     for (final cryptor in {
       ..._senders.values,
@@ -309,8 +437,16 @@ class CallEncryption extends E2EEManager {
 
   /// Puts encryption on a sender before it can send. On a slot without a key, the
   /// library drops everything, until [_open].
-  Future<void> encrypt(rtc.RTCRtpSender sender) async {
+  Future<void> encrypt(
+    rtc.RTCRtpSender sender,
+    rtc.MediaStreamTrack track,
+  ) async {
     if (_isStopped) throw StateError('The call has ended.');
+    final own = _sentWith.entries
+        .where((one) => one.key.mediaStreamTrack.id == track.id)
+        .firstOrNull
+        ?.value;
+    final keys = own?.keys ?? this.keys;
     final cryptor = _Cryptor(
       await rtc.frameCryptorFactory.createFrameCryptorForRtpSender(
         // With a test key, everyone uses the same one.
@@ -319,6 +455,8 @@ class CallEncryption extends E2EEManager {
         algorithm: rtc.Algorithm.kAesGcm,
         keyProvider: keyProvider.keyProvider,
       ),
+      keys: keys,
+      onFailed: own?._onFailed,
     );
     if (_senders[sender.senderId] case final old?) {
       old.release();
@@ -339,7 +477,8 @@ class CallEncryption extends E2EEManager {
     if (_isStopped || !_senders.containsValue(cryptor)) return;
     cryptor.mayStart = true;
     // Without a key yet, [_sendWith] starts it.
-    final slot = keys == null ? 0 : keys!.slot;
+    final keys = cryptor.keys;
+    final slot = keys == null ? 0 : keys.slot;
     if (slot == null) return;
     var isSet = false;
     try {
@@ -347,7 +486,7 @@ class CallEncryption extends E2EEManager {
     } catch (_) {
       // The track may have gone, and then this does not matter.
     }
-    if (!isSet && _senders.containsValue(cryptor)) onSendingFailed?.call();
+    if (!isSet && _senders.containsValue(cryptor)) _failSending(cryptor);
   }
 
   /// Checks the encryption of what is now being sent.
@@ -413,8 +552,14 @@ class CallEncryption extends E2EEManager {
     if (!_gate.isWatching(track)) return;
     _gate.fail(track);
     onChanged?.call();
-    if (publication is LocalTrackPublication) onSendingFailed?.call();
+    if (publication is LocalTrackPublication) {
+      _failSending(_own[track], _sentWith[track]?._onFailed);
+    }
   }
+
+  /// A track with keys of its own fails alone. Anything else ends the call.
+  void _failSending(_Cryptor? cryptor, [void Function()? onFailed]) =>
+      (onFailed ?? cryptor?.onFailed ?? onSendingFailed)?.call();
 
   /// Reads the codec from the media library here, not from the server's word.
   static Future<String?> _codecInUse(Track? track) async {
@@ -433,10 +578,24 @@ class CallEncryption extends E2EEManager {
   }
 }
 
+/// Keys that some of our tracks are sent with, in place of those of the call.
+class SentKeys {
+  SentKeys._(this.name, this.keys, this._onFailed);
+
+  /// What such a track must be called.
+  final String name;
+  final MediaKeys keys;
+  final void Function() _onFailed;
+  int? _slot;
+
+  /// Whether the media library has switched to the key of [epoch].
+  bool isUsing(int epoch) => _slot == MediaKeys.slotOf(epoch);
+}
+
 /// The library's encryption on one sender or receiver. It reports only changes, so
 /// this remembers the last one.
 class _Cryptor {
-  _Cryptor(this._cryptor) {
+  _Cryptor(this._cryptor, {this.keys, this.onFailed}) {
     _cryptor.onFrameCryptorStateChanged = (_, state) {
       if (state == rtc.FrameCryptorState.FrameCryptorStateMissingKey &&
           !_dropped.isCompleted) {
@@ -473,6 +632,12 @@ class _Cryptor {
 
   /// Whether a receiver has had anyone's keys. [lastReport] can be about those.
   bool hasHadKeys = false;
+
+  /// Whose keys it uses. A receiver gets others when it carries something else.
+  MediaKeys? keys;
+
+  /// What to do when it can't encrypt, if that does not end the call.
+  final void Function()? onFailed;
 
   /// Hears nothing more about the current track.
   void release() {
