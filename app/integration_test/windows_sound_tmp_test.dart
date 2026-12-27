@@ -50,7 +50,7 @@ Future<Map<int, (double, double)>> _tonesOf(RemoteTrack track) async {
   }
 
   return {
-    for (final hertz in [440, 1000, 1500])
+    for (final hertz in [440, 1000, 1500, 3000])
       hertz: (loudness(hertz, 0), loudness(hertz, 1)),
   };
 }
@@ -74,7 +74,7 @@ void main() {
       await one.join(call.channel);
       await until('in the call', () => one.service.state.value.isPrivate);
     }
-    print('LOOK sound can be shared: ${sharer.service.shareSupport.sound}');
+    print('LOOK ${DateTime.now().toUtc().toIso8601String().substring(11, 19)} sound can be shared: ${sharer.service.shareSupport.sound}');
     await sharer.share(withSound: true);
     await inside.watch(sharer, call.channel);
     await outside.watch(sharer, call.channel);
@@ -89,12 +89,12 @@ void main() {
     final voice = await _tonesOf(
       inside.soundOf(inside.service.room, isShare: false)!,
     );
-    print('LOOK voice, which Null9 plays: $voice');
+    print('LOOK ${DateTime.now().toUtc().toIso8601String().substring(11, 19)} voice, which Null9 plays: $voice');
     final alone =
         (outside.watching.connectionTo(call.channel)! as WatchConnection).room;
     for (final (one, room) in [(inside, inside.service.room), (outside, alone)]) {
       final tones = await _tonesOf(one.soundOf(room, isShare: true)!);
-      print('LOOK share: $tones');
+      print('LOOK ${DateTime.now().toUtc().toIso8601String().substring(11, 19)} share: $tones');
       expect(tones[1000]!.$1, greaterThan(300));
       expect(tones[1500]!.$2, greaterThan(300));
       // The microphone hears the game too, in mono. So this also finds the call.
@@ -105,7 +105,7 @@ void main() {
     }
     await sharer.service.stopShare();
     await until('the sound is over', () => !inside.watched.hasSound);
-    print('LOOK over');
+    print('LOOK ${DateTime.now().toUtc().toIso8601String().substring(11, 19)} over');
     for (final one in [sharer, inside, outside]) {
       await one.session.leaveCall();
     }
