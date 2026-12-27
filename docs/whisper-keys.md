@@ -2,8 +2,9 @@
 
 How someone in a call can hold a key and talk only to chosen people or channels, so that
 nobody else can hear it. This is the security design for
-[#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. Only the
-Null9 server's half is built. It builds on [call keys](call-keys.md), so read that first. The exact
+[#82](https://github.com/Sinoffate/null9/issues/82), planned for release 0.4. The Null9
+server's half is built, and so are the app's keys and sound. The app's screens are not, and
+until they show who whispers, the app refuses every invite to listen. It builds on [call keys](call-keys.md), so read that first. The exact
 messages are in [call-key-messages.md](call-key-messages.md#whispers).
 
 ## The idea
@@ -119,8 +120,8 @@ If the key is still held when the commit is accepted, the whisper goes on by its
 The whisper is a second audio track. It never shares a track with normal voice. Each group
 has its own key, so each needs a track of its own.
 
-- **To people in the same call:** the speaker publishes it in the same room, and tells the
-  media server to send it only to the listeners.
+- **To people in the same call:** the speaker publishes it in the same room. Apps ask the
+  media server only for whispers that they have the keys of, so nobody else gets it.
 - **To another channel:** the speaker's app opens another connection to that channel's
   room. Its token allows sending audio and nothing else. The LiveKit server we use cannot
   pass a track from one room to another: that request answers "not implemented" in 1.14.1.
@@ -132,9 +133,15 @@ its track if that identity is the speaker of a whisper group that the app is in,
 with that group's key. It never plays it with a call key. The app does not list the
 connection as someone in the call.
 
-Limiting who the media server sends it to saves bandwidth. It is not what keeps the
-whisper private. The key is. LiveKit's limit covers all of a sender's tracks at once, so
-the app must keep the normal ones allowed for everyone, also for people who join later.
+Not asking for a whisper saves bandwidth. It is not what keeps the whisper private. The key
+is: a changed app can ask for the track, and gets sound that it can't decrypt. LiveKit can
+also limit who may ask, but only for all of a sender's tracks at once, by a list of people.
+Whoever joins later would not hear the speaker's normal voice until the list has them. So
+the app does not use that.
+
+**The name of the track** is `whisper:<group id>`, like that of its key. It tells an app which
+key to try, and everyone in the room can see it. An app uses that key only for a track from
+the speaker of that group, and never tries a call key on a track with such a name.
 
 LiveKit drops the older of two connections with the same identity in a room. The app
 therefore closes its whisper connection to a channel before the person moves into it.
@@ -144,7 +151,8 @@ therefore closes its whisper connection to a channel before the person moves int
 1. **On press:** the app closes the normal microphone track. Once that is closed, it opens
    the whisper track.
 2. **On release:** it closes the whisper track first. It opens the normal microphone again
-   only if it was open before, and sends only sound recorded after the release.
+   only if it was open before, and sends only sound recorded after the release. The
+   microphone hands over sound late, so both stay closed for 200 ms.
 3. **If the whisper stops while the key may still be down:** both tracks stay closed, and
    the app says that nobody hears the person. This covers losing the window's focus, the
    device, or every connection or group that the whisper uses. The person may still be
@@ -161,12 +169,41 @@ the app sends nothing until it has the current list of changes.
 
 **Speed.** The group, connections, tracks and encryption are ready before the key is
 pressed: from joining a call, for targets saved earlier, or from the moment they are
-chosen. Pressing the key then waits for no server. Our goal is that the first sound
-arrives at most 50 ms later than normal voice would. That is a proposal, not yet measured.
-It probably needs the whisper track to stay published and send silence between presses.
+chosen. Pressing the key then waits for no server. The whisper track stays published and
+sends silence between presses. Our goal is that the first sound arrives at most 50 ms later
+than normal voice would. See [What it costs](#what-it-costs).
 
 If the group is not ready, the app says so and sends nothing. It never falls back to
 normal voice.
+
+Someone who muted themselves can still whisper. Someone whom a moderator muted can't.
+
+### What it costs
+
+Measured on 2026-12-26 on one Linux machine, with the media server and everyone in the call
+on it, and a debug build of the app. `app/integration_test/whisper_test.dart` measures it
+again.
+
+| | Middle of 25 | Range |
+| --- | --- | --- |
+| First sound of normal voice after opening the microphone | 46 ms | 39 to 61 ms |
+| First sound of a whisper after the press | 55 ms | 43 to 62 ms, and once 196 ms |
+
+So a whisper starts about 9 ms later than normal voice.
+
+After the microphone was cut off, sound kept coming for 34 to 64 ms in 15 tries, without noise
+suppression. The strong noise suppression adds 10 ms. The 200 ms after a release
+leave room for both.
+
+| Extra connections | Processor, of one core | Memory | Traffic |
+| --- | --- | --- | --- |
+| None | 36% | 640 MB | |
+| Each one, silent | About 1% more | About 5 MB more | About 50 kbit/s |
+| Each one, whispering | About the same | About the same | About 145 kbit/s |
+
+The traffic is everything that the machine sent to itself, so an app sends less than that.
+The limit of 4 other channels can stay: a whisper to all of them takes about 0.6 Mbit/s of
+upload. Not measured on Windows, Android or over the internet.
 
 ## Permissions and moderation
 
@@ -219,9 +256,12 @@ normal voice.
 
 ## How it is tested
 
-Each of these is an automated test with real media, and
-[#13](https://github.com/Sinoffate/null9/issues/13)'s changed servers are used for the
-first four:
+Each of these is an automated test. `app/integration_test/whisper_test.dart` has 1 to 6 and 9
+with real media. There, the app that is attacked is told what a changed media server would
+say. What needs a changed Null9 server's own signature, in 3 and 4, is in
+`call-keys/tests/whisper.rs`, and 6 to 8 are also in the server's tests.
+[#13](https://github.com/Sinoffate/null9/issues/13) repeats the first four with changed
+servers:
 
 1. Someone in the call who is not a listener gets every packet of a whisper from a changed
    media server. They can't decrypt any of it with any key they hold.
@@ -250,8 +290,6 @@ first four:
 
 ## Still to settle when it is built
 
-- What each extra connection costs. `network-engineer` suggested starting with 4, and
-  measures this before the limits above are final.
 - Whether a hidden connection can work with a small patch to the kit, so that a channel
   cannot see that it was chosen.
 - Whispering back to whoever just whispered. It would use a group of the listener's own.
