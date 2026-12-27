@@ -1381,7 +1381,7 @@ void main() {
     _testDesktop('say that a music channel keeps the noise', (tester) async {
       await open(tester);
       await join(tester);
-      final note = find.text('Music channel, noise removal is off');
+      final note = find.text('Music, noise removal off');
       expect(note, findsNothing);
       await calls.setSound(const VoiceSound(mode: SoundMode.music));
       await tester.pumpAndSettle();

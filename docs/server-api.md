@@ -366,9 +366,10 @@ timeout, a mute and being taken out of a call can only take permissions away.
 
 - **Following.** A channel with `follows_group` uses its group's overrides and has none
   of its own. A new channel in a group follows it, unless it is created with
-  `overrides` or with `follows_group` set to false. Created with both `overrides` and
-  `follows_group: true`, it starts with a copy of the group's overrides, the ones sent
-  replace those for the same role or person, and it does not follow.
+  `overrides` or with `follows_group` set to false. Then it starts with a copy of the
+  group's overrides, and the ones sent replace those for the same role or person. Older
+  servers left the copy out, but refuse `overrides` with `follows_group: true`, so the
+  app sends both.
 - **Changing one channel.** Setting an override in a channel that follows its group
   first copies the group's overrides to it, and it stops following. Send
   `follows_group: true` to drop the channel's own overrides and follow again.

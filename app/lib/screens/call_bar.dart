@@ -236,9 +236,21 @@ class CallBar extends StatelessWidget {
                     style: TextStyle(fontSize: 14, color: palette.listText),
                   ),
                 if (state.isForMusic)
-                  Text(
-                    'Music channel, noise removal is off',
-                    style: TextStyle(fontSize: 14, color: palette.listText),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      Icon(Icons.music_note, size: 16, color: palette.listText),
+                      Flexible(
+                        child: Text(
+                          'Music, noise removal off',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: palette.listText,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
               ],
             ],
