@@ -128,6 +128,12 @@ impl Calls {
         self.watching.as_ref().is_some_and(|all| lock(all).is_viewer(device, channel_id))
     }
 
+    /// True while this device shares its screen in this channel, by its keys.
+    pub fn is_sharer(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
+        let device = Device { user, session };
+        self.watching.as_ref().is_some_and(|all| lock(all).is_sharer(device, channel_id))
+    }
+
     /// The channel, user and watch group of everyone who shares a screen.
     pub fn shares(&self) -> Vec<(Uuid, Uuid, Uuid)> {
         self.watching.as_ref().map(|all| lock(all).shares()).unwrap_or_default()

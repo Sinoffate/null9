@@ -20,6 +20,7 @@ import '../state/session.dart';
 import '../theme/palette.dart';
 import 'arrange_channels.dart';
 import 'channel_drag.dart';
+import 'channel_look.dart';
 import 'parts.dart';
 import 'priority_parts.dart';
 import '../soundboard/soundboard_scope.dart';
@@ -336,6 +337,10 @@ class _ChannelListState extends State<ChannelList> {
             'Move ${channel.name} to a group',
             () => _arrange((it) => it.chooseGroup(channel)),
           ),
+        (
+          'Change the look of ${channel.name}',
+          () => unawaited(showChannelLook(context, session, channel)),
+        ),
       ],
       ...makers(group),
       if (maySpace(group))
@@ -703,9 +708,11 @@ class _ChannelRow extends StatelessWidget {
     final stands = isSelected || channel.unread > 0;
     final kind = channel.kind == ChannelKind.voice ? 'voice' : 'text';
     return ListButton(
-      icon: channel.kind == ChannelKind.voice
-          ? Icons.volume_up_outlined
-          : Icons.tag,
+      leading: ChannelIcon(
+        kind: channel.kind,
+        emoji: channel.emoji,
+        colour: channel.color,
+      ),
       text: channel.name,
       label: [
         '${channel.name}, $kind channel',
@@ -1064,7 +1071,8 @@ class ActionMenu extends StatelessWidget {
 class ListButton extends StatelessWidget {
   const ListButton({
     super.key,
-    required this.icon,
+    this.icon,
+    this.leading,
     required this.text,
     required this.colour,
     required this.onTap,
@@ -1078,7 +1086,10 @@ class ListButton extends StatelessWidget {
     this.focusNode,
   });
 
-  final IconData icon;
+  final IconData? icon;
+
+  /// In place of [icon].
+  final Widget? leading;
   final String text;
   final String? label;
   final Color colour;
@@ -1131,7 +1142,7 @@ class ListButton extends StatelessWidget {
               child: Row(
                 spacing: 8,
                 children: [
-                  Icon(icon, size: 18, color: palette.listMuted),
+                  leading ?? Icon(icon, size: 18, color: palette.listMuted),
                   Expanded(
                     child: Text(
                       text,

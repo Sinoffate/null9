@@ -24,6 +24,7 @@ mod recording;
 mod setup;
 mod shares;
 mod spacers;
+mod streams;
 mod temporary;
 mod timeouts;
 mod upload_test;
