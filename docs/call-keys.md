@@ -233,8 +233,8 @@ part**, captures the screen and sends it with LiveKit's Rust kit
 ([decision 0001](decisions/0001-build-on-livekit.md)). It is a second connection of a
 device that is in the call already.
 
-**The share part gets the least it needs:** the key for its own pictures and a token that
-only sends. It never gets the device key, the group, the key of the person's voice or
+**The share part gets the least it needs:** the key for its own pictures, one for their sound
+if it sends that, and a token that only sends. It never gets the device key, the group, the key of the person's voice or
 anyone else's key. So it can't listen to the call, even if something in it goes wrong.
 
 ### Its key
@@ -331,15 +331,16 @@ delay and losses of the voice, and lowers the limit during the share when those 
 
 | From | Message |
 | --- | --- |
-| App | Start: its name in the call, size and speed limits. The desktop then asks the person |
+| App | Start: its name in the call, size and speed limits. For a stream outside a call that has sound, also the number of the app's process, whose sound it must leave out. The desktop then asks the person |
 | App | Or, for [a stream from OBS](obs-streams.md): the same, then the port and the password to wait with |
-| App | Connect: address and token, and for a stream with sound the name of its track. The first time, and again after the connection broke |
-| App | A key for a slot, and for a stream with sound another one for that. Use this slot, or the one without a key. Overwrite this slot |
+| App | Connect: address and token, and with sound the name of its track. The first time, and again after the connection broke |
+| App | A key for a slot, and with sound another one for that. Use this slot, or the one without a key. Overwrite this slot |
 | App | New size and speed limits. Still here. Stop |
 | App | For a stream from OBS: hold the picture, or go on |
 | Share part | Did what the message with this number asked |
 | Share part | The person chose something, or a stream has begun, and its size |
 | Share part | Something in OBS is set wrong: the password, the format, or the time between key frames |
+| Share part | The sound does not go along, and why, such as no right to speak |
 | Share part | Connected. Encrypted and sending. The connection broke |
 | Share part | Ended, and why, such as nothing chosen, or not encrypted |
 

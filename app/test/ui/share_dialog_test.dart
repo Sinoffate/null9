@@ -46,7 +46,6 @@ void main() {
     SendTest? sendTest,
     bool? startsWithSound,
     EncoderChoice? startsWithEncoder,
-    bool encodesWithSound = true,
     bool? maySpeak,
     bool offersStream = false,
   }) async {
@@ -66,7 +65,6 @@ void main() {
                 calls: calls,
                 startsWithSound: startsWithSound,
                 startsWithEncoder: startsWithEncoder,
-                encodesWithSound: encodesWithSound,
                 maySpeak: maySpeak,
                 offersStream: offersStream,
                 sendTest: sendTest,
@@ -336,32 +334,6 @@ void main() {
       expect(encoders, findsNothing);
       await share(tester);
       expect(choice?.encoder, isNull);
-    });
-
-    testWidgets('is the processor where sound goes along without the card', (
-      tester,
-    ) async {
-      calls.encoders = [ShareEncoder.nvenc];
-      await open(
-        tester,
-        startsWithSound: false,
-        startsWithEncoder: const EncoderChoice(ShareEncoder.nvenc, 3),
-        encodesWithSound: false,
-      );
-      expect(encoders, findsOneWidget);
-      final sound = find.widgetWithText(SwitchListTile, 'Share sound too');
-      await tester.tap(sound);
-      await tester.pumpAndSettle();
-      expect(encoders, findsNothing);
-      expect(
-        find.textContaining('With sound, the processor encodes a stream.'),
-        findsOneWidget,
-      );
-      expect(textOf(tester, 'Frames per second'), '30');
-      await tester.tap(sound);
-      await tester.pumpAndSettle();
-      expect(find.text('P3'), findsOneWidget);
-      expect(textOf(tester, 'Frames per second'), '60');
     });
 
     testWidgets('is not offered in a test call', (tester) async {

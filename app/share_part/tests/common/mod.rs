@@ -36,6 +36,11 @@ pub const SECOND: [u8; 32] = [2; 32];
 /// The two tones of a stream's sound, one for each side, in hertz.
 pub const TONES: [f64; 2] = [400.0, 1000.0];
 
+/// The keys and the name of the sound.
+pub const SOUND: [u8; 32] = [3; 32];
+pub const NEXT_SOUND: [u8; 32] = [4; 32];
+pub const SOUND_NAME: &str = "watch-sound:group";
+
 /// Three free ports, so that several files of tests can run at once. The last one is for UDP.
 fn ports() -> [u16; 3] {
     let [first, second] = [(); 2].map(|()| TcpListener::bind("127.0.0.1:0").unwrap());
@@ -127,6 +132,16 @@ fn token_for(room: &str, sources: &[&str]) -> String {
         ..VideoGrants::default()
     };
     token(room, NAME, grants)
+}
+
+/// Connects with a picture and sound, with the first keys in use.
+pub fn share_with_sound(app: &mut App, token: String) {
+    app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
+    app.say(json!({ "connect":
+        { "address": server(), "token": token, "track": TRACK, "sound": SOUND_NAME } }));
+    app.expect(json!({ "is": "connected" }));
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
 }
 
 pub fn hex(key: [u8; 32]) -> String {

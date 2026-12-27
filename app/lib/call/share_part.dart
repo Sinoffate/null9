@@ -72,6 +72,24 @@ enum ShareReport {
 
   /// Something else encodes the pictures now. See [SharePart.encoder].
   otherEncoder,
+
+  /// The picture goes out without sound. See [SharePart.whyNoSound].
+  noSound,
+}
+
+/// Why the sound of a share does not go along.
+enum WhyNoSound {
+  /// This system can't record it, or something is wrong with its sound.
+  failed,
+
+  /// The window belongs to Null9, or to a program that started it.
+  isOurs,
+
+  /// The window has gone, or does not say whose it is.
+  unknownWindow,
+
+  /// The person may not speak there.
+  notAllowed,
 }
 
 /// Why a share ended.
@@ -194,6 +212,10 @@ class SharePart implements KeyHolder {
   ShareEncoder get encoder => _encoder;
   ShareEncoder _encoder = ShareEncoder.processor;
 
+  /// Why there is no sound, although we asked for it.
+  WhyNoSound? get whyNoSound => _whyNoSound;
+  WhyNoSound? _whyNoSound;
+
   Stream<ShareReport> get reports => _reports.stream;
 
   /// Completes once the program has ended.
@@ -208,12 +230,14 @@ class SharePart implements KeyHolder {
 
   /// Shares [source] with [encoder]. Without a source, the desktop asks the person what to
   /// share. Gives its width and height, or null if there is nothing to share.
-  /// [name] is what the media server must call it.
+  /// [name] is what the media server must call it. With [withSound], it also records what
+  /// the source plays, or the whole computer, but never what this app plays.
   Future<(int, int)?> choose(
     String name,
     PartLimits limits, {
     PartSource? source,
     EncoderChoice? encoder,
+    bool withSound = false,
   }) {
     _say({
       'start': {
@@ -226,6 +250,7 @@ class SharePart implements KeyHolder {
           'encoder': encoder.encoder.name,
           'preset': encoder.preset,
         },
+        if (withSound) 'sound_without': pid,
       },
     });
     return _chosen.future;
@@ -252,7 +277,7 @@ class SharePart implements KeyHolder {
   Future<void> hold({required bool isHeld}) => _say({'hold': isHeld});
 
   /// Connects to the media server, also again after the connection was lost. The picture
-  /// goes out under the name [track], and the sound of a stream under the name [sound].
+  /// goes out under the name [track], and the sound under the name [sound].
   Future<void> connect({
     required String address,
     required String token,
@@ -371,6 +396,17 @@ class SharePart implements KeyHolder {
         if (now == null) return false;
         _encoder = now;
         _reports.add(ShareReport.otherEncoder);
+      case {'is': 'no_sound', 'why': final String name}:
+        final why = switch (name) {
+          'failed' => WhyNoSound.failed,
+          'is_ours' => WhyNoSound.isOurs,
+          'unknown_window' => WhyNoSound.unknownWindow,
+          'not_allowed' => WhyNoSound.notAllowed,
+          _ => null,
+        };
+        if (why == null) return false;
+        _whyNoSound = why;
+        _reports.add(ShareReport.noSound);
       case {'is': 'connected'}:
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:

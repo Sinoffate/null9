@@ -113,6 +113,26 @@ fn knows_which_encoders_work() {
     app.end();
 }
 
+/// GitHub's machines have no speaker, so nothing here can hear a share.
+#[tokio::test(flavor = "multi_thread")]
+async fn takes_no_sound_of_a_window_that_belongs_to_the_app() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let window = Window::open();
+    let mut app = run();
+    let mut command = start_with(json!({ "window": window.0 }), "card");
+    // The window is ours, and we started the share part as the app does.
+    command["start"]["sound_without"] = json!(std::process::id());
+    app.say(command);
+    app.expect(json!({ "is": "no_sound", "why": "is_ours" }));
+    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    app.join(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn shares_a_window_that_the_card_encodes() {
     let room = room();

@@ -16,6 +16,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/run.rs` | Does what the app says, and ends the program |
 | `src/share.rs` | The keys, the encryption and the connection to the media server |
 | `src/checks.rs` | What must be true before a picture may leave |
+| `src/recorder/` | What the computer plays, without the app, through [share_sound](../native/share_sound/README.md) |
 | `src/capture/` | Pictures of what the person chose |
 | `src/capture/windows/` | The same on Windows, encoded on the graphics card if it can |
 | `src/process/` | Pipes, the port for OBS, and keeping other programs out of its memory, for each system |
@@ -30,7 +31,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 ## Build and test it
 
 You need Rust and a LiveKit server for the tests. On Linux you also need clang 21 or newer and
-the GLib headers (`libglib2.0-dev`), and on Windows Visual Studio's C++ tools. The two `CC` and
+the headers of GLib, PulseAudio and XCB (`libglib2.0-dev libpulse-dev libxcb1-dev`), and on Windows Visual Studio's C++ tools. The two `CC` and
 `CXX` below are for Linux only.
 
 ```sh
@@ -40,11 +41,13 @@ export LIVEKIT_SERVER=/path/to/livekit-server
 cargo test
 ```
 
-The tests start the server themselves and run real calls. Those in `tests/calls.rs` run on Linux
-only. They use a program with a made-up
-picture, `examples/made_up_picture.rs`, because a test can't choose something in the
-desktop's window. It can also pretend that a graphics card encodes, and then fails. `cargo test --test calls` or `--test obs` alone does not build that program
-again after a change, so run `cargo build --examples` first.
+The tests start the server themselves and run real calls. Those in `tests/calls.rs` and
+`tests/sound.rs` run on Linux only. The latter also need PulseAudio or PipeWire, `pacat`, and a
+speaker, which can be a made-up one: `pactl load-module module-null-sink`. All of them use a
+program with a made-up picture, `examples/made_up_picture.rs`, because a test can't choose
+something in the desktop's window. It can also pretend that a graphics card encodes, and then
+fails. `cargo test --test calls` or any other single file does not build that program again
+after a change, so run `cargo build --examples` first.
 
 `tests/obs.rs` has a made-up OBS. To try a real one, set it up as follows, start this test, and
 press Start Streaming within a minute:

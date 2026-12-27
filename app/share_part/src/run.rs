@@ -18,6 +18,7 @@ use crate::process;
 use crate::protocol::{
     Command, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream, Token, Why,
 };
+use crate::recorder::Recorder;
 use crate::share::{Ended, Share};
 
 /// How long the app may say nothing. It says that it is still there every second.
@@ -107,7 +108,7 @@ impl Session {
                     }
                 }
                 (Command::Connect { address, token, track, sound }, Some(share))
-                    if share.has_picture() && (sound.is_none() || share.is_stream()) =>
+                    if share.has_picture() && (sound.is_none() || share.has_sound()) =>
                 {
                     self.connect(address, token, track, sound);
                 }
@@ -161,10 +162,24 @@ impl Session {
     }
 
     fn start(self: &Arc<Self>, settings: Settings, source: impl Source) {
-        let share = Share::new(settings.name.clone(), settings.limits, self.reporter());
+        let with_sound = settings.sound_without.is_some();
+        let share = Share::new(settings.name.clone(), settings.limits, with_sound, self.reporter());
         let _ = self.share.set(share);
         let session = self.clone();
         thread::spawn(move || {
+            let share = || session.share.get().expect("it is set before this thread starts");
+            let heard = session.clone();
+            let hear = Box::new(move |samples: &[i16]| {
+                if let Some(share) = heard.share.get() {
+                    share.hear(samples);
+                }
+            });
+            // Before the capture, because the first picture hides our memory. A sound server
+            // may want to look at who asks.
+            let _recorder = Recorder::start(&settings, hear).unwrap_or_else(|why| {
+                share().leave_out_sound(why);
+                None
+            });
             let shown = session.clone();
             let show = Box::new(move |picture| {
                 let share = shown.share.get().expect("it is set before this thread starts");

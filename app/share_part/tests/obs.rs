@@ -27,8 +27,8 @@ use tungstenite::handshake::server::{Request, Response};
 use tungstenite::{Message, WebSocket, accept_hdr};
 
 use common::{
-    App, FIRST, NAME, SECOND, TONES, TRACK, Viewer, hex, room, server, share_token, to_server,
-    token, token_with_sound,
+    App, FIRST, NAME, NEXT_SOUND, SECOND, SOUND, SOUND_NAME, TONES, TRACK, Viewer, hex, room,
+    server, share_token, share_with_sound, to_server, token, token_with_sound,
 };
 
 const PASSWORD: &str = "0123456789abcdef0123456789abcdef";
@@ -100,11 +100,6 @@ const NORMAL: How = How { frames: 30, rate: 30, hides: false, is_foreign: false 
 
 /// The longest wait for a packet.
 const TURN: Duration = Duration::from_millis(10);
-
-/// The keys and the name of the sound.
-const SOUND: [u8; 32] = [3; 32];
-const NEXT_SOUND: [u8; 32] = [4; 32];
-const SOUND_NAME: &str = "watch-sound:group";
 
 /// Makes the sound of a stream: a second with two tones, then a second of silence.
 struct Tones {
@@ -408,16 +403,6 @@ async fn only_those_with_the_key_see_the_stream() {
     app.expect(json!({ "is": "ended", "why": "stream_ended" }));
     app.end();
     friend.sees_it_leave().await;
-}
-
-/// The same with sound.
-fn share_with_sound(app: &mut App, token: String) {
-    app.say(json!({ "key": { "slot": 0, "key": hex(FIRST), "sound": hex(SOUND) } }));
-    app.say(json!({ "connect":
-        { "address": server(), "token": token, "track": TRACK, "sound": SOUND_NAME } }));
-    app.expect(json!({ "is": "connected" }));
-    app.say(json!({ "use": { "slot": 0 } }));
-    app.expect(json!({ "is": "encrypted" }));
 }
 
 #[tokio::test(flavor = "multi_thread")]

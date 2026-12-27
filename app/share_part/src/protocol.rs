@@ -3,6 +3,7 @@
 //! Anything unknown, too long or out of order is an error, and the share part then stops.
 
 use std::fmt;
+use std::num::NonZeroU32;
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -35,7 +36,7 @@ pub enum Command {
     Open { port: u16, password: Password },
     /// Connect to the media server and share, or connect again with a new token. The picture
     /// gets the name `track`, which tells the viewers which key it uses.
-    /// The sound of a stream goes along only if this gives its track a name.
+    /// The sound goes along only if there is some, and this gives its track a name.
     Connect {
         address: String,
         token: Token,
@@ -105,6 +106,10 @@ pub struct Settings {
     /// NVIDIA's name for how much work goes into each picture, from P1 to P5.
     #[serde(default = "best_preset")]
     pub preset: u8,
+    /// Record sound too, but never what this process and those that it started play. It is the
+    /// app, which plays the call.
+    #[serde(default)]
+    pub sound_without: Option<NonZeroU32>,
 }
 
 fn best_preset() -> u8 {
@@ -250,6 +255,9 @@ pub enum Report {
     EncodedBy { encoder: Encoder },
     /// The person chose something, or a stream has begun, and this is its size.
     Chosen { width: u32, height: u32 },
+    /// The recorded sound does not go along. The picture still does. If the recording failed,
+    /// this comes before `Chosen`, and otherwise after `Connected`.
+    NoSound { why: WhyNoSound },
     /// Connected to the media server, and not sending yet.
     Connected,
     /// Pictures go out, encrypted with the key in use.
@@ -269,6 +277,19 @@ pub enum Problem {
     Settings,
     /// It has too much time between key frames.
     KeyFrames,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyNoSound {
+    /// This system can't record it, or something is wrong with its sound.
+    Failed,
+    /// The window belongs to Null9, or to a program that started it.
+    IsOurs,
+    /// The window has gone, or does not say whose it is.
+    UnknownWindow,
+    /// The token does not let us send it.
+    NotAllowed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -330,13 +351,15 @@ mod tests {
             what: None,
             encoder: Encoder::Automatic,
             preset: 5,
+            sound_without: None,
         };
         assert_eq!(read(&start), Ok(Command::Start(settings.clone())));
-        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3"#;
+        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"sound_without":77"#;
         let settings = Settings {
             what: Some(What::Window(197412)),
             encoder: Encoder::Nvenc,
             preset: 3,
+            sound_without: NonZeroU32::new(77),
             ..settings
         };
         assert_eq!(
@@ -452,7 +475,13 @@ mod tests {
         let [_, start] = with_limits(r#"{"frame_rate":30,"height":null,"kbps":1}"#);
         assert!(read(&start).is_ok());
         assert_eq!(read(&start.replace("a:b:share", "")), Err(Refused));
-        for more in [r#""preset":0"#, r#""preset":6"#, r#""encoder":"best""#, r#""what":{}"#] {
+        for more in [
+            r#""preset":0"#,
+            r#""preset":6"#,
+            r#""encoder":"best""#,
+            r#""what":{}"#,
+            r#""sound_without":0"#,
+        ] {
             let start = start.replace(r#""cursor":true"#, &format!(r#""cursor":true,{more}"#));
             assert_eq!(read(&start), Err(Refused), "{more}");
         }

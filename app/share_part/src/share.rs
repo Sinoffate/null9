@@ -28,7 +28,7 @@ use crate::obs::h264::Frame;
 use crate::obs::measure::Measure;
 use crate::obs::sound::{self, Pace};
 use crate::process;
-use crate::protocol::{Encoder, KEY_SLOTS, Key, Limits, Report, Token, Why};
+use crate::protocol::{Encoder, KEY_SLOTS, Key, Limits, Report, Token, Why, WhyNoSound};
 
 /// How long the media server may take to agree on a codec.
 const AGREEING: Duration = Duration::from_secs(10);
@@ -72,6 +72,8 @@ struct State {
     encoder: Encoder,
     /// Nothing if we capture the pictures ourselves.
     stream: Option<Stream>,
+    /// Nothing for a share without sound.
+    sound: Option<Sound>,
 }
 
 /// What we know of pictures that are encoded already.
@@ -88,9 +90,14 @@ struct Encoded {
 struct Stream {
     measure: Measure,
     is_held: bool,
-    /// The same as for the picture, for its sound.
-    sound_checks: Checks,
-    sound: Pace,
+}
+
+/// The sound from OBS, or what we recorded.
+#[derive(Default)]
+struct Sound {
+    /// The same as for the picture.
+    checks: Checks,
+    pace: Pace,
 }
 
 /// What sends the pictures over the current connection.
@@ -209,8 +216,13 @@ impl State {
 }
 
 impl Share {
-    /// A share of pictures that we capture.
-    pub fn new(name: String, limits: Limits, report: Box<dyn Fn(Report) + Send + Sync>) -> Self {
+    /// A share of pictures that we capture, and of sound that we record if it is `with_sound`.
+    pub fn new(
+        name: String,
+        limits: Limits,
+        with_sound: bool,
+        report: Box<dyn Fn(Report) + Send + Sync>,
+    ) -> Self {
         // As under "Media keys" in docs/call-keys.md.
         let keys = KeyProvider::new(KeyProviderOptions {
             ratchet_window_size: 0,
@@ -227,6 +239,7 @@ impl Share {
             encoded: None,
             encoder: Encoder::Processor,
             stream: None,
+            sound: with_sound.then(Sound::default),
         };
         Self { name, keys, report, state: Mutex::new(state) }
     }
@@ -237,17 +250,12 @@ impl Share {
         limits: Limits,
         report: Box<dyn Fn(Report) + Send + Sync>,
     ) -> Self {
-        let share = Self::new(name, limits, report);
+        let share = Self::new(name, limits, true, report);
         {
             let mut state = share.state();
             state.checks = Checks::of_encoded();
             state.encoded = Some(Encoded::default());
-            state.stream = Some(Stream {
-                measure: Measure::new(Instant::now()),
-                is_held: false,
-                sound_checks: Checks::default(),
-                sound: Pace::default(),
-            });
+            state.stream = Some(Stream { measure: Measure::new(Instant::now()), is_held: false });
         }
         share
     }
@@ -256,8 +264,14 @@ impl Share {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn is_stream(&self) -> bool {
-        self.state().stream.is_some()
+    pub fn has_sound(&self) -> bool {
+        self.state().sound.is_some()
+    }
+
+    /// Goes on without the sound, which could not be recorded.
+    pub fn leave_out_sound(&self, why: WhyNoSound) {
+        self.state().sound = None;
+        (self.report)(Report::NoSound { why });
     }
 
     /// Puts the key of the picture and that of the sound in a slot. False if the media
@@ -280,8 +294,8 @@ impl Share {
     pub fn use_slot(&self, slot: Option<u8>) {
         let mut state = self.state();
         let is_proved = state.checks.use_slot(slot, Instant::now());
-        if let Some(stream) = &mut state.stream {
-            stream.sound_checks.use_slot(slot, Instant::now());
+        if let Some(sound) = &mut state.sound {
+            sound.checks.use_slot(slot, Instant::now());
         }
         self.apply(&state, is_proved);
     }
@@ -292,8 +306,8 @@ impl Share {
         if let Some(outlet) = &state.outlet {
             let slot = state.checks.slot().unwrap_or(KEY_SLOTS);
             outlet.encryptor.set_key_index(i32::from(slot));
-            if let (Some(encryptor), Some(stream)) = (&outlet.sound, &state.stream) {
-                let slot = stream.sound_checks.slot().unwrap_or(KEY_SLOTS);
+            if let (Some(encryptor), Some(sound)) = (&outlet.sound, &state.sound) {
+                let slot = sound.checks.slot().unwrap_or(KEY_SLOTS);
                 encryptor.set_key_index(i32::from(slot));
             }
         }
@@ -387,27 +401,27 @@ impl Share {
         None
     }
 
-    /// Takes in some sound of a stream. It goes on in `give_sound`.
+    /// Takes in some sound. It goes on in `give_sound`.
     pub fn hear(&self, samples: &[i16]) {
-        if let Some(stream) = &mut self.state().stream
-            && stream.sound_checks.may_send()
+        if let Some(sound) = &mut self.state().sound
+            && sound.checks.may_send()
         {
-            stream.sound.add(samples);
+            sound.pace.add(samples);
         }
     }
 
-    /// Sends the sound of a stream, as long as every check passes. It never ends by itself.
+    /// Sends the sound, as long as every check passes. It never ends by itself.
     async fn give_sound(&self, track: Option<&NativeAudioSource>) {
         let Some(track) = track else { return pending().await };
         // It makes up for turns that it missed.
         let mut turns = interval(Duration::from_millis(10));
         loop {
             turns.tick().await;
-            let data = match &mut self.state().stream {
-                Some(stream) if stream.sound_checks.may_send() => stream.sound.turn(),
-                Some(stream) => {
+            let data = match &mut self.state().sound {
+                Some(sound) if sound.checks.may_send() => sound.pace.turn(),
+                Some(sound) => {
                     // Nothing from before a pause may come after it.
-                    stream.sound = Pace::default();
+                    sound.pace = Pace::default();
                     continue;
                 }
                 None => continue,
@@ -424,7 +438,7 @@ impl Share {
     }
 
     /// Connects, and sends a picture called `track` until the connection ends or `closing` says
-    /// so. The sound of a stream goes along if there is a name for its track, and the token
+    /// so. The sound goes along if there is a name for its track, and the token
     /// allows it.
     pub async fn connect(
         &self,
@@ -468,8 +482,8 @@ impl Share {
         {
             let mut state = self.state();
             state.checks.disconnected();
-            if let Some(stream) = &mut state.stream {
-                stream.sound_checks.disconnected();
+            if let Some(sound) = &mut state.sound {
+                sound.checks.disconnected();
             }
             self.apply(&state, false);
             state.outlet = None;
@@ -495,7 +509,12 @@ impl Share {
         }
         (self.report)(Report::Connected);
         // When the person may not speak, only the picture goes out.
+        let is_wanted = sound.is_some();
         let sound = sound.filter(|_| may_send_sound(room));
+        // For a stream from OBS, the app is in the call and knows it.
+        if is_wanted && sound.is_none() && self.state().stream.is_none() {
+            (self.report)(Report::NoSound { why: WhyNoSound::NotAllowed });
+        }
         let (track, mut sound) = tokio::select! {
             published = self.publish(room, name, sound) => match published {
                 Ok(tracks) => tracks,
@@ -511,8 +530,8 @@ impl Share {
                 () = &mut giving => {}
                 works = heard_of(&mut sound) => {
                     let mut state = self.state();
-                    if let Some(stream) = &mut state.stream {
-                        stream.sound_checks.reported(works, Instant::now());
+                    if let Some(sound) = &mut state.sound {
+                        sound.checks.reported(works, Instant::now());
                     }
                     self.apply(&state, false);
                 }
@@ -547,11 +566,11 @@ impl Share {
         state.outlet.as_ref().is_some_and(|outlet| outlet.is_encoded != state.encoded.is_some())
     }
 
-    fn has_failed(&self, has_sound: bool) -> bool {
+    fn has_failed(&self, with_sound: bool) -> bool {
         let state = self.state();
         let now = Instant::now();
         state.checks.failed(now)
-            || has_sound && state.stream.as_ref().is_some_and(|s| s.sound_checks.failed(now))
+            || with_sound && state.sound.as_ref().is_some_and(|sound| sound.checks.failed(now))
     }
 
     /// Adds our tracks. Their encryption begins on the slot without a key, and moves to the
@@ -621,15 +640,17 @@ impl Share {
             return Err(Ended::Lost);
         }
         let is_proved = state.checks.may_start(Instant::now());
-        if let Some(stream) = state.stream.as_mut().filter(|_| sound.is_some()) {
-            stream.sound_checks.may_start(Instant::now());
+        if sound.is_some()
+            && let Some(sound) = &mut state.sound
+        {
+            sound.checks.may_start(Instant::now());
         }
         self.apply(&state, is_proved);
         Ok((track, sound))
     }
 }
 
-/// Adds the track for the sound of a stream. It sends nothing before its checks have passed.
+/// Adds the track for the sound. It sends nothing before its checks have passed.
 async fn publish_sound(room: &Room, name: &str) -> Result<SoundTrack, Ended> {
     // Without a queue, because `Pace` is one that never runs dry.
     let source =

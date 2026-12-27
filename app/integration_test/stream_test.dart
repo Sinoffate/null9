@@ -255,39 +255,61 @@ void main() {
     await hear();
   });
 
-  testWidgets('its sound goes along, whatever the graphics card can do', (
-    tester,
-  ) async {
-    final sharer = await person(onCard: cardFor(600));
-    final viewer = await person();
-    final made = await stream(sharer, withSound: true);
-    expect(stateOf(sharer).encoder, ShareEncoder.processor);
-    await watch(viewer, sharer, made);
-    await until(
-      'there is sound',
-      () => viewer.watched.hasSound,
-      () => '${stateOf(sharer).soundNotice}',
-    );
-  });
+  // From the program that uses the graphics card, and from the one that shares under
+  // Wayland.
+  for (final onCard in [true, false]) {
+    final where = onCard ? 'of the graphics card' : 'under Wayland';
+    Future<WatchPerson> sharing() =>
+        onCard ? person(onCard: cardFor(600)) : person(withSharePart: true);
 
-  testWidgets('a moderator who mutes someone ends the sound of their stream', (
-    tester,
-  ) async {
-    final sharer = await person();
-    final viewer = await person();
-    final made = await stream(sharer, withSound: true);
-    await watch(viewer, sharer, made);
-    await until('there is sound', () => viewer.watched.hasSound);
-    await call.moderate('PUT', sharer.id, 'mute');
-    await until('it ends', () => !viewer.watched.hasSound);
-    await until(
-      'they are told',
-      () => stateOf(sharer).soundNotice != null,
-      () => '${stateOf(sharer).phase} ${stateOf(sharer).notice}',
-    );
-    await viewer.sees(sharer);
-    expect(stateOf(sharer).hasSound, isFalse);
-  });
+    testWidgets('the sound goes along from the program $where', (tester) async {
+      final sharer = await sharing();
+      final viewer = await person();
+      final inVoice = await person();
+      await join(inVoice);
+      final made = await stream(sharer, withSound: true);
+      if (onCard) expect(stateOf(sharer).encoder, ShareEncoder.nvenc);
+      await watch(viewer, sharer, made);
+      await watch(inVoice, sharer, made);
+      for (final one in [viewer, inVoice]) {
+        await until(
+          'there is sound',
+          () => one.watched.hasSound,
+          () => '${stateOf(sharer).soundNotice}',
+        );
+      }
+      final heard = inVoice.soundOf(inVoice.service.room, isShare: true)!;
+      await untilMoreThan(
+        heard,
+        'totalSamplesReceived',
+        await countOf(heard, 'totalSamplesReceived'),
+      );
+      expect(stateOf(sharer).hasSound, isTrue);
+      expect(stateOf(sharer).soundNotice, isNull);
+    }, skip: sharePart == null);
+  }
+
+  for (final onCard in [false, true]) {
+    testWidgets('a moderator who mutes someone ends the sound of their stream'
+        '${onCard ? ', also from the graphics card' : ''}', (tester) async {
+      final sharer = onCard
+          ? await person(onCard: cardFor(600))
+          : await person();
+      final viewer = await person();
+      final made = await stream(sharer, withSound: true);
+      await watch(viewer, sharer, made);
+      await until('there is sound', () => viewer.watched.hasSound);
+      await call.moderate('PUT', sharer.id, 'mute');
+      await until('it ends', () => !viewer.watched.hasSound);
+      await until(
+        'they are told',
+        () => stateOf(sharer).soundNotice != null,
+        () => '${stateOf(sharer).phase} ${stateOf(sharer).notice}',
+      );
+      await viewer.sees(sharer);
+      expect(stateOf(sharer).hasSound, isFalse);
+    }, skip: onCard && sharePart == null);
+  }
 
   testWidgets('it goes on while the Null9 server is away', (tester) async {
     final sharer = await person();

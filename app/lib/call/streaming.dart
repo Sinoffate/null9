@@ -28,8 +28,7 @@ abstract interface class Streaming {
 
   /// Starts to capture [source], then has [server] begin the stream. So there is none if
   /// the person changes their mind. Throws a [CallException] if it does not work out. The
-  /// other values are as for [CallService.startShare], but with sound the encoder of the
-  /// graphics card is not used, because the share part sends no sound outside a call yet.
+  /// other values are as for [CallService.startShare].
   Future<void> start(
     ShareSource source, {
     required StreamServer server,
