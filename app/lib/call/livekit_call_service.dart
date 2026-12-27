@@ -15,6 +15,7 @@ import 'call_service.dart';
 import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'key_agreement.dart';
+import 'microphone_access.dart';
 import 'noise_removal.dart';
 import 'people_in_call.dart';
 import 'retry.dart';
@@ -37,6 +38,7 @@ class LiveKitCallService implements CallService {
     VoiceCleaner? cleaner,
     this._sharePart,
     ShareSupport? shareSupport,
+    MicrophoneAccess? microphoneAccess,
   }) : shareSupport =
            shareSupport ??
            ShareSupport.detect(
@@ -45,6 +47,8 @@ class LiveKitCallService implements CallService {
              hasSharePart: _sharePart != null,
            ),
        noiseRemoval = NoiseRemoval(cleaner ?? VoiceCleaner()) {
+    this.microphoneAccess =
+        microphoneAccess ?? MicrophoneAccess.ofThisSystem(microphones);
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
     if (Platform.isLinux &&
@@ -82,6 +86,10 @@ class LiveKitCallService implements CallService {
   bool _wasMutedBeforeDeafened = false;
   bool _isMicrophoneOpen = true;
 
+  MicrophoneProblem? _problem;
+  bool _isLookingAtMicrophone = false;
+  int _ticks = 0;
+
   /// Null for the one that the system picks.
   AudioDevice? _microphoneInUse;
   Duration? _delay;
@@ -89,6 +97,7 @@ class LiveKitCallService implements CallService {
   final _volumes = <String, double>{};
   int _shareFrameRate = 30;
   int? _shareHeight;
+  int? _shareKbps;
   int? _shareSourceHeight;
   num _shareSettledAt = 0;
   ShareEncoding? _shareEncoding;
@@ -107,6 +116,9 @@ class LiveKitCallService implements CallService {
     bool builtInNoiseRemoval,
   })
   openMicrophone;
+
+  @visibleForTesting
+  late final MicrophoneAccess microphoneAccess;
 
   @visibleForTesting
   final NoiseRemoval noiseRemoval;
@@ -141,6 +153,7 @@ class LiveKitCallService implements CallService {
     _isDeafened = false;
     _isMicrophoneOpen = microphoneOpen;
     _microphoneInUse = null;
+    _problem = null;
     _delay = null;
     _talking = Talking();
     _allowance = ShareAllowance();
@@ -247,6 +260,7 @@ class LiveKitCallService implements CallService {
       _measureDelay();
       _applyShareLimits();
       _applyNoiseRemoval();
+      _lookAtMicrophone();
       final room = _room;
       if (room != null) _encryption?.checkReadable(_publications(room));
     });
@@ -441,8 +455,13 @@ class LiveKitCallService implements CallService {
 
   // Sending
 
-  /// Opens the microphone and sends it, muted if the person is.
+  /// Opens the microphone and sends it, muted if the person is. With a problem, it stays
+  /// off, and the person can still listen.
   Future<void> _startMicrophone(Room room, bool Function() isCancelled) async {
+    final problem = await _findProblem(microphoneAccess.ask);
+    if (isCancelled()) return;
+    _problem = problem;
+    if (problem != null || !_maySpeak) return _dropMicrophone();
     noiseRemoval.start();
     GatedMicrophone? opened;
     final microphone = await openMicrophone(
@@ -476,8 +495,67 @@ class LiveKitCallService implements CallService {
     }
   }
 
-  /// Turns the microphone off after a moderator muted this person. Only their
-  /// own unmuting opens one again.
+  /// Not knowing must not keep anyone from talking.
+  Future<MicrophoneProblem?> _findProblem(
+    Future<MicrophoneProblem?> Function() find,
+  ) async {
+    try {
+      return await find();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Notices that the person allowed or blocked the microphone, or plugged one in or out.
+  Future<void> _lookAtMicrophone() async {
+    final room = _room;
+    // Unmuting looks for itself.
+    if (room == null || _isLookingAtMicrophone || _openingFor != null) return;
+    // On Windows this opens the device for a moment, so do it less when all is well.
+    if (_problem == null && (_microphone == null || ++_ticks % 5 != 0)) return;
+    _isLookingAtMicrophone = true;
+    final problem = await _findProblem(microphoneAccess.look);
+    _isLookingAtMicrophone = false;
+    if (_room != room || _openingFor != null) return;
+    await _setProblem(problem);
+  }
+
+  Future<void> _setProblem(MicrophoneProblem? problem) async {
+    if (problem == _problem) return;
+    _problem = problem;
+    // The one that comes back can be another one.
+    if (problem == MicrophoneProblem.missing) _microphoneInUse = null;
+    if (problem != null && _microphone != null) return _dropMicrophone();
+    _refresh();
+  }
+
+  @override
+  Future<void> fixMicrophone() async {
+    final room = _room;
+    switch (_problem) {
+      case null || MicrophoneProblem.missing:
+        return;
+      case MicrophoneProblem.refused:
+        final problem = await _findProblem(microphoneAccess.ask);
+        if (_room == room && _openingFor == null) await _setProblem(problem);
+      case MicrophoneProblem.blocked:
+        var isOpen = false;
+        try {
+          isOpen = await microphoneAccess.openSettings();
+        } catch (_) {
+          // Some systems have no such page.
+        }
+        if (!isOpen) {
+          throw const CallException(
+            'Could not open the settings. Look for the microphone in the privacy '
+            'settings of your system.',
+          );
+        }
+    }
+  }
+
+  /// Turns the microphone off after a moderator muted this person, or when the system
+  /// takes it away. Only their own unmuting opens one again.
   Future<void> _dropMicrophone() async {
     _isMuted = _wasMutedBeforeDeafened = true;
     final microphone = _microphone;
@@ -515,7 +593,9 @@ class LiveKitCallService implements CallService {
     } finally {
       if (_openingFor == attempt) _openingFor = null;
     }
-    if (attempt == _attempt) _refresh();
+    if (attempt != _attempt) return;
+    _refresh();
+    if (_problem case final problem?) throw CallException(problem.message);
   }
 
   /// The attempt that is joining or unmuting. It opens the microphone, and nothing else
@@ -679,11 +759,13 @@ class LiveKitCallService implements CallService {
     ShareSource source, {
     required int frameRate,
     int? height,
+    int? maxKbps,
   }) async {
     final room = _room;
     if (room == null || _share != null || _separateShare != null) return;
     _shareFrameRate = frameRate;
     _shareHeight = height;
+    _shareKbps = maxKbps;
     _shareSourceHeight = null;
     _shareSettledAt = 0;
     _shareNotice = null;
@@ -691,6 +773,7 @@ class LiveKitCallService implements CallService {
     final encoding = _shareEncoding = _shareLimits.apply(
       frameRate: frameRate,
       sourceHeight: null,
+      mostKbps: maxKbps,
     );
     GatedScreen? track;
     try {
@@ -766,12 +849,16 @@ class LiveKitCallService implements CallService {
   bool _isOwnShare(Participant person) =>
       person.identity == shareConnectionOf(_me);
 
+  /// What a separate share would use if the voice needed nothing.
+  ShareEncoding _wantedFor(SeparateShare share) => _shareLimits.apply(
+    frameRate: _shareFrameRate,
+    sourceHeight: share.height,
+    height: _shareHeight,
+    mostKbps: _shareKbps,
+  );
+
   PartLimits _partLimits(SeparateShare share) {
-    final all = _shareLimits.apply(
-      frameRate: _shareFrameRate,
-      sourceHeight: share.height,
-      height: _shareHeight,
-    );
+    final all = _wantedFor(share);
     final heights = [?_shareHeight, ?_shareLimits.maxHeight];
     return PartLimits.within(
       frameRate: all.frameRate,
@@ -816,6 +903,7 @@ class LiveKitCallService implements CallService {
       frameRate: _shareFrameRate,
       sourceHeight: _shareSourceHeight,
       height: _shareHeight,
+      mostKbps: _shareKbps,
     );
     if (wanted == _shareEncoding) return;
     // Name only what changes. The library refuses a change to anything else.
@@ -911,11 +999,7 @@ class LiveKitCallService implements CallService {
     final delay = _delay = Duration(microseconds: (seconds * 1000000).round());
     final loss = await _voiceLost();
     if (_separateShare case final share?) {
-      final wanted = _shareLimits.apply(
-        frameRate: _shareFrameRate,
-        sourceHeight: share.height,
-        height: _shareHeight,
-      );
+      final wanted = _wantedFor(share);
       _allowance.look(delay: delay, loss: loss, wanted: wanted.bitrate ~/ 1000);
       _limitSeparateShare();
     } else {
@@ -1039,6 +1123,7 @@ class LiveKitCallService implements CallService {
       isMuted: _isMuted,
       isDeafened: _isDeafened,
       maySpeak: _maySpeak,
+      microphoneProblem: _problem,
       isMicrophoneOpen: _mayTalk && _isSending(_microphone),
       delay: _delay,
       code: keys?.code,

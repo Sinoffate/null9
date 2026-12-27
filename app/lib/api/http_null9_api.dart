@@ -601,6 +601,29 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<void> testUpload(
+    int size,
+    Stream<List<int>> content, {
+    required Future<void> stopped,
+  }) async {
+    final (status, text) = await _guard(
+      (request) => Future.any([
+        () async {
+          final response = await request(
+            'POST',
+            '/me/upload-test',
+            content: (size: size, parts: content),
+          );
+          return (response.statusCode, await _read(response));
+        }(),
+        // Ends the request too.
+        stopped.then((_) => throw TimeoutException(null)),
+      ]),
+    );
+    _answer(status, text);
+  }
+
+  @override
   Future<NotificationSettings> notificationSettings() => readAnswer(
     _ask('GET', '/me/notifications'),
     NotificationSettings.fromJson,

@@ -979,17 +979,16 @@ class Session extends ChangeNotifier {
   /// The most that the server of the call lets people share a screen with.
   ScreenLimits get screenLimits => _screenLimits;
 
+  /// The same, as the call wants it.
+  ShareLimits get shareLimits => ShareLimits(
+    maxHeight: _screenLimits.maxHeight,
+    maxFrameRate: _screenLimits.maxFps,
+    maxKbps: _screenLimits.maxKbps,
+  );
+
   void _limitShare(ScreenLimits limits) {
     _screenLimits = limits;
-    unawaited(
-      calls.limitShare(
-        ShareLimits(
-          maxHeight: limits.maxHeight,
-          maxFrameRate: limits.maxFps,
-          maxKbps: limits.maxKbps,
-        ),
-      ),
-    );
+    unawaited(calls.limitShare(shareLimits));
   }
 
   /// Why the last call ended or could not be joined, for the person to read.
@@ -1136,6 +1135,7 @@ class Session extends ChangeNotifier {
   String? _shareNotice;
 
   void _onCallState() {
+    _onMicrophone();
     // An older call can report its end while the next one is being joined.
     if (_runningJoin != null) return;
     final state = calls.state.value;
@@ -1150,6 +1150,19 @@ class Session extends ChangeNotifier {
     callNotice = state.notice ?? callNotice;
     _lostCall = (channelId: _callChannelId!, attempt: _callAttempt);
     _endCall();
+  }
+
+  MicrophoneProblem? _microphoneProblem;
+
+  /// Nobody's microphone opens by itself, so say when it can be opened.
+  void _onMicrophone() {
+    final state = calls.state.value;
+    final before = _microphoneProblem;
+    final now = _microphoneProblem = state.microphoneProblem;
+    if (before == null || now != null) return;
+    if (state.phase == CallPhase.inCall && state.isMuted && state.maySpeak) {
+      _sayOfCall('Your microphone works now. Unmute when you are ready.');
+    }
   }
 
   /// Who muted this person, by channel. Nobody says so after starting again.

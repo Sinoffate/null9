@@ -71,10 +71,12 @@ class ShareLimits {
 
   /// What a share may use, for the chosen [frameRate] and [height], and the
   /// height of the screen or window if it is known. No height means full size.
+  /// [mostKbps] is what the person's own connection can take.
   ShareEncoding apply({
     required int frameRate,
     required int? sourceHeight,
     int? height,
+    int? mostKbps,
   }) {
     final rate = min(frameRate, maxFrameRate ?? frameRate);
     final wanted = min<num>(
@@ -82,10 +84,14 @@ class ShareLimits {
       maxHeight ?? double.infinity,
     );
     final sentHeight = min(sourceHeight ?? 0, wanted);
-    final bitrate = shareBitrate(rate, height: sentHeight);
+    final bitrates = [
+      shareBitrate(rate, height: sentHeight),
+      if (mostKbps != null) mostKbps * 1000,
+      if (maxKbps case final maxKbps?) maxKbps * 1000,
+    ];
     return ShareEncoding(
       frameRate: rate,
-      bitrate: min(bitrate, (maxKbps ?? bitrate) * 1000),
+      bitrate: bitrates.reduce(min),
       shrinkBy: max(1, (sourceHeight ?? 0) / wanted),
     );
   }
@@ -119,7 +125,6 @@ class ShareEncoding {
 
 /// Bits per second for a share: 8 million at 30 frames per second, and more or
 /// less for other rates. Above 1080 lines it grows with the number of pixels.
-/// The settings check in issue 29 will replace this.
 int shareBitrate(int frameRate, {num height = 0}) =>
     (8000000 * frameRate / 30 * pow(max(1, height / 1080), 2))
         .clamp(4000000, 40000000)

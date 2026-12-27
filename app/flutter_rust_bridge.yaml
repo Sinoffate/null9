@@ -1,5 +1,5 @@
 # Makes lib/call/keys/ and the other side of it. See call-keys/bridge/README.md.
-rust_input: crate::api,crate::updates
+rust_input: crate::api,crate::updates,crate::whispers
 rust_root: ../call-keys/bridge/
 dart_output: lib/call/keys
 web: false
