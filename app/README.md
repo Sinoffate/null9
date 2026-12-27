@@ -109,6 +109,23 @@ The package never listens to typing. On Windows and X11 it asks about the chosen
 times a second, and about Ctrl, Shift and Alt when one of them goes down. X11 answers for the whole keyboard at once, so the package reads one bit and
 clears the rest. On Wayland the desktop reports only the shortcuts the person agreed to.
 
+### Being away
+
+`lib/away/` asks someone who was away from a call whether they are still there, and then
+moves this device to the server's away channel, muted. Away means that they did not talk and
+that nobody used the computer, in any app. `packages/global_keys` reads how long that was:
+
+| System | Where it comes from |
+| --- | --- |
+| Windows | `GetLastInputInfo`. A game controller does not count |
+| Linux, X11 | The screen saver extension, through `libXss` |
+| Linux, Wayland with GNOME | The desktop's idle monitor |
+| Other Wayland desktops, Android | Nothing says it, so nobody is moved |
+
+It is only a length of time. It is read once someone has been quiet for long enough, compared,
+and dropped. **Never send, log or keep it**, or anything that follows from it. When nothing
+answers, the person counts as there.
+
 ## Where things are
 
 - `lib/theme/` turns the few choices in a `Look` into every colour and size. No screen has

@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/live_updates.dart';
 import '../api/models.dart';
+import '../away/away_question.dart';
+import '../away/away_watch.dart';
 import '../api/null9_api.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
@@ -79,6 +81,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final StreamSubscription<HotkeyAction>? _fromHotkeys;
   late final CallVolumes _volumes;
 
+  /// Null where the system never says how long nobody has used it.
+  AwayWatch? _away;
+  var _isAsking = false;
+
   /// Whether the window to pick a share is open.
   var _isPicking = false;
 
@@ -95,7 +101,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _fromHotkeys = _hotkeys?.presses.listen(_onHotkey);
     FocusManager.instance.addEarlyKeyEventHandler(_onKey);
     _volumes = CallVolumes(_session.calls, widget.settings);
+    if (widget.app.idleTime case final idleTime?) {
+      _away = AwayWatch(
+        session: _session,
+        idleTime: idleTime,
+        askStillThere: widget.app.askStillThere,
+      )..addListener(_onAway);
+    }
   }
+
+  void _onAway() {
+    if (_isAsking || _away!.secondsLeft == null) return;
+    _isAsking = true;
+    unawaited(
+      showAwayQuestion(
+        _inside.currentContext!,
+        _away!,
+      ).whenComplete(() => _isAsking = false),
+    );
+  }
+
+  /// Below [CallPlaces], which the windows about a call need.
+  final _inside = GlobalKey();
 
   @override
   void dispose() {
@@ -103,6 +130,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     unawaited(_fromHotkeys?.cancel());
     unawaited(_fromNotifications.cancel());
+    _away?.dispose();
     _volumes.dispose();
     super.dispose();
   }
@@ -290,6 +318,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
                 child: CallEnded(session: _session),
               ),
+            MovedAwayNote(session: _session),
             BlockedNotes(session: _session),
             TrustNote(checks: _session.codeChecks),
             if (widget.updates.hasNews)
@@ -666,6 +695,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: LeftBehindQuestion(
               session: _session,
               child: LayoutBuilder(
+                key: _inside,
                 builder: (context, box) => box.maxWidth < phoneWidth
                     ? _phone(palette)
                     : _desktop(palette, box.maxWidth),

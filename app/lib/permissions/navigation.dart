@@ -119,7 +119,8 @@ extension Openable on Session {
   };
 
   String detailOf(ServerPlace place) => switch (place) {
-    OverviewPlace() => 'Its name, and limits for shared screens.',
+    OverviewPlace() =>
+      'Its name, limits for shared screens, and the away channel.',
     RolesPlace() => 'A role higher in the list outranks those below it.',
     ChannelsPlace() => 'What roles and people can do in one place.',
     WhyPlace() =>

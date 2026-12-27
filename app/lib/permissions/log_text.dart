@@ -36,6 +36,8 @@ const logActions = {
   'invite_deleted': 'Invites deleted',
   'owner_changed': 'New owners',
   'server_updated': 'Server settings',
+  'away_channel_set': 'Away channel set',
+  'away_channel_unset': 'Away channel turned off',
 };
 
 /// What [entry] says happened, to go after the name of who did it. Names are
@@ -125,6 +127,12 @@ String logText(Session session, LogEntry entry) {
         'changed the limits for shared screens',
       null => 'changed the server settings',
     },
+    'away_channel_set' => switch (details['minutes']) {
+      final int minutes =>
+        'made $place the away channel, after ${minutesText(minutes)}',
+      _ => 'made $place the away channel',
+    },
+    'away_channel_unset' => 'stopped using $place as the away channel',
     _ => 'did something that this version of the app does not know',
   };
 }

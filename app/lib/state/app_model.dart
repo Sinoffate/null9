@@ -30,6 +30,8 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.idleTime,
+    this.askStillThere,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -55,6 +57,13 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which has no keys to press.
   final Hotkeys? hotkeys;
+
+  /// How long nobody has used this computer. Null on a system that never says so, where
+  /// nobody is moved for being away.
+  final Future<Duration?> Function()? idleTime;
+
+  /// Plays the sound that goes with the question.
+  final void Function()? askStillThere;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;

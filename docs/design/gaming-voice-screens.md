@@ -225,11 +225,11 @@ overlay, and a short sound plays, because the person is looking at a game.
   notification with "I'm here", unless Null9 is on screen.
 - The person arrives muted. Going back leaves them muted too, as after any move.
 - If the away channel is deleted, the setting turns off and its page says why.
-- **To settle in [#225](https://github.com/Sinoffate/null9/issues/225):** someone who plays
-  without talking uses neither Null9 nor their microphone, and would be moved out of their
-  own match. Suggestion: where the system says how long the whole computer has been idle,
-  count that too. It gives a length of time and not which keys were used, and it would
-  stay on the device. `security-engineer` agrees, as long as only that length is read.
+- Someone who plays without talking uses neither Null9 nor their microphone, so the app also
+  counts how long the whole computer has been idle. It reads only a length of time, which
+  stays on the device. `security-engineer` agreed in
+  [#225](https://github.com/Sinoffate/null9/issues/225). Where the system does not say, as on
+  Android, nobody is moved.
 
 ## Recording
 

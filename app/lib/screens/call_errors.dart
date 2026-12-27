@@ -14,12 +14,16 @@ class CallMessage extends StatelessWidget {
     required this.title,
     required this.text,
     this.isError = true,
+    this.icon,
     this.action,
     this.onClose,
   });
 
   final String title;
   final String text;
+
+  /// For something that is neither an error nor still going on.
+  final IconData? icon;
 
   /// Whether something went wrong. Otherwise the app is still busy.
   final bool isError;
@@ -29,7 +33,9 @@ class CallMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final icon = isError
+    final icon = this.icon != null
+        ? Icon(this.icon, size: 28, color: palette.warning)
+        : isError
         ? Icon(Icons.warning_amber_rounded, size: 28, color: palette.danger)
         : CheckingRing(colour: palette.text, size: 28);
     final heading = Text(
@@ -50,7 +56,13 @@ class CallMessage extends StatelessWidget {
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: palette.code,
-        border: Border.all(color: isError ? palette.danger : palette.muted),
+        border: Border.all(
+          color: this.icon != null
+              ? palette.warning
+              : isError
+              ? palette.danger
+              : palette.muted,
+        ),
         borderRadius: palette.corners,
       ),
       child: LayoutBuilder(

@@ -12,6 +12,7 @@ import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../permissions/models.dart';
+import '../permissions/timeouts.dart' show minutesText;
 import '../voice_input/voice_input.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
@@ -1266,6 +1267,84 @@ class Session extends ChangeNotifier {
     _onCallState();
   }
 
+  /// Where being quiet for [Away.minutes] moves this device from its call. Null if it stays
+  /// where it is.
+  ({Channel to, int minutes})? get awayPlan {
+    final server = _details[_callServerId];
+    final away = server?.away;
+    final to = _channel(server, away?.channelId);
+    if (away == null ||
+        to == null ||
+        to.id == _callChannelId ||
+        to.isTakenOut ||
+        !to.may('connect') ||
+        calls.state.value.shares.any((share) => share.isMine)) {
+      return null;
+    }
+    return (to: to, minutes: away.minutes);
+  }
+
+  /// The move that brought this device to the away channel, until it leaves.
+  ({Channel from, Channel to, int minutes})? get movedAway => _movedAway;
+  ({Channel from, Channel to, int minutes})? _movedAway;
+
+  /// The channel before that, if the person may still join it.
+  Channel? get wayBack {
+    final from = _channel(_details[_callServerId], _movedAway?.from.id);
+    return from != null && from.may('connect') && !from.isTakenOut
+        ? from
+        : null;
+  }
+
+  void stayAway() {
+    _movedAway = null;
+    notifyListeners();
+  }
+
+  /// Joins the away channel with the microphone off. To the server this is like any other
+  /// call that someone joins.
+  Future<void> moveAway() async {
+    final plan = awayPlan;
+    final serverId = _callServerId;
+    final from = callChannel;
+    if (plan == null || serverId == null || from == null) return;
+    final (:to, :minutes) = plan;
+    final wasOnScreen =
+        _serverId == serverId && _channelIds[serverId] == from.id;
+    // Being taken out again is not about a last place here.
+    _sinceAsking = null;
+    final problem = await _tryJoin(serverId, to, isMuted: true);
+    // Still in the old call, or the person did something else meanwhile.
+    if (_isDisposed || _callChannelId == from.id) return;
+    if (problem case (final message, final trouble)) {
+      return _sayOfCall(
+        'You were quiet for ${minutesText(minutes)}, so Null9 left '
+        '${from.name}. $message',
+        failed: (
+          serverId: serverId,
+          channelId: from.id,
+          wasIn: true,
+          trouble: trouble,
+        ),
+      );
+    }
+    if (_callChannelId != to.id) return;
+    _movedAway = (from: from, to: to, minutes: minutes);
+    if (wasOnScreen) selectChannel(to.id);
+    notifyListeners();
+  }
+
+  /// Goes back to the channel before the away channel, still muted.
+  Future<void> goBack() async {
+    final serverId = _callServerId;
+    final from = wayBack;
+    if (serverId == null || from == null) return;
+    final wasOnScreen =
+        _serverId == serverId && _channelIds[serverId] == _callChannelId;
+    await _joinIn(serverId, from, isMuted: true);
+    if (wasOnScreen && _callChannelId == from.id) selectChannel(from.id);
+  }
+
   /// Brings the call's channel on screen.
   void showCall() {
     final channelId = _callChannelId;
@@ -1292,6 +1371,7 @@ class Session extends ChangeNotifier {
   void _endCall() {
     _runningJoin = null;
     _callServerId = _callChannelId = null;
+    _movedAway = null;
     notifyListeners();
   }
 

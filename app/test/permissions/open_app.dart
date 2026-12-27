@@ -71,11 +71,16 @@ ServerDetails serverWith({
   List<Role> roles = roles,
   ScreenLimits screenLimits = const ScreenLimits(),
   DateTime? timedOutUntil,
+  Away? away,
+  bool knowsAway = true,
+  bool hasVoice = true,
 }) => ServerDetails(
   id: 's1',
   name: name,
   screenLimits: screenLimits,
   seq: seq,
+  away: away,
+  knowsAway: knowsAway,
   timedOutUntil: timedOutUntil,
   ownerId: ownerId,
   permissions: held,
@@ -88,14 +93,15 @@ ServerDetails serverWith({
       kind: ChannelKind.text,
       permissions: held,
     ),
-    Channel(
-      id: 'room',
-      name: 'Staff room',
-      kind: ChannelKind.voice,
-      groupId: 'staff',
-      followsGroup: true,
-      permissions: held,
-    ),
+    if (hasVoice)
+      Channel(
+        id: 'room',
+        name: 'Staff room',
+        kind: ChannelKind.voice,
+        groupId: 'staff',
+        followsGroup: true,
+        permissions: held,
+      ),
     Channel(
       id: 'roadmap',
       name: 'roadmap',
@@ -136,6 +142,8 @@ class OpenApp {
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   Hotkeys? hotkeys;
+  Future<Duration?> Function()? idleTime;
+  void Function()? askStillThere;
   late AppModel app;
 
   FakePermissionApi get permissions => api.permissions;
@@ -160,6 +168,8 @@ class OpenApp {
         ),
       voice: voice,
       hotkeys: hotkeys,
+      idleTime: idleTime,
+      askStillThere: askStillThere,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,

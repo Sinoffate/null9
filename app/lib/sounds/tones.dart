@@ -4,7 +4,7 @@ import 'dart:typed_data';
 /// Samples a second.
 const toneRate = 48000;
 
-/// The sounds that say what just happened to the person's own microphone or sound.
+/// The sounds that tell the person about their own part in a call.
 ///
 /// They are worked out here, so there are no sound files with a licence of their own.
 /// Closing falls in pitch and opening rises, and deafening has a note more. None is lower
@@ -13,7 +13,10 @@ enum Tone {
   mute([660, 440]),
   unmute([440, 660]),
   deafen([587, 440, 330]),
-  undeafen([330, 440, 587]);
+  undeafen([330, 440, 587]),
+
+  /// Asks whether someone is still there.
+  stillThere([523, 659, 523]);
 
   const Tone(this._notes);
 

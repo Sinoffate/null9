@@ -45,8 +45,9 @@ class FakePermissionApi implements PermissionApi {
     String serverId, {
     String? name,
     ScreenLimits? screenLimits,
+    (Away?,)? away,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, if (away case (final setting,)?) 'away': setting})}',
   );
 
   @override

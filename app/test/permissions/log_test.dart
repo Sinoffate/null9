@@ -45,6 +45,10 @@ void main() {
         user: 'tess',
         details: {'minutes': 90, 'reason': ''},
       ): 'timed out Tess for 90 minutes',
+      entry('away_channel_set', channel: 'room', details: {'minutes': 20}):
+          'made Staff room the away channel, after 20 minutes',
+      entry('away_channel_unset', channel: 'room'):
+          'stopped using Staff room as the away channel',
       entry('channel_created', details: {'name': 'Match 2', 'temporary': true}):
           'made the temporary channel Match 2',
       entry(

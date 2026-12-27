@@ -65,6 +65,11 @@ class CallSounds {
     }
   }
 
+  /// Asks whether the person is still there.
+  void askStillThere() {
+    if (voice.settings.sounds) unawaited(_play(const [Tone.stillThere]));
+  }
+
   void dispose() {
     _settling?.cancel();
     voice.calls.state.removeListener(_onCall);

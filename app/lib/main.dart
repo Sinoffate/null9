@@ -52,9 +52,10 @@ Future<void> main() async {
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
-  if (SoundPlayer.forThisSystem() case final player?) {
-    CallSounds(voice: voice, player: player);
-  }
+  final player = SoundPlayer.forThisSystem();
+  final sounds = player == null
+      ? null
+      : CallSounds(voice: voice, player: player);
   final app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
@@ -63,6 +64,9 @@ Future<void> main() async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
+    // A phone never says how long nobody has used it.
+    idleTime: keys == null ? null : KeySystem.current.idleTime,
+    askStillThere: sounds?.askStillThere,
     hotkeys: keys == null
         ? null
         : Hotkeys(

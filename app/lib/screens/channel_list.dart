@@ -284,7 +284,14 @@ class _ChannelRow extends StatelessWidget {
           ? Icons.volume_up_outlined
           : Icons.tag,
       text: channel.name,
-      sign: temporary == null ? null : TemporarySign(temporary, people: people),
+      sign: temporary != null
+          ? TemporarySign(temporary, people: people)
+          : isInCall
+          ? Text(
+              "You're here",
+              style: TextStyle(fontSize: 13, color: palette.listMuted),
+            )
+          : null,
       label: [
         if (temporary == null)
           '${channel.name}, $kind channel'
@@ -299,14 +306,7 @@ class _ChannelRow extends StatelessWidget {
       isBold: stands,
       isSelected: isSelected,
       colour: stands ? palette.listText : palette.listMuted,
-      trailing: channel.mentions > 0
-          ? _Badge(channel.mentions)
-          : isInCall && temporary == null
-          ? Text(
-              "You're here",
-              style: TextStyle(fontSize: 13, color: palette.listMuted),
-            )
-          : null,
+      trailing: channel.mentions > 0 ? _Badge(channel.mentions) : null,
       onTap: onTap,
     );
   }
