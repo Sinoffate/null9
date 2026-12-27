@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rcgen::{CertificateParams, KeyPair};
+use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P256_SHA256};
 use str0m::change::SdpOffer;
 use str0m::config::DtlsCert;
 use str0m::format::Codec;
@@ -133,7 +133,8 @@ pub fn run(port: u16, password: &Password, tell: Tell) -> Why {
 /// A new certificate for one connection. Its hash goes into the answer, so what else it says
 /// does not matter.
 pub fn certificate() -> Result<DtlsCert, rcgen::Error> {
-    let key = KeyPair::generate()?;
+    // OBS takes no other curve.
+    let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
     let certificate = CertificateParams::default().self_signed(&key)?;
     Ok(DtlsCert { certificate: certificate.der().to_vec(), private_key: key.serialize_der() })
 }
@@ -276,5 +277,18 @@ impl Pictures {
             self.has_told = true;
             tell(News::Problem(problem));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn makes_a_certificate_that_obs_takes() {
+        // How a certificate names the curve P-256.
+        let curve = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+        let certificate = certificate().unwrap().certificate;
+        assert!(certificate.windows(curve.len()).any(|part| part == curve));
     }
 }

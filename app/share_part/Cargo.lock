@@ -1991,7 +1991,9 @@ dependencies = [
  "futures-util",
  "libc",
  "livekit",
+ "livekit-protocol",
  "livekit-token",
+ "prost",
  "rand 0.9.5",
  "rcgen",
  "serde",
@@ -2000,6 +2002,7 @@ dependencies = [
  "str0m-rust-crypto",
  "subtle",
  "tokio",
+ "tungstenite",
  "zeroize",
 ]
 

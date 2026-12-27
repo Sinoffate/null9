@@ -9,14 +9,20 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use livekit_protocol::{
+    SessionDescription, SignalRequest, SignalResponse, signal_request, signal_response,
+};
+use livekit_token::VideoGrants;
 use null9_share::obs::receiver::certificate;
+use prost::Message as _;
 use serde_json::{Value, json};
-use str0m::change::SdpAnswer;
+use str0m::change::{SdpAnswer, SdpOffer};
 use str0m::media::{Direction, MediaKind, MediaTime};
 use str0m::net::{Protocol, Receive};
-use str0m::{Candidate, Event, Input, Output, RtcConfig};
+use str0m::{Candidate, Event, Input, Output, Rtc, RtcConfig};
+use tungstenite::Message;
 
-use common::{App, FIRST, NAME, SECOND, Viewer, hex, room, server, share_token};
+use common::{App, FIRST, NAME, SECOND, Viewer, hex, room, server, share_token, token};
 
 const PASSWORD: &str = "0123456789abcdef0123456789abcdef";
 
@@ -38,6 +44,19 @@ fn frames() -> Vec<Vec<u8>> {
     frames.pop();
     assert_eq!(frames.len(), 30);
     frames
+}
+
+/// The parts of a frame, without the zeros and the one that each begins after.
+fn units(frame: &[u8]) -> Vec<&[u8]> {
+    let starts: Vec<_> =
+        (0..frame.len()).filter(|at| frame[*at..].starts_with(&[0, 0, 1])).collect();
+    let ends = starts.iter().skip(1).copied().chain([frame.len()]);
+    let units = starts.iter().zip(ends).map(|(start, end)| &frame[start + 3..end]);
+    units.map(|unit| unit.strip_suffix(&[0]).unwrap_or(unit)).collect()
+}
+
+fn contains(data: &[u8], part: &[u8]) -> bool {
+    data.windows(part.len()).any(|window| window == part)
 }
 
 fn free_port() -> u16 {
@@ -64,9 +83,16 @@ struct How {
     /// The frames of the clip that are sent again and again.
     frames: usize,
     rate: u32,
+    /// Whether it adds what has no place in a stream.
+    hides: bool,
+    /// Whether it has another certificate than the one that its request named.
+    is_foreign: bool,
 }
 
-const NORMAL: How = How { frames: 30, rate: 30 };
+const NORMAL: How = How { frames: 30, rate: 30, hides: false, is_foreign: false };
+
+/// The longest wait for a packet.
+const TURN: Duration = Duration::from_millis(10);
 
 /// Something that streams as OBS does.
 struct Obs {
@@ -96,14 +122,18 @@ impl Obs {
     }
 }
 
-fn send(port: u16, how: How, stop: &AtomicBool, ready: &mpsc::Sender<()>) {
-    let mut rtc = RtcConfig::new()
+fn webrtc() -> Rtc {
+    RtcConfig::new()
         .set_crypto_provider(Arc::new(str0m_rust_crypto::default_provider()))
         .set_dtls_cert(certificate().unwrap())
         .clear_codecs()
         .enable_opus(true, false)
         .enable_h264(true)
-        .build(Instant::now());
+        .build(Instant::now())
+}
+
+fn send(port: u16, how: How, stop: &AtomicBool, ready: &mpsc::Sender<()>) {
+    let mut rtc = webrtc();
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
     let address = socket.local_addr().unwrap();
     rtc.add_local_candidate(Candidate::host(address, "udp").unwrap());
@@ -111,7 +141,14 @@ fn send(port: u16, how: How, stop: &AtomicBool, ready: &mpsc::Sender<()>) {
     change.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
     let video = change.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
     let (offer, pending) = change.apply().unwrap();
-    let answer = ask(port, "POST /obs", PASSWORD, &offer.to_sdp_string());
+    let mut offer = offer.to_sdp_string();
+    if how.is_foreign {
+        const PRINT: &str = "a=fingerprint:sha-256 ";
+        let named = offer.split(PRINT).nth(1).unwrap()[..2].to_string();
+        let other = if named == "00" { "11" } else { "00" };
+        offer = offer.replace(&format!("{PRINT}{named}"), &format!("{PRINT}{other}"));
+    }
+    let answer = ask(port, "POST /obs", PASSWORD, &offer);
     let (head, body) = answer.split_once("\r\n\r\n").unwrap();
     assert!(head.starts_with("HTTP/1.1 201 "), "{head}");
     assert!(head.contains("\r\nLocation: /obs/stream"), "{head}");
@@ -121,57 +158,115 @@ fn send(port: u16, how: How, stop: &AtomicBool, ready: &mpsc::Sender<()>) {
     let frames = frames();
     let mut connected = None;
     let mut count = 0_u32;
-    let mut buffer = [0; 2000];
     while !stop.load(Relaxed) {
-        let mut until = match rtc.poll_output().unwrap() {
-            Output::Timeout(until) => until,
-            Output::Transmit(packet) => {
-                let _ = socket.send_to(&packet.contents, packet.destination);
-                continue;
-            }
-            Output::Event(Event::Connected) => {
+        let next = connected.map(|at| at + Duration::from_secs(1) * count / how.rate);
+        match step(&mut rtc, &socket, next.unwrap_or_else(|| Instant::now() + TURN)) {
+            Some(Event::Connected) => {
                 connected = Some(Instant::now());
                 let _ = ready.send(());
-                continue;
             }
-            Output::Event(_) => continue,
-        };
-        let now = Instant::now();
-        if let Some(connected) = connected {
-            let next = connected + Duration::from_secs(1) * count / how.rate;
-            if next <= now {
+            Some(_) => {}
+            None if next.is_some_and(|next| next <= Instant::now()) => {
                 let time = MediaTime::from_90khz(u64::from(count * 90000 / how.rate));
-                let frame = frames[count as usize % how.frames].clone();
+                let mut frame = frames[count as usize % how.frames].clone();
+                if how.hides {
+                    frame = hide(&frame);
+                }
                 let writer = rtc.writer(video).unwrap();
                 let kind = writer.payload_params().next().unwrap().pt();
-                writer.write(kind, now, time, frame).unwrap();
+                writer.write(kind, Instant::now(), time, frame).unwrap();
                 count += 1;
-                continue;
             }
-            until = until.min(next);
+            None => {}
         }
-        let wait = until.saturating_duration_since(now);
-        if wait.is_zero() {
-            rtc.handle_input(Input::Timeout(now)).unwrap();
-            continue;
-        }
-        socket.set_read_timeout(Some(wait)).unwrap();
-        let received = socket.recv_from(&mut buffer);
-        let now = Instant::now();
-        let input = match received {
-            Ok((length, source)) => Input::Receive(
-                now,
-                Receive {
-                    proto: Protocol::Udp,
-                    source,
-                    destination: address,
-                    contents: buffer[..length].try_into().unwrap(),
-                },
-            ),
-            Err(_) => Input::Timeout(now),
-        };
-        rtc.handle_input(input).unwrap();
     }
+}
+
+/// Sends all that waits to be sent, or takes in one packet, but not after `until`. Nothing
+/// waits to be sent any more when it returns nothing.
+fn step(rtc: &mut Rtc, socket: &UdpSocket, until: Instant) -> Option<Event> {
+    let next = loop {
+        match rtc.poll_output().unwrap() {
+            Output::Timeout(next) => break next,
+            Output::Transmit(packet) => {
+                let _ = socket.send_to(&packet.contents, packet.destination);
+            }
+            Output::Event(event) => return Some(event),
+        }
+    };
+    let wait = next.min(until).saturating_duration_since(Instant::now());
+    let mut buffer = [0; 2000];
+    let mut received = None;
+    if !wait.is_zero() {
+        socket.set_read_timeout(Some(wait)).unwrap();
+        received = socket.recv_from(&mut buffer).ok();
+    }
+    let now = Instant::now();
+    let input = match received {
+        Some((length, source)) => {
+            let destination = socket.local_addr().unwrap();
+            let contents = buffer[..length].try_into().unwrap();
+            Input::Receive(now, Receive { proto: Protocol::Udp, source, destination, contents })
+        }
+        None => Input::Timeout(now),
+    };
+    rtc.handle_input(input).unwrap();
+    None
+}
+
+/// What a changed OBS could try to get past the encryption.
+const SECRET: &[u8] = b"a picture that nobody else may see";
+
+/// Puts it where the media library would not encrypt it, and in a slice.
+fn hide(frame: &[u8]) -> Vec<u8> {
+    let unit = |kind: u8| [&[0, 0, 0, 1, kind], SECRET].concat();
+    let slice = units(frame).last().unwrap()[0];
+    [unit(0x06), unit(0x13), frame.to_vec(), unit(slice), unit(0x06)].concat()
+}
+
+/// Takes part in a call as the media server sees it: without any key, it writes down each
+/// frame that the share part sent.
+fn overhear(room: &str, enough: usize) -> Vec<Vec<u8>> {
+    let mut rtc = webrtc();
+    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+    rtc.add_local_candidate(Candidate::host(socket.local_addr().unwrap(), "udp").unwrap());
+    let address = server();
+    let token = token(room, "server", VideoGrants::default());
+    let request = format!("{address}/rtc?access_token={token}&auto_subscribe=1&protocol=9");
+    let connection = TcpStream::connect(address.strip_prefix("ws://").unwrap()).unwrap();
+    let (mut signals, _) = tungstenite::client(request, connection).unwrap();
+    signals.get_ref().set_nonblocking(true).unwrap();
+
+    let mut frames = vec![];
+    let start = Instant::now();
+    while frames.len() < enough {
+        assert!(start.elapsed() < Duration::from_secs(20), "only {} frames", frames.len());
+        if let Ok(Message::Binary(signal)) = signals.read() {
+            match SignalResponse::decode(signal).unwrap().message {
+                Some(signal_response::Message::Offer(offer)) => {
+                    let sdp = SdpOffer::from_sdp_string(&offer.sdp).unwrap();
+                    let answer = rtc.sdp_api().accept_offer(sdp).unwrap().to_sdp_string();
+                    let answer =
+                        SessionDescription { r#type: "answer".into(), sdp: answer, ..offer };
+                    let message = Some(signal_request::Message::Answer(answer));
+                    let answer = SignalRequest { message }.encode_to_vec();
+                    signals.send(Message::Binary(answer.into())).unwrap();
+                }
+                Some(signal_response::Message::Trickle(trickle)) => {
+                    let candidate: Value = serde_json::from_str(&trickle.candidate_init).unwrap();
+                    let candidate = candidate["candidate"].as_str().unwrap();
+                    if let Ok(candidate) = Candidate::from_sdp_string(candidate) {
+                        rtc.add_remote_candidate(candidate);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(Event::MediaData(media)) = step(&mut rtc, &socket, Instant::now() + TURN) {
+            frames.push(media.data.to_vec());
+        }
+    }
+    frames
 }
 
 fn limits(frame_rate: u32, height: u32, kbps: u32) -> Value {
@@ -230,6 +325,44 @@ async fn only_those_with_the_key_see_the_stream() {
     app.expect(json!({ "is": "ended", "why": "stream_ended" }));
     app.end();
     friend.sees_it_leave().await;
+}
+
+#[test]
+fn the_media_server_can_read_no_picture() {
+    let room = room();
+    let (mut app, _obs) = started(How { hides: true, ..NORMAL });
+    share(&mut app, &room);
+    app.expect(json!({ "is": "encrypted" }));
+    let watched = thread::spawn(move || overhear(&room, 60));
+    while !watched.is_finished() {
+        app.say(json!("alive"));
+        thread::sleep(Duration::from_millis(500));
+    }
+    let sent = frames();
+    let first = units(&sent[0]);
+    // Kept: the parameter sets of the clip, whole.
+    let sets: Vec<_> = first.iter().filter(|unit| [7, 8].contains(&(unit[0] & 31))).collect();
+    let pictures: Vec<_> = sent.iter().map(|frame| *units(frame).last().unwrap()).collect();
+    assert!(pictures.iter().any(|picture| picture.len() > 100));
+    let mut key_frames = 0;
+    for frame in watched.join().unwrap() {
+        let parts = units(&frame);
+        // With encryption, the rest of a frame is all one slice.
+        let (slice, before) = parts.split_last().unwrap();
+        assert!([1, 5].contains(&(slice[0] & 31)), "{parts:?}");
+        if !before.is_empty() {
+            key_frames += 1;
+            assert_eq!(before.iter().collect::<Vec<_>>(), sets);
+        }
+        for text in [SECRET, b"x264"] {
+            assert!(!contains(&frame, text));
+        }
+        // Only its first two bytes are as they were.
+        for part in pictures.iter().flat_map(|picture| picture[2..].as_chunks::<8>().0) {
+            assert!(!contains(slice, part));
+        }
+    }
+    assert!(key_frames > 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -332,6 +465,19 @@ fn ends_a_stream_that_is_more_than_the_server_allows() {
         }
         app.expect(json!({ "is": "ended", "why": why }));
     }
+}
+
+#[test]
+fn takes_nothing_with_another_certificate() {
+    let (mut app, port) = wait_for_obs(limits(60, 1080, 8000));
+    let how = How { is_foreign: true, ..NORMAL };
+    thread::spawn(move || send(port, how, &AtomicBool::new(false), &mpsc::channel().0));
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(3) {
+        app.say(json!("alive"));
+        thread::sleep(Duration::from_millis(500));
+    }
+    assert!(app.reports.is_empty(), "{:?}", app.reports);
 }
 
 #[test]

@@ -7,6 +7,7 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock, mpsc};
@@ -28,10 +29,12 @@ pub const NAME: &str = "user:session:share";
 pub const FIRST: [u8; 32] = [1; 32];
 pub const SECOND: [u8; 32] = [2; 32];
 
-/// Three free ports, so that several files of tests can run at once.
+/// Three free ports, so that several files of tests can run at once. The last one is for UDP.
 fn ports() -> [u16; 3] {
-    let taken = [(); 3].map(|()| std::net::TcpListener::bind("127.0.0.1:0").unwrap());
-    taken.map(|listener| listener.local_addr().unwrap().port())
+    let [first, second] = [(); 2].map(|()| TcpListener::bind("127.0.0.1:0").unwrap());
+    let third = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addresses = [first.local_addr(), second.local_addr(), third.local_addr()];
+    addresses.map(|address| address.unwrap().port())
 }
 
 /// One media server for all tests of a file, each with its own room. It ends after the tests.
@@ -39,28 +42,38 @@ fn ports() -> [u16; 3] {
 pub fn server() -> &'static str {
     static ADDRESS: OnceLock<String> = OnceLock::new();
     ADDRESS.get_or_init(|| {
-        let program = std::env::var("LIVEKIT_SERVER").unwrap_or("livekit-server".into());
-        let [port, tcp, udp] = ports().map(|port| port.to_string());
-        let server = Command::new(program)
-            .args(["--dev", "--bind", "127.0.0.1", "--port", &port])
-            .args(["--rtc.tcp_port", &tcp, "--udp-port", &udp])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("no media server: set LIVEKIT_SERVER");
+        // Another program can take a port before the server does. Then it ends at once.
+        let (server, port) = (0..5).find_map(|_| start_server()).expect("no media server");
         // It must not outlive the tests, however they end.
         Command::new("sh")
             .args(["-c", "while kill -0 $1 2>/dev/null; do sleep 0.5; done; kill -9 $2", "sh"])
             .args([std::process::id().to_string(), server.id().to_string()])
             .spawn()
             .unwrap();
-        let start = Instant::now();
-        while std::net::TcpStream::connect(format!("127.0.0.1:{port}")).is_err() {
-            assert!(start.elapsed() < Duration::from_secs(20), "the media server did not start");
-            thread::sleep(Duration::from_millis(50));
-        }
         format!("ws://127.0.0.1:{port}")
     })
+}
+
+/// The server and its port, once it answers.
+fn start_server() -> Option<(Child, String)> {
+    let program = std::env::var("LIVEKIT_SERVER").unwrap_or("livekit-server".into());
+    let [port, tcp, udp] = ports().map(|port| port.to_string());
+    let mut server = Command::new(program)
+        .args(["--dev", "--bind", "127.0.0.1", "--port", &port])
+        .args(["--rtc.tcp_port", &tcp, "--udp-port", &udp])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("no media server: set LIVEKIT_SERVER");
+    let start = Instant::now();
+    while TcpStream::connect(format!("127.0.0.1:{port}")).is_err() {
+        if server.try_wait().unwrap().is_some() {
+            return None;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "the media server did not start");
+        thread::sleep(Duration::from_millis(50));
+    }
+    Some((server, port))
 }
 
 pub fn room() -> String {

@@ -330,11 +330,14 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | From | Message |
 | --- | --- |
 | App | Start: its name in the call, size and speed limits. The desktop then asks the person |
+| App | Or, for [a stream from OBS](obs-streams.md): the same, then the port and the password to wait with |
 | App | Connect: address and token. The first time, and again after the connection broke |
 | App | A key for a slot. Use this slot, or the one without a key. Overwrite this slot |
 | App | New size and speed limits. Still here. Stop |
+| App | For a stream from OBS: hold the picture, or go on |
 | Share part | Did what the message with this number asked |
-| Share part | The person chose something, and its size |
+| Share part | The person chose something, or a stream has begun, and its size |
+| Share part | Something in OBS is set wrong: the password, the format, or the time between key frames |
 | Share part | Connected. Encrypted and sending. The connection broke |
 | Share part | Ended, and why, such as nothing chosen, or not encrypted |
 
