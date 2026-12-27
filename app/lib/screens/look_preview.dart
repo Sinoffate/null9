@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../message_body/message_body.dart';
+import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import 'channel_list.dart';
@@ -51,25 +52,29 @@ class LookPreview extends StatelessWidget {
       flex: 3,
       child: ColoredBox(
         color: palette.main,
-        child: ListView(
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          children: [
-            for (final (minute, name, text) in const [
-              (2, 'Tess', 'Lost audio for a second when I moved to cable.'),
-              (5, 'Orrin', 'Same here. Try `reconnect.after_ms = 1500`'),
-              (10, 'You', 'No gap beats a short gap.'),
-            ])
-              Padding(
-                padding: EdgeInsets.only(bottom: palette.gap),
-                child: MessageFrame(
-                  authorId: '${name.length}$name',
-                  name: name,
-                  time: day.add(Duration(minutes: minute)),
-                  children: [MessageBody(text: text, mentionName: (id) => id)],
+        child: Backdrop(
+          child: ListView(
+            physics: const NeverScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              for (final (minute, name, text) in const [
+                (2, 'Tess', 'Lost audio for a second when I moved to cable.'),
+                (5, 'Orrin', 'Same here. Try `reconnect.after_ms = 1500`'),
+                (10, 'You', 'No gap beats a short gap.'),
+              ])
+                Padding(
+                  padding: EdgeInsets.only(bottom: palette.gap),
+                  child: MessageFrame(
+                    authorId: '${name.length}$name',
+                    name: name,
+                    time: day.add(Duration(minutes: minute)),
+                    children: [
+                      MessageBody(text: text, mentionName: (id) => id),
+                    ],
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

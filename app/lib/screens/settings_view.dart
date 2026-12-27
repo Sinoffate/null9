@@ -107,7 +107,7 @@ class SettingsList extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
             child: Text(
-              'Settings',
+              'Null9 settings',
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,

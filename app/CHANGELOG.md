@@ -47,6 +47,8 @@ The first version of the app, for testing calls between a few people.
   play when you point at them, always or never, as you choose.
 - Make the app your own: pick a theme, change its colors and layout, and share it with
   others as a file.
+- Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
+  night city or northern lights. Change the scene and its color, or turn it off.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
