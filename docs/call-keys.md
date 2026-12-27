@@ -221,6 +221,8 @@ Set LiveKit up like this:
 | Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded |
 | Video codec | VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row |
 | Dynacast and backup codecs | Off | They start extra streams that the app does not control |
+| Drop frames while encryption is not ready | On | Otherwise they could pass unencrypted |
+| Marker for frames that skip decryption | Random bytes, never the server's | Otherwise the server could send frames that are played without decryption |
 
 ## Sharing from a separate part
 
@@ -335,9 +337,8 @@ The checks in the app do not cover this connection, so the share part does its o
   the share part needs the same kind of small patch that the Flutter kit carries (see
   "Failing safely"). Nothing else is built until a trial with real packets has passed.
 - Until the first picture was encrypted with the real key, it sends nothing else. It drops
-  every frame while encryption is not ready, and marks any frame that would go out
-  unencrypted with random bytes, so the others refuse it, exactly as `null9 media v1` tracks
-  do.
+  every frame while encryption is not ready. No frame ever leaves unencrypted, marked or
+  not.
 - It checks which codec is really in use, and allows VP8 and H.264 only. It has no
   backup codecs, no dynacast, and no more than one version of the picture.
 - Whatever the server says about encryption, codecs or tracks changes none of this.
