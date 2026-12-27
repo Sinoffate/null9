@@ -1,0 +1,214 @@
+# Watch keys
+
+How someone can watch a shared screen without joining the voice channel, and how everyone
+who watches is on a list that no server can keep someone off. This is the security design
+for [#269](https://github.com/Sinoffate/null9/issues/269). Nothing of it is built yet. It
+builds on [call keys](call-keys.md) and [whisper keys](whisper-keys.md), so read those first.
+
+## What people get
+
+- Anyone who may join a voice channel can watch what is shared in it without joining. They
+  hear nobody, nobody hears them, and they are not shown as someone in the call.
+- Everyone who watches a share is in its **viewers list**, in the call or not. The person
+  who shares and all viewers see the same list.
+- Someone can be in one call and watch a share in another channel.
+
+## The idea
+
+Today a share is encrypted with a key that everyone in the call can work out. Giving
+someone outside the call's group would also give them the key to every voice.
+
+So each share gets a small MLS group of its own, the **watch group**. It holds the device
+that shares, the **sharer**, and every device that watches, the **viewers**. People in the
+call join it too when they open the share. Only the share is encrypted with its keys.
+
+It is a whisper group with other people in it. It uses the same library, cipher suite and
+rules: the sharer creates the group, is its first member, and is the only one who makes
+commits or sends anything.
+
+**The viewers list is the group's member list, and never what a server says.** Whoever can
+decrypt the picture is therefore on it.
+
+We looked at three other ways:
+
+- **Let viewers into the call's group, marked as only watching.** They would hold the key of
+  every voice, and only the media server would keep the sound from them.
+- **Keep today's key and send it to viewers.** It changes only when the call's group does.
+  Each viewer who leaves would need new keys for the whole call, and nobody could tell who
+  in the call is watching.
+- **Send the picture twice,** once for the call and once for the others. The sharer's
+  computer and upload would do everything twice.
+
+## The watch group
+
+What [whisper keys](whisper-keys.md) says about the whisper group applies, with these
+differences:
+
+| | Whisper | Share |
+| --- | --- | --- |
+| Who asks | The speaker chooses listeners | Each viewer asks to watch |
+| Where the others are | In the call of the channel | Anywhere, if they may join that channel |
+| The sharer or speaker loses the Null9 server | No whispers | The share goes on, as voice does. Nobody new can watch |
+| A viewer leaves by themselves | Nothing is sent until they are out | The picture goes on. They are out within about 2 seconds |
+
+- Each share has a new group. It ends with the share. One device has at most one share.
+- At most 100 devices are in a group, with the sharer. One device watches at most 4 shares.
+- Until the server has accepted the group, and while nobody else is in it, the sharer sends
+  nothing. A lost group is never a reason to use the key of the call.
+
+### Who the sharer's app lets in
+
+The person who shares is not asked about each viewer. A hostile server could offer a device
+of its own, so the app decides by what it knows:
+
+| The device | What the sharer's app does |
+| --- | --- |
+| Is in the call's group with the same identity and device key | Lets it in |
+| Is in the call's group with the same identity and another key | Refuses it. The person can't confirm it |
+| Has the same user id and key as a verified device | Lets it in |
+| Would get one of the warnings in "What the app shows" in call keys | Asks once, with the warning. Without an answer it stays out |
+| Any other | Lets it in, and the list says "Code not compared" behind the name |
+
+The last row is the same trust as in a call: a dishonest server can bring in an impostor
+there too, but not without everyone seeing a name for it. A person who wants more can
+compare codes.
+
+- **A viewer's app checks the sharer** the same way. The first member must be the device
+  that the viewer chose, and must have signed the welcome. If both are in the same call, the
+  key must match.
+- Whenever the call's group changes, both sides compare the watch group with it again.
+- "Asks once" counts for one device key and one share.
+
+### When someone stops watching
+
+| Why | What happens |
+| --- | --- |
+| They close the share, or lose their connection for 30 seconds | The server proposes the removal, and the sharer commits it |
+| They are kicked, banned, timed out, signed out, taken out by a moderator, or lose `connect` | The same, and the server disconnects them from the media server at once |
+| They move from watching to being in the call, or back | They stay in the group. It is the same device |
+
+After a commit that removes someone, the sharer uses the new key at once. After one that
+only adds people, it waits 500 ms, so that nobody's picture stops while the new key is on
+its way. A new viewer sees the picture from that moment, and cannot decrypt anything sent
+before.
+
+## The key
+
+- For each epoch, 32 bytes from the MLS exporter: label `null9 watch v1`, context the
+  channel id (16 bytes) followed by the sharer's identity, as for whispers.
+- **It replaces the voice key for every share,** also for people in the call. A picture is
+  never opened with a call key, and sound never with a watch key.
+- It goes to the kit's key provider under `watch:<group id>`. The app attaches that name to
+  the track itself, and checks it before it sends or shows anything.
+- On Linux under Wayland, the [share part](call-keys.md#sharing-from-a-separate-part) gets
+  this key instead of `null9 share v1`. All its other rules stay.
+- Slots, overwriting old keys, the hourly change and "Failing safely" work as in a call.
+- **Sound of a share** is not sent today. When it is, viewers hear it, because it is part of
+  the share. It then needs a label of its own, and `security-engineer` checks it first.
+
+## The connection
+
+Someone who is not in the call connects to the channel's room as
+`<user id>:<session id>:watch`. A viewer who is in the call uses the connection they have.
+
+- `POST /channels/{channel}/watch` gives the token. The server gives one only to a device
+  that is in a watch group of that channel. It allows receiving and nothing else: no tracks,
+  no data, no changes to its name or details. It lasts 5 minutes, which only limits
+  connecting.
+- The app subscribes to the tracks of the shares it watches, and to nothing else.
+- The server's check every second disconnects a watch connection that is in no watch group,
+  whose owner may not watch, or that has any other right. It never changes the rights to
+  fit, so the connection can't grow into one that sends.
+- The connection never counts as someone in the call: not in `presence`, not for the limit
+  of a temporary channel, and not for keeping an empty one alive. Apps never list it.
+- The media server does not hide it from the others in the room.
+
+## Permissions
+
+Watching needs `view_channel` and `connect` in the voice channel, the same as joining. There
+is no new permission. Whoever may not come in and see the share by joining can't see it this
+way either. A mute by a moderator does not stop someone from watching, as it does not stop
+them from listening.
+
+A moderator can take a viewer out as they can take out someone in the call. That person can
+then neither watch nor join until they are let back in, or the call is over.
+
+## What people see
+
+- **In the channel list and on the voice channel's page,** someone who shares has a sign, and
+  "Watch" next to it. Joining stays a separate button.
+- **The viewers list** is next to the picture. Those who are not in the call are marked "Not
+  in voice". A viewer sees themselves in it.
+- **The sharer** sees the number of viewers all the time in the call controls, and the list
+  one press away. The share window says before sharing that people who may join the channel
+  can also watch without joining.
+- While a viewer waits for the key, the app says that it is checking encryption. If the
+  sharer's app does not let them in within 10 seconds, it says that the share is not
+  available.
+
+The UX lead decides how this looks.
+
+## Messages
+
+They work like those of [whispers](call-key-messages.md#whispers), and are written down there
+with the exact fields before the server's half is reviewed. In short:
+
+| From | Message | Meaning |
+| --- | --- | --- |
+| Sharer | `watch_start` | A new group, alone in it |
+| Viewer | `watch_ask` | Which group, and a new key package |
+| Server | `watch_offer` | To the sharer: this device asks, with its key package |
+| Sharer | `watch_let_in` | These key packages passed the checks |
+| Server | `watch_proposals`, `watch_commit`, `watch_welcome` | As for whispers |
+| Anyone in it | `watch_leave`, `watch_rejected`, `watch_out_of_step`, `watch_resume` | As for whispers |
+
+- `presence` gains the ids of the watch groups of each person who shares, so that an app
+  knows what to ask for. It says nothing about who watches.
+- The viewer's messages may come from a connection that is in no call.
+- The server answers the same for a share that does not exist and one that the person may
+  not see.
+- After a restart of the server, the sharer starts a new group, and the viewers' apps ask
+  again by themselves. The picture stops for a moment.
+
+## What this does not hide
+
+- **Whoever runs the server** can see who watches what, and when.
+- **A changed app that watches** can also get the encrypted packets of the voices from the
+  media server. It has no key for them. It can see who is talking and how loudly, because
+  LiveKit tells everyone in a room. Our app neither asks for this nor shows it.
+- **People in the call who don't open the share** don't see who watches it.
+- **A viewer** can record the picture or pass it on.
+- **Withheld removals, replays and faking by a viewer who also controls the media server**
+  work as described in call keys. Someone who was not really removed stays on the list.
+
+## How it is tested
+
+With real media, and with a changed server for the first four:
+
+1. Someone who only watches gets every packet of the call. They can't decrypt any voice with
+   any key they hold.
+2. Someone in the call who has not opened the share gets every packet of it, and can't
+   decrypt it with a call key.
+3. A changed server offers a device of its own: under the name of someone in the call, with
+   another key for a verified person, and as someone nobody knows. The first is refused, the
+   second waits for the person, and the third is on everyone's list before it can decrypt.
+4. A changed server sends a voice as a share, and a share as a voice. Neither is played. It
+   also makes a group itself in the sharer's name, and the viewer's app refuses it.
+5. A viewer who closed the share, one who was kicked, and one who was timed out can't
+   decrypt what comes after, also with a changed app and their old token.
+6. A watch connection never gains a right to send, also after permissions change.
+7. Viewers come and go every second. The picture of the others never stops for more than a
+   moment, which is measured.
+8. A viewer joins the call and leaves it again. They watch on, and are on the list once.
+9. A viewer is not in `presence`, takes no place in a temporary channel, and does not keep
+   it alive.
+10. The Null9 server restarts during a share, and is away for a while.
+
+## In which order it is built
+
+1. This design, agreed with `security-engineer`, `network-engineer` and `ux-engineer`.
+2. The label and the code for viewers in `call-keys/`.
+3. The server's half: messages, the token and the check every second.
+4. The app's keys and connection, for all shares at once. It builds on the code for
+   whispers in the app, which gives a track a key name of its own.
+5. The screens.
