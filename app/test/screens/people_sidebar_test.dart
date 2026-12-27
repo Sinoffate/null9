@@ -159,7 +159,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tapOn(tester, button('Done'));
+    await tapOn(tester, find.byTooltip('Close the people list'));
     tester.view.physicalSize = desktop;
     await tester.pumpAndSettle();
     expect(width(tester), 400);
@@ -177,7 +177,7 @@ void main() {
     await tester.pumpAndSettle();
     await tapOn(tester, name('Offline, 3'));
     expect(name('Tess'), findsNothing);
-    expect(name('Ann'), findsOneWidget);
+    expect(name('Ann (you)'), findsOneWidget);
     expect(it.store.saved, contains('"people.offline_folded":true'));
     await tapOn(tester, name('Offline, 3'));
     expect(name('Tess'), findsOneWidget);
@@ -188,12 +188,12 @@ void main() {
     await it.open(tester);
     it.presence(['ann', 'tess']);
     await tester.pumpAndSettle();
-    expect(name('Can see netcode'), findsOneWidget);
+    expect(name('People who can see netcode'), findsOneWidget);
     expect(name('Online, 2'), findsOneWidget);
     expect(name('Offline, 2'), findsOneWidget);
 
     await tapOn(tester, find.text('roadmap'));
-    expect(name('Can see roadmap'), findsOneWidget);
+    expect(name('People who can see roadmap'), findsOneWidget);
     expect(name('Online, 1'), findsOneWidget);
     expect(name('Offline, 1'), findsOneWidget);
     expect(name('Mako'), findsOneWidget);
@@ -231,7 +231,7 @@ void main() {
     await it.open(tester, size: phone);
     await tapOn(tester, find.text('netcode'));
     await tapOn(tester, find.byTooltip('People'));
-    expect(find.text('Can see netcode'), findsOneWidget);
+    expect(find.text('People who can see netcode'), findsOneWidget);
     expect(find.text('@mako'), findsOneWidget);
     expect(find.text('@tess'), findsNothing);
   });

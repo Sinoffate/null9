@@ -100,6 +100,7 @@ class _PeopleListState extends State<PeopleList> {
             itemCount: members.length,
             itemBuilder: (_, index) => _Person(
               member: members[index],
+              isMe: members[index].id == session.account.id,
               role: session.colourRoleOf(members[index].id),
               isOnList: isOnList,
               isDim: isDim,
@@ -113,13 +114,16 @@ class _PeopleListState extends State<PeopleList> {
               slivers: [
                 if (channel != null)
                   SliverToBoxAdapter(
-                    child: Text(
-                      'Can see ${channel.name}',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: isOnList
-                            ? context.palette.listMuted
-                            : context.palette.muted,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(
+                        'People who can see ${channel.name}',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: isOnList
+                              ? context.palette.listMuted
+                              : context.palette.muted,
+                        ),
                       ),
                     ),
                   ),
@@ -218,12 +222,14 @@ class _Title extends StatelessWidget {
 class _Person extends StatelessWidget {
   const _Person({
     required this.member,
+    required this.isMe,
     required this.role,
     required this.isOnList,
     required this.isDim,
   });
 
   final Member member;
+  final bool isMe;
 
   /// The role whose colour the name has.
   final Role? role;
@@ -252,7 +258,7 @@ class _Person extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    member.displayName,
+                    isMe ? '${member.displayName} (you)' : member.displayName,
                     style: TextStyle(fontSize: 16, color: colour),
                   ),
                   Text(

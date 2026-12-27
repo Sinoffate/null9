@@ -14,17 +14,20 @@ Future<void> showPeopleDialog(
 }) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
-    title: const Text('People'),
+    title: Row(
+      children: [
+        const Expanded(child: Text('People')),
+        IconButton(
+          tooltip: 'Close the people list',
+          onPressed: () => Navigator.pop(context),
+          icon: const Icon(Icons.close),
+        ),
+      ],
+    ),
     content: SizedBox(
       width: 360,
       height: 480,
       child: PeopleList(session: session, settings: settings, channel: channel),
     ),
-    actions: [
-      FilledButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Done'),
-      ),
-    ],
   ),
 );
