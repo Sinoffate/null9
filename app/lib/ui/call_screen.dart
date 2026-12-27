@@ -34,6 +34,7 @@ class CallScreen extends StatelessWidget {
         choice.source,
         frameRate: choice.frameRate,
         height: choice.height,
+        maxKbps: choice.maxKbps,
       ),
     );
   }

@@ -1,9 +1,9 @@
 use std::{cmp::Ordering, sync::Arc};
 
 use openmls::prelude::{
-    MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig, MlsMessageBodyIn, OpenMlsProvider,
-    PURE_PLAINTEXT_WIRE_FORMAT_POLICY, ProcessMessageError, ProcessedMessage,
-    ProcessedMessageContent, ProtocolMessage, Sender, StageCommitError, StagedWelcome,
+    LeafNodeIndex, MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig, MlsMessageBodyIn,
+    OpenMlsProvider, PURE_PLAINTEXT_WIRE_FORMAT_POLICY, ProcessMessageError, ProcessedMessage,
+    ProcessedMessageContent, Proposal, ProtocolMessage, Sender, StageCommitError, StagedWelcome,
     tls_codec::Serialize as _,
 };
 use zeroize::Zeroizing;
@@ -31,6 +31,14 @@ pub struct Group {
     sent: Option<Vec<u8>>,
     /// The server's list for this epoch, as it came.
     listed: Vec<Vec<u8>>,
+    /// The only place in the group that may commit, or `None` if any may.
+    committer: Option<LeafNodeIndex>,
+}
+
+/// The place of whoever made the group. Nobody else can ever get it, because nobody can
+/// commit their own removal.
+pub(crate) fn first() -> LeafNodeIndex {
+    LeafNodeIndex::new(0)
 }
 
 /// Someone in the call.
@@ -97,11 +105,30 @@ impl Group {
             .export_group_info(device.provider.crypto(), &*device.signer, true)
             .map_err(|_| Error::Internal)?;
         let info = write(&info)?;
-        Ok((Self { device, group: Some(group), sent: None, listed: vec![] }, info))
+        Ok((Self::holding(device, group), info))
+    }
+
+    fn holding(device: Arc<Device>, group: MlsGroup) -> Self {
+        Self { device, group: Some(group), sent: None, listed: vec![], committer: None }
+    }
+
+    /// From now on, refuses commits from anyone but whoever made the group.
+    pub(crate) fn follow_only_the_first(&mut self) {
+        self.committer = Some(first());
     }
 
     /// Joins with a welcome, and checks that it leads where the server says.
     pub fn join(device: Arc<Device>, call: Call, welcome: &Welcome) -> Result<Self, Error> {
+        Self::join_if(device, call, welcome, |_| Ok(()))
+    }
+
+    /// The same, if `check` agrees too.
+    pub(crate) fn join_if(
+        device: Arc<Device>,
+        call: Call,
+        welcome: &Welcome,
+        check: impl FnOnce(&StagedWelcome) -> Result<(), Error>,
+    ) -> Result<Self, Error> {
         let MlsMessageBodyIn::Welcome(message) = read(&welcome.message, MAX_MESSAGE)? else {
             return Err(Error::Invalid);
         };
@@ -113,9 +140,10 @@ impl Group {
             .map_err(|_| Error::Invalid)?;
         call.check_group(staged.group_context())?;
         check_members(staged.members(), std::iter::empty())?;
+        check(&staged)?;
         let group = staged.into_group(&device.provider).map_err(|_| Error::Invalid)?;
 
-        let joined = Self { device, group: Some(group), sent: None, listed: vec![] };
+        let joined = Self::holding(device, group);
         if joined.epoch()? != welcome.epoch
             || joined.confirmation_tag()? != welcome.confirmation_tag
         {
@@ -159,6 +187,17 @@ impl Group {
     /// Takes the server's complete list for this epoch, which replaces the last one. If
     /// anything in it is refused, the list counts as empty.
     pub fn set_proposals(&mut self, epoch: u64, proposals: &[Vec<u8>]) -> Result<(), Error> {
+        self.set_proposals_if(epoch, proposals, |_| Ok(()))
+    }
+
+    /// The same, if `check` agrees with each of them. It is not asked again about a list
+    /// that is the same as the last one.
+    pub(crate) fn set_proposals_if(
+        &mut self,
+        epoch: u64,
+        proposals: &[Vec<u8>],
+        check: impl FnMut(&Proposal) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         if epoch != self.epoch()? {
             return Err(Error::WrongGroup);
         }
@@ -169,7 +208,7 @@ impl Group {
         self.drop_commit()?;
         self.clear_proposals()?;
         self.listed.clear();
-        let taken = self.take_proposals(proposals);
+        let taken = self.take_proposals(proposals, check);
         if taken.is_ok() {
             self.listed = proposals.to_vec();
         } else {
@@ -237,7 +276,8 @@ impl Group {
         self.code::<60, 12>(PERSON_LABEL, &entries.concat())
     }
 
-    fn code<const BYTES: usize, const GROUPS: usize>(
+    /// Makes each group of digits from five bytes.
+    pub(crate) fn code<const BYTES: usize, const GROUPS: usize>(
         &self,
         label: &str,
         context: &[u8],
@@ -263,7 +303,7 @@ impl Group {
         Ok((self.group.as_mut().ok_or(Error::Stopped)?, &self.device))
     }
 
-    fn export<const N: usize>(
+    pub(crate) fn export<const N: usize>(
         &self,
         label: &str,
         context: &[u8],
@@ -288,11 +328,16 @@ impl Group {
         group.clear_pending_proposals(device.provider.storage()).map_err(|_| Error::Internal)
     }
 
-    fn take_proposals(&mut self, proposals: &[Vec<u8>]) -> Result<(), Error> {
+    fn take_proposals(
+        &mut self,
+        proposals: &[Vec<u8>],
+        mut check: impl FnMut(&Proposal) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         for proposal in proposals {
             let proposal = check_proposal(
                 self.process(proposal, |from| matches!(from, Sender::External(_)))?,
             )?;
+            check(proposal.proposal())?;
             let (group, device) = self.parts()?;
             group
                 .store_pending_proposal(device.provider.storage(), proposal)
@@ -333,7 +378,11 @@ impl Group {
             return Ok(Outcome::NewEpoch);
         }
         self.drop_commit()?;
-        let message = self.process(commit, |from| matches!(from, Sender::Member(_)))?;
+        let only = self.committer;
+        let message = self.process(
+            commit,
+            |from| matches!(from, Sender::Member(place) if only.is_none_or(|only| only == *place)),
+        )?;
         let &Sender::Member(place) = message.sender() else {
             return Err(Error::NotAllowed);
         };
