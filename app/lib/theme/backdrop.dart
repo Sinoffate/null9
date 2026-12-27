@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'look.dart';
 import 'palette.dart';
+import 'raised_border.dart';
 
 /// The drawing of a theme, behind [child].
 ///
@@ -30,6 +31,12 @@ class Backdrop extends StatelessWidget {
               : const SizedBox.expand(),
         ),
         child,
+        if (palette.look.corners == Corners.raised)
+          const IgnorePointer(
+            child: DecoratedBox(
+              decoration: ShapeDecoration(shape: RaisedBorder(isSunken: true)),
+            ),
+          ),
       ],
     );
   }

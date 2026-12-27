@@ -69,7 +69,7 @@ impl Scene {
 }
 
 /// What the share of a device looks like on the media server.
-fn share_of(device: &Value) -> Value {
+pub fn share_of(device: &Value) -> Value {
     let mut share = device.clone();
     share["identity"] = json!(format!("{}:share", text(&device["identity"])));
     share["tracks"] = json!([{ "source": "SCREEN_SHARE" }]);

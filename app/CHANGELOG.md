@@ -51,6 +51,8 @@ The first version of the app, for testing calls between a few people.
   others as a file.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a
   night city or northern lights. Change the scene and its color, or turn it off.
+- Pick "Nostalgia" for the green look of the early 2000s, or give a theme of your own the
+  same raised buttons.
 - Join a call that is encrypted between the people in it. The app checks that by itself,
   shows how it is doing from the moment you join, and tells you what to do if something goes
   wrong. Nothing is ever sent or played without encryption.
@@ -90,6 +92,8 @@ The first version of the app, for testing calls between a few people.
   yes, Null9 also checks when it starts.
 - Install a new version from the Updates page. Nothing changes until you restart Null9, or
   on Android, until you say yes when Android asks.
+- Choose on the Updates page whether you get stable versions, or test versions with the newest
+  changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
 
 ### For people who run a server
