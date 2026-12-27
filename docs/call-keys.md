@@ -583,7 +583,7 @@ group has person codes too, with the label `null9 whisper person code v1`.
   device.
 - Approving a new device from an old one, and backing up keys, come later.
 
-### How it is tested
+### How verifying is tested
 
 1. Two people verify each other, both apps restart, and the next call shows both as
    verified. After one signs out and in again, the other app gives the warning.
