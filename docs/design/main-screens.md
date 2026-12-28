@@ -222,20 +222,23 @@ Whoever manages a channel can give it an emoji and its icon a color, in the
 - The page of a channel keeps its "Join call" button for people who only look, or who left
   the call.
 
-### Sounds for joining
+### Sounds for joining and leaving
 
-**Asked for by the project owner, 2026-12-27:** one sound when the person joins a call, and
-another when someone else does, each with its own volume. They are on Windows and Linux,
-under "Voice and sound" in the settings, with the same choices as the sounds for muting.
+**Asked for by the project owner, 2026-12-27:** one sound when the person joins a call,
+another when someone else does, and a third when someone leaves, each with its own volume.
+They are on Windows and Linux, under "Voice and sound" in the settings, with the same choices
+as the sounds for muting.
 
 - **Each can be off** by itself, with its volume all the way down. Only the sounds for muting
   and deafening have a lowest volume, because half of those would mislead.
-- **A lost connection is not joining.** The person's own sound does not play again when their
-  connection comes back, and neither does the other for anyone who is back within 15 seconds.
-- **Several people at once** are one sound: after it, or after the person's own, nobody is
-  announced for 2 seconds.
-- **While deafened,** the person hears nobody join, because they asked for silence.
-- Leaving has no sound.
+- **Leaving is heard at once,** and so is coming back, however soon.
+- **A lost connection is not leaving.** The media server says which it was. The person's own
+  sound does not play again when their connection comes back. Someone else who loses theirs
+  makes no sound if they are back within 15 seconds, and has left if they are not.
+- **Several people at once** are one sound: after someone is heard joining, or after the
+  person's own sound, nobody else is for 2 seconds. Leaving has 2 seconds of its own.
+- **While deafened,** others come and go without a sound, because the person asked for
+  silence.
 
 ![The question before a move ends a share](desktop-move-while-sharing.png)
 

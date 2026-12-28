@@ -2,8 +2,8 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_service.dart';
-import 'package:null9/sounds/arrivals.dart';
 import 'package:null9/sounds/call_sounds.dart';
+import 'package:null9/sounds/comings_and_goings.dart';
 import 'package:null9/sounds/own_sounds.dart';
 import 'package:null9/sounds/tone_choice.dart';
 import 'package:null9/sounds/tone_player.dart';
@@ -67,19 +67,23 @@ void main() {
     List<String> others, {
     CallPhase phase = CallPhase.inCall,
     bool isDeafened = false,
+    Set<String> gone = const {},
+    List<String> withKeysOnly = const [],
   }) => calls.state.value = CallState(
     phase: phase,
     isMuted: isDeafened,
     isDeafened: isDeafened,
+    gone: gone,
     people: [
       FakeCallService.me,
-      for (final id in others)
+      for (final id in [...others, ...withKeysOnly])
         CallPerson(
           id: id,
           name: id,
           isMe: false,
           isMuted: false,
           isEncrypted: true,
+          isConnected: !withKeysOnly.contains(id),
         ),
     ],
   );
@@ -115,13 +119,37 @@ void main() {
     });
   });
 
-  test('someone who joins makes a sound, and leaving makes none', () {
+  test('someone who leaves and is back at once is heard both times', () {
     run((time) {
       show(['ben']);
       expect(played(time), [Tone.arrive]);
+      time.elapse(ComingsAndGoings.pause);
+      // Their keys go a moment later than they do.
+      show([], gone: {'ben'}, withKeysOnly: ['ben']);
+      show([], gone: {'ben'});
+      show(['ben']);
+      expect(played(time), [Tone.depart, Tone.arrive]);
+    });
+  });
+
+  test('several people who leave at once are one sound', () {
+    run((time) {
+      show(['ben', 'cem']);
+      played(time);
+      show(['cem'], gone: {'ben'});
+      show([], gone: {'ben', 'cem'});
+      expect(played(time), [Tone.depart]);
+    });
+  });
+
+  test('someone who loses the connection leaves when they stay away', () {
+    run((time) {
+      show(['ben']);
+      played(time);
       show([]);
-      time.elapse(Arrivals.grace);
+      time.elapse(ComingsAndGoings.grace - const Duration(seconds: 2));
       expect(played(time), isEmpty);
+      expect(played(time), [Tone.depart]);
       show(['ben']);
       expect(played(time), [Tone.arrive]);
     });
@@ -134,7 +162,7 @@ void main() {
       expect(played(time), [Tone.arrive]);
       show(['ben', 'cem', 'dee', 'eli']);
       expect(played(time), isEmpty);
-      time.elapse(Arrivals.pause);
+      time.elapse(ComingsAndGoings.pause);
       show(['ben', 'cem', 'dee', 'eli', 'fay']);
       expect(played(time), [Tone.arrive]);
     });
@@ -174,6 +202,7 @@ void main() {
       show([], isDeafened: true);
       expect(played(time), [Tone.deafen]);
       show(['ben'], isDeafened: true);
+      show([], isDeafened: true, gone: {'ben'});
       expect(played(time), isEmpty);
     });
   });

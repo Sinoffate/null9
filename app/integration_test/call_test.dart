@@ -25,17 +25,15 @@ import 'package:null9/call/overdue.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/steady_recording.dart';
 import 'package:null9/call/voice_sound.dart';
-import 'package:null9/sounds/arrivals.dart';
 import 'package:null9/sounds/call_sounds.dart';
-import 'package:null9/sounds/own_sounds.dart';
-import 'package:null9/sounds/tone_choice.dart';
-import 'package:null9/sounds/tone_player.dart';
+import 'package:null9/sounds/comings_and_goings.dart';
 import 'package:null9/sounds/tones.dart';
 import 'package:null9/voice_input/voice_input.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
 import '../test/voice_input/fake_microphone.dart';
 import 'plain_connection.dart';
+import 'silent_player.dart';
 import 'two_microphones.dart';
 
 final _server = Platform.environment['NULL9_TEST_SERVER'] ?? '';
@@ -249,20 +247,6 @@ Future<List<({int packets, int bytes})>> _voiceSent(
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
   return sent;
-}
-
-/// Writes down which sounds would play.
-class _SilentPlayer implements TonePlayer {
-  final played = <Tone>[];
-
-  @override
-  Future<bool> play(Tone tone, ToneChoice choice, {String? speakerId}) async {
-    played.add(tone);
-    return true;
-  }
-
-  @override
-  OwnSounds get own => throw UnimplementedError();
 }
 
 class _FakeAccess implements MicrophoneAccess {
@@ -907,7 +891,7 @@ void main() {
     );
   });
 
-  testWidgets('a lost connection does not sound like someone joining', (
+  testWidgets('leaving and coming back are heard, a lost connection is not', (
     tester,
   ) async {
     final voice = VoiceInput(
@@ -916,14 +900,14 @@ void main() {
       test: FakeTest(),
       save: (_) async {},
     );
-    final player = _SilentPlayer();
+    final player = SilentPlayer();
     final sounds = CallSounds(voice: voice, player: player);
     addTearDown(() {
       sounds.dispose();
       voice.dispose();
     });
     Future<void> settle() => Future<void>.delayed(
-      Arrivals.pause + const Duration(milliseconds: 500),
+      ComingsAndGoings.pause + const Duration(milliseconds: 500),
     );
 
     await b.join(_access(1));
@@ -947,11 +931,12 @@ void main() {
     expect(player.played, [Tone.join]);
 
     await b.leave();
-    await _until('b is gone', () => a.other == null);
-    await Future<void>.delayed(Arrivals.grace + const Duration(seconds: 1));
     await b.join(_access(1));
-    await _until('a sees b again', () => a.other != null);
-    expect(player.played, [Tone.join, Tone.arrive]);
+    await _until(
+      'a hears b leave and come back',
+      () => player.played.length == 3,
+    );
+    expect(player.played, [Tone.join, Tone.depart, Tone.arrive]);
   });
 
   testWidgets('levels and limits survive a rebuilt connection', (tester) async {

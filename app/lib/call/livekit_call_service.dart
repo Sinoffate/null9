@@ -18,6 +18,7 @@ import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'join_problem.dart';
 import 'key_agreement.dart';
+import 'leavers.dart';
 import 'lost_tracks.dart';
 import 'microphone_access.dart';
 import 'system_microphone.dart';
@@ -132,6 +133,7 @@ class LiveKitCallService implements CallService {
   Timer? _checks;
   Timer? _looks;
   Talking _talking = Talking();
+  final _leavers = Leavers();
   bool _isLooking = false;
   bool _isMuted = false;
   bool _isDeafened = false;
@@ -499,6 +501,7 @@ class LiveKitCallService implements CallService {
 
   void _listen(Room room) {
     final events = _events = room.createListener();
+    _leavers.follow(room);
     // A call that is ending must not change the next one.
     void on<E extends RoomEvent>(void Function(E event) react) =>
         events.on<E>((event) {
@@ -1876,6 +1879,7 @@ class LiveKitCallService implements CallService {
       people: inCall,
       shares: shares,
       overdue: overdue,
+      gone: _leavers.gone,
       shareNotice: _shareNotice,
       isSharingSound: _shareSound != null || _maySpeak && isStreaming,
       isStreaming: isStreaming,

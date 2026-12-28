@@ -166,7 +166,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
-- `lib/sounds/` plays the sounds for muting, deafening and joining, past
+- `lib/sounds/` plays the sounds for muting, deafening, joining and leaving, past
   the call and to the person only.
   `tones.dart` works out the built-in ones, so there are no sound files. People can pick
   another one or a WAV file of their own for each, which `own_sounds.dart` copies into the
