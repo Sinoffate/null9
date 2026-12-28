@@ -11,7 +11,6 @@ import '../updates/updates_view.dart';
 import 'account_page.dart';
 import 'channel_list.dart';
 import 'look_page.dart';
-import 'streams_page.dart';
 import 'verified_page.dart';
 import 'voice_pages.dart';
 
@@ -34,13 +33,6 @@ final hotkeysPage = SettingsPage(
   'Hotkeys',
   Icons.keyboard_outlined,
   (_, _, _) => const HotkeysPage(),
-);
-
-/// Only where the app can decode streams on the graphics card.
-final streamsPage = SettingsPage(
-  'Streams',
-  Icons.live_tv_outlined,
-  (settings, _, _) => StreamsPage(settings: settings),
 );
 
 /// Only where the app can see which games run.
@@ -94,7 +86,6 @@ final settingsPages = [
     Icons.mic_none,
     (_, _, _) => const SoundPage(),
   ),
-  streamsPage,
   hotkeysPage,
   activityPage,
   verifiedPage,
@@ -108,13 +99,11 @@ class SettingsList extends StatelessWidget {
     required this.onSelected,
     required this.hasHotkeys,
     required this.hasGames,
-    required this.hasCardDecoding,
     this.selected,
   });
 
   final bool hasHotkeys;
   final bool hasGames;
-  final bool hasCardDecoding;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -140,8 +129,7 @@ class SettingsList extends StatelessWidget {
         ),
         for (final page in settingsPages)
           if ((page != hotkeysPage || hasHotkeys) &&
-              (page != activityPage || hasGames) &&
-              (page != streamsPage || hasCardDecoding))
+              (page != activityPage || hasGames))
             ListButton(
               icon: page.icon,
               text: page.title,

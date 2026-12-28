@@ -363,6 +363,9 @@ The checks in the app do not cover this connection, so the share part does its o
 - It checks which codec is really in use, and allows VP8 and H.264 only. It has no
   backup codecs, no dynacast, and no more than one version of the picture.
 - Whatever the server says about encryption, codecs or tracks changes none of this.
+- It subscribes to nothing. Unlike the app, it does not take other codecs out of what the server
+  offers, and relies on the list in `deploy/livekit.yaml` for that. If it ever has to receive
+  something, it needs the app's filter first.
 - It checks the server's certificate as the app does.
 - If its connection breaks, it stops sending. After connecting again, all checks start from
   the beginning.

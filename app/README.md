@@ -318,6 +318,8 @@ with `null9-server create-admin ann` first.
 - `watch_agreement_test.dart` agrees on the keys of shares, for people in the call and outside
   it. It needs the media server of `private_call_test.dart`, but no sound. All of it signs up
   18 people, and a Null9 server allows 20 at once and then one a minute.
+- `allowed_codecs_test.dart` checks that the media library offers and accepts only what calls
+  encrypt. It needs no server.
 - `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,
   with a media server that shares its key and secret with the Null9 server.
 - `watch_share_test.dart` shares and watches with real pictures, in the call and outside it.
