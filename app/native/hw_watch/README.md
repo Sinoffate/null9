@@ -30,7 +30,8 @@ still do from inside is change the picture of their own stream, and use a hole i
 part of the driver. The filter makes the second one harder.
 
 The app believes nothing that comes back. It reads the size of a picture once and checks it,
-knows by itself where the picture is, and waits at most a second for an answer.
+knows by itself where the picture is, and waits at most a second for an answer, or three for the
+first one.
 
 ## The filter
 

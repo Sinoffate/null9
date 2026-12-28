@@ -18,7 +18,8 @@ namespace hw_watch {
 
 namespace {
 
-// A driver needs some time to load. After this, the processor takes over.
+// A driver needs some time to load, some of it for the first picture. After this, the
+// processor takes over.
 constexpr DWORD kStartPatience = 3000;
 constexpr DWORD kFramePatience = 1000;
 
@@ -186,7 +187,7 @@ class StreamImpl : public Stream {
     std::memcpy(shared_->frame, data, size);
     shared_->frame_size = static_cast<uint32_t>(size);
     if (!SetEvent(wake_program_.get())) return Finish(Answer::kFailed);
-    switch (Wait(kFramePatience)) {
+    switch (Wait(has_shown_ ? kFramePatience : kStartPatience)) {
       case Reply::kDone:
         break;
       case Reply::kNeedsKeyFrame:
@@ -206,6 +207,7 @@ class StreamImpl : public Stream {
       failure_ = "a wrong size";
       return Finish(Answer::kFailed);
     }
+    has_shown_ = true;
     view->width = width;
     view->height = height;
     view->stride = RowBytes(width);
@@ -313,6 +315,7 @@ class StreamImpl : public Stream {
   Handle job_;
   Handle process_;
   Answer last_ = Answer::kNeedsKeyFrame;
+  bool has_shown_ = false;
   std::string failure_;
 };
 

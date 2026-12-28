@@ -449,7 +449,7 @@ void CheckDamage(const Test& test) {
               counts[0], counts[1], counts[2], counts[3], programs,
               static_cast<long long>(longest.count()));
   Expect(counts[2] > 0, "some of the damage has to be refused");
-  Expect(longest < milliseconds(1500), "every answer has to come in time");
+  Expect(longest < milliseconds(3500), "every answer has to come in time");
 }
 
 void CheckWalls() {

@@ -83,14 +83,15 @@ class DecoderImpl : public Decoder {
  public:
   explicit DecoderImpl(Where where) {
     Check(MFStartup(MF_VERSION, MFSTARTUP_LITE), "MFStartup");
+    // Now, because loading it for the first time can take a second. And so that a computer where
+    // this doesn't work says so before the first frame.
+    MakeTransform();
     if (where == Where::kProcessor) return;
     device_ = FindCard();
     device_->GetImmediateContext(&context_);
     UINT reset_token = 0;
     Check(MFCreateDXGIDeviceManager(&reset_token, &manager_), "MFCreateDXGIDeviceManager");
     Check(manager_->ResetDevice(device_.Get(), reset_token), "ResetDevice");
-    // So that a computer where this doesn't work says so before the first frame.
-    MakeTransform();
   }
 
   void Decode(const SafeFrame& frame,
