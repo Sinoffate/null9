@@ -8,7 +8,7 @@ enum ShareEncoder {
   /// NVIDIA's own.
   nvenc,
 
-  /// The one that Windows or VA-API has for an AMD or Intel graphics card.
+  /// The one that Windows has for an AMD or Intel graphics card.
   card,
 
   processor,
@@ -52,7 +52,7 @@ class ShareSupport {
 
   /// Works it out from the operating system and its environment variables. With
   /// [hasSharePart], the program that shares under Wayland, encodes on the
-  /// graphics card there and on Windows, and takes streams is there.
+  /// graphics card under Windows and takes streams is there.
   factory ShareSupport.detect({
     required String operatingSystem,
     required Map<String, String> environment,
@@ -83,7 +83,6 @@ class ShareSupport {
           desktopOffers: isWayland && hasSharePart,
           sound: true,
           streams: hasSharePart,
-          encodesOnCard: isWayland && hasSharePart,
         );
       default:
         return const ShareSupport(screens: false, windows: false);

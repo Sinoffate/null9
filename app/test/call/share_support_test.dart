@@ -67,7 +67,6 @@ void main() {
     );
     expect(support.windows, isTrue);
     expect(support.desktopOffers, isTrue);
-    expect(support.encodesOnCard, isTrue);
   });
 
   test('the share part changes nothing under X11', () {
@@ -78,7 +77,6 @@ void main() {
     );
     expect(support.windows, isTrue);
     expect(support.desktopOffers, isFalse);
-    expect(support.encodesOnCard, isFalse);
   });
 
   test('OBS can stream where the share part is', () {

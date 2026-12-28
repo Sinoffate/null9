@@ -2,8 +2,8 @@
 
 Encodes H.264 with the graphics card, so that a share leaves the processor to the game or work
 that is shown ([#27](https://github.com/Sinoffate/null9/issues/27)). The
-[share part](../../share_part/README.md) uses it, on Linux only under Wayland so far. Under
-X11, shares are encoded as VP8 on the processor.
+[share part](../../share_part/README.md) uses it on Windows. **It does not use the Linux part
+yet**, so there shares are encoded as VP8 on the processor.
 
 ## On Windows
 

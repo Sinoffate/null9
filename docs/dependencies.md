@@ -26,7 +26,7 @@ would warn us.
 | WebRTC, prebuilt by LiveKit | `webrtc-a6e4448` | BSD 3-Clause, plus the licences of its parts | Not checked yet | In the Rust kit. We check the hash of the download, which the kit's own build doesn't |
 | libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it |
 | str0m | 0.26.0 | MIT or Apache 2.0 | None found | Receives the stream from OBS in the share part, on this computer only. LiveKit's kit can't give us frames without decoding them |
-| cc | 1.2 | MIT or Apache 2.0 | None found | Builds the C++ files of the share part. LiveKit's kit already uses it. It runs only while building |
+| cc | 1.2 | MIT or Apache 2.0 | None found | Builds the C++ files of the share part on Windows. LiveKit's kit already uses it. It runs only while building |
 | str0m-rust-crypto | 0.7.0 | MIT or Apache 2.0 | None found | The encryption of that connection, from the RustCrypto project's libraries. It is not what keeps a call private. We change it a little, see below |
 | rcgen | 0.14.12 | MIT or Apache 2.0 | None found | Makes the certificate for that connection. Uses `ring`, which the Rust kit already brings in |
 | socket2 | 0.6 | MIT or Apache 2.0 | None found | On Windows, keeps other programs off the port for OBS. The Rust kit already uses it |
@@ -45,7 +45,7 @@ would warn us.
 | file_selector | 1.1.0 | BSD 3-Clause | Not in a database we could reach | The system's own windows for opening and saving a file, for sharing themes |
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
-| nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the share part |
+| nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the Windows share part |
 | libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |
 | Inno Setup | 6.7.1 | [Its own](https://jrsoftware.org/files/is/license.txt), any use allowed | Not in a database we could reach | Makes the Windows installer. Already on GitHub's build machine |
 | Microsoft Visual C++ runtime | The build machine's | Microsoft's, may be shipped with apps built by Visual Studio | Not checked yet | Three files that the Windows app needs and a new Windows lacks |

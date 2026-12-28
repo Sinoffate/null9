@@ -93,7 +93,7 @@ pub fn encoders() -> Vec<Encoder> {
     #[cfg(target_os = "windows")]
     return windows::encoders();
     #[cfg(target_os = "linux")]
-    return linux::encoders();
+    return vec![];
 }
 
 #[cfg(test)]

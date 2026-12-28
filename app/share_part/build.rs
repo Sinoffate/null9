@@ -1,5 +1,4 @@
-//! Builds what records sound, what captures on Windows, and what encodes on the graphics card.
-//! All of it is in C++.
+//! Builds what records sound, and what captures and encodes on Windows. Both are in C++.
 
 use std::path::Path;
 
@@ -10,8 +9,6 @@ fn main() {
     build_recorder(&native.join("share_sound"), is_windows);
     if is_windows {
         build_card(native);
-    } else {
-        build_linux_card(&native.join("hw_share"));
     }
 }
 
@@ -86,27 +83,4 @@ fn build_card(native: &Path) {
     ] {
         println!("cargo::rustc-link-lib={library}");
     }
-}
-
-fn build_linux_card(hw: &Path) {
-    let ours = Path::new("src/capture/linux");
-    for folder in [hw, ours] {
-        println!("cargo::rerun-if-changed={}", folder.display());
-    }
-    let linux = hw.join("linux");
-    // As in its CMakeLists.txt. The kit has the headers of VA-API for itself.
-    let mut build = cc::Build::new();
-    build
-        .cpp(true)
-        .std("c++17")
-        .include(&linux)
-        .files(["h264_headers.cc", "nvenc.cc", "vaapi.cc"].map(|name| linux.join(name)))
-        .file(ours.join("card.cc"))
-        .warnings(true)
-        .extra_warnings(true)
-        .warnings_into_errors(true);
-    for folder in ["kit/nvenc", "kit/va"] {
-        build.flag("-isystem").flag(folder);
-    }
-    build.compile("null9_card");
 }
