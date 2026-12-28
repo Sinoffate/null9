@@ -132,8 +132,10 @@ shows a name on a dark and on a light theme. The role that everyone has cannot h
 
 ![Choosing how long a timeout lasts](desktop-time-out.png)
 
-- "Volume for you" changes only what the viewer hears. "Mute for everyone" is kept apart
-  from it and named so that nobody mixes them up.
+- "Volume for you" is a slider in the menu itself, and changes only what the viewer hears.
+  The menu also opens with a right click or a long press on the person, in the call and in
+  the list of channels. "Mute for everyone" is kept apart from it and named so that nobody
+  mixes them up.
 - "Move to a voice channel" lists the channels where the viewer may move people. If the
   person may not join the chosen one, the server refuses and nobody is moved.
 - Only someone who could give a timeout can end it.

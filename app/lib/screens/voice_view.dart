@@ -7,7 +7,6 @@ import '../call/call_key_link.dart';
 import '../call/call_service.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/parts.dart' show Muted, attempt;
-import '../permissions/person_menu.dart';
 import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../profiles/person_picture.dart';
@@ -21,6 +20,7 @@ import '../theme/palette.dart';
 import '../ui/device_picker.dart';
 import 'call_bar.dart' show MicrophoneSign, canShare;
 import 'call_errors.dart';
+import 'caller_menu.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
@@ -648,73 +648,69 @@ class _Person extends StatelessWidget {
           style: TextStyle(fontSize: 14, color: palette.muted),
         ),
     ];
-    final menu = person.isMe
-        ? null
-        : PersonMenu(
-            session: session,
-            userId: person.userId,
-            call: channel,
-            before: [
-              if (hasKeys && trust != DeviceTrust.verified)
-                MenuItemButton(
-                  leadingIcon: TrustIcon(
-                    trust,
-                    place: SignPlace.window,
-                    size: 24,
-                  ),
-                  onPressed: trust.isWarning || checks.checkOf(person) != null
-                      ? () => lookAt(context, person)
-                      : null,
-                  child: Text(
-                    trust.isWarning ? 'Look closer' : 'Compare codes',
-                  ),
-                ),
-              MenuItemButton(
-                leadingIcon: Icon(
-                  person.volume == 0
-                      ? Icons.volume_off_outlined
-                      : Icons.volume_up_outlined,
-                ),
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (_) =>
-                      _VolumeDialog(person: person, volumes: volumes),
-                ),
-                child: const Text('Volume for you'),
-              ),
-            ],
-          );
-    if (isTile) {
-      return Container(
-        decoration: BoxDecoration(
-          color: palette.panel,
-          borderRadius: palette.corners,
+    final before = [
+      if (hasKeys && trust != DeviceTrust.verified)
+        MenuItemButton(
+          leadingIcon: TrustIcon(trust, place: SignPlace.window, size: 24),
+          onPressed: trust.isWarning || checks.checkOf(person) != null
+              ? () => lookAt(context, person)
+              : null,
+          child: Text(trust.isWarning ? 'Look closer' : 'Compare codes'),
         ),
-        child: Stack(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(child: picture),
-                  const SizedBox(height: 4),
-                  ...words,
-                  Center(
-                    child: WatchButton(
-                      session: session,
-                      channelId: channel.id,
-                      userId: person.userId,
-                    ),
+    ];
+    Widget place(Widget? menu) => isTile
+        ? _tile(context, picture, words, menu)
+        : _row(picture, words, menu);
+    if (person.isMe) return place(null);
+    return CallerMenu.withButton(
+      session: session,
+      userId: person.userId,
+      channel: channel,
+      volumes: volumes,
+      before: before,
+      builder: place,
+    );
+  }
+
+  Widget _tile(
+    BuildContext context,
+    Widget picture,
+    List<Widget> words,
+    Widget? menu,
+  ) {
+    final palette = context.palette;
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.panel,
+        borderRadius: palette.corners,
+      ),
+      child: Stack(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 14, 10, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(child: picture),
+                const SizedBox(height: 4),
+                ...words,
+                Center(
+                  child: WatchButton(
+                    session: session,
+                    channelId: channel.id,
+                    userId: person.userId,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            if (menu != null) Positioned(top: 2, right: 2, child: menu),
-          ],
-        ),
-      );
-    }
+          ),
+          if (menu != null) Positioned(top: 2, right: 2, child: menu),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(Widget picture, List<Widget> words, Widget? menu) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -735,67 +731,6 @@ class _Person extends StatelessWidget {
           ?menu,
         ],
       ),
-    );
-  }
-}
-
-class _VolumeDialog extends StatefulWidget {
-  const _VolumeDialog({required this.person, required this.volumes});
-
-  final CallPerson person;
-  final CallVolumes volumes;
-
-  @override
-  State<_VolumeDialog> createState() => _VolumeDialogState();
-}
-
-class _VolumeDialogState extends State<_VolumeDialog> {
-  void _change(double volume) =>
-      setState(() => widget.volumes.change(widget.person, volume));
-
-  void _keep() => widget.volumes.keep(widget.person);
-
-  @override
-  Widget build(BuildContext context) {
-    final volume = widget.volumes.of(widget.person);
-    final text = '${(volume * 100).round()}%';
-    return AlertDialog(
-      title: Text('Volume of ${widget.person.name}'),
-      scrollable: true,
-      content: SizedBox(
-        width: 360,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('This changes only what you hear, in every call.'),
-            Slider(
-              value: volume,
-              max: CallVolumes.loudest,
-              divisions: 20,
-              label: text,
-              semanticFormatterCallback: (value) => '${(value * 100).round()}%',
-              onChanged: _change,
-              onChangeEnd: (_) => _keep(),
-            ),
-            Text(text, textAlign: TextAlign.center),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: volume == 1
-              ? null
-              : () {
-                  _change(1);
-                  _keep();
-                },
-          child: const Text('Back to normal'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Done'),
-        ),
-      ],
     );
   }
 }

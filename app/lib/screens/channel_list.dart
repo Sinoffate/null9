@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -16,13 +15,16 @@ import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
+import '../state/call_volumes.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'arrange_channels.dart';
+import 'caller_menu.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
 import 'parts.dart' show flatIconButton, hasLargeText;
 import 'channel_settings.dart';
+import 'menu_gestures.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
 import 'trust_sign.dart';
@@ -67,6 +69,7 @@ class ChannelList extends StatefulWidget {
   const ChannelList({
     super.key,
     required this.session,
+    required this.volumes,
     required this.onSelected,
     required this.onShown,
     required this.onThreads,
@@ -80,6 +83,7 @@ class ChannelList extends StatefulWidget {
   });
 
   final Session session;
+  final CallVolumes volumes;
 
   /// Called when a channel is clicked, which joins the call in a voice channel.
   final void Function(Channel channel) onSelected;
@@ -422,12 +426,15 @@ class _ChannelListState extends State<ChannelList> {
               ),
               for (final (id, name, caller) in _callersOf(channel))
                 ListenableBuilder(
+                  // An open menu stays with its person when others come and go.
+                  key: ValueKey(id),
                   listenable: Listenable.merge([
                     session.codeChecks,
                     session.talking,
                   ]),
                   builder: (_, _) => _CallerRow(
                     session: session,
+                    volumes: widget.volumes,
                     id: id,
                     name: name,
                     colour: palette.roleOnList(session.colourRoleOf(id)?.color),
@@ -824,6 +831,7 @@ typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
 class _CallerRow extends StatelessWidget {
   const _CallerRow({
     required this.session,
+    required this.volumes,
     required this.id,
     required this.name,
     required this.colour,
@@ -834,6 +842,7 @@ class _CallerRow extends StatelessWidget {
   });
 
   final Session session;
+  final CallVolumes volumes;
   final String id;
   final String name;
 
@@ -847,7 +856,21 @@ class _CallerRow extends StatelessWidget {
   final _CallerSign? sign;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => id == session.account.id
+      ? _row(context)
+      : CallerMenu(
+          session: session,
+          userId: id,
+          channel: channel,
+          volumes: volumes,
+          child: Builder(
+            builder: (context) =>
+                _row(context, onOpen: MenuController.maybeOf(context)?.open),
+          ),
+        );
+
+  /// [onOpen] opens their menu for people who can't point at anything.
+  Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
     Widget sign(IconData icon) =>
@@ -863,6 +886,9 @@ class _CallerRow extends StatelessWidget {
         if (caller.isMuted) 'muted by a moderator',
         if (isLeaving) 'not yet removed',
       ].join(', '),
+      customSemanticsActions: {
+        CustomSemanticsAction(label: 'Options for $name'): ?onOpen,
+      },
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(35, 0, 8, 0),
@@ -1031,25 +1057,9 @@ class ActionMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (actions.isEmpty) return builder(context);
-    final child = GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      // The things that can be pressed have their own ways in.
-      excludeFromSemantics: true,
-      onSecondaryTapUp: (details) => _openAt(context, details.globalPosition),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        excludeFromSemantics: true,
-        // A mouse that waits before it drags opens nothing. It has a right button.
-        supportedDevices: {
-          for (final kind in PointerDeviceKind.values)
-            if (kind != PointerDeviceKind.mouse) kind,
-        },
-        onLongPressStart: (details) {
-          unawaited(Feedback.forLongPress(context));
-          unawaited(_openAt(context, details.globalPosition));
-        },
-        child: builder(context),
-      ),
+    final child = MenuGestures(
+      onOpen: (position) => _openAt(context, position),
+      child: builder(context),
     );
     if (!hasKeys) return child;
     return CallbackShortcuts(
