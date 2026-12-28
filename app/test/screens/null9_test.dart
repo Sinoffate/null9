@@ -508,6 +508,92 @@ void main() {
       expect(box.focusNode!.hasFocus, isTrue);
     });
 
+    group('mentions', () {
+      Finder list() => find.bySemanticsLabel('People to mention');
+      String written(WidgetTester tester) =>
+          tester.widget<TextField>(find.byType(TextField)).controller!.text;
+      setUp(
+        () => api.memberList = const [
+          Member(id: 'ann', username: 'ann', displayName: 'Ann'),
+          Member(id: benId, username: 'ben', displayName: 'Ben'),
+          Member(id: 'u-3', username: 'bea', displayName: 'Bea'),
+          Member(id: 'u-4', username: 'bo', displayName: 'Hidden Bo'),
+        ],
+      );
+
+      _testDesktop('offers names after an @, and adds the chosen one', (
+        tester,
+      ) async {
+        api.viewerIds['netcode'] = {'ann', benId, 'u-3'};
+        await open(tester);
+        await tester.enterText(find.byType(TextField), 'Hi @');
+        await tester.pumpAndSettle();
+        expect(list(), findsOneWidget);
+        expect(find.text('@ben'), findsOneWidget);
+        // Neither oneself nor who can't see the channel.
+        expect(find.text('@ann'), findsNothing);
+        expect(find.text('@bo'), findsNothing);
+
+        await tester.enterText(find.byType(TextField), 'Hi @b');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(api.posted, isEmpty);
+        expect(written(tester), 'Hi @ben ');
+        expect(list(), findsNothing);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(api.posted.single.body, 'Hi <@$benId>');
+        expect(message('Hi @Ben'), findsOneWidget);
+      });
+
+      _testDesktop('closes the names with Escape', (tester) async {
+        await open(tester);
+        await tester.enterText(find.byType(TextField), '@b');
+        await tester.pumpAndSettle();
+        expect(list(), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(list(), findsNothing);
+        await tester.enterText(find.byType(TextField), '@be');
+        await tester.pumpAndSettle();
+        expect(list(), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(api.posted.single.body, '@be');
+      });
+
+      testWidgets('takes a press on a phone', (tester) async {
+        await open(tester, size: _phone);
+        await tapOn(tester, find.text('netcode'));
+        await tester.tap(find.byType(TextField));
+        await tester.enterText(find.byType(TextField), '@be');
+        await tester.pumpAndSettle();
+        await tapOn(tester, find.text('@ben'));
+        expect(written(tester), '@ben ');
+        final box = tester.widget<TextField>(find.byType(TextField));
+        expect(box.focusNode!.hasFocus, isTrue);
+      });
+
+      _testDesktop('offers names while editing', (tester) async {
+        api.post('netcode', 'hello', by: 'ann');
+        await open(tester);
+        await tapOn(tester, find.byTooltip('Message options'));
+        await tapOn(tester, find.text('Edit'));
+        final box = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        );
+        await tester.enterText(box, 'hello @be');
+        await tester.pumpAndSettle();
+        expect(list(), findsOneWidget);
+        await tapOn(tester, find.text('@ben'));
+        await tapOn(tester, find.text('Save'));
+        expect(message('hello @Ben'), findsOneWidget);
+      });
+    });
+
     _testDesktop('keeps what was started when changing channel', (
       tester,
     ) async {

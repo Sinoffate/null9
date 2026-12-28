@@ -10,6 +10,8 @@ The first version of the app, for testing calls between a few people.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
+- Type @ to choose who to mention from a list, with the arrow keys and Enter or with a press.
+  You can also write a username or display name yourself, with or without capitals.
 - See who is typing in a channel or thread. If you don't want others to see when you are,
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of

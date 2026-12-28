@@ -329,12 +329,6 @@ class Session extends ChangeNotifier {
 
   int get memberCount => _members[_serverId]?.length ?? 0;
 
-  /// The id of the member called [username] on the server on screen.
-  String? idOf(String username) => _members[_serverId]?.values
-      .where((member) => member.username == username)
-      .firstOrNull
-      ?.id;
-
   String? usernameOf(String userId) => _members[_serverId]?[userId]?.username;
 
   void start() {
