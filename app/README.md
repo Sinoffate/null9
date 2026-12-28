@@ -331,6 +331,9 @@ with `null9-server create-admin ann` first.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
   picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
   the packets, which needs root and `iptables`.
+- `own_preview_test.dart` looks at the preview of one's own stream and share on the app's
+  screens. It needs the same as `watch_share_test.dart`, and X11 or Windows with a window
+  manager. `NULL9_TEST_HOLD=5` keeps each picture there for 5 seconds.
 - `obs_stream_test.dart` streams from a real OBS. It needs the same as `private_call_test.dart`, the
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when

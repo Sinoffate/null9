@@ -160,7 +160,7 @@ class _OwnPreviewState extends State<OwnPreview> {
                   child: Text(
                     isElsewhere
                         ? 'The preview is in its own window'
-                        : 'Preview, only for you',
+                        : 'Only you see this',
                     style: words,
                   ),
                 ),

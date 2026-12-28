@@ -18,6 +18,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/checks.rs` | What must be true before a picture may leave |
 | `src/recorder/` | What the computer plays, without the app, through [share_sound](../native/share_sound/README.md) |
 | `src/capture/` | Pictures of what the person chose |
+| `src/previews.rs` | Small ones for the person who shares, only while the app asks. They never hold up the share |
 | `src/capture/windows/` | The same on Windows, encoded on the graphics card if it can |
 | `src/process/` | Pipes, the port for OBS, and keeping other programs out of its memory, for each system |
 | `src/obs/door.rs` | Reads the web requests from OBS, and refuses all others |

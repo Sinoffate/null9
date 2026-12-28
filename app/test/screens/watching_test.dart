@@ -804,7 +804,7 @@ void main() {
       expect(picture, findsNothing);
       await tapOn(tester, button('Show preview'));
       expect(picture, findsOneWidget);
-      expect(find.text('Preview, only for you'), findsOneWidget);
+      expect(find.text('Only you see this'), findsOneWidget);
 
       // Nobody sees it while the app is minimized.
       for (final state in [
