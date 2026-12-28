@@ -26,9 +26,9 @@ music.
 
 ## Choices for a channel
 
-Opus is the only codec. Of the others, LiveKit's server passes on only the two telephone
-codecs (PCMU and PCMA), which carry sound up to 4 kHz. So a channel's `sound` has two
-parts, and `app/lib/call/voice_sound.dart` keeps both to what works, whatever the server says:
+Opus is the only codec. Of the others, LiveKit's server can pass on only the two telephone
+codecs (PCMU and PCMA), which carry sound up to 4 kHz, and the app accepts neither. So a
+channel's `sound` has two parts, and `app/lib/call/voice_sound.dart` keeps both to what works, whatever the server says:
 
 - **The bitrate**, from 32 to 256 kbps. At 256, a packet holds 640 bytes of sound, well
   below the largest that networks carry.

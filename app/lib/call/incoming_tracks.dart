@@ -6,6 +6,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart';
 import 'package:flutter_webrtc/src/native/rtc_peerconnection_impl.dart';
 
+import 'allowed_codecs.dart';
 import 'constant_bitrate.dart';
 import 'resending.dart';
 import 'steady_recording.dart';
@@ -114,7 +115,7 @@ class _Connection extends RTCPeerConnectionNative {
     Future<void> apply(String sdp) => super.setRemoteDescription(
       rtc.RTCSessionDescription(sdp, description.type),
     );
-    final named = withOwnNames(description.sdp ?? '', _id);
+    final named = withOwnNames(withAllowedCodecs(description.sdp ?? ''), _id);
     if (description.type != 'offer') {
       final own = (await getLocalDescription())?.sdp ?? '';
       final isOurs = _call.ownStereoTracks.contains;
@@ -228,9 +229,9 @@ class _Connection extends RTCPeerConnectionNative {
       throw StateError('Something would go out unencrypted.');
     }
     final offer = await super.createOffer(constraints ?? {});
-    if (!waitsForResentVoice) return offer;
+    final sdp = withAllowedCodecs(offer.sdp ?? '');
     return rtc.RTCSessionDescription(
-      withVoiceResending(offer.sdp ?? ''),
+      waitsForResentVoice ? withVoiceResending(sdp) : sdp,
       offer.type,
     );
   });
