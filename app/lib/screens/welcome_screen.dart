@@ -5,6 +5,7 @@ import '../api/null9_api.dart';
 import '../api/server_address.dart';
 import '../state/app_model.dart';
 import '../theme/palette.dart';
+import '../two_factor/two_factor_dialogs.dart';
 import '../updates/update_question.dart';
 import '../updates/updates_view.dart';
 import 'host_panel.dart';
@@ -69,7 +70,8 @@ class WelcomeScreen extends StatelessWidget {
 
 /// Making an account takes two steps, because only the invite says which server to ask who
 /// runs it. A server without accounts leads to [setUp] instead, from either way in.
-enum _Step { signIn, invite, register, setUp }
+/// An account with two-factor sign-in also asks for a [code].
+enum _Step { signIn, code, invite, register, setUp }
 
 class _Form extends StatefulWidget {
   const _Form({required this.app});
@@ -84,6 +86,7 @@ class _FormState extends State<_Form> {
   final _address = TextEditingController();
   final _invite = TextEditingController();
   final _code = TextEditingController();
+  final _secondStep = TextEditingController();
   final _displayName = TextEditingController();
   final _username = TextEditingController();
   final _password = TextEditingController();
@@ -106,6 +109,7 @@ class _FormState extends State<_Form> {
       _address,
       _invite,
       _code,
+      _secondStep,
       _displayName,
       _username,
       _password,
@@ -136,6 +140,13 @@ class _FormState extends State<_Form> {
               password: _password.text,
             );
           }
+        case _Step.code:
+          await widget.app.signIn(
+            ServerAddress.parse(_address.text),
+            username: username,
+            password: _password.text,
+            code: _secondStep.text,
+          );
         case _Step.invite:
           final invitation = Invitation.parse(_invite.text);
           _host = await widget.app.about(invitation.address);
@@ -172,7 +183,16 @@ class _FormState extends State<_Form> {
     } on FormatException catch (error) {
       _problem = error.message;
     } on ApiException catch (error) {
-      _problem = error.message;
+      _problem = _step == _Step.code ? explainCode(error) : error.message;
+      if (error.problem == ApiProblem.codeNeeded) {
+        // The first time, that is not a problem.
+        if (_step == _Step.signIn) _problem = null;
+        _secondStep.clear();
+        _step = _Step.code;
+      } else if (_step == _Step.code && error.problem == ApiProblem.signedOut) {
+        // The password was changed in the meantime.
+        _step = _Step.signIn;
+      }
       if (_step == _Step.setUp && error.problem == ApiProblem.conflict) {
         // Someone else was first, so this one has to sign in like everybody.
         _address.text = '$_newServer';
@@ -277,6 +297,13 @@ class _FormState extends State<_Form> {
         'I have an invite',
         _Step.invite,
       ),
+      _Step.code => (
+        'Enter your code',
+        'Sign in',
+        'Signing in…',
+        'Back',
+        _Step.signIn,
+      ),
       _Step.invite => (
         'Use an invite',
         'Continue',
@@ -299,7 +326,7 @@ class _FormState extends State<_Form> {
         _cameFrom,
       ),
     };
-    final isSecondStep = _step == _Step.register || _step == _Step.setUp;
+    final isSecondStep = _step != _Step.signIn && _step != _Step.invite;
     return PopScope(
       canPop: !isSecondStep,
       onPopInvokedWithResult: (didPop, _) {
@@ -333,6 +360,24 @@ class _FormState extends State<_Form> {
                 'Null9 contacts the server in the invite when you continue.',
                 style: small,
               ),
+            ] else if (_step == _Step.code) ...[
+              Text(
+                'Two-factor sign-in is on for ${_username.text.trim().toLowerCase()} '
+                'on ${_address.text.trim()}.',
+                style: const TextStyle(fontSize: 16, height: 1.5),
+              ),
+              CodeField(
+                controller: _secondStep,
+                isEnabled: !_isBusy,
+                autofocus: true,
+                onSubmitted: _enter,
+              ),
+              ...problem,
+              Text(
+                'Lost both? The person who runs the server can turn it off for '
+                'you.',
+                style: small,
+              ),
             ] else ...[
               if (_step == _Step.register)
                 HostPanel(info: _host, joining: '${_invitation!.address}'),
@@ -359,7 +404,7 @@ class _FormState extends State<_Form> {
                 ),
               ],
             ),
-            if (_step != _Step.invite)
+            if (_step != _Step.invite && _step != _Step.code)
               Text(
                 _step == _Step.setUp
                     ? 'You run this server, so you can read its text messages and '

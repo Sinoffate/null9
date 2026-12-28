@@ -36,18 +36,22 @@ pub struct TestServer {
 
 impl TestServer {
     pub async fn start(db: PgPool) -> Self {
-        Self::start_with(db, 200_000, NO_MEDIA).await
+        Self::start_with(db, 200_000, NO_MEDIA, true).await
+    }
+
+    pub async fn start_without_two_factor_key(db: PgPool) -> Self {
+        Self::start_with(db, 200_000, NO_MEDIA, false).await
     }
 
     pub async fn start_with_space(db: PgPool, max_file_bytes: i64) -> Self {
-        Self::start_with(db, max_file_bytes, NO_MEDIA).await
+        Self::start_with(db, max_file_bytes, NO_MEDIA, true).await
     }
 
     pub async fn start_with_media(db: PgPool, url: &str) -> Self {
-        Self::start_with(db, 200_000, url).await
+        Self::start_with(db, 200_000, url, true).await
     }
 
-    async fn start_with(db: PgPool, max_file_bytes: i64, url: &str) -> Self {
+    async fn start_with(db: PgPool, max_file_bytes: i64, url: &str, two_factor: bool) -> Self {
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {
             listen: ([127, 0, 0, 1], 0).into(),
@@ -71,6 +75,7 @@ impl TestServer {
                 ..Default::default()
             },
             setup_code: Code::choose(SETUP_CODE),
+            two_factor_key: two_factor.then_some([8; 32]),
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();

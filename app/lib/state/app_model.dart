@@ -102,9 +102,10 @@ class AppModel extends ChangeNotifier {
     ServerAddress address, {
     required String username,
     required String password,
+    String? code,
   }) => _enter(
     address,
-    (api) => api.signIn(username: username, password: password),
+    (api) => api.signIn(username: username, password: password, code: code),
   );
 
   /// Makes the first account on the new server at [address].

@@ -14,6 +14,7 @@ would warn us.
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
 | markdown | 7.4.0 | BSD 3-Clause | None found on pub.dev | Reads the formatting in messages. By the Dart team. Our code picks the rules, so its HTML, images and link definitions stay off |
+| qr (Dart) | 4.0.1 | BSD 3-Clause | Not in a database we could reach | Works out the squares of a QR code, for authenticator apps. We draw them. It contacts nobody and needs only `meta` |
 | url_launcher | 6.3.3 | BSD 3-Clause | None found on pub.dev | Opens a clicked link in the browser. By the Flutter team. Only `openInBrowser` may call it |
 | connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
 | dbus (Dart) | 0.8.1 | MPL 2.0 | Not in a database we could reach | Talks to the Linux desktop for push to talk under Wayland. The Flutter kit already uses it |
@@ -56,6 +57,8 @@ would warn us.
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
 | flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
+| totp-rs | 6.0.0 | MIT | None found | Checks codes from authenticator apps, on the server. Brings in `base32` (MIT or Apache 2.0) and `constant_time_eq` (CC0, MIT-0 or Apache 2.0) |
+| chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
 | emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |

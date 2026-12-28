@@ -9,6 +9,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
 
@@ -192,9 +193,75 @@ class FakeNull9Api implements Null9Api {
   Future<SignedIn> signIn({
     required String username,
     required String password,
+    String? code,
   }) async {
     _check('sign in $username');
+    if (twoFactorOn) _checkCode(code);
     return SignedIn(account, 'token-of-$username');
+  }
+
+  /// The second step at sign-in. This code is always right.
+  bool twoFactorOn = false;
+  static const rightCode = '123456';
+  static const recoveryCodeList = [
+    'abcd-efgh-2345-mnop',
+    'bcde-fghi-3456-nopq',
+  ];
+  int recoveryCodesLeft = 8;
+
+  /// Thrown for the requests about the second step only.
+  ApiException? twoFactorFailure;
+
+  void _checkCode(String? code) {
+    if (twoFactorFailure case final failure?) throw failure;
+    if (code == null) {
+      throw const ApiException(ApiProblem.codeNeeded, 'Update Null9.');
+    }
+    if (code != rightCode) {
+      throw const ApiException(ApiProblem.codeWrong, 'Wrong code.');
+    }
+  }
+
+  @override
+  Future<TwoFactorStatus> twoFactor() async {
+    if (twoFactorFailure case final failure?) throw failure;
+    return TwoFactorStatus(
+      isAvailable: true,
+      isOn: twoFactorOn,
+      recoveryCodesLeft: twoFactorOn ? recoveryCodesLeft : 0,
+    );
+  }
+
+  @override
+  Future<AuthenticatorKey> startTwoFactor(String password) async {
+    _check('start two-factor with $password');
+    return AuthenticatorKey('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567');
+  }
+
+  @override
+  Future<List<String>> confirmTwoFactor(
+    String code, {
+    required bool signOutOthers,
+  }) async {
+    _check('confirm two-factor with $code, others out: $signOutOthers');
+    _checkCode(code);
+    twoFactorOn = true;
+    return recoveryCodeList;
+  }
+
+  @override
+  Future<List<String>> newRecoveryCodes(String password, String code) async {
+    _check('new recovery codes with $password and $code');
+    _checkCode(code);
+    recoveryCodesLeft = 8;
+    return recoveryCodeList;
+  }
+
+  @override
+  Future<void> turnOffTwoFactor(String password, String code) async {
+    _check('turn off two-factor with $password and $code');
+    _checkCode(code);
+    twoFactorOn = false;
   }
 
   @override

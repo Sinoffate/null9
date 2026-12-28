@@ -17,3 +17,4 @@ decision, and what follows from it.
 | [0007](0007-deleted-accounts-leave-no-stand-in.md) | Leave no stand-in for a deleted account | Accepted |
 | [0008](0008-saved-device-key-and-person-code.md) | Fix the saved device key and the person code | Proposed |
 | [0009](0009-test-versions.md) | Publish test versions that people get in the app | Accepted |
+| [0010](0010-second-step-at-sign-in.md) | Offer codes from any authenticator app as a second step | Proposed |

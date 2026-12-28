@@ -180,14 +180,17 @@ expect "joining needs a token" 401 "https://$site/rtc/validate?access_token=not-
 keys_before=$(cat secrets/livekit-keys.yaml)
 signing_key=$(cat secrets/call-signing-key)
 setup_code=$(cat secrets/setup-code)
+two_factor_key=$(cat secrets/two-factor-key)
 if ./setup.sh localhost | grep -q "$setup_code" || [ "$setup_code" != "$(cat secrets/setup-code)" ] ||
-    [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ] || [ "$signing_key" != "$(cat secrets/call-signing-key)" ]; then
+    [ "$keys_before" != "$(cat secrets/livekit-keys.yaml)" ] || [ "$signing_key" != "$(cat secrets/call-signing-key)" ] ||
+    [ "$two_factor_key" != "$(cat secrets/two-factor-key)" ]; then
     echo "FAIL: setup.sh replaced the keys" >&2
     exit 1
 fi
 echo "ok: running setup again keeps the keys"
 
-# As on a server from before calls had a signing key and setup had a code.
+# As on a server from before each of these was there.
+mv secrets/two-factor-key "$work/two-factor-key"
 mv secrets/call-signing-key "$work/signing-key"
 mv secrets/setup-code "$work/setup-code"
 if ./setup.sh localhost | grep -q 'setup code' || [ ! -s secrets/setup-code ]; then
@@ -208,6 +211,18 @@ if docker compose logs server | grep -q 'NULL9_CALL_SIGNING_KEY'; then
     exit 1
 fi
 echo "ok: the server gets a signing key for calls, and setup adds a missing one"
+
+if ! grep -Eqx '[0-9a-f]{64}' secrets/two-factor-key || cmp -s secrets/two-factor-key "$work/two-factor-key" ||
+    [ "$(stat -c '%a %u' secrets/two-factor-key)" != "600 $(stat -c %u secrets/livekit-keys.yaml)" ]; then
+    echo "FAIL: setup.sh did not add a private key for two-factor sign-in to an older server" >&2
+    exit 1
+fi
+mv "$work/two-factor-key" secrets/two-factor-key
+if docker compose logs server | grep -q 'NULL9_TWO_FACTOR_KEY'; then
+    echo "FAIL: the server did not get its key for two-factor sign-in" >&2
+    exit 1
+fi
+echo "ok: the server gets a key for two-factor sign-in, and setup adds a missing one"
 
 password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
 set_up() {

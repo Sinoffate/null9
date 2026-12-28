@@ -65,6 +65,8 @@ starts alongside step 2.
   ([#100](https://github.com/Sinoffate/null9/issues/100)), signed releases
   ([#102](https://github.com/Sinoffate/null9/issues/102)) and installing updates from the app
   ([#103](https://github.com/Sinoffate/null9/issues/103)).
+- **Signing in:** an optional second step, with a code from any authenticator app
+  ([#377](https://github.com/Sinoffate/null9/issues/377)).
 - **Privacy:** deleting an account ([#168](https://github.com/Sinoffate/null9/issues/168)), and
   showing who runs a server and its youngest age before someone joins
   ([#169](https://github.com/Sinoffate/null9/issues/169)). [Children's privacy](childrens-privacy.md)
@@ -122,7 +124,6 @@ The [plan](plans/step-4-gaming-voice.md) says who builds what, and in which orde
 Simple server installer, server updates, backups, load tests and an outside security
 review. Check the Null9 name for trademarks, domains and app stores.
 
-- A second sign-in step for accounts
 - Slow mode, spam limits and word filters for channels
 - Reporting messages, files and people, to moderators or whoever runs the server
   ([#171](https://github.com/Sinoffate/null9/issues/171))
