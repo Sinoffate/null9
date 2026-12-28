@@ -28,6 +28,8 @@ env:
   FLUTTER_COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
   # The version that flutter_webrtc in app/pubspec.lock asks for.
   WEBRTC_VERSION: m150.7871.10
+  # Our build of it. The hashes below are those in app/native/webrtc/built.json.
+  WEBRTC_RELEASE: webrtc-m150.7871.10-1
 
 defaults:
   run:
@@ -94,13 +96,13 @@ jobs:
             command: flutter build linux --release
             output: out/null9-linux-x64.tar.gz
             webrtc: linux-x64
-            webrtc_sha256: 74472289b318d4302ac70ab6d1a55ae051b6914dac13935fd7a63954c3f407ab
+            webrtc_sha256: ff6578a8c8045ef23ab686616293e90aee66b86833488eac9bafe7d9fd33ebf7
           - name: Windows
             os: windows-2025
             command: flutter build windows --release
             output: out/null9-windows-x64.exe
             webrtc: win-x64
-            webrtc_sha256: 07bbc368878aa79b4e1dc30f94f6184f34ce6d9b7bec48452b0850221be98120
+            webrtc_sha256: 5466c4cb5969b9cf5449106256f272035a916956d8d7f4ab81f7c23eed690471
           - name: Android
             os: ubuntu-24.04
             command: flutter build apk --release
@@ -176,7 +178,8 @@ jobs:
         if: matrix.name == 'Windows'
         working-directory: app
         run: flutter test test/sounds test/activity test/call/windows_microphone_test.dart
-      # It encrypts the calls, and flutter_webrtc would download it without checking it.
+      # It encrypts the calls, and flutter_webrtc would download another one without checking it.
+      # app/native/webrtc/README.md says why we make our own.
       # Android's copy is checked by app/android/gradle/verification-metadata.xml.
       - name: Get the WebRTC library
         if: matrix.webrtc
@@ -184,11 +187,11 @@ jobs:
           package=$(jq -r '.packages[] | select(.name == "flutter_webrtc").rootUri' \
             app/.dart_tool/package_config.json | tr -d '\r' | sed -E 's#^file://(/[A-Za-z]:)?#\1#; s#^/([A-Za-z]:)#\1#')
           if ! grep -Eq "^binary_version *= *$WEBRTC_VERSION" "$package/third_party/libwebrtc_version.ini"; then
-            echo "::error::flutter_webrtc now wants another WebRTC version. Update WEBRTC_VERSION and the hashes."
+            echo "::error::flutter_webrtc now wants another WebRTC version. Make a new build of it, as app/native/webrtc/README.md says."
             exit 1
           fi
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 8 --retry-all-errors -o webrtc.zip "https://github.com/webrtc-sdk/webrtc-build/releases/download/$WEBRTC_VERSION/libwebrtc-${{ matrix.webrtc }}-release.zip"
+          curl -fsSL --retry 8 --retry-all-errors -o webrtc.zip "https://github.com/Sinoffate/null9/releases/download/$WEBRTC_RELEASE/libwebrtc-${{ matrix.webrtc }}-release.zip"
           echo "${{ matrix.webrtc_sha256 }}  webrtc.zip" | sha256sum --check
           mkdir webrtc
           cd webrtc
@@ -272,6 +275,7 @@ jobs:
         run: |
           app=app/build/windows/x64/runner/Release
           test -f "$app/null9-share.exe"
+          test -f "$app/null9-decode.exe"
           # The app needs these from Microsoft, and a new Windows does not have them.
           runtime=$(printf '%s\n' "/c/Program Files"*"/Microsoft Visual Studio"/*/*/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT | sort -V | tail -1)
           cp "$runtime"/{msvcp140,vcruntime140,vcruntime140_1}.dll "$app/"

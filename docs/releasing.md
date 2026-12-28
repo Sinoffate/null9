@@ -78,9 +78,10 @@ Never copy a `.key` or `.p12` file, or a password, to GitHub, a chat or a cloud 
 Put the other drive away now. Use these keys for nothing else.
 
 In the repository's settings, add a tag rule that lets only you create, change or delete
-tags such as `0.3.0`. A tag starts a release. Let the rule cover all tags, but add a target
-of the kind **Exclude by pattern** with `*-test.*`. Otherwise GitHub can't publish
-[test versions](#test-versions).
+tags such as `0.3.0`. A tag starts a release. Let the rule cover all tags, but add two targets
+of the kind **Exclude by pattern**: `*-test.*` and `webrtc-*`. Otherwise GitHub can't publish
+[test versions](#test-versions) and [our media library](../app/native/webrtc/README.md). The app
+builds check the hash of that library, so nobody can swap it unnoticed.
 
 ## Release a version
 

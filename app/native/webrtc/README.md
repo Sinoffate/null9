@@ -29,7 +29,10 @@ Needed after a change to a patch, or for another version of `flutter_webrtc`.
 3. Put a new release name, the number of the run and both hashes into `built.json`, in the same
    pull request. A security engineer reviews all of it.
 4. After the merge, the same workflow checks the hashes and puts the files on a release of that
-   name. App builds can use them from then on.
+   name.
+5. Open a second pull request that puts the name and the hashes into
+   [app-builds.yml](../../../.github/workflows/app-builds.yml). Until then app builds keep the
+   old build.
 
 Two builds from the same commits don't have the same hash, because times and tool versions
 get into them. So `built.json` names the run that made the files, and its log shows how.
