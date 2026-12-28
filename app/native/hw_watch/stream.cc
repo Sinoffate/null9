@@ -256,7 +256,7 @@ class StreamImpl : public Stream {
     PROCESS_INFORMATION started = {};
     Must(CreateProcessW(path.c_str(), command.data(), nullptr, nullptr, TRUE,
                         CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT |
-                            CREATE_NO_WINDOW,
+                            DETACHED_PROCESS,
                         environment.data(), SystemFolder().c_str(), &start.StartupInfo,
                         &started),
          "CreateProcess");
