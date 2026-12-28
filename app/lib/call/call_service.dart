@@ -135,6 +135,11 @@ abstract interface class CallService {
   /// The picture of a [CallShare].
   Widget pictureOf(CallShare share);
 
+  /// Lets the person see what they share as it is captured, also while nobody watches. It
+  /// captures only as long as it is on screen, and has no sound. Null while they share nothing,
+  /// and where this is not possible.
+  Widget? get preview;
+
   /// Measures a [CallShare] while someone listens. It gives null while nothing goes over
   /// the network. Null instead of a stream where this device can't measure it.
   Stream<StreamDetails?>? detailsOf(CallShare share);

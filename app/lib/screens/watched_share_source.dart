@@ -25,6 +25,8 @@ class WatchedShareSource implements StreamSource {
   @override
   String get name => _opened.name;
   @override
+  String get title => screenTitle(name);
+  @override
   Listenable get changes => _watching.state;
 
   @override

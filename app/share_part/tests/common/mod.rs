@@ -6,10 +6,10 @@
 #![allow(dead_code)]
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -152,11 +152,45 @@ pub fn limits(height: u32) -> Value {
     json!({ "frame_rate": 30, "height": height, "kbps": 2000 })
 }
 
+/// A small picture of what is shared.
+pub struct Preview {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<u8>,
+}
+
+impl Preview {
+    /// The pixels after this line, if it is about a preview.
+    fn after(line: &str, output: &mut impl Read) -> Option<Self> {
+        let report: Value = serde_json::from_str(line).ok()?;
+        if report["is"] != "preview" {
+            return None;
+        }
+        let size = |name: &str| report[name].as_u64().unwrap() as u32;
+        let (width, height) = (size("width"), size("height"));
+        let mut pixels = vec![0; (width * height * 4) as usize];
+        output.read_exact(&mut pixels).unwrap();
+        Some(Self { width, height, pixels })
+    }
+
+    /// The mean of red, green, blue and the byte after them.
+    pub fn color(&self) -> [u64; 4] {
+        std::array::from_fn(|i| {
+            let all = self.pixels.iter().skip(i).step_by(4);
+            all.map(|byte| u64::from(*byte)).sum::<u64>() / u64::from(self.width * self.height)
+        })
+    }
+}
+
 /// The app's side of the pipes.
 pub struct App {
     pub part: Child,
     pub to_part: Option<ChildStdin>,
     from_part: mpsc::Receiver<String>,
+    /// They are not among the reports.
+    pub previews: mpsc::Receiver<Preview>,
+    /// While set, nothing is read from the share part.
+    pub is_frozen: Arc<AtomicBool>,
     pub reports: VecDeque<Value>,
     pub everything: Vec<String>,
     n: u64,
@@ -175,11 +209,20 @@ impl App {
     /// Starts a share part, whichever one this is.
     pub fn run(command: &mut Command) -> Self {
         let mut part = command.stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let output = BufReader::new(part.stdout.take().unwrap());
+        let mut output = BufReader::new(part.stdout.take().unwrap());
         let (to_test, from_part) = mpsc::channel();
+        let (shows, previews) = mpsc::channel();
+        let is_frozen = Arc::new(AtomicBool::new(false));
+        let waits = is_frozen.clone();
         thread::spawn(move || {
-            for line in output.lines().map_while(Result::ok) {
-                let _ = to_test.send(line);
+            while let Some(Ok(line)) = output.by_ref().lines().next() {
+                while waits.load(Relaxed) {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                let _ = match Preview::after(&line, &mut output) {
+                    Some(preview) => shows.send(preview).is_ok(),
+                    None => to_test.send(line).is_ok(),
+                };
             }
         });
         let to_part = part.stdin.take();
@@ -187,6 +230,8 @@ impl App {
             part,
             to_part,
             from_part,
+            previews,
+            is_frozen,
             reports: [].into(),
             everything: vec![],
             n: 0,
@@ -298,6 +343,16 @@ impl App {
             self.say(json!("alive"));
             sleep(Duration::from_secs(1)).await;
         }
+    }
+
+    /// Turns the previews on, waits a second, and turns them off. Gives what came.
+    pub async fn look(&mut self) -> Vec<Preview> {
+        self.say(json!({ "preview": true }));
+        self.wait(1).await;
+        self.say(json!({ "preview": false }));
+        // The last one can still be on its way.
+        self.wait(1).await;
+        self.previews.try_iter().collect()
     }
 
     /// How long until the process has ended.

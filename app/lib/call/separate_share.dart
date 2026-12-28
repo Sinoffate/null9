@@ -1,9 +1,12 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart' show ObjectKey, Widget;
+
 import 'call_access.dart';
 import 'call_service.dart';
 import 'media_keys.dart';
 import 'share_part.dart';
+import 'share_preview.dart';
 import 'share_support.dart';
 
 /// One share by a program of its own, from choosing to its end. See "Sharing from a
@@ -155,6 +158,12 @@ class SeparateShare {
       if (_keys == keys && !_isStopping) await _connect(keys);
     });
   }
+
+  /// Shows the person what it captures. Null before they have chosen something, and for a
+  /// stream, which OBS shows itself.
+  Widget? get preview => _isStream || _height == null || _isStopping
+      ? null
+      : PartPreview(key: ObjectKey(this), pictures: _part.previews);
 
   /// Leaves out all pictures of a stream, or goes on.
   void hold({required bool isHeld}) {

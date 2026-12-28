@@ -32,6 +32,7 @@ import 'separate_share.dart';
 import 'share_allowance.dart';
 import 'share_connection.dart';
 import 'share_part.dart';
+import 'share_preview.dart';
 import 'share_sound_sender.dart';
 import 'share_support.dart';
 import 'stream_sender.dart';
@@ -1729,6 +1730,13 @@ class LiveKitCallService implements CallService {
     }
     return VideoTrackRenderer(track, fit: VideoViewFit.contain);
   }
+
+  @override
+  Widget? get preview => switch ((_separateShare, _share)) {
+    (final share?, _) => share.preview,
+    (_, final track?) => previewOfScreen(track, shareSupport),
+    _ => null,
+  };
 
   RemoteTrackPublication<RemoteVideoTrack>? _incoming(CallShare share) => _room
       ?.remoteParticipants

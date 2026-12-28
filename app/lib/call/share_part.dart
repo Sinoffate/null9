@@ -5,6 +5,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'media_keys.dart';
+import 'share_preview.dart';
 import 'share_support.dart';
 
 /// The most that the program may send. Null [height] means as many lines as there are.
@@ -198,6 +199,10 @@ class SharePart implements KeyHolder {
   final Process _program;
   late final Timer _alive;
   final _heard = <int>[];
+
+  /// The picture whose pixels arrive now, and how many bytes are there.
+  PreviewPicture? _arriving;
+  int _arrived = 0;
   final _waiting = <int, ({Completer<void> done, Timer timer})>{};
   final _reports = StreamController<ShareReport>.broadcast();
   final _chosen = Completer<(int, int)?>();
@@ -217,6 +222,14 @@ class SharePart implements KeyHolder {
   WhyNoSound? _whyNoSound;
 
   Stream<ShareReport> get reports => _reports.stream;
+
+  /// Small pictures of what it captures, about ten a second. It makes them only while someone
+  /// listens. Not for [receive].
+  Stream<PreviewPicture> get previews => _previews.stream;
+  late final _previews = StreamController<PreviewPicture>.broadcast(
+    onListen: () => _say({'preview': true}),
+    onCancel: () => _say({'preview': false}),
+  );
 
   /// Completes once the program has ended.
   Future<ShareEnd> get ended => _ended.future;
@@ -347,7 +360,18 @@ class SharePart implements KeyHolder {
   }
 
   void _hear(List<int> bytes) {
-    for (final byte in bytes) {
+    for (var i = 0; i < bytes.length; i++) {
+      if (_arriving case final picture?) {
+        final count = min(bytes.length - i, picture.pixels.length - _arrived);
+        picture.pixels.setRange(_arrived, _arrived + count, bytes, i);
+        _arrived += count;
+        i += count - 1;
+        if (_arrived < picture.pixels.length) return;
+        _arriving = null;
+        if (!_previews.isClosed) _previews.add(picture);
+        continue;
+      }
+      final byte = bytes[i];
       if (byte != 0x0a) {
         _heard.add(byte);
         if (_heard.length <= _longestLine) continue;
@@ -407,6 +431,21 @@ class SharePart implements KeyHolder {
         if (why == null) return false;
         _whyNoSound = why;
         _reports.add(ShareReport.noSound);
+      case {
+            'is': 'preview',
+            'width': final int width,
+            'height': final int height,
+          }
+          when width > 0 &&
+              width <= PreviewPicture.mostWidth &&
+              height > 0 &&
+              height <= PreviewPicture.mostHeight:
+        _arriving = PreviewPicture(
+          width,
+          height,
+          Uint8List(width * height * 4),
+        );
+        _arrived = 0;
       case {'is': 'connected'}:
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:
@@ -461,5 +500,6 @@ class SharePart implements KeyHolder {
     }
     _waiting.clear();
     unawaited(_reports.close());
+    unawaited(_previews.close());
   }
 }

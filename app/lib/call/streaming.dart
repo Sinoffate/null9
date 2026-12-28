@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Widget;
 
 import 'call_access.dart';
 import 'call_service.dart';
@@ -40,6 +41,9 @@ abstract interface class Streaming {
   });
 
   Future<void> stop();
+
+  /// The same as [CallService.preview], for the stream.
+  Widget? get preview;
 
   /// Sets the server's limits, for this stream and later ones.
   Future<void> limit(ShareLimits limits);

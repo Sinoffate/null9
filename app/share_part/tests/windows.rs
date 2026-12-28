@@ -156,6 +156,14 @@ async fn shares_a_window_that_the_card_encodes() {
     let late = Viewer::join(&room, "late", &[(0, FIRST)]).await;
     late.sees_more().await;
 
+    let previews = app.look().await;
+    assert!(previews.len() >= 5, "{} in a second", previews.len());
+    for preview in &previews {
+        assert_eq!((preview.width, preview.height), (640, 360));
+        // The window is yellow.
+        assert_eq!(preview.color(), [200, 200, 0, 255]);
+    }
+
     app.say(json!({ "limit": limits(90) }));
     app.wait(2).await;
     friend.sees_more().await;
@@ -187,6 +195,9 @@ async fn shares_a_window_without_a_card() {
     friend.sees_more().await;
     assert_eq!(friend.size.load(Relaxed), 180);
     assert_eq!(watcher.right(), 0);
+    let previews = app.look().await;
+    assert!(previews.len() >= 5, "{} in a second", previews.len());
+    assert!(previews.iter().all(|one| (one.width, one.height) == (640, 360)));
 }
 
 #[test]

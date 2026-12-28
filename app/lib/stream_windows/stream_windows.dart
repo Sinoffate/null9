@@ -56,7 +56,7 @@ class StreamWindows extends ChangeNotifier {
     notifyListeners();
     try {
       final view = await system.open(
-        title: "${source.name}'s screen",
+        title: source.title,
         isFullScreen: isFullScreen,
       );
       if (_open[source.id] != window) {

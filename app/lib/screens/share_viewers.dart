@@ -7,6 +7,7 @@ import '../stream_details/stream_details_button.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart' show encoderName;
 import 'call_places.dart';
+import 'own_preview.dart';
 import 'trust_sign.dart';
 import 'trust_words.dart';
 import 'watch_parts.dart';
@@ -89,6 +90,7 @@ class OwnSharePanel extends StatelessWidget {
                   ),
               ],
             ),
+            OwnPreview(calls: session.calls),
             if (shareEncoder != null)
               Text(
                 'Encoder: ${encoderName(shareEncoder)}',

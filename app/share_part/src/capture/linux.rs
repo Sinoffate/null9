@@ -9,6 +9,7 @@ use livekit::webrtc::native::yuv_helper;
 use livekit::webrtc::prelude::I420Buffer;
 
 use super::{Picture, Show};
+use crate::previews::Previews;
 use crate::protocol::{Settings, Why};
 
 /// How long the capture may give no picture before we take it as ended. The media library
@@ -27,7 +28,7 @@ enum State {
 }
 
 impl super::Source for super::Desktop {
-    fn run(self, settings: &Settings, mut show: Show) -> Why {
+    fn run(self, settings: &Settings, mut show: Show, _: &Previews) -> Why {
         // This kind lets the desktop offer both screens and windows.
         let mut options = DesktopCapturerOptions::new(DesktopCaptureSourceType::Generic);
         options.set_include_cursor(settings.cursor);

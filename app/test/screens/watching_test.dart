@@ -792,6 +792,66 @@ void main() {
       expect(calls.isSharedWithSound, isFalse);
     });
 
+    _testDesktop('sees a preview once they want it', (tester) async {
+      final system = FakeWindows(tester);
+      await open(tester, windows: StreamWindows(system));
+      await start(tester, own());
+      // Nothing can be shown, as of a stream from OBS.
+      expect(button('Show preview'), findsNothing);
+      calls.preview = const Text('what I share');
+      await show(tester, [], own: own(viewers: [_device('tess')]));
+      final picture = find.text('what I share');
+      expect(picture, findsNothing);
+      await tapOn(tester, button('Show preview'));
+      expect(picture, findsOneWidget);
+      expect(find.text('Preview, only for you'), findsOneWidget);
+
+      // Nobody sees it while the app is minimized.
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(picture, findsNothing);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(picture, findsOneWidget);
+
+      // Only one of the two places shows it.
+      await tapOn(tester, find.byTooltip('Open the preview in its own window'));
+      expect(system.log, ['open What you share']);
+      expect(picture, findsOneWidget);
+      expect(find.text('The preview is in its own window'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Close the preview window'));
+      expect(system.opened, isEmpty);
+      expect(picture, findsOneWidget);
+
+      await tapOn(tester, find.byTooltip('Hide preview'));
+      expect(picture, findsNothing);
+      expect(button('Show preview'), findsOneWidget);
+    });
+
+    _testDesktop('loses the preview window with the share', (tester) async {
+      final system = FakeWindows(tester);
+      await open(tester, windows: StreamWindows(system));
+      calls.preview = const Text('what I share');
+      await start(tester, own());
+      await tapOn(tester, button('Show preview'));
+      await tapOn(tester, find.byTooltip('Open the preview in its own window'));
+      expect(system.opened, hasLength(1));
+      calls.preview = null;
+      await calls.stopShare();
+      await tester.pumpAndSettle();
+      expect(system.opened, isEmpty);
+    });
+
     _testDesktop('sees that the sound goes along', (tester) async {
       await open(tester);
       await start(tester, own());

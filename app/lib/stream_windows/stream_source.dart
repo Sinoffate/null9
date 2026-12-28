@@ -13,6 +13,9 @@ abstract interface class StreamSource {
   /// Who shares.
   String get name;
 
+  /// What its window and its picture are called.
+  String get title;
+
   /// Fires when anything below may have changed.
   Listenable get changes;
 
@@ -32,6 +35,9 @@ abstract interface class StreamSource {
   /// nothing.
   Widget? side({required VoidCallback onClose});
 }
+
+/// How the shared screen of someone is called.
+String screenTitle(String name) => "$name's screen";
 
 class StreamEnd {
   /// Everything that shows the stream closes at once.
@@ -55,6 +61,8 @@ class CallShareSource implements StreamSource {
   final String id;
   @override
   final String name;
+  @override
+  String get title => screenTitle(name);
 
   @override
   Listenable get changes => _calls.state;

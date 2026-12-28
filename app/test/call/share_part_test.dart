@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/share_part.dart';
+import 'package:null9/call/share_preview.dart';
 import 'package:null9/call/share_support.dart';
 
 import 'fake_program.dart';
@@ -159,6 +161,73 @@ void main() {
         expect(program.wasKilled, isTrue);
       });
     }
+  });
+
+  group('shows what it captures', () {
+    const head = {'is': 'preview', 'width': 2, 'height': 1};
+    // One of the bytes is the end of a line.
+    const pixels = [1, 2, 0x0a, 255, 4, 5, 6, 255];
+
+    test('only while someone looks', () {
+      run((time) {
+        List<Object?> asked() => program.commands;
+        final first = part.previews.listen((_) {});
+        final second = part.previews.listen((_) {});
+        time.flushMicrotasks();
+        expect(asked(), [
+          {'preview': true},
+        ]);
+        first.cancel();
+        time.flushMicrotasks();
+        expect(asked(), hasLength(1));
+        second.cancel();
+        time.flushMicrotasks();
+        expect(asked().last, {'preview': false});
+        part.previews.listen((_) {});
+        time.flushMicrotasks();
+        expect(asked().last, {'preview': true});
+      });
+    });
+
+    test('however the bytes arrive', () {
+      final all = [
+        for (var i = 0; i < 2; i++) ...[
+          ...utf8.encode('${jsonEncode(head)}\n'),
+          ...pixels,
+        ],
+        ...utf8.encode('${jsonEncode({'is': 'connected'})}\n'),
+      ];
+      for (final size in [1, 3, 7, all.length]) {
+        run((time) {
+          final pictures = <PreviewPicture>[];
+          final reports = <ShareReport>[];
+          part.previews.listen(pictures.add);
+          part.reports.listen(reports.add);
+          time.flushMicrotasks();
+          for (var i = 0; i < all.length; i += size) {
+            program.writeBytes(all.skip(i).take(size).toList());
+          }
+          time.flushMicrotasks();
+          expect(pictures, hasLength(2));
+          for (final one in pictures) {
+            expect((one.width, one.height), (2, 1));
+            expect(one.pixels, pixels);
+          }
+          expect(reports, [ShareReport.connected]);
+          expect(program.wasKilled, isFalse);
+        });
+      }
+    });
+
+    test('ends a program that sends one of a wrong size', () {
+      for (final (width, height) in [(0, 1), (1, -1), (961, 1), (1, 541)]) {
+        run((time) {
+          program.say({'is': 'preview', 'width': width, 'height': height});
+          time.flushMicrotasks();
+          expect(program.wasKilled, isTrue);
+        });
+      }
+    });
   });
 
   test('tells the program how to take a stream', () {
