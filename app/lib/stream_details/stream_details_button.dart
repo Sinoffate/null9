@@ -174,6 +174,11 @@ class _Numbers extends StatelessWidget {
     };
   }
 
+  static String _nameOf(StreamEncoder encoder) => switch (encoder) {
+    StreamEncoder.processor => 'Processor',
+    StreamEncoder.cardOrObs => 'Graphics card or OBS',
+  };
+
   @override
   Widget build(BuildContext context) {
     final StreamDetails(
@@ -212,14 +217,13 @@ class _Numbers extends StatelessWidget {
           ),
           if (held != null) ('Held back to play evenly', timeInWords(held)),
           ('Lost on the way', lost == null ? unknown : partInWords(lost)),
-          if (codec != null)
+          if (codec != null) ('Codec', codec),
+          if (details.theirEncoder case final encoder?)
+            ('$sharer encodes with', _nameOf(encoder)),
+          if (usesHardware != null)
             (
-              'Codec',
-              switch (usesHardware) {
-                true => '$codec, on graphics hardware',
-                false => '$codec, on the processor',
-                null => codec,
-              },
+              details.isMine ? 'You encode with' : 'You decode with',
+              usesHardware ? 'Graphics hardware' : 'Processor',
             ),
         ])
           DetailRow(name: name, value: value),

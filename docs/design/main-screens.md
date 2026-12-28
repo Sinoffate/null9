@@ -441,6 +441,9 @@ in the window, in full screen, and in the call panel of the person who shares.
 - The numbers are about the last 4 seconds. The app measures only while the panel is open.
 - It measures on this device and tells nobody. The panel shows no network addresses, and
   nothing about the connections of other people.
+- A viewer sees what each side works with: "Mako encodes with" and "You decode with". The
+  app of the viewer tells the first from the codec, so nothing more is sent. VP8 means the
+  processor. H.264 means a graphics card or OBS, and the codec can't tell those apart.
 - For the person who shares under Wayland, the panel shows the viewers but no numbers yet,
   because a program of its own sends that share.
 - A viewer can't see the losses between the person who shares and the server. So the panel
