@@ -326,7 +326,8 @@ delay and losses of the voice, and lowers the limit during the share when those 
   old key after someone was removed. The closed pipe covers a crashed app; this covers a
   frozen one.
 - **The share part stops by itself** if it hears nothing from the app for 4 seconds. So the
-  app says that it is still there every second.
+  app says that it is still there every second. It also stops if the app takes in nothing for
+  as long, because a preview picture fills the pipe, and then no answer gets through.
 - Each side checks the length and form of every message, and takes anything unknown as a
   reason to stop.
 

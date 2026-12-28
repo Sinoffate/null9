@@ -478,3 +478,22 @@ async fn a_slow_app_does_not_hold_up_the_share() {
     app.is_frozen.store(false, Relaxed);
     app.say(json!("alive"));
 }
+
+/// A preview fills the pipe, so the share part waits in the middle of it when the app freezes.
+#[tokio::test(flavor = "multi_thread")]
+async fn ends_when_the_app_freezes_during_a_preview() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    app.say(json!({ "preview": true }));
+    app.is_frozen.store(true, Relaxed);
+    sleep(Duration::from_millis(500)).await;
+    // The last that it hears. The answer has to wait for the preview.
+    app.write(json!("alive"));
+    let took = app.end();
+    assert!(took < Duration::from_secs(7), "{took:?}");
+    friend.sees_it_leave().await;
+}

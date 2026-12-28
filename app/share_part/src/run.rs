@@ -35,6 +35,7 @@ pub fn run(source: impl Source) -> ! {
     let (previews, pictures) = Previews::new();
     let session = Arc::new(Session {
         to_app: Mutex::new(to_app),
+        writes_since: Mutex::new(None),
         previews,
         runtime,
         share: OnceLock::new(),
@@ -46,12 +47,16 @@ pub fn run(source: impl Source) -> ! {
             shows.preview(&small);
         }
     });
+    let watches = session.clone();
+    thread::spawn(move || watches.end_if_nobody_reads());
     let why = session.follow(from_app, source);
     session.finish(why);
 }
 
 struct Session {
     to_app: Mutex<File>,
+    /// When we began to write what the app has not taken in yet.
+    writes_since: Mutex<Option<Instant>>,
     previews: Previews,
     runtime: Runtime,
     share: OnceLock<Share>,
@@ -76,11 +81,27 @@ impl Session {
         let mut line = serde_json::to_vec(report).unwrap_or_default();
         line.push(b'\n');
         let mut to_app = lock(&self.to_app);
+        *lock(&self.writes_since) = Some(Instant::now());
         let is_written = to_app.write_all(&line).and_then(|()| to_app.write_all(pixels)).is_ok();
+        *lock(&self.writes_since) = None;
         if !is_written || matches!(report, Report::Ended { .. }) {
             // The app has gone, or this was the last thing to say.
             process::end();
         }
+    }
+
+    /// Ends the share if the app reads nothing for as long as it may say nothing. A preview does
+    /// not fit in the pipe, so a frozen app leaves us waiting in the middle of one. Then
+    /// [`Session::follow`] can't confirm anything, and no longer notices the silence.
+    fn end_if_nobody_reads(self: &Arc<Self>) -> ! {
+        while lock(&self.writes_since).is_none_or(|since| since.elapsed() < SILENCE) {
+            thread::sleep(SILENCE / 16);
+        }
+        let session = self.clone();
+        thread::spawn(move || session.finish(None));
+        // Something else could be ending the share already, and wait to say why.
+        thread::sleep(GOODBYE * 2);
+        process::end();
     }
 
     /// Does what the app says. Returns why the share must end, or nothing if the app has
