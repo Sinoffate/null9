@@ -139,6 +139,7 @@ pub async fn close(
     for query in [
         "DELETE FROM invites WHERE created_by = $1",
         "DELETE FROM sessions WHERE user_id = $1",
+        "DELETE FROM two_factor WHERE user_id = $1",
         "DELETE FROM pictures WHERE user_id = $1",
         "DELETE FROM themes WHERE shared_by = $1",
         // No username can hold a bracket, so nobody can sign in with this or take it.

@@ -12,6 +12,7 @@ use crate::{
     files::wait_until_empty,
     profiles::picture,
     themes::{share, theme},
+    two_factor::turn_on,
 };
 
 /// The username of the person who goes, and a word in everything that they write or that
@@ -43,6 +44,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("messages.search", "follows the body"),
     ("overrides.user_id", "goes with the row"),
     ("pictures.user_id", "goes with the row, and the picture with it"),
+    ("recovery_codes.user_id", "goes with the row"),
     ("reactions.user_id", "goes with the row"),
     ("read_markers.user_id", "goes with the row"),
     ("sessions.device_name", "goes with the row"),
@@ -55,6 +57,7 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("timeouts.given_by", "emptied"),
     ("timeouts.reason", "goes with the timeout on them"),
     ("timeouts.user_id", "goes with the row"),
+    ("two_factor.user_id", "goes with the row"),
     ("users.about", "goes with the row"),
     ("users.display_name", "goes with the row"),
     ("users.id", "goes with the row"),
@@ -87,6 +90,7 @@ const OTHERS: &str = "
     pictures: id image
     reactions: message_id emoji created_at
     read_markers: channel_id seq
+    recovery_codes: code_hash
     removed_files: id
     roles: id server_id name position permissions color
     servers: id name owner_id last_event created_at screen_max_height screen_max_fps
@@ -98,6 +102,7 @@ const OTHERS: &str = "
     themes: id server_id created_at
     thread_follows: root_id seq
     timeouts: server_id created_at until
+    two_factor: sealed_key is_on last_step
     users: password_hash is_admin created_at do_not_disturb being_deleted accepts_whispers
 ";
 
@@ -170,6 +175,7 @@ async fn every_column_is_on_a_list(db: PgPool) {
 async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel: &str) {
     zan.patch("/me", json!({ "display_name": "Zanzibar", "about": "I am Zanzibar" })).await.ok(200);
     zan.set_picture(picture()).await.ok(200);
+    turn_on(zan).await;
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;

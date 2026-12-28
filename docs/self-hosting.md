@@ -217,6 +217,7 @@ this.
 | Read the logs | `docker compose logs` |
 | Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress). Give `setup.sh` everything you gave it the first time |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
+| Let in someone who lost their authenticator app and recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
 | Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 
@@ -326,11 +327,13 @@ won't restore a newer backup, `./clear-files.sh` deletes them. It asks first.
 Password changes, bans and removals made after the backup are undone, so repeat the ones
 that matter. Accounts that were deleted since are back as well: delete them again. If a backup can't be read, nothing changes.
 
-The keys in `deploy/secrets/` are not in the backup. Losing them is harmless,
-because `setup.sh` makes new ones. Anyone who has them can join any call as anyone,
+The keys in `deploy/secrets/` are not in the backup. Keep a copy of `secrets/two-factor-key`,
+apart from the backup: without it, people with two-factor sign-in need a recovery code to get
+in. To move to another machine, put it in `deploy/secrets/` there before you start the server.
+Losing the others is harmless, because `setup.sh` makes new ones. Anyone who has them can join any call as anyone,
 though call encryption is designed to keep the sound from them.
 
-To replace the keys, delete `deploy/secrets/`, then run `setup.sh` and
+To replace the other keys, delete everything in `deploy/secrets/` but `two-factor-key`, then run `setup.sh` and
 `docker compose up -d --force-recreate`. Everyone must join again.
 
 ## What runs

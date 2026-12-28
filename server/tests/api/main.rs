@@ -29,6 +29,7 @@ mod talking;
 mod temporary;
 mod themes;
 mod timeouts;
+mod two_factor;
 mod typing;
 mod upload_test;
 mod version;

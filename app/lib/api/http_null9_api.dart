@@ -10,6 +10,7 @@ import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../profiles/picture_format.dart';
 import '../permissions/permission_api.dart';
+import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -159,6 +160,8 @@ class HttpNull9Api implements Null9Api {
           'not_found' => ApiProblem.notFound,
           'too_many_requests' => ApiProblem.tooFast,
           'conflict' => ApiProblem.conflict,
+          'two_factor_needed' => ApiProblem.codeNeeded,
+          'two_factor_wrong' => ApiProblem.codeWrong,
           _ => ApiProblem.refused,
         },
         message,
@@ -224,6 +227,7 @@ class HttpNull9Api implements Null9Api {
   Future<SignedIn> signIn({
     required String username,
     required String password,
+    String? code,
   }) => readAnswer(
     _ask(
       'POST',
@@ -231,6 +235,7 @@ class HttpNull9Api implements Null9Api {
       body: {
         'username': username,
         'password': password,
+        'code': ?code,
         'device_name': _deviceName,
       },
     ),
@@ -329,6 +334,47 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<void> deleteAccount(String password) =>
       _ask('POST', '/me/delete', body: {'password': password});
+
+  @override
+  Future<TwoFactorStatus> twoFactor() =>
+      readAnswer(_ask('GET', '/me/two-factor'), TwoFactorStatus.fromJson);
+
+  @override
+  Future<AuthenticatorKey> startTwoFactor(String password) => readAnswer(
+    _ask('POST', '/me/two-factor', body: {'password': password}),
+    AuthenticatorKey.fromJson,
+  );
+
+  @override
+  Future<List<String>> confirmTwoFactor(
+    String code, {
+    required bool signOutOthers,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/me/two-factor/confirm',
+      body: {'code': code, 'sign_out_others': signOutOthers},
+    ),
+    readRecoveryCodes,
+  );
+
+  @override
+  Future<List<String>> newRecoveryCodes(String password, String code) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/me/two-factor/recovery-codes',
+          body: {'password': password, 'code': code},
+        ),
+        readRecoveryCodes,
+      );
+
+  @override
+  Future<void> turnOffTwoFactor(String password, String code) => _ask(
+    'POST',
+    '/me/two-factor/off',
+    body: {'password': password, 'code': code},
+  );
 
   @override
   Future<List<ServerSummary>> servers() =>

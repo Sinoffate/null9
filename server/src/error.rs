@@ -21,6 +21,9 @@ pub enum Error {
         role_id: Option<Uuid>,
         user_id: Option<Uuid>,
     },
+    /// The password was right, but the account also asks for a code.
+    TwoFactorNeeded,
+    TwoFactorWrong,
     /// Also used for things the caller may not know exist.
     NotFound,
     Conflict(&'static str),
@@ -45,6 +48,19 @@ impl IntoResponse for Error {
                 about = (role_id, user_id);
                 (StatusCode::FORBIDDEN, "forbidden", message.into())
             }
+            Error::TwoFactorNeeded => (
+                StatusCode::FORBIDDEN,
+                "two_factor_needed",
+                // Shown by apps from before this existed.
+                "This account also needs a code from an authenticator app. If you can't enter \
+                 one here, update Null9."
+                    .into(),
+            ),
+            Error::TwoFactorWrong => (
+                StatusCode::FORBIDDEN,
+                "two_factor_wrong",
+                "That code is not right, or it was already used.".into(),
+            ),
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into()),
             Error::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.into()),
             Error::Gone(m) => (StatusCode::GONE, "gone", m.into()),

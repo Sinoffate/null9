@@ -33,6 +33,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/two_factor/qr_picture.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_gate.dart';
 import 'package:null9/voice_input/voice_input.dart';
@@ -2832,6 +2833,205 @@ void main() {
     });
   });
 
+  group('two-factor sign-in', () {
+    late List<String> copied;
+
+    setUp(() => copied = []);
+
+    Future<void> openPage(WidgetTester tester, {Size size = _desktop}) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        },
+      );
+      await open(tester, size: size);
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      if (size == _phone) await tapOn(tester, find.text('Account'));
+    }
+
+    Future<void> press(WidgetTester tester, String label) async {
+      await tester.ensureVisible(button(label));
+      await tester.pumpAndSettle();
+      await tapOn(tester, button(label));
+    }
+
+    Future<void> enterPassword(WidgetTester tester) async {
+      await openPage(tester);
+      await press(tester, 'Turn on two-factor sign-in');
+      await tester.enterText(field('Password'), 'long enough');
+      await press(tester, 'Continue');
+    }
+
+    Future<void> enterCode(WidgetTester tester, String code) async {
+      await tester.enterText(
+        field('The 6 digits that the app shows now'),
+        code,
+      );
+      await press(tester, 'Turn on');
+    }
+
+    for (final size in [_desktop, _phone]) {
+      testWidgets('is turned on with a code, at $size', (tester) async {
+        await openPage(tester, size: size);
+        await press(tester, 'Turn on two-factor sign-in');
+        await tester.enterText(field('Password'), 'long enough');
+        await press(tester, 'Continue');
+
+        expect(find.byType(QrPicture), findsOneWidget);
+        await press(tester, 'Copy key');
+        expect(copied, ['ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567']);
+        await enterCode(tester, '000000');
+        expect(find.textContaining('That code is not right'), findsOneWidget);
+        await enterCode(tester, FakeNull9Api.rightCode);
+        expect(
+          api.log.last,
+          'confirm two-factor with 123456, others out: false',
+        );
+
+        // Nothing but the button closes the codes.
+        expect(find.byType(QrPicture), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.binding.handlePopRoute();
+        await tester.tapAt(const Offset(2, 2));
+        await tester.pumpAndSettle();
+        await press(tester, 'Copy codes');
+        expect(copied.last, FakeNull9Api.recoveryCodeList.join('\n'));
+        await press(tester, 'I saved them');
+        expect(find.text('You have 8 recovery codes left.'), findsOneWidget);
+      });
+    }
+
+    testWidgets('can sign out the other devices', (tester) async {
+      await enterPassword(tester);
+      await tester.ensureVisible(find.text('Sign out my other devices'));
+      await tapOn(tester, find.text('Sign out my other devices'));
+      await enterCode(tester, FakeNull9Api.rightCode);
+      expect(api.log.last, endsWith('others out: true'));
+    });
+
+    testWidgets('stays off when it is cancelled', (tester) async {
+      await enterPassword(tester);
+      await press(tester, 'Cancel');
+      expect(api.twoFactorOn, isFalse);
+      expect(button('Turn on two-factor sign-in'), findsOneWidget);
+    });
+
+    testWidgets('says that it may be on when the answer is lost', (
+      tester,
+    ) async {
+      await enterPassword(tester);
+      api.twoFactorFailure = ApiException.offline;
+      await enterCode(tester, FakeNull9Api.rightCode);
+      expect(find.textContaining('It may be on already'), findsOneWidget);
+      api
+        ..twoFactorFailure = null
+        ..twoFactorOn = true;
+      await press(tester, 'Cancel');
+      expect(button('New recovery codes'), findsOneWidget);
+    });
+
+    testWidgets('warns when few recovery codes are left, and makes new ones', (
+      tester,
+    ) async {
+      api
+        ..twoFactorOn = true
+        ..recoveryCodesLeft = 1;
+      await openPage(tester);
+      expect(find.textContaining('You have 1 recovery code'), findsOneWidget);
+      await press(tester, 'New recovery codes');
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.enterText(
+        field('Code from your authenticator app'),
+        FakeNull9Api.rightCode,
+      );
+      await press(tester, 'Make new codes');
+      expect(
+        find.text(FakeNull9Api.recoveryCodeList.join('\n')),
+        findsOneWidget,
+      );
+      await press(tester, 'I saved them');
+      expect(find.text('You have 8 recovery codes left.'), findsOneWidget);
+    });
+
+    testWidgets('is turned off with the password and a code', (tester) async {
+      api.twoFactorOn = true;
+      await openPage(tester);
+      await press(tester, 'Turn off two-factor sign-in');
+      await tester.enterText(field('Password'), 'long enough');
+      final code = field('Code from your authenticator app');
+      await tester.enterText(code, '000000');
+      await press(tester, 'Turn off');
+      expect(find.textContaining('That code is not right'), findsOneWidget);
+      await tester.enterText(code, FakeNull9Api.rightCode);
+      await press(tester, 'Turn off');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(button('Turn on two-factor sign-in'), findsOneWidget);
+    });
+
+    testWidgets('is not offered by an old server', (tester) async {
+      api.twoFactorFailure = const ApiException(
+        ApiProblem.notFound,
+        'Not found.',
+      );
+      await openPage(tester);
+      expect(find.textContaining('too old for it'), findsOneWidget);
+      expect(button('Turn on two-factor sign-in'), findsNothing);
+    });
+
+    Future<void> signIn(WidgetTester tester) async {
+      api.twoFactorOn = true;
+      await open(tester, isSignedIn: false);
+      await tester.enterText(field('Server address'), 'voice.example.org');
+      await tester.enterText(field('Username'), 'Ann');
+      await tester.enterText(field('Password'), 'long enough');
+      await press(tester, 'Join server');
+    }
+
+    testWidgets('asks for a code after the password', (tester) async {
+      await signIn(tester);
+      expect(find.text('Enter your code'), findsOneWidget);
+      // Asking is not a problem.
+      expect(find.byType(Problem), findsNothing);
+      expect(find.textContaining('ann on voice.example.org'), findsOneWidget);
+      final code = field('Code from your authenticator app');
+      await tester.enterText(code, '000000');
+      await press(tester, 'Sign in');
+      expect(find.textContaining('That code is not right'), findsOneWidget);
+      expect(store.saved, isNull);
+      await tester.enterText(code, FakeNull9Api.rightCode);
+      await press(tester, 'Sign in');
+      expect(find.text('nullHybrid'), findsOneWidget);
+      expect(store.saved, isNotNull);
+    });
+
+    testWidgets('leads back from the code to the password', (tester) async {
+      await signIn(tester);
+      await press(tester, 'Back');
+      expect(field('Password'), findsOneWidget);
+
+      // As when the password was changed on another device.
+      await press(tester, 'Join server');
+      api.twoFactorFailure = const ApiException(
+        ApiProblem.signedOut,
+        'Wrong username or password.',
+      );
+      await press(tester, 'Sign in');
+      expect(field('Password'), findsOneWidget);
+      expect(find.text('Wrong username or password.'), findsOneWidget);
+    });
+
+    testWidgets('says what to do after too many codes', (tester) async {
+      await signIn(tester);
+      api.twoFactorFailure = const ApiException(ApiProblem.tooFast, 'Wait.');
+      await press(tester, 'Sign in');
+      expect(find.textContaining('use a recovery code'), findsOneWidget);
+    });
+  });
+
   group('the account', () {
     Future<void> openAccount(
       WidgetTester tester, {
@@ -2902,6 +3102,8 @@ void main() {
       await tapOn(tester, find.byTooltip('Null9 settings'));
       expect(find.text('Could not reach the server'), findsOneWidget);
       api.failure = null;
+      await tester.ensureVisible(button('Try again'));
+      await tester.pumpAndSettle();
       await tapOn(tester, button('Try again'));
       expect(find.text('Run by: Ann'), findsOneWidget);
     });

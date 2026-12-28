@@ -65,6 +65,7 @@ pub mod text;
 mod themes;
 mod threads;
 mod timeouts;
+pub mod two_factor;
 mod typing;
 mod upload_test;
 mod version;
@@ -190,6 +191,10 @@ fn router(app: App) -> Router {
         .route("/pictures/{picture}", get(profiles::picture))
         .route("/me/delete", post(deletion::delete_me))
         .route("/me/password", put(accounts::change_password))
+        .route("/me/two-factor", get(two_factor::show).post(two_factor::start))
+        .route("/me/two-factor/confirm", post(two_factor::confirm))
+        .route("/me/two-factor/recovery-codes", post(two_factor::replace_recovery_codes))
+        .route("/me/two-factor/off", post(two_factor::turn_off))
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
         .route("/me/notifications", get(notifications::get))
