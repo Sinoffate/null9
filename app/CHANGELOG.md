@@ -137,6 +137,8 @@ The first version of the app, for testing calls between a few people.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
+- See what you share or stream while it goes on: press "Show preview" in the panel of your
+  share. You can open it in a window of its own. Only you see it.
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
   above the picture, or press it. It also says what to look at when a stream stutters, what the
   person who shares encodes with, and what your device decodes with.

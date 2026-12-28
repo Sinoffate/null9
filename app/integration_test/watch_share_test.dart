@@ -257,18 +257,18 @@ void main() {
   testWidgets('a voice stays clean while the share has sound', (tester) async {
     await addMicrophoneInRoom('Null9TestVoice');
     // Steady, so the noise suppression takes it for noise.
-    await _play('Null9TestVoiceRoom', left: 440, right: 440, isOwn: true);
+    await play('Null9TestVoiceRoom', left: 440, right: 440, isOwn: true);
     await chooseForSystem('Null9TestVoice');
     await addSpeaker('Null9TestSpeaker');
     await chooseSpeaker('Null9TestSpeaker');
     await addSpeaker('Null9TestGame');
-    await _play('Null9TestGame', left: 1000, right: 1500, isOwn: false);
+    await play('Null9TestGame', left: 1000, right: 1500, isOwn: false);
     final sharer = await inCall(noise: NoiseSuppression.off);
     final inside = await inCall(noise: NoiseSuppression.off);
     await inside.service.setMuted(true);
     Future<double> loudness() async {
       await Future<void>.delayed(const Duration(seconds: 4));
-      final heard = await _tonesOf(
+      final heard = await tonesOf(
         inside.soundOf(inside.service.room, isShare: false)!,
       );
       debugPrint('voice: $heard');

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "encoder.h"
+#include "small_picture.h"
 #include "to_nv12.h"
 #include "video_part.h"
 
@@ -514,6 +515,46 @@ ComPtr<ID3D11Device> MakeDevice(IDXGIAdapter1* adapter) {
   return device;
 }
 
+// A picture whose left half is orange and whose right half is green must stay that when it is
+// made small.
+void CheckSmall(ID3D11Device* device) {
+  constexpr UINT kWidth = 3840;
+  constexpr UINT kHeight = 1080;
+  std::vector<uint32_t> pixels(kWidth * kHeight);
+  for (UINT i = 0; i < pixels.size(); ++i) {
+    pixels[i] = i % kWidth < kWidth / 2 ? 0xffff8000 : 0xff00ff00;  // Blue comes first.
+  }
+  const CD3D11_TEXTURE2D_DESC about(DXGI_FORMAT_B8G8R8A8_UNORM, kWidth, kHeight, 1, 1,
+                                    D3D11_BIND_SHADER_RESOURCE);
+  const D3D11_SUBRESOURCE_DATA data = {pixels.data(), kWidth * 4, 0};
+  ComPtr<ID3D11Texture2D> texture;
+  Check(device->CreateTexture2D(&about, &data, &texture), "CreateTexture2D");
+  ComPtr<ID3D11ShaderResourceView> view;
+  Check(device->CreateShaderResourceView(texture.Get(), nullptr, &view), "view");
+  hw_share::SmallPicture shrinker(device);
+  bool is_right = false;
+  const auto look = [&](const uint8_t* rows, int stride, int width, int height) {
+    is_right = width == 960 && height == 270;
+    for (int y = 0; is_right && y < height; ++y) {
+      const uint8_t* const row = rows + static_cast<size_t>(y) * stride;
+      const uint8_t* const left = row + 100 * 4;
+      const uint8_t* const right = row + 800 * 4;
+      is_right = left[0] == 255 && left[1] == 128 && left[2] == 0 && left[3] == 255 &&
+                 right[0] == 0 && right[1] == 255 && right[2] == 0 && right[3] == 255;
+    }
+  };
+  Expect(!shrinker.Take(look), "there is no small picture before the first");
+  shrinker.Begin(view.Get(), kWidth, kHeight);
+  bool is_there = false;
+  for (int i = 0; i < 200 && !is_there; ++i) {
+    is_there = shrinker.Take(look);
+    if (!is_there) Sleep(10);
+  }
+  Expect(is_there, "the small picture arrives");
+  Expect(is_right, "the small picture has the right size and colors");
+  Expect(!shrinker.Take(look), "each small picture comes once");
+}
+
 // Runs one part of the test, and goes on with the next if it fails.
 template <typename Part>
 void Try(const char* what, Part part) {
@@ -567,6 +608,7 @@ int Run() {
     if (about.Flags & DXGI_ADAPTER_FLAG_SOFTWARE || about.VendorId == kMicrosoft) continue;
     std::printf("Graphics card: %ls\n", about.Description);
     if (!first) first = adapter;
+    Try("the small picture", [&] { CheckSmall(MakeDevice(adapter.Get()).Get()); });
     Try("this card", [&] {
       if (IsThere(adapter.Get(), "NVENC", Nvenc(hw_share::kBestPreset))) {
         ++working;
@@ -585,6 +627,7 @@ int Run() {
   std::printf("For comparison, Windows' own encoder on the processor\n");
   Try("the processor", [&] {
     const auto device = MakeDevice(first.Get());
+    CheckSmall(device.Get());
     CheckPictures(device.Get(), OpenProcessor);
     Measure(device.Get(), OpenProcessor, kSizes[0], false);
   });

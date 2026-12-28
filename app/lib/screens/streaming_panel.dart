@@ -9,6 +9,7 @@ import 'call_bar.dart';
 import 'call_places.dart';
 import 'encryption_sign.dart';
 import 'join_call.dart';
+import 'own_preview.dart';
 import 'share_viewers.dart';
 import 'stream_microphone.dart';
 import 'watch_parts.dart';
@@ -101,6 +102,7 @@ class StreamingPanel extends StatelessWidget {
               ),
             ],
           ),
+          OwnPreview(calls: session.calls),
           Text(
             [
               [

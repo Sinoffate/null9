@@ -113,6 +113,10 @@ class FakeStreaming implements Streaming {
     );
   }
 
+  /// Set where the person can see what they stream.
+  @override
+  Widget? preview;
+
   @override
   Future<void> stop() async {
     stops++;
@@ -435,6 +439,10 @@ class FakeCallService implements CallService {
 
   @override
   Widget pictureOf(CallShare share) => Text('picture ${share.id}');
+
+  /// Set where the person can see what they share.
+  @override
+  Widget? preview;
 
   StreamDetails? details;
 

@@ -55,10 +55,7 @@ class StreamPicture extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  "${source.name}'s screen",
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: Text(source.title, overflow: TextOverflow.ellipsis),
               ),
               StreamButtons(source: source),
             ],

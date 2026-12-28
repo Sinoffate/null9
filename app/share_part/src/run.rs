@@ -12,8 +12,9 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::capture::{self, Source};
+use crate::capture::{self, Picture, Source};
 use crate::obs::receiver::{self, News};
+use crate::previews::{Previews, Small};
 use crate::process;
 use crate::protocol::{
     Command, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream, Token, Why,
@@ -31,18 +32,32 @@ const GOODBYE: Duration = Duration::from_secs(1);
 pub fn run(source: impl Source) -> ! {
     let Ok((from_app, to_app)) = process::take_pipes() else { process::end() };
     let Ok(runtime) = Runtime::new() else { process::end() };
+    let (previews, pictures) = Previews::new();
     let session = Arc::new(Session {
         to_app: Mutex::new(to_app),
+        writes_since: Mutex::new(None),
+        previews,
         runtime,
         share: OnceLock::new(),
         connection: Mutex::new(None),
     });
+    let shows = session.clone();
+    thread::spawn(move || {
+        for small in pictures {
+            shows.preview(&small);
+        }
+    });
+    let watches = session.clone();
+    thread::spawn(move || watches.end_if_nobody_reads());
     let why = session.follow(from_app, source);
     session.finish(why);
 }
 
 struct Session {
     to_app: Mutex<File>,
+    /// When we began to write what the app has not taken in yet.
+    writes_since: Mutex<Option<Instant>>,
+    previews: Previews,
     runtime: Runtime,
     share: OnceLock<Share>,
     /// There is only ever one. Dropping the sender closes it.
@@ -51,13 +66,42 @@ struct Session {
 
 impl Session {
     fn tell(&self, report: &Report) {
+        self.write(report, &[]);
+    }
+
+    /// Shows the app what is captured.
+    fn preview(&self, small: &Small) {
+        if self.previews.is_on() {
+            let (width, height) = (small.width, small.height);
+            self.write(&Report::Preview { width, height }, &small.pixels);
+        }
+    }
+
+    fn write(&self, report: &Report, pixels: &[u8]) {
         let mut line = serde_json::to_vec(report).unwrap_or_default();
         line.push(b'\n');
         let mut to_app = lock(&self.to_app);
-        if to_app.write_all(&line).is_err() || matches!(report, Report::Ended { .. }) {
+        *lock(&self.writes_since) = Some(Instant::now());
+        let is_written = to_app.write_all(&line).and_then(|()| to_app.write_all(pixels)).is_ok();
+        *lock(&self.writes_since) = None;
+        if !is_written || matches!(report, Report::Ended { .. }) {
             // The app has gone, or this was the last thing to say.
             process::end();
         }
+    }
+
+    /// Ends the share if the app reads nothing for as long as it may say nothing. A preview does
+    /// not fit in the pipe, so a frozen app leaves us waiting in the middle of one. Then
+    /// [`Session::follow`] can't confirm anything, and no longer notices the silence.
+    fn end_if_nobody_reads(self: &Arc<Self>) -> ! {
+        while lock(&self.writes_since).is_none_or(|since| since.elapsed() < SILENCE) {
+            thread::sleep(SILENCE / 16);
+        }
+        let session = self.clone();
+        thread::spawn(move || session.finish(None));
+        // Something else could be ending the share already, and wait to say why.
+        thread::sleep(GOODBYE * 2);
+        process::end();
     }
 
     /// Does what the app says. Returns why the share must end, or nothing if the app has
@@ -106,6 +150,9 @@ impl Session {
                     if !share.hold(is_held) {
                         return Some(Why::NotUnderstood);
                     }
+                }
+                (Command::Preview(is_on), Some(share)) if !share.is_stream() => {
+                    self.previews.turn(is_on);
                 }
                 (Command::Connect { address, token, track, sound }, Some(share))
                     if share.has_picture() && (sound.is_none() || share.has_sound()) =>
@@ -181,11 +228,16 @@ impl Session {
                 None
             });
             let shown = session.clone();
-            let show = Box::new(move |picture| {
+            let show = Box::new(move |mut picture| {
                 let share = shown.share.get().expect("it is set before this thread starts");
+                if let Picture::Plain(picture) = &mut picture
+                    && shown.previews.is_due(Instant::now())
+                {
+                    shown.previews.give(Small::of(picture));
+                }
                 share.show(picture)
             });
-            let why = source.run(&settings, show);
+            let why = source.run(&settings, show, &session.previews);
             session.finish(Some(why));
         });
     }

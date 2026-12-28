@@ -1,0 +1,155 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/widgets.dart';
+import 'package:livekit_client/livekit_client.dart';
+
+import 'share_support.dart';
+
+/// A small picture of what the share part captures, with four bytes for each pixel: red,
+/// green, blue, and one that is always 255.
+class PreviewPicture {
+  const PreviewPicture(this.width, this.height, this.pixels);
+
+  final int width;
+  final int height;
+  final Uint8List pixels;
+
+  /// The largest that there is, as in the share part's `previews.rs`.
+  static const mostWidth = 960, mostHeight = 540;
+}
+
+/// Shows the person what [screen] captures. It is silent, and nothing of it leaves the
+/// device. Null if the desktop would ask once more what to share.
+Widget? previewOfScreen(LocalVideoTrack screen, ShareSupport support) =>
+    switch (screen.currentOptions) {
+      ScreenShareCaptureOptions(deviceId: final sourceId?)
+          when !support.desktopAsks =>
+        CapturePreview(
+          key: ValueKey(screen.mediaStreamTrack.id),
+          sourceId: sourceId,
+        ),
+      _ => null,
+    };
+
+const _notThere = Center(child: Text("The preview didn't start"));
+
+/// Captures a screen or window once more, only for the person who shares it. The track that
+/// goes out is black while nobody watches, so it can't be shown.
+class CapturePreview extends StatefulWidget {
+  const CapturePreview({
+    super.key,
+    required this.sourceId,
+    this.open = LocalVideoTrack.createScreenShareTrack,
+  });
+
+  final String sourceId;
+  final Future<LocalVideoTrack> Function(ScreenShareCaptureOptions options)
+  open;
+
+  @override
+  State<CapturePreview> createState() => _CapturePreviewState();
+}
+
+class _CapturePreviewState extends State<CapturePreview> {
+  LocalVideoTrack? _track;
+  var _hasFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_open());
+  }
+
+  Future<void> _open() async {
+    final LocalVideoTrack track;
+    try {
+      track = await widget.open(
+        ScreenShareCaptureOptions(sourceId: widget.sourceId, maxFrameRate: 10),
+      );
+    } catch (_) {
+      if (mounted) setState(() => _hasFailed = true);
+      return;
+    }
+    if (!mounted) return unawaited(track.stop());
+    setState(() => _track = track);
+  }
+
+  @override
+  void dispose() {
+    unawaited(_track?.stop());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (_track) {
+    final track? => VideoTrackRenderer(
+      track,
+      fit: VideoViewFit.contain,
+      mirrorMode: VideoViewMirrorMode.off,
+    ),
+    null when _hasFailed => _notThere,
+    null => const SizedBox.shrink(),
+  };
+}
+
+/// Shows the small pictures of the share part. It makes them only while someone listens.
+class PartPreview extends StatefulWidget {
+  const PartPreview({super.key, required this.pictures});
+
+  final Stream<PreviewPicture> pictures;
+
+  @override
+  State<PartPreview> createState() => _PartPreviewState();
+}
+
+class _PartPreviewState extends State<PartPreview> {
+  late final StreamSubscription<PreviewPicture> _pictures;
+  ui.Image? _shown;
+  var _isDrawing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pictures = widget.pictures.listen(_draw);
+  }
+
+  void _draw(PreviewPicture picture) {
+    // The next one comes soon.
+    if (_isDrawing) return;
+    _isDrawing = true;
+    ui.decodeImageFromPixels(
+      picture.pixels,
+      picture.width,
+      picture.height,
+      ui.PixelFormat.rgba8888,
+      (image) {
+        _isDrawing = false;
+        if (!mounted) return image.dispose();
+        final before = _shown;
+        setState(() => _shown = image);
+        before?.dispose();
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_pictures.cancel());
+    _shown?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => switch (_shown) {
+    final image? => SizedBox.expand(
+      child: RawImage(
+        image: image,
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+      ),
+    ),
+    null => const SizedBox.shrink(),
+  };
+}

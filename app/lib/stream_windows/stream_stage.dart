@@ -165,10 +165,7 @@ class _StreamStageState extends State<StreamStage> {
         child: Row(
           children: [
             Expanded(
-              child: Text(
-                "${widget.source.name}'s screen",
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: Text(widget.source.title, overflow: TextOverflow.ellipsis),
             ),
             Focus(
               canRequestFocus: false,
@@ -252,6 +249,6 @@ class StreamView extends StatelessWidget {
     if (text != null) {
       return Center(child: Text(text, textAlign: TextAlign.center));
     }
-    return Semantics(label: "${source.name}'s screen", child: source.picture());
+    return Semantics(label: source.title, child: source.picture());
   }
 }

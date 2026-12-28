@@ -427,3 +427,73 @@ async fn shows_no_key_or_token_to_other_programs() {
     let owner = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(part + "/mem").unwrap());
     assert_eq!(owner, 0);
 }
+
+/// Nobody else is in the call, and there is not even a connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_the_app_what_it_captures_when_asked() {
+    let mut app = App::start();
+    app.wait(1).await;
+    assert_eq!(app.previews.try_iter().count(), 0);
+    let previews = app.look().await;
+    assert!((5..=12).contains(&previews.len()), "{} in a second", previews.len());
+    for preview in &previews {
+        assert_eq!((preview.width, preview.height), (640, 360));
+        // The made-up picture is green and yellow.
+        let [_, _, blue, opaque] = preview.color();
+        assert_eq!(opaque, 255);
+        assert!(blue < 90, "{blue}");
+    }
+    app.wait(1).await;
+    assert_eq!(app.previews.try_iter().count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_the_app_what_a_graphics_card_encodes() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect_with_card(&room, 600);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    assert!(app.look().await.len() >= 5);
+    friend.sees_more().await;
+}
+
+/// Previews are more than fits in the pipe, and the others in the call must not wait for them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_app_does_not_hold_up_the_share() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    app.say(json!({ "preview": true }));
+    app.is_frozen.store(true, Relaxed);
+    for _ in 0..2 {
+        sleep(Duration::from_secs(1)).await;
+        app.write(json!("alive"));
+        friend.sees_more().await;
+    }
+    app.is_frozen.store(false, Relaxed);
+    app.say(json!("alive"));
+}
+
+/// A preview fills the pipe, so the share part waits in the middle of it when the app freezes.
+#[tokio::test(flavor = "multi_thread")]
+async fn ends_when_the_app_freezes_during_a_preview() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    app.say(json!({ "preview": true }));
+    app.is_frozen.store(true, Relaxed);
+    sleep(Duration::from_millis(500)).await;
+    // The last that it hears. The answer has to wait for the preview.
+    app.write(json!("alive"));
+    let took = app.end();
+    assert!(took < Duration::from_secs(7), "{took:?}");
+    friend.sees_it_leave().await;
+}

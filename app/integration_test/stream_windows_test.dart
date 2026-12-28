@@ -26,6 +26,8 @@ class _OwnScreen extends ChangeNotifier implements StreamSource {
   @override
   String get name => 'Mako';
   @override
+  String get title => screenTitle(name);
+  @override
   Listenable get changes => this;
   @override
   String? get waiting => null;

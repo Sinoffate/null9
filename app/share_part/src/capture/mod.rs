@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use livekit::webrtc::prelude::I420Buffer;
 
 use crate::obs::h264::Frame;
+use crate::previews::Previews;
 use crate::protocol::{Encoder, Settings, Why};
 
 #[cfg(target_os = "linux")]
@@ -81,8 +82,10 @@ impl KeyFrames {
 
 /// Where the pictures come from. The tests use a made-up source.
 pub trait Source: Send + 'static {
-    /// Gives each picture to `show` until the capture ends, and returns why it ended.
-    fn run(self, settings: &Settings, show: Show) -> Why;
+    /// Gives each picture to `show` until the capture ends, and returns why it ended. While it
+    /// gives encoded ones, it also gives a small one to `previews` whenever one is due. For
+    /// plain ones, the caller makes them.
+    fn run(self, settings: &Settings, show: Show, previews: &Previews) -> Why;
 }
 
 /// Linux under Wayland: the desktop asks the person what to share. On Windows, the app does.

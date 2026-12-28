@@ -268,6 +268,11 @@ impl Share {
         self.state().sound.is_some()
     }
 
+    /// Whether this passes on what OBS sends.
+    pub fn is_stream(&self) -> bool {
+        self.state().stream.is_some()
+    }
+
     /// Goes on without the sound, which could not be recorded.
     pub fn leave_out_sound(&self, why: WhyNoSound) {
         self.state().sound = None;

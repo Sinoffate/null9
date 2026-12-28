@@ -357,6 +357,7 @@ void main() {
       'My game',
     );
     await tapOn(tester, find.text('Notes'));
+    calls.streaming.preview = const Text('what I stream');
     await tapOn(tester, button('Start streaming'));
     expect(api.log, contains('stream My game in workshop'));
     expect(calls.state.value.phase, CallPhase.idle);
@@ -365,6 +366,10 @@ void main() {
       find.textContaining('You are not in voice, and your microphone is off.'),
       findsOneWidget,
     );
+
+    await tapOn(tester, button('Show preview').first);
+    expect(find.text('what I stream'), findsOneWidget);
+    await tapOn(tester, find.byTooltip('Hide preview').first);
 
     // Its chat stays beside another channel.
     await tapOn(tester, find.text('netcode').first);
