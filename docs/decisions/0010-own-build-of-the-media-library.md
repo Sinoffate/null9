@@ -17,7 +17,6 @@ For the opening:
 | --- | --- | --- |
 | Our own build with a small patch | Same code as now, plus one opening. Works on both systems | Hours for each build, and we have to follow new versions ourselves |
 | The static library that the share part uses | No build of our own | Lacks a change to WebRTC's sound code that the sound of a share needs |
-| Share in H.265, which the ready-made library decodes with Windows | No build of our own | Our keys don't cover it, it has no way back to the processor, and nothing on Linux |
 
 For the decoder:
 

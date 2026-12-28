@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
 import '../api/null9_api.dart';
+import '../call/card_decoding.dart';
 import '../call/watching.dart';
 import '../hotkeys/hotkey_choices.dart';
 import '../hotkeys/hotkeys.dart';
@@ -816,6 +817,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       : SettingsList(
                           hasHotkeys: _hotkeys != null,
                           hasGames: _session.games != null,
+                          hasCardDecoding: CardDecoding.here != null,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -935,6 +937,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ? SettingsList(
                       hasHotkeys: _hotkeys != null,
                       hasGames: _session.games != null,
+                      hasCardDecoding: CardDecoding.here != null,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),

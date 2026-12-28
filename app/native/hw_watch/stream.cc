@@ -193,7 +193,10 @@ class StreamImpl : public Stream {
         return last_ = Answer::kNeedsKeyFrame;
       case Reply::kUnfit:
         return Finish(Answer::kUnfit);
+      case Reply::kFailed:
+        return Finish(Answer::kFailed);
       default:
+        failure_ = "a wrong answer";
         return Finish(Answer::kFailed);
     }
     // Read once, because the program could change them after the check.
@@ -272,9 +275,8 @@ class StreamImpl : public Stream {
       DWORD code = 0;
       GetExitCodeProcess(process_.get(), &code);
       char text[64];
-      sprintf_s(text, "%s 0x%08lX",
-                woken == WAIT_TIMEOUT ? "no answer, " : "the program ended with", code);
-      failure_ = text;
+      sprintf_s(text, "the program ended with 0x%08lX", code);
+      failure_ = woken == WAIT_TIMEOUT ? "no answer in time" : text;
       return Reply::kFailed;
     }
     const auto reply = static_cast<Reply>(*static_cast<volatile uint32_t*>(&shared_->reply));
