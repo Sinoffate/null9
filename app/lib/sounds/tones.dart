@@ -20,7 +20,10 @@ enum Tone {
   join('You join', [392, 523, 659, 784], minVolume: 0),
 
   /// Someone else is. It falls and rises again, unlike the sounds about the microphone.
-  arrive('Someone joins', [784, 587, 784], minVolume: 0);
+  arrive('Someone joins', [784, 587, 784], minVolume: 0),
+
+  /// The same upside down.
+  depart('Someone leaves', [587, 784, 587], minVolume: 0);
 
   const Tone(this.title, this._notes, {this.minVolume = 0.1});
 

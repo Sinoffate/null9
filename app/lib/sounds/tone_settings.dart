@@ -18,11 +18,11 @@ Future<XFile?> _pickWav() => openFile(
   ],
 );
 
-/// Which sound each tone in [pairs] makes, and how loud.
+/// Which sound each tone in [groups] makes, and how loud.
 class ToneSettings extends StatefulWidget {
   const ToneSettings({
     super.key,
-    required this.pairs,
+    required this.groups,
     required this.choices,
     required this.onChanged,
     required this.player,
@@ -31,15 +31,17 @@ class ToneSettings extends StatefulWidget {
   });
 
   static const microphone = [
-    (Tone.mute, Tone.unmute),
-    (Tone.deafen, Tone.undeafen),
+    [Tone.mute, Tone.unmute],
+    [Tone.deafen, Tone.undeafen],
   ];
-  static const joining = [(Tone.join, Tone.arrive)];
+  static const joining = [
+    [Tone.join, Tone.arrive, Tone.depart],
+  ];
 
-  /// The two of a pair should not sound alike.
-  final List<(Tone, Tone)> pairs;
+  /// Those in a group should not sound alike.
+  final List<List<Tone>> groups;
 
-  /// Of all sounds, also those that are not in [pairs].
+  /// Of all sounds, also those that are not in [groups].
   final Map<Tone, ToneChoice> choices;
   final ValueChanged<Map<Tone, ToneChoice>> onChanged;
   final TonePlayer player;
@@ -57,9 +59,7 @@ class _ToneSettingsState extends State<ToneSettings> {
       "Your file can't be played, so you hear the original sound. "
       'Choose it again.';
 
-  Iterable<Tone> get _tones => [
-    for (final (first, second) in widget.pairs) ...[first, second],
-  ];
+  Iterable<Tone> get _tones => widget.groups.expand((group) => group);
 
   @override
   void initState() {
@@ -144,8 +144,8 @@ class _ToneSettingsState extends State<ToneSettings> {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 4,
       children: [
-        for (final (first, second) in widget.pairs) ...[
-          for (final tone in [first, second]) ...[
+        for (final group in widget.groups) ...[
+          for (final tone in group) ...[
             _ToneRow(
               tone: tone,
               choice: _choice(tone),
@@ -157,12 +157,14 @@ class _ToneSettingsState extends State<ToneSettings> {
             ),
             if (_problems[tone] case final problem?) Problem(problem),
           ],
-          if (_soundAlike(first, second))
-            Note(
-              text:
-                  '"${first.title}" and "${second.title}" sound the same, so you '
-                  "can't tell them apart.",
-            ),
+          for (final (i, first) in group.indexed)
+            for (final second in group.skip(i + 1))
+              if (_soundAlike(first, second))
+                Note(
+                  text:
+                      '"${first.title}" and "${second.title}" sound the same, so you '
+                      "can't tell them apart.",
+                ),
         ],
         if (_tones.any((tone) => _choice(tone) != const ToneChoice()))
           TextButton(
