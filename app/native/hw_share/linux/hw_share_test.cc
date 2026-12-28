@@ -144,7 +144,9 @@ int Decode(const std::vector<Frame>& frames, size_t size,
                  static_cast<std::streamsize>(frame.data.size()));
     }
   }
-  const std::string command = std::string("ffmpeg -v error -xerror -f h264 -i ") + path +
+  // The rate itself doesn't matter. Without one, older versions of ffmpeg work it out wrongly, and
+  // leave out or repeat pictures.
+  const std::string command = std::string("ffmpeg -v error -xerror -r 30 -f h264 -i ") + path +
                               " -f rawvideo -pix_fmt nv12 -";
   FILE* const pipe = popen(command.c_str(), "r");
   int count = 0;
