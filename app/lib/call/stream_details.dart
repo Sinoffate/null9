@@ -36,7 +36,8 @@ class StreamDetails {
   /// Such as `VP8`.
   final String? codec;
 
-  /// Whether the graphics hardware does the work, and not the processor.
+  /// Whether the graphics hardware of this device does its part of the work, and not the
+  /// processor. That is to encode what it sends, and to decode what it receives.
   final bool? usesHardware;
 
   /// To the media server and back.
@@ -54,6 +55,15 @@ class StreamDetails {
   /// What keeps this device from sending a better picture now.
   final SendLimit? limit;
 
+  /// What the person who shares encodes with, as far as the codec tells. Null9 encodes VP8
+  /// on the processor, and H.264 only comes from a graphics card or from OBS.
+  StreamEncoder? get theirEncoder => switch (codec?.toUpperCase()) {
+    _ when isMine => null,
+    'VP8' => StreamEncoder.processor,
+    'H264' => StreamEncoder.cardOrObs,
+    _ => null,
+  };
+
   /// The first thing to look at if it does not run well.
   StreamTrouble? get trouble {
     if ((lost ?? 0) >= 0.02) return StreamTrouble.loss;
@@ -67,6 +77,8 @@ class StreamDetails {
     return null;
   }
 }
+
+enum StreamEncoder { processor, cardOrObs }
 
 enum SendLimit { connection, device }
 

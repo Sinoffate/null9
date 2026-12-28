@@ -11,6 +11,7 @@ import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
+import 'package:null9/stream_details/detail_parts.dart';
 import 'package:null9/stream_details/stream_details_button.dart';
 import 'package:null9/state/app_model.dart';
 import 'package:null9/state/known_devices.dart';
@@ -868,7 +869,7 @@ void main() {
         '24 ms',
         '41 ms',
         'Less than 0.1%',
-        'VP8, on the processor',
+        'VP8',
       ]) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
@@ -880,6 +881,34 @@ void main() {
       ]);
       expect(find.text('Dax'), findsNWidgets(before - 1));
     });
+
+    for (final (codec, encoder) in [
+      ('VP8', 'Processor'),
+      ('H264', 'Graphics card or OBS'),
+      ('AV1', null),
+    ]) {
+      _testDesktop('say who encodes and decodes $codec with what', (
+        tester,
+      ) async {
+        await open(tester);
+        await present(tester);
+        watching().details = StreamDetails(
+          isMine: false,
+          codec: codec,
+          usesHardware: false,
+        );
+        await watch(tester, share());
+        await tapOn(tester, detailsIcon);
+        String? valueOf(String name) => tester
+            .widgetList<DetailRow>(find.byType(DetailRow))
+            .where((row) => row.name == name)
+            .firstOrNull
+            ?.value;
+        expect(valueOf('Codec'), codec);
+        expect(valueOf('Mako encodes with'), encoder);
+        expect(valueOf('You decode with'), 'Processor');
+      });
+    }
 
     _testDesktop('say what is wrong', (tester) async {
       await open(tester);
@@ -928,12 +957,16 @@ void main() {
       calls.details = const StreamDetails(
         isMine: true,
         limit: SendLimit.connection,
+        codec: 'VP8',
+        usesHardware: false,
       );
       OwnShareState own([List<ShareDevice> viewers = const []]) =>
           OwnShareState(channelId: 'workshop', viewers: viewers);
       await show(tester, [], own: own([_device('tess')]));
       await tapOn(tester, detailsIcon);
       expect(find.textContaining("can't carry more"), findsOneWidget);
+      expect(find.text('You encode with'), findsOneWidget);
+      expect(find.text('You decode with'), findsNothing);
       expect(find.text('Only watching. Code not compared'), findsOneWidget);
       await tapOn(tester, detailsIcon);
 
