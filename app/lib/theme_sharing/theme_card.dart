@@ -133,7 +133,7 @@ class _SmallPreview extends StatelessWidget {
               data: own.theme,
               child: DefaultTextStyle.merge(
                 style: TextStyle(color: own.text),
-                child: const LookPreview(),
+                child: const LookPreview(isSmall: true),
               ),
             ),
           ),
