@@ -150,7 +150,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
   time and camera out of photos before they are sent, or has the person decide.
-- `lib/theme_sharing/` shows a theme that someone shared, and posts one in a channel.
+- `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
+  the list of a server's themes.
 - `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
   not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people

@@ -61,7 +61,8 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       final Object? body;
-      if (request.uri.path.endsWith('/me/picture')) {
+      if (request.uri.path.endsWith('/me/picture') ||
+          request.uri.path.endsWith('/themes')) {
         body = await request.expand((part) => part).toList();
       } else {
         final text = await utf8.decodeStream(request);
@@ -891,6 +892,55 @@ void main() {
       });
       final account = await api.me();
       expect((account.about, account.picture), (null, null));
+    });
+  });
+
+  group('the themes of a server', () {
+    const theme = {
+      'id': 't1',
+      'name': 'Lava',
+      'size': 3,
+      'shared_by': 'u2',
+      'created_at': '2026-12-27T10:00:00Z',
+    };
+
+    test('are listed, shared, read and removed', () async {
+      answer = (request, _) => reply(request, 200, [theme]);
+      final listed = (await api.serverThemes('s1'))!.single;
+      expect((listed.id, listed.name, listed.sharedBy), ('t1', 'Lava', 'u2'));
+
+      int? size;
+      answer = (request, _) {
+        size = request.contentLength;
+        return reply(request, 201, theme);
+      };
+      final shared = await api.shareTheme('s1', Uint8List.fromList([1, 2, 3]));
+      expect((shared.id, size), ('t1', 3));
+      expect(requests.last.$1, 'POST');
+      expect(requests.last.$2, '/api/v1/servers/s1/themes');
+      expect(requests.last.$3, [1, 2, 3]);
+
+      answer = (request, _) async {
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      };
+      expect(await api.readServerTheme('s1', 't1', limit: 3), [1, 2, 3]);
+      expect(requests.last.$2, '/api/v1/servers/s1/themes/t1');
+      await expectLater(
+        api.readServerTheme('s1', 't1', limit: 2),
+        throwsA(isA<ApiException>()),
+      );
+
+      answer = (request, _) => reply(request, 204, null);
+      await api.removeServerTheme('s1', 't1');
+      expect(requests.last.$1, 'DELETE');
+    });
+
+    test('are not there on an older server', () async {
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.serverThemes('s1'), isNull);
     });
   });
 }

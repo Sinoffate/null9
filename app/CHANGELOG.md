@@ -56,6 +56,8 @@ The first version of the app, for testing calls between a few people.
   others as a file.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
   small preview and can switch to it with one press, and undo that.
+- See the themes that people shared on a server, and share yours there, with "Themes on" at
+  the top of the look settings. This needs the newest server.
 - Put a picture of your own behind the messages with "Use your own picture" in the look
   settings. It goes along when you share the theme. Older versions can not read such a theme.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a

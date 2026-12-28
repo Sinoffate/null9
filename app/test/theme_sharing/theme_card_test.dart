@@ -95,6 +95,8 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(store.pictures, isEmpty);
+    final image = tester.widget<Image>(find.byType(Image)).image;
+    expect(image, ThemePictureImage(pictured.picture!, isSmall: true));
     await tapOn(tester, 'Use this theme');
     expect(settings.look, pictured);
     expect(store.pictures.keys, [pictured.picture!.id]);
