@@ -60,7 +60,7 @@ bool MayHideFrame() {
 class Session {
  public:
   Session(const capture::GraphicsCaptureItem& item, IDXGIAdapter1* adapter, bool with_cursor)
-      : size_(item.Size()), started_(Clock::now()) {
+      : size_(item.Size()) {
     check_hresult(D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr,
                                     D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
                                     D3D11_SDK_VERSION, &device_, nullptr, nullptr));
@@ -86,6 +86,8 @@ class Session {
     static const bool may_hide_frame = MayHideFrame();
     if (may_hide_frame) session_.IsBorderRequired(false);
     session_.StartCapture();
+    // Only now, because all of that can take seconds on a computer that is busy.
+    started_ = Clock::now();
   }
 
   ~Session() {
