@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../activity/activity_text.dart';
+import '../activity/game_activity.dart';
 import '../api/models.dart';
 import '../permissions/models.dart';
 import '../permissions/ranks.dart';
@@ -103,6 +105,7 @@ class _PeopleListState extends State<PeopleList> {
               member: members[index],
               isMe: members[index].id == session.account.id,
               role: session.colourRoleOf(members[index].id),
+              activity: session.activityOf(members[index].id),
               isOnList: isOnList,
               isDim: isDim,
             ),
@@ -227,6 +230,7 @@ class _Person extends StatelessWidget {
     required this.member,
     required this.isMe,
     required this.role,
+    required this.activity,
     required this.isOnList,
     required this.isDim,
   });
@@ -236,6 +240,9 @@ class _Person extends StatelessWidget {
 
   /// The role whose colour the name has.
   final Role? role;
+
+  /// What they play, if they want others to know.
+  final GameActivity? activity;
   final bool isOnList;
   final bool isDim;
 
@@ -258,6 +265,10 @@ class _Person extends StatelessWidget {
     );
     Widget line(String text, TextStyle style) =>
         Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis);
+    final game = switch (activity) {
+      final activity? => line(playing(activity), small),
+      null => null,
+    };
     final row = MergeSemantics(
       child: Material(
         type: MaterialType.transparency,
@@ -281,30 +292,38 @@ class _Person extends StatelessWidget {
                 ),
                 Expanded(
                   child: isShort
-                      ? Row(
-                          spacing: 6,
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(
-                              child: Row(
-                                spacing: 6,
-                                children: [
-                                  Flexible(flex: 3, child: line(name, big)),
-                                  // Someone could take the name of another person,
-                                  // but not their username.
-                                  if (member.displayName.toLowerCase() !=
-                                      member.username.toLowerCase())
-                                    Flexible(
-                                      flex: 2,
-                                      child: line(username, small),
+                            Row(
+                              spacing: 6,
+                              children: [
+                                Expanded(
+                                  child: Row(
+                                    spacing: 6,
+                                    children: [
+                                      Flexible(flex: 3, child: line(name, big)),
+                                      // Someone could take the name of another person,
+                                      // but not their username.
+                                      if (member.displayName.toLowerCase() !=
+                                          member.username.toLowerCase())
+                                        Flexible(
+                                          flex: 2,
+                                          child: line(username, small),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                if (role case final role?)
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 88,
                                     ),
-                                ],
-                              ),
+                                    child: line(role.name, small),
+                                  ),
+                              ],
                             ),
-                            if (role case final role?)
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 88),
-                                child: line(role.name, small),
-                              ),
+                            ?game,
                           ],
                         )
                       : Column(
@@ -312,6 +331,7 @@ class _Person extends StatelessWidget {
                           children: [
                             Text(name, style: big),
                             Text(about, style: small),
+                            ?game,
                           ],
                         ),
                 ),
@@ -323,7 +343,11 @@ class _Person extends StatelessWidget {
     );
     return isShort
         ? Tooltip(
-            message: '${member.displayName}\n$about',
+            message: [
+              member.displayName,
+              about,
+              if (activity case final activity?) playing(activity),
+            ].join('\n'),
             waitDuration: const Duration(milliseconds: 500),
             child: row,
           )

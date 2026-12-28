@@ -884,7 +884,8 @@ start from now. The server then sends:
   "server_id": "<server id>",
   "online": ["<user id>"],
   "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "watch_groups": ["<group id>"] } } },
-  "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } }
+  "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } },
+  "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } }
 }
 ```
 
@@ -898,6 +899,8 @@ start from now. The server then sends:
   when there is none. It says nothing about who watches.
 - `streams` has the streams that others can ask to watch, whether the person is in the call or
   not. It is left out when there are none. Only `calls` says who is in the call.
+- `activities` has [what people play](#what-someone-plays), if they want others to know. It is
+  left out when there is none.
 - `muted` means muted by a moderator. The server does not know who muted themselves.
 - `being_removed` means that the person has a device that may not be in the call any more,
   but may still hear it: the media server has not disconnected it, or the call's keys have
@@ -909,6 +912,26 @@ start from now. The server then sends:
 - This comes from the media server and is for the channel list only. During a call, the
   app shows who can listen from the call's own member list, as in
   [call-keys.md](call-keys.md).
+
+### What someone plays
+
+If the person turned this on, their app says over the same connection which game they play:
+
+```json
+{ "type": "activity", "activity": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } }
+```
+
+- Send it when it changes and after every `ready`, at most every 4 seconds. Send it with
+  `activity` set to `null` when they stop, or turn this off. That always counts, however often
+  something was sent before.
+- `since` is when they started, in seconds since 1970. `party` is how many are in their group and
+  how many fit, up to 100,000. `details`, `state` and `party` can be left out.
+- Each text is one line of at most 128 characters, with the same rules as a display name. If one
+  breaks them, the server shows nothing for that device. A `party` that makes no sense is left out.
+- Everyone who shares a server with the person gets it in `presence`, for as long as this device is
+  connected. If several devices say something, the newest counts.
+- The server keeps this in memory only. It is never stored or logged.
+- Any app can claim any game. Show it as plain text, and never where people check who someone is.
 
 ### Who is typing
 
@@ -984,6 +1007,7 @@ The server tells everyone who can see the channel, in the call or not:
 | Messages and edits by one person | 20, then 2 a second |
 | Reactions added or removed by one person | 20, then 1 a second |
 | News about typing from one device | 10, then 1 a second |
+| News about games from one device | 5, then 1 every 4 seconds |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |

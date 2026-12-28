@@ -121,6 +121,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
   holds the messages of one channel or thread and sends each message once.
+- `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
+  from games what goes on in them. `game_sharing.dart` puts it together.
 - `lib/screens/` has the screens. To add a page to the settings, add it to
   `settingsPages` in `settings_view.dart`.
 - `lib/state/settings.dart` keeps what a person chose on this device, in one file that is

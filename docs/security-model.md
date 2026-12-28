@@ -12,6 +12,7 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 
 ## Who we defend against
 
@@ -98,6 +99,27 @@ it can send to the Null9 server. The person who runs the server can see that per
 speed and that they opened the window. The test holds only random filler, which the server
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
+
+## Which game someone plays
+
+People can let others on their servers see which game they play. It is off on each device until
+they turn it on. While it is off, the app looks at no programs and opens nothing.
+
+- The app compares the paths of running programs with the folders of the games that Steam and
+  the Epic launcher installed, and with programs that the person added. It asks for nothing
+  else of a program, and all of that stays on the computer.
+- It sends the game's name, when it started, and what the game says about itself: up to two
+  lines and the size of the party. Never a path, a process or what else is installed.
+- Games say this over the local connection that they use for Discord's app. The app answers
+  there only while no other program has that name. It is closed to other computers and to other
+  people who use this one.
+- What a game says counts only if the system says that it comes from a process of a game that the
+  app found by itself. The name never comes from the game. Pictures, links, buttons and the
+  secrets for joining a match are thrown away, so nothing is loaded from anywhere. No game learns
+  who the person is.
+- This text is cleaned like a display name, and shown as plain text. A changed app can claim any
+  game, as it can any display name, so it proves nothing about anyone.
+- The server keeps it in memory for as long as that device is connected.
 
 ## Notifications
 
