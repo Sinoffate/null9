@@ -131,11 +131,13 @@ Handle ForProgram(const Handle& handle, DWORD access) {
   return Handle(copy);
 }
 
-// The app's own environment can hold private things. Drivers only need to find Windows.
+// The app's own environment can hold private things. Drivers only need to find Windows. And
+// Windows needs LOCALAPPDATA, to replace it with a folder for this program alone.
 std::wstring Environment() {
   std::wstring result;
   // In the order of the alphabet, as Windows wants it.
-  for (const wchar_t* name : {L"ProgramData", L"SystemDrive", L"SystemRoot", L"windir"}) {
+  for (const wchar_t* name :
+       {L"LOCALAPPDATA", L"ProgramData", L"SystemDrive", L"SystemRoot", L"windir"}) {
     wchar_t value[MAX_PATH];
     const DWORD length = GetEnvironmentVariableW(name, value, MAX_PATH);
     if (length == 0 || length >= MAX_PATH) continue;
