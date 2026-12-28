@@ -11,6 +11,10 @@ on:
         description: The number of a test version, such as 57. Empty for everything else.
         type: string
         default: ""
+      test_notes:
+        description: What changed in that test version. The app shows it as patch notes.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -211,6 +215,7 @@ jobs:
         if: inputs.test_number
         env:
           NUMBER: ${{ inputs.test_number }}
+          NOTES: ${{ inputs.test_notes }}
         run: python3 -I release/test_builds.py stamp "$NUMBER"
       - name: Build
         working-directory: app
