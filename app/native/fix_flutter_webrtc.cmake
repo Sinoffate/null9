@@ -553,3 +553,11 @@ class FlutterScreenCapture::ObserverProxy : public MediaListObserver,
 ]])
   compile_instead(flutter_screen_capture.cc)
 endif()
+
+# Decoding streams on the graphics card. hw_watch/README.md says how. Only our own build of
+# WebRTC has a place for it, and the app offers it only if it is there.
+if(WIN32 AND EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_video_decoder.h")
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/hw_watch" hw_watch)
+  target_sources(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}/hw_watch/connect.cc")
+  target_link_libraries(flutter_webrtc_plugin PRIVATE hw_watch)
+endif()

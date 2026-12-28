@@ -24,6 +24,7 @@
 #include <thread>
 #include <vector>
 
+#include "card.h"
 #include "encoder.h"
 #include "program.h"
 #include "shared.h"
@@ -376,6 +377,37 @@ void CheckOrder(const Test& first, const Test& second) {
   CheckPictures(stream.get(), first);
 }
 
+// Off has to mean that nothing reaches the card, and a card that fails is left alone.
+void CheckSwitch(const Test& test) {
+  const Frame& frame = test.frames.front();
+  View view;
+  const auto decode = [&](Stream* stream) {
+    return stream->Decode(frame.data.data(), frame.data.size(), &view);
+  };
+  Expect(!hw_watch::OpenOnCard(decode_path, mode), "it has to be off at first");
+  hw_watch::AllowCard(true);
+  const auto stream = hw_watch::OpenOnCard(decode_path, mode);
+  if (!Expect(stream != nullptr, "it has to work while it is on")) return;
+  Expect(decode(stream.get()) == Answer::kDone, "it has to decode while it is on");
+  const uint32_t program = stream->program();
+  hw_watch::AllowCard(false);
+  Expect(decode(stream.get()) == Answer::kUnfit, "off has to count for open streams");
+  Expect(HasEnded(program), "off has to end the program");
+  Expect(!hw_watch::OpenOnCard(decode_path, mode), "off has to stop new streams");
+  hw_watch::AllowCard(true);
+  Expect(decode(stream.get()) == Answer::kUnfit, "a stream must not go back to the card");
+
+  for (int i = 0; i < 3; ++i) {
+    const auto bad = hw_watch::OpenOnCard(own_path, L"crash");
+    Expect(bad && decode(bad.get()) == Answer::kFailed, "the bad program has to fail");
+  }
+  Expect(!hw_watch::OpenOnCard(decode_path, mode), "a card that fails has to be left alone");
+  hw_watch::AllowCard(false);
+  hw_watch::AllowCard(true);
+  Expect(hw_watch::OpenOnCard(decode_path, mode) != nullptr, "the switch has to try it anew");
+  hw_watch::AllowCard(false);
+}
+
 // Damage as somebody could do on purpose. It may give a wrong picture or end the stream, but
 // the app always gets an answer.
 void CheckDamage(const Test& test) {
@@ -670,6 +702,8 @@ int Run() {
       }
     });
   }
+
+  Try("The switch", [&] { CheckSwitch(Encode(makers.front(), full, 2)); });
 
   Try("What it takes to watch", [&] {
     const Maker& maker = makers.front();

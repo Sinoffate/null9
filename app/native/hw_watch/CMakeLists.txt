@@ -9,7 +9,7 @@ function(set_up target)
 endfunction()
 
 # The app's side. It has no decoder in it.
-add_library(hw_watch STATIC stream.cc)
+add_library(hw_watch STATIC card.cc stream.cc)
 target_include_directories(hw_watch PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hw_watch PRIVATE advapi32.lib userenv.lib)
 set_up(hw_watch)
