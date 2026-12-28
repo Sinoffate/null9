@@ -125,7 +125,10 @@ window closes. It is not saved, logged or sent anywhere.
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until
-they turn it on. While it is off, the app looks at no programs and opens nothing.
+they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
+pick the games. Every game that the app finds starts turned off, also one installed later, and
+nobody sees anything of it until the person picks it. A game that they add by hand counts as
+picked.
 
 - The app compares the paths of running programs with the folders of the games that Steam and
   the Epic launcher installed, and with programs that the person added. It asks for nothing
@@ -133,7 +136,7 @@ they turn it on. While it is off, the app looks at no programs and opens nothing
 - It sends the game's name, when it started, and what the game says about itself: up to two
   lines and the size of the party. Never a path, a process or what else is installed.
 - Games say this over the local connection that they use for Discord's app. The app answers
-  there only while no other program has that name. It is closed to other computers and to other
+  there only while a game is picked and no other program has that name. It is closed to other computers and to other
   people who use this one.
 - What a game says counts only if the system says that it comes from a process of a game that the
   app found by itself. The name never comes from the game. Pictures, links, buttons and the

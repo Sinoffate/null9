@@ -80,12 +80,16 @@ void main() {
     await it.open(tester);
     await tapOn(tester, find.byTooltip('Null9 settings'));
     await tapOn(tester, find.text('Activity'));
-    expect(find.text('Games on this computer'), findsNothing);
+    expect(find.text('Pick the games to show'), findsNothing);
     expect(computer.looks, 0);
 
     await tapOn(tester, find.text('Show others which game you play'));
-    expect(find.text('Playing Hollow Hills'), findsOneWidget);
+    expect(find.text('Nothing'), findsOneWidget);
     expect(find.text('Tiny Trains'), findsOneWidget);
+    expect(told(), isEmpty);
+
+    await tapOn(tester, find.text('Hollow Hills'));
+    expect(find.text('Playing Hollow Hills'), findsOneWidget);
     expect(told(), ['Hollow Hills']);
 
     await tapOn(tester, find.text('Hollow Hills'));
@@ -95,7 +99,7 @@ void main() {
     await tapOn(tester, find.text('Show what the game says too'));
     expect(computer.door.say, isNull);
     await tapOn(tester, find.text('Show others which game you play'));
-    expect(find.text('Games on this computer'), findsNothing);
+    expect(find.text('Pick the games to show'), findsNothing);
   });
 
   testDesktop('takes a game that the person picks', (tester) async {
