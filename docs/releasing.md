@@ -132,6 +132,11 @@ A test version such as `0.3.0-test.57` comes out by itself after every change to
 `main`. The [Test builds](../.github/workflows/test-builds.yml) workflow signs it with keys
 that are only for that, as [decision 0009](decisions/0009-test-versions.md) explains.
 
+Its patch notes write themselves, both on GitHub and in the app. They list the lines that
+`app/CHANGELOG.md` gained since the test version before it, then the title of every pull
+request, and say when the server changed too. So a change that people notice needs its line
+there, in words for people who use the app.
+
 You make those keys once. This needs `gh`, `minisign` and `keytool`, but not your drives:
 
 ```sh

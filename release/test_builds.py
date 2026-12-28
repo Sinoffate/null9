@@ -1,11 +1,15 @@
 """Name, sign and publish the test versions that main gets. See docs/decisions/0009.
 
+  python3 -I release/test_builds.py notes 57         first, prints what changed
   python3 -I release/test_builds.py stamp 57         in the build, before the app is built
   python3 -I release/test_builds.py publish 57 DIR   afterwards, with the three files in DIR
+
+The last two take what the first one printed from the variable NOTES.
 """
 
 import base64
 import datetime
+import difflib
 import os
 import re
 import sys
@@ -42,14 +46,13 @@ def next_version(pubspec, changelog, number):
     return name
 
 
-def stamped(pubspec, changelog, number, today):
+def stamped(pubspec, changelog, number, today, changes):
     """Both files as the app of this test version carries them."""
     name = next_version(pubspec, changelog, number)
     pubspec = re.sub(r"^version: .*$", f"version: {name}+{int(number)}", pubspec, flags=re.MULTILINE)
     entry = (
-        f"## {name} - {today}\n\n"
-        "A test version, made from the newest changes. What is new since the last stable version "
-        "is below.\n\n"
+        f"## {name} - {today}\n\n{changes.strip()}\n\n"
+        "This is a test version. Everything new since the last stable version is below.\n\n"
     )
     first = changelog.index("\n## ") + 1
     return name, pubspec, changelog[:first] + entry + changelog[first:]
@@ -62,7 +65,7 @@ def read(path):
 def stamp(number):
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
     name, pubspec, changelog = stamped(
-        read("app/pubspec.yaml"), read("app/CHANGELOG.md"), number, today)
+        read("app/pubspec.yaml"), read("app/CHANGELOG.md"), number, today, given_notes())
     for path, text in (("app/pubspec.yaml", pubspec), ("app/CHANGELOG.md", changelog)):
         (ROOT / path).write_text(text, encoding="utf-8", newline="\n")
     print(name)
@@ -81,30 +84,89 @@ def published(releases):
     return sorted(tags, key=order, reverse=True)
 
 
-def notes(name, change, before=""):
-    """What changed since the test version before, whose own notes are before.
+def items(changelog):
+    """The list items of the patch notes as pairs of their heading and their text."""
+    found = []
+    heading = ""
+    for line in changelog.splitlines():
+        if line.startswith("### "):
+            heading = line[4:].strip()
+        elif line.startswith("- "):
+            found.append((heading, line[2:].strip()))
+        elif found and line.startswith("  "):
+            found[-1] = (found[-1][0], f"{found[-1][1]} {line.strip()}")
+    return found
 
+
+def new_items(old, new):
+    """The items that the patch notes gained, by heading. A reworded one is not new."""
+    before = {text for _, text in items(old)}
+    gone = before - {text for _, text in items(new)}
+    gained = {}
+    for heading, text in items(new):
+        reworded = any(difflib.SequenceMatcher(None, text, was, False).ratio() > 0.5 for was in gone)
+        if text not in before and not reworded:
+            gained.setdefault(heading, []).append(sign.printable(text))
+    return gained
+
+
+def notes(name, change, before="", old="", new=""):
+    """What changed since the test version before.
+
+    before is what that one said, and old and new are the app's patch notes then and now.
     Without a change, there was no version before.
     """
     if change is None:
         return "- The first test version that the app can install by itself.\n"
-    titles = [
-        sign.printable(commit["commit"]["message"].splitlines()[0]) for commit in change["commits"]
-    ]
     files = change.get("files") or []
-    lines = [f"- {title}" for title in reversed(titles)] or ["- Nothing in the app."]
+    server = len(files) >= MOST_FILES or any(
+        file["filename"].startswith(("server/", "deploy/")) for file in files)
     # An app can need what only a newer server has. The line stays in later versions, for
     # people who skip some.
     changed = re.search(re.escape(SERVER) + rf"({TEST.pattern})\.", before or "", re.ASCII)
-    since = changed and changed[1]
-    if len(files) >= MOST_FILES or any(
-        file["filename"].startswith(("server/", "deploy/")) for file in files
-    ):
-        since = name
-    if since:
-        lines += ["", f"{SERVER}{since}. If yours is from before that, update it too, or some of "
-                  "this may not work."]
-    return "\n".join(lines) + "\n"
+    parts = []
+    if server:
+        parts.append(f"Update your server too, or some of this may not work. {SERVER}{name}.")
+    gained = new_items(old, new)
+    for heading, texts in gained.items():
+        parts.append("\n".join([f"### {heading}\n", *(f"- {text}" for text in texts)]))
+    titles = [
+        sign.printable(commit["commit"]["message"].splitlines()[0]) for commit in change["commits"]
+    ]
+    every = "\n".join(f"- {title}" for title in reversed(titles)) or "- Nothing in the app."
+    parts.append(f"### All changes\n\n{every}" if gained else every)
+    if changed and not server:
+        parts.append(f"{SERVER}{changed[1]}. If yours is from before that, update it too, or some "
+                     "of this may not work.")
+    return "\n\n".join(parts) + "\n"
+
+
+def print_notes(number, commit):
+    changelog = read("app/CHANGELOG.md")
+    name = next_version(read("app/pubspec.yaml"), changelog, number)
+    before = published(sign.api("releases?per_page=100"))
+    if not before:
+        print(notes(name, None), end="")
+        return
+    last = before[0]
+    old = sign.api(f"contents/app/CHANGELOG.md?ref={last}")["content"]
+    print(notes(
+        name, sign.api(f"compare/{last}...{commit}"), sign.api(f"releases/tags/{last}")["body"],
+        base64.b64decode(old).decode("utf-8"), changelog), end="")
+
+
+def given_notes():
+    text = os.environ.get("NOTES", "")
+    if not text.strip():
+        raise sign.Refused("NOTES is empty. It takes what the notes command printed.")
+    return text
+
+
+def this_commit():
+    commit = os.environ["GITHUB_SHA"]
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise sign.Refused("GITHUB_SHA is not a commit.")
+    return commit
 
 
 def from_secret(name):
@@ -134,19 +196,16 @@ def sign_files(folder, name, keys):
 
 
 def publish(number, folder):
-    commit = os.environ["GITHUB_SHA"]
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise sign.Refused("GITHUB_SHA is not a commit.")
+    commit = this_commit()
+    changes = given_notes()
     name = next_version(read("app/pubspec.yaml"), read("app/CHANGELOG.md"), number)
     before = published(sign.api("releases?per_page=100"))
     if before and order(before[0]) >= order(name):
         raise sign.Refused(f"{before[0]} is already out, so {name} would be older.")
-    change = sign.api(f"compare/{before[0]}...{commit}") if before else None
-    said = sign.api(f"releases/tags/{before[0]}")["body"] if before else ""
     with tempfile.TemporaryDirectory() as keys:
         sign_files(folder, name, Path(keys))
         text = Path(keys) / "notes.md"
-        text.write_text(notes(name, change, said), encoding="utf-8")
+        text.write_text(changes, encoding="utf-8")
         # It stays a draft until all files are there.
         sign.run(
             "gh", "release", "create", name, "-R", sign.REPO, "--prerelease", "--latest=false",
@@ -161,6 +220,8 @@ def publish(number, folder):
 if __name__ == "__main__":
     try:
         match sys.argv[1:]:
+            case ["notes", number]:
+                print_notes(number, this_commit())
             case ["stamp", number]:
                 stamp(number)
             case ["publish", number, folder]:
