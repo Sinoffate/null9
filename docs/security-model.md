@@ -10,6 +10,8 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted | No |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
+| Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
+| Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
 | Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
 | Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
@@ -28,6 +30,26 @@ Strangers can reach a new server before its owner opens the app, and anyone can 
 has no accounts yet. So the first account, which can create servers, needs a random setup
 code that `setup.sh` makes. The code stays in a private file on the machine, is never logged,
 and does nothing once there is an account. Tries are limited for each address.
+
+## Two-factor sign-in
+
+People can turn on a second step for their own account: a code from an authenticator app.
+Then a stolen password is not enough to sign in.
+[Decision 0010](decisions/0010-second-step-at-sign-in.md) says how the keys are kept.
+
+- The server asks for a code only after the right password. A wrong password gets the same
+  answer whether or not the account has a second step.
+- A code works once, and for at most 90 seconds. Wrong ones count for the account from every
+  address together: 10 at once, then one every 5 minutes. Someone who has the password gets the
+  right one with a chance of about 1 in 1,000 for each day of trying.
+- That person can use up those tries, and then the owner's codes are refused too. Recovery codes
+  still work then, because they are too long to guess and are limited only for each address.
+- Turning it off, or making new recovery codes, takes the password and a code.
+- It does not protect a device that is already signed in. Turning it on offers to sign out the
+  others.
+- The app draws the QR code itself. The key goes to nobody else, and neither it nor a code is
+  logged. After setup, nobody can see the key or the recovery codes again.
+- Someone who controls the server can turn it off for anyone.
 
 ## Profile pictures
 
@@ -103,7 +125,10 @@ window closes. It is not saved, logged or sent anywhere.
 ## Which game someone plays
 
 People can let others on their servers see which game they play. It is off on each device until
-they turn it on. While it is off, the app looks at no programs and opens nothing.
+they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
+pick the games. Every game that the app finds starts turned off, also one installed later, and
+nobody sees anything of it until the person picks it. A game that they add by hand counts as
+picked.
 
 - The app compares the paths of running programs with the folders of the games that Steam and
   the Epic launcher installed, and with programs that the person added. It asks for nothing
@@ -111,7 +136,7 @@ they turn it on. While it is off, the app looks at no programs and opens nothing
 - It sends the game's name, when it started, and what the game says about itself: up to two
   lines and the size of the party. Never a path, a process or what else is installed.
 - Games say this over the local connection that they use for Discord's app. The app answers
-  there only while no other program has that name. It is closed to other computers and to other
+  there only while a game is picked and no other program has that name. It is closed to other computers and to other
   people who use this one.
 - What a game says counts only if the system says that it comes from a process of a game that the
   app found by itself. The name never comes from the game. Pictures, links, buttons and the

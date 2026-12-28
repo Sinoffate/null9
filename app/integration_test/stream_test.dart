@@ -198,6 +198,61 @@ void main() {
     expect(viewer.session.streams.find(made.id)!.streamEndedAt, isNull);
   });
 
+  testWidgets('a share in a call is a stream with a chat too', (tester) async {
+    final sharer = await person();
+    final viewer = await person();
+    await join(sharer);
+    Future<Message> share() async {
+      final before = {
+        for (final one
+            in viewer.session.streams.of(viewer.session.serverId)!.running)
+          one.id,
+      };
+      await sharer.share();
+      late Message made;
+      await until('it is in the list', () {
+        final all = viewer.session.streams.of(viewer.session.serverId)!.running;
+        final found = all.where((one) => !before.contains(one.id)).firstOrNull;
+        if (found != null) made = found;
+        return found != null;
+      });
+      expect(made.authorId, sharer.id);
+      expect(sharer.session.streams.isOnThisDevice(made), isTrue);
+      return made;
+    }
+
+    Future<void> untilOver(Message made) => until(
+      'the list says that it is over',
+      () => viewer.session.streams.find(made.id)?.streamEndedAt != null,
+    );
+
+    final first = await share();
+    await watch(viewer, sharer, first);
+    expect(viewer.watched.streamId, first.id);
+    expect(viewer.service.state.value.phase, CallPhase.idle);
+    viewer.session.openStream(first);
+    await until('the chat is open', () => viewer.session.thread != null);
+    await viewer.session.api.send(
+      call.channel,
+      body: 'Nice corner',
+      nonce: PendingMessage.newNonce(),
+      threadRootId: first.id,
+    );
+    await sharer.service.stopShare();
+    await untilOver(first);
+
+    // From the streams page.
+    final second = await share();
+    await sharer.session.streams.stop(second);
+    await untilOver(second);
+    expect(sharer.service.state.value.shares, isEmpty);
+
+    // Unlike one from the streams page, it does not outlast the call.
+    final third = await share();
+    await sharer.session.leaveCall();
+    await untilOver(third);
+  });
+
   testWidgets('it goes on over a new connection', (tester) async {
     final sharer = await person();
     final viewer = await person();

@@ -2,13 +2,13 @@ import 'dart:async';
 
 import '../call/call_service.dart';
 import '../voice_input/voice_input.dart';
-import 'arrivals.dart';
+import 'comings_and_goings.dart';
 import 'tone_choice.dart';
 import 'tone_player.dart';
 import 'tones.dart';
 
 /// Tells people by ear that they were muted, unmuted, deafened or undeafened, and that they
-/// or someone else joined, because they can't see the call behind a game.
+/// or someone else joined, or someone left, because they can't see the call behind a game.
 class CallSounds {
   CallSounds({required this.voice, required this.player}) {
     voice.calls.state.addListener(_onCall);
@@ -25,7 +25,10 @@ class CallSounds {
   /// What the person knows.
   late CallState _heard;
   Timer? _settling;
-  final _arrivals = Arrivals();
+  late final _others = ComingsAndGoings(
+    onCome: () => _announce(Tone.arrive),
+    onGo: () => _announce(Tone.depart),
+  );
 
   static bool _isInCall(CallState state) => switch (state.phase) {
     CallPhase.inCall || CallPhase.reconnecting => true,
@@ -50,16 +53,18 @@ class CallSounds {
 
   void _listenForJoining(CallState state) {
     if (!_isInCall(state)) {
-      _arrivals.stop();
+      _others.stop();
     } else if (!_isInCall(_heard)) {
-      _arrivals.start(state.people);
+      _others.start(state);
       unawaited(_play(const [Tone.join]));
-    } else if (state.phase == CallPhase.inCall &&
-        _arrivals.update(state.people) &&
-        // They asked for silence.
-        !state.isDeafened) {
-      unawaited(_play(const [Tone.arrive]));
+    } else if (state.phase == CallPhase.inCall) {
+      _others.update(state);
     }
+  }
+
+  void _announce(Tone tone) {
+    // They asked for silence.
+    if (!voice.calls.state.value.isDeafened) unawaited(_play([tone]));
   }
 
   void _tell() {
@@ -90,7 +95,7 @@ class CallSounds {
 
   void dispose() {
     _settling?.cancel();
-    _arrivals.stop();
+    _others.stop();
     voice.calls.state.removeListener(_onCall);
   }
 }

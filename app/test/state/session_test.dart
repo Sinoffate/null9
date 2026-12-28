@@ -855,6 +855,17 @@ void main() {
       expect(calls.joined!.keys!.nameOf(benId), 'Ben');
     });
 
+    test('put a share on the streams page', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      final stream = (await calls.joined!.beginStream!())!;
+      expect(api.log, contains('stream  in workshop'));
+      expect(session.streams.find(stream.id)!.channelId, 'workshop');
+      stream.end();
+      await pumpEventQueue();
+      expect(api.log, contains('end ${stream.id}'));
+    });
+
     test('get a place for a share from the server', () async {
       await start();
       await session.joinCall(channel('workshop'));

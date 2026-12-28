@@ -27,6 +27,7 @@ wording:
 | 404 | `not_found` | Does not exist, or the person may not see it |
 | 409 | `conflict` | Clashes with how things are now, such as a taken username |
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
+| 403 | `two_factor_needed`, `two_factor_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
@@ -54,7 +55,7 @@ wording:
 | --- | --- | --- |
 | `POST /setup` | `code`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
-| `POST /sign-in` | `username`, `password`, `device_name`? | `account` and `token` |
+| `POST /sign-in` | `username`, `password`, `device_name`?, [`code`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
 | `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
@@ -77,6 +78,36 @@ wording:
   that belong to someone else.
 - `released` is false for a build from before the release of `version`, such as a test
   build. A server from before `GET /version` answers `404`.
+
+### Two-factor sign-in
+
+A person can add a second step to signing in: a code from any authenticator app that follows
+TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)).
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /me/two-factor` | | `is_available`, `is_on`, `recovery_codes_left` |
+| `POST /me/two-factor` | `password` | `key`, in base32 |
+| `POST /me/two-factor/confirm` | `code`, `sign_out_others`? (`false`) | `recovery_codes`. Turns it on |
+| `POST /me/two-factor/recovery-codes` | `password`, `code` | `recovery_codes`. The earlier ones stop working |
+| `POST /me/two-factor/off` | `password`, `code` | `204` |
+
+- **Signing in:** the right password without a `code` answers `403` with `two_factor_needed`.
+  Send all of it again with the code. A wrong or used one answers `two_factor_wrong`. A wrong
+  password answers `401` as always, so nobody learns from it that there is a second step.
+- **Turning it on:** the app shows the key as a QR code of
+  `otpauth://totp/Null9:<username>%40<address>?secret=<key>&issuer=Null9&algorithm=SHA1&digits=6&period=30`
+  and as text. Nothing changes until `confirm` gets a code. Starting again replaces the key.
+- There are 8 recovery codes, and each works once wherever a `code` is asked for, apart from
+  `confirm`. They are shown only in that answer. Capitals, spaces and dashes make no difference.
+- A code works once. The one before and the one after the current code count too, for clocks
+  that are a little off.
+- Wrong codes are limited for each account, from all addresses together: 10 at once, then one
+  every 5 minutes. After that, even the right one answers `429`. Recovery codes are limited
+  only with the other sign-ins from an address.
+- `is_available` is `false` without `NULL9_TWO_FACTOR_KEY`. Then turning it on answers `503`,
+  and so do codes from an app that was added before. Recovery codes still work.
+- A server from before this answers `404`.
 
 ### Profiles
 
@@ -118,7 +149,7 @@ everyone else, neither exists.
 `403`. The answer is `409` while the person owns a server, and for the last account with
 `is_admin`. If no answer arrives, the account may be gone: signing in shows which.
 
-- The username, display name, profile, picture, password hash, sessions, memberships and invites go before
+- The username, display name, profile, picture, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - The server then erases messages, files and reactions, a few hundred at a time. A deleted
@@ -694,6 +725,18 @@ as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It retur
 - Its identity is `<user id>:<session id>:share`, and it has no name.
 - In `presence` it counts as its device sharing, and never as someone in the call.
 
+`POST /channels/{channel}/share-voice` lets a device send the voice of its owner to those who
+watch what it shares, as [watch-keys.md](watch-keys.md#the-voice-of-the-sharer) describes. It
+has no body, and returns `url`, `room` and `token`.
+
+- It needs `connect`, `share_screen` and `speak`, or it answers `403`. It answers `409` unless
+  this device has the watch group of a share in that channel, in the call or not.
+- The token lasts 5 minutes and allows sending `screen_share_audio` only. It does not allow
+  hearing or seeing anyone.
+- Its identity is `<user id>:<session id>:voice:share`, and it has no name.
+- It never shows in `presence`. The connection ends with the share, and when the person may not
+  speak any more.
+
 `POST /channels/{channel}/watch` lets a device receive a share without being in the call, as
 [watch-keys.md](watch-keys.md) describes. It has no body, and returns `url`, `room` and
 `token`.
@@ -1040,6 +1083,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
+| `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
@@ -1064,9 +1108,13 @@ servers. The first two read the password from standard input:
 ```sh
 null9-server create-admin ann
 null9-server reset-password ann
+null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
 null9-server healthcheck
 ```
+
+`reset-password` leaves two-factor sign-in on. `turn-off-two-factor` is for someone who has lost
+both their authenticator app and their recovery codes.
 
 `delete-account` shows what will go and reads the username once more to confirm. Without
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a

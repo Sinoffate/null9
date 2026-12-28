@@ -152,6 +152,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   time and camera out of photos before they are sent, or has the person decide.
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
+- `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
 - `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
   not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
@@ -165,7 +166,7 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
-- `lib/sounds/` plays the sounds for muting, deafening and joining, past
+- `lib/sounds/` plays the sounds for muting, deafening, joining and leaving, past
   the call and to the person only.
   `tones.dart` works out the built-in ones, so there are no sound files. People can pick
   another one or a WAV file of their own for each, which `own_sounds.dart` copies into the
@@ -317,6 +318,8 @@ with `null9-server create-admin ann` first.
 - `watch_agreement_test.dart` agrees on the keys of shares, for people in the call and outside
   it. It needs the media server of `private_call_test.dart`, but no sound. All of it signs up
   18 people, and a Null9 server allows 20 at once and then one a minute.
+- `allowed_codecs_test.dart` checks that the media library offers and accepts only what calls
+  encrypt. It needs no server.
 - `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,
   with a media server that shares its key and secret with the Null9 server.
 - `watch_share_test.dart` shares and watches with real pictures, in the call and outside it.

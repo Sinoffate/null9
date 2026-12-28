@@ -1,9 +1,11 @@
 # Encoding shares on the graphics card
 
-Encodes H.264 on Windows with the graphics card, so that a share leaves the processor to the
-game or work that is shown ([#27](https://github.com/Sinoffate/null9/issues/27)). The
-[share part](../../share_part/README.md) uses it on Windows. **The app does not share with that
-yet.** Until it does, shares are encoded as VP8 on the processor.
+Encodes H.264 with the graphics card, so that a share leaves the processor to the game or work
+that is shown ([#27](https://github.com/Sinoffate/null9/issues/27)). The
+[share part](../../share_part/README.md) uses it on Windows. **It does not use the Linux part
+yet**, so there shares are encoded as VP8 on the processor.
+
+## On Windows
 
 There are two ways to the card. Both find the encoder in the card's driver, so nothing of the
 makers ships with Null9, and the picture stays on the card until it is encoded.
@@ -19,6 +21,28 @@ makers ships with Null9, and the picture stays on the card until it is encoded.
 | `media_foundation.cc` | Media Foundation |
 | `to_nv12.cc` | Turns a picture into the form that encoders take |
 | `hw_share_test.cc` | The test, also for real graphics cards |
+
+## On Linux
+
+The files are in `linux/`. The picture comes from the computer's memory, already as NV12.
+
+- **NVENC** works as on Windows, with the same settings from `nvenc_settings.h`.
+- **VA-API** is what the drivers of AMD and Intel offer. It leaves the headers of H.264 to us.
+
+| File | What is in it |
+| --- | --- |
+| `encoder.h` | What both ways have in common |
+| `nvenc.cc` | NVENC |
+| `vaapi.cc` | VA-API |
+| `h264_headers.cc` | The headers for VA-API |
+| `hw_share_test.cc` | The test, also for real graphics cards |
+| `made_up_driver.cc` | A driver for the test, where there is no graphics card |
+
+Both load the driver's libraries only when they are there, so a computer without them can still
+share. `libcuda.so.1`, `libnvidia-encode.so.1`, `libva.so.2` and `libva-drm.so.2` are found by
+name where the system keeps its libraries.
+
+## Encryption
 
 What the encoder gives is not encrypted. That happens after it, in the media library.
 
@@ -42,6 +66,8 @@ is better, and about 1 can just be seen.
 
 ## Try it on a real graphics card
 
+### Windows
+
 GitHub's Windows machine has no graphics card, so there the test only checks the parts around
 the encoder, with Windows' own encoder on the processor.
 
@@ -58,3 +84,17 @@ bitrate follow what is asked, and that Windows sees the card's video part at wor
 the processor time for 1080p and 4K at 60 frames a second, and for the same 1080p on
 the processor. It also prints how good text and a moving landscape look at the same bitrate, for every
 preset of NVENC that we offer.
+
+### Linux
+
+It needs `ffmpeg`, and `libva` with the driver of the card for AMD and Intel. It also runs in
+Windows' own Linux, WSL 2, where the driver of Windows gives it the graphics card.
+
+1. Get `hw-share-test-linux` from the newest run, as above.
+2. Run `chmod +x hw-share-test && ./hw-share-test`. It takes about a minute, and sends nothing.
+
+It checks the same as on Windows, without the look at the card's video part and
+the comparison with the processor.
+
+Without a graphics card, `ctest` runs the VA-API part with a made-up driver. That one loses
+nothing, so a decoder has to give exactly the pictures that went in.

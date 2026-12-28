@@ -6,6 +6,7 @@ import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
 
@@ -25,7 +26,14 @@ abstract interface class Null9Api {
   /// Who runs the server and what they ask of people. Needs no [token]. A server that
   /// does not say gives [HostInfo.nothing].
   Future<HostInfo> about();
-  Future<SignedIn> signIn({required String username, required String password});
+
+  /// [code] is the second step, for an account that has one. Without it, such an account
+  /// gives [ApiProblem.codeNeeded].
+  Future<SignedIn> signIn({
+    required String username,
+    required String password,
+    String? code,
+  });
 
   /// Makes the first account on a new server, with the setup code that its owner has.
   Future<SignedIn> setUp({
@@ -60,6 +68,22 @@ abstract interface class Null9Api {
   /// Deletes the person's account for good. The server may end the session before it
   /// answers.
   Future<void> deleteAccount(String password);
+
+  /// How the second step at sign-in stands. An old server does not know it.
+  Future<TwoFactorStatus> twoFactor();
+
+  /// Makes a key for an authenticator app. Nothing changes until [confirmTwoFactor].
+  Future<AuthenticatorKey> startTwoFactor(String password);
+
+  /// Turns the second step on with a first code. Returns the recovery codes.
+  Future<List<String>> confirmTwoFactor(
+    String code, {
+    required bool signOutOthers,
+  });
+
+  /// Makes the earlier recovery codes useless. [code] can be one of them.
+  Future<List<String>> newRecoveryCodes(String password, String code);
+  Future<void> turnOffTwoFactor(String password, String code);
 
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
@@ -241,6 +265,10 @@ enum ApiProblem {
 
   /// It clashes with how things are now.
   conflict,
+
+  /// The password was right, but the account also asks for a code.
+  codeNeeded,
+  codeWrong,
 
   /// Anything else that the server refused or could not do.
   refused,

@@ -10,7 +10,8 @@ built. It builds on [watch keys](watch-keys.md), so read that first.
 - **A streams page,** at the top of the list of channels. It shows every stream that the
   person may see, and starts one. Nobody has to be in voice for either.
 - **Streaming without voice.** The person hears nobody, nobody hears them, and their
-  microphone stays off. They can join and leave voice meanwhile, and the stream goes on.
+  microphone stays off unless they turn on
+  [their voice for viewers](watch-keys.md#the-voice-of-the-sharer), which is still being built. They can join and leave voice meanwhile, and the stream goes on.
 - **A chat for each stream,** next to the picture, also in a window of its own, and on
   phones. It can still be read and written in after the stream has ended.
 
@@ -84,7 +85,7 @@ Now the sharer may be outside too:
   "Code not compared" for them, unless they verified that device before.
 - The key is still the watch key. A streamer outside the call never gets a key of the call.
 - The streamer's token has no right to send a microphone. So a fault in the app can't turn it
-  on.
+  on. [Their voice for viewers](watch-keys.md#the-voice-of-the-sharer) needs another token.
 
 ## The connection
 
@@ -110,11 +111,14 @@ The streamer sends over the connection that the separate share part uses today,
 `presence` lists the streams of each channel that can be watched, with who streams and the id
 of the watch group. As for shares, it says nothing about who watches.
 
-Each stream, and each share in a call, also has a row on the server: the channel, who streams, their
-session, the title, and when it started and ended. The app makes it with
-`POST /channels/{channel}/streams` and ends it with `POST /streams/{stream}/end`. The server
-ends one by itself when its device has had no watch group in that channel for a minute, or
-when the channel is deleted. The page lists the running ones, then those that ended.
+Each stream, and each share in a call, also has a row on the server. So a share that is
+started from the call's own button is on the page too, with a chat but no title, and ends as
+a stream when the share does. If the server can't make the row, the share goes on without it.
+The row holds the channel, who streams, their session, the title, and when it started and
+ended. The app makes it with `POST /channels/{channel}/streams` and ends it with
+`POST /streams/{stream}/end`. The server ends one by itself when its device has had no watch
+group in that channel for a minute, or when the channel is deleted. The page lists the
+running ones, then those that ended.
 
 ## The chat
 

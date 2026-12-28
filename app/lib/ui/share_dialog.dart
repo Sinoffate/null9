@@ -299,7 +299,8 @@ class _ShareDialogState extends State<ShareDialog> {
       switch (widget.channelName) {
         final name? =>
           'Anyone who may join $name can watch, also without joining voice. '
-              'You see everyone who watches.',
+              'You see everyone who watches. The share is under Streams too, with a '
+              'chat for everyone who can see $name.',
         null => null,
       };
 

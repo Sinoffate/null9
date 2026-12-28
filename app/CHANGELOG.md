@@ -7,14 +7,19 @@ The first version of the app, for testing calls between a few people.
 ### New
 
 - Sign in to a Null9 server, make an account from an invite, and make servers of your own.
+- Turn on two-factor sign-in (2FA) in Null9 settings, under Account, with any authenticator
+  app. Signing in then takes a code as well as your password. Save the recovery codes, in
+  case you lose the app.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
+- Type @ to choose who to mention from a list, with the arrow keys and Enter or with a press.
+  You can also write a username or display name yourself, with or without capitals.
 - See who is typing in a channel or thread. If you don't want others to see when you are,
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of
-  your party. It is off until you turn it on in Null9 settings, under Activity, and you can hide
-  single games. Discord may miss a game's details while this is on.
+  your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
+  games to show. Discord may miss a game's details while this is on.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
@@ -73,6 +78,8 @@ The first version of the app, for testing calls between a few people.
   you verified, and you can take it back there.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
   Linux, a short sound tells you what happened.
+- Hear when you join a call, and when someone else joins or leaves it, on Windows and Linux.
+  Each sound has its own volume, and you can pick another one for it.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
@@ -94,7 +101,8 @@ The first version of the app, for testing calls between a few people.
 - Give roles a color. People's names have the color of their highest role that has one.
 - See who is in each voice channel, who is talking, and who shares a screen there, without
   joining. You hear them only once you join.
-- Change how loud each person in a call is for you.
+- Change how loud each person is for you: right click them in a voice channel, or hold a finger
+  on them on a phone.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows
@@ -102,7 +110,8 @@ The first version of the app, for testing calls between a few people.
   You can join and leave voice meanwhile. "Share sound too" sends what your computer plays
   along, without the call.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
-  the stream ends, and you find it later under Ended streams.
+  the stream ends, and you find it later under Ended streams. A screen that someone shares
+  from inside a call is under Streams too, with a chat.
 - Watch up to four shared screens and streams at once. Click one to make it large, or open
   each in a window of its own. If your connection is too slow for all of them, some pause so
   that your call stays clear.
@@ -116,6 +125,9 @@ The first version of the app, for testing calls between a few people.
   Intel graphics. Choose the encoder and the NVENC preset in the share window.
 - On Windows, a window that you share stays on the same graphics card when you move it to a
   screen that is connected to another one.
+- On Windows, your graphics card can decode the streams you watch, when the person who shares
+  encodes on theirs. The processor takes over when that doesn't work. You can turn it off in
+  Null9 settings, under Streams.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004
@@ -124,7 +136,8 @@ The first version of the app, for testing calls between a few people.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
-  above the picture, or press it. It also says what to look at when a stream stutters.
+  above the picture, or press it. It also says what to look at when a stream stutters, what the
+  person who shares encodes with, and what your device decodes with.
 - See the ping of the call you are in. Hold the mouse over it, or press it, for packet loss,
   jitter and more in both directions. It turns into a warning when something is wrong.
 - See who runs a server, how to reach them and its youngest age before you make an account.

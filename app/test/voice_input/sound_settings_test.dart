@@ -121,14 +121,14 @@ void main() {
 
   testWidgets('choosing a key hides the level to open at', (tester) async {
     await show(tester);
-    // Six of them are for the sounds.
-    expect(find.byType(Slider), findsNWidgets(7));
+    // Seven of them are for the sounds.
+    expect(find.byType(Slider), findsNWidgets(8));
     expect(find.textContaining('while you are muted'), findsOneWidget);
     await tester.ensureVisible(find.text('While I hold a key'));
     await tester.tap(find.text('While I hold a key'));
     await tester.pump();
     expect(settings.mode, VoiceMode.pushToTalk);
-    expect(find.byType(Slider), findsNWidgets(6));
+    expect(find.byType(Slider), findsNWidgets(7));
     expect(find.textContaining('while you are muted'), findsNothing);
   });
 

@@ -8,7 +8,7 @@ import 'game_activity.dart';
 import 'game_sharing.dart';
 import 'installed_games.dart';
 
-/// Whether others see which game the person plays, and which games they never see.
+/// Whether others see which game the person plays, and for which games.
 class ActivityPage extends StatelessWidget {
   const ActivityPage({
     super.key,
@@ -64,9 +64,10 @@ class ActivityPage extends StatelessWidget {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Show others which game you play'),
                     subtitle: const Text(
-                      'While you are online, people who share a server with '
-                      'you see its name, how long you have played, and what the '
-                      'game says about itself. Null9 looks for running games on '
+                      'Only the games that you pick. While you are online, '
+                      'people who share a server with you see its name, how '
+                      'long you have played, and what the game says about '
+                      'itself. Null9 looks for running games on '
                       'this computer, and the server keeps no record. This is '
                       'for this device only.',
                     ),
@@ -95,13 +96,14 @@ class ActivityPage extends StatelessWidget {
                     else
                       Text('Nothing', style: muted),
                     const SizedBox(height: 28),
-                    const PageHeading('Games on this computer'),
+                    const PageHeading('Pick the games to show'),
                     const SizedBox(height: 4),
                     Text(
                       found == null
                           ? 'Looking for games…'
-                          : 'From Steam and Epic Games, and those you add. '
-                                'Nobody sees you play a game that is turned off.',
+                          : 'From Steam and Epic Games, and those you add. Each '
+                                'one that Null9 finds is off until you turn it on '
+                                'here.',
                       style: muted,
                     ),
                     const SizedBox(height: 12),
@@ -143,8 +145,8 @@ class _GameRow extends StatelessWidget {
         child: SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: Text(game.name),
-          value: !games.isHidden(game),
-          onChanged: (isShown) => games.setHidden(game, isHidden: !isShown),
+          value: games.isPicked(game),
+          onChanged: (isPicked) => games.setPicked(game, isPicked: isPicked),
         ),
       ),
       if (game.program != null)

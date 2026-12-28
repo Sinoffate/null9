@@ -18,6 +18,7 @@ import 'gated_tracks.dart';
 import 'incoming_tracks.dart';
 import 'join_problem.dart';
 import 'key_agreement.dart';
+import 'leavers.dart';
 import 'lost_tracks.dart';
 import 'microphone_access.dart';
 import 'system_microphone.dart';
@@ -132,6 +133,7 @@ class LiveKitCallService implements CallService {
   Timer? _checks;
   Timer? _looks;
   Talking _talking = Talking();
+  final _leavers = Leavers();
   bool _isLooking = false;
   bool _isMuted = false;
   bool _isDeafened = false;
@@ -168,6 +170,7 @@ class LiveKitCallService implements CallService {
   /// A share by [_sharePart], from choosing to the end of the program.
   SeparateShare? _separateShare;
   Future<SharePlace?> Function({required bool withSound})? _askToShare;
+  Future<CallStream?> Function()? _beginStream;
   ShareAllowance _allowance = ShareAllowance();
 
   /// A stream can't be made smaller for the voice, so it pauses instead.
@@ -234,6 +237,7 @@ class LiveKitCallService implements CallService {
     _streamPauses = WatchAllowance();
     _shareNotice = null;
     _askToShare = access.askToShare;
+    _beginStream = access.beginStream;
     _isLooking = false;
     _connection = CallPhase.joining;
     _overdue.clear();
@@ -497,6 +501,7 @@ class LiveKitCallService implements CallService {
 
   void _listen(Room room) {
     final events = _events = room.createListener();
+    _leavers.follow(room);
     // A call that is ending must not change the next one.
     void on<E extends RoomEvent>(void Function(E event) react) =>
         events.on<E>((event) {
@@ -1102,7 +1107,11 @@ class LiveKitCallService implements CallService {
       } else {
         // What went wrong with the share before says nothing about this one.
         _publishing = _publishing.onError((_, _) {});
-        _shareWithKeys(_KitPicture(this, room, track));
+        await _shareWithKeys(
+          _KitPicture(this, room, track),
+          isOver: () => _share != track,
+        );
+        if (_share != track) return;
       }
       await _publishing;
     } catch (_) {
@@ -1189,10 +1198,20 @@ class LiveKitCallService implements CallService {
   }
 
   /// Starts the keys of a share, which [picture] then uses. With [isWithSound], it sends
-  /// the sound too.
-  void _shareWithKeys(ShareOutput picture, {bool isWithSound = false}) {
-    final keys = watching.share(_keys!.channel.channelId);
-    if (keys == null) throw StateError('This device shares already.');
+  /// the sound too. Does nothing if the share [isOver] before the server has answered.
+  Future<void> _shareWithKeys(
+    ShareOutput picture, {
+    required bool Function() isOver,
+    bool isWithSound = false,
+  }) async {
+    final stream = await _beginStream?.call();
+    if (isOver()) return stream?.end();
+    final keys = watching.share(_keys!.channel.channelId, streamId: stream?.id);
+    if (keys == null) {
+      stream?.end();
+      throw StateError('This device shares already.');
+    }
+    if (stream != null) unawaited(keys.ended.then((_) => stream.end()));
     final own = _ownShare = OwnShare(
       keys: keys,
       encryption: _encryption!,
@@ -1367,8 +1386,12 @@ class LiveKitCallService implements CallService {
     final hasChosen = await begin(share);
     if (!hasChosen || _separateShare != share) return false;
     try {
-      _shareWithKeys(_PartPicture(share), isWithSound: share.isStream);
-      return true;
+      await _shareWithKeys(
+        _PartPicture(share),
+        isOver: () => _separateShare != share,
+        isWithSound: share.isStream,
+      );
+      return _separateShare == share;
     } on StateError {
       unawaited(share.stop());
       throw problem;
@@ -1856,6 +1879,7 @@ class LiveKitCallService implements CallService {
       people: inCall,
       shares: shares,
       overdue: overdue,
+      gone: _leavers.gone,
       shareNotice: _shareNotice,
       isSharingSound: _shareSound != null || _maySpeak && isStreaming,
       isStreaming: isStreaming,

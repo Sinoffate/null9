@@ -19,7 +19,7 @@ String streamTitle(Message stream) =>
 class Streams extends ChangeNotifier {
   Streams(
     this._api,
-    this._streaming, {
+    this._calls, {
     required this._askForPlace,
     required this._onNotice,
   }) {
@@ -27,7 +27,8 @@ class Streams extends ChangeNotifier {
   }
 
   final Null9Api _api;
-  final Streaming _streaming;
+  final CallService _calls;
+  Streaming get _streaming => _calls.streaming;
   final Future<SharePlace?> Function(
     String channelId, {
     required bool withSound,
@@ -129,8 +130,42 @@ class Streams extends ChangeNotifier {
   /// The one that this device started, until the server knows that it is over.
   String? _ownId;
 
+  /// The one that this device's share in a call is.
+  String? _sharedId;
+
   bool isOnThisDevice(Message stream) =>
-      _streaming.state.value.streamId == stream.id;
+      _streaming.state.value.streamId == stream.id || _sharedId == stream.id;
+
+  /// Says that this device shares in the call of [channelId] from now on, so that the share
+  /// is on the streams page and has a chat. Null if the server does not take that.
+  Future<CallStream?> beginInCall(String serverId, String channelId) async {
+    final Message made;
+    try {
+      final started = await _api.startStream(
+        channelId,
+        title: '',
+        nonce: PendingMessage.newNonce(),
+      );
+      made = started.message;
+    } on ApiException {
+      return null;
+    }
+    final id = made.id;
+    if (_isDisposed) {
+      unawaited(_tellEnd(id));
+      return null;
+    }
+    _sharedId = id;
+    apply(serverId, made, isNew: true);
+    return (
+      id: id,
+      end: () {
+        if (_sharedId == id) _sharedId = null;
+        unawaited(_tellEnd(id));
+        notifyListeners();
+      },
+    );
+  }
 
   /// Starts a stream in the voice channel [channelId]. Null if the person chose nothing to
   /// show after all. Throws a [CallException].
@@ -160,6 +195,7 @@ class Streams extends ChangeNotifier {
 
   /// Ends a stream of this person, on any of their devices.
   Future<void> stop(Message stream) async {
+    if (_sharedId == stream.id) return _calls.stopShare();
     if (isOnThisDevice(stream)) return _streaming.stop();
     await _api.endStream(stream.id);
   }

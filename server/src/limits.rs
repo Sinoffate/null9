@@ -57,6 +57,8 @@ pub struct Limits {
     register: Bucket<IpAddr>,
     strangers: Bucket<IpAddr>,
     password: Bucket<Uuid>,
+    two_factor: Bucket<Uuid>,
+    two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
     themes: Bucket<Uuid>,
     requests: Bucket<Uuid>,
@@ -87,6 +89,10 @@ impl Default for Limits {
             register: Bucket::new(20.0, 1.0 / 60.0),
             strangers: Bucket::new(60.0, 1.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
+            // Three of a million codes are right at any time. At this rate, someone who knows
+            // the password has a chance of 1 in 1,000 for each day of trying.
+            two_factor: Bucket::new(10.0, 1.0 / 300.0),
+            two_factor_setup: Bucket::new(10.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
             themes: Bucket::new(10.0, 1.0 / 60.0),
             requests: Bucket::new(200.0, 20.0),
@@ -141,6 +147,23 @@ impl Limits {
 
     pub fn password_change(&self, user: Uuid) -> Result<()> {
         self.password.take(user)
+    }
+
+    /// Counts from every address together, because someone who has the password can try from
+    /// many.
+    pub fn two_factor(&self, user: Uuid) -> Result<()> {
+        self.two_factor.take(user)
+    }
+
+    /// For the first code from a new authenticator app. Apart from the others, so that typing
+    /// mistakes here do not get in the way of signing in.
+    pub fn two_factor_setup(&self, user: Uuid) -> Result<()> {
+        self.two_factor_setup.take(user)
+    }
+
+    /// Only failures should count towards the limit.
+    pub fn two_factor_succeeded(&self, user: Uuid) {
+        self.two_factor.give_back(&user);
     }
 
     /// Every app that shares a server with this person hears of a new name or

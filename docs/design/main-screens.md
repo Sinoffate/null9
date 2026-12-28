@@ -78,6 +78,11 @@ be a text channel, or a voice channel with its call and shared screens.
 | "Set up this server", when a new server has no accounts yet | A sign that nobody has an account, asked before the password is sent, and the setup code that its owner has |
 | What the person running the server can see | Text that stays in step with the [security model](../security-model.md) |
 
+Someone who turned on the second step is asked for a code after a right password. The same
+field takes a recovery code.
+
+![Android sign-in asking for a code from an authenticator app](android-two-factor-sign-in.png)
+
 ## Channel list
 
 ![Android channel list with the people inside each channel](android-channels.png)
@@ -217,20 +222,23 @@ Whoever manages a channel can give it an emoji and its icon a color, in the
 - The page of a channel keeps its "Join call" button for people who only look, or who left
   the call.
 
-### Sounds for joining
+### Sounds for joining and leaving
 
-**Asked for by the project owner, 2026-12-27:** one sound when the person joins a call, and
-another when someone else does, each with its own volume. They are on Windows and Linux,
-under "Voice and sound" in the settings, with the same choices as the sounds for muting.
+**Asked for by the project owner, 2026-12-27:** one sound when the person joins a call,
+another when someone else does, and a third when someone leaves, each with its own volume.
+They are on Windows and Linux, under "Voice and sound" in the settings, with the same choices
+as the sounds for muting.
 
 - **Each can be off** by itself, with its volume all the way down. Only the sounds for muting
   and deafening have a lowest volume, because half of those would mislead.
-- **A lost connection is not joining.** The person's own sound does not play again when their
-  connection comes back, and neither does the other for anyone who is back within 15 seconds.
-- **Several people at once** are one sound: after it, or after the person's own, nobody is
-  announced for 2 seconds.
-- **While deafened,** the person hears nobody join, because they asked for silence.
-- Leaving has no sound.
+- **Leaving is heard at once,** and so is coming back, however soon.
+- **A lost connection is not leaving.** The media server says which it was. The person's own
+  sound does not play again when their connection comes back. Someone else who loses theirs
+  makes no sound if they are back within 15 seconds, and has left if they are not.
+- **Several people at once** are one sound: after someone is heard joining, or after the
+  person's own sound, nobody else is for 2 seconds. Leaving has 2 seconds of its own.
+- **While deafened,** others come and go without a sound, because the person asked for
+  silence.
 
 ![The question before a move ends a share](desktop-move-while-sharing.png)
 
@@ -276,10 +284,16 @@ people show no role colours, and warnings keep their icon and words.
 | Name and topic | Both, with live changes |
 | Messages | Pages of history, live new messages, edits and deletions |
 | Bold, italic, lists, quotes, links and code | Message text stored as typed. The app does the formatting |
+| Names to choose from after an `@` | Everyone who can see the channel, with display names and usernames |
 | Files | Upload and download with permission checks and a size limit |
 | Reply count under a message | Number of replies, last person and time |
 | Pull request details | Developer integrations, planned for roadmap step 6 |
 | Sending and failed messages | A sender-made id, so that a retry never posts twice |
+
+Typing `@` opens the list of names above the box, in threads and while editing too. The
+arrow keys move in it, Enter or Tab takes the marked name, and Escape closes it. A name
+written by hand counts as well, with or without capitals. If two people have the same
+display name, only their usernames work.
 
 Message text comes from other people, so the app does not trust it:
 
@@ -436,6 +450,9 @@ in the window, in full screen, and in the call panel of the person who shares.
 - The numbers are about the last 4 seconds. The app measures only while the panel is open.
 - It measures on this device and tells nobody. The panel shows no network addresses, and
   nothing about the connections of other people.
+- A viewer sees what each side works with: "Mako encodes with" and "You decode with". The
+  app of the viewer tells the first from the codec, so nothing more is sent. VP8 means the
+  processor. H.264 means a graphics card or OBS, and the codec can't tell those apart.
 - For the person who shares under Wayland, the panel shows the viewers but no numbers yet,
   because a program of its own sends that share.
 - A viewer can't see the losses between the person who shares and the server. So the panel
@@ -487,6 +504,9 @@ not behind a menu.
 - The page and the button's tooltip say "Null9 settings". A server's settings carry the
   server's name.
 - The menu behind the person's picture keeps the account's name and "Sign out".
+- "Account" also holds the second step at sign-in. It is off until the person turns it on.
+
+![Desktop window with a QR code and a key for an authenticator app](desktop-two-factor-add.png)
 
 ## Look settings
 

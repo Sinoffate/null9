@@ -1,0 +1,107 @@
+name: Hardware watch
+
+on:
+  pull_request:
+    paths:
+      - "app/native/hw_watch/**"
+      - "app/native/hw_share/**"
+      - "app/native/webrtc/built.json"
+      - "app/native/fix_flutter_webrtc.cmake"
+      - "app/integration_test/card_decoding_test.dart"
+      - ".github/workflows/hw-watch.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/native/hw_watch/**"
+      - "app/native/hw_share/**"
+      - "app/native/webrtc/built.json"
+      - "app/native/fix_flutter_webrtc.cmake"
+      - "app/integration_test/card_decoding_test.dart"
+      - ".github/workflows/hw-watch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it.
+concurrency:
+  group: hw-watch-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake -S app/native/hw_watch -B out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build out --config Release
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hw-watch-test
+          path: |
+            out/Release/hw-watch-test.exe
+            out/Release/null9-decode.exe
+          if-no-files-found: error
+          retention-days: 90
+      # This machine has no graphics card, so it tests with Windows' own encoder and
+      # decoder on the processor.
+      - name: Test
+        run: out/Release/hw-watch-test.exe
+
+  app:
+    name: Watch a stream on Windows
+    runs-on: windows-2025
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      # For the files of the run that built.json names.
+      actions: read
+    env:
+      # The same as in app-builds.yml.
+      FLUTTER_VERSION: 3.50.4
+      FLUTTER_COMMIT: fd84ba6db81a704a5cc59ea539c3ecc244c930b3
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # From its release, or from the run that made it while there is no release yet.
+      - name: Get our build of WebRTC
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          get() { jq -er "$1" native/webrtc/built.json | tr -d '\r'; }
+          file=$(get .file.win)
+          gh release download "$(get .release)" -R "$GITHUB_REPOSITORY" -p "$file" -D "$RUNNER_TEMP" ||
+            gh run download "$(get .run)" -R "$GITHUB_REPOSITORY" -n webrtc-win -D "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          echo "$(cd "$GITHUB_WORKSPACE/app"; get .sha256.win)  $file" | sha256sum --check
+          mkdir webrtc
+          cd webrtc
+          cmake -E tar xf "../$file"
+          echo "FLUTTER_WEBRTC_LIBWEBRTC_DIR=$(cygpath -m "$(echo "$PWD"/*)")" >> "$GITHUB_ENV"
+      - name: Install Flutter
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" \
+            https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          [ "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = "$FLUTTER_COMMIT" ]
+          "$RUNNER_TEMP/flutter/bin/flutter" --disable-analytics
+          cygpath -w "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get --enforce-lockfile
+      - name: Accept only what calls encrypt
+        run: flutter test integration_test/allowed_codecs_test.dart -d windows
+      # This builds the app again, with a decoder that needs no graphics card.
+      - name: Watch a stream
+        env:
+          NULL9_TEST_DECODE_ON_PROCESSOR: 1
+        run: flutter test integration_test/card_decoding_test.dart -d windows

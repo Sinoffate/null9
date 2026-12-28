@@ -14,6 +14,7 @@ would warn us.
 | flutter_webrtc | 1.8.0 | MIT | Not in a database we could reach | See below |
 | material_ui | 1.14.0 | BSD 3-Clause | Not in a database we could reach | Flutter's own buttons and menus, now a separate package |
 | markdown | 7.4.0 | BSD 3-Clause | None found on pub.dev | Reads the formatting in messages. By the Dart team. Our code picks the rules, so its HTML, images and link definitions stay off |
+| qr (Dart) | 4.0.1 | BSD 3-Clause | Not in a database we could reach | Works out the squares of a QR code, for authenticator apps. We draw them. It contacts nobody and needs only `meta` |
 | url_launcher | 6.3.3 | BSD 3-Clause | None found on pub.dev | Opens a clicked link in the browser. By the Flutter team. Only `openInBrowser` may call it |
 | connectivity_plus_platform_interface | 2.1.0 | BSD 3-Clause | Not in a database we could reach | The Flutter kit already uses it. We name it so that calls start on Linux without NetworkManager |
 | dbus (Dart) | 0.8.1 | MPL 2.0 | Not in a database we could reach | Talks to the Linux desktop for push to talk under Wayland. The Flutter kit already uses it |
@@ -45,6 +46,7 @@ would warn us.
 | path_provider | 2.1.7 | BSD 3-Clause | Not in a database we could reach | Where the app may keep its settings. The Flutter kit already uses it |
 | Atkinson Hyperlegible Next and Mono | From Google Fonts, 2026-12-26 | SIL OFL 1.1 | Not applicable | The app's fonts, shipped with it so that nothing is downloaded |
 | nvEncodeAPI.h | 12.0, from FFmpeg's nv-codec-headers n12.0.16.1 | MIT | Not applicable | Describes the functions of NVIDIA's driver, for [encoding shares on the graphics card](../app/native/hw_share/README.md). Only a header: nothing of NVIDIA is linked or shipped. The build checks its hash. In the Windows share part |
+| libva | 2.4 or later, the system's own | MIT | None found | Gives access to AMD's and Intel's encoders under Linux. Not shipped: it is loaded only where it is installed |
 | Inno Setup | 6.7.1 | [Its own](https://jrsoftware.org/files/is/license.txt), any use allowed | Not in a database we could reach | Makes the Windows installer. Already on GitHub's build machine |
 | Microsoft Visual C++ runtime | The build machine's | Microsoft's, may be shipped with apps built by Visual Studio | Not checked yet | Three files that the Windows app needs and a new Windows lacks |
 | minisign-verify | 0.3.2 | MIT | None found | Checks who signed an update, in the app. By the author of minisign, and brings in nothing else |
@@ -56,6 +58,8 @@ would warn us.
 | realfft | 3.5.0 | MIT | None found | Splits sound into frequencies for the model |
 | flate2, sha2, tar | 1.1, 0.11, 0.4 | MIT or Apache 2.0 | None found | Unpack and check the model. They run only while building |
 | argon2 | 0.6.0 | MIT or Apache 2.0 | None found | Password hashing |
+| totp-rs | 6.0.0 | MIT | None found | Checks codes from authenticator apps, on the server. Brings in `base32` (MIT or Apache 2.0) and `constant_time_eq` (CC0, MIT-0 or Apache 2.0) |
+| chacha20poly1305 | 0.11.0 | MIT or Apache 2.0 | None found | Encrypts the keys of those apps in the database. By the RustCrypto project. OpenMLS already uses it |
 | sqlx | 0.9.1 | MIT or Apache 2.0 | None found | Old problem fixed in 0.8.1 |
 | axum | 0.8.9 | MIT | None found | |
 | emojis | 0.9.1 | MIT or Apache 2.0, and Unicode 3.0 | None found | The list of standard emoji, to check reactions. Brings in `phf` (MIT) and `siphasher` (MIT or Apache 2.0) |
@@ -72,9 +76,10 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
 - **Frames the media server adds.** The WebRTC source lets a few fixed blank frames skip
   decryption and drops any others. Confirm that the prebuilt library does the same.
 - **Unchecked download.** `flutter_webrtc` downloads a ready-made WebRTC library without
-  checking its hash. Our own [app builds](../.github/workflows/app-builds.yml) check it on
-  every system. A Windows or Linux build on your own machine still doesn't, unless you
-  download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
+  checking its hash. Our own [app builds](../.github/workflows/app-builds.yml) use
+  [our build of it](../app/native/webrtc/README.md) on Windows and Linux, and check its hash. A
+  build on your own machine still doesn't, unless you download ours from its release, check it
+  against `built.json` and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at the unpacked folder.
 - **Our fixes to `flutter_webrtc`.** Version 1.8.0 can crash when a received track goes
   away ([#183](https://github.com/Sinoffate/null9/issues/183),
   [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a
@@ -109,7 +114,8 @@ Everything above can be used in a project under any licence we are likely to cho
 The fonts may be shipped with the app but not sold alone.
 Both copies of WebRTC contain FFmpeg, which reads H.264 and is under the LGPL 2.1. It asks
 that people can put another version in its place, which our public source code and build
-steps are for.
+steps are for. [Our own build of WebRTC](../app/native/webrtc/README.md) has the same parts in
+it, without H.265.
 Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
 to publish any changes to its own files.
 

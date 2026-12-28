@@ -15,6 +15,7 @@ import '../state/session.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
@@ -180,7 +181,8 @@ class _TimelineViewState extends State<TimelineView>
     _text.clear();
     _session.typing.stopped(_timeline);
     _timeline.draftFiles.value = const [];
-    unawaited(_timeline.send(writeMentions(text, _session.idOf), files: files));
+    final body = writeMentions(text, _session.members);
+    unawaited(_timeline.send(body, files: files));
     _toNewest();
     _writing.requestFocus();
   }
@@ -210,10 +212,12 @@ class _TimelineViewState extends State<TimelineView>
     await showDialog<void>(
       context: context,
       builder: (_) => _EditDialog(
+        session: _session,
+        channelId: widget.channel.id,
         text: readMentions(message.body, _session.usernameOf),
         mayBeEmpty: message.files.isNotEmpty,
         onSave: (text) async {
-          final body = writeMentions(text, _session.idOf);
+          final body = writeMentions(text, _session.members);
           if (body == message.body) return;
           _timeline.apply(await _session.api.edit(message.id, body));
         },
@@ -472,6 +476,8 @@ class _TimelineViewState extends State<TimelineView>
           padding: EdgeInsets.symmetric(horizontal: inset),
           child: widget.channel.may('send_messages')
               ? _Composer(
+                  session: _session,
+                  channelId: widget.channel.id,
                   controller: _text,
                   focusNode: _writing,
                   hint: _timeline.root?.isStream ?? false
@@ -644,6 +650,8 @@ int _tooLong(String text) => text.runes.length - _longest;
 
 class _Composer extends StatelessWidget {
   const _Composer({
+    required this.session,
+    required this.channelId,
     required this.controller,
     required this.focusNode,
     required this.hint,
@@ -653,6 +661,8 @@ class _Composer extends StatelessWidget {
     required this.onTyped,
   });
 
+  final Session session;
+  final String channelId;
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
@@ -689,27 +699,35 @@ class _Composer extends StatelessWidget {
                 if (hasKeyboard && !controller.value.isComposingRangeValid)
                   const SingleActivator(LogicalKeyboardKey.enter): onSend,
               },
-              child: TextField(
+              child: MentionPicker(
+                session: session,
+                channelId: channelId,
                 controller: controller,
-                focusNode: focusNode,
-                onChanged: onTyped,
-                autofocus: hasKeyboard,
-                minLines: 1,
-                maxLines: 8,
-                textCapitalization: TextCapitalization.sentences,
-                keyboardType: TextInputType.multiline,
-                decoration: InputDecoration(
-                  hintText: hint,
-                  contentPadding: EdgeInsets.all(palette.composerPadding),
-                  prefixIcon: switch (maxFileBytes) {
-                    final max? => AttachButton(files: files, maxFileBytes: max),
-                    null => null,
-                  },
-                  suffixIcon: IconButton(
-                    tooltip: 'Send',
-                    color: palette.text,
-                    icon: const Icon(Icons.send_outlined),
-                    onPressed: over > 0 || tooMany || isEmpty ? null : onSend,
+                child: TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  onChanged: onTyped,
+                  autofocus: hasKeyboard,
+                  minLines: 1,
+                  maxLines: 8,
+                  textCapitalization: TextCapitalization.sentences,
+                  keyboardType: TextInputType.multiline,
+                  decoration: InputDecoration(
+                    hintText: hint,
+                    contentPadding: EdgeInsets.all(palette.composerPadding),
+                    prefixIcon: switch (maxFileBytes) {
+                      final max? => AttachButton(
+                        files: files,
+                        maxFileBytes: max,
+                      ),
+                      null => null,
+                    },
+                    suffixIcon: IconButton(
+                      tooltip: 'Send',
+                      color: palette.text,
+                      icon: const Icon(Icons.send_outlined),
+                      onPressed: over > 0 || tooMany || isEmpty ? null : onSend,
+                    ),
                   ),
                 ),
               ),
@@ -723,11 +741,15 @@ class _Composer extends StatelessWidget {
 
 class _EditDialog extends StatefulWidget {
   const _EditDialog({
+    required this.session,
+    required this.channelId,
     required this.text,
     required this.mayBeEmpty,
     required this.onSave,
   });
 
+  final Session session;
+  final String channelId;
   final String text;
 
   /// A message with files needs no text.
@@ -779,11 +801,16 @@ class _EditDialogState extends State<_EditDialog> {
         spacing: 8,
         children: [
           Flexible(
-            child: TextField(
+            child: MentionPicker(
+              session: widget.session,
+              channelId: widget.channelId,
               controller: _text,
-              autofocus: true,
-              minLines: 2,
-              maxLines: 12,
+              child: TextField(
+                controller: _text,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 12,
+              ),
             ),
           ),
           if (_problem case final problem?) Problem(problem),

@@ -222,6 +222,32 @@ pub async fn share(
     Ok(made)
 }
 
+/// Lets a device send the voice of its owner to those who watch what it shares, over a
+/// connection of its own that sends nothing else and hears nothing.
+pub async fn share_voice(
+    app: State,
+    caller: Caller,
+    Path(channel_id): Path<Uuid>,
+) -> Result<Json<Extra>> {
+    let mut db = app.db.acquire().await?;
+    let access = access::for_channel(&mut db, channel_id, caller.user_id).await?;
+    let permissions = access.channel(channel_id);
+    if !permissions.contains(Permissions::SHARE_IN_CALL)
+        || !permissions.contains(Permissions::SPEAK)
+    {
+        return Err(Error::Forbidden("You may not speak while you share in that channel."));
+    }
+    let Some(config) = &app.config.calls else {
+        return Err(Error::Unavailable("Calls are not set up on this server."));
+    };
+    if !app.keys.is_sharer((caller.user_id, caller.session_id), channel_id) {
+        return Err(Error::Conflict("This device shares nothing in that channel."));
+    }
+    let suffix = media::SHARE_VOICE_SUFFIX;
+    let identity = format!("{}:{}{suffix}", caller.user_id, caller.session_id);
+    extra(config, channel_id, identity, &media::SHARE_VOICE_SOURCES)
+}
+
 /// Lets a device that is in the watch group of a share receive it without being in the
 /// call. It can't send anything.
 pub async fn watch(
@@ -481,7 +507,7 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
             fixes.push((device, Fix::Remove));
             continue;
         }
-        if device.is_share() {
+        if device.is_of_share() {
             sharing.push((device, (user, session), permissions));
             continue;
         }
@@ -514,6 +540,8 @@ pub async fn find_fixes<'a>(app: &App, rooms: &'a Rooms) -> Result<Fixes<'a>> {
         } else if is_alone
             || !permissions.contains(Permissions::SHARE_IN_CALL)
             || !device.has_share_rights(permissions)
+            // Without a group, nobody could be meant to hear the voice.
+            || device.is_share_voice() && !app.keys.is_sharer(owner, device.channel_id)
         {
             fixes.push((device, Fix::EndShare));
         }

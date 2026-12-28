@@ -15,6 +15,9 @@ import 'package:null9/api/server_address.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/livekit_call_service.dart';
+import 'package:null9/sounds/call_sounds.dart';
+import 'package:null9/sounds/comings_and_goings.dart';
+import 'package:null9/sounds/tones.dart';
 import 'package:null9/state/code_checks.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
@@ -22,6 +25,7 @@ import 'package:null9/voice_input/voice_settings.dart';
 
 import '../test/fake_voice.dart';
 import 'plain_connection.dart';
+import 'silent_player.dart';
 import 'test_server.dart';
 
 Future<void> _until(String what, bool Function() isTrue) async {
@@ -294,6 +298,34 @@ void main() {
     // Whoever came back a moment ago can still be named after them.
     expect(checks.news, contains(' joined'));
     expect(checks.comparedCount, 0);
+  });
+
+  testWidgets('the app plays a sound when someone leaves and comes back', (
+    tester,
+  ) async {
+    final a = await joinWithApp();
+    final player = SilentPlayer();
+    final sounds = CallSounds(voice: a.voice, player: player);
+    addTearDown(sounds.dispose);
+    Future<void> hear(Tone tone) async {
+      await _until('$tone plays', () => player.played.isNotEmpty);
+      // Nothing else may follow, such as when their keys come or go.
+      await Future<void>.delayed(
+        ComingsAndGoings.pause + const Duration(milliseconds: 500),
+      );
+      expect(player.played, [tone]);
+      player.played.clear();
+    }
+
+    final b = await joinWithApp();
+    await hear(Tone.arrive);
+    final channel = b.callChannel!;
+    for (var i = 0; i < 2; i++) {
+      await b.leaveCall();
+      await hear(Tone.depart);
+      await b.joinCall(channel);
+      await hear(Tone.arrive);
+    }
   });
 
   testWidgets('two people verify each other, and nobody else', (tester) async {

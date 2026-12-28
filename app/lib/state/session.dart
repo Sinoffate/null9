@@ -177,7 +177,7 @@ class Session extends ChangeNotifier {
   /// What people stream, also without being in voice.
   late final streams = Streams(
     api,
-    calls.streaming,
+    calls,
     askForPlace: (channelId, {required withSound}) =>
         _askForPlace(() => api.shareInCall(channelId, withSound: withSound)),
     onNotice: _sayOfCall,
@@ -328,12 +328,6 @@ class Session extends ChangeNotifier {
   Member? memberOf(String userId) => _members[_serverId]?[userId];
 
   int get memberCount => _members[_serverId]?.length ?? 0;
-
-  /// The id of the member called [username] on the server on screen.
-  String? idOf(String username) => _members[_serverId]?.values
-      .where((member) => member.username == username)
-      .firstOrNull
-      ?.id;
 
   String? usernameOf(String userId) => _members[_serverId]?[userId]?.username;
 
@@ -1582,6 +1576,7 @@ class Session extends ChangeNotifier {
       keys: _CallKeyChannel(this, serverId!, channel.id),
       askToShare: ({required withSound}) =>
           _askForPlace(() => api.shareInCall(channel.id, withSound: withSound)),
+      beginStream: () => streams.beginInCall(serverId, channel.id),
     );
     // Everyone would see us under the name that it holds.
     if (access.identity.split(':').first != account.id) {

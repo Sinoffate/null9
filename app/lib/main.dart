@@ -9,6 +9,7 @@ import 'activity/game_door.dart';
 import 'activity/game_sharing.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
+import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
 import 'notifications/app_notifications.dart';
@@ -46,6 +47,7 @@ Future<void> main() async {
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();
+  CardDecoding.here?.follow(settings);
   final keys = KeySystem.current.createWatchers(
     appId: 'io.github.sinoffate.null9',
     nameOf: (action) => HotkeyAction.values.byName(action).title,

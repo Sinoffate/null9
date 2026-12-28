@@ -38,7 +38,7 @@ class SoundSettings extends StatefulWidget {
   /// Whether the channel of the current call is for music, so that no noise is taken out.
   final bool isForMusic;
 
-  /// Plays the sounds for muting, deafening and joining. Null where the system can't.
+  /// Plays the sounds for muting, deafening, joining and leaving. Null where the system can't.
   final TonePlayer? sounds;
 
   /// Whether push to talk uses a button on the screen. A phone has no key to hold.
@@ -327,20 +327,21 @@ class _SoundSettingsState extends State<SoundSettings> {
           ),
           if (settings.sounds)
             ToneSettings(
-              pairs: ToneSettings.microphone,
+              groups: ToneSettings.microphone,
               choices: settings.tones,
               onChanged: (tones) => _change(widget.settings.withTones(tones)),
               player: player,
               speakerId: settings.speakerId,
             ),
-          Text('Sounds for joining a call', style: text.titleSmall),
+          Text('Sounds for joining and leaving', style: text.titleSmall),
           Text(
             'Only you hear these too. Move a volume all the way down to turn '
-            'that sound off. While you are deafened, others join without one.',
+            'that sound off. While you are deafened, others come and go without '
+            'one.',
             style: text.bodySmall,
           ),
           ToneSettings(
-            pairs: ToneSettings.joining,
+            groups: ToneSettings.joining,
             choices: settings.tones,
             onChanged: (tones) => _change(widget.settings.withTones(tones)),
             player: player,

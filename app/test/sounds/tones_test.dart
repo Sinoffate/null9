@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/sounds/tone_settings.dart';
 import 'package:null9/sounds/tones.dart';
 
 void main() {
@@ -35,7 +36,7 @@ void main() {
 
   test('closing falls and opening rises', () {
     for (final (tone, style) in all) {
-      if (tone == Tone.join || tone == Tone.arrive) continue;
+      if (ToneSettings.joining.single.contains(tone)) continue;
       final rises = tone == Tone.unmute || tone == Tone.undeafen;
       final samples = tone.samples(style);
       final first = pitch(samples.take(samples.length ~/ 3));

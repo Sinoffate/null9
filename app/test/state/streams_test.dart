@@ -31,17 +31,19 @@ const _screen = ShareSource(id: '1', name: 'Screen 1', kind: ShareKind.screen);
 
 void main() {
   late FakeNull9Api api;
+  late FakeCallService calls;
   late FakeStreaming streaming;
   late Streams streams;
   late List<String> notices;
 
   setUp(() {
     api = FakeNull9Api();
-    streaming = FakeStreaming();
+    calls = FakeCallService();
+    streaming = calls.streaming;
     notices = [];
     streams = Streams(
       api,
-      streaming,
+      calls,
       askForPlace: (_, {required withSound}) async => null,
       onNotice: notices.add,
     );
@@ -119,6 +121,29 @@ void main() {
     await pumpEventQueue();
     expect(notices, ['It broke.']);
     expect(api.log.where((one) => one == 'end ${made!.id}'), hasLength(1));
+  });
+
+  test('has a share in a call too, until that is over', () async {
+    await streams.load('s1');
+    final shared = (await streams.beginInCall('s1', 'workshop'))!;
+    expect(running(), [shared.id]);
+    final message = streams.find(shared.id)!;
+    expect(streamTitle(message), "${message.authorName}'s stream");
+    expect(streams.isOnThisDevice(message), isTrue);
+
+    // The call ends it, and says so.
+    await streams.stop(message);
+    expect(calls.stopShareCount, 1);
+    expect(streaming.stops, 0);
+    expect(api.log, isNot(contains('end ${shared.id}')));
+    shared.end();
+    expect(streams.isOnThisDevice(message), isFalse);
+    expect(api.log, contains('end ${shared.id}'));
+  });
+
+  test('a share in a call does without when the server refuses', () async {
+    api.failure = const ApiException(ApiProblem.notFound, 'Not there.');
+    expect(await streams.beginInCall('s1', 'workshop'), isNull);
   });
 
   test('ends one of another device through the server', () async {

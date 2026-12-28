@@ -442,6 +442,60 @@ void main() {
     expect(requests.last.$4, 'Bearer secret');
   });
 
+  test('sends a code only when there is one', () async {
+    Json refusal(String code) => {
+      'error': {'code': code, 'message': 'No.'},
+    };
+    for (final (typed, said, problem) in [
+      (null, 'two_factor_needed', ApiProblem.codeNeeded),
+      ('123456', 'two_factor_wrong', ApiProblem.codeWrong),
+    ]) {
+      answer = (request, _) => reply(request, 403, refusal(said));
+      await expectLater(
+        api.signIn(username: 'ann', password: 'long enough', code: typed),
+        throwsA(
+          isA<ApiException>().having((e) => e.problem, 'problem', problem),
+        ),
+      );
+      final sent = requests.last.$3! as Json;
+      expect(sent.containsKey('code'), typed != null);
+      expect(sent['code'], typed);
+    }
+  });
+
+  test('turns two-factor sign-in on and off', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, {
+      'is_available': true,
+      'is_on': true,
+      'recovery_codes_left': 7,
+    });
+    final status = await api.twoFactor();
+    expect((status.isAvailable, status.isOn), (true, true));
+    expect(status.recoveryCodesLeft, 7);
+
+    answer = (request, _) =>
+        reply(request, 200, {'key': 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'});
+    expect((await api.startTwoFactor('pw')).inGroups, startsWith('ABCD EFGH'));
+
+    const codes = ['abcd-efgh-2345-mnop'];
+    answer = (request, _) => reply(request, 200, {'recovery_codes': codes});
+    expect(await api.confirmTwoFactor('123456', signOutOthers: true), codes);
+    expect(requests.last.$3, {'code': '123456', 'sign_out_others': true});
+    expect(await api.newRecoveryCodes('pw', '123456'), codes);
+
+    answer = (request, _) => reply(request, 204);
+    await api.turnOffTwoFactor('pw', codes.single);
+    expect(requests.last.$3, {'password': 'pw', 'code': codes.single});
+    expect(requests.map((request) => '${request.$1} ${request.$2}'), [
+      'GET /api/v1/me/two-factor',
+      'POST /api/v1/me/two-factor',
+      'POST /api/v1/me/two-factor/confirm',
+      'POST /api/v1/me/two-factor/recovery-codes',
+      'POST /api/v1/me/two-factor/off',
+    ]);
+  });
+
   test('reads a page of messages', () async {
     answer = (request, _) => reply(request, 200, {
       'messages': [_message],

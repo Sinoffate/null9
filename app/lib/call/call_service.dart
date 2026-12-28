@@ -215,6 +215,7 @@ class CallState {
     this.people = const [],
     this.shares = const [],
     this.overdue = const {},
+    this.gone = const {},
     this.code,
     this.notPrivate = NotPrivate.agreeing,
     this.notice,
@@ -251,6 +252,10 @@ class CallState {
   /// The [CallPerson.id] and [CallShare.id] of what should be open, but stays closed for
   /// longer than checking its encryption takes.
   final Set<String> overdue;
+
+  /// The [CallPerson.id] of everyone who left this call and is not back. Someone whose
+  /// connection was lost is not among them.
+  final Set<String> gone;
 
   /// The call code, such as `01234 56789 01234 56789 01234 56789`. People who see the same
   /// one share the same keys. Null until there are keys.

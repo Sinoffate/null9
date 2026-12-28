@@ -210,7 +210,8 @@ enum OwnShareEnd {
 
 /// The keys of the screen that this device shares, and who has them.
 class SharedWatch {
-  SharedWatch._(this._all, this.channelId, this.stream);
+  SharedWatch._(this._all, this.channelId, this.stream, String? streamId)
+    : _streamId = stream?.id ?? streamId;
 
   /// How long the server has to remove someone whom the person took out.
   static const _removeWithin = Duration(seconds: 10);
@@ -221,11 +222,20 @@ class SharedWatch {
   /// Null for a share that belongs to the call.
   final StreamPlace? stream;
 
+  /// What the share is on the streams page. A share in the call has one too, unless the
+  /// server knows none.
+  String? get streamId => _streamId;
+  String? _streamId;
+
   /// Null while there can be no group, for want of a call.
   List<int>? get _serverKey => stream?.serverKey ?? _all._host.serverKey;
 
   OwnShareEnd? get end => _end;
   OwnShareEnd? _end;
+
+  /// Completes once [end] is known.
+  Future<void> get ended => _ended.future;
+  final _ended = Completer<void>();
 
   /// Null while there is none, for example without a call.
   WatchGroup? get group => _group;
@@ -358,11 +368,9 @@ class SharedWatch {
       'channel_id': channelId,
       'group_info': base64Encode(keys.takeGroupInfo()!),
       if (_takenOut.isNotEmpty) 'without': [..._takenOut],
-      if (stream case final stream?) ...{
-        'stream_id': stream.id,
-        // Joining and leaving the call then change nothing.
-        'outside': true,
-      },
+      'stream_id': ?_streamId,
+      // Joining and leaving the call then change nothing.
+      if (stream != null) 'outside': true,
     });
   }
 
@@ -394,6 +402,7 @@ class SharedWatch {
   void _finish(OwnShareEnd end, {bool tell = false}) {
     if (_end != null) return;
     _end = end;
+    _ended.complete();
     final id = _group?.groupId;
     _drop();
     _tries.stop();
@@ -608,6 +617,11 @@ class SharedWatch {
           // The connection may not speak for our call yet.
           case 'not_in_call' || 'slow_down' || 'unavailable':
             _startSoon();
+          case 'forbidden' when stream == null && _streamId != null:
+            // The server can have ended the stream while our connection to it was away. The
+            // share itself may still go on.
+            _streamId = null;
+            _startAgain();
           case 'forbidden':
             _finish(OwnShareEnd.removed);
           default:
@@ -1048,10 +1062,14 @@ class WatchAgreement {
   final _watches = <Watch>[];
 
   /// Starts the keys of a share in the call of [channelId], or of a [stream] there. Null if
-  /// there is one already.
-  SharedWatch? share(String channelId, {StreamPlace? stream}) {
+  /// there is one already. A share in the call can be the stream [streamId] too.
+  SharedWatch? share(
+    String channelId, {
+    StreamPlace? stream,
+    String? streamId,
+  }) {
     if (_shared != null) return null;
-    final share = _shared = SharedWatch._(this, channelId, stream);
+    final share = _shared = SharedWatch._(this, channelId, stream, streamId);
     share._start();
     _onChanged();
     return share;

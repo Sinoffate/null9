@@ -55,7 +55,7 @@ void main() {
     WidgetTester tester, {
     Map<Tone, ToneChoice> initial = const {},
     double width = 700,
-    List<(Tone, Tone)> pairs = ToneSettings.microphone,
+    List<List<Tone>> groups = ToneSettings.microphone,
   }) async {
     player = _FakePlayer();
     choices = initial;
@@ -70,7 +70,7 @@ void main() {
               child: SingleChildScrollView(
                 child: StatefulBuilder(
                   builder: (context, setState) => ToneSettings(
-                    pairs: pairs,
+                    groups: groups,
                     choices: choices,
                     onChanged: (changed) => setState(() => choices = changed),
                     player: player,
@@ -225,16 +225,18 @@ void main() {
   testWidgets('each sound for joining can be turned off by its volume', (
     tester,
   ) async {
-    await show(tester, pairs: ToneSettings.joining);
+    await show(tester, groups: ToneSettings.joining);
     expect(find.text('You join'), findsOneWidget);
-    await tester.drag(find.byType(Slider).last, const Offset(-600, 0));
+    expect(find.text('Someone leaves'), findsOneWidget);
+    await tester.drag(find.byType(Slider).at(1), const Offset(-600, 0));
     await tester.pumpAndSettle(const Duration(milliseconds: 10));
     expect(choices.keys, [Tone.arrive]);
     expect(choices[Tone.arrive]!.volume, 0);
     expect(find.text('Off'), findsOneWidget);
     final play = find.widgetWithIcon(IconButton, Icons.play_arrow);
-    expect(tester.widget<IconButton>(play.last).onPressed, isNull);
+    expect(tester.widget<IconButton>(play.at(1)).onPressed, isNull);
     expect(tester.widget<IconButton>(play.first).onPressed, isNotNull);
+    expect(tester.widget<IconButton>(play.last).onPressed, isNotNull);
   });
 
   testWidgets('going back to the original leaves other sounds alone', (
@@ -242,7 +244,7 @@ void main() {
   ) async {
     const soft = ToneChoice(style: ToneStyle.soft);
     const all = {Tone.mute: soft, Tone.join: soft};
-    await show(tester, initial: all, pairs: ToneSettings.joining);
+    await show(tester, initial: all, groups: ToneSettings.joining);
     await tester.tap(reset);
     await tester.pumpAndSettle();
     expect(choices, {Tone.mute: soft});
