@@ -10,7 +10,8 @@ built. It builds on [watch keys](watch-keys.md), so read that first.
 - **A streams page,** at the top of the list of channels. It shows every stream that the
   person may see, and starts one. Nobody has to be in voice for either.
 - **Streaming without voice.** The person hears nobody, nobody hears them, and their
-  microphone stays off. They can join and leave voice meanwhile, and the stream goes on.
+  microphone stays off unless they turn on
+  [their voice for viewers](watch-keys.md#the-voice-of-the-sharer), which is still being built. They can join and leave voice meanwhile, and the stream goes on.
 - **A chat for each stream,** next to the picture, also in a window of its own, and on
   phones. It can still be read and written in after the stream has ended.
 
@@ -84,7 +85,7 @@ Now the sharer may be outside too:
   "Code not compared" for them, unless they verified that device before.
 - The key is still the watch key. A streamer outside the call never gets a key of the call.
 - The streamer's token has no right to send a microphone. So a fault in the app can't turn it
-  on.
+  on. [Their voice for viewers](watch-keys.md#the-voice-of-the-sharer) needs another token.
 
 ## The connection
 

@@ -166,6 +166,17 @@ impl Scene {
     }
 }
 
+/// What the connection for the voice of someone who shares looks like on the media server.
+fn voice_of(device: &Value) -> Value {
+    let mut voice = device.clone();
+    voice["identity"] = json!(format!("{}:voice:share", text(&device["identity"])));
+    voice["permission"] = json!({
+        "can_subscribe": false, "can_publish": true,
+        "can_publish_sources": ["SCREEN_SHARE_AUDIO"],
+    });
+    voice
+}
+
 /// What the connection of someone who only watches looks like on the media server.
 fn watching(device: &Value) -> Value {
     let mut watching = device.clone();
@@ -290,6 +301,119 @@ async fn a_watch_connection_never_gets_other_rights(db: PgPool) {
     s.room(&[&anns, &bobs]);
     s.assert_stays(&[&anns, &bobs]).await;
     assert_eq!(s.media.now(&s.lounge)[1], bobs);
+}
+
+#[sqlx::test]
+async fn only_the_sharer_gets_a_token_for_their_voice(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    s.watch().await;
+    let path = format!("/channels/{}/share-voice", s.lounge);
+    let voice = s.ann.post(&path, Value::Null).await.ok(200);
+    let claims = claims(&voice);
+    assert_eq!(claims["sub"], format!("{}:voice:share", s.sharer.app.name));
+    assert_eq!(claims["name"], "");
+    assert_eq!(
+        claims["video"],
+        json!({
+            "room": s.lounge, "roomJoin": true, "canSubscribe": false, "canPublish": true,
+            "canPublishData": false, "canPublishSources": ["screen_share_audio"],
+        })
+    );
+    // Not for a viewer, nor for another device of hers.
+    s.bob.post(&path, Value::Null).await.ok(409);
+    s.server.sign_in("ann").await.post(&path, Value::Null).await.ok(409);
+    s.server.admin("eve").await.post(&path, Value::Null).await.ok(404);
+
+    // Bob shares too, until he may not speak or share.
+    let mut phone = Phone::new(&s.bob, &s.lounge).await;
+    phone.join().await;
+    s.bob.post(&path, Value::Null).await.ok(409);
+    for denied in ["speak", "share_screen", "connect"] {
+        s.deny(json!([denied])).await;
+        s.bob.post(&path, Value::Null).await.ok(403);
+    }
+    s.sharer.say("watch_leave", json!({})).await;
+    assert_eq!(s.viewer.ended().await, "over");
+    s.ann.post(&path, Value::Null).await.ok(409);
+}
+
+#[sqlx::test]
+async fn the_voice_of_a_sharer_ends_with_the_share(db: PgPool) {
+    let mut s = Scene::start(db).await;
+    s.watch().await;
+    let anns = device(&s.ann, json!([])).await;
+    let bobs = watching(&device(&s.bob, json!([])).await);
+    let voice = voice_of(&anns);
+    let all = [&anns, &voice, &bobs];
+    s.room(&all);
+    s.assert_stays(&all).await;
+
+    // It is no person in the call.
+    let mut live = s.ann.live(json!({})).await;
+    let person = json!({
+        "sharing_screen": true, "muted": false, "being_removed": false,
+        "watch_groups": [s.sharer.group],
+    });
+    let calls = json!({ (s.lounge.as_str()): { (s.ann.id.as_str()): person } });
+    live.wait_for_presence(&s.id, &[&s.ann, &s.bob], calls).await;
+
+    // One that has more rights than this server gives is not left alone, nor is one of
+    // someone who shares nothing.
+    for (right, value) in [
+        ("can_subscribe", json!(true)),
+        ("can_publish_sources", json!(["SCREEN_SHARE_AUDIO", "MICROPHONE"])),
+        ("can_publish_sources", json!(["SCREEN_SHARE_AUDIO", "SCREEN_SHARE"])),
+        ("can_publish_sources", json!(["MICROPHONE"])),
+        ("can_publish_sources", json!([])),
+    ] {
+        let mut wrong = voice.clone();
+        wrong["permission"][right] = value;
+        s.room(&[&anns, &wrong, &bobs]);
+        s.wait_for(&[&anns, &bobs]).await;
+    }
+    let other = voice_of(&device(&s.bob, json!([])).await);
+    s.room(&[&anns, &other]);
+    s.wait_for(&[&anns]).await;
+
+    s.room(&all);
+    s.sharer.say("watch_leave", json!({})).await;
+    s.wait_for(&[&anns]).await;
+}
+
+#[sqlx::test]
+async fn the_voice_of_a_sharer_ends_when_they_may_not_speak(db: PgPool) {
+    let (media, url) = Media::start().await;
+    let server = TestServer::start_with_media(db, &url).await;
+    let ann = server.admin("ann").await;
+    let (id, _) = ann.create_server().await;
+    let lounge = ann.voice_channel(&id).await;
+    let bob = server.join(&ann, &id, "bob").await;
+    let mut phone = Phone::new(&bob, &lounge).await;
+    phone.join().await;
+    phone.create_group().await;
+    let mut sharer = End::new(&bob, phone.live).await;
+    sharer.start(&lounge).await;
+    sharer.hear_of("watch_started").await;
+
+    let path = format!("/channels/{lounge}/share-voice");
+    bob.post(&path, Value::Null).await.ok(200);
+    let bobs = device(&bob, json!([])).await;
+    let voice = voice_of(&bobs);
+    let room = |people: Value| media.set(json!({ (lounge.as_str()): people }));
+    room(json!([bobs, voice]));
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    media.wait_for(&lounge, &[&bobs, &voice]).await;
+
+    let mute = format!("/channels/{lounge}/call/members/{}/mute", bob.id);
+    ann.put(&mute, Value::Null).await.ok(204);
+    bob.post(&path, Value::Null).await.ok(403);
+    let mut muted = bobs.clone();
+    muted["permission"]["can_publish_sources"] = json!(["SCREEN_SHARE"]);
+    // An old token brings a changed app back in, but not for long.
+    for _ in 0..2 {
+        room(json!([muted, voice]));
+        media.wait_for(&lounge, &[&muted]).await;
+    }
 }
 
 #[sqlx::test]

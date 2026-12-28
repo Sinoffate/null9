@@ -256,6 +256,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/call", post(calls::join))
         .route("/channels/{channel}/whisper", post(calls::whisper))
         .route("/channels/{channel}/share", post(calls::share))
+        .route("/channels/{channel}/share-voice", post(calls::share_voice))
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route(
