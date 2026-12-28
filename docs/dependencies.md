@@ -112,7 +112,8 @@ Everything above can be used in a project under any licence we are likely to cho
 The fonts may be shipped with the app but not sold alone.
 Both copies of WebRTC contain FFmpeg, which reads H.264 and is under the LGPL 2.1. It asks
 that people can put another version in its place, which our public source code and build
-steps are for.
+steps are for. [Our own build of WebRTC](../app/native/webrtc/README.md) has the same parts in
+it, without H.265.
 Apache 2.0, BSD and MIT ask us to ship their notices with the app. MPL 2.0 also asks us
 to publish any changes to its own files.
 

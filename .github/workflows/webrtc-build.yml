@@ -1,0 +1,154 @@
+name: WebRTC build
+
+# Builds the media library of the Windows and Linux apps, with an opening for our own video
+# decoder. app/native/webrtc/README.md says why and how. It takes hours, so app builds use
+# the finished files, which app/native/webrtc/built.json names with their hashes.
+on:
+  pull_request:
+    paths: ["app/native/webrtc/*.patch", ".github/workflows/webrtc-build.yml"]
+  push:
+    branches: [main]
+    paths: ["app/native/webrtc/built.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # A pull request starts this workflow at every push, whatever the push changed.
+  look:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.look.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: See whether the library changes
+        id: look
+        env:
+          ACTION: ${{ github.event.action }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$ACTION" = synchronize ] && git cat-file -e "$BEFORE^{commit}" &&
+            git diff --quiet "$BEFORE" HEAD -- app/native/webrtc/*.patch .github/workflows/webrtc-build.yml
+          then
+            echo "::notice::Nothing here changes the library, so the last build still counts."
+          else
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: look
+    if: needs.look.outputs.build
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: win
+            os: windows-2022
+            # The drive that GitHub gives for work is too small.
+            folder: C:\wb
+          - system: linux
+            os: ubuntu-22.04
+            folder: /home/runner/wb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The scripts that made the library in flutter_webrtc 1.8.0, for WebRTC m150.7871.10.
+      # Their file VERSION names the commit of WebRTC itself.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: webrtc-sdk/webrtc-build
+          ref: 53945b3410b403cdcd1a96cd691102932d94fae6
+          path: webrtc-build
+          persist-credentials: false
+      # The C++ interface around WebRTC that flutter_webrtc uses.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: webrtc-sdk/libwebrtc
+          ref: 584149477d9c9232fc4ea47229d88a69e8201d10
+          path: libwebrtc
+          persist-credentials: false
+      - name: Add our changes
+        run: |
+          git -C webrtc-build apply --verbose "$PWD/app/native/webrtc/no_h265.patch"
+          git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/decoder.patch"
+      - name: Make room and install the build tools
+        if: matrix.system == 'linux'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo webrtc-build/scripts/apt_install_x86_64.sh
+          df -h /
+      - name: Build
+        env:
+          SYSTEM: ${{ matrix.system }}
+          FOLDER: ${{ matrix.folder }}
+        run: |
+          python3 webrtc-build/scripts/build.py build "libwebrtc_${SYSTEM}_x64" \
+            --libwebrtc-dir libwebrtc --work-dir "$FOLDER" --no-history
+          mkdir out
+          cp "$FOLDER"/_package/*.zip out/
+          cd out
+          ls -l
+          sha256sum ./*.zip | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webrtc-${{ matrix.system }}
+          path: out/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+  # Puts the files that built.json names on a release of their own, once that is on main. It
+  # runs nothing from them.
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the files and publish them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          get() { jq -er "$1" "$GITHUB_WORKSPACE/app/native/webrtc/built.json"; }
+          release=$(get .release)
+          run=$(get .run)
+          if gh release view "$release" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::notice::$release is out already. A new build needs a new name."
+            exit 0
+          fi
+          # Only from this workflow, on a branch of this repository.
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq \
+            '[.path, .head_repository.full_name, .conclusion] | join(" ")' > "$RUNNER_TEMP/run"
+          grep -Fx ".github/workflows/webrtc-build.yml $GITHUB_REPOSITORY success" "$RUNNER_TEMP/run"
+          mkdir files
+          gh run download "$run" -R "$GITHUB_REPOSITORY" --dir files
+          mv files/*/*.zip files/
+          cd files
+          for system in win linux; do
+            echo "$(get ".sha256.$system")  $(get ".file.$system")"
+          done > "$RUNNER_TEMP/sums"
+          sha256sum --check "$RUNNER_TEMP/sums"
+          gh release create "$release" -R "$GITHUB_REPOSITORY" --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "Media library $release" \
+            --notes "Built by app/native/webrtc. Not a version of Null9." \
+            "$(get .file.win)" "$(get .file.linux)"
