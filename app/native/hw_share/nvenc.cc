@@ -11,7 +11,7 @@
 #include <utility>
 
 #include "encoder.h"
-#include "nvEncodeAPI.h"
+#include "nvenc_settings.h"
 
 namespace hw_share {
 
@@ -25,13 +25,6 @@ constexpr UINT kNvidia = 0x10DE;
 constexpr int kPictures = 6;
 // How long one picture may take before we give up on the encoder.
 constexpr DWORD kLongestMs = 2000;
-// How many frames' worth of bits one frame may use. More makes the picture sharp sooner after
-// it changed completely, but such a frame takes longer to send.
-constexpr uint32_t kFramesInBuffer = 6;
-
-const GUID* const kPresets[] = {&NV_ENC_PRESET_P1_GUID, &NV_ENC_PRESET_P2_GUID,
-                                &NV_ENC_PRESET_P3_GUID, &NV_ENC_PRESET_P4_GUID,
-                                &NV_ENC_PRESET_P5_GUID};
 
 // NVIDIA's codes, in a form that Windows' own never have.
 void CheckNv(NVENCSTATUS status, const char* where) {
@@ -147,7 +140,7 @@ class Nvenc : public Encoder {
   }
 
   bool SetBitrate(int kbps) override {
-    SetRate(kbps);
+    SetRate(kbps, &settings_, &config_);
     NV_ENC_RECONFIGURE_PARAMS change = {NV_ENC_RECONFIGURE_PARAMS_VER};
     change.reInitEncodeParams = settings_;
     return nv_.nvEncReconfigureEncoder(encoder_, &change) == NV_ENC_SUCCESS;
@@ -168,61 +161,12 @@ class Nvenc : public Encoder {
     Clock::time_point sent;
   };
 
-  void SetRate(int kbps) {
-    auto& rate = config_.rcParams;
-    rate.averageBitRate = static_cast<uint32_t>(kbps) * 1000;
-    rate.maxBitRate = rate.averageBitRate;
-    rate.vbvBufferSize = rate.averageBitRate / settings_.frameRateNum * kFramesInBuffer;
-    rate.vbvInitialDelay = rate.vbvBufferSize;
-  }
-
   void Configure(const Wanted& wanted, int preset) {
-    const GUID& chosen = *kPresets[preset - kFastestPreset];
-    NV_ENC_PRESET_CONFIG found = {NV_ENC_PRESET_CONFIG_VER, {NV_ENC_CONFIG_VER}};
-    CheckNv(nv_.nvEncGetEncodePresetConfigEx(encoder_, NV_ENC_CODEC_H264_GUID, chosen,
-                                             NV_ENC_TUNING_INFO_LOW_LATENCY, &found),
-            "NvEncGetEncodePresetConfigEx");
-    config_ = found.presetCfg;
-
-    settings_.version = NV_ENC_INITIALIZE_PARAMS_VER;
-    settings_.encodeGUID = NV_ENC_CODEC_H264_GUID;
-    settings_.presetGUID = chosen;
-    settings_.tuningInfo = NV_ENC_TUNING_INFO_LOW_LATENCY;
-    settings_.encodeWidth = settings_.darWidth = settings_.maxEncodeWidth = wanted.width;
-    settings_.encodeHeight = settings_.darHeight = settings_.maxEncodeHeight = wanted.height;
-    settings_.frameRateNum = wanted.frame_rate;
-    settings_.frameRateDen = 1;
-    settings_.enablePTD = 1;
+    const auto asked = AskPreset(nv_, encoder_, preset, &config_);
+    CheckNv(asked, "NvEncGetEncodePresetConfigEx");
+    Fill(wanted.width, wanted.height, wanted.frame_rate, wanted.kbps, preset, &settings_,
+         &config_);
     settings_.enableEncodeAsync = 1;
-    settings_.encodeConfig = &config_;
-
-    // Mostly as NVIDIA recommends for sending games with a low delay.
-    config_.profileGUID = NV_ENC_H264_PROFILE_HIGH_GUID;
-    config_.gopLength = NVENC_INFINITE_GOPLENGTH;
-    config_.frameIntervalP = 1;
-    config_.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
-    // Looks at a small copy of each picture first. Without this, a quarter of the bits stay
-    // unused and text looks much worse. The README has the measurements.
-    config_.rcParams.multiPass = NV_ENC_TWO_PASS_QUARTER_RESOLUTION;
-    // It takes bits from busy parts for smooth ones, and text is busy.
-    config_.rcParams.enableAQ = 0;
-    config_.rcParams.enableLookahead = 0;
-    config_.rcParams.zeroReorderDelay = 1;
-    SetRate(wanted.kbps);
-    auto& h264 = config_.encodeCodecConfig.h264Config;
-    h264.idrPeriod = NVENC_INFINITE_GOPLENGTH;
-    h264.repeatSPSPPS = 1;
-    h264.useBFramesAsRef = NV_ENC_BFRAME_REF_MODE_DISABLED;
-    // What the shaders make, and what the viewers' side expects.
-    auto& about = h264.h264VUIParameters;
-    about.videoSignalTypePresentFlag = 1;
-    about.videoFormat = NV_ENC_VUI_VIDEO_FORMAT_UNSPECIFIED;
-    about.videoFullRangeFlag = 0;
-    about.colourDescriptionPresentFlag = 1;
-    about.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES_BT709;
-    about.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
-    about.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS_SMPTE170M;
-
     CheckNv(nv_.nvEncInitializeEncoder(encoder_, &settings_), "NvEncInitializeEncoder");
   }
 
