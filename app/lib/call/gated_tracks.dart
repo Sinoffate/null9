@@ -85,13 +85,9 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
     rtc.MediaStreamTrack track,
     this.isAllowed, {
     bool hasBuiltInNoiseRemoval = true,
+    TrackSource source = TrackSource.microphone,
   }) : _hasBuiltInNoiseRemoval = hasBuiltInNoiseRemoval,
-       super(
-         TrackSource.microphone,
-         stream,
-         track,
-         _options(hasBuiltInNoiseRemoval),
-       ) {
+       super(source, stream, track, _options(hasBuiltInNoiseRemoval)) {
     track.enabled = false;
   }
 
@@ -99,8 +95,29 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
   static Future<GatedMicrophone> open(
     bool Function() isAllowed, {
     bool builtInNoiseRemoval = true,
+  }) => _open(isAllowed, builtInNoiseRemoval);
+
+  /// The same for the viewers of a share. This keeps the media library on [deviceId], which
+  /// would otherwise go back to the system's first one, also for a call. The media server
+  /// gets it as the sound of a screen. See `docs/watch-keys.md`.
+  static Future<GatedMicrophone> openForViewers(
+    bool Function() isAllowed, {
+    required bool builtInNoiseRemoval,
+    String? deviceId,
+  }) => _open(
+    isAllowed,
+    builtInNoiseRemoval,
+    deviceId: deviceId,
+    source: TrackSource.screenShareAudio,
+  );
+
+  static Future<GatedMicrophone> _open(
+    bool Function() isAllowed,
+    bool builtInNoiseRemoval, {
+    String? deviceId,
+    TrackSource source = TrackSource.microphone,
   }) async {
-    final options = _options(builtInNoiseRemoval);
+    final options = _options(builtInNoiseRemoval, deviceId);
     final recording = await SteadyRecording.start(
       await LocalTrack.createStream(options),
     );
@@ -111,6 +128,7 @@ class GatedMicrophone extends LocalAudioTrack with _Gated {
         stream.getAudioTracks().first,
         isAllowed,
         hasBuiltInNoiseRemoval: builtInNoiseRemoval,
+        source: source,
       ).._recording = recording;
     } catch (_) {
       await recording.stop();

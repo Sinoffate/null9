@@ -13,6 +13,7 @@ import '../stream_windows/stream_stage.dart' show OverPicture;
 import '../theme/palette.dart';
 import 'call_bar.dart';
 import 'share_viewers.dart';
+import 'stream_microphone.dart';
 import 'streams_view.dart';
 import 'timeline_view.dart';
 import 'watch_parts.dart';
@@ -131,6 +132,10 @@ class _StreamPageState extends State<StreamPage> {
             onPressed: () =>
                 attemptCall(context, () => session.streams.stop(stream)),
             child: const Text('Stop streaming'),
+          ),
+          SizedBox(
+            width: 360,
+            child: StreamMicrophone(session: session, isInPanel: false),
           ),
         ],
       );

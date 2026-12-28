@@ -1,0 +1,97 @@
+/// Steady tones, to tell apart where a sound comes from.
+// ignore_for_file: implementation_imports
+library;
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:livekit_client/livekit_client.dart' show RemoteTrack;
+import 'package:livekit_client/src/audio/audio_frame_capture.dart';
+
+import 'watch_person.dart';
+
+/// Plays one tone on the left and one on the right until the test ends, from another
+/// program or from one that belongs to Null9.
+Future<void> play(
+  String speaker, {
+  required int left,
+  required int right,
+  required bool isOwn,
+}) async {
+  const rate = 48000;
+  // Every tone here fits 0.1 seconds.
+  final sound = Int16List(rate ~/ 10 * 2);
+  for (var i = 0; i < rate ~/ 10; i++) {
+    sound[2 * i] = (6000 * sin(2 * pi * left * i / rate)).round();
+    sound[2 * i + 1] = (6000 * sin(2 * pi * right * i / rate)).round();
+  }
+  final player = await Process.start(
+    'pacat',
+    [
+      '--device=$speaker',
+      '--rate=$rate',
+      '--channels=2',
+      '--format=s16le',
+      '--latency-msec=50',
+    ],
+    mode: isOwn ? ProcessStartMode.normal : ProcessStartMode.detachedWithStdio,
+  );
+  player.stdin.done.ignore();
+  var isPlaying = true;
+  unawaited(() async {
+    try {
+      while (isPlaying) {
+        player.stdin.add(sound.buffer.asUint8List());
+        await player.stdin.flush();
+      }
+    } on Exception {
+      // It was stopped.
+    }
+  }());
+  addTearDown(() {
+    isPlaying = false;
+    player.kill();
+  });
+}
+
+/// How loud some tones are on each side of what arrives on a track in one second.
+Future<Map<int, (double, double)>> tonesOf(RemoteTrack track) async {
+  final capture = createAudioFrameCapture();
+  final sound = <int>[];
+  var channels = 0;
+  final listening = capture.frameStream.listen((piece) {
+    channels = piece.channels;
+    final data = Uint8List.fromList(piece.data);
+    sound.addAll(data.buffer.asInt16List(0, data.length ~/ 2));
+  });
+  final isStarted = await capture.start(
+    track: track.mediaStreamTrack,
+    rendererId: 'test${DateTime.now().microsecondsSinceEpoch}',
+    sampleRate: 48000,
+    channels: 2,
+    format: AudioFormat.Int16,
+  );
+  expect(isStarted, isTrue);
+  await until('there is a second', () => sound.length >= 96000);
+  // A voice has one, whatever was asked for.
+  expect(channels, inInclusiveRange(1, 2));
+  await capture.stop();
+  await listening.cancel();
+  double loudness(int hertz, int side) {
+    var (real, other) = (0.0, 0.0);
+    for (var i = 0; i < 48000; i++) {
+      final turn = 2 * pi * hertz * i / 48000;
+      real += sound[channels * i + side % channels] * cos(turn);
+      other += sound[channels * i + side % channels] * sin(turn);
+    }
+    return sqrt(real * real + other * other) / 24000;
+  }
+
+  return {
+    for (final hertz in [440, 1000, 1500])
+      hertz: (loudness(hertz, 0), loudness(hertz, 1)),
+  };
+}

@@ -228,6 +228,10 @@ abstract interface class Null9Api {
   /// The server gives it once this device is among those who watch one there.
   Future<ShareGrant> watchCall(String channelId);
 
+  /// Asks for a connection that only sends this person's voice to those who watch what this
+  /// device shares.
+  Future<ShareGrant> speakToViewers(String channelId);
+
   /// The id of this sign-in. Together with the person's id, it names this device.
   Future<String> sessionId();
 

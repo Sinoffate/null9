@@ -913,6 +913,12 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
+  Future<ShareGrant> speakToViewers(String channelId) async {
+    _check('speak to viewers $channelId');
+    return const ShareGrant(url: 'wss://voice.example', token: 'voice token');
+  }
+
+  @override
   Future<String> sessionId() async {
     _check('session id');
     return 'this-session';
