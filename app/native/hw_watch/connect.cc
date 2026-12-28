@@ -51,8 +51,15 @@ std::wstring ProgramPath() {
   return path.substr(0, end) + L"\\null9-decode.exe";
 }
 
+// Only for integration_test/card_decoding_test.dart, on machines without a graphics card.
+#ifdef NULL9_DECODE_TEST
+constexpr wchar_t kMode[] = L"processor";
+#else
+constexpr wchar_t kMode[] = L"card";
+#endif
+
 libwebrtc::RTCVideoDecoder* MakeDecoder() {
-  auto stream = hw_watch::OpenOnCard(ProgramPath());
+  auto stream = hw_watch::OpenOnCard(ProgramPath(), kMode);
   return stream ? new CardDecoder(std::move(stream)) : nullptr;
 }
 
