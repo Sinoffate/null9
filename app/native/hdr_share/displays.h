@@ -30,6 +30,9 @@ class Displays {
   std::optional<Display> Find(HMONITOR monitor) const;
   std::optional<Display> Find(const std::wstring& name) const;
 
+  // For tests: the same screen, as if it were connected to the next graphics card.
+  Display OnNextCard(Display display) const;
+
  private:
   Microsoft::WRL::ComPtr<IDXGIFactory1> factory_;
   std::vector<Display> displays_;

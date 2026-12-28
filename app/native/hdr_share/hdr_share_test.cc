@@ -369,6 +369,56 @@ void TestScreen(int number, const hdr_share::Display& display) {
   Check(true, "Closing the window does no harm");
 }
 
+// Shares a window that changes screens, as the share part does. It has to stay on its graphics
+// card, because the encoder is there.
+void TestMoving(const std::vector<hdr_share::Display>& screens) {
+  std::printf("\nA window that changes screens:\n");
+  const auto corner = [](const hdr_share::Display& display) {
+    MONITORINFO about = {};
+    about.cbSize = sizeof(about);
+    GetMonitorInfoW(display.monitor, &about);
+    return POINT{about.rcMonitor.left, about.rcMonitor.top};
+  };
+  const HWND window = MakeWindow(corner(screens.front()));
+  Wait(500);
+  const auto id = reinterpret_cast<intptr_t>(window);
+  // Redraws the window for a while. False if there were no new pictures at the end, or if they
+  // were on another card than before.
+  ComPtr<ID3D11Device> device;
+  const auto goes_on = [&](hdr_share::HdrShare& share) {
+    bool is_same_card = true;
+    int pictures = 0;
+    for (int i = 0; i < 100; i++) {
+      InvalidateRect(window, nullptr, TRUE);
+      Wait(33);
+      const auto answer = share.NextOnCard([&](const hdr_share::OnCard& picture) {
+        if (!device) device = picture.device;
+        is_same_card = is_same_card && device.Get() == picture.device;
+      });
+      if (i >= 50 && answer == hdr_share::Answer::kNew) pictures++;
+    }
+    return is_same_card && pictures > 0;
+  };
+
+  hdr_share::Options options;
+  options.with_cursor = false;
+  options.on_every_screen = true;
+  auto share = hdr_share::ForWindow(id, options);
+  for (size_t i = 0; i <= screens.size(); i++) {
+    const auto& screen = screens[i % screens.size()];
+    const POINT to = corner(screen);
+    SetWindowPos(window, nullptr, to.x + 100, to.y + 100, 400, 300,
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+    Check(goes_on(*share), "It goes on, " + std::to_string(i) + " screens further" + Reason(*share));
+  }
+
+  device.Reset();
+  options.test_other_cards = true;
+  share = hdr_share::ForWindow(id, options);
+  Check(goes_on(*share), "It goes on, as if the screen had another graphics card");
+  DestroyWindow(window);
+}
+
 // Only says something about a computer with a graphics card.
 void MeasureSpeed() {
   const auto device = MakeDevice(D3D_DRIVER_TYPE_HARDWARE);
@@ -397,14 +447,15 @@ int main() {
 
   hdr_share::Displays displays;
   displays.Refresh();
-  int screens = 0;
+  std::vector<hdr_share::Display> screens;
   for (int number = 0; number < 64; number++) {
     const auto display = displays.Find(hdr_share::ScreenName(number));
     if (!display) continue;
-    screens++;
+    screens.push_back(*display);
     TestScreen(number, *display);
   }
-  Check(screens > 0, "There is a screen");
+  Check(!screens.empty(), "There is a screen");
+  if (!screens.empty()) TestMoving(screens);
 
   std::printf("\nSpeed:\n");
   MeasureSpeed();

@@ -17,7 +17,8 @@ share looks washed out. What was cut off can't be brought back later.
   on, shows HDR now. Without HDR it does nothing, and the share is what it always was.
 - With HDR, it asks Windows for the HDR picture (Windows.Graphics.Capture) and converts it
   on the graphics card. Turning HDR on or off during a share, or moving the window to
-  another screen, works without sharing again.
+  another screen, works without sharing again. The window stays on the graphics card where its
+  capture began, even if the new screen is connected to another one.
 - Everything up to about 88% of ordinary white on the screen keeps its exact color. What is
   brighter gets closer together instead of all turning into the same white. Ordinary white
   becomes 241 of 255 on a typical screen, to leave room for lights and skies. `kKnee` in
@@ -57,8 +58,8 @@ that an outsider wrote. It is not signed, so Windows may warn about it.
 
 1. Turn on HDR in the Windows display settings.
 2. Run `hdr-share-test.exe` in a terminal, and leave the mouse alone for about half a
-   minute. A small window with four colors appears on each screen. Copy what it prints. The
-   last line says whether everything is right.
+   minute. A small window with four colors appears on each screen, and then moves from screen
+   to screen. Copy what it prints. The last line says whether everything is right.
 3. In a call, share the HDR screen, and have someone with an ordinary screen look:
    - A white web page is white, not gray, and its text is easy to read.
    - Skin and game colors are neither pale nor too strong.

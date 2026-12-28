@@ -216,6 +216,7 @@ class HdrShareImpl : public HdrShare {
     } catch (...) {
       session_.reset();
       display_.reset();
+      card_.Reset();
       look_at_ = {};
       if (from_take) std::rethrow_exception(from_take);
       // For example, the graphics card was reset, or this Windows can't capture this.
@@ -236,9 +237,13 @@ class HdrShareImpl : public HdrShare {
       display_.reset();
       return;
     }
-    if (display_ && (display_->adapter_id.LowPart != display->adapter_id.LowPart ||
-                     display_->adapter_id.HighPart != display->adapter_id.HighPart ||
-                     (!window_ && display_->monitor != display->monitor))) {
+    if (options_.test_other_cards && session_) display = displays_.OnNextCard(*display);
+    // A window can move to a screen of another graphics card. Windows still gives its pictures
+    // to the first one, and changing cards would mean another encoder in the middle of a share.
+    if (!window_ && display_ &&
+        (display_->adapter_id.LowPart != display->adapter_id.LowPart ||
+         display_->adapter_id.HighPart != display->adapter_id.HighPart ||
+         display_->monitor != display->monitor)) {
       session_.reset();
     }
     display_ = display;
@@ -268,7 +273,8 @@ class HdrShareImpl : public HdrShare {
     const auto id = winrt::guid_of<capture::GraphicsCaptureItem>();
     check_hresult(window_ ? interop->CreateForWindow(window_, id, winrt::put_abi(item))
                           : interop->CreateForMonitor(display_->monitor, id, winrt::put_abi(item)));
-    return std::make_unique<Session>(item, display_->adapter.Get(), options_.with_cursor);
+    if (!window_ || !card_) card_ = display_->adapter;
+    return std::make_unique<Session>(item, card_.Get(), options_.with_cursor);
   }
 
   const HWND window_;
@@ -276,6 +282,8 @@ class HdrShareImpl : public HdrShare {
   const Options options_;
   Displays displays_;
   std::optional<Display> display_;
+  // What captures it. Nothing before the first picture, or after a failure.
+  ComPtr<IDXGIAdapter1> card_;
   Brightness brightness_ = {80, 80};
   std::unique_ptr<Session> session_;
   Clock::time_point look_at_{};

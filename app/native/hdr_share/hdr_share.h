@@ -50,9 +50,13 @@ struct Options {
   float test_peak = 0;
   // Also gives the pictures of ordinary screens, exactly as they are.
   bool on_every_screen = false;
+  // For tests, on computers with one screen. Once a second, the window seems to have moved to
+  // a screen of another graphics card.
+  bool test_other_cards = false;
 };
 
-// `window` is an HWND.
+// `window` is an HWND. It stays on the graphics card where it was first captured, also when it
+// moves to a screen of another one, unless that card fails.
 std::unique_ptr<HdrShare> ForWindow(intptr_t window, Options options);
 // `number` is the screen's number in flutter_webrtc's list.
 std::unique_ptr<HdrShare> ForScreen(int number, Options options);

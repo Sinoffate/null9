@@ -84,7 +84,8 @@ processor. Without a wish, NVENC comes first. The program says what it really us
 - The media library encrypts each frame after the encoder. As with OBS, only the parts go on
   that it encrypts, and the parameter sets.
 - On a computer with two graphics cards, it uses the one that the shared screen is connected
-  to. If that one lacks the chosen encoder, the next best does it.
+  to. If that one lacks the chosen encoder, the next best does it. A shared window stays on the
+  card where it began, also when it moves to a screen of the other one.
 - Pictures with more than 4096 pixels on a side, or more than 4096 x 2304 in all, are made
   smaller, because not every H.264 encoder takes more.
 

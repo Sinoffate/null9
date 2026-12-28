@@ -42,6 +42,22 @@ std::optional<Display> Displays::Find(const std::wstring& name) const {
   return std::nullopt;
 }
 
+Display Displays::OnNextCard(Display display) const {
+  ComPtr<IDXGIAdapter1> adapter;
+  for (UINT i = 0; SUCCEEDED(factory_->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); i++) {
+    DXGI_ADAPTER_DESC1 about;
+    winrt::check_hresult(adapter->GetDesc1(&about));
+    if (about.AdapterLuid.LowPart == display.adapter_id.LowPart &&
+        about.AdapterLuid.HighPart == display.adapter_id.HighPart) {
+      continue;
+    }
+    display.adapter = adapter;
+    display.adapter_id = about.AdapterLuid;
+    break;
+  }
+  return display;
+}
+
 std::wstring ScreenName(int number) {
   DISPLAY_DEVICEW device = {};
   device.cb = sizeof(device);

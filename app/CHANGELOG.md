@@ -114,6 +114,8 @@ The first version of the app, for testing calls between a few people.
   computer, and OBS's picture goes out as it is.
 - On Windows, your graphics card can encode what you share, with NVIDIA NVENC or on AMD and
   Intel graphics. Choose the encoder and the NVENC preset in the share window.
+- On Windows, a window that you share stays on the same graphics card when you move it to a
+  screen that is connected to another one.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004
