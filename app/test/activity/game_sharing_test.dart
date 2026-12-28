@@ -17,6 +17,9 @@ void main() {
   setUp(() {
     computer = FakeGames();
     games = computer.sharing(Settings(FakeSettingsStore()));
+    for (final game in [hills, trains]) {
+      games.setPicked(game, isPicked: true);
+    }
     told = [];
     news = ActivityNews(
       games,
@@ -96,20 +99,46 @@ void main() {
     end();
   });
 
-  testWidgets('never tells of a hidden game', (tester) async {
-    games.setHidden(hills, isHidden: true);
+  testWidgets('tells only of the games that the person picked', (tester) async {
+    for (final game in [hills, trains]) {
+      games.setPicked(game, isPicked: false);
+    }
     games.isOn = true;
     computer.programs = {5: '/games/hills/hills'};
-    await pass(tester, 1);
+    await pass(tester, 10);
+    expect(told, isEmpty);
+    // Nor does it take the place of Discord for nothing.
+    expect(computer.door.say, isNull);
+
+    games.setPicked(trains, isPicked: true);
+    expect(computer.door.say, isNotNull);
+    computer.door.say!(5, const GameDetails(state: 'Private'));
+    await pass(tester, 5);
     expect(told, isEmpty);
     computer.programs = {5: '/games/hills/hills', 6: '/games/trains/trains'};
     await pass(tester, 10);
     expect(names(), ['Tiny Trains']);
-    games.setHidden(trains, isHidden: true);
+    games.setPicked(trains, isPicked: false);
     expect(names(), ['Tiny Trains', null]);
-    games.setHidden(hills, isHidden: false);
+    games.setPicked(hills, isPicked: true);
     await pass(tester, 5);
     expect(names().last, 'Hollow Hills');
+    end();
+  });
+
+  testWidgets('a game that is found later is off too', (tester) async {
+    const later = Game.inFolder('Later Game', '/games/later');
+    games.isOn = true;
+    await pass(tester, 1);
+    computer
+      ..installed = [...computer.installed, later]
+      ..programs = {5: '/games/later/later'};
+    for (var i = 0; i < 61; i++) {
+      await pass(tester, 10);
+    }
+    expect(games.games, contains(later));
+    expect(games.isPicked(later), isFalse);
+    expect(told, isEmpty);
     end();
   });
 
@@ -124,8 +153,19 @@ void main() {
       'Hollow Hills',
       'Tiny Trains',
     ]);
-    games.remove(const Game.program('Old Game', '/home/ann/emulator'));
-    expect(names(), ['Old Game', null]);
+    // Under another name, the first one counts for nothing any more.
+    games.add('Older Game', '/home/ann/emulator');
+    await pass(tester, 5);
+    expect(names().last, 'Older Game');
+    const older = Game.program('Older Game', '/home/ann/emulator');
+    expect(games.added, [older]);
+    expect(
+      games.isPicked(const Game.program('Old Game', '/home/ann/emulator')),
+      isFalse,
+    );
+    games.remove(older);
+    expect(names().last, isNull);
+    expect(games.isPicked(older), isFalse);
     end();
   });
 

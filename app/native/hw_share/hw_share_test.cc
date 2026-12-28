@@ -7,8 +7,6 @@
 #include <mfapi.h>
 #include <mferror.h>
 #include <mftransform.h>
-#include <pdh.h>
-#include <pdhmsg.h>
 #include <wmcodecdsp.h>
 #include <wrl/client.h>
 
@@ -27,6 +25,7 @@
 #include "encoder.h"
 #include "small_picture.h"
 #include "to_nv12.h"
+#include "video_part.h"
 
 namespace {
 
@@ -34,6 +33,7 @@ using hw_share::Check;
 using hw_share::Encoder;
 using hw_share::Failure;
 using hw_share::Frame;
+using hw_share::VideoPart;
 using hw_share::Wanted;
 using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
@@ -328,56 +328,6 @@ int64_t ProcessorMicroseconds() {
   };
   return (ticks(kernel) + ticks(user)) / 10;
 }
-
-// How busy this program keeps the graphics card's part for video, as Windows measures it.
-// This is what the Task Manager shows.
-class VideoPart {
- public:
-  VideoPart() {
-    if (PdhOpenQueryW(nullptr, 0, &query_) != ERROR_SUCCESS) return;
-    if (PdhAddEnglishCounterW(query_, L"\\GPU Engine(*)\\Utilization Percentage", 0,
-                              &counter_) != ERROR_SUCCESS) {
-      counter_ = nullptr;
-      return;
-    }
-    PdhCollectQueryData(query_);
-  }
-  ~VideoPart() {
-    if (query_) PdhCloseQuery(query_);
-  }
-  VideoPart(const VideoPart&) = delete;
-  VideoPart& operator=(const VideoPart&) = delete;
-
-  // In percent since the last call, or below 0 if Windows does not say.
-  double Busy() {
-    if (!counter_ || PdhCollectQueryData(query_) != ERROR_SUCCESS) return -1;
-    DWORD bytes = 0;
-    DWORD count = 0;
-    if (PdhGetFormattedCounterArrayW(counter_, PDH_FMT_DOUBLE, &bytes, &count, nullptr) !=
-        static_cast<PDH_STATUS>(PDH_MORE_DATA)) {
-      return -1;
-    }
-    std::vector<uint8_t> space(bytes);
-    auto* const items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(space.data());
-    if (PdhGetFormattedCounterArrayW(counter_, PDH_FMT_DOUBLE, &bytes, &count, items) !=
-        ERROR_SUCCESS) {
-      return -1;
-    }
-    const std::wstring ours = L"pid_" + std::to_wstring(GetCurrentProcessId()) + L"_";
-    double busy = -1;
-    for (DWORD i = 0; i < count; ++i) {
-      const std::wstring name = items[i].szName;
-      if (name.find(ours) != 0 || name.find(L"engtype_Video") == std::wstring::npos) continue;
-      if (items[i].FmtValue.CStatus != ERROR_SUCCESS) continue;
-      busy = std::max(busy, 0.0) + items[i].FmtValue.doubleValue;
-    }
-    return busy;
-  }
-
- private:
-  PDH_HQUERY query_ = nullptr;
-  PDH_HCOUNTER counter_ = nullptr;
-};
 
 using Open = std::function<std::unique_ptr<Encoder>(ID3D11Device*, const Wanted&, Failure*)>;
 
