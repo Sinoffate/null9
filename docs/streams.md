@@ -110,11 +110,14 @@ The streamer sends over the connection that the separate share part uses today,
 `presence` lists the streams of each channel that can be watched, with who streams and the id
 of the watch group. As for shares, it says nothing about who watches.
 
-Each stream, and each share in a call, also has a row on the server: the channel, who streams, their
-session, the title, and when it started and ended. The app makes it with
-`POST /channels/{channel}/streams` and ends it with `POST /streams/{stream}/end`. The server
-ends one by itself when its device has had no watch group in that channel for a minute, or
-when the channel is deleted. The page lists the running ones, then those that ended.
+Each stream, and each share in a call, also has a row on the server. So a share that is
+started from the call's own button is on the page too, with a chat but no title, and ends as
+a stream when the share does. If the server can't make the row, the share goes on without it.
+The row holds the channel, who streams, their session, the title, and when it started and
+ended. The app makes it with `POST /channels/{channel}/streams` and ends it with
+`POST /streams/{stream}/end`. The server ends one by itself when its device has had no watch
+group in that channel for a minute, or when the channel is deleted. The page lists the
+running ones, then those that ended.
 
 ## The chat
 

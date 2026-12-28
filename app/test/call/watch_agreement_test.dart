@@ -305,6 +305,38 @@ void main() {
       expect(share.maySend, isFalse);
     });
 
+    testWatching('a share in the call can be a stream, and ends with it', (
+      tester,
+    ) async {
+      share = watching.share('here', streamId: 'hills')!;
+      expect(host.sent.single['stream_id'], 'hills');
+      expect(host.sent.single, isNot(contains('outside')));
+      receive(id(), 'watch_started');
+      var isOver = false;
+      unawaited(share.ended.then((_) => isOver = true));
+      await tester.pump();
+      expect(isOver, isFalse);
+      receive(id(), 'watch_ended', {'reason': 'not_in_call'});
+      await tester.pump();
+      expect(share.end, OwnShareEnd.notInCall);
+      expect(isOver, isTrue);
+    });
+
+    testWatching('a share in the call goes on without a stream that is over', (
+      _,
+    ) async {
+      share = watching.share('here', streamId: 'hills')!;
+      final refused = {'about': 'watch_start', 'code': 'forbidden'};
+      receive(id(), 'watch_refused', refused);
+      expect(share.end, isNull);
+      expect(host.sent.last['type'], 'watch_start');
+      expect(host.sent.last, isNot(contains('stream_id')));
+      expect(share.streamId, isNull);
+      // Without one, the refusal is about the share.
+      receive(id(), 'watch_refused', refused);
+      expect(share.end, OwnShareEnd.removed);
+    });
+
     testWatching('a stream refuses a key other than that in our call', (
       _,
     ) async {

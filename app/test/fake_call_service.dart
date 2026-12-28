@@ -148,6 +148,7 @@ class FakeCallService implements CallService {
   final FakeWatching watching = FakeWatching();
 
   int leaveCount = 0;
+  int stopShareCount = 0;
   CallAccess? joined;
 
   /// Holds back leaving until it completes.
@@ -402,6 +403,7 @@ class FakeCallService implements CallService {
 
   @override
   Future<void> stopShare() async {
+    stopShareCount++;
     if (stream case final stream? when !stream.isCompleted) {
       stream.complete(false);
     }

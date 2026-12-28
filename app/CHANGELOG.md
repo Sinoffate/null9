@@ -108,7 +108,8 @@ The first version of the app, for testing calls between a few people.
   You can join and leave voice meanwhile. "Share sound too" sends what your computer plays
   along, without the call.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
-  the stream ends, and you find it later under Ended streams.
+  the stream ends, and you find it later under Ended streams. A screen that someone shares
+  from inside a call is under Streams too, with a chat.
 - Watch up to four shared screens and streams at once. Click one to make it large, or open
   each in a window of its own. If your connection is too slow for all of them, some pause so
   that your call stays clear.
