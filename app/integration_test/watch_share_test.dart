@@ -340,6 +340,39 @@ void main() {
     await outside.expectPictures();
   });
 
+  testWidgets('a voice stays clean while the share has sound', (tester) async {
+    await addMicrophoneInRoom('Null9TestVoice');
+    // Steady, so the noise suppression takes it for noise.
+    await _play('Null9TestVoiceRoom', left: 440, right: 440, isOwn: true);
+    await chooseForSystem('Null9TestVoice');
+    await addSpeaker('Null9TestSpeaker');
+    await chooseSpeaker('Null9TestSpeaker');
+    await addSpeaker('Null9TestGame');
+    await _play('Null9TestGame', left: 1000, right: 1500, isOwn: false);
+    final sharer = await inCall(noise: NoiseSuppression.off);
+    final inside = await inCall(noise: NoiseSuppression.off);
+    await inside.service.setMuted(true);
+    Future<double> loudness() async {
+      await Future<void>.delayed(const Duration(seconds: 4));
+      final heard = await _tonesOf(
+        inside.soundOf(inside.service.room, isShare: false)!,
+      );
+      debugPrint('voice: $heard');
+      return heard[440]!.$1;
+    }
+
+    expect(await loudness(), greaterThan(1000));
+    await sharer.service.setNoiseSuppression(NoiseSuppression.strong);
+    await Future<void>.delayed(const Duration(seconds: 6));
+    expect(await loudness(), lessThan(300));
+
+    await sharer.share(withSound: true);
+    await inside.watch(sharer, call.channel);
+    await until('there is sound', () => inside.watched.hasSound);
+    inside.watching.setVolume(inside.watched, 0);
+    expect(await loudness(), lessThan(300));
+  });
+
   // Nothing else may play on this machine meanwhile.
   for (final withSharePart in [false, true]) {
     testWidgets(
