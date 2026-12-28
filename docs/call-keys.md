@@ -219,7 +219,7 @@ Set LiveKit up like this:
 | Key derivation | HKDF | The default is for passwords and slow on phones. Our keys are already random. In the Flutter kit this needs the lower-level key provider options |
 | Ratchet window | 0 (the kit's default is 16) | MLS already changes the keys, and guessing ahead wastes effort on bad packets |
 | Failure tolerance | -1 | Otherwise a server could block a sender with a few bad packets. The kit then never reports a wrong key, so the app must notice that no sound or picture is being decoded. Sound is only decoded while it is played, so a speaker that stalls says nothing about the keys. The app then keeps what it knew before |
-| Video codec | VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row |
+| Codecs | Opus, and VP8 or H.264 | The Flutter kit does not encrypt AV1, and VP9 switches on the next row. The app takes every other codec out of what it offers and is offered (`allowed_codecs.dart`), and `deploy/livekit.yaml` leaves them out on the server |
 | Dynacast and backup codecs | Off | They start extra streams that the app does not control |
 | Drop frames while encryption is not ready | On | Otherwise they could pass unencrypted |
 | Marker for frames that skip decryption | Random bytes, never the server's | Otherwise the server could send frames that are played without decryption |
@@ -363,6 +363,9 @@ The checks in the app do not cover this connection, so the share part does its o
 - It checks which codec is really in use, and allows VP8 and H.264 only. It has no
   backup codecs, no dynacast, and no more than one version of the picture.
 - Whatever the server says about encryption, codecs or tracks changes none of this.
+- It subscribes to nothing. Unlike the app, it does not take other codecs out of what the server
+  offers, and relies on the list in `deploy/livekit.yaml` for that. If it ever has to receive
+  something, it needs the app's filter first.
 - It checks the server's certificate as the app does.
 - If its connection breaks, it stops sending. After connecting again, all checks start from
   the beginning.
