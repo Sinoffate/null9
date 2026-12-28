@@ -384,6 +384,11 @@ A whole call on a GitHub Windows machine with a virtual sound cable gave the sam
 on their own sides within 1% of their level, and 0.01% or less of the voices, for a viewer in
 the call and for one outside it. It has not been tried with a real sound card.
 
+While stereo sound goes out, WebRTC gives the app the microphone in two channels too. Until
+2026-12-28 the strong noise suppression cleaned only the first, so everyone in the call heard
+the sharer's voice twice, cleaned and uncleaned. The test now also checks that a steady tone,
+which the suppression removes, stays away while a share has sound.
+
 Not measured yet: ten viewers, 1440p, the size of the key frames, and a sharer with a small
 upload (part of 7, 11 and 13). That needs several real computers.
 
