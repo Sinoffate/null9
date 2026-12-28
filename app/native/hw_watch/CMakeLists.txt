@@ -17,7 +17,7 @@ set_up(hw_watch)
 add_library(hw_watch_program STATIC decoder.cc h264_filter.cc program.cc)
 target_include_directories(hw_watch_program PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(hw_watch_program PRIVATE
-  d3d11.lib dxgi.lib mfplat.lib mfuuid.lib ole32.lib strmiids.lib wmcodecdspuuid.lib)
+  d3d11.lib dxgi.lib dxguid.lib mfplat.lib mfuuid.lib ole32.lib strmiids.lib wmcodecdspuuid.lib)
 set_up(hw_watch_program)
 
 add_executable(null9-decode WIN32 main.cc)
