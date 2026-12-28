@@ -146,6 +146,13 @@ impl SpeakerGroup {
         Ok(self.group.sound_key()?.to_vec())
     }
 
+    /// The key for the voice of someone who shares, in this epoch. A whisper has none.
+    /// Overwrite it after use.
+    #[frb(sync)]
+    pub fn voice_key(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.group.voice_key()?.to_vec())
+    }
+
     /// Six groups of five digits, the same for everyone in this group. A share has none.
     #[frb(sync)]
     pub fn code(&self) -> Result<Vec<u32>, CallKeyError> {
@@ -254,6 +261,13 @@ impl ListenerGroup {
     #[frb(sync)]
     pub fn sound_key(&self) -> Result<Vec<u8>, CallKeyError> {
         Ok(self.0.sound_key()?.to_vec())
+    }
+
+    /// The key for the voice of someone who shares, in this epoch. A whisper has none.
+    /// Overwrite it after use.
+    #[frb(sync)]
+    pub fn voice_key(&self) -> Result<Vec<u8>, CallKeyError> {
+        Ok(self.0.voice_key()?.to_vec())
     }
 
     /// Six groups of five digits, the same for everyone in this group. A share has none.

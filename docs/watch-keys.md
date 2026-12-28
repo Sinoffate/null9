@@ -177,6 +177,57 @@ hears it, in the call or not.
 - It needs the permission to speak as well as the one to share. When a moderator mutes the
   person, it ends. It never counts as someone talking.
 
+### The voice of the sharer
+
+**The key and the server's half are built, the app's half is not.** The person who shares can
+let those who only watch hear them. A switch on the controls of the share turns it on and off
+for the viewers alone.
+
+- **Off at the start of every share.** The app never remembers it as on.
+- **It only narrows.** Viewers hear the person when the switch is on and the microphone would be
+  open anyway. Muting, deafening, the talk key and opening by voice count for viewers too. The
+  switch changes nothing for the call.
+- Someone who shares without being in the call opens the microphone with the switch, for the
+  viewers only. Joining or leaving the call never opens it: if the microphone is muted at that
+  moment, the switch goes off.
+- **It has a key of its own**, from the same group and for the same epoch, with the same
+  context and the label `null9 watch voice v1`. It is never the key of the call, the picture or
+  the sound.
+- The key and the track are both named `watch-voice:<group id>`. A viewer's app plays such a
+  track only if it comes over the voice connection of that group's sharer. It tells the voice
+  and the sound of a share apart by the connection and the name, never by the source.
+- It starts, changes keys, waits and stops as the picture does. After someone was taken out, it
+  is silent until the new key is in use.
+- **Nobody hears it twice.** A viewer whose call group has the sharer's device with the same key
+  does not receive it, because they hear the person in the call. The member list decides that.
+  When the voice in the call fails, this one does not take its place.
+- **Nobody else in the call is in it,** apart from what the microphone picks up from the
+  sharer's speakers. Echo removal makes that quieter and can't rule it out. So everyone in the
+  call sees that viewers hear this person's microphone, for as long as it is on, and the switch
+  suggests headphones.
+- Everyone in the group can hear it, also those with "Code not compared", as with the picture.
+  The number of viewers stands next to the switch.
+- The share part never gets this key or the voice. The app sends the voice itself, whatever
+  captures the picture.
+- A whisper is never in it.
+
+It goes over a connection of its own, so the one of a [stream](streams.md) still can't send a
+microphone:
+
+- `POST /channels/{channel}/share-voice` gives the token, only to the sharer of a watch group in
+  that channel, who needs `speak` too. It allows one kind of track and no receiving. The app asks
+  for it when the switch goes on, and closes the connection when it goes off.
+- The identity is `<user id>:<session id>:voice:share`, and the source `screen_share_audio`.
+  Apps from before don't list or play that. They would take a `microphone` for a voice of the
+  call and show a problem.
+- The server's check every second ends it when the group is gone, when the person may not
+  speak or share, and when it has any other right. It never changes the rights to fit. After a
+  restart there is no grace: it ends, and the app connects again with its new group.
+
+We looked at two other ways. **Mixing the microphone into the sound of the share** needs no
+new key, but everyone in the call would hear the person twice. **The key of the call** would open
+every voice in it.
+
 ## The connection
 
 Someone who is not in the call connects to the channel's room as
@@ -266,6 +317,8 @@ then neither watch nor join until they are let back in, or the call is over.
   media server. It has no key for them. It can see who is talking and how loudly, because
   LiveKit tells everyone in a room. Our app neither asks for this nor shows it.
 - **People in the call who don't open the share** don't see who watches it.
+- **The media server** sees when the sharer's voice is on for viewers, and from the pauses when
+  they talk, as for a voice in a call.
 - **A viewer** can record the picture or pass it on.
 - **Withheld removals, replays and faking by a viewer who also controls the media server**
   work as described in call keys. Someone who was not really removed stays on the list.
@@ -299,6 +352,10 @@ With real media, and with a changed server for the first four:
     program is in what viewers get, in the call or not, and the program is not in the voice.
 13. The size of a key frame at 1080p and 1440p is measured, and whether it makes the sharer's
     voice choppy on a small upload.
+14. With the voice of the sharer on, a viewer outside the call hears it and no other voice, and
+    one in the call hears it once. The voice and the sound of a share each open with their own
+    key only. Nothing goes out with the switch off, muted, deafened, or with the talk key up.
+15. An app from before shows nobody new and no problem while that voice is on.
 
 ### What was measured
 

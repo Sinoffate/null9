@@ -725,6 +725,18 @@ as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It retur
 - Its identity is `<user id>:<session id>:share`, and it has no name.
 - In `presence` it counts as its device sharing, and never as someone in the call.
 
+`POST /channels/{channel}/share-voice` lets a device send the voice of its owner to those who
+watch what it shares, as [watch-keys.md](watch-keys.md#the-voice-of-the-sharer) describes. It
+has no body, and returns `url`, `room` and `token`.
+
+- It needs `connect`, `share_screen` and `speak`, or it answers `403`. It answers `409` unless
+  this device has the watch group of a share in that channel, in the call or not.
+- The token lasts 5 minutes and allows sending `screen_share_audio` only. It does not allow
+  hearing or seeing anyone.
+- Its identity is `<user id>:<session id>:voice:share`, and it has no name.
+- It never shows in `presence`. The connection ends with the share, and when the person may not
+  speak any more.
+
 `POST /channels/{channel}/watch` lets a device receive a share without being in the call, as
 [watch-keys.md](watch-keys.md) describes. It has no body, and returns `url`, `room` and
 `token`.

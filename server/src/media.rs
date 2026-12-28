@@ -42,6 +42,7 @@ enum Purpose {
     Call,
     Whisper,
     Share,
+    ShareVoice,
     Watch,
 }
 
@@ -51,7 +52,8 @@ pub struct Rooms {
     pub in_calls: Vec<Device>,
     /// Those that only send a whisper into a channel. They are not in its call.
     pub whispering: Vec<Device>,
-    /// Those that only send the screen of a device in the call.
+    /// Those that only send the screen of a device, or the voice of its owner to those who
+    /// watch it.
     pub sharing: Vec<Device>,
     /// Those that only watch a share. They are not in the call.
     pub watching: Vec<Device>,
@@ -66,9 +68,17 @@ pub const SHARE_SOURCES: [&str; 1] = ["screen_share"];
 /// The same for a share with sound. Its owner needs `speak` too, as in `sources`.
 pub const SHARE_WITH_SOUND: [&str; 2] = ["screen_share", "screen_share_audio"];
 
+/// The same for the voice of someone who shares. It is not a `microphone`, because apps from
+/// before take each of those for a voice in the call.
+pub const SHARE_VOICE_SOURCES: [&str; 1] = ["screen_share_audio"];
+
 /// Ends the identity of a device's share. The media server would drop the device's own
 /// connection if both had the same one.
 pub const SHARE_SUFFIX: &str = ":share";
+
+/// The same for the voice that goes with a share. It ends like that of the share, so apps
+/// from before don't list it as someone in the call.
+pub const SHARE_VOICE_SUFFIX: &str = ":voice:share";
 
 /// The same for a device that watches a share without being in the call.
 pub const WATCH_SUFFIX: &str = ":watch";
@@ -78,14 +88,18 @@ impl Device {
     /// that watches one, belongs to those of its device.
     pub fn owner(&self) -> Option<(Uuid, Uuid)> {
         let own = &self.identity;
-        let device = own.strip_suffix(SHARE_SUFFIX).or_else(|| own.strip_suffix(WATCH_SUFFIX));
+        // The longest first, because it ends with another one.
+        let mut endings = [SHARE_VOICE_SUFFIX, SHARE_SUFFIX, WATCH_SUFFIX].into_iter();
+        let device = endings.find_map(|ending| own.strip_suffix(ending));
         let device = device.unwrap_or(own);
         let (user, session) = device.split_once(':')?;
         Some((user.parse().ok()?, session.parse().ok()?))
     }
 
     fn purpose(&self) -> Purpose {
-        if self.identity.ends_with(SHARE_SUFFIX) {
+        if self.identity.ends_with(SHARE_VOICE_SUFFIX) {
+            Purpose::ShareVoice
+        } else if self.identity.ends_with(SHARE_SUFFIX) {
             Purpose::Share
         } else if self.identity.ends_with(WATCH_SUFFIX) {
             Purpose::Watch
@@ -96,14 +110,22 @@ impl Device {
         }
     }
 
-    pub fn is_share(&self) -> bool {
-        self.purpose() == Purpose::Share
+    /// Whether it belongs to something that a device shares, and is not a device itself.
+    pub fn is_of_share(&self) -> bool {
+        matches!(self.purpose(), Purpose::Share | Purpose::ShareVoice)
     }
 
-    /// Whether it may do exactly what the token of a share allows someone with these
+    pub fn is_share_voice(&self) -> bool {
+        self.purpose() == Purpose::ShareVoice
+    }
+
+    /// Whether it may do exactly what the token of a share, or of its voice, allows someone with these
     /// permissions.
     pub fn has_share_rights(&self, permissions: Permissions) -> bool {
         let with_sound = permissions.contains(Permissions::SPEAK);
+        if self.is_share_voice() {
+            return !self.can_hear && with_sound && self.may_send(&SHARE_VOICE_SOURCES);
+        }
         !self.can_hear
             && (self.may_send(&SHARE_SOURCES) || with_sound && self.may_send(&SHARE_WITH_SOUND))
     }
@@ -230,7 +252,7 @@ impl Media {
             let of_its_kind = match device.purpose() {
                 Purpose::Call => &mut rooms.in_calls,
                 Purpose::Whisper => &mut rooms.whispering,
-                Purpose::Share => &mut rooms.sharing,
+                Purpose::Share | Purpose::ShareVoice => &mut rooms.sharing,
                 Purpose::Watch => &mut rooms.watching,
             };
             of_its_kind.push(device);
@@ -260,7 +282,7 @@ impl Media {
                 owner.0 == user_id
                     && match device.purpose() {
                         Purpose::Call => true,
-                        Purpose::Share => !goes_on(owner),
+                        Purpose::Share | Purpose::ShareVoice => !goes_on(owner),
                         Purpose::Whisper | Purpose::Watch => false,
                     }
             })
