@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use livekit::webrtc::native::yuv_helper;
@@ -55,10 +55,12 @@ fn fit(width: u32, height: u32) -> (u32, u32) {
 }
 
 /// Decides when the app gets a small picture. Whoever captures never waits for the app: a
-/// picture is left out while the one before it is still on its way.
+/// picture is left out while the one before it is still on its way. A clone is another way to the
+/// same ones.
+#[derive(Clone)]
 pub struct Previews {
-    is_on: AtomicBool,
-    last: Mutex<Option<Instant>>,
+    is_on: Arc<AtomicBool>,
+    last: Arc<Mutex<Option<Instant>>>,
     to_app: SyncSender<Small>,
 }
 
@@ -67,7 +69,7 @@ impl Previews {
     /// long as [`Previews::is_on`].
     pub fn new() -> (Self, Receiver<Small>) {
         let (to_app, pictures) = sync_channel(1);
-        (Self { is_on: AtomicBool::new(false), last: Mutex::new(None), to_app }, pictures)
+        (Self { is_on: Arc::default(), last: Arc::default(), to_app }, pictures)
     }
 
     pub fn turn(&self, is_on: bool) {
