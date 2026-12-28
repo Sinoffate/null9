@@ -73,6 +73,8 @@ The first version of the app, for testing calls between a few people.
   you verified, and you can take it back there.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
   Linux, a short sound tells you what happened.
+- Hear when you join a call, and when someone else joins or leaves it, on Windows and Linux.
+  Each sound has its own volume, and you can pick another one for it.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
   also when a game is in front. On a phone, hold a large button instead, or press it once to
   talk and again to stop. The call bar always says whether others hear you.
