@@ -94,7 +94,8 @@ The first version of the app, for testing calls between a few people.
 - Give roles a color. People's names have the color of their highest role that has one.
 - See who is in each voice channel, who is talking, and who shares a screen there, without
   joining. You hear them only once you join.
-- Change how loud each person in a call is for you.
+- Change how loud each person is for you: right click them in a voice channel, or hold a finger
+  on them on a phone.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows

@@ -20,6 +20,7 @@ import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/account_page.dart';
 import 'package:null9/screens/call_bar.dart';
+import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
@@ -1759,15 +1760,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Options for Someone'), findsOneWidget);
       await tapOn(tester, find.byTooltip('Options for Someone'));
-      await tapOn(tester, find.text('Volume for you'));
       await tester.drag(find.byType(Slider), const Offset(-1000, 0));
       await tester.pumpAndSettle();
+      expect(find.text('0%'), findsOneWidget);
       expect(calls.volumes, {'ben:2': 0});
       expect(settings.choice<num>('volume.ben'), 0);
-      await tapOn(tester, button('Back to normal'));
+      await tapOn(tester, find.byTooltip('Back to normal volume'));
       expect(calls.volumes, {'ben:2': 1});
-      await tapOn(tester, button('Done'));
+      expect(settings.choice<num>('volume.ben'), isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       expect(find.byType(Slider), findsNothing);
+    });
+
+    _testDesktop('open the menu of a person with a right click', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      showBen();
+      await tester.pumpAndSettle();
+      final ben = find.text('Listening').last;
+      await tester.tap(ben, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsOneWidget);
+      expect(
+        (tester.getTopLeft(find.text('Volume for you')) - tester.getCenter(ben))
+            .distance,
+        lessThan(60),
+        reason: 'It opens at the pointer',
+      );
     });
 
     _testDesktop('say why one could not be joined', (tester) async {
@@ -1944,6 +1966,104 @@ void main() {
             },
           },
       },
+    });
+
+    /// Two people, neither of whom this one is in a call with.
+    void others({bool hasNew = false, bool hasBen = true}) => live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': ['ann', benId],
+      'calls': {
+        'workshop': {
+          for (final id in [if (hasNew) 'aaron', if (hasBen) benId, 'ann'])
+            id: {
+              'sharing_screen': false,
+              'muted': false,
+              'being_removed': false,
+            },
+        },
+      },
+    });
+
+    Finder inList(String name) => find.descendant(
+      of: find.byType(ChannelList),
+      matching: find.text(name),
+    );
+
+    _testDesktop('has the volume of each person behind a right click', (
+      tester,
+    ) async {
+      await open(tester);
+      others();
+      await tester.pumpAndSettle();
+      await tester.tap(inList('Ben'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsOneWidget);
+      expect(find.text('Open without joining'), findsNothing);
+      await tester.drag(find.byType(Slider), const Offset(1000, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('200%'), findsOneWidget);
+      expect(settings.choice<num>('volume.$benId'), 2);
+      expect(calls.volumes, isEmpty, reason: 'It waits for a call with them');
+
+      // The menu stays with Ben when someone comes in above.
+      others(hasNew: true);
+      await tester.pumpAndSettle();
+      expect(find.text('200%'), findsOneWidget);
+      others(hasBen: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsNothing);
+    });
+
+    _testDesktop('has a menu for each person that works with the keyboard', (
+      tester,
+    ) async {
+      await open(tester);
+      others();
+      await tester.pumpAndSettle();
+      await tester.tap(inList('Ben'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('90%'), findsOneWidget);
+      expect(settings.choice<num>('volume.$benId'), 0.9);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsNothing);
+    });
+
+    _testDesktop('has no volume for this person', (tester) async {
+      await open(tester);
+      others();
+      await tester.pumpAndSettle();
+      await tester.tap(inList('Ann'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsNothing);
+    });
+
+    testWidgets('has the volume behind a long press on a phone', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester, size: _phone);
+      others();
+      await tester.pumpAndSettle();
+      await tester.longPress(inList('Ben'));
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsOneWidget);
+      expect(find.semantics.byLabel('Volume of Ben, for you'), findsOne);
+      expect(tester.takeException(), isNull);
+      await tester.tapAt(const Offset(380, 830));
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsNothing);
+      tester.semantics.customAction(
+        find.semantics.byLabel('Ben, in Workshop'),
+        const CustomSemanticsAction(label: 'Options for Ben'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsOneWidget);
+      semantics.dispose();
     });
 
     _testDesktop('shows under each voice channel', (tester) async {

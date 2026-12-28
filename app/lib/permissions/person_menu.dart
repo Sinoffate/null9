@@ -97,7 +97,8 @@ class _HarmfulItem extends StatelessWidget {
   }
 }
 
-/// A button with [personActions] behind it. Shows nothing without any.
+/// A button with [personActions] behind it, or [child] with them. Without any, it shows
+/// [child] alone or nothing.
 class PersonMenu extends StatelessWidget {
   const PersonMenu({
     super.key,
@@ -105,6 +106,8 @@ class PersonMenu extends StatelessWidget {
     required this.userId,
     this.call,
     this.before = const [],
+    this.controller,
+    this.child,
   });
 
   final Session session;
@@ -116,20 +119,30 @@ class PersonMenu extends StatelessWidget {
   /// More entries, above the others.
   final List<Widget> before;
 
+  /// Opens the menu in other ways too.
+  final MenuController? controller;
+
+  /// Stands in place of the button. Only [controller] opens the menu then.
+  final Widget? child;
+
   @override
   Widget build(BuildContext context) {
     final items = [
       ...before,
       ...personActions(context, session, userId, call: call),
     ];
-    if (items.isEmpty) return const SizedBox.shrink();
+    if (items.isEmpty) return child ?? const SizedBox.shrink();
     return MenuAnchor(
+      controller: controller,
       menuChildren: items,
-      builder: (context, menu, _) => IconButton(
-        tooltip: 'Options for ${session.nameOf(userId)}',
-        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-        icon: const Icon(Icons.more_horiz),
-      ),
+      child: child,
+      builder: (context, menu, child) =>
+          child ??
+          IconButton(
+            tooltip: 'Options for ${session.nameOf(userId)}',
+            onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            icon: const Icon(Icons.more_horiz),
+          ),
     );
   }
 }
