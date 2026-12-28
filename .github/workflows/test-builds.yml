@@ -16,17 +16,44 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # What changed since the last test version, for the app and for its page on GitHub.
+  notes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      text: ${{ steps.notes.outputs.text }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.run_number }}
+        run: |
+          python3 -I release/test_builds.py notes "$NUMBER" > "$RUNNER_TEMP/notes.md"
+          end=$(openssl rand -hex 16)
+          {
+            echo "text<<$end"
+            cat "$RUNNER_TEMP/notes.md"
+            echo "$end"
+          } >> "$GITHUB_OUTPUT"
+
   build:
+    needs: notes
     permissions:
       contents: read
     uses: ./.github/workflows/app-builds.yml
     with:
       test_number: ${{ github.run_number }}
+      test_notes: ${{ needs.notes.outputs.text }}
 
   # Only this job can write and has the test keys, and it runs nothing from the app or its
   # packages. GitHub gives the environment's secrets to main alone.
   publish:
-    needs: build
+    needs: [notes, build]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -66,6 +93,7 @@ jobs:
           TEST_ANDROID_KEY: ${{ secrets.TEST_ANDROID_KEY }}
           TEST_ANDROID_PASSWORD: ${{ secrets.TEST_ANDROID_PASSWORD }}
           NUMBER: ${{ github.run_number }}
+          NOTES: ${{ needs.notes.outputs.text }}
         run: |
           mv built/app-release.apk built/null9-android.apk
           python3 -I release/test_builds.py publish "$NUMBER" built

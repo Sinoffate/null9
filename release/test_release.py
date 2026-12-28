@@ -3,6 +3,7 @@
 Run with the folder that holds the three built files: python3 -I release/test_release.py built
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -415,7 +416,7 @@ class TestBuildsTest(unittest.TestCase):
         keys.mkdir(parents=True)
         (self.home / "repo/app/pubspec.yaml").write_text("name: null9\nversion: 0.3.0+2\n")
         (self.home / "repo/app/CHANGELOG.md").write_text(
-            "# Patch notes\n\n## 0.3.0 - Not released yet\n\n- A.\n")
+            "# Patch notes\n\n## 0.3.0 - Not released yet\n\n### New\n\n- Watch\n  shares.\n")
         self.built = self.home / "built"
         self.built.mkdir()
         for name in FILES:
@@ -487,13 +488,22 @@ sys.exit(done)
         return secret
 
     def publish(self, number, releases, change=None, **secret):
+        old = "# Patch notes\n\n## 0.3.0 - Not released yet\n\n### New\n"
         self.set_state({
             "releases?per_page=100": releases,
             f"compare/0.3.0-test.9...{COMMIT}": change,
             "releases/tags/0.3.0-test.9": {"body": "- Before."},
+            "contents/app/CHANGELOG.md?ref=0.3.0-test.9": {
+                "content": base64.encodebytes(old.encode()).decode()},
         })
+        changes = "- A."
+        if change:
+            done = self.run_script("test_builds.py", "notes", str(number), GITHUB_SHA=COMMIT)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            changes = done.stdout
         return self.run_script(
-            "test_builds.py", "publish", str(number), self.built, GITHUB_SHA=COMMIT, **secret)
+            "test_builds.py", "publish", str(number), self.built, GITHUB_SHA=COMMIT,
+            NOTES=changes, **secret)
 
     @staticmethod
     def release(tag, prerelease=True):
@@ -516,8 +526,12 @@ sys.exit(done)
         done = self.publish(10, before + stable, change, **secret)
         self.assertEqual(done.returncode, 0, done.stderr)
         out = self.home / "out"
-        self.assertTrue((out / "notes.md").read_text().startswith(
-            "- Second (#2)\n- First (#1)\n\nThe server last changed in 0.3.0-test.10. "))
+        self.assertEqual(
+            (out / "notes.md").read_text(),
+            "Update your server too, or some of this may not work. "
+            "The server last changed in 0.3.0-test.10.\n\n"
+            "### New\n\n- Watch shares.\n\n"
+            "### All changes\n\n- Second (#2)\n- First (#1)\n")
         listed = json.loads((out / "null9-update.json").read_text())
         self.assertEqual(listed["version"], "0.3.0-test.10")
         for file in listed["files"]:
@@ -570,10 +584,26 @@ sys.exit(done)
             return test_builds.notes(f"0.3.0-test.{number}", change, before)
         self.assertNotIn("server", notes(2, "app/pubspec.yaml", "- A\n"))
         third = notes(3, "deploy/setup.sh", "- A\n")
-        self.assertIn("changed in 0.3.0-test.3. If", third)
+        self.assertTrue(third.startswith("Update your server too"))
+        self.assertIn("changed in 0.3.0-test.3.\n", third)
         fourth = notes(4, "app/pubspec.yaml", third)
         self.assertIn("changed in 0.3.0-test.3. If", fourth)
-        self.assertIn("changed in 0.3.0-test.5. If", notes(5, "server/Cargo.toml", fourth))
+        self.assertIn("changed in 0.3.0-test.5.\n", notes(5, "server/Cargo.toml", fourth))
+
+    def test_lists_only_what_the_patch_notes_gained(self):
+        old = ("# Patch notes\n\n## 0.3.0 - Not released yet\n\n### New\n\n- Share a screen from\n"
+               "  Windows or Linux. It has no sound yet.\n- Search.\n\n### Known problems\n\n- Slow.\n")
+        new = old.replace(" It has no sound yet.", "").replace("- Search.", "- Draw on\n  a screen.\n- Search.")
+        new = new.replace("- Slow.", "- Slow.\n- No calls on a train.")
+        self.assertEqual(test_builds.new_items(old, new), {
+            "New": ["Draw on a screen."], "Known problems": ["No calls on a train."]})
+        self.assertEqual(test_builds.new_items(old, old.replace("Not released yet", "2027-01-31")), {})
+
+    def test_refuses_to_go_on_without_notes(self):
+        for command in (["stamp", "57"], ["publish", "57", self.built]):
+            done = self.run_script("test_builds.py", *command, GITHUB_SHA=COMMIT)
+            self.assertIn("NOTES is empty", done.stderr)
+        self.assertIn("version: 0.3.0+2", (self.home / "repo/app/pubspec.yaml").read_text())
 
     def test_names_the_next_version(self):
         def name(heading, version="0.3.0", number="57"):
@@ -589,10 +619,10 @@ sys.exit(done)
     def test_stamps_the_app_as_the_updater_reads_it(self):
         name, pubspec, changelog = test_builds.stamped(
             "name: null9\nversion: 0.3.0+2\n",
-            "# Patch notes\n\n## 0.3.0 - Not released yet\n\n- A.\n", "57", "2026-12-27")
+            "# Patch notes\n\n## 0.3.0 - Not released yet\n\n- A.\n", "57", "2026-12-27", "### New\n\n- B.\n")
         self.assertEqual(pubspec, "name: null9\nversion: 0.3.0-test.57+57\n")
         self.assertTrue(changelog.startswith(
-            "# Patch notes\n\n## 0.3.0-test.57 - 2026-12-27\n\nA test version"))
+            "# Patch notes\n\n## 0.3.0-test.57 - 2026-12-27\n\n### New\n\n- B.\n\nThis is a test version."))
         self.assertTrue(changelog.endswith("\n\n## 0.3.0 - Not released yet\n\n- A.\n"))
 
     def test_a_release_can_never_be_stamped(self):
