@@ -86,7 +86,6 @@ struct Null9Capture {
   Null9State Next(const Null9Wanted& wanted, Null9Take take, void* context) {
     if (source_.window && !IsWindow(reinterpret_cast<HWND>(source_.window))) return kEnded;
     is_key_due_ |= wanted.key_frame;
-    const auto now = Clock::now();
     Answer answer;
     if (is_on_card_) {
       answer = share_->NextOnCard([this](const hdr_share::OnCard& picture) {
@@ -121,6 +120,8 @@ struct Null9Capture {
       // Someone who starts to watch now needs a picture too, even if nothing moves.
       if (answer == Answer::kSame) share_->Again(give);
     }
+    // Starting can take seconds, which must not count as failing: it is tried again first.
+    const auto now = Clock::now();
     if (answer != Answer::kUseOrdinary) {
       failing_since_.reset();
     } else if (!failing_since_) {

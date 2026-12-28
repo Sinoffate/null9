@@ -135,6 +135,7 @@ The first version of the app, for testing calls between a few people.
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004
   or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
+- On Windows, a share starts even while the computer is busy, instead of ending at once.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
