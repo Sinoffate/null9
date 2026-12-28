@@ -50,6 +50,8 @@ class _Sharer extends Fake implements SpeakerGroup {
   @override
   Uint8List soundKey() => Uint8List(32)..[0] = 200 + now;
   @override
+  Uint8List voiceKey() => Uint8List(32)..[0] = 150 + now;
+  @override
   List<CallMember> members() => [
     CallMember(identity: _me, deviceKey: Uint8List(1)),
     ...others,
@@ -100,6 +102,8 @@ class _Viewer extends Fake implements ListenerGroup {
   Uint8List mediaKey() => Uint8List(32)..[0] = 100 + now;
   @override
   Uint8List soundKey() => Uint8List(32)..[0] = 200 + now;
+  @override
+  Uint8List voiceKey() => Uint8List(32)..[0] = 150 + now;
   @override
   List<CallMember> members() => [
     CallMember(identity: _ben, deviceKey: Uint8List.fromList([sharerKey])),
@@ -262,6 +266,7 @@ void main() {
       });
       expect(host.devices.single.isDisposed, isTrue);
       expect(share.group!.nameOf(WatchTrack.picture), 'watch:${id()}');
+      expect(share.group!.nameOf(WatchTrack.voice), 'watch-voice:${id()}');
       receive(id(), 'watch_started');
       offer(_ben, 1, 2);
       expect(groups.single.letInNow, [1]);

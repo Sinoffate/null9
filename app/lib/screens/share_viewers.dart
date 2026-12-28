@@ -7,6 +7,7 @@ import '../stream_details/stream_details_button.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart' show encoderName;
 import 'call_places.dart';
+import 'stream_microphone.dart';
 import 'trust_sign.dart';
 import 'trust_words.dart';
 import 'watch_parts.dart';
@@ -94,6 +95,7 @@ class OwnSharePanel extends StatelessWidget {
                 'Encoder: ${encoderName(shareEncoder)}',
                 style: TextStyle(fontSize: 14, color: palette.listMuted),
               ),
+            StreamMicrophone(session: session),
             Row(
               spacing: 8,
               children: [

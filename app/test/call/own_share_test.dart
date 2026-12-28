@@ -32,6 +32,8 @@ class _Group extends Fake implements SpeakerGroup {
   @override
   Uint8List soundKey() => Uint8List(32)..fillRange(0, 32, 200 + now);
   @override
+  Uint8List voiceKey() => Uint8List(32)..fillRange(0, 32, 150 + now);
+  @override
   List<CallMember> members() => [
     for (final name in ['me:1', ...viewers])
       CallMember(identity: name, deviceKey: Uint8List(1)),
@@ -266,6 +268,39 @@ void main() {
     own.keys.stop();
     expect(own.maySend, isFalse);
     expect(picture.used.last, isNull);
+    expect(failures, 0);
+  });
+
+  testShare('sends a voice with a key and a name of its own', (tester) async {
+    final voice = _Picture();
+    final spoken = OwnShare(
+      keys: own.keys,
+      encryption: encryption,
+      picture: voice,
+      track: WatchTrack.voice,
+      onChanged: () {},
+      onFailed: () => failures++,
+    );
+    say('watch_started');
+    spoken.update();
+    change(['ben:1']);
+    spoken.update();
+    await tester.pump(const Duration(seconds: 2));
+    expect(spoken.maySend, isTrue);
+    final id = own.keys.group!.groupId;
+    final keys = voice.used.last!;
+    expect(keys.name, 'watch-voice:$id');
+    expect(keys.sound, isNull);
+    expect(library.keys[('watch-voice:$id', 1)]!.first, 151);
+    expect(library.keys[('watch:$id', 1)]!.first, 101);
+    // Only the picture counts for what viewers are told.
+    expect(sending(), [1]);
+
+    own.keys.takeOut('ben');
+    expect(spoken.maySend, isFalse);
+    own.keys.stop();
+    spoken.update();
+    expect(voice.used.last, isNull);
     expect(failures, 0);
   });
 

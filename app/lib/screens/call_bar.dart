@@ -19,6 +19,7 @@ import 'call_places.dart';
 import 'encryption_sign.dart';
 import 'parts.dart';
 import 'share_viewers.dart';
+import 'stream_microphone.dart';
 import 'streaming_panel.dart';
 import 'watching_view.dart';
 import 'who_is_here.dart';
@@ -242,13 +243,16 @@ class CallBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final channel = session.callChannel;
     if (channel == null) {
-      if (isStreamOpen) return const SizedBox.shrink();
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          StreamingPanel(session: session),
-          WatchPanel(session: session, onOpen: onWatch),
-        ],
+      return ValueListenableBuilder(
+        valueListenable: session.calls.viewerVoice.state,
+        builder: (context, voice, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Nobody should have to look for the way to turn it off.
+            if (!isStreamOpen || voice.isOn) StreamingPanel(session: session),
+            if (!isStreamOpen) WatchPanel(session: session, onOpen: onWatch),
+          ],
+        ),
       );
     }
     final palette = context.palette;
@@ -258,6 +262,7 @@ class CallBar extends StatelessWidget {
         calls.state,
         calls.watching.state,
         calls.streaming.state,
+        calls.viewerVoice.state,
       ]),
       builder: (context, _) {
         final state = calls.state.value;
@@ -415,6 +420,7 @@ class CallBar extends StatelessWidget {
                   ],
                 ),
               ),
+            if (isIn) opens(HeardByViewers(session: session)),
             ArrivalNews(checks: session.codeChecks),
           ],
         );
@@ -432,7 +438,8 @@ class CallBar extends StatelessWidget {
               watched.any((one) => one.phase != WatchPhase.ended))
             WatchPanel(session: session, onOpen: onWatch),
           if (calls.streaming.state.value.isOn) ...[
-            if (!isStreamOpen) StreamingPanel(session: session),
+            if (!isStreamOpen || calls.viewerVoice.state.value.isOn)
+              StreamingPanel(session: session),
           ] else if (calls.watching.state.value.own != null)
             OwnSharePanel(session: session, onStop: actions.stopSharing),
         ];

@@ -1968,4 +1968,7 @@ class _WatchServer implements WatchServer {
   @override
   Future<SharePlace?> askToWatch(String channelId) =>
       _session._askForPlace(() => _session.api.watchCall(channelId));
+  @override
+  Future<SharePlace?> askToSpeak(String channelId) =>
+      _session._askForPlace(() => _session.api.speakToViewers(channelId));
 }

@@ -179,9 +179,8 @@ hears it, in the call or not.
 
 ### The voice of the sharer
 
-**The key and the server's half are built, the app's half is not.** The person who shares can
-let those who only watch hear them. A switch on the controls of the share turns it on and off
-for the viewers alone.
+The person who shares can let those who only watch hear them. A switch on the controls of the
+share turns it on and off for the viewers alone.
 
 - **Off at the start of every share.** The app never remembers it as on.
 - **It only narrows.** Viewers hear the person when the switch is on and the microphone would be
@@ -189,7 +188,8 @@ for the viewers alone.
   switch changes nothing for the call.
 - Someone who shares without being in the call opens the microphone with the switch, for the
   viewers only. Joining or leaving the call never opens it: if the microphone is muted at that
-  moment, the switch goes off.
+  moment, the switch goes off. It also goes off in the call of another channel, where nobody
+  would see that viewers hear a microphone among them.
 - **It has a key of its own**, from the same group and for the same epoch, with the same
   context and the label `null9 watch voice v1`. It is never the key of the call, the picture or
   the sound.
@@ -374,7 +374,13 @@ every app, with a 1080p screen, on 27 December 2026. Each line is one run.
 - Later viewers wait for the 2 seconds in which the server gathers changes. Someone who
   opens a share again right after closing it waits twice, 1.8 to 4.6 seconds in all.
 
-The sound was measured with `integration_test/watch_share_test.dart` on Linux the same day,
+The voice of the sharer was measured with `integration_test/viewer_voice_test.dart` on Linux on
+28 December 2026, with a tone in the microphone and two others in the shared program. The
+voice held 0.01% or less of the program, and the sound of the share as little of the voice. With
+the keys of the two swapped, every packet arrived and neither could be heard. An app from
+before was not tried with it (15).
+
+The sound was measured with `integration_test/watch_share_test.dart` on Linux on 27 December,
 with the Flutter kit and with the share part. The program's two tones arrived on their own
 sides, at 100% of their level. Nothing of the voices was in the share, or of the program in
 the voice, down to 0.01%. `app/native/share_sound/` tests the recording alone, also on

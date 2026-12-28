@@ -109,6 +109,10 @@ The first version of the app, for testing calls between a few people.
   who streams and starts a stream of your own. You hear nobody, and your microphone stays off.
   You can join and leave voice meanwhile. "Share sound too" sends what your computer plays
   along, without the call.
+- Let people who only watch hear you: turn on "Viewers hear your mic" where you stop your share
+  or stream. Turning it off mutes you just for them. It is off whenever you start, people in the
+  same voice channel hear you only once, and they see that viewers hear your microphone. This
+  needs the newest server.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams. A screen that someone shares
   from inside a call is under Streams too, with a chat.
