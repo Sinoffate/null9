@@ -101,7 +101,7 @@ class StreamSender implements Streaming {
       await _watching.prepare();
       if (stream.isOver) return;
       final hasChosen = _support.desktopOffers
-          ? await _choose(stream)
+          ? await _choose(stream, null, encoder)
           : await _chooseOnCard(stream, source, encoder) ??
                 await _capture(stream, source);
       if (stream.isOver) return;

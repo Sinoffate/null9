@@ -1074,7 +1074,7 @@ class LiveKitCallService implements CallService {
     if (shareSupport.desktopOffers) {
       final hasBegun = await _startSeparateShare(
         room,
-        begin: (share) => share.start(_partLimits(share)),
+        begin: (share) => share.start(_partLimits(share), encoder: encoder),
       );
       if (withSound && hasBegun) await _startShareSound(room);
       return;
