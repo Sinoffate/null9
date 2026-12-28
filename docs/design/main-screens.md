@@ -281,10 +281,16 @@ people show no role colours, and warnings keep their icon and words.
 | Name and topic | Both, with live changes |
 | Messages | Pages of history, live new messages, edits and deletions |
 | Bold, italic, lists, quotes, links and code | Message text stored as typed. The app does the formatting |
+| Names to choose from after an `@` | Everyone who can see the channel, with display names and usernames |
 | Files | Upload and download with permission checks and a size limit |
 | Reply count under a message | Number of replies, last person and time |
 | Pull request details | Developer integrations, planned for roadmap step 6 |
 | Sending and failed messages | A sender-made id, so that a retry never posts twice |
+
+Typing `@` opens the list of names above the box, in threads and while editing too. The
+arrow keys move in it, Enter or Tab takes the marked name, and Escape closes it. A name
+written by hand counts as well, with or without capitals. If two people have the same
+display name, only their usernames work.
 
 Message text comes from other people, so the app does not trust it:
 
