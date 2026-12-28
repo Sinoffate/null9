@@ -217,9 +217,12 @@ class WatchingShares implements Watching, WatchHost {
   }
 
   /// Starts the keys of a share in our call, or of a [stream] in any channel. Null if there
-  /// is one already. Call [prepare] first.
-  SharedWatch? share(String channelId, {StreamPlace? stream}) =>
-      _agreement?.share(channelId, stream: stream);
+  /// is one already. Call [prepare] first. [streamId] is as for [WatchAgreement.share].
+  SharedWatch? share(
+    String channelId, {
+    StreamPlace? stream,
+    String? streamId,
+  }) => _agreement?.share(channelId, stream: stream, streamId: streamId);
 
   bool get isSharing => _agreement?.shared != null;
 
@@ -520,7 +523,7 @@ class WatchingShares implements Watching, WatchHost {
           ? null
           : OwnShareState(
               channelId: shared.channelId,
-              streamId: shared.stream?.id,
+              streamId: shared.streamId,
               viewers: [
                 for (final one in shared.viewers)
                   _describe(server, shared.channelId, one),

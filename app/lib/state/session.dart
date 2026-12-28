@@ -177,7 +177,7 @@ class Session extends ChangeNotifier {
   /// What people stream, also without being in voice.
   late final streams = Streams(
     api,
-    calls.streaming,
+    calls,
     askForPlace: (channelId, {required withSound}) =>
         _askForPlace(() => api.shareInCall(channelId, withSound: withSound)),
     onNotice: _sayOfCall,
@@ -1582,6 +1582,7 @@ class Session extends ChangeNotifier {
       keys: _CallKeyChannel(this, serverId!, channel.id),
       askToShare: ({required withSound}) =>
           _askForPlace(() => api.shareInCall(channel.id, withSound: withSound)),
+      beginStream: () => streams.beginInCall(serverId, channel.id),
     );
     // Everyone would see us under the name that it holds.
     if (access.identity.split(':').first != account.id) {
