@@ -109,6 +109,10 @@ The first version of the app, for testing calls between a few people.
   who streams and starts a stream of your own. You hear nobody, and your microphone stays off.
   You can join and leave voice meanwhile. "Share sound too" sends what your computer plays
   along, without the call.
+- Let people who only watch hear you: turn on "Viewers hear your mic" where you stop your share
+  or stream. Turning it off mutes you just for them. It is off whenever you start, people in the
+  same voice channel hear you only once, and they see that viewers hear your microphone. This
+  needs the newest server.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams. A screen that someone shares
   from inside a call is under Streams too, with a chat.
@@ -123,6 +127,9 @@ The first version of the app, for testing calls between a few people.
   computer, and OBS's picture goes out as it is.
 - On Windows, your graphics card can encode what you share, with NVIDIA NVENC or on AMD and
   Intel graphics. Choose the encoder and the NVENC preset in the share window.
+- On Windows, your graphics card can decode the streams you watch, when the person who shares
+  encodes on theirs. The processor takes over when that doesn't work. You can turn it off in
+  Null9 settings, under Streams.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004

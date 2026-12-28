@@ -8,6 +8,7 @@ import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/stream_details.dart';
 import 'package:null9/call/streaming.dart';
+import 'package:null9/call/viewer_voice.dart';
 import 'package:null9/call/voice_sound.dart';
 import 'package:null9/call/watching.dart';
 
@@ -126,6 +127,25 @@ class FakeStreaming implements Streaming {
   Future<void> limit(ShareLimits limits) async => this.limits = limits;
 }
 
+/// Lets nobody hear anything.
+class FakeViewerVoice implements ViewerVoice {
+  @override
+  final ValueNotifier<ViewerVoiceState> state = ValueNotifier(
+    const ViewerVoiceState(),
+  );
+  @override
+  bool canTurnOn = true;
+  CallException? error;
+  @override
+  Future<void> turnOn() async {
+    if (error case final error?) throw error;
+    state.value = const ViewerVoiceState(isOn: true, isReady: true);
+  }
+
+  @override
+  void turnOff([String? why]) => state.value = ViewerVoiceState(notice: why);
+}
+
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
   FakeCallService({
@@ -138,6 +158,9 @@ class FakeCallService implements CallService {
 
   @override
   final FakeStreaming streaming = FakeStreaming();
+
+  @override
+  final FakeViewerVoice viewerVoice = FakeViewerVoice();
 
   @override
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());

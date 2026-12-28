@@ -1,7 +1,7 @@
 import 'call_encryption.dart';
 import 'watch_agreement.dart';
 
-/// Sends the picture of our own share, or its sound: this app, or a program of its own.
+/// Sends the picture of our own share, its sound or our voice: this app, or a program of its own.
 abstract interface class ShareOutput {
   /// From now on, it goes out under the name of [keys], with these keys and no others.
   /// With null, nothing goes out.
@@ -12,7 +12,8 @@ abstract interface class ShareOutput {
 class OwnShare {
   /// [_onChanged] runs when [maySend] or [maySendSound] may have changed, and [onFailed]
   /// when the picture could not be encrypted. With [_isWithSound], [picture] sends the
-  /// sound too, as far as the server lets it.
+  /// sound too, as far as the server lets it. With another [track], [picture] sends that
+  /// instead, on a connection of its own.
   OwnShare({
     required this.keys,
     required this._encryption,
@@ -20,8 +21,9 @@ class OwnShare {
     required this._onChanged,
     required void Function() onFailed,
     this._isWithSound = false,
+    WatchTrack track = WatchTrack.picture,
   }) {
-    _picture = _Sent(picture, onFailed, WatchTrack.picture);
+    _picture = _Sent(picture, onFailed, track);
     update();
   }
 
@@ -110,7 +112,7 @@ class OwnShare {
     if (epoch == null || used == null) return;
     if (used.isUsing(epoch)) {
       if (keys.maySend) sent.needsNewKey = false;
-      if (sent == _picture) keys.pictureUses(epoch);
+      if (sent.track == WatchTrack.picture) keys.pictureUses(epoch);
     }
     used.keys.isLendingPaused = !_maySend(sent);
   }

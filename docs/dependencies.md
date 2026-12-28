@@ -76,9 +76,10 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
 - **Frames the media server adds.** The WebRTC source lets a few fixed blank frames skip
   decryption and drops any others. Confirm that the prebuilt library does the same.
 - **Unchecked download.** `flutter_webrtc` downloads a ready-made WebRTC library without
-  checking its hash. Our own [app builds](../.github/workflows/app-builds.yml) check it on
-  every system. A Windows or Linux build on your own machine still doesn't, unless you
-  download it yourself and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at it.
+  checking its hash. Our own [app builds](../.github/workflows/app-builds.yml) use
+  [our build of it](../app/native/webrtc/README.md) on Windows and Linux, and check its hash. A
+  build on your own machine still doesn't, unless you download ours from its release, check it
+  against `built.json` and point `FLUTTER_WEBRTC_LIBWEBRTC_DIR` at the unpacked folder.
 - **Our fixes to `flutter_webrtc`.** Version 1.8.0 can crash when a received track goes
   away ([#183](https://github.com/Sinoffate/null9/issues/183),
   [#199](https://github.com/Sinoffate/null9/issues/199)), and freeze when a

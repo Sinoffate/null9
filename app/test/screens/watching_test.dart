@@ -708,6 +708,50 @@ void main() {
       expect(find.text('Stop'), findsOneWidget);
     });
 
+    _testDesktop('sees and says whom viewers hear', (tester) async {
+      await open(tester);
+      await start(tester, own(viewers: [_device('dax')]));
+      final row = find.widgetWithText(SwitchListTile, 'Viewers hear your mic');
+      expect(find.text('Off. People in voice still hear you.'), findsOneWidget);
+      await tapOn(tester, row);
+      expect(calls.viewerVoice.state.value.isOn, isTrue);
+
+      Future<void> hear(Set<String> heard) async {
+        calls.state.value = CallState(
+          phase: CallPhase.inCall,
+          people: const [
+            CallPerson(
+              id: 'ann:1',
+              name: 'Ann',
+              isMe: true,
+              isMuted: false,
+              isEncrypted: true,
+            ),
+            CallPerson(
+              id: 'mako:1',
+              name: 'Mako',
+              isMe: false,
+              isMuted: false,
+              isEncrypted: true,
+            ),
+          ],
+          notPrivate: null,
+          heardByViewers: heard,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // Their own switch says it already.
+      await hear({'ann:1'});
+      expect(find.textContaining(RegExp(r"Viewers hear .*'s")), findsNothing);
+      expect(find.text('Viewers hear you'), findsOneWidget);
+      await hear({'mako:1'});
+      expect(find.text("Viewers hear Mako's microphone"), findsOneWidget);
+      expect(find.text('Viewers hear their microphone'), findsOneWidget);
+      await hear({});
+      expect(find.textContaining("Viewers hear Mako's"), findsNothing);
+    });
+
     _testDesktop('takes someone out after a question', (tester) async {
       await open(tester);
       final viewers = [_device('tess', isInCall: true)];

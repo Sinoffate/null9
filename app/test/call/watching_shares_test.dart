@@ -46,6 +46,8 @@ class _Group extends Fake implements ListenerGroup, SpeakerGroup {
   @override
   Uint8List soundKey() => Uint8List(32);
   @override
+  Uint8List voiceKey() => Uint8List(32);
+  @override
   Uint8List? takeGroupInfo() => Uint8List(4);
   @override
   Uint32List personCode({required String other}) =>
@@ -101,6 +103,8 @@ class _Server implements WatchServer {
   String nameOf(String channelId, String userId) => userId.toUpperCase();
   @override
   Future<SharePlace?> askToWatch(String channelId) async => null;
+  @override
+  Future<SharePlace?> askToSpeak(String channelId) async => null;
 }
 
 class _Picture extends Fake implements VideoTrack {}
@@ -299,6 +303,31 @@ void main() {
     watching.useCall(_Call('here'));
     expect(alone['here']!.isClosed, isTrue);
     expect(server.sent, isNot(contains('watch_leave')));
+  });
+
+  testWatching('hears a sharer in the call only through the call', (
+    tester,
+  ) async {
+    await open(tester);
+    bool isHeard() => alone['here']!.watches.single.isHeardInCall;
+    expect(isHeard(), isFalse);
+    // Also while the picture comes over a connection of its own.
+    final call = _Call('elsewhere');
+    watching.useCall(call);
+    expect(isHeard(), isTrue);
+    // The server can list them, but that gives nobody their voice.
+    call.deviceKeys = {
+      _me: base64Encode([1]),
+    };
+    watching.callChanged();
+    expect(isHeard(), isFalse);
+    call.deviceKeys = {
+      _ben: base64Encode([5]),
+    };
+    watching.callChanged();
+    expect(isHeard(), isFalse);
+    watching.useCall(null);
+    expect(isHeard(), isFalse);
   });
 
   testWatching('watches in one channel during a call in another', (

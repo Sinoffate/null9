@@ -7,6 +7,7 @@ import 'noise_removal.dart';
 import 'share_support.dart';
 import 'stream_details.dart';
 import 'streaming.dart';
+import 'viewer_voice.dart';
 import 'voice_sound.dart';
 import 'watching.dart';
 
@@ -150,6 +151,9 @@ abstract interface class CallService {
   /// Streams through a Null9 server, in the call or not. This and [startShare] exclude
   /// each other, because a device has one share at most.
   Streaming get streaming;
+
+  /// Lets those who only watch hear this person.
+  ViewerVoice get viewerVoice;
 }
 
 /// Something went wrong in a call. [message] is for the user.
@@ -229,6 +233,7 @@ class CallState {
     this.isSharingSound = false,
     this.isStreaming = false,
     this.shareEncoder,
+    this.heardByViewers = const {},
   });
 
   final CallPhase phase;
@@ -288,6 +293,10 @@ class CallState {
 
   /// What encodes the screen or window that this person shares, where they can choose that.
   final ShareEncoder? shareEncoder;
+
+  /// The [CallPerson.id] of everyone whose microphone also goes to people who only watch
+  /// their share. The media server says so.
+  final Set<String> heardByViewers;
 }
 
 @immutable

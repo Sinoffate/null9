@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import 'call_access.dart';
 import 'call_key_link.dart';
+import 'call_service.dart' show CallException;
 import 'stream_details.dart';
 import 'watch_agreement.dart';
 
@@ -42,6 +43,11 @@ abstract interface class WatchServer {
 
   /// Asks for a connection that only receives shares. Null if there is none right now.
   Future<SharePlace?> askToWatch(String channelId);
+
+  /// Asks for a connection that only sends this person's voice, to those who watch what this
+  /// device shares there. Null if there is none right now. Throws a [CallException] if they
+  /// may not speak there.
+  Future<SharePlace?> askToSpeak(String channelId);
 }
 
 /// Watching shares, and who watches ours. See `docs/watch-keys.md`.
@@ -228,7 +234,7 @@ class WatchedShare {
   /// Whether there is a picture now, and it is encrypted.
   final bool hasPicture;
 
-  /// Whether it comes with sound now, and that is encrypted.
+  /// Whether it comes with sound or the sharer's voice now, and that is encrypted.
   final bool hasSound;
 
   /// How loud that is on this device. 1 is normal.

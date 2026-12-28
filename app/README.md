@@ -328,6 +328,8 @@ with `null9-server create-admin ann` first.
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
+  same and PulseAudio, and nothing else may play meanwhile.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
   picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
   the packets, which needs root and `iptables`.

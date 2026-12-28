@@ -39,6 +39,7 @@ import 'stream_sender.dart';
 import 'stream_details.dart';
 import 'talking.dart';
 import 'tolerant_connectivity.dart';
+import 'viewer_voice_sender.dart';
 import 'voice_sound.dart';
 import 'watch_agreement.dart';
 import 'watch_allowance.dart';
@@ -57,7 +58,9 @@ class LiveKitCallService implements CallService {
     ShareSupport? shareSupport,
     MicrophoneAccess? microphoneAccess,
     SystemMicrophone? systemMicrophone,
-  }) : shareSupport =
+    WatchingShares? watching,
+  }) : watching = watching ?? WatchingShares(),
+       shareSupport =
            shareSupport ??
            ShareSupport.detect(
              operatingSystem: Platform.operatingSystem,
@@ -71,9 +74,10 @@ class LiveKitCallService implements CallService {
         microphoneAccess ?? MicrophoneAccess.ofThisSystem(microphones);
     // The kit's own log can contain server addresses and message details.
     setLoggingLevel(LoggerLevel.kOFF);
-    watching.onKeysChanged = () {
+    this.watching.onKeysChanged = () {
       _onShareKeys();
       streaming.keysChanged();
+      viewerVoice.keysChanged();
     };
     if (Platform.isLinux &&
         ConnectivityPlatform.instance is! TolerantConnectivity) {
@@ -93,7 +97,7 @@ class LiveKitCallService implements CallService {
   final ShareSupport shareSupport;
 
   @override
-  final WatchingShares watching = WatchingShares();
+  final WatchingShares watching;
 
   @override
   late final StreamSender streaming = StreamSender(
@@ -103,6 +107,12 @@ class LiveKitCallService implements CallService {
     encoders: _encoders,
     hasBuiltInNoiseRemoval: () =>
         _microphone?.hasBuiltInNoiseRemoval ?? noiseRemoval.isBuiltIn,
+  );
+
+  @override
+  late final ViewerVoiceSender viewerVoice = ViewerVoiceSender(
+    watching: watching,
+    source: _VoiceForViewers(this),
   );
 
   /// The program that shares under Wayland, if the app comes with it.
@@ -230,6 +240,8 @@ class LiveKitCallService implements CallService {
     _wasDropped = false;
     _showJoining(NotPrivate.agreeing);
     _isMicrophoneOpen = microphoneOpen;
+    // Unmuting there would open it for the viewers too, and they may have forgotten them.
+    if (_isMuted) viewerVoice.turnOff();
     _microphoneInUse = null;
     _problem = null;
     _meter = CallMeter();
@@ -246,6 +258,8 @@ class LiveKitCallService implements CallService {
     // was opened since.
     final attempt = _openingFor = ++_attempt;
     bool isCancelled() => attempt != _attempt;
+    _callChannelId = access.keys?.channelId;
+    viewerVoice.check();
     Room? room;
     var problem = _notSetUp;
     try {
@@ -434,6 +448,8 @@ class LiveKitCallService implements CallService {
   /// Closes everything, and then shows [after]. By then, the person may already
   /// have left or joined again. Then this says nothing.
   Future<void> _close(CallState after) async {
+    // Leaving must not open a microphone that was muted.
+    if (_isMuted && _isInCall) viewerVoice.turnOff();
     final attempt = ++_attempt;
     final devices = [_microphone, _share];
     final room = _room;
@@ -452,6 +468,7 @@ class LiveKitCallService implements CallService {
     _checks?.cancel();
     _looks?.cancel();
     _room = null;
+    _callChannelId = null;
     _forgetConnection();
     _events = null;
     _encryption = null;
@@ -477,7 +494,9 @@ class LiveKitCallService implements CallService {
     // It has a key of this call until then.
     await _briefly(separateShare?.ended);
     // A new call may be using it by now.
-    if (attempt == _attempt) noiseRemoval.stop();
+    if (attempt == _attempt && !viewerVoice.isOn) noiseRemoval.stop();
+    _listenToLevel();
+    viewerVoice.check();
     await _briefly(events?.dispose());
     await _briefly(_takeApart(room, encryption));
     if (attempt == _attempt) state.value = after;
@@ -899,7 +918,7 @@ class LiveKitCallService implements CallService {
   Future<void> setNoiseSuppression(NoiseSuppression choice) async {
     noiseRemoval.choice = choice;
     // Someone who is still joining may have started it already.
-    if (_room == null) return;
+    if (_room == null && !viewerVoice.isOn) return;
     noiseRemoval.start();
     await _applyNoiseRemoval();
   }
@@ -912,12 +931,17 @@ class LiveKitCallService implements CallService {
       await _shareSound?.followNoiseRemoval();
       await streaming.followNoiseRemoval();
     }
+    if (!_isReopening &&
+        microphone?.hasBuiltInNoiseRemoval != !noiseRemoval.isBuiltIn) {
+      await viewerVoice.followNoiseRemoval();
+    }
     if (microphone == null || _isReopening) return;
     if (microphone.hasBuiltInNoiseRemoval == noiseRemoval.isBuiltIn) return;
     _isReopening = true;
     try {
       await _shareSound?.pause();
       await streaming.pauseSound();
+      await viewerVoice.pause();
       await _stopLevel?.call();
       _stopLevel = null;
       await microphone.setBuiltInNoiseRemoval(noiseRemoval.isBuiltIn);
@@ -927,6 +951,7 @@ class LiveKitCallService implements CallService {
       _isReopening = false;
       unawaited(_shareSound?.followNoiseRemoval());
       unawaited(streaming.followNoiseRemoval());
+      unawaited(viewerVoice.followNoiseRemoval());
     }
     if (_microphone != microphone) {
       // The call ended or a moderator muted them meanwhile, so nothing else closes
@@ -943,6 +968,10 @@ class LiveKitCallService implements CallService {
 
   bool get _mayTalk => !_isMuted && _isMicrophoneOpen;
 
+  /// Whether this device is in a call or on its way in.
+  bool get _isInCall => _room != null || _openingFor == _attempt;
+  String? _callChannelId;
+
   @override
   Stream<double> get microphoneLevel => _level.stream;
 
@@ -955,11 +984,18 @@ class LiveKitCallService implements CallService {
   );
   Future<void> Function()? _stopLevel;
 
+  /// What [_level] is of.
+  GatedMicrophone? _measured;
+
   /// Works out the level only while something uses it.
   void _listenToLevel() {
     // Whoever opens the microphone again calls this when it is open.
-    if (!_level.hasListener || _stopLevel != null || _isReopening) return;
-    _stopLevel = _microphone?.listenToLevel(_level.add);
+    if (!_level.hasListener || _isReopening) return;
+    final microphone = _microphone ?? viewerVoice.microphone;
+    if (_stopLevel != null && microphone == _measured) return;
+    unawaited(_stopLevel?.call());
+    _measured = microphone;
+    _stopLevel = microphone?.listenToLevel(_level.add);
   }
 
   @override
@@ -1513,6 +1549,7 @@ class LiveKitCallService implements CallService {
     final microphone = _microphone;
     await _useDevice(() => rtc.Helper.selectAudioInput(device.id));
     microphone?.deviceId = device.id;
+    viewerVoice.microphone?.deviceId = device.id;
     _microphoneInUse = device;
   }
 
@@ -1778,6 +1815,7 @@ class LiveKitCallService implements CallService {
   /// Opens or closes every track as [CallEncryption] says, then updates [state].
   void _refresh([CallPhase? connection]) {
     if (connection != null) _connection = connection;
+    viewerVoice.check();
     final room = _room;
     if (room == null) return;
     // Opening or closing the microphone can change it.
@@ -1892,6 +1930,10 @@ class LiveKitCallService implements CallService {
       isSharingSound: _shareSound != null || _maySpeak && isStreaming,
       isStreaming: isStreaming,
       shareEncoder: _shareEncoder,
+      heardByViewers: {
+        for (final person in room.remoteParticipants.values)
+          ?speakerToViewers(person.identity),
+      },
     );
     if (keys != null) {
       // Deafening closes the sound of shares too.
@@ -1939,9 +1981,7 @@ class LiveKitCallService implements CallService {
   bool _isShareSound(TrackPublication publication) =>
       publication.track is GatedShareSound ||
       publication is RemoteTrackPublication &&
-          (_encryption?.ownerOf(publication) ?? publication.name).startsWith(
-            WatchTrack.sound.prefix,
-          );
+          isSoundOfShare(_encryption?.ownerOf(publication) ?? publication.name);
 
   /// Our own name in the call. With real keys, the media server has no say in it.
   String get _me => _keys?.me ?? _room?.localParticipant?.identity ?? '';
@@ -1983,6 +2023,78 @@ class _InCall implements CurrentCall {
   Map<String, String> get deviceKeys => _keys.deviceKeys;
   @override
   ShareReceiver? get receiver => _calls._received;
+}
+
+/// The microphone, as far as the voice for viewers needs it.
+class _VoiceForViewers implements VoiceSource {
+  _VoiceForViewers(this._calls);
+
+  final LiveKitCallService _calls;
+
+  @override
+  String? get callChannelId => _calls._callChannelId;
+
+  @override
+  bool get isMicrophoneOpen => _calls._isInCall
+      ? _calls._mayTalk && _calls._maySpeak
+      : _calls._isMicrophoneOpen;
+
+  @override
+  bool get hasBuiltInNoiseRemoval =>
+      _calls._microphone?.hasBuiltInNoiseRemoval ??
+      _calls.noiseRemoval.isBuiltIn;
+
+  @override
+  Future<void> prepareVoice() async {
+    final calls = _calls;
+    if (!calls._isInCall) {
+      // Until the talk key or a voice opens it.
+      calls._isMicrophoneOpen = false;
+      // What an earlier call used can be gone.
+      calls._microphoneInUse = null;
+    }
+    final problem = await calls._findProblem(calls.microphoneAccess.ask);
+    if (problem != null) throw CallException(problem.message);
+    // A call has started it already.
+    if (calls._microphone == null) calls.noiseRemoval.start();
+  }
+
+  @override
+  Future<GatedMicrophone> openVoice(bool Function() isAllowed) async {
+    final calls = _calls;
+    final device =
+        calls._microphoneInUse ?? await calls.systemMicrophone.toOpen();
+    final microphone = await GatedMicrophone.openForViewers(
+      isAllowed,
+      builtInNoiseRemoval: hasBuiltInNoiseRemoval,
+      deviceId: device?.id,
+    );
+    // They chose another one meanwhile.
+    if (calls._microphoneInUse case final newer? when newer.id != device?.id) {
+      await calls.useMicrophone(newer);
+    }
+    return microphone;
+  }
+
+  int _ticks = 0;
+
+  @override
+  Future<String?> lookAtVoiceMicrophone() async {
+    final calls = _calls;
+    // The call looks for itself, and mutes the person.
+    if (calls._isInCall) return null;
+    await calls._applyNoiseRemoval();
+    // On Windows this opens the device for a moment.
+    if (++_ticks % 5 != 0) return null;
+    return (await calls._findProblem(calls.microphoneAccess.look))?.message;
+  }
+
+  @override
+  void voiceChanged() {
+    final calls = _calls;
+    if (!calls._isInCall && !calls.viewerVoice.isOn) calls.noiseRemoval.stop();
+    calls._listenToLevel();
+  }
 }
 
 /// A share that the kit captures and sends.

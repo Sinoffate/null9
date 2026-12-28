@@ -8,6 +8,7 @@ import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/streaming.dart';
+import 'package:null9/call/viewer_voice.dart';
 import 'package:null9/call/watching.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/null9.dart';
@@ -467,6 +468,60 @@ void main() {
     await tapOn(tester, button('Start streaming'));
     expect(calls.streaming.withSound, isFalse);
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  _testDesktop('a streamer decides whether viewers hear them', (tester) async {
+    await open(tester);
+    final voice = calls.viewerVoice;
+    calls.streaming.state.value = const StreamState(
+      phase: StreamPhase.live,
+      channelId: 'workshop',
+      streamId: 'x',
+      isEncrypted: true,
+    );
+    calls.watching.state.value = WatchState(
+      own: OwnShareState(
+        channelId: 'workshop',
+        viewers: [
+          const ShareDevice(
+            identity: 'dax:1',
+            deviceKey: 'key',
+            name: 'Dax',
+            trust: DeviceTrust.notVerified,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(SwitchListTile, 'Viewers hear your mic');
+    bool isOn() => tester.widget<SwitchListTile>(row).value;
+    expect(isOn(), isFalse);
+    expect(find.textContaining('your microphone is off'), findsOneWidget);
+    await tapOn(tester, row);
+    expect(isOn(), isTrue);
+    expect(find.text('It opens when you speak.'), findsOneWidget);
+    expect(find.textContaining('your microphone is off'), findsNothing);
+    voice.state.value = const ViewerVoiceState(
+      isOn: true,
+      isReady: true,
+      isOpen: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('They hear you now.'), findsOneWidget);
+    await tapOn(tester, row);
+    expect(isOn(), isFalse);
+
+    voice.turnOff('The connection was lost.');
+    await tester.pumpAndSettle();
+    expect(find.text('The connection was lost.'), findsOneWidget);
+    voice.error = const CallException('No microphone is connected.');
+    await tapOn(tester, row);
+    expect(find.text('No microphone is connected.'), findsOneWidget);
+    voice.canTurnOn = false;
+    voice.turnOff();
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(row).onChanged, isNull);
+    await tester.pump(const Duration(seconds: 5));
   });
 
   _testDesktop('one stream or share at a time', (tester) async {

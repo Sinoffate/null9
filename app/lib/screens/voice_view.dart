@@ -580,6 +580,8 @@ class _Person extends StatelessWidget {
         person.isMe ? MicrophoneSign.noSound : 'No sound from them yet'
       else if (isClosed && !isBlocked)
         'Checking encryption',
+      if (state.heardByViewers.contains(person.id))
+        person.isMe ? 'Viewers hear you' : 'Viewers hear their microphone',
       if (volume != 100) 'Volume $volume%',
     ].join('. ');
     final along = isTile ? MainAxisAlignment.center : MainAxisAlignment.start;
