@@ -11,6 +11,7 @@ use crate::{
     events,
     extract::{Json, Path},
     invites, text,
+    two_factor::{self, Typed},
 };
 
 type State = axum::extract::State<App>;
@@ -47,6 +48,8 @@ pub struct Register {
 pub struct SignIn {
     username: String,
     password: String,
+    /// The second step, for an account that has one.
+    code: Option<String>,
     #[serde(default)]
     device_name: String,
 }
@@ -146,7 +149,6 @@ pub async fn sign_in(
     let (id, stored) = found.unzip();
     let matches = auth::verify_password(&app, body.password, stored.clone()).await?;
     let (Some(id), true) = (id, matches) else { return Err(WRONG) };
-    app.limits.sign_in_succeeded(address, &username);
 
     let mut tx = app.db.begin().await?;
     // The password may have been changed while we were checking the old one.
@@ -157,6 +159,14 @@ pub async fn sign_in(
             .fetch_optional(&mut *tx)
             .await?;
     unchanged.ok_or(WRONG)?;
+    if two_factor::is_on(&mut tx, id).await? {
+        let Some(typed) = body.code.as_deref().and_then(Typed::read) else {
+            app.limits.sign_in_succeeded(address, &username);
+            return Err(Error::TwoFactorNeeded);
+        };
+        two_factor::check(&app, &mut tx, id, typed).await?;
+    }
+    app.limits.sign_in_succeeded(address, &username);
     let account = load(&mut tx, id).await?;
     let token = auth::start_session(&mut tx, id, &device_name).await?;
     tx.commit().await?;
@@ -219,8 +229,12 @@ pub async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sets a new password from the command line and signs out every device.
-pub async fn reset_password(db: &sqlx::PgPool, username: &str, password_hash: &str) -> Result<()> {
+/// Sets a new password from the command line and signs out every device. Returns whose it is.
+pub async fn reset_password(
+    db: &sqlx::PgPool,
+    username: &str,
+    password_hash: &str,
+) -> Result<Uuid> {
     let mut tx = db.begin().await?;
     let id: Uuid =
         sqlx::query_scalar("UPDATE users SET password_hash = $2 WHERE username = $1 RETURNING id")
@@ -231,7 +245,7 @@ pub async fn reset_password(db: &sqlx::PgPool, username: &str, password_hash: &s
     sqlx::query("DELETE FROM sessions WHERE user_id = $1").bind(id).execute(&mut *tx).await?;
     events::wake_user(&mut tx, id).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(id)
 }
 
 pub async fn sessions(app: State, caller: Caller) -> Result<Json<Vec<Session>>> {

@@ -835,6 +835,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               )
             : ChannelList(
                 session: _session,
+                volumes: _volumes,
                 onSelected: _choose,
                 onShown: _open,
                 onThreads: () => _show(_Pane.threads),
@@ -944,6 +945,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     )
                   : ChannelList(
                       session: _session,
+                      volumes: _volumes,
                       onSelected: _choose,
                       onShown: _open,
                       onThreads: () => _show(_Pane.threads),

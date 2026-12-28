@@ -8,6 +8,7 @@ import '../profiles/profile_editor.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../two_factor/two_factor_section.dart';
 import 'delete_account.dart';
 import 'host_panel.dart';
 import 'parts.dart';
@@ -71,6 +72,8 @@ class _AccountPageState extends State<AccountPage> {
             ),
             const SizedBox(height: 16),
             ProfileEditor(session: widget.session),
+            const SizedBox(height: 28),
+            TwoFactorSection(session: widget.session),
             const SizedBox(height: 28),
             const PageHeading('About this server'),
             const SizedBox(height: 12),

@@ -8,6 +8,7 @@ publish = false
 argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["macros", "ws"] }
 base64 = "0.23.1"
+chacha20poly1305 = "0.11.0"
 ed25519-dalek = "3.0.0"
 emojis = "0.9.1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
@@ -25,6 +26,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 time = { version = "0.3.55", features = ["serde-well-known"] }
 tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tower-http = { version = "0.7.1", features = ["fs", "set-header", "timeout"] }
+totp-rs = { version = "6.0.0", default-features = false, features = ["alloc"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-properties = { version = "0.1.5", default-features = false, features = ["emoji"] }

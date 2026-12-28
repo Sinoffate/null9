@@ -13,7 +13,7 @@ the same commits and with the same scripts, and with two small patches:
 Neither changes WebRTC itself, or anything about keys and encryption. As long as the app gives no
 decoder, H.264 is decoded as before.
 
-[The reasons are in a decision record](../../../docs/decisions/0010-own-build-of-the-media-library.md).
+[The reasons are in a decision record](../../../docs/decisions/0011-own-build-of-the-media-library.md).
 The decoder itself is not in here, so that a change to it does not need a new library.
 
 ## A new build

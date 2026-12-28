@@ -1,4 +1,4 @@
-# 0010: Build the media library ourselves, and decode in a program without keys
+# 0011: Build the media library ourselves, and decode in a program without keys
 
 **Status:** Proposed, 2026-12-28, for [#381](https://github.com/Sinoffate/null9/issues/381).
 

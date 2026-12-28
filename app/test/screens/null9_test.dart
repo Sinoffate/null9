@@ -20,6 +20,7 @@ import 'package:null9/files/outgoing_file.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/account_page.dart';
 import 'package:null9/screens/call_bar.dart';
+import 'package:null9/screens/channel_list.dart';
 import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
@@ -32,6 +33,7 @@ import 'package:null9/state/session_store.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
 import 'package:null9/theme/look.dart';
+import 'package:null9/two_factor/qr_picture.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/voice_input/voice_gate.dart';
 import 'package:null9/voice_input/voice_input.dart';
@@ -1759,15 +1761,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Options for Someone'), findsOneWidget);
       await tapOn(tester, find.byTooltip('Options for Someone'));
-      await tapOn(tester, find.text('Volume for you'));
       await tester.drag(find.byType(Slider), const Offset(-1000, 0));
       await tester.pumpAndSettle();
+      expect(find.text('0%'), findsOneWidget);
       expect(calls.volumes, {'ben:2': 0});
       expect(settings.choice<num>('volume.ben'), 0);
-      await tapOn(tester, button('Back to normal'));
+      await tapOn(tester, find.byTooltip('Back to normal volume'));
       expect(calls.volumes, {'ben:2': 1});
-      await tapOn(tester, button('Done'));
+      expect(settings.choice<num>('volume.ben'), isNull);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       expect(find.byType(Slider), findsNothing);
+    });
+
+    _testDesktop('open the menu of a person with a right click', (
+      tester,
+    ) async {
+      await open(tester);
+      await join(tester);
+      showBen();
+      await tester.pumpAndSettle();
+      final ben = find.text('Listening').last;
+      await tester.tap(ben, buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.byType(Slider), findsOneWidget);
+      expect(
+        (tester.getTopLeft(find.text('Volume for you')) - tester.getCenter(ben))
+            .distance,
+        lessThan(60),
+        reason: 'It opens at the pointer',
+      );
     });
 
     _testDesktop('say why one could not be joined', (tester) async {
@@ -1944,6 +1967,104 @@ void main() {
             },
           },
       },
+    });
+
+    /// Two people, neither of whom this one is in a call with.
+    void others({bool hasNew = false, bool hasBen = true}) => live.push({
+      'type': 'presence',
+      'server_id': 's1',
+      'online': ['ann', benId],
+      'calls': {
+        'workshop': {
+          for (final id in [if (hasNew) 'aaron', if (hasBen) benId, 'ann'])
+            id: {
+              'sharing_screen': false,
+              'muted': false,
+              'being_removed': false,
+            },
+        },
+      },
+    });
+
+    Finder inList(String name) => find.descendant(
+      of: find.byType(ChannelList),
+      matching: find.text(name),
+    );
+
+    _testDesktop('has the volume of each person behind a right click', (
+      tester,
+    ) async {
+      await open(tester);
+      others();
+      await tester.pumpAndSettle();
+      await tester.tap(inList('Ben'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsOneWidget);
+      expect(find.text('Open without joining'), findsNothing);
+      await tester.drag(find.byType(Slider), const Offset(1000, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('200%'), findsOneWidget);
+      expect(settings.choice<num>('volume.$benId'), 2);
+      expect(calls.volumes, isEmpty, reason: 'It waits for a call with them');
+
+      // The menu stays with Ben when someone comes in above.
+      others(hasNew: true);
+      await tester.pumpAndSettle();
+      expect(find.text('200%'), findsOneWidget);
+      others(hasBen: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsNothing);
+    });
+
+    _testDesktop('has a menu for each person that works with the keyboard', (
+      tester,
+    ) async {
+      await open(tester);
+      others();
+      await tester.pumpAndSettle();
+      await tester.tap(inList('Ben'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('90%'), findsOneWidget);
+      expect(settings.choice<num>('volume.$benId'), 0.9);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsNothing);
+    });
+
+    _testDesktop('has no volume for this person', (tester) async {
+      await open(tester);
+      others();
+      await tester.pumpAndSettle();
+      await tester.tap(inList('Ann'), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsNothing);
+    });
+
+    testWidgets('has the volume behind a long press on a phone', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester, size: _phone);
+      others();
+      await tester.pumpAndSettle();
+      await tester.longPress(inList('Ben'));
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsOneWidget);
+      expect(find.semantics.byLabel('Volume of Ben, for you'), findsOne);
+      expect(tester.takeException(), isNull);
+      await tester.tapAt(const Offset(380, 830));
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsNothing);
+      tester.semantics.customAction(
+        find.semantics.byLabel('Ben, in Workshop'),
+        const CustomSemanticsAction(label: 'Options for Ben'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Volume for you'), findsOneWidget);
+      semantics.dispose();
     });
 
     _testDesktop('shows under each voice channel', (tester) async {
@@ -2712,6 +2833,205 @@ void main() {
     });
   });
 
+  group('two-factor sign-in', () {
+    late List<String> copied;
+
+    setUp(() => copied = []);
+
+    Future<void> openPage(WidgetTester tester, {Size size = _desktop}) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        },
+      );
+      await open(tester, size: size);
+      await tapOn(tester, find.byTooltip('Null9 settings'));
+      if (size == _phone) await tapOn(tester, find.text('Account'));
+    }
+
+    Future<void> press(WidgetTester tester, String label) async {
+      await tester.ensureVisible(button(label));
+      await tester.pumpAndSettle();
+      await tapOn(tester, button(label));
+    }
+
+    Future<void> enterPassword(WidgetTester tester) async {
+      await openPage(tester);
+      await press(tester, 'Turn on two-factor sign-in');
+      await tester.enterText(field('Password'), 'long enough');
+      await press(tester, 'Continue');
+    }
+
+    Future<void> enterCode(WidgetTester tester, String code) async {
+      await tester.enterText(
+        field('The 6 digits that the app shows now'),
+        code,
+      );
+      await press(tester, 'Turn on');
+    }
+
+    for (final size in [_desktop, _phone]) {
+      testWidgets('is turned on with a code, at $size', (tester) async {
+        await openPage(tester, size: size);
+        await press(tester, 'Turn on two-factor sign-in');
+        await tester.enterText(field('Password'), 'long enough');
+        await press(tester, 'Continue');
+
+        expect(find.byType(QrPicture), findsOneWidget);
+        await press(tester, 'Copy key');
+        expect(copied, ['ABCD EFGH IJKL MNOP QRST UVWX YZ23 4567']);
+        await enterCode(tester, '000000');
+        expect(find.textContaining('That code is not right'), findsOneWidget);
+        await enterCode(tester, FakeNull9Api.rightCode);
+        expect(
+          api.log.last,
+          'confirm two-factor with 123456, others out: false',
+        );
+
+        // Nothing but the button closes the codes.
+        expect(find.byType(QrPicture), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.binding.handlePopRoute();
+        await tester.tapAt(const Offset(2, 2));
+        await tester.pumpAndSettle();
+        await press(tester, 'Copy codes');
+        expect(copied.last, FakeNull9Api.recoveryCodeList.join('\n'));
+        await press(tester, 'I saved them');
+        expect(find.text('You have 8 recovery codes left.'), findsOneWidget);
+      });
+    }
+
+    testWidgets('can sign out the other devices', (tester) async {
+      await enterPassword(tester);
+      await tester.ensureVisible(find.text('Sign out my other devices'));
+      await tapOn(tester, find.text('Sign out my other devices'));
+      await enterCode(tester, FakeNull9Api.rightCode);
+      expect(api.log.last, endsWith('others out: true'));
+    });
+
+    testWidgets('stays off when it is cancelled', (tester) async {
+      await enterPassword(tester);
+      await press(tester, 'Cancel');
+      expect(api.twoFactorOn, isFalse);
+      expect(button('Turn on two-factor sign-in'), findsOneWidget);
+    });
+
+    testWidgets('says that it may be on when the answer is lost', (
+      tester,
+    ) async {
+      await enterPassword(tester);
+      api.twoFactorFailure = ApiException.offline;
+      await enterCode(tester, FakeNull9Api.rightCode);
+      expect(find.textContaining('It may be on already'), findsOneWidget);
+      api
+        ..twoFactorFailure = null
+        ..twoFactorOn = true;
+      await press(tester, 'Cancel');
+      expect(button('New recovery codes'), findsOneWidget);
+    });
+
+    testWidgets('warns when few recovery codes are left, and makes new ones', (
+      tester,
+    ) async {
+      api
+        ..twoFactorOn = true
+        ..recoveryCodesLeft = 1;
+      await openPage(tester);
+      expect(find.textContaining('You have 1 recovery code'), findsOneWidget);
+      await press(tester, 'New recovery codes');
+      await tester.enterText(field('Password'), 'long enough');
+      await tester.enterText(
+        field('Code from your authenticator app'),
+        FakeNull9Api.rightCode,
+      );
+      await press(tester, 'Make new codes');
+      expect(
+        find.text(FakeNull9Api.recoveryCodeList.join('\n')),
+        findsOneWidget,
+      );
+      await press(tester, 'I saved them');
+      expect(find.text('You have 8 recovery codes left.'), findsOneWidget);
+    });
+
+    testWidgets('is turned off with the password and a code', (tester) async {
+      api.twoFactorOn = true;
+      await openPage(tester);
+      await press(tester, 'Turn off two-factor sign-in');
+      await tester.enterText(field('Password'), 'long enough');
+      final code = field('Code from your authenticator app');
+      await tester.enterText(code, '000000');
+      await press(tester, 'Turn off');
+      expect(find.textContaining('That code is not right'), findsOneWidget);
+      await tester.enterText(code, FakeNull9Api.rightCode);
+      await press(tester, 'Turn off');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(button('Turn on two-factor sign-in'), findsOneWidget);
+    });
+
+    testWidgets('is not offered by an old server', (tester) async {
+      api.twoFactorFailure = const ApiException(
+        ApiProblem.notFound,
+        'Not found.',
+      );
+      await openPage(tester);
+      expect(find.textContaining('too old for it'), findsOneWidget);
+      expect(button('Turn on two-factor sign-in'), findsNothing);
+    });
+
+    Future<void> signIn(WidgetTester tester) async {
+      api.twoFactorOn = true;
+      await open(tester, isSignedIn: false);
+      await tester.enterText(field('Server address'), 'voice.example.org');
+      await tester.enterText(field('Username'), 'Ann');
+      await tester.enterText(field('Password'), 'long enough');
+      await press(tester, 'Join server');
+    }
+
+    testWidgets('asks for a code after the password', (tester) async {
+      await signIn(tester);
+      expect(find.text('Enter your code'), findsOneWidget);
+      // Asking is not a problem.
+      expect(find.byType(Problem), findsNothing);
+      expect(find.textContaining('ann on voice.example.org'), findsOneWidget);
+      final code = field('Code from your authenticator app');
+      await tester.enterText(code, '000000');
+      await press(tester, 'Sign in');
+      expect(find.textContaining('That code is not right'), findsOneWidget);
+      expect(store.saved, isNull);
+      await tester.enterText(code, FakeNull9Api.rightCode);
+      await press(tester, 'Sign in');
+      expect(find.text('nullHybrid'), findsOneWidget);
+      expect(store.saved, isNotNull);
+    });
+
+    testWidgets('leads back from the code to the password', (tester) async {
+      await signIn(tester);
+      await press(tester, 'Back');
+      expect(field('Password'), findsOneWidget);
+
+      // As when the password was changed on another device.
+      await press(tester, 'Join server');
+      api.twoFactorFailure = const ApiException(
+        ApiProblem.signedOut,
+        'Wrong username or password.',
+      );
+      await press(tester, 'Sign in');
+      expect(field('Password'), findsOneWidget);
+      expect(find.text('Wrong username or password.'), findsOneWidget);
+    });
+
+    testWidgets('says what to do after too many codes', (tester) async {
+      await signIn(tester);
+      api.twoFactorFailure = const ApiException(ApiProblem.tooFast, 'Wait.');
+      await press(tester, 'Sign in');
+      expect(find.textContaining('use a recovery code'), findsOneWidget);
+    });
+  });
+
   group('the account', () {
     Future<void> openAccount(
       WidgetTester tester, {
@@ -2782,6 +3102,8 @@ void main() {
       await tapOn(tester, find.byTooltip('Null9 settings'));
       expect(find.text('Could not reach the server'), findsOneWidget);
       api.failure = null;
+      await tester.ensureVisible(button('Try again'));
+      await tester.pumpAndSettle();
       await tapOn(tester, button('Try again'));
       expect(find.text('Run by: Ann'), findsOneWidget);
     });
