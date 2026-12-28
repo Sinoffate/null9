@@ -224,7 +224,14 @@ class WatchingShares implements Watching, WatchHost {
     String? streamId,
   }) => _agreement?.share(channelId, stream: stream, streamId: streamId);
 
-  bool get isSharing => _agreement?.shared != null;
+  bool get isSharing => shared != null;
+
+  /// The keys of what this device shares.
+  SharedWatch? get shared => _agreement?.shared;
+
+  /// As [WatchServer.askToSpeak].
+  Future<SharePlace?> askToSpeak(String channelId) async =>
+      await _server?.askToSpeak(channelId);
 
   /// The name of this device. Null before [prepare].
   String? get identity => _identity;
@@ -478,6 +485,14 @@ class WatchingShares implements Watching, WatchHost {
     final call = _call;
     final receiver = call?.receiver;
     final waiting = _waiting;
+    for (final watch in watches) {
+      final sharer = watch.sharer;
+      // By the members of the call, and never by what the server says.
+      watch.isHeardInCall =
+          sharer != null &&
+          call != null &&
+          call.deviceKeys[sharer.identity] == sharer.deviceKey;
+    }
     receiver?.update([
       for (final watch in watches)
         if (watch.channelId == call!.channelId && !waiting.contains(watch))

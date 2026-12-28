@@ -16,10 +16,10 @@ abstract interface class ShareReceiver {
   /// The picture of a share, once it can be shown.
   VideoTrack? trackOf(Watch watch);
 
-  /// Whether a share comes with sound that can be heard.
+  /// Whether a share comes with sound that can be heard, or with the sharer's voice.
   bool hasSound(Watch watch);
 
-  /// Plays the sound of each share as loud as its [Watch.volume] says now.
+  /// Plays the sound of each share, and the voice, as loud as its [Watch.volume] says now.
   void applyVolumes();
 }
 
@@ -47,7 +47,10 @@ class ReceivedShares implements ShareReceiver {
     final wanted = {
       for (final watch in watches)
         if (watch.mayReceive)
-          for (final track in WatchTrack.values) (watch, track),
+          for (final track in WatchTrack.values)
+            // Nobody hears the same person twice.
+            if (track != WatchTrack.voice || !watch.isHeardInCall)
+              (watch, track),
     };
     for (final MapEntry(:key, value: received) in _open.entries.toList()) {
       if (wanted.contains(key) && received.group == key.$1.group) continue;
@@ -74,13 +77,12 @@ class ReceivedShares implements ShareReceiver {
   /// Any picture is of a share, whatever the media server calls it. For sound this can
   /// go by the name, because anything with another one is never opened with a share's key.
   static bool _isOfShare(RemoteTrackPublication publication) =>
-      publication.kind == TrackType.VIDEO ||
-      publication.name.startsWith(WatchTrack.sound.prefix);
+      publication.kind == TrackType.VIDEO || isSoundOfShare(publication.name);
 
   void _ask(Watch watch, WatchTrack track) {
     final group = watch.group!;
     final name = group.nameOf(track);
-    final found = _find(name, watch.sharer!.identity, _sources[track]!);
+    final found = _find(name, watch.sharer!.identity, track);
     if (found == null) return;
     final (person, publication) = found;
     final before = _open[(watch, track)];
@@ -108,6 +110,8 @@ class ReceivedShares implements ShareReceiver {
   static const _sources = {
     WatchTrack.picture: TrackSource.screenShareVideo,
     WatchTrack.sound: TrackSource.screenShareAudio,
+    // Older apps would take a microphone for a voice in the call.
+    WatchTrack.voice: TrackSource.screenShareAudio,
   };
 
   /// Asks for everything once more, because the connection was rebuilt.
@@ -127,7 +131,8 @@ class ReceivedShares implements ShareReceiver {
       if (media is! IncomingTrack) continue;
       media.isOpen = switch (track) {
         WatchTrack.picture => hasPicture(watch),
-        WatchTrack.sound => hasSound(watch) && !_isDeafened(),
+        WatchTrack.sound ||
+        WatchTrack.voice => _hasWorkingSound(watch, track) && !_isDeafened(),
       };
     }
   }
@@ -142,7 +147,11 @@ class ReceivedShares implements ShareReceiver {
 
   @override
   bool hasSound(Watch watch) =>
-      _workingTrack(watch, WatchTrack.sound) is RemoteAudioTrack;
+      _hasWorkingSound(watch, WatchTrack.sound) ||
+      _hasWorkingSound(watch, WatchTrack.voice);
+
+  bool _hasWorkingSound(Watch watch, WatchTrack track) =>
+      _workingTrack(watch, track) is RemoteAudioTrack;
 
   Track? _workingTrack(Watch watch, WatchTrack track) {
     final publication = _open[(watch, track)]?.publication;
@@ -158,7 +167,7 @@ class ReceivedShares implements ShareReceiver {
     for (final MapEntry(key: (watch, track), value: received)
         in _open.entries) {
       final media = received.publication.track?.mediaStreamTrack;
-      if (track != WatchTrack.sound || media == null) continue;
+      if (track == WatchTrack.picture || media == null) continue;
       final played = (media.id, watch.volume);
       if (played == received.played) continue;
       received.played = played;
@@ -178,9 +187,14 @@ class ReceivedShares implements ShareReceiver {
   (String, RemoteTrackPublication)? _find(
     String name,
     String sharer,
-    TrackSource source,
+    WatchTrack track,
   ) {
-    for (final person in [sharer, shareConnectionOf(sharer)]) {
+    // The voice and the sound of a share have the same source, so this never goes by that
+    // alone.
+    final people = track == WatchTrack.voice
+        ? [voiceConnectionOf(sharer)]
+        : [sharer, shareConnectionOf(sharer)];
+    for (final person in people) {
       for (final publication
           in _room
                   .getParticipantByIdentity(person)
@@ -190,7 +204,7 @@ class ReceivedShares implements ShareReceiver {
               const <TrackPublication>[]) {
         if (publication is RemoteTrackPublication &&
             publication.name == name &&
-            publication.source == source &&
+            publication.source == _sources[track] &&
             publication.encryptionType != EncryptionType.kNone) {
           return (person, publication);
         }
@@ -200,7 +214,13 @@ class ReceivedShares implements ShareReceiver {
   }
 }
 
+/// Whether [name] is that of the sound of a share, or of the sharer's voice for viewers.
+bool isSoundOfShare(String name) =>
+    name.startsWith(WatchTrack.sound.prefix) ||
+    name.startsWith(WatchTrack.voice.prefix);
+
 /// Whether [track], as the media server names it, is announced as the sound of a share.
+/// Unlike a voice, that is in stereo.
 bool isShareSoundIn(Room room, String track) =>
     room.remoteParticipants.values.any(
       (person) =>

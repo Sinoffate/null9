@@ -10,6 +10,7 @@ import 'call_places.dart';
 import 'encryption_sign.dart';
 import 'join_call.dart';
 import 'share_viewers.dart';
+import 'stream_microphone.dart';
 import 'watch_parts.dart';
 
 /// Stands in the call panel, or in place of it, while this device streams.
@@ -23,6 +24,7 @@ class StreamingPanel extends StatelessWidget {
     listenable: Listenable.merge([
       session.calls.streaming.state,
       session.calls.watching.state,
+      session.calls.viewerVoice.state,
     ]),
     builder: (context, _) {
       final streaming = session.calls.streaming;
@@ -106,7 +108,10 @@ class StreamingPanel extends StatelessWidget {
                 if (channel != null) 'in ${channel.name}',
               ].join(', '),
               if (state.hasSound) 'Viewers hear your sound',
-              if (!isInCall) 'You are not in voice, and your microphone is off',
+              if (!isInCall)
+                session.calls.viewerVoice.state.value.isOn
+                    ? 'You are not in voice'
+                    : 'You are not in voice, and your microphone is off',
             ].where((one) => one.isNotEmpty).map((one) => '$one.').join(' '),
             style: TextStyle(fontSize: 14, color: palette.listMuted),
           ),
@@ -123,6 +128,7 @@ class StreamingPanel extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: palette.listText),
               ),
             ),
+          StreamMicrophone(session: session),
           Row(
             spacing: 8,
             children: [

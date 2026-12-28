@@ -9,7 +9,11 @@ import '../call/microphone_test.dart';
 import 'voice_gate.dart';
 import 'voice_settings.dart';
 
-/// Applies a person's microphone choices to their calls.
+/// What needs the microphone.
+enum _Use { none, viewers, call }
+
+/// Applies a person's microphone choices to their calls, and to what those who watch their
+/// stream hear of them outside a call.
 ///
 /// Join through [join], so that nobody is heard before they speak up or hold
 /// their key.
@@ -27,7 +31,8 @@ class VoiceInput extends ChangeNotifier {
       talkKeyWatcher: watcher,
     );
     _lost = watcher?.lost.listen((_) => unawaited(_applyGate()));
-    calls.state.addListener(_onCall);
+    calls.state.addListener(_onUse);
+    calls.viewerVoice.state.addListener(_onUse);
     unawaited(calls.setNoiseSuppression(_settings.noise));
   }
 
@@ -52,7 +57,7 @@ class VoiceInput extends ChangeNotifier {
   late final VoiceGate _gate;
   StreamSubscription<void>? _lost;
   Timer? _devices;
-  var _isInCall = false;
+  var _use = _Use.none;
   var _isCheckingDevices = false;
   var _isDisposed = false;
 
@@ -115,7 +120,7 @@ class VoiceInput extends ChangeNotifier {
     if (settings.mode != old.mode ||
         settings.talkKey != old.talkKey ||
         settings.threshold != old.threshold) {
-      if (_isInCall) {
+      if (_use != _Use.none) {
         await _applyGate();
       } else if (settings.talkKey != old.talkKey ||
           (settings.mode != old.mode &&
@@ -128,7 +133,7 @@ class VoiceInput extends ChangeNotifier {
     if (settings.noise != old.noise) {
       await calls.setNoiseSuppression(settings.noise);
     }
-    if (_isInCall) await _checkDevices();
+    if (_use != _Use.none) await _checkDevices();
   }
 
   void dismissNotice() {
@@ -142,13 +147,13 @@ class VoiceInput extends ChangeNotifier {
     final key = _settings.talkKey;
     if (key == null) return;
     final result = await watcher?.start(key);
-    // A call that began in the meantime uses the key now.
-    if (!_isInCall) await watcher?.stop();
+    // What began in the meantime uses the key now.
+    if (_use == _Use.none) await watcher?.stop();
     _setKeyResult(result);
   }
 
   Future<void> _applyGate() async {
-    if (!_isInCall) return;
+    if (_use == _Use.none) return;
     _setKeyResult(await _gate.apply(_settings));
   }
 
@@ -160,15 +165,17 @@ class VoiceInput extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _onCall() {
-    final isInCall = switch (calls.state.value.phase) {
-      CallPhase.inCall || CallPhase.reconnecting => true,
-      CallPhase.idle || CallPhase.joining => false,
+  void _onUse() {
+    final use = switch (calls.state.value.phase) {
+      CallPhase.inCall || CallPhase.reconnecting => _Use.call,
+      CallPhase.idle when calls.viewerVoice.state.value.isOn => _Use.viewers,
+      CallPhase.idle || CallPhase.joining => _Use.none,
     };
-    if (isInCall == _isInCall) return;
-    _isInCall = isInCall;
+    if (use == _use) return;
+    _use = use;
     _devices?.cancel();
-    if (isInCall) {
+    if (use != _Use.none) {
+      if (use == _Use.viewers) unawaited(test.stop());
       _microphone.reset();
       _speaker.reset();
       _devices = Timer.periodic(deviceCheck, (_) => unawaited(_checkDevices()));
@@ -193,7 +200,8 @@ class VoiceInput extends ChangeNotifier {
     try {
       final messages = [
         await _microphone.check(_settings.microphoneId),
-        await _speaker.check(_settings.speakerId),
+        // Nobody talks to them without a call.
+        if (_use == _Use.call) await _speaker.check(_settings.speakerId),
       ].nonNulls;
       if (messages.isNotEmpty) _tell(messages.join(' '));
     } on CallException catch (error) {
@@ -212,6 +220,12 @@ class VoiceInput extends ChangeNotifier {
       await _applyGate();
       return false;
     }
+    if (_use == _Use.viewers) {
+      calls.viewerVoice.turnOff(
+        'Viewers can\'t hear you any more, because your microphone was unplugged.',
+      );
+      return false;
+    }
     await calls.setMuted(true);
     return true;
   }
@@ -225,7 +239,8 @@ class VoiceInput extends ChangeNotifier {
   @override
   void dispose() {
     _isDisposed = true;
-    calls.state.removeListener(_onCall);
+    calls.state.removeListener(_onUse);
+    calls.viewerVoice.state.removeListener(_onUse);
     _devices?.cancel();
     unawaited(_lost?.cancel());
     unawaited(_gate.stop());

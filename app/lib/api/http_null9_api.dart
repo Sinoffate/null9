@@ -803,6 +803,12 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<ShareGrant> speakToViewers(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/share-voice'),
+    ShareGrant.fromJson,
+  );
+
+  @override
   Future<String> sessionId() async {
     final all = await readAnswers(
       _ask('GET', '/me/sessions'),
