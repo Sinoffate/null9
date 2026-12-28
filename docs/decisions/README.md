@@ -17,3 +17,4 @@ decision, and what follows from it.
 | [0007](0007-deleted-accounts-leave-no-stand-in.md) | Leave no stand-in for a deleted account | Accepted |
 | [0008](0008-saved-device-key-and-person-code.md) | Fix the saved device key and the person code | Proposed |
 | [0009](0009-test-versions.md) | Publish test versions that people get in the app | Accepted |
+| [0010](0010-own-build-of-the-media-library.md) | Build the media library ourselves, and decode in a program without keys | Proposed |
