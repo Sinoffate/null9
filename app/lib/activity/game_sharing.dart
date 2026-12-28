@@ -40,10 +40,11 @@ class GameSharing extends ChangeNotifier {
 
   static const _shared = 'games.shared';
   static const _withDetails = 'games.details';
-  static const _hidden = 'games.hidden';
+  static const _picked = 'games.picked';
   static const _added = 'games.added';
 
-  /// Whether others see which game this person plays. Off until they turn it on.
+  /// Whether others see when this person plays one of the games they picked. Off until they
+  /// turn it on.
   bool get isOn => settings.choice<bool>(_shared) ?? false;
   set isOn(bool isOn) => settings.setChoice(_shared, isOn ? true : null);
 
@@ -66,25 +67,35 @@ class GameSharing extends ChangeNotifier {
         Game.program(name, program),
   ];
 
-  bool isHidden(Game game) => _readList(_hidden).contains(game.name);
+  /// Whether others may see this game. None are until the person picks them, also those found
+  /// later.
+  bool isPicked(Game game) => _pickedNames.contains(game.name);
 
-  void setHidden(Game game, {required bool isHidden}) {
-    final names = {..._readList(_hidden).whereType<String>()};
-    isHidden ? names.add(game.name) : names.remove(game.name);
-    _saveList(_hidden, names.toList());
+  Set<String> get _pickedNames => {..._readList(_picked).whereType<String>()};
+
+  void setPicked(Game game, {required bool isPicked}) {
+    final names = _pickedNames;
+    isPicked ? names.add(game.name) : names.remove(game.name);
+    _saveList(_picked, names.toList());
   }
 
-  /// Counts the program at [path] as a game from now on.
-  void add(String name, String path) => _saveAdded([
-    for (final game in added)
-      if (game.program != path) game,
-    Game.program(name, path),
-  ]);
+  /// Counts the program at [path] as a game from now on, and picks it.
+  void add(String name, String path) {
+    for (final game in added) {
+      if (game.program == path) remove(game);
+    }
+    final game = Game.program(name, path);
+    _saveAdded([...added, game]);
+    setPicked(game, isPicked: true);
+  }
 
-  void remove(Game game) => _saveAdded([
-    for (final other in added)
-      if (other != game) other,
-  ]);
+  void remove(Game game) {
+    setPicked(game, isPicked: false);
+    _saveAdded([
+      for (final other in added)
+        if (other != game) other,
+    ]);
+  }
 
   void _saveAdded(List<Game> games) => _saveList(_added, [
     for (final game in games) {'name': game.name, 'program': game.program},
@@ -154,7 +165,7 @@ class GameSharing extends ChangeNotifier {
         notifyListeners();
       }
     } else if (shouldRun) {
-      hasDetails ? _openDoor() : _closeDoor();
+      _needsDoor ? _openDoor() : _closeDoor();
       _update();
       // The list of games may be another one.
       notifyListeners();
@@ -163,7 +174,7 @@ class GameSharing extends ChangeNotifier {
 
   Future<void> _look() async {
     final round = _round;
-    if (hasDetails) _openDoor();
+    if (_needsDoor) _openDoor();
     var isNew = false;
     try {
       if (_looks++ % _looksForNewGames == 0) {
@@ -186,6 +197,9 @@ class GameSharing extends ChangeNotifier {
     if (isNew) notifyListeners();
     _next = Timer(_lookEvery, () => unawaited(_look()));
   }
+
+  /// Discord may miss what games say meanwhile, so not before there is a game to show.
+  bool get _needsDoor => hasDetails && _pickedNames.isNotEmpty;
 
   void _openDoor() => unawaited(door?.open(_onDetails));
 
@@ -217,9 +231,10 @@ class GameSharing extends ChangeNotifier {
       (processes[game] ??= []).add(process);
     }
     _running = running;
+    final picked = _pickedNames;
     MapEntry<Game, DateTime>? newest;
     for (final entry in running.entries) {
-      if (isHidden(entry.key)) continue;
+      if (!picked.contains(entry.key.name)) continue;
       if (newest == null || entry.value.isAfter(newest.value)) newest = entry;
     }
     final next = newest == null

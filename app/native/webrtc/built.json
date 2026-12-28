@@ -1,0 +1,12 @@
+{
+  "release": "webrtc-m150.7871.10-1",
+  "run": 52201335523,
+  "sha256": {
+    "win": "5466c4cb5969b9cf5449106256f272035a916956d8d7f4ab81f7c23eed690471",
+    "linux": "ff6578a8c8045ef23ab686616293e90aee66b86833488eac9bafe7d9fd33ebf7"
+  },
+  "file": {
+    "win": "libwebrtc-win-x64-release.zip",
+    "linux": "libwebrtc-linux-x64-release.zip"
+  }
+}

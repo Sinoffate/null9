@@ -14,8 +14,10 @@ use crate::{
 /// What a group is for. Each kind has labels of its own, so no key ever fits another.
 struct Labels {
     media: &'static str,
-    /// For a second track that is sent at the same time. Two never share a key.
+    /// For a second track that is sent at the same time. No two tracks share a key.
     sound: Option<&'static str>,
+    /// For what the speaker says to those who only watch.
+    voice: Option<&'static str>,
     person: &'static str,
     /// For the whole group.
     code: Option<&'static str>,
@@ -24,6 +26,7 @@ struct Labels {
 static WHISPER: Labels = Labels {
     media: "null9 whisper v1",
     sound: None,
+    voice: None,
     person: "null9 whisper person code v1",
     code: Some("null9 whisper code v1"),
 };
@@ -32,6 +35,7 @@ static WHISPER: Labels = Labels {
 static SHARE: Labels = Labels {
     media: "null9 watch v1",
     sound: Some("null9 watch sound v1"),
+    voice: Some("null9 watch voice v1"),
     person: "null9 watch person code v1",
     code: None,
 };
@@ -53,6 +57,10 @@ impl Whisper {
 
     fn sound_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
         self.key(self.labels.sound.ok_or(Error::NotAllowed)?)
+    }
+
+    fn voice_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.key(self.labels.voice.ok_or(Error::NotAllowed)?)
     }
 
     fn key(&self, label: &str) -> Result<Zeroizing<[u8; 32]>, Error> {
@@ -250,6 +258,12 @@ impl Whispering {
         self.whisper.sound_key()
     }
 
+    /// The key for the voice of someone who shares. It is never the one of a call. A whisper
+    /// has none.
+    pub fn voice_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.whisper.voice_key()
+    }
+
     /// Six groups of five digits, the same for everyone in this group. A share has none.
     pub fn code(&self) -> Result<[u32; 6], Error> {
         self.whisper.code()
@@ -353,6 +367,12 @@ impl Listening {
     /// The key for the sound of a share. A whisper has none.
     pub fn sound_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
         self.0.sound_key()
+    }
+
+    /// The key for the voice of someone who shares. It is never the one of a call. A whisper
+    /// has none.
+    pub fn voice_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.0.voice_key()
     }
 
     /// Six groups of five digits, the same for everyone in this group. A share has none.

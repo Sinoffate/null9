@@ -18,8 +18,8 @@ The first version of the app, for testing calls between a few people.
 - See who is typing in a channel or thread. If you don't want others to see when you are,
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of
-  your party. It is off until you turn it on in Null9 settings, under Activity, and you can hide
-  single games. Discord may miss a game's details while this is on.
+  your party. It is off until you turn it on in Null9 settings, under Activity, and pick the
+  games to show. Discord may miss a game's details while this is on.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
@@ -124,6 +124,9 @@ The first version of the app, for testing calls between a few people.
 - On Windows, and on Linux with Wayland, your graphics card can encode what you share, with
   NVIDIA NVENC or on AMD and Intel graphics. Choose the encoder and the NVENC preset in the
   share window.
+- On Windows, your graphics card can decode the streams you watch, when the person who shares
+  encodes on theirs. The processor takes over when that doesn't work. You can turn it off in
+  Null9 settings, under Streams.
 - Share sound too: switch it on in the share window. With a window, viewers hear only its
   program. With a screen, they hear all but Null9, so nobody hears themselves. Viewers choose
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004
