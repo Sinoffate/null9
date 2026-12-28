@@ -101,7 +101,7 @@ struct Null9Capture {
       });
       if ((answer == Answer::kNew || answer == Answer::kSame) && picture_) {
         Encode(wanted, take, context);
-        if (is_on_card_) Shrink(wanted.small, take, context);
+        if (is_on_card_) Shrink(wanted.with_small, take, context);
       }
     } else {
       const auto give = [&](const hdr_share::Planes& planes) {

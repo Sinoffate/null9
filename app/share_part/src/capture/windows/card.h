@@ -13,7 +13,7 @@ enum Null9Encoder : int32_t {
   kNvenc = 1,
   kOtherCard = 2,
   kAutomatic = 3,
-  // Not an encoder: a small picture for the person who shares, see Null9Wanted::small.
+  // Not an encoder: a small picture for the person who shares, see Null9Wanted::with_small.
   kSmall = 4,
 };
 
@@ -36,7 +36,7 @@ struct Null9Wanted {
   bool key_frame;
   // Give a small picture too, of at most 960 x 540. It comes with one of the next calls, and
   // only while the graphics card encodes.
-  bool small;
+  bool with_small;
 };
 
 struct Null9Picture {

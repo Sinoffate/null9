@@ -36,7 +36,7 @@ struct RawWanted {
     height: i32,
     kbps: i32,
     key_frame: bool,
-    small: bool,
+    with_small: bool,
 }
 
 #[repr(C)]
@@ -116,7 +116,7 @@ impl Capture {
             height: wanted.height.map_or(0, number),
             kbps: number(wanted.kbps),
             key_frame: wanted.key_frame,
-            small,
+            with_small: small,
         };
         let context = std::ptr::from_mut(taker).cast();
         // SAFETY: the capture is open, and `take` gets the taker only while this runs.

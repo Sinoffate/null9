@@ -581,7 +581,7 @@ void CheckSmall(ID3D11Device* device) {
   Check(device->CreateTexture2D(&about, &data, &texture), "CreateTexture2D");
   ComPtr<ID3D11ShaderResourceView> view;
   Check(device->CreateShaderResourceView(texture.Get(), nullptr, &view), "view");
-  hw_share::SmallPicture small(device);
+  hw_share::SmallPicture shrinker(device);
   bool is_right = false;
   const auto look = [&](const uint8_t* rows, int stride, int width, int height) {
     is_right = width == 960 && height == 270;
@@ -593,16 +593,16 @@ void CheckSmall(ID3D11Device* device) {
                  right[0] == 0 && right[1] == 255 && right[2] == 0 && right[3] == 255;
     }
   };
-  Expect(!small.Take(look), "there is no small picture before the first");
-  small.Begin(view.Get(), kWidth, kHeight);
+  Expect(!shrinker.Take(look), "there is no small picture before the first");
+  shrinker.Begin(view.Get(), kWidth, kHeight);
   bool is_there = false;
   for (int i = 0; i < 200 && !is_there; ++i) {
-    is_there = small.Take(look);
+    is_there = shrinker.Take(look);
     if (!is_there) Sleep(10);
   }
   Expect(is_there, "the small picture arrives");
   Expect(is_right, "the small picture has the right size and colors");
-  Expect(!small.Take(look), "each small picture comes once");
+  Expect(!shrinker.Take(look), "each small picture comes once");
 }
 
 // Runs one part of the test, and goes on with the next if it fails.
