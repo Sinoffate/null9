@@ -61,6 +61,8 @@ starts alongside step 2.
   threads ([#92](https://github.com/Sinoffate/null9/issues/92)).
 - **Profiles:** a picture that can move, and a few words about yourself
   ([#312](https://github.com/Sinoffate/null9/issues/312)).
+- **Games:** which game someone plays, with what the game says about it, if they turn that on
+  ([#373](https://github.com/Sinoffate/null9/issues/373)).
 - **Updates:** patch notes in the app, asking whether to check for new versions
   ([#100](https://github.com/Sinoffate/null9/issues/100)), signed releases
   ([#102](https://github.com/Sinoffate/null9/issues/102)) and installing updates from the app

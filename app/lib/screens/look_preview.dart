@@ -9,7 +9,10 @@ import 'message_tile.dart';
 
 /// A made-up conversation, drawn with the same parts as a real one.
 class LookPreview extends StatelessWidget {
-  const LookPreview({super.key});
+  const LookPreview({super.key, this.isSmall = false});
+
+  /// Whether it stands in a card, one of many.
+  final bool isSmall;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +56,7 @@ class LookPreview extends StatelessWidget {
       child: ColoredBox(
         color: palette.main,
         child: Backdrop(
+          isSmall: isSmall,
           child: ListView(
             physics: const NeverScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),

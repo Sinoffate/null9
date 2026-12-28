@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::{
     App,
     access::Access,
+    activity::Activities,
     calls,
     error::Result,
     keys,
@@ -63,6 +64,9 @@ pub struct Present {
     /// The streams that can be watched now, in the call or not.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     streams: Streams,
+    /// What people play, if they want others to know. Only of those who are online.
+    #[serde(skip_serializing_if = "Activities::is_empty")]
+    activities: Activities,
 }
 
 impl Present {
@@ -72,6 +76,7 @@ impl Present {
             online: self.online.clone(),
             calls: visible(&self.calls, access),
             streams: visible(&self.streams, access),
+            activities: self.activities.clone(),
         }
     }
 
@@ -247,13 +252,18 @@ async fn find(
     streams: &Streams,
 ) -> Result<HashMap<Uuid, Present>> {
     let mut found = HashMap::<Uuid, Present>::new();
+    let activities = app.activities.now();
     let members: Vec<(Uuid, Uuid)> =
         sqlx::query_as("SELECT server_id, user_id FROM members WHERE user_id = ANY($1)")
             .bind(online)
             .fetch_all(&app.db)
             .await?;
     for (server, user) in members {
-        found.entry(server).or_default().online.insert(user);
+        let present = found.entry(server).or_default();
+        present.online.insert(user);
+        if let Some(activity) = activities.get(&user) {
+            present.activities.insert(user, Arc::clone(activity));
+        }
     }
     if !calls.is_empty() || !streams.is_empty() {
         let channels: Vec<(Uuid, Uuid)> =

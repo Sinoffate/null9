@@ -121,6 +121,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
   holds the messages of one channel or thread and sends each message once.
+- `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
+  from games what goes on in them. `game_sharing.dart` puts it together.
 - `lib/screens/` has the screens. To add a page to the settings, add it to
   `settingsPages` in `settings_view.dart`.
 - `lib/state/settings.dart` keeps what a person chose on this device, in one file that is
@@ -148,7 +150,8 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
   time and camera out of photos before they are sent, or has the person decide.
-- `lib/theme_sharing/` shows a theme that someone shared, and posts one in a channel.
+- `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
+  the list of a server's themes.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
 - `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does

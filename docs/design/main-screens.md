@@ -78,6 +78,11 @@ be a text channel, or a voice channel with its call and shared screens.
 | "Set up this server", when a new server has no accounts yet | A sign that nobody has an account, asked before the password is sent, and the setup code that its owner has |
 | What the person running the server can see | Text that stays in step with the [security model](../security-model.md) |
 
+Someone who turned on the second step is asked for a code after a right password. The same
+field takes a recovery code.
+
+![Android sign-in asking for a code from an authenticator app](android-two-factor-sign-in.png)
+
 ## Channel list
 
 ![Android channel list with the people inside each channel](android-channels.png)
@@ -487,6 +492,9 @@ not behind a menu.
 - The page and the button's tooltip say "Null9 settings". A server's settings carry the
   server's name.
 - The menu behind the person's picture keeps the account's name and "Sign out".
+- "Account" also holds the second step at sign-in. It is off until the person turns it on.
+
+![Desktop window with a QR code and a key for an authenticator app](desktop-two-factor-add.png)
 
 ## Look settings
 
@@ -558,6 +566,23 @@ It lists the text channels of the open server where they may send files.
 - "In use" stands on the button of the theme that someone has now.
 - With "Load pictures by themselves" off, a theme waits for "Show" too.
 - A file that is not a theme inside shows as any other file, and says so.
+
+### The themes of a server
+
+![Three themes on a server, with who shared them and a button to use each](desktop-server-themes.png)
+
+"Themes on" and the server's name, at the top of the look settings, opens the list for the
+server on screen.
+
+- The newest come first, six at a time. Each one is a file of up to 1 MB to load. Previews
+  keep only a small copy of the picture, because a full one takes 10 MB of memory.
+- "Share" adds the theme that someone uses now. It is there only for people who may send
+  messages and files on the whole server.
+- Whoever shared a theme can take it out, and so can people who may delete the messages of
+  others. The app asks first. People who use it already keep it.
+- Themes wait for "Show" when "Load pictures by themselves" is off.
+- One that the app can not use keeps its name in the list, with the reason.
+- A server that is too old for the list says so.
 
 ### Ready-made themes
 

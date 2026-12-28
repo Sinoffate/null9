@@ -89,6 +89,21 @@ abstract interface class Null9Api {
   Future<ServerDetails> server(String serverId);
   Future<List<Member>> members(String serverId);
 
+  /// The themes that people shared on a server, the newest first. Null from a server that
+  /// is too old to keep any.
+  Future<List<ServerTheme>?> serverThemes(String serverId);
+
+  /// Takes a theme file.
+  Future<ServerTheme> shareTheme(String serverId, Uint8List theme);
+
+  /// The file of one. It is untrusted.
+  Future<Uint8List> readServerTheme(
+    String serverId,
+    String themeId, {
+    required int limit,
+  });
+  Future<void> removeServerTheme(String serverId, String themeId);
+
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
   Future<ServerSummary> createServer(String name);

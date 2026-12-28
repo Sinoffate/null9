@@ -15,6 +15,7 @@ import '../theme/look.dart';
 import '../theme/make_theme_picture.dart';
 import '../theme/palette.dart';
 import '../theme/theme_file.dart';
+import '../theme_sharing/server_themes.dart';
 import '../theme_sharing/share_theme_dialog.dart';
 import 'colour_dialog.dart';
 import 'look_preview.dart';
@@ -139,6 +140,33 @@ class _LookPageState extends State<LookPage> {
       return OutlinedButton(
         onPressed: channels.isEmpty ? null : () => _post(session, channels),
         child: const Text('Post in a channel'),
+      );
+    },
+  );
+
+  /// The themes that others shared, for the server on screen.
+  Widget _serverThemes(Session session) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) {
+      final server = session.server;
+      if (server == null) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () => unawaited(
+              showServerThemes(
+                context,
+                session: session,
+                settings: _settings,
+                server: server,
+              ),
+            ),
+            icon: const Icon(Icons.groups_outlined),
+            label: Text('Themes on ${server.name}'),
+          ),
+        ),
       );
     },
   );
@@ -439,6 +467,7 @@ class _LookPageState extends State<LookPage> {
   );
 
   List<Widget> _editor() => [
+    if (widget.session case final session?) _serverThemes(session),
     _themes(),
     _heading('Colors'),
     _colours(),
@@ -612,7 +641,7 @@ class _OnBackdrop extends StatelessWidget {
   Widget build(BuildContext context) => palette.look.hasBackdrop
       ? Stack(
           children: [
-            Positioned.fill(child: BackdropArt(palette)),
+            Positioned.fill(child: BackdropArt(palette, isSmall: true)),
             child,
           ],
         )

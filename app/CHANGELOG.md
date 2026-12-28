@@ -15,6 +15,9 @@ The first version of the app, for testing calls between a few people.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
 - See who is typing in a channel or thread. If you don't want others to see when you are,
   turn it off in Null9 settings, under Account.
+- Let others see which game you play, with details from the game such as the map or the size of
+  your party. It is off until you turn it on in Null9 settings, under Activity, and you can hide
+  single games. Discord may miss a game's details while this is on.
 - React to messages with an emoji, and see who reacted.
 - Share files and pictures, up to ten with a message, and save what others share. Photos lose
   their place, time and camera details before they are sent, unless you turn that off.
@@ -56,6 +59,8 @@ The first version of the app, for testing calls between a few people.
   others as a file.
 - Post your theme in a channel with "Post in a channel" in the look settings. Others see a
   small preview and can switch to it with one press, and undo that.
+- See the themes that people shared on a server, and share yours there, with "Themes on" at
+  the top of the look settings. This needs the newest server.
 - Put a picture of your own behind the messages with "Use your own picture" in the look
   settings. It goes along when you share the theme. Older versions can not read such a theme.
 - Pick one of ten new themes that draw a scene behind your messages, such as a neon grid, a

@@ -50,8 +50,8 @@ class HttpNull9Api implements Null9Api {
   /// The app asks this of servers that the person has not joined.
   static const _largestAbout = 16 * 1024;
 
-  /// A little more than the server allows for sending one.
-  static const _longestPicture = Duration(seconds: 40);
+  /// A little more than the server allows for sending a picture or a theme.
+  static const _longestSend = Duration(seconds: 40);
 
   Future<Object?> _ask(
     String method,
@@ -297,17 +297,21 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<Account> setPicture(Uint8List picture) => readAnswer(() async {
+  Future<Account> setPicture(Uint8List picture) =>
+      readAnswer(_send('PUT', '/me/picture', picture), Account.fromJson);
+
+  /// Sends a small file as it is.
+  Future<Object?> _send(String method, String path, Uint8List file) async {
     final (status, text) = await _guard((request) async {
       final response = await request(
-        'PUT',
-        '/me/picture',
-        content: (size: picture.length, parts: Stream.value(picture)),
-      ).timeout(_longestPicture);
+        method,
+        path,
+        content: (size: file.length, parts: Stream.value(file)),
+      ).timeout(_longestSend);
       return (response.statusCode, await _read(response).timeout(timeout));
     });
     return _answer(status, text);
-  }(), Account.fromJson);
+  }
 
   @override
   Future<Account> removePicture() =>
@@ -379,6 +383,37 @@ class HttpNull9Api implements Null9Api {
   @override
   Future<ServerDetails> server(String serverId) =>
       readAnswer(_ask('GET', '/servers/$serverId'), ServerDetails.fromJson);
+
+  @override
+  Future<List<ServerTheme>?> serverThemes(String serverId) async {
+    try {
+      return await readAnswers(
+        _ask('GET', '/servers/$serverId/themes'),
+        ServerTheme.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerTheme> shareTheme(String serverId, Uint8List theme) =>
+      readAnswer(
+        _send('POST', '/servers/$serverId/themes', theme),
+        ServerTheme.fromJson,
+      );
+
+  @override
+  Future<Uint8List> readServerTheme(
+    String serverId,
+    String themeId, {
+    required int limit,
+  }) => _readAll('/servers/$serverId/themes/$themeId', limit);
+
+  @override
+  Future<void> removeServerTheme(String serverId, String themeId) =>
+      _ask('DELETE', '/servers/$serverId/themes/$themeId');
 
   @override
   Future<Set<String>> viewers(String channelId) => readAnswer(

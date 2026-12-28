@@ -815,6 +815,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ? ServerSettingsList(session: _session)
                       : SettingsList(
                           hasHotkeys: _hotkeys != null,
+                          hasGames: _session.games != null,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -933,6 +934,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   : _pane == _Pane.settings
                   ? SettingsList(
                       hasHotkeys: _hotkeys != null,
+                      hasGames: _session.games != null,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),

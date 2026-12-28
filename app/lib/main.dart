@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:global_keys/global_keys.dart';
 
+import 'activity/game_door.dart';
+import 'activity/game_sharing.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
 import 'call/livekit_call_service.dart';
@@ -80,6 +82,9 @@ Future<void> main() async {
             save: (choices) => saveHotkeys(settings, choices),
             choices: loadHotkeys(settings),
           ),
+    games: defaultTargetPlatform == TargetPlatform.android
+        ? null
+        : GameSharing(settings, door: GameDoor.forThisSystem()),
   );
   final updates = UpdateChecks(settings);
   final phone = defaultTargetPlatform == TargetPlatform.android

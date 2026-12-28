@@ -581,13 +581,23 @@ class _Day extends StatelessWidget {
         : MaterialLocalizations.of(context).formatFullDate(day);
     return Padding(
       padding: EdgeInsets.only(bottom: palette.gap),
-      child: Row(
-        spacing: 12,
-        children: [
-          Expanded(child: Divider(color: palette.line)),
-          Text(name, style: TextStyle(fontSize: 13, color: palette.muted)),
-          Expanded(child: Divider(color: palette.line)),
-        ],
+      child: LayoutBuilder(
+        builder: (_, box) => Row(
+          spacing: 12,
+          children: [
+            Expanded(child: Divider(color: palette.line)),
+            // A whole date with large text needs more than one line on a phone.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth - 64),
+              child: Text(
+                name,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: palette.muted),
+              ),
+            ),
+            Expanded(child: Divider(color: palette.line)),
+          ],
+        ),
       ),
     );
   }

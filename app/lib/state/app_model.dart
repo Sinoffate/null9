@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../activity/game_sharing.dart';
 import '../api/host_info.dart';
 import '../api/live_updates.dart';
 import '../api/models.dart';
@@ -30,6 +31,7 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.games,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
   }) : _deviceKeys = deviceKey == null ? null : DeviceKeys(deviceKey),
@@ -55,6 +57,9 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which has no keys to press.
   final Hotkeys? hotkeys;
+
+  /// Null on a phone, which can't tell which game runs.
+  final GameSharing? games;
   final Null9Api Function(ServerAddress address) makeApi;
   final Future<LiveSocket> Function(ServerAddress address, String token)
   connectLive;
@@ -185,6 +190,7 @@ class AppModel extends ChangeNotifier {
       knownDevices: knownDevices,
       asksAboutLists: isNewSignIn,
       sharesTyping: () => settings.sharesTyping,
+      games: games,
     );
     opened.start();
   }
