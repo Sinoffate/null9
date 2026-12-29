@@ -13,6 +13,9 @@ The first version of the app, for testing calls between a few people.
 - Or use a security key, such as a YubiKey, on Windows, Linux and Android. Add it in the same
   place. Then signing in takes your password and a touch of the key. Add a second key as a
   spare. The person who runs the server has to update it first.
+- Or use a certificate on a smart card, or in the smart card part of a YubiKey. Then signing in
+  takes your password, the card and its PIN. The certificate stays on the card. On Android
+  this works with YubiKeys only.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.

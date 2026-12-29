@@ -164,6 +164,7 @@ class HttpNull9Api implements Null9Api {
           'two_factor_needed' => ApiProblem.codeNeeded,
           'two_factor_wrong' => ApiProblem.codeWrong,
           'security_key_wrong' => ApiProblem.keyWrong,
+          'certificate_wrong' => ApiProblem.cardWrong,
           _ => ApiProblem.refused,
         },
         message,
@@ -439,6 +440,43 @@ class HttpNull9Api implements Null9Api {
     '/me/two-factor/security-keys/$keyId/remove',
     body: _proven(password, proof),
   );
+
+  @override
+  Future<CardChallenge> startCard(String password, {Proof? proof}) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/me/two-factor/certificates',
+          body: _proven(password, proof),
+        ),
+        CardChallenge.fromJson,
+      );
+
+  @override
+  Future<List<String>> confirmCard(
+    NewCard answer, {
+    required String name,
+    required bool signOutOthers,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/me/two-factor/certificates/confirm',
+      body: {
+        ...answer.toJson(),
+        'name': name,
+        'sign_out_others': signOutOthers,
+      },
+    ),
+    readRecoveryCodes,
+  );
+
+  @override
+  Future<void> removeCard(String cardId, String password, {Proof? proof}) =>
+      _ask(
+        'POST',
+        '/me/two-factor/certificates/$cardId/remove',
+        body: _proven(password, proof),
+      );
 
   @override
   Future<List<ServerSummary>> servers() =>

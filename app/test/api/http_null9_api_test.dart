@@ -621,6 +621,103 @@ void main() {
     ]);
   });
 
+  test('adds, uses and removes certificates on smart cards', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, {
+      'is_available': true,
+      'is_on': true,
+      'has_app': false,
+      'recovery_codes_left': 8,
+      'are_certificates_available': true,
+      'certificates': [
+        {
+          'id': 'c1',
+          'name': 'Work',
+          'created_at': '2026-12-29T08:00:00Z',
+          'last_used_at': null,
+        },
+      ],
+    });
+    final status = await api.twoFactor();
+    expect((status.canAddKeys, status.canAddCards), (false, true));
+    expect(status.cards.single.name, 'Work');
+
+    const asked = {
+      'challenge_id': 'x1',
+      'host': 'voice.example.org',
+      'account_id': '00000000-0000-0000-0000-000000000001',
+      'challenge': 'AAEC',
+      'keys': [
+        {'id': 'c1', 'public_key_hash': 'AQID'},
+      ],
+    };
+    answer = (request, _) => reply(request, 403, {
+      'error': {
+        'code': 'two_factor_needed',
+        'message': 'No.',
+        'second_step': {'has_app': false, 'certificate': asked},
+      },
+    });
+    final step = await api
+        .startCard('pw')
+        .then<SecondStep?>(
+          (_) => null,
+          onError: (Object error) => (error as ApiException).secondStep,
+        );
+    final card = step!.card!;
+    expect(
+      (card.id, card.host, card.challenge),
+      ('x1', 'voice.example.org', 'AAEC'),
+    );
+    expect(card.accountId, asked['account_id']);
+    expect(card.keys, {'AQID': 'c1'});
+
+    final signature = Uint8List.fromList([1, 2, 3]);
+    final proof = CardProof(card.id, 'c1', signature);
+    answer = (request, _) => reply(request, 403, {
+      'error': {'code': 'certificate_wrong', 'message': 'No.'},
+    });
+    await expectLater(
+      api.startCard('pw', proof: proof),
+      throwsA(
+        isA<ApiException>().having(
+          (e) => e.problem,
+          'problem',
+          ApiProblem.cardWrong,
+        ),
+      ),
+    );
+    expect(requests.last.$3, {
+      'password': 'pw',
+      'certificate': {
+        'challenge_id': 'x1',
+        'certificate_id': 'c1',
+        'signature': 'AQID',
+      },
+    });
+
+    answer = (request, _) => reply(request, 200, {'recovery_codes': []});
+    await api.confirmCard(
+      NewCard('x2', Uint8List.fromList([0]), signature),
+      name: 'Home',
+      signOutOthers: true,
+    );
+    expect(requests.last.$3, {
+      'challenge_id': 'x2',
+      'public_key': 'AA',
+      'signature': 'AQID',
+      'name': 'Home',
+      'sign_out_others': true,
+    });
+    answer = (request, _) => reply(request, 204);
+    await api.removeCard('c1', 'pw', proof: proof);
+    expect(requests.map((request) => '${request.$1} ${request.$2}').skip(2), [
+      'POST /api/v1/me/two-factor/certificates',
+      'POST /api/v1/me/two-factor/certificates/confirm',
+      'POST /api/v1/me/two-factor/certificates/c1/remove',
+    ]);
+  });
+
   test('reads a page of messages', () async {
     answer = (request, _) => reply(request, 200, {
       'messages': [_message],

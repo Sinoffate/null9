@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/certificates/card_order.dart';
+import 'package:null9/certificates/card_reader.dart';
 import 'package:null9/security_keys/key_reader.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
@@ -16,6 +18,7 @@ import 'package:null9/updates/server_version.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/updates/update_question.dart';
 
+import '../fake_card_reader.dart';
 import '../fake_key_reader.dart';
 import '../fake_settings_store.dart';
 import '../permissions/open_app.dart';
@@ -285,6 +288,33 @@ void main() {
     expect(asked, 1);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Asking the server to update…'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testDesktop('lets a smart card sign for an update only', (tester) async {
+    final before = CardReader.here;
+    final reader = FakeCardReader();
+    CardReader.here = reader;
+    addTearDown(() => CardReader.here = before);
+    final it = OpenApp();
+    it.releases.versions = ['9999.0.0'];
+    it.api
+      ..knowsCards = true
+      ..cards.add(SecurityKey(id: 'c1', name: 'Mine', addedAt: DateTime(2026)))
+      ..version = _runs('0.0.1', update: _says(ServerUpdateState.idle));
+    var asked = 0;
+    it.api.onUpdateServer = () => asked++;
+    await it.openSettings(tester, 'Updates');
+    await _ask(tester, code: '');
+    await tester.tap(_confirm);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(reader.asked.single.$1.purpose, CardPurpose.updateServer);
+    expect(asked, 0);
+    reader.sign();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(asked, 1);
     await tester.pumpWidget(const SizedBox());
   });
 
