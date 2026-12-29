@@ -1,7 +1,8 @@
 # 0012: Let the people who run a server update it from the app
 
-**Status:** Proposed, 2026-12-29. The project owner asked for it. It waits for a design check
-by `security-engineer`, and for the owner's choice about test versions.
+**Status:** Proposed, 2026-12-29. The project owner asked for it, and chose that test
+versions may update a server if its host turns that on. It waits for a design check by
+`security-engineer`.
 
 ## Context
 
@@ -53,7 +54,7 @@ version.** The worst it can do with that is end calls.
   Downloads go only over HTTPS to GitHub.
 - It installs only a version that is higher than the one that runs. A server that was built by
   hand has no exact version. Then the helper takes the newest one, once.
-- The host picks stable or test versions on the machine. Neither the app nor the server can
+- The host picks stable or test versions on the machine, and stable is the default. Neither the app nor the server can
   change that. As in [decision 0009](0009-test-versions.md), the test key counts only for
   test versions.
 - **An update never changes the helper or its keys.** The host does that by hand, by turning it
