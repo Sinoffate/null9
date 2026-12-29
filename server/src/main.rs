@@ -81,8 +81,12 @@ async fn run() -> Result<(), String> {
         tracing::warn!("people cannot turn on two-factor sign-in: set NULL9_TWO_FACTOR_KEY");
     }
     let db = database().await?;
+    let app = App::new(db.clone(), config);
+    if !app.has_security_keys() {
+        tracing::warn!("people cannot use security keys: set NULL9_DOMAIN to a domain name");
+    }
     if setup::has_no_accounts(&db).await.map_err(explain)? {
-        if config.setup_code.is_some() {
+        if app.config.setup_code.is_some() {
             tracing::info!("no accounts yet: sign in with the app and give it the setup code");
         } else {
             tracing::warn!("no accounts yet: make the first one with create-admin");
@@ -91,7 +95,7 @@ async fn run() -> Result<(), String> {
     let listener =
         TcpListener::bind(listen).await.map_err(|e| format!("Cannot listen on {listen}: {e}"))?;
     tracing::info!(%listen, "ready");
-    serve(App::new(db, config), listener, stop_signal()).await.map_err(|e| e.to_string())
+    serve(app, listener, stop_signal()).await.map_err(|e| e.to_string())
 }
 
 async fn stop_signal() {
@@ -153,7 +157,7 @@ async fn reset_password(username: &str) -> Result<(), String> {
     let mut connection = db.acquire().await.map_err(|e| e.to_string())?;
     if two_factor::is_on(&mut connection, id).await.map_err(explain)? {
         println!(
-            "Signing in still takes a code from their authenticator app. If they lost that too, \
+            "Signing in still takes their security key or authenticator app. If they lost that too, \
              run turn-off-two-factor {username}."
         );
     }
@@ -249,7 +253,9 @@ fn explain(error: Error) -> String {
         | Error::Conflict(m)
         | Error::Gone(m)
         | Error::Unavailable(m) => m.into(),
-        Error::TwoFactorNeeded | Error::TwoFactorWrong => "This needs a code.".into(),
+        Error::TwoFactorNeeded(_) | Error::TwoFactorWrong | Error::SecurityKeyWrong => {
+            "This needs a second step.".into()
+        }
         Error::NotFound => "There is no such account.".into(),
         Error::TooManyRequests => "Too many requests.".into(),
     }

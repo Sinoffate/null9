@@ -313,7 +313,7 @@ this.
 | Read the logs | `docker compose logs` |
 | Update | See [Update](#update) |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
-| Let in someone who lost their authenticator app and recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
+| Let in someone who lost their authenticator app or security key, and their recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
 | Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
 

@@ -15,6 +15,8 @@ pub struct Config {
     pub setup_code: Option<Code>,
     /// Encrypts the keys of people's authenticator apps in the database.
     pub two_factor_key: Option<[u8; 32]>,
+    /// Where apps find this server. People's security keys are bound to it.
+    pub domain: Option<String>,
 }
 
 #[derive(Clone)]
@@ -91,7 +93,17 @@ impl Config {
             .transpose()?;
         let about = About::read(setting)?;
         let two_factor_key = key("NULL9_TWO_FACTOR_KEY")?;
-        Ok(Self { listen, trusted_proxies, calls, files, about, setup_code, two_factor_key })
+        let domain = setting("NULL9_DOMAIN")?;
+        Ok(Self {
+            listen,
+            trusted_proxies,
+            calls,
+            files,
+            about,
+            setup_code,
+            two_factor_key,
+            domain,
+        })
     }
 }
 

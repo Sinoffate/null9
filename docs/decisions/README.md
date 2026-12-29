@@ -19,3 +19,4 @@ decision, and what follows from it.
 | [0009](0009-test-versions.md) | Publish test versions that people get in the app | Accepted |
 | [0010](0010-second-step-at-sign-in.md) | Offer codes from any authenticator app as a second step | Proposed |
 | [0011](0011-own-build-of-the-media-library.md) | Build the media library ourselves, and decode in a program without keys | Accepted |
+| [0013](0013-security-keys-at-sign-in.md) | Take security keys as a second step, bound to the server's name | Proposed |

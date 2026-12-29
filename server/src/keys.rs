@@ -864,6 +864,7 @@ mod tests {
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
+            domain: None,
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());
