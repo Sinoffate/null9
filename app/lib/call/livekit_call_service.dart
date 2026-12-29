@@ -331,7 +331,7 @@ class LiveKitCallService implements CallService {
           // The server has ended the connection, so nothing is sent any more, and
           // nothing can be checked. The room says why in a moment.
           if (_room case final room? when hasEnded(room)) return;
-          _end(_stopped, CallTrouble.encryption);
+          _end(_stopped, trouble: CallTrouble.encryption);
         };
 
       if (access.keys case final channel?) {
@@ -485,12 +485,17 @@ class LiveKitCallService implements CallService {
   @override
   Future<void> leave() => _close(const CallState());
 
-  Future<void> _end(String notice, [CallTrouble? trouble]) async {
+  Future<void> _end(
+    String notice, {
+    CallTrouble? trouble,
+    bool wasTakenOut = false,
+  }) async {
     if (_room == null) return;
     await _close(
       CallState(
         notice: notice,
         trouble: trouble,
+        wasTakenOut: wasTakenOut,
         notPrivate: trouble == CallTrouble.brokenRule
             ? NotPrivate.brokenRule
             : NotPrivate.agreeing,
@@ -515,7 +520,9 @@ class LiveKitCallService implements CallService {
       unawaited(
         _end(
           problem,
-          keys.phase == KeyPhase.notPrivate ? CallTrouble.brokenRule : null,
+          trouble: keys.phase == KeyPhase.notPrivate
+              ? CallTrouble.brokenRule
+              : null,
         ),
       );
     }
@@ -703,7 +710,7 @@ class LiveKitCallService implements CallService {
           'You were removed from the call.',
         DisconnectReason.roomDeleted => 'The call was ended.',
         _ => 'The connection was lost.',
-      }),
+      }, wasTakenOut: event.reason == DisconnectReason.participantRemoved),
     );
   }
 

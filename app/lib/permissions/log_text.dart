@@ -98,7 +98,13 @@ String logText(Session session, LogEntry entry) {
     'role_deleted' => 'deleted the role $role',
     'role_updated' => _roleChange(session, entry),
     'override_changed' => _overrideChange(session, entry, whom, place),
+    'channel_created' when details['temporary'] == true =>
+      'made the temporary channel ${text('name') ?? place}',
     'channel_created' => 'made the channel ${text('name') ?? place}',
+    // It deletes no others by itself.
+    'channel_deleted' when entry.isByServer == true =>
+      'deleted the temporary channel ${text('name') ?? place}, because nobody '
+          'was in it',
     'channel_deleted' => 'deleted the channel ${text('name') ?? place}',
     'channel_updated' => _channelChange(details, place),
     'group_created' => 'made the group ${text('name') ?? place}',
@@ -261,6 +267,12 @@ String _channelChange(Json details, String place) {
     if (_change(details, 'name') case (final from, final to))
       'renamed the channel $from to $to',
     if (_change(details, 'topic') != null) 'changed what $place is for',
+    if (_change(details, 'max_people') case (final from, final to))
+      switch ((from, to)) {
+        (_, null) => 'took away the limit on how many people fit in $place',
+        (null, final int to) => 'limited $place to ${peopleText(to)}',
+        _ => 'changed how many people fit in $place from $from to $to',
+      },
     if (_change(details, 'emoji') case (_, final to))
       to == null
           ? 'took the emoji of $place away'

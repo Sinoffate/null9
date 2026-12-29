@@ -342,8 +342,13 @@ void main() {
         find.widgetWithText(FilterChip, role).at(which);
     Future<void> openAdvanced(WidgetTester tester) =>
         tapOn(tester, find.text('Advanced settings'));
-    Future<void> chooseText(WidgetTester tester) =>
-        tapOn(tester, find.widgetWithText(RadioListTile<ChannelKind>, 'Text'));
+    Future<void> chooseText(WidgetTester tester) => tapOn(
+      tester,
+      find.widgetWithText(
+        RadioListTile<({ChannelKind kind, bool isTemporary})>,
+        'Text',
+      ),
+    );
     Map<String, List<Set<String>>> made() => {
       for (final entry in it.permissions.madeWith!.$2)
         entry.subject.id: [entry.allow, entry.deny],
