@@ -371,6 +371,17 @@ impl Live {
         }
     }
 
+    /// Waits until the server drops the connection without a word.
+    pub async fn is_dropped(&mut self) {
+        let wait = std::time::Duration::from_secs(20);
+        let dropped = async {
+            while let Some(Ok(frame)) = self.0.next().await {
+                assert!(!frame.is_close(), "{frame:?}");
+            }
+        };
+        tokio::time::timeout(wait, dropped).await.expect("still connected");
+    }
+
     pub async fn next_of(&mut self, kind: &str) -> Value {
         let message = self.next().await;
         assert!(message["type"] == kind || message["kind"] == kind, "wanted {kind}: {message}");

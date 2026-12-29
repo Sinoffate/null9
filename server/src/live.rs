@@ -42,6 +42,9 @@ type State = axum::extract::State<App>;
 const CONNECTIONS_PER_USER: usize = 20;
 /// A call's commit and welcome have to fit, in base64.
 const MESSAGE_BYTES: usize = 192 * 1024;
+/// Every open connection holds this much all the time. Apps mostly send a line or two, and
+/// longer messages are read in parts.
+const READ_BYTES: usize = 4 * 1024;
 /// How long an app has to say hello, or to take a message we send it.
 const PATIENCE: Duration = Duration::from_secs(10);
 const PING_EVERY: Duration = Duration::from_secs(30);
@@ -154,12 +157,11 @@ pub fn accept<F: Future<Output = ()> + Send + 'static>(
     run: impl FnOnce(WebSocket) -> F + Send + 'static,
 ) -> Result<Response> {
     let upgrade = upgrade.map_err(|e| Error::Invalid(e.body_text()))?;
-    Ok(upgrade.max_message_size(most_bytes).max_frame_size(most_bytes).on_upgrade(
-        move |socket| async move {
-            let _slot = slot;
-            run(socket).await;
-        },
-    ))
+    let upgrade = upgrade.max_message_size(most_bytes).max_frame_size(most_bytes);
+    Ok(upgrade.read_buffer_size(READ_BYTES).on_upgrade(move |socket| async move {
+        let _slot = slot;
+        run(socket).await;
+    }))
 }
 
 /// Why a connection ended.
