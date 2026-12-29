@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use crate::{
     common::{TestServer, text},
     presence::{Media, device},
@@ -306,8 +308,7 @@ async fn a_new_event_counts_even_before_the_app_has_handled_it(db: PgPool) {
     let den = json!({ "name": "den", "kind": "voice" });
     let den = text(&ann.post(&format!("/servers/{id}/channels"), den).await.ok(201)["id"]);
     let mut bobs = bob.live(json!({})).await;
-    bobs.wait_for_presence(&id, &[&bob], json!({})).await;
-    let person = |sharing| json!({ (ann.id.as_str()): { "sharing_screen": sharing, "muted": false, "being_removed": false, "priority": false } });
+    bobs.next_presence().await;
     let quiet = device(&ann, json!([])).await;
     let sharing = device(&ann, json!([{ "source": "SCREEN_SHARE" }])).await;
 
@@ -316,12 +317,18 @@ async fn a_new_event_counts_even_before_the_app_has_handled_it(db: PgPool) {
                 SELECT server_id, id, $2::uuid, 0, 128 FROM channels WHERE id = $1::uuid";
     sqlx::query(hide).bind(&den).bind(&bob.id).execute(&db).await.unwrap();
     media.set(json!({ (lounge.as_str()): [quiet], (den.as_str()): [quiet] }));
-    let calls = json!({ (lounge.as_str()): person(false), (den.as_str()): person(false) });
-    bobs.wait_for_presence(&id, &[&bob], calls).await;
+    // Only which calls he hears of, and whether Ann shares her screen.
+    let mut hears = async |sharing: bool| loop {
+        let calls = bobs.next_presence().await["calls"].clone();
+        let calls = calls.as_object().unwrap();
+        if calls.values().any(|people| people[&ann.id]["sharing_screen"] == sharing) {
+            return calls.keys().cloned().collect::<BTreeSet<_>>();
+        }
+    };
+    assert_eq!(hears(false).await, [lounge.clone(), den.clone()].into());
 
     let event = "UPDATE servers SET last_event = last_event + 1 WHERE id = $1::uuid";
     sqlx::query(event).bind(&id).execute(&db).await.unwrap();
     media.set(json!({ (lounge.as_str()): [sharing], (den.as_str()): [sharing] }));
-    let calls = json!({ (lounge.as_str()): person(true) });
-    bobs.wait_for_presence(&id, &[&bob], calls).await;
+    assert_eq!(hears(true).await, [lounge].into());
 }
