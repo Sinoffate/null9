@@ -14,6 +14,7 @@ import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
 
+import 'fake_card_reader.dart';
 import 'permissions/fake_permission_api.dart';
 
 /// Mentions only count with an id like the ones that the server makes.
@@ -217,6 +218,10 @@ class FakeNull9Api implements Null9Api {
   bool knowsKeys = false;
   final List<SecurityKey> securityKeys = [];
 
+  /// The same for smart cards. The one that [FakeCardReader] has is the first.
+  bool knowsCards = false;
+  final List<SecurityKey> cards = [];
+
   /// The name that the server says its keys are for.
   String keyName = 'voice.example.org';
   int _challenges = 0;
@@ -227,7 +232,8 @@ class FakeNull9Api implements Null9Api {
   /// Thrown for the requests about the second step only.
   ApiException? twoFactorFailure;
 
-  bool get _hasSecondStep => twoFactorOn || securityKeys.isNotEmpty;
+  bool get _hasSecondStep =>
+      twoFactorOn || securityKeys.isNotEmpty || cards.isNotEmpty;
 
   void _checkCode(String code) {
     if (twoFactorFailure case final failure?) throw failure;
@@ -246,12 +252,16 @@ class FakeNull9Api implements Null9Api {
         final isRight = challengeId == this.challengeId;
         _challenges++;
         if (!isRight) throw const ApiException(ApiProblem.keyWrong, 'Wrong.');
+      case CardProof(:final challengeId):
+        final isRight = challengeId == this.challengeId;
+        _challenges++;
+        if (!isRight) throw const ApiException(ApiProblem.cardWrong, 'Wrong.');
       case null:
         _challenges++;
         throw ApiException(
           ApiProblem.codeNeeded,
           'Update Null9.',
-          secondStep: knowsKeys
+          secondStep: knowsKeys || knowsCards
               ? SecondStep(
                   hasApp: twoFactorOn,
                   key: securityKeys.isEmpty
@@ -263,11 +273,22 @@ class FakeNull9Api implements Null9Api {
                             {'type': 'public-key', 'id': 'AQID'},
                           ],
                         }),
+                  card: cards.isEmpty ? null : _cardChallenge,
                 )
               : null,
         );
     }
   }
+
+  CardChallenge get _cardChallenge => CardChallenge(
+    id: challengeId,
+    host: keyName,
+    accountId: '00000000-0000-0000-0000-000000000001',
+    challenge: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8',
+    keys: {
+      for (final (i, card) in cards.indexed) FakeCardReader.hashOf(i): card.id,
+    },
+  );
 
   /// Empty if there was a second step already.
   List<String> _codesFor({required bool isFirst}) =>
@@ -283,6 +304,8 @@ class FakeNull9Api implements Null9Api {
       hasApp: twoFactorOn,
       canAddKeys: knowsKeys,
       keys: [...securityKeys],
+      canAddCards: knowsCards,
+      cards: [...cards],
     );
   }
 
@@ -322,6 +345,7 @@ class FakeNull9Api implements Null9Api {
     _checkProof(proof);
     twoFactorOn = false;
     securityKeys.clear();
+    cards.clear();
   }
 
   @override
@@ -376,6 +400,46 @@ class FakeNull9Api implements Null9Api {
     _check('remove the key $keyId with $password');
     _checkProof(proof);
     securityKeys.removeWhere((key) => key.id == keyId);
+  }
+
+  @override
+  Future<CardChallenge> startCard(String password, {Proof? proof}) async {
+    _check('start a card with $password');
+    _checkProof(proof);
+    _challenges++;
+    return _cardChallenge;
+  }
+
+  @override
+  Future<List<String>> confirmCard(
+    NewCard answer, {
+    required String name,
+    required bool signOutOthers,
+  }) async {
+    _check('add the card $name, others out: $signOutOthers');
+    if (answer.challengeId != challengeId) {
+      throw const ApiException(ApiProblem.cardWrong, 'Wrong.');
+    }
+    final codes = _codesFor(isFirst: !_hasSecondStep);
+    cards.add(
+      SecurityKey(
+        id: 'c${cards.length}',
+        name: name,
+        addedAt: DateTime(2026, 12, 29),
+      ),
+    );
+    return codes;
+  }
+
+  @override
+  Future<void> removeCard(
+    String cardId,
+    String password, {
+    Proof? proof,
+  }) async {
+    _check('remove the card $cardId with $password');
+    _checkProof(proof);
+    cards.removeWhere((card) => card.id == cardId);
   }
 
   @override
@@ -586,6 +650,16 @@ class FakeNull9Api implements Null9Api {
   Future<ServerVersion?> serverVersion() async {
     _check('version');
     return version;
+  }
+
+  /// Runs when the server is asked to update.
+  void Function()? onUpdateServer;
+
+  @override
+  Future<void> updateServer(String password, {Proof? proof}) async {
+    _check('update the server with $password');
+    _checkProof(proof);
+    onUpdateServer?.call();
   }
 
   @override

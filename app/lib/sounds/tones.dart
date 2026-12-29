@@ -39,68 +39,227 @@ enum Tone {
   /// "unmute" would believe that they are muted. Those can only be turned off together.
   final double minVolume;
 
-  /// Of the loudest possible sound, so that the usual volume of a half is a quiet one.
-  static const _loudness = 0.4;
+  static final _made = <(Tone, ToneStyle), Int16List>{};
 
-  /// One channel of 16-bit samples.
-  Int16List samples(ToneStyle style) {
-    final length = style.noteLength * toneRate;
-    final result = Int16List((length * _notes.length).round());
-    final strength = style.overtones.values.fold(1.0, (a, b) => a + b);
-    var phase = 0.0;
-    for (var i = 0; i < result.length; i++) {
-      final note = min(i ~/ length, _notes.length - 1);
-      phase += 2 * pi * _notes[note] * style.pitch / toneRate;
-      final place = (i / length - note).clamp(0.0, 1.0);
-      var wave = sin(phase);
-      for (final MapEntry(key: times, value: part) in style.overtones.entries) {
-        wave += sin(phase * times) * part;
-      }
-      result[i] = (wave / strength * style._swell(place) * _loudness * 32767)
-          .round();
+  /// One channel of 16-bit samples. Made once, so that later presses don't wait for it.
+  Int16List samples(ToneStyle style) =>
+      _made[(this, style)] ??= _make(style).asUnmodifiableView();
+
+  Int16List _make(ToneStyle style) {
+    final spacing = (style.spacing * toneRate).round();
+    final sound = Float64List(
+      spacing * (_notes.length - 1) + (style.ring * toneRate).round(),
+    );
+    for (final (i, note) in _notes.indexed) {
+      final isLast = i == _notes.length - 1;
+      style._strike(
+        sound,
+        start: spacing * i,
+        pitch: note * style.pitch,
+        held: isLast ? sound.length : spacing,
+      );
     }
-    return result;
+    _addRoom(sound, style.room);
+    _fadeOut(sound, style.ring / 2);
+    final strength = style.loudness / _loudestMoment(sound);
+    return Int16List.fromList([
+      for (final value in sound) (value * strength * 32767).round(),
+    ]);
   }
 }
+
+/// One of the tones that a struck note is made of.
+typedef Partial = ({
+  /// How many times higher than the note.
+  double times,
+  double strength,
+
+  /// In seconds, until about a third is left.
+  double fade,
+});
 
 /// How the built-in sounds are played. Each keeps the notes of the [Tone], so closing always
 /// falls and opening always rises.
 enum ToneStyle {
-  original('Original', noteLength: 0.09),
-  soft('Soft', noteLength: 0.13, pitch: 0.8),
+  /// Like an electric piano that is played gently.
+  original(
+    'Original',
+    spacing: 0.11,
+    ring: 0.5,
+    attack: 0.014,
+    pitch: 0.8,
+    room: 0.3,
+    loudness: 0.21,
+    partials: [
+      (times: 1, strength: 1, fade: 0.17),
+      (times: 1.004, strength: 0.6, fade: 0.17),
+      (times: 2, strength: 0.28, fade: 0.1),
+      (times: 3, strength: 0.1, fade: 0.05),
+      (times: 4, strength: 0.04, fade: 0.03),
+    ],
+  ),
+
+  /// A soft mallet on wood: the high parts are gone almost at once, and the note rings on.
+  mallet(
+    'Mallet',
+    spacing: 0.085,
+    ring: 0.42,
+    attack: 0.003,
+    knock: 0.05,
+    room: 0.22,
+    loudness: 0.225,
+    partials: [
+      (times: 1, strength: 1, fade: 0.11),
+      (times: 1.003, strength: 0.5, fade: 0.14),
+      (times: 2, strength: 0.22, fade: 0.07),
+      (times: 3.93, strength: 0.2, fade: 0.03),
+      (times: 9.2, strength: 0.05, fade: 0.009),
+    ],
+  ),
+
+  /// The parts of a metal bar, which are no whole multiples of its note.
   bells(
     'Bells',
-    noteLength: 0.14,
+    spacing: 0.1,
+    ring: 0.6,
+    attack: 0.0015,
     pitch: 2,
-    overtones: {2: 0.4, 3: 0.2},
-    rings: true,
+    room: 0.3,
+    loudness: 0.12,
+    partials: [
+      (times: 1, strength: 1, fade: 0.2),
+      (times: 1.002, strength: 0.5, fade: 0.24),
+      (times: 2.76, strength: 0.3, fade: 0.08),
+      (times: 5.4, strength: 0.12, fade: 0.03),
+    ],
   ),
-  retro('Retro', noteLength: 0.06, overtones: {3: 0.33, 5: 0.2, 7: 0.14});
+
+  /// An old game console, which has only the odd multiples.
+  retro(
+    'Retro',
+    spacing: 0.06,
+    ring: 0.2,
+    attack: 0.001,
+    room: 0.08,
+    loudness: 0.17,
+    partials: [
+      (times: 1, strength: 1, fade: 0.06),
+      (times: 3, strength: 0.33, fade: 0.06),
+      (times: 5, strength: 0.2, fade: 0.05),
+      (times: 7, strength: 0.14, fade: 0.04),
+    ],
+  );
 
   const ToneStyle(
     this.title, {
-    required this.noteLength,
+    required this.spacing,
+    required this.ring,
+    required this.attack,
+    required this.room,
+    required this.loudness,
+    required this.partials,
     this.pitch = 1,
-    this.overtones = const {},
-    this.rings = false,
+    this.knock = 0,
   });
 
   final String title;
 
-  /// In seconds.
-  final double noteLength;
+  /// From the start of one note to the next, in seconds. Each rings on for a moment under
+  /// the next.
+  final double spacing;
 
-  /// How many times higher than the original.
+  /// How long the last note sounds, in seconds.
+  final double ring;
+
+  /// How long a note takes to swell, in seconds, so that nothing clicks.
+  final double attack;
+
+  /// How many times higher than the notes of the [Tone].
   final double pitch;
 
-  /// How strong each multiple of the note is, next to the note itself.
-  final Map<int, double> overtones;
+  /// How much of the mallet itself is heard.
+  final double knock;
 
-  /// Whether each note is struck and fades, like a bell.
-  final bool rings;
+  /// How much of the room is heard.
+  final double room;
 
-  /// Each note swells and fades, so that nothing clicks.
-  double _swell(double place) => rings
-      ? min(place * 20, 1) * exp(-4 * place) * min((1 - place) * 10, 1)
-      : pow(sin(pi * place).clamp(0, 1), this == soft ? 1.5 : 0.6).toDouble();
+  /// Of the loudest 50 ms, where 1 is the most there can be. High notes sound louder, so
+  /// this makes the styles sound alike.
+  final double loudness;
+
+  final List<Partial> partials;
+
+  /// Adds a note to [sound]. After [held] samples it is damped, so that the end of the sound
+  /// belongs to the last note and it is clear whether it rose or fell.
+  void _strike(
+    Float64List sound, {
+    required int start,
+    required double pitch,
+    required int held,
+  }) {
+    final swell = attack * toneRate;
+    double swollen(int i) => i < swell
+        ? 0.5 - 0.5 * cos(pi * i / swell)
+        : i > held
+        ? exp((held - i) / (0.045 * toneRate))
+        : 1;
+    for (final partial in partials) {
+      final step = 2 * pi * pitch * partial.times / toneRate;
+      final left = exp(-1 / (partial.fade * toneRate));
+      // Each sample of a fading sine follows from the two before it.
+      final next = 2 * cos(step) * left;
+      var before = -sin(step) / left;
+      var now = 0.0;
+      for (var i = 0; start + i < sound.length; i++) {
+        sound[start + i] += now * swollen(i) * partial.strength;
+        (before, now) = (now, next * now - left * left * before);
+      }
+    }
+    if (knock == 0) return;
+    // The same noise each time, so that a sound never changes.
+    final noise = Random(9);
+    var dull = 0.0;
+    for (var i = 0; i < 0.03 * toneRate && start + i < sound.length; i++) {
+      dull += (noise.nextDouble() * 2 - 1 - dull) * 0.25;
+      sound[start + i] += dull * knock * 4 * swollen(i) * exp(-i / 250);
+    }
+  }
+}
+
+/// Adds what the walls of a small room send back.
+void _addRoom(Float64List sound, double amount) {
+  final dry = Float64List.fromList(sound);
+  // In samples. They share no factor, so that the echoes don't pile up into a pitch.
+  for (final delay in const [1433, 1601, 1867, 2053]) {
+    final line = Float64List(delay);
+    var dull = 0.0;
+    for (var i = 0; i < sound.length; i++) {
+      final echo = line[i % delay];
+      // Walls swallow the high parts first.
+      dull += (echo - dull) * 0.45;
+      line[i % delay] = dry[i] + dull * 0.72;
+      sound[i] += echo * amount / 2;
+    }
+  }
+}
+
+/// Ends [sound] in silence over its last [seconds].
+void _fadeOut(Float64List sound, double seconds) {
+  final length = (seconds * toneRate).round();
+  for (var i = 0; i < length; i++) {
+    sound[sound.length - 1 - i] *= 0.5 - 0.5 * cos(pi * i / length);
+  }
+}
+
+/// How loud the loudest 50 ms are, as a root mean square.
+double _loudestMoment(Float64List sound) {
+  const length = toneRate ~/ 20;
+  var sum = 0.0;
+  var most = 0.0;
+  for (var i = 0; i < sound.length; i++) {
+    sum += sound[i] * sound[i];
+    if (i >= length) sum -= sound[i - length] * sound[i - length];
+    most = max(most, sum);
+  }
+  return sqrt(most / length);
 }

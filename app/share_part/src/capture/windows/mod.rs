@@ -11,7 +11,7 @@ use livekit::webrtc::prelude::I420Buffer;
 use super::{Picture, Show, Wanted};
 use crate::obs::h264::Rebuilder;
 use crate::previews::{LONGEST, Previews, Small};
-use crate::protocol::{Encoder, Settings, What, Why};
+use crate::protocol::{Encoder, PreviewSize, Settings, What, Why};
 
 // As in card.h.
 const PROCESSOR: i32 = 0;
@@ -37,7 +37,8 @@ struct RawWanted {
     height: i32,
     kbps: i32,
     key_frame: bool,
-    with_small: bool,
+    small_width: i32,
+    small_height: i32,
 }
 
 #[repr(C)]
@@ -111,14 +112,15 @@ impl Capture {
     }
 
     /// Gives what there is to the taker. False if there will never be anything again.
-    fn next(&mut self, wanted: Wanted, small: bool, taker: &mut Taker) -> bool {
+    fn next(&mut self, wanted: Wanted, small: Option<PreviewSize>, taker: &mut Taker) -> bool {
         let number = |value: u32| value.try_into().unwrap_or(i32::MAX);
         let wanted = RawWanted {
             frame_rate: number(wanted.frame_rate),
             height: wanted.height.map_or(0, number),
             kbps: number(wanted.kbps),
             key_frame: wanted.key_frame,
-            with_small: small,
+            small_width: small.map_or(0, |most| number(most.width)),
+            small_height: small.map_or(0, |most| number(most.height)),
         };
         let context = std::ptr::from_mut(taker).cast();
         // SAFETY: the capture is open, and `take` gets the taker only while this runs.
@@ -249,7 +251,7 @@ impl super::Source for super::Desktop {
             let wanted = taker.wanted;
             taker.wanted.key_frame = false;
             // The caller makes them from plain pictures.
-            let small = taker.is_encoded && previews.is_due(Instant::now());
+            let small = if taker.is_encoded { previews.is_due(Instant::now()) } else { None };
             if !capture.next(wanted, small, &mut taker) {
                 return if taker.has_started { Why::CaptureEnded } else { Why::CannotCapture };
             }

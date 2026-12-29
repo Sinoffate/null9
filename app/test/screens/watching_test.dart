@@ -919,6 +919,8 @@ void main() {
       tester,
     ) async {
       Future<void> pick(Type list, String item) async {
+        await tester.ensureVisible(find.byType(list));
+        await tester.pumpAndSettle();
         await tapOn(tester, find.byType(list));
         await tapOn(tester, find.text(item).last);
       }
@@ -929,6 +931,8 @@ void main() {
       await tapOn(tester, button('Share'));
       await pick(DropdownButtonFormField<ShareEncoder>, 'NVIDIA NVENC');
       await pick(DropdownButtonFormField<int>, 'P2');
+      await tester.ensureVisible(find.text('Notes'));
+      await tester.pumpAndSettle();
       await tapOn(tester, find.text('Notes'));
       await tapOn(tester, find.text('Share Notes'));
       const chosen = EncoderChoice(ShareEncoder.nvenc, 2);

@@ -39,7 +39,7 @@ void main() {
 
   test('each sound keeps its own choice', () {
     final tones = {
-      Tone.mute: const ToneChoice(style: ToneStyle.soft, volume: 0.3),
+      Tone.mute: const ToneChoice(style: ToneStyle.mallet, volume: 0.3),
       Tone.undeafen: ToneChoice(
         file: OwnSound(id: 'b' * 64, name: 'x.wav'),
       ),

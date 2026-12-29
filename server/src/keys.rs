@@ -864,6 +864,7 @@ mod tests {
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
+            update_dir: None,
             domain: None,
         };
         let app = App::new(db, config);
