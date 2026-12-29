@@ -17,6 +17,9 @@ struct MadeUp {
     ends_after: Duration,
     /// How long a graphics card encodes, before it fails.
     encoded_for: Duration,
+    /// Whether every tenth picture comes late, together with the next one. A graphics card
+    /// that is busy with a game does that.
+    in_pairs: bool,
 }
 
 impl Source for MadeUp {
@@ -44,7 +47,12 @@ impl Source for MadeUp {
             };
             count += 1;
             next = if wanted.key_frame { 0 } else { next + 1 };
-            thread::sleep(Duration::from_secs(1) / wanted.frame_rate);
+            let turn = Duration::from_secs(1) / wanted.frame_rate;
+            match count % 10 {
+                0 if self.in_pairs => {}
+                1 if self.in_pairs => thread::sleep(turn * 2),
+                _ => thread::sleep(turn),
+            }
         }
         Why::CaptureEnded
     }
@@ -81,5 +89,6 @@ fn main() {
         chosen_after: seconds("CHOSEN_AFTER", 0),
         ends_after: seconds("ENDS_AFTER", 600),
         encoded_for: seconds("ENCODED_FOR", 0),
+        in_pairs: std::env::var_os("IN_PAIRS").is_some(),
     });
 }
