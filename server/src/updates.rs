@@ -85,7 +85,7 @@ pub async fn start(app: State, caller: Caller, Json(body): Json<Confirm>) -> Res
     two_factor::confirm_person(&app, caller, body.password, &body.code).await?;
     ask(folder).await?;
     tracing::info!("an update was asked for in the app");
-    Ok(StatusCode::ACCEPTED)
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn ask(folder: &Path) -> Result<()> {

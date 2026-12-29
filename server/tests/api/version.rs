@@ -85,7 +85,7 @@ async fn an_admin_can_ask_for_an_update_with_their_password(db: PgPool) {
     ben.post("/version/update", right()).await.ok(403);
     ann.post("/version/update", json!({ "password": "not the password" })).await.ok(403);
     assert!(!helper.was_asked());
-    ann.post("/version/update", right()).await.ok(202);
+    ann.post("/version/update", right()).await.ok(204);
     assert!(helper.was_asked());
 
     helper.says("working", "downloading");
@@ -114,6 +114,6 @@ async fn with_two_factor_sign_in_an_update_takes_a_code_too(db: PgPool) {
     assert_eq!(ask("").await.ok(403)["error"]["code"], "two_factor_needed");
     assert_eq!(ask("000000").await.ok(403)["error"]["code"], "two_factor_wrong");
     assert!(!helper.was_asked());
-    ask(&recovery_codes[0]).await.ok(202);
+    ask(&recovery_codes[0]).await.ok(204);
     assert!(helper.was_asked());
 }

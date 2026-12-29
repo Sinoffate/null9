@@ -99,6 +99,11 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
     if (_isAway || !(update?.isSameAs(_last?.update ?? update) ?? true)) {
       _waited = Duration.zero;
     }
+    if (_isWorking && update == null) {
+      _problem =
+          'The part of the server that updates it stopped answering. Look at '
+          'it on its machine.';
+    }
     _isAway = false;
     _last = version;
     if (_before case final before?

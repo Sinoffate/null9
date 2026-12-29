@@ -215,7 +215,7 @@ install() {
         case $name in settings.env | compose.override.* | app-updates.sh) continue ;; esac
         [ -f "$work/new/deploy/$name" ] || continue
         mode=644
-        case $name in *.sh) mode=755 ;; esac
+        [ ! -x "$work/new/deploy/$name" ] || mode=755
         cp "$work/new/deploy/$name" "$work/file" && chown "$owner" "$work/file" &&
             chmod "$mode" "$work/file" && mv "$work/file" "$dir/$name" || return 1
     done < "$work/names"

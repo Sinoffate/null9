@@ -1,7 +1,7 @@
 name: Test builds
 
-# Publishes a test version after every change to the app or the server on main, which people who chose
-# test versions then get in the app. docs/decisions/0009 says how it is kept apart from
+# Publishes a test version after every change to the app or the server on main, which people
+# who chose test versions then get in the app. docs/decisions/0009 says how it is kept apart from
 # releases.
 on:
   push:

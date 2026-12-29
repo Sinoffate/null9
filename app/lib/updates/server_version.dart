@@ -107,6 +107,9 @@ class ServerUpdate {
       'not-trusted' =>
         'The update was not signed by Null9 or was damaged on the way, so it '
             'was not installed. Nothing was changed.',
+      'database' =>
+        'The server could not read its database, so it did not begin. Nothing '
+            'was changed.',
       'space' =>
         'The server has too little free disk space for the update. Nothing was '
             'changed.',

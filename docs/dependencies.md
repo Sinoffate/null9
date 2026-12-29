@@ -52,6 +52,9 @@ would warn us.
 | minisign-verify | 0.3.2 | MIT | None found | Checks who signed an update, in the app. By the author of minisign, and brings in nothing else |
 | crypto | 3.0.8 | BSD 3-Clause | Not in a database we could reach | By the Dart team. Checks the hash of an update |
 | minisign | 0.11 or newer | ISC | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. [Signs releases](releasing.md) |
+| minisign, in the update helper | 0.12 | ISC | Not in a database we could reach | Checks who signed an update of the server. Its own ready-made program, with a fixed hash. Only for hosts who turn on [updates from the app](self-hosting.md#update-from-the-app) |
+| jq, in the update helper | 1.8.1 | MIT | Not in a database we could reach | Reads the list of versions there, and the signed list after its signature was checked. Its own ready-made program, with a fixed hash |
+| Docker's command-line image, for the update helper | 29, by hash | Apache 2.0 | Not in a database we could reach | What the helper is built on. It gives orders to the Docker that is already on the machine |
 | apksigner | 31.0.2 or newer | Apache 2.0 | Not in a database we could reach | On the owner's computer, and on GitHub's for test versions. Signs the Android app |
 | DeepFilterNet3, low delay | Commit `7b14b89` | MIT or Apache 2.0, code and model | None found | Takes noise out of the microphone. The build downloads the model and checks its hash. We ship our own small version of its loader, made from the MIT one, because the original needs old versions of tract with known problems |
 | tract-onnx, tract-pulse | 0.23.12 | MIT or Apache 2.0 | None found | Run that model on the processor. The "Voice cleaner" workflow checks everything they bring in |

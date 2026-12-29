@@ -770,6 +770,28 @@ void main() {
     });
     expect(await api.serverVersion(), isNull);
 
+    answer = (request, _) => reply(request, 200, {
+      'version': '0.3.0-test.7',
+      'released': true,
+      'update': {
+        'channel': 'test',
+        'state': 'failed',
+        'detail': 'space',
+        'version': '0.3.0-test.8',
+        'at': 12,
+      },
+    });
+    final update = (await api.serverVersion())!.update!;
+    expect((update.getsTests, update.at), (true, 12));
+    expect(update.says, contains('free disk space'));
+
+    requests.clear();
+    answer = (request, _) => reply(request, 204);
+    await api.updateServer('long password', '123456');
+    final (method, path, body, _) = requests.single;
+    expect((method, path), ('POST', '/api/v1/version/update'));
+    expect(body, {'password': 'long password', 'code': '123456'});
+
     // Whatever else it says must not reach the screen.
     answer = (request, _) =>
         reply(request, 200, {'version': 'Call this number', 'released': true});
