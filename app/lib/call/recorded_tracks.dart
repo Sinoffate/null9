@@ -4,6 +4,7 @@ import 'package:call_recorder/call_recorder.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 
 import 'call_encryption.dart';
+import 'media_keys.dart';
 
 /// Lets the sound of some tracks into the recording of a call.
 ///
@@ -59,5 +60,8 @@ class RecordedTracks {
 ///
 /// What the media server says about a track has no part in this. A whisper has keys of its
 /// own, with a name that no person can have. So has a share that people watch from outside.
+/// The sounds from a soundboard have a key of their own too, but belong to that person.
 bool mayRecord(String? owner, {required Set<String> seen}) =>
-    owner != null && !CallEncryption.hasOwnKeys(owner) && seen.contains(owner);
+    owner != null &&
+    !CallEncryption.hasOwnKeys(owner) &&
+    seen.contains(personOfKey(owner));

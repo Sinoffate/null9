@@ -54,8 +54,9 @@ const _operationRunning = 0;
 const _ahead = 0.2;
 
 /// Plays [samples], and returns when they have been heard or [isStopped] says so. PipeWire
-/// takes the same calls. People see [name] beside the volume of it.
-void playOnPulseAudio(
+/// takes the same calls. People see [name] beside the volume of it. False if it was not
+/// played to its end.
+bool playOnPulseAudio(
   Int16List samples,
   int rate,
   String? speaker,
@@ -106,7 +107,7 @@ void playOnPulseAudio(
         Void Function(Pointer<Void>),
         void Function(Pointer<Void>)
       >('pa_simple_free');
-  using((arena) {
+  return using((arena) {
     final spec = arena<_SampleSpec>();
     spec.ref
       ..format = _signed16
@@ -135,12 +136,15 @@ void playOnPulseAudio(
     data.asTypedList(samples.length).setAll(0, samples);
     // Waits while the system has enough.
     final piece = rate ~/ 20;
-    for (var i = 0; i < samples.length && !isStopped(); i += piece) {
+    var isFine = true;
+    for (var i = 0; i < samples.length && isFine && !isStopped(); i += piece) {
       final length = min(piece, samples.length - i);
-      write(stream, (data + i).cast(), length * 2, nullptr);
+      isFine = write(stream, (data + i).cast(), length * 2, nullptr) >= 0;
     }
-    (isStopped() ? flush : drain)(stream, nullptr);
+    final isWhole = isFine && !isStopped();
+    final ended = (isWhole ? drain : flush)(stream, nullptr);
     free(stream);
+    return isWhole && ended >= 0;
   });
 }
 

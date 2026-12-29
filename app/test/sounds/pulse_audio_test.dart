@@ -126,4 +126,28 @@ void main() {
   test('a missing sound system breaks nothing', () async {
     await TonePlayer.forThisSystem()!.play(Tone.mute, const ToneChoice());
   });
+
+  test('says whether all of it was played', () async {
+    const player = SoundPlayer.forJoinSounds;
+    SoundPlayback start() => player().start(recordingSound(), name: 'Test');
+    expect(await start().done, isTrue);
+    final stopped = start();
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    stopped.stop();
+    expect(await stopped.done, isFalse);
+  }, skip: ready ? false : 'set NULL9_TEST_PULSE=1 where PulseAudio runs');
+
+  test('says when there is no sound system', () async {
+    final player = SoundPlayer.forJoinSounds();
+    expect(await player.start(recordingSound(), name: 'Test').done, isFalse);
+  }, skip: _hasSound() ? 'needs a computer with no sound system' : false);
+}
+
+bool _hasSound() {
+  try {
+    return Process.runSync('pactl', ['info']).exitCode == 0;
+  } on ProcessException {
+    // It is not installed. The sound system can still be.
+    return Platform.environment['XDG_CURRENT_DESKTOP'] != null;
+  }
 }

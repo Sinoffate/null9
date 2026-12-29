@@ -1,5 +1,6 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/call/media_keys.dart';
 import 'package:null9/call/recorded_tracks.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/whisper_agreement.dart';
@@ -182,6 +183,14 @@ void main() {
     expect(mayRecord(null, seen: {'ben:1'}), isFalse);
     // Even if a changed server says that whispers have seen the sign.
     expect(mayRecord(whisper, seen: {'ben:1', whisper}), isFalse);
-    expect(mayRecord('watch:s1', seen: {'ben:1', 'watch:s1'}), isFalse);
+    for (final share in ['watch:s1', 'watch-sound:s1', 'watch-voice:s1']) {
+      expect(mayRecord(share, seen: {'ben:1', share}), isFalse);
+    }
+  });
+
+  test('holds the soundboard of someone who has seen the sign', () {
+    final sounds = soundKeyOf('ben:1');
+    expect(mayRecord(sounds, seen: {'ben:1'}), isTrue);
+    expect(mayRecord(sounds, seen: {'cleo:1', sounds}), isFalse);
   });
 }

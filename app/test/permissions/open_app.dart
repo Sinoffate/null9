@@ -162,7 +162,9 @@ class OpenApp {
 
   /// How often the sound that announces a recording played.
   int recordingSounds = 0;
-  Future<void> Function()? recordingSound;
+
+  /// Says whether it was really played.
+  Future<bool> Function()? recordingSound;
 
   FakePermissionApi get permissions => api.permissions;
   Session get session => app.session!;
@@ -207,7 +209,7 @@ class OpenApp {
       recordingFiles: recordingFiles,
       playRecordingSound: () async {
         recordingSounds++;
-        await recordingSound?.call();
+        return await recordingSound?.call() ?? true;
       },
     );
     final notifications = AppNotifications(

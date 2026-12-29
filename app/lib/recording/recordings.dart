@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import '../call/call_service.dart';
 import '../call/recording_agreement.dart';
@@ -18,6 +18,7 @@ class Recordings extends ChangeNotifier {
     this._settings, {
     required this.files,
     required this._playSound,
+    required this._isInFront,
   }) {
     _calls.state.addListener(_update);
     _update();
@@ -27,8 +28,16 @@ class Recordings extends ChangeNotifier {
   final Settings _settings;
   final RecordingFiles files;
 
-  /// Completes when the sound that says "this is recorded" has ended.
-  final Future<void> Function()? _playSound;
+  /// Completes when the sound that says "this is recorded" has ended, with whether it was
+  /// really played.
+  final Future<bool> Function()? _playSound;
+
+  /// Whether the person can see the screens now, so not while the window is minimised or
+  /// the phone is locked.
+  final bool Function() _isInFront;
+
+  /// The signs that came without a sound, and wait for the person to see them.
+  final _unheard = <String>{};
 
   CallService get _calls => _session.calls;
   CallState get _state => _calls.state.value;
@@ -158,7 +167,9 @@ class Recordings extends ChangeNotifier {
     final isInCall = state.phase != CallPhase.idle;
     final stopped = _namesOf(gone);
     _signs = state.recordings;
-    _dismissed.retainAll(_signs.map((sign) => sign.id));
+    final ids = {for (final sign in _signs) sign.id};
+    _dismissed.retainAll(ids);
+    _unheard.retainAll(ids);
     _lookForMissing(state.ownRecording);
     notifyListeners();
     if (isInCall) {
@@ -173,13 +184,38 @@ class Recordings extends ChangeNotifier {
     if (fresh.isNotEmpty) unawaited(_welcome(fresh));
   }
 
-  /// The sign is on the screen by now. Whoever records may have this person's voice once
-  /// they have also heard it.
+  /// The sign is on the screen by now, but the window can be minimised. Whoever records may
+  /// have this person's voice once they have also heard it. Without a speaker, they have to
+  /// have the sign in front of them instead.
   Future<void> _welcome(Set<String> fresh) async {
-    await _playSound?.call();
+    var wasHeard = false;
+    try {
+      wasHeard = await _playSound?.call() ?? false;
+    } on Object {
+      // The same as no sound.
+    }
     if (_isDisposed) return;
+    if (wasHeard) {
+      _confirm(fresh);
+      return;
+    }
+    _unheard.addAll(_signs.map((sign) => sign.id).where(fresh.contains));
+    await confirmSeen();
+  }
+
+  /// Call this when the person may have the screens in front of them again.
+  Future<void> confirmSeen() async {
+    if (_unheard.isEmpty || !_isInFront()) return;
+    // What was not drawn yet is not seen.
+    await WidgetsBinding.instance.endOfFrame;
+    if (_isDisposed || !_isInFront()) return;
+    _confirm(_unheard);
+    _unheard.clear();
+  }
+
+  void _confirm(Set<String> ids) {
     for (final sign in _signs) {
-      if (fresh.contains(sign.id) && !_isOwn(sign)) {
+      if (ids.contains(sign.id) && !_isOwn(sign)) {
         _calls.confirmRecording(sign.id);
       }
     }

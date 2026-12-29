@@ -23,6 +23,7 @@ import 'join_problem.dart';
 import 'key_agreement.dart';
 import 'leavers.dart';
 import 'lost_tracks.dart';
+import 'media_keys.dart';
 import 'microphone_access.dart';
 import 'system_microphone.dart';
 import 'noise_removal.dart';
@@ -449,6 +450,8 @@ class LiveKitCallService implements CallService {
     );
     _sounds = SoundSender(
       room: room,
+      encryption: _encryption!,
+      connections: _connections!,
       mayPublish: () => _maySpeak,
       isSending: _isSending,
       hasBuiltInNoiseRemoval: () => noiseRemoval.isBuiltIn,
@@ -1272,12 +1275,13 @@ class LiveKitCallService implements CallService {
     final recordings = _keys?.recordings;
     if (!_isRecording || room == null || recordings?.mine == null) return;
     _recorded.take({
-      // These are switched off while nobody may hear them.
+      // These are switched off while nobody may hear them. Whoever is deafened is muted
+      // too, but can still play sounds, which they would not hear here.
       for (final publication
           in room.localParticipant?.audioTrackPublications ??
               const <LocalTrackPublication<LocalAudioTrack>>[])
         if (publication.track case final track?
-            when track == _microphone || track is GatedSound)
+            when track == _microphone || track is GatedSound && !_isDeafened)
           ?track.mediaStreamTrack.id: 1,
       for (final person in room.remoteParticipants.values)
         for (final publication in person.audioTrackPublications)
@@ -1302,10 +1306,14 @@ class LiveKitCallService implements CallService {
       ? 0
       : _volumeOf(person, publication, others: _priority.now);
 
-  /// Whether a track carries sounds. The media server could say this of any track, so it
-  /// only decides how the app shows a track and how loud it is, never whether it is played.
-  static bool _isSoundboard(TrackPublication publication) =>
-      publication.name == SoundSender.trackName;
+  /// Whether a track carries sounds. This goes by the keys that open it, so the media
+  /// server can't pass off a voice as that, or the other way round. Only a test call has one
+  /// key for both.
+  bool _isSoundboard(TrackPublication publication) =>
+      switch (_encryption?.ownerOf(publication)) {
+        final owner? when _keys != null => isSoundKey(owner),
+        _ => publication.name == SoundSender.trackName,
+      };
 
   @override
   Future<List<ShareSource>> shareSources() async {
@@ -2600,7 +2608,7 @@ class LiveKitCallService implements CallService {
   String _ownerOf(Participant person, TrackPublication publication) =>
       person is LocalParticipant
       ? _me
-      : _encryption?.ownerOf(publication) ?? person.identity;
+      : personOfKey(_encryption?.ownerOf(publication) ?? person.identity);
 
   /// Like [_ownerOf], and for a whisper whoever speaks.
   String _speakerOf(Participant person, TrackPublication publication) {

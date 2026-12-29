@@ -78,13 +78,13 @@ void main() {
     testDesktop('is told that the sign is here after the sound', (
       tester,
     ) async {
-      final sound = Completer<void>();
+      final sound = Completer<bool>();
       it.recordingSound = () => sound.future;
       await join(tester);
       await show(tester, [_mako]);
       expect(find.text('Mako is recording this call'), findsOneWidget);
       expect((it.recordingSounds, it.calls.confirmed.length), (1, 0));
-      sound.complete();
+      sound.complete(true);
       await tester.pump();
       expect(it.calls.confirmed, ['m1']);
       // The same sign again is no news.
@@ -99,15 +99,75 @@ void main() {
       );
     });
 
+    void to(AppLifecycleState state) => TestWidgetsFlutterBinding.instance
+        .handleAppLifecycleStateChanged(state);
+
+    for (final (name, sound) in <(String, Future<bool> Function())>[
+      ('no speaker', () async => false),
+      ('a sound system that fails', () async => throw StateError('no sound')),
+    ]) {
+      testDesktop('with $name, is told once the sign was seen', (tester) async {
+        it.recordingSound = sound;
+        await join(tester);
+        // Minimised, or a locked phone.
+        to(AppLifecycleState.inactive);
+        to(AppLifecycleState.hidden);
+        await show(tester, [_mako, _tess]);
+        await tester.pump(const Duration(seconds: 1));
+        expect((it.recordingSounds, it.calls.confirmed.length), (1, 0));
+        // It is over before the person looks.
+        await show(tester, [_mako]);
+        to(AppLifecycleState.inactive);
+        await tester.pump();
+        expect(it.calls.confirmed, isEmpty);
+        to(AppLifecycleState.resumed);
+        await tester.pump();
+        await tester.pump();
+        expect(it.calls.confirmed, ['m1']);
+        // Only once, and at once while the person looks.
+        to(AppLifecycleState.inactive);
+        to(AppLifecycleState.resumed);
+        await show(tester, [_mako, _tess]);
+        await tester.pump();
+        expect(it.calls.confirmed, ['m1', 't1']);
+      });
+    }
+
+    testDesktop('with no speaker, is told after a dialog is closed', (
+      tester,
+    ) async {
+      it.recordingSound = () async => false;
+      await join(tester);
+      await tapOn(tester, find.text('More'));
+      await tapOn(tester, find.text('Record this call'));
+      await show(tester, [_mako]);
+      await tester.pump(const Duration(seconds: 1));
+      expect(it.calls.confirmed, isEmpty);
+      await tapOn(tester, button('Cancel'));
+      expect(it.calls.confirmed, ['m1']);
+    });
+
+    testDesktop('is told while minimised, if the sound was heard', (
+      tester,
+    ) async {
+      await join(tester);
+      to(AppLifecycleState.inactive);
+      to(AppLifecycleState.hidden);
+      await show(tester, [_mako]);
+      expect(it.calls.confirmed, ['m1']);
+      to(AppLifecycleState.inactive);
+      to(AppLifecycleState.resumed);
+    });
+
     testDesktop('is told nothing when it is over before the sound is', (
       tester,
     ) async {
-      final sound = Completer<void>();
+      final sound = Completer<bool>();
       it.recordingSound = () => sound.future;
       await join(tester);
       await show(tester, [_mako]);
       await show(tester, []);
-      sound.complete();
+      sound.complete(true);
       await tester.pump();
       expect(it.calls.confirmed, isEmpty);
       expect(find.textContaining('recording this call'), findsNothing);

@@ -1,8 +1,7 @@
 import 'call_service.dart';
 import 'share_connection.dart';
 
-/// What someone sends. The media server can mark anything as a soundboard, so
-/// [isSoundboard] must never decide whether something is played.
+/// What someone sends.
 typedef SentTrack = ({
   String owner,
   bool isAudio,
