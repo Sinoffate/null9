@@ -1,11 +1,13 @@
 //! Tests the server the way an app uses it: over HTTP and WebSocket.
 
 mod accounts;
+mod activity;
 mod away;
 mod common;
 mod deletion;
 mod files;
 mod invites;
+mod join_sounds;
 mod keys;
 mod live;
 mod log;
@@ -21,14 +23,21 @@ mod priority;
 mod profiles;
 mod reactions;
 mod recording;
+mod security_keys;
 mod setup;
 mod shares;
+mod sound;
 mod spacers;
 mod streams;
+mod talking;
 mod temporary;
+mod themes;
 mod timeouts;
+mod two_factor;
+mod typing;
 mod upload_test;
 mod version;
 mod voice;
+mod voice_state;
 mod watch;
 mod whispers;

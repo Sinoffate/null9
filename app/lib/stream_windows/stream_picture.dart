@@ -9,9 +9,21 @@ import 'stream_windows.dart';
 
 /// A stream inside the app, with the ways to see it larger.
 class StreamPicture extends StatelessWidget {
-  const StreamPicture({super.key, required this.source});
+  const StreamPicture({
+    super.key,
+    required this.source,
+    this.hasHeading = true,
+    this.child,
+  });
 
   final StreamSource source;
+
+  /// Whether the name and the buttons stand above it. Otherwise [StreamButtons] has to be
+  /// somewhere else.
+  final bool hasHeading;
+
+  /// The picture, or what stands in its place, for a page with more to say about it.
+  final Widget? child;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -33,68 +45,97 @@ class StreamPicture extends StatelessWidget {
           ),
         );
       }
-      final hasWindows = windows?.isSupported ?? false;
-      final canGrow = source.waiting == null && source.end == null;
+      final picture = GestureDetector(
+        onDoubleTap: _canGrow(source) ? () => _fill(context, source) : null,
+        child: child ?? StreamView(source: source),
+      );
+      if (!hasHeading) return picture;
       return Column(
         children: [
           Row(
             children: [
               Expanded(
-                child: Text(
-                  "${source.name}'s screen",
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: Text(source.title, overflow: TextOverflow.ellipsis),
               ),
-              if (hasWindows)
-                IconButton(
-                  tooltip: 'Open in its own window',
-                  icon: const Icon(Icons.open_in_new),
-                  onPressed: canGrow ? () => _open(context) : null,
-                ),
-              IconButton(
-                tooltip: 'Full screen',
-                icon: const Icon(Icons.fullscreen),
-                onPressed: canGrow ? () => _fill(context, hasWindows) : null,
-              ),
+              StreamButtons(source: source),
             ],
           ),
-          Expanded(
-            child: GestureDetector(
-              onDoubleTap: canGrow ? () => _fill(context, hasWindows) : null,
-              child: StreamView(source: source),
-            ),
-          ),
+          Expanded(child: picture),
         ],
       );
     },
   );
+}
 
-  void _fill(BuildContext context, bool hasWindows) => hasWindows
-      ? _open(context, isFullScreen: true)
-      : unawaited(_fillPhone(context));
+/// The controls of a stream, and the ways to see it larger. Only the controls are left
+/// while it has a window of its own.
+class StreamButtons extends StatelessWidget {
+  const StreamButtons({super.key, required this.source});
 
-  Future<void> _open(BuildContext context, {bool isFullScreen = false}) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await StreamWindows.maybeOf(context)!
-          .open(source, isFullScreen: isFullScreen);
-    } on PlatformException {
-      messenger.showSnackBar(
-        const SnackBar(content: Text("The window couldn't be opened")),
+  final StreamSource source;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: source.changes,
+    builder: (context, _) {
+      final windows = StreamWindows.maybeOf(context);
+      final canGrow = _canGrow(source);
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ...source.controls(),
+          if (!(windows?.isOpen(source) ?? false)) ...[
+            if (windows?.isSupported ?? false)
+              IconButton(
+                tooltip: 'Open in its own window',
+                icon: const Icon(Icons.open_in_new),
+                onPressed: canGrow ? () => _open(context, source) : null,
+              ),
+            IconButton(
+              tooltip: 'Full screen',
+              icon: const Icon(Icons.fullscreen),
+              onPressed: canGrow ? () => _fill(context, source) : null,
+            ),
+          ],
+        ],
       );
-    }
-  }
+    },
+  );
+}
 
-  Future<void> _fillPhone(BuildContext context) async {
-    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive));
-    try {
-      await Navigator.of(
-        context,
-        rootNavigator: true,
-      ).push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => _Filled(source)));
-    } finally {
-      unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
-    }
+bool _canGrow(StreamSource source) =>
+    source.waiting == null && source.end == null;
+
+void _fill(BuildContext context, StreamSource source) =>
+    StreamWindows.maybeOf(context)?.isSupported ?? false
+    ? _open(context, source, isFullScreen: true)
+    : unawaited(_fillPhone(context, source));
+
+Future<void> _open(
+  BuildContext context,
+  StreamSource source, {
+  bool isFullScreen = false,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await StreamWindows.maybeOf(context)!
+        .open(source, isFullScreen: isFullScreen);
+  } on PlatformException {
+    messenger.showSnackBar(
+      const SnackBar(content: Text("The window couldn't be opened")),
+    );
+  }
+}
+
+Future<void> _fillPhone(BuildContext context, StreamSource source) async {
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive));
+  try {
+    await Navigator.of(
+      context,
+      rootNavigator: true,
+    ).push(PageRouteBuilder<void>(pageBuilder: (_, _, _) => _Filled(source)));
+  } finally {
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   }
 }
 

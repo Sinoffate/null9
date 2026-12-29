@@ -294,6 +294,9 @@ class CallKeyLink implements WhisperHost {
   KeyPhase get phase => _keys.phase;
   String? get reason => _keys.reason;
 
+  /// The key of the Null9 server while there are keys, also without a connection to it.
+  Uint8List? get serverKeyOfCall => _keys.serverKey;
+
   /// Everyone who has the keys, as LiveKit names them.
   Iterable<String> get people => _keys.members.map((member) => member.identity);
 

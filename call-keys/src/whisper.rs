@@ -14,6 +14,10 @@ use crate::{
 /// What a group is for. Each kind has labels of its own, so no key ever fits another.
 struct Labels {
     media: &'static str,
+    /// For a second track that is sent at the same time. No two tracks share a key.
+    sound: Option<&'static str>,
+    /// For what the speaker says to those who only watch.
+    voice: Option<&'static str>,
     person: &'static str,
     /// For the whole group.
     code: Option<&'static str>,
@@ -21,13 +25,20 @@ struct Labels {
 
 static WHISPER: Labels = Labels {
     media: "null9 whisper v1",
+    sound: None,
+    voice: None,
     person: "null9 whisper person code v1",
     code: Some("null9 whisper code v1"),
 };
 
 /// A shared screen, as in `docs/watch-keys.md`. The speaker is the one who shares.
-static SHARE: Labels =
-    Labels { media: "null9 watch v1", person: "null9 watch person code v1", code: None };
+static SHARE: Labels = Labels {
+    media: "null9 watch v1",
+    sound: Some("null9 watch sound v1"),
+    voice: Some("null9 watch voice v1"),
+    person: "null9 watch person code v1",
+    code: None,
+};
 
 /// What the speaker and the listeners of a whisper have in common.
 struct Whisper {
@@ -41,8 +52,20 @@ struct Whisper {
 impl Whisper {
     /// The key for what the speaker sends in this epoch. Nobody else ever sends.
     fn media_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.key(self.labels.media)
+    }
+
+    fn sound_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.key(self.labels.sound.ok_or(Error::NotAllowed)?)
+    }
+
+    fn voice_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.key(self.labels.voice.ok_or(Error::NotAllowed)?)
+    }
+
+    fn key(&self, label: &str) -> Result<Zeroizing<[u8; 32]>, Error> {
         let context = [self.channel.as_bytes(), self.speaker.to_string().as_bytes()].concat();
-        self.group.export(self.labels.media, &context)
+        self.group.export(label, &context)
     }
 
     fn code(&self) -> Result<[u32; 6], Error> {
@@ -230,6 +253,17 @@ impl Whispering {
         self.whisper.media_key()
     }
 
+    /// The key for the sound of a share. A whisper has none.
+    pub fn sound_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.whisper.sound_key()
+    }
+
+    /// The key for the voice of someone who shares. It is never the one of a call. A whisper
+    /// has none.
+    pub fn voice_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.whisper.voice_key()
+    }
+
     /// Six groups of five digits, the same for everyone in this group. A share has none.
     pub fn code(&self) -> Result<[u32; 6], Error> {
         self.whisper.code()
@@ -328,6 +362,17 @@ impl Listening {
     /// The key to decrypt the whisper with.
     pub fn media_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
         self.0.media_key()
+    }
+
+    /// The key for the sound of a share. A whisper has none.
+    pub fn sound_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.0.sound_key()
+    }
+
+    /// The key for the voice of someone who shares. It is never the one of a call. A whisper
+    /// has none.
+    pub fn voice_key(&self) -> Result<Zeroizing<[u8; 32]>, Error> {
+        self.0.voice_key()
     }
 
     /// Six groups of five digits, the same for everyone in this group. A share has none.

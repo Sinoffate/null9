@@ -58,7 +58,8 @@ void main() {
       system: UpdateSystem.windows,
       folder: () async => home,
       downloads: Uri.parse('http://127.0.0.1:${server.port}/'),
-      isSigned: ({required list, required signature}) async => true,
+      isSigned: ({required list, required signature, required isTest}) async =>
+          true,
     ).fetch([const AppVersion(0, 3, 0)], installed: const AppVersion(0, 2, 0));
 
     final other = File('${home.path}\\other.exe')..writeAsStringSync('bad');

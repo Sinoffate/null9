@@ -29,6 +29,11 @@ class ToSdr {
   void Convert(ID3D11Texture2D* picture, int width, int height, Brightness brightness,
                const std::function<void(const Planes&)>& take);
 
+  // The same in two steps, for those who don't need the picture off the graphics card. What
+  // Draw() gives stays until the next one.
+  OnCard Draw(ID3D11Texture2D* picture, int width, int height, Brightness brightness);
+  void Read(const std::function<void(const Planes&)>& take);
+
  private:
   // A picture that is drawn on the graphics card and can then be read here.
   struct Target {
@@ -39,7 +44,8 @@ class ToSdr {
 
   Target MakeTarget(int width, int height);
   void Resize(int width, int height);
-  void Draw(ID3D11PixelShader* shader, ID3D11ShaderResourceView* from, int width, int height,
+  void Prepare();
+  void Fill(ID3D11PixelShader* shader, ID3D11ShaderResourceView* from, int width, int height,
             ID3D11RenderTargetView* const* to, int count);
 
   Microsoft::WRL::ComPtr<ID3D11Device> device_;

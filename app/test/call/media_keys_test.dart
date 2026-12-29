@@ -34,16 +34,21 @@ void main() {
   late MediaKeys keys;
   late int failures;
 
+  /// The slots that everything has switched to, in order.
+  late List<int> used;
+
   /// Runs a test on a clock that only moves when told to.
   void testKeys(String name, Future<void> Function(WidgetTester) body) =>
       testWidgets(name, (tester) async {
         library = _Library();
         failures = 0;
+        used = [];
         keys = MediaKeys(
           me: 'me',
           write: library.write,
           use: library.use,
           onFailed: () => failures++,
+          onUsing: used.add,
         );
         unawaited(keys.place('you', 'you'));
         await body(tester);
@@ -285,6 +290,52 @@ void main() {
       expect(library.keys, {('me', 5): 6});
     });
 
+    testLending('gets the key of the sound together with the other', (
+      tester,
+    ) async {
+      void loadBoth(int epoch) => keys.load(epoch, {
+        'me': _key(epoch + 1),
+        'share': _key(epoch + 201),
+        'sound': _key(epoch + 101),
+      });
+      loadBoth(5);
+      await keys.lend(part, 'share', sound: 'sound');
+      loadBoth(6);
+      await tester.pump(const Duration(seconds: 13));
+      expect(part.said, [
+        'key 5 206 106',
+        'use 5',
+        'key 6 207 107',
+        'use 6',
+        'forget 5',
+      ]);
+      // It is of no use to the library.
+      expect(library.keys.keys, {('me', 6), ('me', 5)});
+      // The next program may not send any.
+      keys.takeBack(part);
+      final next = FakeKeyHolder();
+      await keys.lend(next, 'share');
+      expect(next.said, ['key 6 207', 'use 6']);
+      keys.takeBack(next);
+    });
+
+    testLending('never gets a key that was overwritten meanwhile', (
+      tester,
+    ) async {
+      loadAll(5);
+      await keys.lend(part, 'share');
+      part.said.clear();
+      part.isFrozen = true;
+      loadAll(6);
+      loadAll(7);
+      await tester.pump();
+      unawaited(keys.clear());
+      part.thaw();
+      await tester.pump();
+      expect(part.said.where((one) => one.endsWith(' 0')), isEmpty);
+      expect(part.said, isNot(contains('key 7 0')));
+    });
+
     testLending('follows every change of keys', (tester) async {
       unawaited(keys.lend(part, 'share'));
       await tester.pump();
@@ -330,6 +381,61 @@ void main() {
         'use 0',
         'use null',
       ]);
+    });
+
+    testLending('can pause, and goes on with the newest key', (tester) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      part.said.clear();
+      keys.isLendingPaused = true;
+      expect(part.said, ['use null']);
+      loadAll(1);
+      keys.everyoneHas(1);
+      await tester.pump();
+      expect(part.said, ['use null', 'key 1 202']);
+      keys.isLendingPaused = false;
+      await tester.pump();
+      expect(part.said.last, 'use 1');
+    });
+
+    testLending('starts paused if it has to', (tester) async {
+      keys.isLendingPaused = true;
+      loadAll(0);
+      await keys.lend(part, 'share');
+      expect(part.said, ['key 0 201']);
+      keys.isLendingPaused = false;
+      await tester.pump();
+      expect(part.said.last, 'use 0');
+    });
+
+    testLending('stays silent when the group ends during a pause', (
+      tester,
+    ) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      keys.isLendingPaused = true;
+      unawaited(keys.clear());
+      keys.isLendingPaused = false;
+      await tester.pump();
+      expect(part.said.where((one) => one == 'use 0'), hasLength(1));
+    });
+
+    testLending('says that a key is in use once the program confirmed it', (
+      tester,
+    ) async {
+      loadAll(0);
+      await keys.lend(part, 'share');
+      used.clear();
+      loadAll(1);
+      await tester.pump();
+      part.isFrozen = true;
+      keys.everyoneHas(1);
+      await tester.pump();
+      expect(library.slot, 1);
+      expect(used, isEmpty);
+      part.thaw();
+      await tester.pump();
+      expect(used, [1]);
     });
 
     testLending('says when it has stopped', (tester) async {

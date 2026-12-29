@@ -1,8 +1,9 @@
-"""Tests for version.py and sign.py, with throwaway keys and a stand-in for GitHub.
+"""Tests for version.py, sign.py, test_builds.py and make_test_keys.py, with throwaway keys and a stand-in for GitHub.
 
 Run with the folder that holds the three built files: python3 -I release/test_release.py built
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import sign  # noqa: E402
+import test_builds  # noqa: E402
 import version  # noqa: E402
 
 BUILT = None
@@ -88,9 +90,15 @@ def on_terminal(command, answers, env):
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), output
 
 
+def ed25519():
+    """What to add so that the installed minisign makes the kind of key the app knows."""
+    shown = subprocess.run(["minisign", "-v"], check=True, capture_output=True, text=True).stdout
+    return ["-E"] if int(re.match(r"minisign (\d+)", shown)[1]) >= 2 else []
+
+
 def make_update_key(folder, name):
     code, output = on_terminal(
-        ["minisign", "-G", "-p", str(folder / f"{name}.pub"), "-s", str(folder / f"null9-{name}.key")],
+        ["minisign", "-G", *ed25519(), "-p", str(folder / f"{name}.pub"), "-s", str(folder / f"null9-{name}.key")],
         [("Password: ", PASSWORD), (r"Password \(one more time\): ", PASSWORD)],
         os.environ,
     )
@@ -206,7 +214,7 @@ class SignTest(unittest.TestCase):
                 ("to go on: ", replace),
                 ("to sign it: ", confirm),
                 ("Keystore password for signer #1: ", PASSWORD),
-                ("Password: ", PASSWORD),
+                (r"Password( \([^)]*\.key\))?: ", PASSWORD),
                 ("in the draft release: ", "yes"),
             ],
             env,
@@ -355,6 +363,272 @@ class SignTest(unittest.TestCase):
 
     def test_says_when_the_keys_are_not_connected(self):
         self.assert_refused("Is the drive with the keys connected?", "--keys", str(self.home))
+
+
+FAKE_GH_WRITES = '''#!/usr/bin/env python3
+import json, os, shutil, sys
+from pathlib import Path
+home = Path(os.environ["FAKE_GH"])
+state = json.loads((home / "state.json").read_text())
+args = sys.argv[1:]
+with open(home / "calls", "a") as file:
+    file.write(json.dumps(args) + "\\n")
+def after(flag):
+    return args[args.index(flag) + 1]
+if args[0] == "api":
+    path = args[-1].removeprefix("repos/Sinoffate/null9/")
+    if "-X" in args and after("-X") != "GET":
+        sent = json.loads(sys.stdin.read())
+        if after("-X") == "POST":
+            state["api"][path]["branch_policies"].append(sent)
+        else:
+            state["api"][path] = sent
+        (home / "state.json").write_text(json.dumps(state))
+    else:
+        print(json.dumps(state["api"][path]))
+elif args[:2] == ["secret", "set"]:
+    (home / "secrets").mkdir(exist_ok=True)
+    (home / "secrets" / args[2]).write_text(sys.stdin.read())
+elif args[:2] == ["release", "create"]:
+    (home / "out").mkdir()
+    for file in args[args.index("--notes-file") + 1:]:
+        shutil.copy(file, home / "out")
+elif args[:2] != ["release", "delete"]:
+    sys.exit("unexpected: " + " ".join(args))
+'''
+
+
+class TestBuildsTest(unittest.TestCase):
+    """Makes the test keys as the owner does, then publishes with them as GitHub does."""
+
+    rules = "environments/test-builds/deployment-branch-policies"
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.home)
+        (self.home / "bin").mkdir()
+        (self.home / "bin/gh").write_text(FAKE_GH_WRITES)
+        (self.home / "bin/gh").chmod(0o755)
+        (self.home / "tmp").mkdir()
+        # A copy, because the publish step reads the app's files.
+        shutil.copytree(HERE, self.home / "repo/release", ignore=shutil.ignore_patterns("__pycache__"))
+        keys = self.home / "repo/app/release-keys"
+        keys.mkdir(parents=True)
+        (self.home / "repo/app/pubspec.yaml").write_text("name: null9\nversion: 0.3.0+2\n")
+        (self.home / "repo/app/CHANGELOG.md").write_text(
+            "# Patch notes\n\n## 0.3.0 - Not released yet\n\n### New\n\n- Watch\n  shares.\n")
+        self.built = self.home / "built"
+        self.built.mkdir()
+        for name in FILES:
+            shutil.copy(BUILT / name, self.built)
+        self.set_state({self.rules: {"branch_policies": []}})
+
+    def set_state(self, answers):
+        (self.home / "state.json").write_text(json.dumps({"api": answers}))
+
+    def run_script(self, name, *arguments, **extra):
+        env = {
+            **os.environ, "FAKE_GH": str(self.home), "TMPDIR": str(self.home / "tmp"),
+            "PATH": f"{self.home / 'bin'}:{os.environ['PATH']}", **extra,
+        }
+        return subprocess.run(
+            [sys.executable, "-I", self.home / "repo/release" / name, *arguments],
+            env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        )
+
+    def calls(self, *start):
+        lines = (self.home / "calls").read_text().splitlines()
+        return [call for call in map(json.loads, lines) if call[:len(start)] == list(start)]
+
+    def pretend_minisign(self, version, kind_by_default):
+        """Makes keys of the new kind, marked "SL", unless -E asks for the one the app knows."""
+        file = self.home / "bin/minisign"
+        file.write_text(f"""#!/usr/bin/env python3
+import base64, subprocess, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args == ["-v"]:
+    sys.exit(print("minisign {version}"))
+known = "-E" in args
+if known:
+    args.remove("-E")
+if "-G" in args:
+    args += {ed25519()!r}
+done = subprocess.run([{shutil.which("minisign")!r}, *args]).returncode
+if "-G" in args and not known and {kind_by_default!r} == "SL":
+    public = Path(args[args.index("-p") + 1])
+    comment, key = public.read_text().splitlines()
+    key = base64.b64encode(b"SL" + base64.b64decode(key)[2:]).decode()
+    public.write_text(comment + "\\n" + key + "\\n")
+sys.exit(done)
+""")
+        file.chmod(0o755)
+
+    def test_asks_new_minisign_for_a_key_that_the_app_knows(self):
+        self.pretend_minisign("2.0.1", "SL")
+        self.make_keys()
+
+    def test_stores_nothing_when_the_app_could_not_use_the_key(self):
+        self.pretend_minisign("1.0", "SL")
+        done = self.run_script("make_test_keys.py")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Nothing was stored", done.stderr)
+        self.assertEqual(self.calls("secret"), [])
+
+    def make_keys(self):
+        done = self.run_script("make_test_keys.py")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        public = done.stdout.splitlines()[-1]
+        (self.home / "repo/app/release-keys/test.pub").write_text(
+            f"untrusted comment: test\n{public}\n")
+        secret = {file.name: file.read_text() for file in (self.home / "secrets").iterdir()}
+        for value in secret.values():
+            self.assertNotIn(value.strip().splitlines()[-1], done.stdout + done.stderr)
+        self.assertEqual(list((self.home / "tmp").iterdir()), [], "a key was left behind")
+        return secret
+
+    def publish(self, number, releases, change=None, **secret):
+        old = "# Patch notes\n\n## 0.3.0 - Not released yet\n\n### New\n"
+        self.set_state({
+            "releases?per_page=100": releases,
+            f"compare/0.3.0-test.9...{COMMIT}": change,
+            "releases/tags/0.3.0-test.9": {"body": "- Before."},
+            "contents/app/CHANGELOG.md?ref=0.3.0-test.9": {
+                "content": base64.encodebytes(old.encode()).decode()},
+        })
+        changes = "- A."
+        if change:
+            done = self.run_script("test_builds.py", "notes", str(number), GITHUB_SHA=COMMIT)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            changes = done.stdout
+        return self.run_script(
+            "test_builds.py", "publish", str(number), self.built, GITHUB_SHA=COMMIT,
+            NOTES=changes, **secret)
+
+    @staticmethod
+    def release(tag, prerelease=True):
+        return {"tag_name": tag, "draft": False, "prerelease": prerelease}
+
+    def test_makes_keys_and_publishes_with_them(self):
+        secret = self.make_keys()
+        self.assertEqual(
+            set(secret), {"TEST_UPDATE_KEY", "TEST_ANDROID_KEY", "TEST_ANDROID_PASSWORD"})
+        # As if they were made on Windows.
+        secret["TEST_UPDATE_KEY"] = secret["TEST_UPDATE_KEY"].replace("\n", "\r\n")
+        before = [self.release(f"0.3.0-test.{number}") for number in (9, 8, 7, 6, 5, 10**4)][:5]
+        stable = [self.release("0.2.0", False), self.release("0.2.1-test.1", False),
+                  self.release("0.2.9-rc.1")]
+        change = {
+            "commits": [{"commit": {"message": "First (#1)\n\nMore"}},
+                        {"commit": {"message": "Second (#2)"}}],
+            "files": [{"filename": "server/src/main.rs"}],
+        }
+        done = self.publish(10, before + stable, change, **secret)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = self.home / "out"
+        self.assertEqual(
+            (out / "notes.md").read_text(),
+            "Update your server too, or some of this may not work. "
+            "The server last changed in 0.3.0-test.10.\n\n"
+            "### New\n\n- Watch shares.\n\n"
+            "### All changes\n\n- Second (#2)\n- First (#1)\n")
+        listed = json.loads((out / "null9-update.json").read_text())
+        self.assertEqual(listed["version"], "0.3.0-test.10")
+        for file in listed["files"]:
+            content = (out / file["name"]).read_bytes()
+            self.assertEqual(file["sha256"], hashlib.sha256(content).hexdigest())
+        subprocess.run(
+            ["minisign", "-V", "-p", self.home / "repo/app/release-keys/test.pub", "-m",
+             out / "null9-update.json"], check=True, capture_output=True)
+        shown = subprocess.run(
+            ["apksigner", "verify", "--print-certs", out / "null9-android.apk"],
+            check=True, capture_output=True, text=True).stdout
+        self.assertIn("CN=Null9 test", shown)
+        (create,) = self.calls("release", "create")
+        self.assertIn("--prerelease", create)
+        self.assertEqual(create[2], "0.3.0-test.10")
+        # Only the oldest test version goes, and nothing with another name or mark.
+        self.assertEqual([call[2] for call in self.calls("release", "delete")], ["0.3.0-test.5"])
+        self.assertEqual(list((self.home / "tmp").iterdir()), [], "a key was left behind")
+
+    def test_never_publishes_an_older_one(self):
+        secret = self.make_keys()
+        for number in (8, 9):
+            done = self.publish(number, [self.release("0.3.0-test.9")], **secret)
+            self.assertIn("already out", done.stderr)
+        self.assertEqual(self.calls("release"), [])
+
+    def test_refuses_a_key_that_the_app_does_not_have(self):
+        secret = self.make_keys()
+        shutil.rmtree(self.home / "secrets")
+        self.set_state({self.rules: {"branch_policies": [{"name": "main", "type": "branch"}]}})
+        self.make_keys()
+        done = self.publish(1, [], **secret)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(self.calls("release"), [])
+
+    def test_says_when_a_secret_is_missing(self):
+        done = self.publish(1, [])
+        self.assertIn("The secret TEST_UPDATE_KEY is missing", done.stderr)
+
+    def test_makes_no_key_while_another_branch_could_use_it(self):
+        for rule in ({"name": "*", "type": "branch"}, {"name": "main", "type": "tag"}):
+            self.set_state({self.rules: {"branch_policies": [rule]}})
+            done = self.run_script("make_test_keys.py")
+            self.assertIn("open to more than main", done.stderr)
+        self.assertEqual(self.calls("secret"), [])
+
+    def test_goes_on_saying_when_the_server_changed(self):
+        def notes(number, file, before):
+            change = {"commits": [{"commit": {"message": "A"}}], "files": [{"filename": file}]}
+            return test_builds.notes(f"0.3.0-test.{number}", change, before)
+        self.assertNotIn("server", notes(2, "app/pubspec.yaml", "- A\n"))
+        third = notes(3, "deploy/setup.sh", "- A\n")
+        self.assertTrue(third.startswith("Update your server too"))
+        self.assertIn("changed in 0.3.0-test.3.\n", third)
+        fourth = notes(4, "app/pubspec.yaml", third)
+        self.assertIn("changed in 0.3.0-test.3. If", fourth)
+        self.assertIn("changed in 0.3.0-test.5.\n", notes(5, "server/Cargo.toml", fourth))
+
+    def test_lists_only_what_the_patch_notes_gained(self):
+        old = ("# Patch notes\n\n## 0.3.0 - Not released yet\n\n### New\n\n- Share a screen from\n"
+               "  Windows or Linux. It has no sound yet.\n- Search.\n\n### Known problems\n\n- Slow.\n")
+        new = old.replace(" It has no sound yet.", "").replace("- Search.", "- Draw on\n  a screen.\n- Search.")
+        new = new.replace("- Slow.", "- Slow.\n- No calls on a train.")
+        self.assertEqual(test_builds.new_items(old, new), {
+            "New": ["Draw on a screen."], "Known problems": ["No calls on a train."]})
+        self.assertEqual(test_builds.new_items(old, old.replace("Not released yet", "2027-01-31")), {})
+
+    def test_refuses_to_go_on_without_notes(self):
+        for command in (["stamp", "57"], ["publish", "57", self.built]):
+            done = self.run_script("test_builds.py", *command, GITHUB_SHA=COMMIT)
+            self.assertIn("NOTES is empty", done.stderr)
+        self.assertIn("version: 0.3.0+2", (self.home / "repo/app/pubspec.yaml").read_text())
+
+    def test_names_the_next_version(self):
+        def name(heading, version="0.3.0", number="57"):
+            return test_builds.next_version(
+                f"version: {version}+2\n", f"# Patch notes\n\n## {version} - {heading}\n", number)
+        self.assertEqual(name("Not released yet"), "0.3.0-test.57")
+        self.assertEqual(name("2027-01-31"), "0.3.1-test.57")
+        self.assertEqual(name("2027-01-31", "0.9.9"), "0.9.10-test.57")
+        for bad in ("0", "100000"):
+            with self.assertRaises(version.VersionError):
+                name("Not released yet", number=bad)
+
+    def test_stamps_the_app_as_the_updater_reads_it(self):
+        name, pubspec, changelog = test_builds.stamped(
+            "name: null9\nversion: 0.3.0+2\n",
+            "# Patch notes\n\n## 0.3.0 - Not released yet\n\n- A.\n", "57", "2026-12-27", "### New\n\n- B.\n")
+        self.assertEqual(pubspec, "name: null9\nversion: 0.3.0-test.57+57\n")
+        self.assertTrue(changelog.startswith(
+            "# Patch notes\n\n## 0.3.0-test.57 - 2026-12-27\n\n### New\n\n- B.\n\nThis is a test version."))
+        self.assertTrue(changelog.endswith("\n\n## 0.3.0 - Not released yet\n\n- A.\n"))
+
+    def test_a_release_can_never_be_stamped(self):
+        """sign.py takes only stable names, so a test build can't become a release."""
+        self.assertIsNone(sign.TAG.fullmatch("0.3.0-test.57"))
+        self.assertIsNone(test_builds.TEST.fullmatch("0.3.0"))
 
 
 class VersionTest(unittest.TestCase):

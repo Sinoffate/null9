@@ -4,6 +4,8 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "stream_windows.h"
+#include "tray.h"
+#include "window_memory.h"
 
 struct _MyApplication {
   GtkApplication parent_instance;
@@ -18,14 +20,17 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
   gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
-// Brings the window to the front, for when a notification was clicked.
 static void window_call_cb(FlMethodChannel* channel, FlMethodCall* call,
                            gpointer window) {
   g_autoptr(FlMethodResponse) response = nullptr;
   if (strcmp(fl_method_call_get_name(call), "raise") == 0) {
-    gtk_window_present(GTK_WINDOW(window));
+    // For when a notification was clicked.
+    tray_open(GTK_WINDOW(window));
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else {
+    response = tray_answer(GTK_WINDOW(window), call);
+  }
+  if (response == nullptr) {
     response = FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
   }
   fl_method_call_respond(call, response, nullptr);
@@ -38,6 +43,8 @@ static void my_application_activate(GApplication* application) {
   GtkWindow* window =
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   gtk_window_set_default_size(window, 1280, 720);
+  window_memory_start(window);
+  tray_start(window);
 
   // If you want to use a header bar, uncomment the following lines.
   // Header bars are commonly used in GNOME based desktop environments and
@@ -91,6 +98,11 @@ static gboolean my_application_local_command_line(GApplication* application,
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
 
+  if (tray_open_other()) {
+    *exit_status = 0;
+    return TRUE;
+  }
+
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
     g_warning("Failed to register: %s", error->message);
@@ -115,9 +127,9 @@ static void my_application_startup(GApplication* application) {
 
 // Implements GApplication::shutdown.
 static void my_application_shutdown(GApplication* application) {
-  // MyApplication* self = MY_APPLICATION(object);
-
-  // Perform any actions required at application shutdown.
+  // Only the app's own window is in this list, and not if it is already closed.
+  GList* windows = gtk_application_get_windows(GTK_APPLICATION(application));
+  if (windows != nullptr) window_memory_stop(GTK_WINDOW(windows->data));
 
   G_APPLICATION_CLASS(my_application_parent_class)->shutdown(application);
 }

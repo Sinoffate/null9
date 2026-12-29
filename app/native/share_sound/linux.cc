@@ -56,14 +56,7 @@ class PulseSound : public ShareSound {
       return;
     // Nothing below runs any more after this.
     pa_threaded_mainloop_stop(loop_);
-    for (const auto& recording : recordings_)
-      Close(recording.second);
-    if (context_ != nullptr) {
-      pa_context_set_state_callback(context_, nullptr, nullptr);
-      pa_context_set_subscribe_callback(context_, nullptr, nullptr);
-      pa_context_disconnect(context_);
-      pa_context_unref(context_);
-    }
+    Disconnect();
     pa_threaded_mainloop_free(loop_);
   }
 
@@ -71,26 +64,13 @@ class PulseSound : public ShareSound {
     loop_ = pa_threaded_mainloop_new();
     if (loop_ == nullptr)
       return false;
-    context_ = pa_context_new(pa_threaded_mainloop_get_api(loop_), "Null9");
-    if (context_ == nullptr)
+    if (!Connect() || pa_threaded_mainloop_start(loop_) < 0)
       return false;
-    pa_context_set_state_callback(context_, OnState, this);
-    if (pa_context_connect(context_, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) <
-            0 ||
-        pa_threaded_mainloop_start(loop_) < 0) {
-      return false;
-    }
     pa_threaded_mainloop_lock(loop_);
     pa_context_state_t state;
     while (PA_CONTEXT_IS_GOOD(state = pa_context_get_state(context_)) &&
            state != PA_CONTEXT_READY) {
       pa_threaded_mainloop_wait(loop_);
-    }
-    if (state == PA_CONTEXT_READY) {
-      pa_context_set_subscribe_callback(context_, OnEvent, this);
-      Done(pa_context_subscribe(context_, PA_SUBSCRIPTION_MASK_SINK_INPUT,
-                                nullptr, nullptr));
-      Look();
     }
     pa_threaded_mainloop_unlock(loop_);
     return state == PA_CONTEXT_READY;
@@ -102,8 +82,67 @@ class PulseSound : public ShareSound {
       pa_operation_unref(operation);
   }
 
-  static void OnState(pa_context*, void* self) {
-    pa_threaded_mainloop_signal(static_cast<PulseSound*>(self)->loop_, 0);
+  bool Connect() {
+    context_ = pa_context_new(pa_threaded_mainloop_get_api(loop_), "Null9");
+    if (context_ == nullptr)
+      return false;
+    pa_context_set_state_callback(context_, OnState, this);
+    return pa_context_connect(context_, nullptr, PA_CONTEXT_NOAUTOSPAWN,
+                              nullptr) >= 0;
+  }
+
+  void Disconnect() {
+    while (!recordings_.empty())
+      End(recordings_.begin()->first);
+    seen_.clear();
+    unknown_.clear();
+    if (context_ == nullptr)
+      return;
+    pa_context_set_state_callback(context_, nullptr, nullptr);
+    pa_context_set_subscribe_callback(context_, nullptr, nullptr);
+    pa_context_disconnect(context_);
+    pa_context_unref(context_);
+    context_ = nullptr;
+  }
+
+  static void OnState(pa_context* context, void* data) {
+    auto* self = static_cast<PulseSound*>(data);
+    const pa_context_state_t state = pa_context_get_state(context);
+    if (state == PA_CONTEXT_READY) {
+      pa_context_set_subscribe_callback(context, OnEvent, self);
+      Done(pa_context_subscribe(context, PA_SUBSCRIPTION_MASK_SINK_INPUT,
+                                nullptr, nullptr));
+      self->Look();
+    } else if (!PA_CONTEXT_IS_GOOD(state)) {
+      self->TryLater();
+    }
+    pa_threaded_mainloop_signal(self->loop_, 0);
+  }
+
+  // Not at once, because what failed can go on failing.
+  void TryLater() {
+    if (later_ != nullptr)
+      return;
+    timeval time;
+    pa_timeval_add(pa_gettimeofday(&time), PA_USEC_PER_SEC);
+    pa_mainloop_api* api = pa_threaded_mainloop_get_api(loop_);
+    later_ = api->time_new(api, &time, OnLater, this);
+  }
+
+  static void OnLater(pa_mainloop_api* api, pa_time_event* event,
+                      const timeval*, void* data) {
+    auto* self = static_cast<PulseSound*>(data);
+    api->time_free(event);
+    self->later_ = nullptr;
+    if (self->context_ != nullptr &&
+        PA_CONTEXT_IS_GOOD(pa_context_get_state(self->context_))) {
+      self->Look();
+      return;
+    }
+    // The sound server has stopped. It usually starts again.
+    self->Disconnect();
+    if (!self->Connect())
+      self->TryLater();
   }
 
   static void OnEvent(pa_context*, pa_subscription_event_type_t, uint32_t,
@@ -186,7 +225,7 @@ class PulseSound : public ShareSound {
       return;
     auto* self = static_cast<PulseSound*>(data);
     self->End(pa_stream_get_monitor_stream(stream));
-    self->Look();
+    self->TryLater();
   }
 
   static void OnSound(pa_stream* stream, size_t, void* data) {
@@ -236,6 +275,7 @@ class PulseSound : public ShareSound {
   Mixer mixer_;
   pa_threaded_mainloop* loop_ = nullptr;
   pa_context* context_ = nullptr;
+  pa_time_event* later_ = nullptr;
   // By the number that the sound server gives to each thing that plays.
   std::map<uint32_t, pa_stream*> recordings_;
   std::set<uint32_t> seen_;

@@ -16,6 +16,19 @@ List<Release> newerThan(AppVersion installed, List<Release> releases) => [
     if (release.version.compareTo(installed) > 0) release,
 ];
 
+/// The stable version that someone who leaves the test versions can go back to, or null.
+///
+/// Never older than the newest one that came out before the [installed] test version was
+/// built, which is in the notes that came with it. Otherwise someone who controls the
+/// releases could lead people back to an old version with known holes.
+AppVersion? oldestToGoBackTo(List<Release> installed) {
+  if (!installed.first.version.isTest) return null;
+  for (final release in installed) {
+    if (!release.version.isTest && release.isReleased) return release.version;
+  }
+  return null;
+}
+
 /// Looks for a new version when the app starts, only for people who said yes.
 class UpdateChecks extends ChangeNotifier {
   UpdateChecks(
@@ -26,7 +39,9 @@ class UpdateChecks extends ChangeNotifier {
 
   static const _isOnName = 'updates.checkAtStart';
   static const _lastName = 'updates.lastCheck';
+  static const _testsName = 'updates.testVersions';
   static const _pause = Duration(days: 1);
+  static const _testPause = Duration(hours: 1);
 
   final Settings _settings;
   final ReleaseSource _source;
@@ -48,6 +63,20 @@ class UpdateChecks extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether to offer test versions too. Until the person chooses, only a test version
+  /// does, so nobody with a stable one gets them unasked.
+  bool getsTests(AppVersion installed) =>
+      _settings.choice<bool>(_testsName) ?? installed.isTest;
+
+  void chooseTests(bool getsTests) {
+    _settings.setChoice(_testsName, getsTests);
+    // They may be of the other kind.
+    found = const [];
+    latest = null;
+    hasNews = false;
+    notifyListeners();
+  }
+
   /// The versions newer than this one that a check at start found, newest first.
   List<Release> found = const [];
 
@@ -64,15 +93,18 @@ class UpdateChecks extends ChangeNotifier {
     await start();
   }
 
-  /// Asks GitHub, unless the person did not say yes or it did so within a day.
+  /// Asks GitHub, unless the person did not say yes or it did so a short
+  /// while ago: a day, or an hour for test versions, which come out more often.
   Future<void> start() async {
     if (isOn != true) return;
+    final installed = (await loadPatchNotes()).first.version;
+    final pause = getsTests(installed) ? _testPause : _pause;
     final now = _now();
     final last = _settings.choice<int>(_lastName);
     if (last != null) {
       final since = now.difference(DateTime.fromMillisecondsSinceEpoch(last));
       // A time in the future means that the clock was wrong.
-      if (!since.isNegative && since < _pause) return;
+      if (!since.isNegative && since < pause) return;
     }
     // Before the request, so that failures count towards the limit too.
     _settings.setChoice(_lastName, now.millisecondsSinceEpoch);
@@ -89,8 +121,12 @@ class UpdateChecks extends ChangeNotifier {
   /// Asks GitHub now, because the person wants to know. Throws an
   /// [UpdateCheckException] with the reason if that does not work out.
   Future<void> look({AppVersion? downTo}) async {
-    final releases = await _source.fetch(downTo: downTo);
-    found = newerThan((await loadPatchNotes()).first.version, releases);
+    final installed = (await loadPatchNotes()).first.version;
+    final withTests = getsTests(installed);
+    final releases = await _source.fetch(downTo: downTo, withTests: withTests);
+    // The person may have changed their mind meanwhile.
+    if (withTests != getsTests(installed)) return;
+    found = newerThan(installed, releases);
     latest = releases;
     notifyListeners();
   }

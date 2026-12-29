@@ -1,0 +1,69 @@
+name: Hardware share
+
+on:
+  pull_request:
+    paths: ["app/native/hw_share/**", ".github/workflows/hw-share.yml"]
+  push:
+    branches: [main]
+    paths: ["app/native/hw_share/**", ".github/workflows/hw-share.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run before it.
+concurrency:
+  group: hw-share-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake -S app/native/hw_share -B out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build out --config Release
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hw-share-test
+          path: out/Release/hw-share-test.exe
+          if-no-files-found: error
+          retention-days: 90
+      # This machine has no graphics card, so it tests with Windows' own encoder.
+      - name: Test
+        run: out/Release/hw-share-test.exe
+
+  linux:
+    # The oldest that we build for, so that the test program runs on newer ones too.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install what the test needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg libva-dev libva-drm2
+      - name: Build
+        run: |
+          cmake -S app/native/hw_share -B out -DCMAKE_BUILD_TYPE=Release
+          cmake --build out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hw-share-test-linux
+          path: out/hw-share-test
+          if-no-files-found: error
+          retention-days: 90
+      # This machine has no graphics card, so it tests with a made-up driver.
+      - name: Test
+        run: |
+          ctest --test-dir out --output-on-failure
+          out/hw-share-test

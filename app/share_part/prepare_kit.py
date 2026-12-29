@@ -3,6 +3,7 @@
 
 - LiveKit's Rust kit, and the encryption for the connection from OBS, each with our small
   patch from patches/.
+- For Windows, NVIDIA's description of its driver's functions.
 - The WebRTC library. Without this, the kit's own build downloads it unchecked.
 
 Run it before the first build, and after a change here or in patches/.
@@ -10,11 +11,14 @@ Run it before the first build, and after a change here or in patches/.
 
 import hashlib
 import io
+import platform
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -31,16 +35,45 @@ CRATES = {
 
 # The version that webrtc-sys names in WEBRTC_TAG, as downloaded on 2026-12-27.
 WEBRTC_TAG = "webrtc-a6e4448"
-WEBRTC_URL = (
-    "https://github.com/livekit/rust-sdks/releases/download/"
-    f"{WEBRTC_TAG}/webrtc-linux-x64-release.zip"
+WEBRTC_URL = f"https://github.com/livekit/rust-sdks/releases/download/{WEBRTC_TAG}"
+WEBRTC = {
+    "Linux": (
+        "linux-x64-release",
+        "f132b5744dc5b3d0a4a5cf5e06b8331a0a71fc955e73901cacb9f0ca027031fa",
+    ),
+    "Windows": (
+        "win-x64-release",
+        "464c2aff2ff84f78e08c205a21cff82ef093a2532cf0bd800bb34347a0f0360c",
+    ),
+}
+
+
+# NVIDIA's header, under the MIT licence, as FFmpeg keeps it. The same as in
+# ../native/hw_share/CMakeLists.txt, where a comment says more.
+NVENC_URL = (
+    "https://raw.githubusercontent.com/FFmpeg/nv-codec-headers/n12.0.16.1/"
+    "include/ffnvcodec/nvEncodeAPI.h"
 )
-WEBRTC_SHA256 = "f132b5744dc5b3d0a4a5cf5e06b8331a0a71fc955e73901cacb9f0ca027031fa"
+NVENC_SHA256 = "808db2a21232839ee8a6057601f1964e90b20385f6dbf080f3cd33f6470c66c4"
+
+
+def fetch(url: str) -> bytes:
+    """Tries again when the server is busy, as GitHub's now and then is."""
+    for wait in (5, 20, 60):
+        try:
+            with urllib.request.urlopen(url, timeout=300) as answer:
+                return answer.read()
+        except urllib.error.HTTPError as error:
+            if error.code < 500:
+                raise
+            print(f"{url} answers {error.code}. Trying again in {wait} s.")
+        time.sleep(wait)
+    with urllib.request.urlopen(url, timeout=300) as answer:
+        return answer.read()
 
 
 def download(url: str, sha256: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=300) as answer:
-        data = answer.read()
+    data = fetch(url)
     found = hashlib.sha256(data).hexdigest()
     if found != sha256:
         sys.exit(f"{url} has the hash {found}, not {sha256}.")
@@ -83,15 +116,26 @@ def get_crate(name: str, version: str, sha256: str) -> None:
 def main() -> None:
     KIT.mkdir(exist_ok=True)
 
+    webrtc, webrtc_sha256 = WEBRTC[platform.system()]
+
     def fill_webrtc(folder: Path) -> Path:
-        data = download(WEBRTC_URL, WEBRTC_SHA256)
+        data = download(f"{WEBRTC_URL}/webrtc-{webrtc}.zip", webrtc_sha256)
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             archive.extractall(folder)
-        return folder / "linux-x64-release"
+        return folder / webrtc
 
     for name, (version, sha256) in CRATES.items():
         get_crate(name, version, sha256)
-    replace("webrtc", WEBRTC_SHA256, fill_webrtc)
+    replace("webrtc", webrtc_sha256, fill_webrtc)
+
+    def fill_nvenc(folder: Path) -> Path:
+        target = folder / "nvenc"
+        target.mkdir()
+        (target / "nvEncodeAPI.h").write_bytes(download(NVENC_URL, NVENC_SHA256))
+        return target
+
+    if platform.system() == "Windows":
+        replace("nvenc", NVENC_SHA256, fill_nvenc)
 
 
 if __name__ == "__main__":

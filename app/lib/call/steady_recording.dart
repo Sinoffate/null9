@@ -48,6 +48,11 @@ class SteadyRecording {
     rtc.MediaStream stream,
     rtc.RTCPeerConnection? connection,
   ) async {
+    // WebRTC only counts an open track, and would go on recording without any if one goes
+    // away while it is open.
+    for (final track in stream.getTracks()) {
+      track.enabled = false;
+    }
     await connection?.dispose();
     for (final track in stream.getTracks()) {
       await track.stop();

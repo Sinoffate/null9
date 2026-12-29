@@ -104,7 +104,7 @@ class _PeopleSidebarState extends State<PeopleSidebar> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 4, 0),
+                    padding: const EdgeInsets.fromLTRB(8, 4, 4, 0),
                     child: Row(
                       children: [
                         Expanded(

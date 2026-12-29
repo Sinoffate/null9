@@ -1,7 +1,7 @@
 //! Takes the stream of one OBS on this computer, and gives its frames on.
 
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -18,6 +18,8 @@ use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig}
 
 use super::door::{self, Refusal, Request, Tries};
 use super::h264::{Frame, Rebuilder};
+use super::sound::Decoder;
+use crate::process;
 use crate::protocol::{Password, Problem, Why};
 
 /// How long OBS may be gone. It connects again by itself when it lost the connection.
@@ -42,6 +44,8 @@ pub enum News {
         /// On OBS's own clock, in microseconds.
         time: i64,
     },
+    /// 48,000 times a second one number for each of two sides.
+    Sound(Vec<i16>),
     Problem(Problem),
 }
 
@@ -62,7 +66,7 @@ impl Drop for Stream {
 /// Waits for OBS, and takes its stream until that has ended.
 pub fn run(port: u16, password: &Password, tell: Tell) -> Why {
     // Nothing outside this computer can reach this address.
-    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)) else {
+    let Ok(listener) = process::listen(port) else {
         return Why::PortTaken;
     };
     if listener.set_nonblocking(true).is_err() {
@@ -129,6 +133,9 @@ pub fn run(port: u16, password: &Password, tell: Tell) -> Why {
                 {
                     tell(News::Problem(Problem::Password));
                 }
+                if refusal == Refusal::OtherService {
+                    tell(News::Problem(Problem::Service));
+                }
                 door::answer(&mut obs, Err(refusal));
             }
         }
@@ -191,6 +198,7 @@ fn take(
 ) -> Result<(), str0m::RtcError> {
     let start = Instant::now();
     let mut pictures = Pictures::new(start);
+    let mut decoder = Decoder::new();
     let mut has_connected = false;
     let mut buffer = [0; LONGEST_PACKET];
     while !stop.load(Relaxed) && (has_connected || start.elapsed() < CONNECTING) {
@@ -207,6 +215,12 @@ fn take(
                     Event::IceConnectionStateChange(IceConnectionState::Disconnected) => break,
                     Event::MediaData(data) if data.params.spec().codec == Codec::H264 => {
                         pictures.take(&data, tell);
+                    }
+                    Event::MediaData(data) if data.params.spec().codec == Codec::Opus => {
+                        let decoded = decoder.as_mut().and_then(|d| d.decode(&data.data));
+                        if let Some(samples) = decoded {
+                            tell(News::Sound(samples));
+                        }
                     }
                     _ => {}
                 }

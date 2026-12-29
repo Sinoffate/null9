@@ -8,7 +8,9 @@
 pub mod capture;
 pub mod checks;
 pub mod obs;
+pub mod previews;
 mod process;
 pub mod protocol;
+mod recorder;
 pub mod run;
 pub mod share;

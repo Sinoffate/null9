@@ -161,7 +161,7 @@ void main() {
       board.setVolume(sound, 0.5);
       await board.press(board.sounds.single);
       expect(board.playing?.id, sound.id);
-      expect(calls.sound, files.sound);
+      expect(calls.playedSound, files.sound);
       expect(calls.soundVolume, 0.5);
       expect(player.played.single.samples.first, 50);
       expect(player.played.single.speakerId, 's2');
@@ -192,7 +192,7 @@ void main() {
         isDeafened: true,
       );
       await board.press(sound);
-      expect(calls.sound, isNotNull);
+      expect(calls.playedSound, isNotNull);
       expect(player.played, isEmpty);
     });
 
@@ -217,7 +217,7 @@ void main() {
           ),
         ),
       );
-      expect(calls.sound, isNull);
+      expect(calls.playedSound, isNull);
       expect(board.playing, isNull);
     });
   });
@@ -250,7 +250,7 @@ void main() {
     final trying = board.tryOut(sound);
     await pumpEventQueue();
     expect(board.trying, sound);
-    expect(calls.sound, isNull);
+    expect(calls.playedSound, isNull);
     player.played.single.stop();
     await trying;
     expect(board.trying, isNull);

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import 'phone_tones.dart';
 import 'pulse_audio.dart';
 import 'tones.dart';
 import 'windows_audio.dart';
@@ -16,8 +17,12 @@ abstract interface class SoundPlayer {
   static SoundPlayer? forThisSystem() =>
       Platform.isLinux || Platform.isWindows ? const _SystemPlayer() : null;
 
-  /// Plays [samples], one channel at [toneRate], on the speaker that the call calls [speakerId], or on the system's own
-  /// choice if that is null or gone. Never throws: a missing sound must not break a call.
+  /// Also plays on phones, for what other people want heard.
+  static SoundPlayer forJoinSounds() =>
+      Platform.isAndroid ? const _PhonePlayer() : const _SystemPlayer();
+
+  /// Plays [samples], one channel at [toneRate], on the speaker that the call
+  /// calls [speakerId], or on the system's own choice if that is null or gone. Never throws: a missing sound must not break a call.
   Future<void> play(Int16List samples, {String? speakerId});
 
   /// Plays one channel of 16-bit samples at [toneRate], in the same way. The system shows
@@ -41,7 +46,7 @@ class _SystemPlayer implements SoundPlayer {
 
   @override
   Future<void> play(Int16List samples, {String? speakerId}) =>
-      start(samples, name: 'Mute and unmute', speakerId: speakerId).done;
+      start(samples, name: 'Call sounds', speakerId: speakerId).done;
 
   @override
   SoundPlayback start(
@@ -89,5 +94,37 @@ class _SystemPlayback implements SoundPlayback {
     } on Object {
       // There is no speaker, or no sound system.
     }
+  }
+}
+
+/// A phone plays one sound at a time, wherever the call is heard.
+class _PhonePlayer implements SoundPlayer {
+  const _PhonePlayer();
+
+  @override
+  Future<void> play(Int16List samples, {String? speakerId}) =>
+      start(samples, name: '').done;
+
+  @override
+  SoundPlayback start(
+    Int16List samples, {
+    required String name,
+    String? speakerId,
+  }) => _PhonePlayback(samples);
+}
+
+class _PhonePlayback implements SoundPlayback {
+  _PhonePlayback(Int16List samples) {
+    done = playOnPhone(samples).whenComplete(() => _isOver = true);
+  }
+
+  bool _isOver = false;
+
+  @override
+  late final Future<void> done;
+
+  @override
+  void stop() {
+    if (!_isOver) unawaited(stopOnPhone());
   }
 }

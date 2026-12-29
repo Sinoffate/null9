@@ -269,6 +269,9 @@ fn keys_come_from_the_agreed_labels() {
     };
     let context = [channel.as_bytes(), speaker.to_string().as_bytes()].concat();
     assert_eq!(whisper.media_key().unwrap().to_vec(), export("null9 whisper v1", &context, 32));
+    // Only a share has sound and a voice besides what it is for.
+    assert_eq!(whisper.sound_key().err(), Some(Error::NotAllowed));
+    assert_eq!(whisper.voice_key().err(), Some(Error::NotAllowed));
     let code = export("null9 whisper code v1", b"", 30);
     let first = code[..5].iter().fold(0, |number, byte| number * 256 + u64::from(*byte));
     assert_eq!(u64::from(whisper.code().unwrap()[0]), first % 100_000);
@@ -308,6 +311,18 @@ fn keys_of_a_share_come_from_labels_of_their_own() {
     assert_eq!(share.media_key().unwrap().to_vec(), key);
     assert_eq!(watching.media_key().unwrap().to_vec(), key);
     assert_ne!(export("null9 whisper v1", &context, 32), key);
+
+    // The sound goes out at the same time as the picture, so it never has the same key.
+    let sound = export("null9 watch sound v1", &context, 32);
+    assert_ne!(sound, key);
+    assert_eq!(share.sound_key().unwrap().to_vec(), sound);
+    assert_eq!(watching.sound_key().unwrap().to_vec(), sound);
+
+    // The same goes for the voice of the one who shares.
+    let voice = export("null9 watch voice v1", &context, 32);
+    assert!(voice != key && voice != sound);
+    assert_eq!(share.voice_key().unwrap().to_vec(), voice);
+    assert_eq!(watching.voice_key().unwrap().to_vec(), voice);
 
     // Both see the same code for the two of them, and none for themselves or a stranger.
     let code = share.person_code(viewer.identity()).unwrap();

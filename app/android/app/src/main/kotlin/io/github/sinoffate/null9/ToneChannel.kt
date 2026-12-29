@@ -9,9 +9,15 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
-/** Plays the short sounds that the Dart code makes, as part of the call. */
+/**
+ * Plays the sounds that the Dart code makes or loads, as part of the call. One at a time, but
+ * nothing ends or replaces one that has to be heard to its end.
+ */
 class ToneChannel(messenger: BinaryMessenger) {
     private val main = Handler(Looper.getMainLooper())
+
+    /** Ends the sound that is playing and answers the Dart code. */
+    private var finish: Runnable? = null
 
     init {
         MethodChannel(messenger, "null9/tones").setMethodCallHandler(::onCall)
@@ -19,10 +25,29 @@ class ToneChannel(messenger: BinaryMessenger) {
 
     private fun onCall(call: MethodCall, result: MethodChannel.Result) {
         val samples = call.arguments as? ByteArray
-        if (call.method != "play" || samples == null) {
-            result.notImplemented()
-            return
+        when {
+            call.method == "stop" -> {
+                end()
+                result.success(null)
+            }
+            call.method == "play" && samples != null -> {
+                end()
+                play(samples, result, canEnd = true)
+            }
+            call.method == "playToEnd" && samples != null ->
+                play(samples, result, canEnd = false)
+            else -> result.notImplemented()
         }
+    }
+
+    private fun end() {
+        finish?.let {
+            main.removeCallbacks(it)
+            it.run()
+        }
+    }
+
+    private fun play(samples: ByteArray, result: MethodChannel.Result, canEnd: Boolean) {
         val track = try {
             start(samples)
         } catch (error: RuntimeException) {
@@ -30,10 +55,13 @@ class ToneChannel(messenger: BinaryMessenger) {
             result.error("failed", null, null)
             return
         }
-        main.postDelayed({
+        val done = Runnable {
+            if (canEnd) finish = null
             track.release()
             result.success(null)
-        }, samples.size * 1000L / (RATE * BYTES) + LATENCY)
+        }
+        if (canEnd) finish = done
+        main.postDelayed(done, samples.size * 1000L / (RATE * BYTES) + LATENCY)
     }
 
     private fun start(samples: ByteArray): AudioTrack {

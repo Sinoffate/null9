@@ -3,25 +3,182 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_details.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/recording_agreement.dart';
 import 'package:null9/call/share_support.dart';
+import 'package:null9/call/stream_details.dart';
+import 'package:null9/call/streaming.dart';
+import 'package:null9/call/viewer_voice.dart';
+import 'package:null9/call/voice_sound.dart';
+import 'package:null9/call/watching.dart';
 import 'package:null9/call/whispers.dart';
+
+/// Remembers what the person asked for, and shows what a test says.
+class FakeWatching implements Watching {
+  @override
+  final ValueNotifier<WatchState> state = ValueNotifier(const WatchState());
+
+  WatchServer? server;
+
+  /// What was asked for, such as `watch channel person`.
+  final asked = <String>[];
+  String? code;
+  final takenOutBy = <String>{};
+
+  @override
+  void use(WatchServer? server) => this.server = server;
+  @override
+  void watch(String channelId, String userId, {String? streamId}) =>
+      asked.add(['watch', channelId, userId, ?streamId].join(' '));
+  @override
+  bool canWatch(String channelId, String userId) =>
+      !takenOutBy.contains(userId) &&
+      (server?.sharesOf(channelId, userId).isNotEmpty ?? false);
+  @override
+  bool canWatchStream(String channelId, String streamId) =>
+      server?.streamsIn(channelId).containsKey(streamId) ?? false;
+  @override
+  void tryAgain(WatchedShare share) => asked.add('try again ${share.id}');
+  @override
+  void watchAnyway(WatchedShare share) => asked.add('anyway ${share.id}');
+  @override
+  void close(WatchedShare share) => asked.add('close ${share.id}');
+  int? preferred;
+  @override
+  void prefer(WatchedShare? share) => preferred = share?.id;
+  @override
+  Widget pictureOf(WatchedShare share) => Text('picture ${share.id}');
+
+  StreamDetails? details;
+  @override
+  Stream<StreamDetails?> detailsOf(WatchedShare share) => Stream.value(details);
+  @override
+  void setVolume(WatchedShare share, double volume) =>
+      asked.add('volume ${share.id} $volume');
+  @override
+  void answer(ShareDevice device, {required bool mayWatch}) =>
+      asked.add('answer ${device.identity} $mayWatch');
+  @override
+  void takeOut(String userId) => asked.add('take out $userId');
+  @override
+  String? personCode(ShareDevice device) => code;
+}
+
+/// Starts streams that nobody can see.
+class FakeStreaming implements Streaming {
+  @override
+  final ValueNotifier<StreamState> state = ValueNotifier(const StreamState());
+
+  /// Set to have the person choose nothing.
+  bool choosesNothing = false;
+  ShareLimits? limits;
+  final started = <(ShareSource, int, int?, int?)>[];
+  bool? withSound;
+  int stops = 0;
+  EncoderChoice? encoder;
+
+  @override
+  Future<void> start(
+    ShareSource source, {
+    required StreamServer server,
+    required int frameRate,
+    int? height,
+    int? maxKbps,
+    EncoderChoice encoder = const EncoderChoice(),
+    bool withSound = false,
+  }) async {
+    this.encoder = encoder;
+    this.withSound = withSound;
+    started.add((source, frameRate, height, maxKbps));
+    if (choosesNothing) return;
+    state.value = StreamState(
+      phase: StreamPhase.starting,
+      channelId: server.channelId,
+    );
+    final StreamPlace place;
+    try {
+      place = await server.begin();
+    } catch (_) {
+      state.value = const StreamState();
+      rethrow;
+    }
+    state.value = StreamState(
+      phase: StreamPhase.live,
+      channelId: server.channelId,
+      streamId: place.id,
+      isEncrypted: true,
+      encoder: encoder.encoder == ShareEncoder.automatic
+          ? null
+          : encoder.encoder,
+      hasSound: withSound,
+    );
+  }
+
+  /// Set where the person can see what they stream.
+  @override
+  Widget? preview;
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    state.value = const StreamState();
+  }
+
+  @override
+  Future<void> limit(ShareLimits limits) async => this.limits = limits;
+}
+
+/// Lets nobody hear anything.
+class FakeViewerVoice implements ViewerVoice {
+  @override
+  final ValueNotifier<ViewerVoiceState> state = ValueNotifier(
+    const ViewerVoiceState(),
+  );
+  @override
+  bool canTurnOn = true;
+  CallException? error;
+  @override
+  Future<void> turnOn() async {
+    if (error case final error?) throw error;
+    state.value = const ViewerVoiceState(isOn: true, isReady: true);
+  }
+
+  @override
+  void turnOff([String? why]) => state.value = ViewerVoiceState(notice: why);
+}
 
 /// A call with no sound, pictures or network.
 class FakeCallService implements CallService {
   FakeCallService({
-    this.shareSupport = const ShareSupport(screens: true, windows: true),
+    this.shareSupport = const ShareSupport(
+      screens: true,
+      windows: true,
+      sound: true,
+    ),
   });
+
+  @override
+  final FakeStreaming streaming = FakeStreaming();
+
+  @override
+  final FakeViewerVoice viewerVoice = FakeViewerVoice();
 
   @override
   final ValueNotifier<CallState> state = ValueNotifier(const CallState());
 
   @override
+  final ValueNotifier<CallDetails?> connection = ValueNotifier(null);
+
+  @override
   final ShareSupport shareSupport;
 
+  @override
+  final FakeWatching watching = FakeWatching();
+
   int leaveCount = 0;
+  int stopShareCount = 0;
   CallAccess? joined;
 
   /// Holds back leaving until it completes.
@@ -37,9 +194,13 @@ class FakeCallService implements CallService {
   int? sharedFrameRate;
   int? sharedHeight;
   int? sharedKbps;
+  bool? isSharedWithSound;
+  EncoderChoice? sharedEncoder;
+  List<ShareEncoder> encoders = const [];
   bool isMicrophoneOpen = true;
   NoiseSuppression noiseSuppression = NoiseSuppression.strong;
   ShareLimits shareLimits = const ShareLimits();
+  VoiceSound sound = const VoiceSound();
   final volumes = <String, double>{};
 
   /// The code to compare with someone, by the id of their connection.
@@ -84,6 +245,7 @@ class FakeCallService implements CallService {
       isDeafened: deafened,
       microphoneProblem: microphoneProblem,
       isMicrophoneOpen: microphoneOpen && !muted && microphoneProblem == null,
+      isForMusic: sound.isForMusic,
       people: const [me],
       notPrivate: null,
     );
@@ -133,7 +295,7 @@ class FakeCallService implements CallService {
       maySpeak: old.maySpeak,
       isDeafened: isDeafened ?? old.isDeafened,
       isMicrophoneOpen: isMicrophoneOpen && !muted,
-      delay: old.delay,
+      isForMusic: sound.isForMusic,
       people: people ?? old.people,
       shares: shares ?? old.shares,
       code: old.code,
@@ -184,7 +346,7 @@ class FakeCallService implements CallService {
 
   @override
   bool canPlaySounds = true;
-  Int16List? sound;
+  Int16List? playedSound;
   double? soundVolume;
   double soundboardVolume = 1;
   CallException? soundError;
@@ -192,7 +354,7 @@ class FakeCallService implements CallService {
   @override
   Future<void> playSound(Int16List sound, {double volume = 1}) async {
     if (soundError case final error?) throw error;
-    this.sound = sound;
+    playedSound = sound;
     soundVolume = volume;
     soundPosition = Duration.zero;
     _change();
@@ -325,6 +487,13 @@ class FakeCallService implements CallService {
   }
 
   @override
+  Future<void> setSound(VoiceSound sound) async {
+    this.sound = sound;
+    // As in a real call, nothing changes on screen before there is one.
+    if (state.value.phase != CallPhase.idle) _change();
+  }
+
+  @override
   Future<void> limitShare(ShareLimits limits) async => shareLimits = limits;
 
   @override
@@ -353,17 +522,24 @@ class FakeCallService implements CallService {
   ];
 
   @override
+  Future<List<ShareEncoder>> shareEncoders() async => encoders;
+
+  @override
   Future<void> startShare(
     ShareSource source, {
     required int frameRate,
     int? height,
     int? maxKbps,
+    bool withSound = false,
+    EncoderChoice encoder = const EncoderChoice(),
   }) async {
     if (shareError case final error?) throw error;
     shared = source;
     sharedFrameRate = frameRate;
     sharedHeight = height;
     sharedKbps = maxKbps;
+    isSharedWithSound = withSound;
+    sharedEncoder = encoder;
     _change(
       shares: const [
         CallShare(id: 'x', name: 'Ana', isMine: true, isEncrypted: true),
@@ -371,9 +547,42 @@ class FakeCallService implements CallService {
     );
   }
 
+  /// Set while it waits for OBS.
+  Completer<bool>? stream;
+  String? streamPassword;
+  late void Function(String problem) sayProblem;
+
   @override
-  Future<void> stopShare() async => _change(shares: const []);
+  Future<bool> startStream({
+    required String password,
+    required void Function(String problem) onProblem,
+  }) {
+    streamPassword = password;
+    sayProblem = onProblem;
+    return (stream = Completer()).future;
+  }
+
+  @override
+  Future<void> stopShare() async {
+    stopShareCount++;
+    if (stream case final stream? when !stream.isCompleted) {
+      stream.complete(false);
+    }
+    _change(shares: const []);
+  }
 
   @override
   Widget pictureOf(CallShare share) => Text('picture ${share.id}');
+
+  /// Set where the person can see what they share.
+  @override
+  Widget? preview;
+
+  StreamDetails? details;
+
+  /// Whether the device can measure what it shares.
+  bool canMeasure = true;
+  @override
+  Stream<StreamDetails?>? detailsOf(CallShare share) =>
+      canMeasure ? Stream.value(details) : null;
 }

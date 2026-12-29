@@ -29,7 +29,7 @@ LIBRARIES = {
     "app/packages/voice_cleaner/rust": COMPUTERS,
     "app/packages/soundboard/rust": COMPUTERS,
     "app/packages/call_recorder/rust": COMPUTERS,
-    "app/share_part": ["x86_64-unknown-linux-gnu"],
+    "app/share_part": COMPUTERS,
 }
 # What app/share_part/prepare_kit.py gets. Cargo sees our patched kit as our own code.
 KIT = ROOT / "app/share_part/kit"

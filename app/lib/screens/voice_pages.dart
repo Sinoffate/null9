@@ -8,6 +8,7 @@ import '../soundboard/soundboard_page.dart';
 import '../soundboard/soundboard_scope.dart';
 import '../sounds/tone_player.dart';
 import '../state/settings.dart';
+import '../theme/palette.dart';
 import '../voice_input/sound_settings.dart';
 import '../voice_input/voice_input.dart';
 import '../whispers/whisper_parts.dart';
@@ -32,8 +33,6 @@ class VoiceScope extends InheritedNotifier<VoiceInput> {
       context.dependOnInheritedWidgetOfExactType<VoiceScope>()!.hotkeys;
 }
 
-const _padding = EdgeInsets.fromLTRB(28, 12, 28, 28);
-
 class SoundPage extends StatefulWidget {
   const SoundPage({super.key, required this.settings});
 
@@ -48,6 +47,7 @@ class _SoundPageState extends State<SoundPage> {
 
   /// Kept, because every new one would start listening again.
   Stream<double>? _level;
+  bool _isForMusic = false;
 
   @override
   void didChangeDependencies() {
@@ -66,16 +66,20 @@ class _SoundPageState extends State<SoundPage> {
   }
 
   void _onCall() {
-    final isInCall = _calls!.state.value.phase != CallPhase.idle;
-    if (isInCall == (_level != null)) return;
-    setState(() => _level = isInCall ? _calls!.microphoneLevel : null);
+    final state = _calls!.state.value;
+    final isInCall = state.phase != CallPhase.idle;
+    if (isInCall == (_level != null) && state.isForMusic == _isForMusic) return;
+    setState(() {
+      _isForMusic = state.isForMusic;
+      _level = isInCall ? _level ?? _calls!.microphoneLevel : null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     final voice = VoiceScope.of(context);
     return SingleChildScrollView(
-      padding: _padding,
+      padding: context.palette.page(top: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 28,
@@ -87,6 +91,7 @@ class _SoundPageState extends State<SoundPage> {
             speakers: voice.calls.speakers,
             test: voice.test,
             callLevel: _level,
+            isForMusic: _isForMusic,
             sounds: TonePlayer.forThisSystem(),
             usesButton: voice.usesButton,
           ),
@@ -103,7 +108,7 @@ class HotkeysPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
-    padding: _padding,
+    padding: context.palette.page(top: 12),
     child: HotkeySettings(
       hotkeys: VoiceScope.hotkeysOf(context)!,
       system: KeySystem.current,

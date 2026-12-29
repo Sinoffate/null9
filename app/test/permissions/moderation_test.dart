@@ -212,6 +212,30 @@ void main() {
     });
   });
 
+  for (final (what, sound, isOff) in [
+    ('Turn off join sound', 'horn', false),
+    ('Allow join sound', null, true),
+  ]) {
+    testDesktop('someone with a join sound has "$what"', (tester) async {
+      asModerator({'mute_members', 'kick_members'});
+      it.api.memberList = [
+        for (final member in it.api.memberList)
+          if (member.id != 'tess') member,
+        Member(
+          id: 'tess',
+          username: 'tess',
+          displayName: 'Tess',
+          joinSound: sound,
+          isJoinSoundOff: isOff,
+        ),
+      ];
+      await it.openSettings(tester, 'People');
+      await tapOn(tester, menuOf('Tess'));
+      await tapOn(tester, find.text(what));
+      expect(it.permissions.joinSoundsOff, [('tess', !isOff)]);
+    });
+  }
+
   testDesktop('the person menu can hold more entries', (tester) async {
     asModerator({});
     await it.open(tester);

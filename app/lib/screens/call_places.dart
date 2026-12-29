@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../recording/recordings.dart';
 import '../state/priority_speakers.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 import '../theme/palette.dart';
 import '../whispers/whispers.dart';
 import 'call_bar.dart';
@@ -16,14 +17,19 @@ class CallPlaces extends InheritedWidget {
     required this.priority,
     required this.recordings,
     required this.whispers,
+    required this.settings,
     required this.openCall,
     required this.openVerified,
+    required this.watch,
+    required this.openWatched,
+    required this.openStream,
     required super.child,
   });
 
   final Session session;
   final PrioritySpeakers priority;
   final Recordings recordings;
+  final Settings settings;
 
   /// Null on a phone.
   final Whispers? whispers;
@@ -33,6 +39,15 @@ class CallPlaces extends InheritedWidget {
 
   /// Shows everyone that the person verified.
   final VoidCallback openVerified;
+
+  /// Shows what someone shares in a channel, and starts to watch it if needed.
+  final void Function(String channelId, String userId) watch;
+
+  /// Shows what this person watches already.
+  final VoidCallback openWatched;
+
+  /// Shows a stream with its chat.
+  final void Function(String streamId) openStream;
 
   static CallPlaces of(BuildContext context) =>
       context.getInheritedWidgetOfExactType<CallPlaces>()!;
@@ -62,8 +77,13 @@ Future<void> showCallWindow(
       priority: places.priority,
       recordings: places.recordings,
       whispers: places.whispers,
+      settings: places.settings,
       openCall: () => leave(places.openCall),
       openVerified: () => leave(places.openVerified),
+      watch: (channelId, userId) =>
+          leave(() => places.watch(channelId, userId)),
+      openWatched: () => leave(places.openWatched),
+      openStream: (id) => leave(() => places.openStream(id)),
       child: window,
     ),
   );
@@ -156,7 +176,9 @@ class CallWindow extends StatelessWidget {
                   session: places.session,
                   priority: places.priority,
                   recordings: places.recordings,
+                  settings: places.settings,
                   onOpen: places.openCall,
+                  onWatch: places.openWatched,
                   isPhone: true,
                   isCallOpen: false,
                 ),
@@ -244,4 +266,7 @@ class Strong {
   const Strong(this.text);
 
   final String text;
+
+  @override
+  String toString() => text;
 }

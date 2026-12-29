@@ -249,8 +249,7 @@ void main() {
 
   testDesktop('the settings have a page for them', (tester) async {
     await open(tester);
-    await tapOn(tester, find.byTooltip('You'));
-    await tapOn(tester, find.text('Settings'));
+    await tapOn(tester, find.byTooltip('Null9 settings'));
     await tapOn(tester, find.text('Hotkeys'));
     expect(find.byType(HotkeySettings), findsOneWidget);
     expect(find.text('Ctrl + M'), findsOneWidget);
@@ -262,8 +261,7 @@ void main() {
 
   testWidgets('a phone has no page for them', (tester) async {
     await (app = OpenApp()).open(tester, size: phone);
-    await tapOn(tester, find.byTooltip('You'));
-    await tapOn(tester, find.text('Settings'));
+    await tapOn(tester, find.byTooltip('Null9 settings'));
     expect(find.text('Hotkeys'), findsNothing);
     expect(find.text('Voice and sound'), findsOneWidget);
   });

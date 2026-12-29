@@ -299,6 +299,11 @@ pub enum WatchAsk {
         /// The people that the sharer took out of this share before.
         #[serde(default)]
         without: HashSet<Uuid>,
+        /// The stream that this is the picture of.
+        stream_id: Option<Uuid>,
+        /// The stream goes on whether the device is in the call or not.
+        #[serde(default)]
+        outside: bool,
     },
     WatchAsk {
         key_package: Bytes,

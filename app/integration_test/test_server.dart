@@ -247,7 +247,7 @@ class TestPerson implements KeyChannel {
       server: (grant as Map)['url'] as String,
       token: grant['token'] as String,
       keys: this,
-      askToShare: () async {
+      askToShare: ({required withSound}) async {
         try {
           final place = await ask(
             'POST',

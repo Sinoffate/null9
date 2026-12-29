@@ -1,8 +1,12 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/share_part.dart';
+import 'package:null9/call/share_preview.dart';
+import 'package:null9/call/share_support.dart';
 
 import 'fake_program.dart';
 
@@ -27,7 +31,7 @@ void main() {
       part
         ..choose('a:b:share', _limits)
         ..setKey(3, key)
-        ..connect(address: 'wss://a.example', token: 'token')
+        ..connect(address: 'wss://a.example', token: 'token', track: 'watch:g')
         ..useSlot(3)
         ..useSlot(null)
         ..forget(3)
@@ -50,7 +54,11 @@ void main() {
           },
         },
         {
-          'connect': {'address': 'wss://a.example', 'token': 'token'},
+          'connect': {
+            'address': 'wss://a.example',
+            'token': 'token',
+            'track': 'watch:g',
+          },
         },
         {
           'use': {'slot': 3},
@@ -74,6 +82,203 @@ void main() {
         6,
         7,
       ]);
+    });
+  });
+
+  test('tells the program what to share and how to encode it', () {
+    run((time) {
+      expect(part.encoder, ShareEncoder.processor);
+      part.choose(
+        'a:b:share',
+        _limits,
+        source: (id: 65552, isWindow: true),
+        encoder: const EncoderChoice(ShareEncoder.nvenc, 4),
+        withSound: true,
+      );
+      time.flushMicrotasks();
+      expect(program.commands, [
+        {
+          'start': {
+            'name': 'a:b:share',
+            'cursor': true,
+            'limits': {'frame_rate': 60, 'height': 1080, 'kbps': 8000},
+            'what': {'window': 65552},
+            'encoder': 'nvenc',
+            'preset': 4,
+            // Us, because we play the call.
+            'sound_without': pid,
+          },
+        },
+      ]);
+      program.say({'is': 'encoded_by', 'encoder': 'card'});
+      time.flushMicrotasks();
+      expect(part.encoder, ShareEncoder.card);
+      program.say({'is': 'encoded_by', 'encoder': 'processor'});
+      time.flushMicrotasks();
+      expect(part.encoder, ShareEncoder.processor);
+      expect(program.wasKilled, isFalse);
+    });
+  });
+
+  test('asks which encoders work', () {
+    run((time) {
+      List<ShareEncoder>? encoders;
+      part.encoders().then((work) => encoders = work);
+      time.flushMicrotasks();
+      expect(program.commands, ['encoders']);
+      program
+        ..say({
+          'is': 'encoders',
+          'work': ['nvenc', 'card'],
+        })
+        ..say({'is': 'ended', 'why': 'stopped'});
+      time.flushMicrotasks();
+      expect(encoders, [ShareEncoder.nvenc, ShareEncoder.card]);
+    });
+  });
+
+  test('no encoder works when the program ends without a word', () {
+    run((time) {
+      List<ShareEncoder>? encoders;
+      part.encoders().then((work) => encoders = work);
+      program.end();
+      time.flushMicrotasks();
+      expect(encoders, isEmpty);
+    });
+  });
+
+  test('ends a program that names an unknown encoder', () {
+    for (final report in [
+      {
+        'is': 'encoders',
+        'work': ['magic'],
+      },
+      {'is': 'encoded_by', 'encoder': 'automatic'},
+    ]) {
+      run((time) {
+        program.say(report);
+        time.flushMicrotasks();
+        expect(program.wasKilled, isTrue);
+      });
+    }
+  });
+
+  group('shows what it captures', () {
+    const head = {'is': 'preview', 'width': 2, 'height': 1};
+    // One of the bytes is the end of a line.
+    const pixels = [1, 2, 0x0a, 255, 4, 5, 6, 255];
+
+    test('only while someone looks', () {
+      run((time) {
+        List<Object?> asked() => program.commands;
+        final first = part.previews.listen((_) {});
+        final second = part.previews.listen((_) {});
+        time.flushMicrotasks();
+        expect(asked(), [
+          {'preview': true},
+        ]);
+        first.cancel();
+        time.flushMicrotasks();
+        expect(asked(), hasLength(1));
+        second.cancel();
+        time.flushMicrotasks();
+        expect(asked().last, {'preview': false});
+        part.previews.listen((_) {});
+        time.flushMicrotasks();
+        expect(asked().last, {'preview': true});
+      });
+    });
+
+    test('however the bytes arrive', () {
+      final all = [
+        for (var i = 0; i < 2; i++) ...[
+          ...utf8.encode('${jsonEncode(head)}\n'),
+          ...pixels,
+        ],
+        ...utf8.encode('${jsonEncode({'is': 'connected'})}\n'),
+      ];
+      for (final size in [1, 3, 7, all.length]) {
+        run((time) {
+          final pictures = <PreviewPicture>[];
+          final reports = <ShareReport>[];
+          part.previews.listen(pictures.add);
+          part.reports.listen(reports.add);
+          time.flushMicrotasks();
+          for (var i = 0; i < all.length; i += size) {
+            program.writeBytes(all.skip(i).take(size).toList());
+          }
+          time.flushMicrotasks();
+          expect(pictures, hasLength(2));
+          for (final one in pictures) {
+            expect((one.width, one.height), (2, 1));
+            expect(one.pixels, pixels);
+          }
+          expect(reports, [ShareReport.connected]);
+          expect(program.wasKilled, isFalse);
+        });
+      }
+    });
+
+    test('ends a program that sends one of a wrong size', () {
+      for (final (width, height) in [(0, 1), (1, -1), (961, 1), (1, 541)]) {
+        run((time) {
+          program.say({'is': 'preview', 'width': width, 'height': height});
+          time.flushMicrotasks();
+          expect(program.wasKilled, isTrue);
+        });
+      }
+    });
+  });
+
+  test('tells the program how to take a stream', () {
+    run((time) {
+      (int, int)? size;
+      part
+          .receive('a:b:share', _limits, port: 47009, password: 'p')
+          .then((begun) => size = begun);
+      part
+        ..setKey(3, Uint8List(32)..[0] = 1, Uint8List(32)..[0] = 2)
+        ..connect(
+          address: 'wss://a.example',
+          token: 'token',
+          track: 'watch:g',
+          sound: 'watch-sound:g',
+        )
+        ..hold(isHeld: true)
+        ..hold(isHeld: false);
+      time.flushMicrotasks();
+      expect(program.commands, [
+        {
+          'receive': {
+            'name': 'a:b:share',
+            'limits': {'frame_rate': 60, 'height': 1080, 'kbps': 8000},
+          },
+        },
+        {
+          'open': {'port': 47009, 'password': 'p'},
+        },
+        {
+          'key': {
+            'slot': 3,
+            'key': '01'.padRight(64, '0'),
+            'sound': '02'.padRight(64, '0'),
+          },
+        },
+        {
+          'connect': {
+            'address': 'wss://a.example',
+            'token': 'token',
+            'track': 'watch:g',
+            'sound': 'watch-sound:g',
+          },
+        },
+        {'hold': true},
+        {'hold': false},
+      ]);
+      expect(size, isNull);
+      program.say({'is': 'chosen', 'width': 1920, 'height': 1080});
+      time.flushMicrotasks();
+      expect(size, (1920, 1080));
     });
   });
 
@@ -167,9 +372,16 @@ void main() {
       program
         ..say({'is': 'connected'})
         ..say({'is': 'encrypted'})
-        ..say({'is': 'lost'});
+        ..say({'is': 'lost'})
+        ..say({'is': 'problem', 'what': 'service'})
+        ..say({'is': 'problem', 'what': 'password'})
+        ..say({'is': 'problem', 'what': 'settings'})
+        ..say({'is': 'problem', 'what': 'key_frames'})
+        ..say({'is': 'encoded_by', 'encoder': 'nvenc'})
+        ..say({'is': 'no_sound', 'why': 'is_ours'});
       time.flushMicrotasks();
       expect(reports, ShareReport.values);
+      expect(part.whyNoSound, WhyNoSound.isOurs);
     });
   });
 
@@ -196,6 +408,8 @@ void main() {
       '{"is":"dancing"}\n',
       '{"is":"done","n":9}\n',
       '{"is":"ended","why":"boredom"}\n',
+      '{"is":"problem","what":"boredom"}\n',
+      '{"is":"no_sound","why":"boredom"}\n',
       '{"is":"chosen","width":-1,"height":2}\n',
       '[]\n',
       '{' * 2000,

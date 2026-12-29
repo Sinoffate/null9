@@ -1,6 +1,7 @@
 # Fixes a crash and a freeze in flutter_webrtc 1.8.0, gives resent voice time to arrive,
-# keeps the full range of voices and makes shares of HDR screens look right on Windows. It
-# also adds what the soundboard and recording need.
+# keeps the full range of voices and the volume of other programs on Windows, makes shares
+# of HDR screens look right there, and adds a track for the sound of a share. It also adds
+# what the soundboard and recording need.
 #
 # This compiles changed copies of four files, or five on Windows, and leaves the package as
 # it is. With any other version of those files, the build stops here. Then check whether
@@ -248,6 +249,21 @@ replace_code([[
   std::lock_guard<std::mutex> lock(received_mutex);
   End(remote_streams_, ended_streams, id);
 ]])
+# Windows turns other programs down during a call. usual_speaker.h explains it.
+if(WIN32)
+  replace_code([[
+#include "base/refcountedobject.h"
+]] [[
+#include "base/refcountedobject.h"
+#include "usual_speaker.h"
+]])
+  replace_code([[
+  base_->ParseRTCConfiguration(configurationMap, base_->configuration_);
+]] [[
+  null9::PickUsualSpeaker(base_->audio_device_.get());
+  base_->ParseRTCConfiguration(configurationMap, base_->configuration_);
+]])
+endif()
 compile_instead(flutter_peerconnection.cc)
 
 # The freeze. WebRTC's library waits forever if a microphone source is freed while it
@@ -256,12 +272,66 @@ compile_instead(flutter_peerconnection.cc)
 read_original(flutter_media_stream.cc
   0a4bbd10481db1822a658de8e20f6eccf66945886a950909039c1bb506c96c33)
 
+# The sound of a share. Asking for a microphone with the name "null9-share-sound" gives a
+# track that carries only what share_sound/ records. While it is sent, WebRTC keeps the
+# microphone's device open, as in any call, but nothing from it gets into this track.
 replace_code([[
 namespace flutter_webrtc_plugin {
 ]] [[
 #include <atomic>
+#include <mutex>
+
+#include "share_sound.h"
 
 namespace flutter_webrtc_plugin {
+]])
+
+replace_code([[
+void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
+]] [[
+// Never freed, like every source here.
+static std::atomic<RTCAudioSource*> share_sound_source{nullptr};
+
+static std::mutex share_sound_mutex;
+static auto& recorded_sound = *new std::unique_ptr<share_sound::ShareSound>();
+
+#ifdef _WIN32
+#define NULL9_EXPORT extern "C" __declspec(dllexport)
+#else
+#define NULL9_EXPORT extern "C" __attribute__((visibility("default"), used))
+#endif
+
+// lib/call/share_sound.dart calls these two. Starting can take a while, so never do it on
+// the app's main thread. With window 0, this records everything but Null9.
+NULL9_EXPORT int32_t null9_share_sound_start(uint64_t window) {
+  std::lock_guard<std::mutex> lock(share_sound_mutex);
+  recorded_sound.reset();
+  const share_sound::Take take = [](const int16_t* samples) {
+    RTCAudioSource* source = share_sound_source.load();
+    if (source != nullptr) {
+      source->CaptureFrame(samples, 16, share_sound::kRate,
+                           share_sound::kChannels, share_sound::kPiece);
+    }
+  };
+  share_sound::Answer answer;
+  if (window == 0) {
+    answer = share_sound::StartAll(take, &recorded_sound,
+                                   share_sound::OwnProcess());
+  } else {
+    const uint32_t process = share_sound::ProgramOf(window);
+    answer = process == 0
+                 ? share_sound::Answer::kUnknownWindow
+                 : share_sound::StartProgram(process, take, &recorded_sound);
+  }
+  return static_cast<int32_t>(answer);
+}
+
+NULL9_EXPORT void null9_share_sound_stop() {
+  std::lock_guard<std::mutex> lock(share_sound_mutex);
+  recorded_sound.reset();
+}
+
+void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
 ]])
 
 replace_code([[
@@ -270,21 +340,27 @@ replace_code([[
 ]] [[
     static auto& sources = *new std::map<int, scoped_refptr<RTCAudioSource>>();
     const bool is_soundboard = sourceId == "null9-soundboard";
+    const bool is_share_sound = sourceId == "null9-share-sound";
     const int options = (audio_options.echo_cancellation ? 1 : 0) |
                         (audio_options.auto_gain_control ? 2 : 0) |
                         (audio_options.noise_suppression ? 4 : 0) |
                         (audio_options.highpass_filter ? 8 : 0) |
-                        (is_soundboard ? 16 : 0);
+                        (is_soundboard ? 16 : 0) | (is_share_sound ? 32 : 0);
     scoped_refptr<RTCAudioSource>& source = sources[options];
     if (source.get() == nullptr) {
       source = base_->factory_->CreateAudioSource(
-          is_soundboard ? "null9_soundboard" : "audio_input",
-          is_soundboard ? RTCAudioSource::SourceType::kCustom
-                        : RTCAudioSource::SourceType::kMicrophone,
+          is_soundboard    ? "null9_soundboard"
+          : is_share_sound ? "null9_share_sound"
+                           : "audio_input",
+          is_soundboard || is_share_sound
+              ? RTCAudioSource::SourceType::kCustom
+              : RTCAudioSource::SourceType::kMicrophone,
           audio_options);
     }
     if (is_soundboard)
       soundboard = source.get();
+    if (is_share_sound)
+      share_sound_source = source.get();
 ]])
 
 # The soundboard. Asking for a microphone with the name "null9-soundboard" gives a track
@@ -296,12 +372,6 @@ void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
 // Never freed, like every source here.
 static std::atomic<RTCAudioSource*> soundboard{nullptr};
 
-#ifdef _WIN32
-#define NULL9_EXPORT extern "C" __declspec(dllexport)
-#else
-#define NULL9_EXPORT extern "C" __attribute__((visibility("default"), used))
-#endif
-
 // Takes 10 ms of one channel at 48 kHz, on any thread.
 NULL9_EXPORT void null9_soundboard_capture(const int16_t* sound,
                                            size_t length) {
@@ -312,8 +382,25 @@ NULL9_EXPORT void null9_soundboard_capture(const int16_t* sound,
 
 void FlutterMediaStream::GetUserAudio(const EncodableMap& constraints,
 ]])
-
+if(WIN32)
+  replace_code([[
+#include "share_sound.h"
+]] [[
+#include "share_sound.h"
+#include "usual_speaker.h"
+]])
+  replace_code([[
+    if (device_id != "" && device_id == cur_device_id) {
+      base_->audio_device_->SetPlayoutDevice(i);
+]] [[
+    if (device_id != "" && device_id == cur_device_id) {
+      null9::has_chosen_speaker = true;
+      base_->audio_device_->SetPlayoutDevice(i);
+]])
+endif()
 compile_instead(flutter_media_stream.cc)
+add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/share_sound" share_sound)
+target_link_libraries(flutter_webrtc_plugin PRIVATE share_sound)
 
 # Recording. The app asks WebRTC to hand the sound of a track to packages/call_recorder. The
 # sound of a microphone comes here before the switch that mute and push to talk use, and
@@ -472,8 +559,8 @@ if(WIN32)
     factory_->Initialize();
   }
 ]])
-  target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 endif()
+target_include_directories(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 compile_instead(flutter_webrtc_base.cc)
 
 # Shares of HDR screens. hdr_share/README.md says what was wrong. For every picture of a
@@ -613,4 +700,17 @@ class FlutterScreenCapture::ObserverProxy : public MediaListObserver,
 
 ]])
   compile_instead(flutter_screen_capture.cc)
+endif()
+
+# Decoding streams on the graphics card. hw_watch/README.md says how. Only our own build of
+# WebRTC has a place for it, and the app offers it only if it is there.
+if(WIN32 AND EXISTS "$ENV{FLUTTER_WEBRTC_LIBWEBRTC_DIR}/include/rtc_video_decoder.h")
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/hw_watch" hw_watch)
+  target_sources(flutter_webrtc_plugin PRIVATE "${CMAKE_CURRENT_LIST_DIR}/hw_watch/connect.cc")
+  target_link_libraries(flutter_webrtc_plugin PRIVATE hw_watch)
+  # Only for integration_test/card_decoding_test.dart. Never set it for a build that people use.
+  if(DEFINED ENV{NULL9_TEST_DECODE_ON_PROCESSOR})
+    target_compile_definitions(flutter_webrtc_plugin PRIVATE NULL9_DECODE_TEST)
+    target_compile_definitions(null9-decode PRIVATE NULL9_DECODE_TEST)
+  endif()
 endif()
