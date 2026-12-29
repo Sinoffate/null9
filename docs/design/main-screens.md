@@ -105,6 +105,7 @@ the first screen.
 | People inside each voice channel | Live joins and leaves, sent to anyone allowed to see that channel |
 | Who is sharing a screen | Live start and stop |
 | Who is talking | In your own call, measured by the app. In other calls, live news from the talker's own app, sent to anyone allowed to see that channel |
+| Who is muted or deafened | The word of their own app, sent to anyone allowed to see that channel. In your own call, the app sees by itself who is muted |
 | Unread text channels and mentions | Unread state and mention count, the same on every device |
 
 **Decided by the project owner, 2026-12-27:** people outside a call also see who is
@@ -113,6 +114,13 @@ it, the same as inside the call. A screen reader says it when it reads that pers
 and doesn't announce it by itself. This replaces the choice of `security-engineer` from
 2026-12-26. The server passes on only who is talking, to people who can see the channel, and
 keeps none of it. [Who is talking](../voice-settings.md#who-is-talking) has the rest.
+
+**Asked for by the project owner, 2026-12-29:** icons beside someone in a voice channel show
+that they are muted or deafened. Nobody else has any. A crossed-out microphone means muted,
+and a crossed-out headset beside it means deafened. The microphone is red if a moderator muted
+them. The icons are the same in the open call, a tooltip names each, and a screen reader says
+it with the name. An app from before this says nothing, so its person never shows as deafened,
+nor as muted to people outside the call.
 
 ### Arranging channels
 

@@ -16,12 +16,14 @@ import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
 import '../state/call_volumes.dart';
+import '../state/closed.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'arrange_channels.dart';
 import 'caller_menu.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
+import 'closed_sign.dart';
 import 'parts.dart' show flatIconButton, hasLargeText;
 import 'channel_settings.dart';
 import 'menu_gestures.dart';
@@ -441,6 +443,7 @@ class _ChannelListState extends State<ChannelList> {
                     caller: caller,
                     channel: channel,
                     isTalking: session.isTalkingIn(channel.id, id),
+                    closed: session.closedIn(channel.id, id),
                     sign: _signOf(channel, id),
                   ),
                 ),
@@ -838,6 +841,7 @@ class _CallerRow extends StatelessWidget {
     required this.caller,
     required this.channel,
     required this.isTalking,
+    required this.closed,
     this.sign,
   });
 
@@ -851,6 +855,9 @@ class _CallerRow extends StatelessWidget {
   final Caller caller;
   final Channel channel;
   final bool isTalking;
+
+  /// By themselves.
+  final Closed closed;
 
   /// Null outside this person's own call.
   final _CallerSign? sign;
@@ -873,17 +880,22 @@ class _CallerRow extends StatelessWidget {
   Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
-    Widget sign(IconData icon) =>
-        Icon(icon, size: 16, color: palette.listMuted);
     final about = Semantics(
       container: true,
       label: [
         name,
         'in ${channel.name}',
         if (isTalking) 'talking',
-        ?this.sign?.words,
+        ?sign?.words,
         if (caller.isSharing) 'sharing a screen',
-        if (caller.isMuted) 'muted by a moderator',
+        ?switch (closed) {
+          Closed.everything when caller.isMuted =>
+            'muted by a moderator and deafened',
+          _ when caller.isMuted => 'muted by a moderator',
+          Closed.everything => 'muted and deafened',
+          Closed.microphone => 'muted',
+          Closed.nothing => null,
+        },
         if (isLeaving) 'not yet removed',
       ].join(', '),
       customSemanticsActions: {
@@ -923,8 +935,7 @@ class _CallerRow extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (this.sign
-                      case (:final trust, :final isBlocked, :final words)?)
+                  if (sign case (:final trust, :final isBlocked, :final words)?)
                     if (trust == null && !isBlocked)
                       Flexible(
                         child: Text(
@@ -950,7 +961,12 @@ class _CallerRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (caller.isMuted) sign(Icons.mic_off_outlined),
+            ...closedSigns(
+              closed,
+              isMutedByModerator: caller.isMuted,
+              colour: palette.listMuted,
+              moderatorColour: palette.listDanger,
+            ),
           ],
         ),
       ),

@@ -411,6 +411,8 @@ class Channel implements ListRow {
 class Caller {
   const Caller({
     this.isMuted = false,
+    this.isSelfMuted = false,
+    this.isDeafened = false,
     this.isBeingRemoved = false,
     this.isSharing = false,
     this.watchGroups = const [],
@@ -418,6 +420,8 @@ class Caller {
 
   Caller.fromJson(Json json)
     : isMuted = json['muted'] as bool? ?? false,
+      isSelfMuted = json['self_muted'] as bool? ?? false,
+      isDeafened = json['deafened'] as bool? ?? false,
       isBeingRemoved = json['being_removed'] as bool? ?? false,
       isSharing = json['sharing_screen'] as bool? ?? false,
       watchGroups = [
@@ -425,8 +429,14 @@ class Caller {
           id as String,
       ];
 
-  /// By a moderator. The server does not know who muted themselves.
+  /// By a moderator.
   final bool isMuted;
+
+  /// By themselves, on every device that they are in the call with. Their app says so.
+  final bool isSelfMuted;
+
+  /// The same for hearing nothing of the call.
+  final bool isDeafened;
 
   /// Whether someone who was taken out could still listen.
   final bool isBeingRemoved;
@@ -441,6 +451,8 @@ class Caller {
   bool operator ==(Object other) =>
       other is Caller &&
       other.isMuted == isMuted &&
+      other.isSelfMuted == isSelfMuted &&
+      other.isDeafened == isDeafened &&
       other.isBeingRemoved == isBeingRemoved &&
       other.isSharing == isSharing &&
       listEquals(other.watchGroups, watchGroups);
@@ -448,6 +460,8 @@ class Caller {
   @override
   int get hashCode => Object.hash(
     isMuted,
+    isSelfMuted,
+    isDeafened,
     isBeingRemoved,
     isSharing,
     Object.hashAll(watchGroups),
@@ -455,7 +469,8 @@ class Caller {
 
   @override
   String toString() =>
-      'Caller($isMuted, $isBeingRemoved, $isSharing, $watchGroups)';
+      'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
+      '$watchGroups)';
 }
 
 @immutable

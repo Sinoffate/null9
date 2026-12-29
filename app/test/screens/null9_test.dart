@@ -21,6 +21,7 @@ import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/account_page.dart';
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
+import 'package:null9/screens/closed_sign.dart';
 import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
@@ -2222,6 +2223,84 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel(RegExp('^Ben, .*talking')), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('^Ann, .*talking')), findsNothing);
+    });
+
+    _testDesktop('shows who muted or deafened themselves', (tester) async {
+      await open(tester);
+      void ben(Json closed) => live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': ['ann', benId],
+        'calls': {
+          'workshop': {benId: closed},
+        },
+      });
+      Finder sign(String words) => find.descendant(
+        of: find.byType(ChannelList),
+        matching: find.byWidgetPredicate(
+          (it) => it is ClosedSign && it.words == words,
+        ),
+      );
+      ben({});
+      await tester.pumpAndSettle();
+      expect(find.byType(ClosedSign), findsNothing);
+      ben({'self_muted': true});
+      await tester.pumpAndSettle();
+      expect(sign('Muted'), findsOneWidget);
+      expect(sign('Deafened'), findsNothing);
+      expect(find.bySemanticsLabel('Ben, in Workshop, muted'), findsOneWidget);
+      ben({'self_muted': true, 'deafened': true});
+      await tester.pumpAndSettle();
+      expect(sign('Muted'), findsOneWidget);
+      expect(sign('Deafened'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Ben, in Workshop, muted and deafened'),
+        findsOneWidget,
+      );
+      // A moderator's mute takes the place of their own.
+      ben({'self_muted': true, 'muted': true});
+      await tester.pumpAndSettle();
+      expect(sign('Muted'), findsNothing);
+      expect(sign('Muted by a moderator'), findsOneWidget);
+    });
+
+    _testDesktop('shows it in the open call too', (tester) async {
+      await open(tester);
+      live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': ['ann', benId],
+        'calls': {
+          'workshop': {
+            benId: {'self_muted': true, 'deafened': true},
+          },
+        },
+      });
+      final session = app.session!;
+      await session.joinCall(
+        session.server!.channels.firstWhere((c) => c.id == 'workshop'),
+      );
+      session.showCall();
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [
+          CallPerson(
+            id: '$benId:1',
+            name: 'Ben',
+            isMe: false,
+            isMuted: true,
+            isEncrypted: true,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final signs = find.descendant(
+        of: find.byType(VoiceView),
+        matching: find.byType(ClosedSign),
+      );
+      expect(signs, findsNWidgets(2));
+      expect(find.text('Deafened'), findsOneWidget);
     });
 
     for (final isModerator in [true, false]) {

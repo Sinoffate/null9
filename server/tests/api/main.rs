@@ -35,5 +35,6 @@ mod typing;
 mod upload_test;
 mod version;
 mod voice;
+mod voice_state;
 mod watch;
 mod whispers;
