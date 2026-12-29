@@ -4,8 +4,10 @@ import 'dart:typed_data';
 import 'package:livekit_client/livekit_client.dart';
 import 'package:soundboard/soundboard.dart';
 
+import 'call_encryption.dart';
 import 'call_service.dart';
 import 'gated_tracks.dart';
+import 'incoming_tracks.dart';
 
 /// Sends the sounds that a person plays into their call, on a track of their own.
 ///
@@ -14,6 +16,8 @@ import 'gated_tracks.dart';
 class SoundSender {
   SoundSender({
     required this._room,
+    required this._encryption,
+    required this._connections,
     required this._mayPublish,
     required this._isSending,
     required this._hasBuiltInNoiseRemoval,
@@ -23,12 +27,14 @@ class SoundSender {
 
   /// Tells a soundboard from a microphone. Both have the source "microphone", so that a
   /// moderator's mute stops both.
-  static const trackName = 'sound';
+  static const trackName = CallEncryption.soundTrack;
 
   /// How long the first sound may wait for the server and for encryption.
   static const _patience = Duration(seconds: 5);
 
   final Room _room;
+  final CallEncryption _encryption;
+  final CallConnections _connections;
 
   /// Whether the media server takes sound from this person.
   final bool Function() _mayPublish;
@@ -120,6 +126,9 @@ class SoundSender {
       return;
     }
     _track = track;
+    final id = track.mediaStreamTrack.id;
+    if (id != null) _connections.ownSteadyTracks.add(id);
+    _encryption.useForSounds(track);
     await _room.localParticipant!.publishAudioTrack(
       track,
       publishOptions: const AudioPublishOptions(
@@ -180,6 +189,8 @@ class SoundSender {
     } catch (_) {
       // The connection has gone, and the track with it.
     }
+    _encryption.forgetTrack(track);
+    _connections.ownSteadyTracks.remove(track.mediaStreamTrack.id);
   }
 
   /// Everything is silent when this returns, and gone when the future completes.

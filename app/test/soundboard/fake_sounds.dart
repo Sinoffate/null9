@@ -61,15 +61,15 @@ class FakePlayback implements SoundPlayback {
 
   final Int16List samples;
   final String? speakerId;
-  final _done = Completer<void>();
+  final _done = Completer<bool>();
 
   bool get isOver => _done.isCompleted;
 
   @override
-  Future<void> get done => _done.future;
+  Future<bool> get done => _done.future;
 
   @override
   void stop() {
-    if (!isOver) _done.complete();
+    if (!isOver) _done.complete(true);
   }
 }

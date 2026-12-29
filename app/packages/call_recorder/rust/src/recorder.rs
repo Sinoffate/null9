@@ -18,6 +18,10 @@ const WRITE_EVERY: Duration = Duration::from_millis(100);
 /// How many times it writes before it makes sure that a power cut takes nothing of that.
 const SAVE_EVERY: u32 = 100;
 
+/// The clock goes on while a computer sleeps, and the writer looks at it every
+/// [`WRITE_EVERY`]. A longer gap than this is left out of the file.
+const LONGEST_GAP: Duration = Duration::from_secs(5);
+
 /// How a recording is doing. The numbers are the same as `RecorderProblem` in Dart, from 2.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[repr(i32)]
@@ -46,18 +50,28 @@ struct State {
     status: Status,
     /// While there is one.
     started: Option<Instant>,
+    /// When somebody last asked for the time.
+    last_look: Option<Instant>,
     mixer: Mixer,
     /// The samples in the file.
     written: u64,
     is_stopping: bool,
+    /// Whether the file was closed as it should be.
+    is_closed: bool,
     /// Whether the thread still has the file.
     is_writing: bool,
 }
 
 impl State {
-    fn now(&self) -> u64 {
-        self.started
-            .map_or(0, |at| (at.elapsed().as_micros() * u128::from(RATE) / 1_000_000) as u64)
+    /// Where the file is at the time `at`, in samples. The time asleep does not count.
+    fn position(&mut self, at: Instant) -> u64 {
+        let Some(started) = &mut self.started else { return 0 };
+        let gap = self.last_look.map_or(Duration::ZERO, |last| at.duration_since(last));
+        if gap > LONGEST_GAP {
+            *started += gap;
+        }
+        self.last_look = Some(self.last_look.map_or(at, |last| last.max(at)));
+        (at.duration_since(*started).as_micros() * u128::from(RATE) / 1_000_000) as u64
     }
 }
 
@@ -90,9 +104,18 @@ impl Recorder {
             is_writing: true,
             ..State::default()
         };
-        let shared = Arc::clone(&self.0);
-        thread::spawn(move || write(&shared, file));
-        Status::On
+        self.run(move |shared| write(shared, file))
+    }
+
+    /// Gives `work` a thread. Whatever happens to it, [`Self::stop`] does not wait forever.
+    fn run(&self, work: impl FnOnce(&Shared) + Send + 'static) -> Status {
+        let end = End(Arc::clone(&self.0));
+        let thread = thread::Builder::new().spawn(move || {
+            let end = end;
+            work(&end.0);
+        });
+        // Without a thread, `end` is gone by now and has said so.
+        if thread.is_ok() { Status::On } else { Status::Failed }
     }
 
     /// Closes the file. It is complete when this returns.
@@ -122,7 +145,7 @@ impl Recorder {
         let piece = convert(samples, channels, rate);
         let mut state = self.0.state();
         if state.status == Status::On && !state.is_stopping {
-            let now = state.now();
+            let now = state.position(Instant::now());
             state.mixer.add(source, &piece, now);
         }
     }
@@ -130,6 +153,22 @@ impl Recorder {
     pub fn status(&self) -> (Status, u64) {
         let state = self.0.state();
         (state.status, state.written)
+    }
+}
+
+/// Says that the thread has let go of the file, also when a fault ended it.
+struct End(Arc<Shared>);
+
+impl Drop for End {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        // One that ended as it should was stopped, or has said what the problem is.
+        if state.status == Status::On && !state.is_closed {
+            state.status = Status::Failed;
+        }
+        state.mixer = Mixer::default();
+        state.is_writing = false;
+        self.0.changed.notify_all();
     }
 }
 
@@ -146,7 +185,7 @@ fn write(shared: &Shared, mut file: Recording) {
                 .0;
         }
         let is_last = state.is_stopping;
-        let now = state.now();
+        let now = state.position(Instant::now());
         let sound = state.mixer.take(now);
         drop(state);
         turns += 1;
@@ -165,9 +204,7 @@ fn write(shared: &Shared, mut file: Recording) {
     if let Some(problem) = problem.or(closed.err()) {
         state.status = Status::of(&problem);
     }
-    state.mixer = Mixer::default();
-    state.is_writing = false;
-    shared.changed.notify_all();
+    state.is_closed = true;
 }
 
 #[cfg(test)]
@@ -204,5 +241,47 @@ mod tests {
         assert_eq!(recorder.start(Path::new("/nowhere/at/all.flac")), Status::Failed);
         recorder.stop();
         assert_eq!(place.read().1, length);
+    }
+
+    #[test]
+    fn leaves_out_the_time_that_the_computer_slept() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut state = State { started: Some(start), ..State::default() };
+        assert_eq!(state.position(at(100)), 4800);
+        // A slow disk is no sleep.
+        assert_eq!(state.position(at(4100)), 4100 * 48);
+        let night = 8 * 60 * 60 * 1000;
+        assert_eq!(state.position(at(4100 + night)), 4100 * 48);
+        assert_eq!(state.position(at(4200 + night)), 4200 * 48);
+        // Two threads can look in another order than they asked for the time.
+        assert_eq!(state.position(at(4190 + night)), 4190 * 48);
+        assert_eq!(state.position(at(4300 + night)), 4300 * 48);
+    }
+
+    #[test]
+    fn a_fault_while_writing_ends_the_recording() {
+        let place = Place::new("fault");
+        let recorder = Recorder::default();
+        *recorder.0.state() = State {
+            status: Status::On,
+            started: Some(Instant::now()),
+            is_writing: true,
+            ..State::default()
+        };
+        // Also while it has the lock.
+        recorder.run(|shared| {
+            let _state = shared.state();
+            panic!("a fault that this test makes");
+        });
+        while recorder.0.state().is_writing {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(recorder.status().0, Status::Failed);
+        recorder.stop();
+        assert_eq!(recorder.status().0, Status::Failed);
+        assert_eq!(recorder.start(&place.0), Status::On);
+        recorder.stop();
+        assert_eq!(recorder.status().0, Status::Off);
     }
 }

@@ -147,6 +147,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.settings,
       files: widget.app.recordingFiles,
       playSound: widget.app.playRecordingSound,
+      isInFront: () {
+        final state = WidgetsBinding.instance.lifecycleState;
+        return mounted &&
+            _isInFront &&
+            (state == null || state == AppLifecycleState.resumed);
+      },
     );
     _recordings.stops.listen(_say);
     if (_hotkeys case final hotkeys?) {
@@ -217,8 +223,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Also when a dialog in front of this closes.
+    unawaited(_recordings.confirmSeen());
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _session.tryNow();
+    if (state != AppLifecycleState.resumed) return;
+    _session.tryNow();
+    unawaited(_recordings.confirmSeen());
   }
 
   /// Before the text field that has the focus, or it would take the key.

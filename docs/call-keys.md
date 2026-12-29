@@ -194,7 +194,8 @@ The server checks the same things before it lets a second person in.
 ## Media keys
 
 - For each epoch, every app works out one 32-byte key for each sender with the MLS
-  exporter: label `null9 media v1`, context the sender's identity.
+  exporter: label `null9 media v1`, context the sender's identity. A second key for each
+  sender, label `null9 sound v1`, is only for the sounds from their soundboard.
 - That key goes to LiveKit's key provider in slot *epoch modulo 16*. Our own is stored under
   our name. Someone else's is stored under each receiver that carries something from them,
   because decryption is there before the app knows whose it will be. A receiver that goes
@@ -422,7 +423,8 @@ only passes on the sign that someone records.
 - The app asks the server to put up the sign, and writes nothing until the server has
   passed it on and 1.5 seconds have gone by, in which everyone hears a sound.
 - Each app answers after it shows the sign and has played that sound, also while its
-  window is minimised. Until then, the person who uses it is silent in the file.
+  window is minimised. If the sound could not be played, it answers only once the window is
+  in front, so that the sign was on the screen. Until then, the person who uses it is silent in the file.
 - Someone who joins gets the sign before any keys, and arrives muted.
 - The sign stays until the file is closed. Nobody can turn off the sign in the call panel, or
   its sound.
@@ -431,7 +433,8 @@ only passes on the sign that someone records.
 
 ### What is in the file
 
-- Only sound that was decrypted with a key of the call, from people in `seen`. The name that
+- Only sound that was decrypted with a voice or soundboard key of the call, from people in
+  `seen`. The name that
   belongs to the key decides both, never what the media server says about a track. So a
   whisper stays out even if the server calls it something else.
 - The person's own voice as the others get it: after muting and push-to-talk. The sounds from
@@ -439,6 +442,7 @@ only passes on the sign that someone records.
 - Nothing from someone whose volume is zero, and nothing at all while the person is deafened.
   Everyone else is as loud as they are heard. Shared screens and their sound are left out.
 - WebRTC hands over nothing of a track while it is switched off.
+- While the computer sleeps, nothing. The file goes on where it was.
 
 ### The file
 
@@ -462,12 +466,13 @@ Encryption must be proved by the app, never assumed or taken from the server's w
   to send anything. It starts on a slot that never holds a key, so nothing leaves. It
   moves to the real key once the first moment of sound or picture has been dropped,
   because the library starts a closed microphone with a click of what it hears.
-- **Sounds from a soundboard** go on a second sound track of the same connection, with the
-  same key for that person. The same rules hold for it. It opens only after a press, and
-  sends silence until encryption works. The server can't start a sound by unmuting it. The
-  track has a name that marks it as a soundboard. The media server could change that name,
-  so it only decides how the app shows and how loudly it plays the track, never whether it
-  may be played.
+- **Sounds from a soundboard** go on a second sound track of the same connection, at the
+  same time as the voice. Two tracks must never encrypt with one key, so it has a key of its
+  own for that person. The same rules hold for it. It opens only after a press, and sends
+  silence until encryption works. The server can't start a sound by unmuting it, and can't
+  ask for pauses in it, which would give away which sound it is. The track has a name that
+  marks it as a soundboard. If the media server puts that name on a voice, or takes it away
+  here, the app tries the wrong key and plays nothing.
 - **Recording:** see [Recording a call](#recording-a-call).
 - **Receiving:** play nothing until the app's own decryption is attached to that track
   and its sender is in the group. Refuse AV1 and anything marked unencrypted.

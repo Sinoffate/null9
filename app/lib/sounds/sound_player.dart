@@ -36,8 +36,8 @@ abstract interface class SoundPlayer {
 
 /// A sound that plays to the person.
 abstract interface class SoundPlayback {
-  /// Completes when it has ended or was stopped.
-  Future<void> get done;
+  /// Completes when it has ended or was stopped, with whether the system played all of it.
+  Future<bool> get done;
   void stop();
 }
 
@@ -69,14 +69,14 @@ class _SystemPlayback implements SoundPlayback {
   bool _isOver = false;
 
   @override
-  late final Future<void> done;
+  late final Future<bool> done;
 
   @override
   void stop() {
     if (!_isOver) _isStopped.value = 1;
   }
 
-  static Future<void> _play(
+  static Future<bool> _play(
     Int16List samples,
     String name,
     String? speakerId,
@@ -84,7 +84,7 @@ class _SystemPlayback implements SoundPlayback {
   ) async {
     try {
       // The system's functions wait until the sound has ended.
-      await Isolate.run(() {
+      return await Isolate.run(() {
         final flag = Pointer<Int32>.fromAddress(stopped);
         bool isStopped() => flag.value != 0;
         return Platform.isWindows
@@ -93,6 +93,7 @@ class _SystemPlayback implements SoundPlayback {
       });
     } on Object {
       // There is no speaker, or no sound system.
+      return false;
     }
   }
 }
@@ -121,7 +122,7 @@ class _PhonePlayback implements SoundPlayback {
   bool _isOver = false;
 
   @override
-  late final Future<void> done;
+  late final Future<bool> done;
 
   @override
   void stop() {

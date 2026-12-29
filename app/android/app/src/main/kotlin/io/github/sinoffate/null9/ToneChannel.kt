@@ -82,8 +82,13 @@ class ToneChannel(messenger: BinaryMessenger) {
             .setBufferSizeInBytes(samples.size)
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
-        track.write(samples, 0, samples.size)
-        track.play()
+        try {
+            check(track.write(samples, 0, samples.size) == samples.size)
+            track.play()
+        } catch (error: RuntimeException) {
+            track.release()
+            throw error
+        }
         return track
     }
 

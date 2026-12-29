@@ -77,7 +77,7 @@ class AppModel extends ChangeNotifier {
   final RecordingFiles recordingFiles;
 
   /// Says by ear that a call is recorded, and completes when the sound has ended.
-  final Future<void> Function()? playRecordingSound;
+  final Future<bool> Function()? playRecordingSound;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
