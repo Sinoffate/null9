@@ -114,6 +114,8 @@ proofs, and no build of ours includes it. The "Call keys" workflow fails if one 
   make a certificate. The
   [patch](../app/share_part/patches/str0m-rust-crypto-0.7.0.patch) leaves that out, and the
   share part makes the certificate itself with `rcgen`.
+- **New versions for the share part.** Dependabot can't follow them, so
+  [look by hand](../app/share_part/README.md#look-for-new-versions).
 - **`audioswitch` against its source.** Android's sound switching library comes from
   JitPack, which builds it from GitHub. Every Android build refuses any copy but the one
   JitPack served on 2026-12-26. Nobody has compared that copy with its source code yet.
