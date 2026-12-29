@@ -608,6 +608,37 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
+  Future<String> makeTemporaryChannel(
+    String serverId, {
+    required String groupId,
+    required String name,
+    int? maxPeople,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/servers/$serverId/channels',
+      body: {
+        'name': name,
+        'kind': ChannelKind.voice.name,
+        'group_id': groupId,
+        'temporary': {'max_people': maxPeople},
+      },
+    ),
+    (json) => json['id'] as String,
+  );
+
+  @override
+  Future<void> renameTemporaryChannel(String channelId, String name) =>
+      _ask('PATCH', '/channels/$channelId/temporary', body: {'name': name});
+
+  @override
+  Future<void> limitTemporaryChannel(String channelId, int? maxPeople) => _ask(
+    'PATCH',
+    '/channels/$channelId/temporary',
+    body: {'max_people': maxPeople},
+  );
+
+  @override
   Future<Message> message(String messageId) =>
       readAnswer(_ask('GET', '/messages/$messageId'), Message.fromJson);
 

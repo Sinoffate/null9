@@ -12,7 +12,7 @@ enum PermissionSection {
 }
 
 /// Where a permission can be set besides the whole server.
-enum _Reach { serverOnly, text, voice, both }
+enum _Reach { serverOnly, group, text, voice, both }
 
 /// The words for one permission.
 class PermissionInfo {
@@ -62,6 +62,13 @@ const allPermissions = [
   PermissionInfo._('connect', _calls, _Reach.voice, 'Join calls'),
   PermissionInfo._('speak', _calls, _Reach.voice, 'Talk in calls'),
   PermissionInfo._('share_screen', _calls, _Reach.voice, 'Share a screen'),
+  PermissionInfo._(
+    'make_temporary_channels',
+    _calls,
+    _Reach.group,
+    'Make temporary voice channels',
+    detail: 'They go away 5 minutes after the last person leaves',
+  ),
   PermissionInfo._(
     'mute_members',
     _calls,
@@ -130,6 +137,8 @@ Iterable<PermissionInfo> permissionsFor(ChannelKind? kind) =>
     allPermissions.where(
       (permission) => switch (permission._reach) {
         _Reach.serverOnly => false,
+        // Such a channel always follows its group.
+        _Reach.group => kind == null,
         _Reach.both => true,
         _Reach.text => kind != ChannelKind.voice,
         _Reach.voice => kind != ChannelKind.text,

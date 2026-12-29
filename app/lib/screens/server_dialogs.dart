@@ -11,6 +11,7 @@ import '../permissions/parts.dart' show problemText;
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'parts.dart';
+import 'temporary_channel.dart';
 
 Future<void> showInviteDialog(BuildContext context, Session session) =>
     showDialog<void>(
@@ -268,24 +269,33 @@ class _ServerAdderState extends State<ServerAdder> {
   );
 }
 
-/// Starts with [kind], and in the group [groupId] or else where this person may make
-/// channels.
+/// Makes a channel of any kind that this person may make. Starts with [kind], and in the
+/// group [groupId] or else where this person may make channels. [onOpen] shows a temporary
+/// one that they go to.
 Future<void> showChannelDialog(
   BuildContext context,
   Session session, {
+  required ValueChanged<Channel> onOpen,
   ChannelKind kind = ChannelKind.voice,
   String? groupId,
 }) => showDialog<void>(
   context: context,
-  builder: (_) => _ChannelDialog(session, kind: kind, groupId: groupId),
+  builder: (_) =>
+      _ChannelDialog(session, kind: kind, groupId: groupId, onOpen: onOpen),
 );
 
 class _ChannelDialog extends StatefulWidget {
-  const _ChannelDialog(this.session, {required this.kind, this.groupId});
+  const _ChannelDialog(
+    this.session, {
+    required this.kind,
+    required this.groupId,
+    required this.onOpen,
+  });
 
   final Session session;
   final ChannelKind kind;
   final String? groupId;
+  final ValueChanged<Channel> onOpen;
 
   @override
   State<_ChannelDialog> createState() => _ChannelDialogState();
@@ -294,10 +304,15 @@ class _ChannelDialog extends StatefulWidget {
 class _ChannelDialogState extends State<_ChannelDialog> {
   final _name = TextEditingController();
   late ChannelKind _kind = widget.kind;
+  bool _isTemporary = false;
   VoiceSound _sound = const VoiceSound();
   late ChannelAccess _access = widget.groupId == null
       ? ChannelAccess.first(widget.session)
       : ChannelAccess(groupId: widget.groupId);
+  late final TemporaryChoices? _temporary = TemporaryChoices.first(
+    widget.session,
+    groupId: widget.groupId,
+  );
   bool _isBusy = false;
   String? _problem;
 
@@ -319,6 +334,17 @@ class _ChannelDialogState extends State<_ChannelDialog> {
     });
     try {
       final session = widget.session;
+      if (_isTemporary) {
+        await _temporary!.make(
+          session,
+          name,
+          onMade: () {
+            if (mounted) Navigator.pop(context);
+          },
+          onOpen: widget.onOpen,
+        );
+        return;
+      }
       final first = await _access.firstOverrides(session, _kind);
       await session.createChannel(
         name,
@@ -350,40 +376,52 @@ class _ChannelDialogState extends State<_ChannelDialog> {
         children: [
           Material(
             type: MaterialType.transparency,
-            child: RadioGroup<ChannelKind>(
-              groupValue: _kind,
-              onChanged: (kind) => setState(() {
-                _kind = kind!;
+            child: RadioGroup<({ChannelKind kind, bool isTemporary})>(
+              groupValue: (kind: _kind, isTemporary: _isTemporary),
+              onChanged: (choice) => setState(() {
+                _isTemporary = choice!.isTemporary;
+                _kind = choice.kind;
                 _access = _access.inGroup(
                   widget.session,
                   _access.groupId,
                   _kind,
                 );
               }),
-              child: const Column(
+              child: Column(
                 children: [
-                  RadioListTile(
+                  const RadioListTile(
                     contentPadding: EdgeInsets.zero,
-                    value: ChannelKind.voice,
+                    value: (kind: ChannelKind.voice, isTemporary: false),
                     secondary: Icon(Icons.volume_up_outlined),
                     title: Text('Voice'),
                     subtitle: Text('Talk and share screens'),
                   ),
-                  RadioListTile(
+                  const RadioListTile(
                     contentPadding: EdgeInsets.zero,
-                    value: ChannelKind.text,
+                    value: (kind: ChannelKind.text, isTemporary: false),
                     secondary: Icon(Icons.tag),
                     title: Text('Text'),
                     subtitle: Text('Messages and threads'),
                   ),
+                  if (_temporary != null)
+                    const RadioListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: (kind: ChannelKind.voice, isTemporary: true),
+                      secondary: Icon(Icons.schedule),
+                      title: Text('Temporary voice'),
+                      subtitle: Text(
+                        'Goes away 5 minutes after the last person leaves',
+                      ),
+                    ),
                 ],
               ),
             ),
           ),
-          Text(
-            'A channel cannot change between voice and text later.',
-            style: TextStyle(color: context.palette.muted),
-          ),
+          if (!_isTemporary)
+            Text(
+              'A channel cannot change between voice and text later.',
+              style: TextStyle(color: context.palette.muted),
+            ),
           LabelledField(
             label: 'Channel name',
             hint: 'For example, Lounge',
@@ -392,21 +430,29 @@ class _ChannelDialogState extends State<_ChannelDialog> {
             autofocus: true,
             onSubmitted: _make,
           ),
-          ChannelGroupPicker(
-            session: widget.session,
-            groupId: _access.groupId,
-            onChanged: (id) => setState(
-              () => _access = _access.inGroup(widget.session, id, _kind),
+          if (_isTemporary)
+            TemporaryChoicesPicker(
+              session: widget.session,
+              choices: _temporary!,
+              hasGroups: true,
+            )
+          else ...[
+            ChannelGroupPicker(
+              session: widget.session,
+              groupId: _access.groupId,
+              onChanged: (id) => setState(
+                () => _access = _access.inGroup(widget.session, id, _kind),
+              ),
             ),
-          ),
-          AdvancedChannelSettings(
-            session: widget.session,
-            kind: _kind,
-            value: _access,
-            onChanged: (access) => setState(() => _access = access),
-            sound: _sound,
-            onSoundChanged: (sound) => setState(() => _sound = sound),
-          ),
+            AdvancedChannelSettings(
+              session: widget.session,
+              kind: _kind,
+              value: _access,
+              onChanged: (access) => setState(() => _access = access),
+              sound: _sound,
+              onSoundChanged: (sound) => setState(() => _sound = sound),
+            ),
+          ],
           if (_problem case final problem?) Problem(problem),
         ],
       ),

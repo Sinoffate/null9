@@ -47,6 +47,9 @@ The first version of the app, for testing calls between a few people.
 - Make private channels, and put channels in groups that share their permissions.
 - Choose the bitrate of a voice channel, and whether it is for talking or for music. It is
   in the advanced settings of a new channel, and you can change it later.
+- Make a temporary voice channel, for example for one match, and choose how many people fit
+  in it. It goes away 5 minutes after the last person leaves. Only the owner and
+  administrators can make them until you give a role that permission in a group.
 - Choose which roles can see a new channel, and which can send messages in it or join it.
 - Moderate a server: time people out, remove or ban them, and read a log of who changed
   what.

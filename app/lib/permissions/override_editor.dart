@@ -247,7 +247,7 @@ class _OverrideEditorState extends State<OverrideEditor> {
       title: permission.here,
       detail: isMissing
           ? 'You cannot give this, because you do not have it'
-          : _detail(permission.name, result),
+          : [?permission.detail, _detail(permission.name, result)].join('. '),
       control: isOpen
           ? SettingPicker(
               about: permission.here,
