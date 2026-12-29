@@ -373,6 +373,12 @@ c++ -std=c++14 native/test/window_place_test.cpp -o /tmp/window_place_test
 /tmp/window_place_test
 ```
 
+The runners also hide the window in the tray (`tray` in `linux/runner` and `windows/runner`).
+On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
+extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do
+what they always did. Starting the app while it is hidden brings that window back, instead of a
+second copy. `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
+
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each
 time, so use a database that you can throw away. It needs a system key store and an
