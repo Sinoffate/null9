@@ -214,6 +214,17 @@ void main() {
     expect(painted, findsNothing);
     expect(pictureOf(const Size(900, 800)), findsOneWidget);
 
+    // No picture for each step while someone drags the edge of the window.
+    for (var width = 800.0; width > 700; width -= 10) {
+      tester.view.physicalSize = Size(width, 800);
+      await tester.pump(StillScene.patience ~/ 2);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+      expect(find.byType(RawImage), findsNothing);
+    }
+
     await tester.pumpWidget(const SizedBox());
     await show(tester, _look(Scene.city));
     await wait();
