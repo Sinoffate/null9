@@ -311,6 +311,7 @@ async fn a_new_event_counts_even_before_the_app_has_handled_it(db: PgPool) {
     let quiet = device(&ann, json!([])).await;
     let sharing = device(&ann, json!([{ "source": "SCREEN_SHARE" }])).await;
 
+    server.allow_changes_without_event("overrides").await;
     let hide = "INSERT INTO overrides (server_id, channel_id, user_id, allow, deny)
                 SELECT server_id, id, $2::uuid, 0, 128 FROM channels WHERE id = $1::uuid";
     sqlx::query(hide).bind(&den).bind(&bob.id).execute(&db).await.unwrap();

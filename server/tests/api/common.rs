@@ -36,6 +36,44 @@ pub struct TestServer {
     running: Option<JoinHandle<std::io::Result<()>>>,
 }
 
+/// Refuses to save a change to what people can see unless there is an event for it, which
+/// `events::emit` asks for. Live connections go on trusting what they know until there is one.
+/// It looks at what the server saves in every test, so new code is held to it as well.
+const EVENTS_ARE_NEEDED: &str = "
+    CREATE OR REPLACE FUNCTION require_event() RETURNS trigger LANGUAGE plpgsql AS $$
+    DECLARE
+        changed jsonb := to_jsonb(CASE TG_OP WHEN 'DELETE' THEN OLD ELSE NEW END);
+        server uuid := changed ->> CASE TG_TABLE_NAME WHEN 'servers' THEN 'id' ELSE 'server_id' END;
+        now_at xid := pg_current_xact_id()::xid;
+    BEGIN
+        -- Nobody is connected to a server that is new or gone.
+        IF EXISTS (SELECT FROM events
+                WHERE server_id = server AND channel_id IS NULL AND xmin = now_at)
+            OR NOT EXISTS (SELECT FROM servers WHERE id = server) THEN
+            RETURN NULL;
+        END IF;
+        RAISE EXCEPTION '% on % without an event', TG_OP, TG_TABLE_NAME;
+    END $$;
+    DO $$
+    DECLARE
+        change text[];
+    BEGIN
+        FOREACH change SLICE 1 IN ARRAY ARRAY[
+            ['overrides', 'INSERT OR UPDATE OR DELETE'],
+            ['members', 'INSERT OR DELETE'],
+            ['member_roles', 'INSERT OR UPDATE OR DELETE'],
+            ['roles', 'INSERT OR DELETE OR UPDATE OF permissions, position'],
+            ['channels', 'INSERT OR DELETE OR UPDATE OF group_id, follows_group'],
+            ['channel_groups', 'INSERT OR DELETE'],
+            ['servers', 'UPDATE OF owner_id']]
+        LOOP
+            EXECUTE format('DROP TRIGGER IF EXISTS needs_event ON %I', change[1]);
+            EXECUTE format('CREATE CONSTRAINT TRIGGER needs_event AFTER %s ON %I
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION require_event()',
+                change[2], change[1]);
+        END LOOP;
+    END $$";
+
 impl TestServer {
     pub async fn start(db: PgPool) -> Self {
         Self::start_with(db, 200_000, NO_MEDIA, true).await
@@ -54,6 +92,7 @@ impl TestServer {
     }
 
     async fn start_with(db: PgPool, max_file_bytes: i64, url: &str, two_factor: bool) -> Self {
+        sqlx::raw_sql(EVENTS_ARE_NEEDED).execute(&db).await.unwrap();
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {
             listen: ([127, 0, 0, 1], 0).into(),
@@ -89,6 +128,12 @@ impl TestServer {
             let _ = stopped.await;
         }));
         Self { address, db, files, stop: Some(stop), running: Some(running) }
+    }
+
+    /// Lets the test change this table by itself without an event.
+    pub async fn allow_changes_without_event(&self, table: &str) {
+        let drop = format!("DROP TRIGGER needs_event ON {table}");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(drop)).execute(&self.db).await.unwrap();
     }
 
     pub async fn stop(&mut self) {
