@@ -382,9 +382,12 @@ differences:
 - Every message carries `group_id`, and no other id unless it is listed. The sharer's app
   makes up the `group_id`: a random UUID, never used before.
 - `watch_start` goes over the connection that speaks for the device in its call. After a lost
-  connection, `call_resume` goes first. A viewer needs no call. The connection that last sent
-  `watch_ask` or `watch_resume` speaks for it.
-- The sharer makes the group with the `server_key` of its call.
+  connection, `call_resume` goes first. With `outside`, which needs a `stream_id`, it goes over
+  any connection of the device, and the share goes on whether the device is in the call or not.
+  A viewer needs no call. The connection that last sent `watch_ask` or `watch_resume` speaks
+  for it.
+- The sharer makes the group with the `server_key` of its call. For a stream, it is in the
+  answer to [making the stream](server-api.md).
 
 A device is written as `<user id>:<session id>`, as in its credential.
 
@@ -392,7 +395,7 @@ A device is written as `<user id>:<session id>`, as in its credential.
 
 | `type` | Carries | Who and when |
 | --- | --- | --- |
-| `watch_start` | `channel_id`, `group_info`, `without`?: user ids | The sharer made a group, alone in it. `without` has those whom the person took out of this share before |
+| `watch_start` | `channel_id`, `group_info`, `without`?: user ids, `stream_id`?, `outside`?: boolean | The sharer made a group, alone in it. `without` has those whom the person took out of this share before. `stream_id` is the running stream of this device in that channel that this is the picture of |
 | `watch_ask` | `key_package` | Someone wants to watch, or can't follow the group any more. Always a new key package |
 | `watch_let_in` | `packages`: a list | The sharer's app checked these offered key packages |
 | `watch_take_out` | `user_id` | The person who shares takes someone out, with all their devices |
@@ -433,7 +436,8 @@ A device is written as `<user id>:<session id>`, as in its credential.
 - The server proposes a removal like that at once. All other changes wait until 2 seconds after
   the last commit, unless they can go along with such a removal.
 - **When someone can't use a commit or a welcome,** or missed something, their app sends
-  `watch_ask` again. The server has the device removed first, and then added. If the sharer's
+  `watch_ask` again. The server has the device removed first. Only then does it pass on the
+  offer, and the device is added as anyone else. If the sharer's
   app can't go on, it starts a new group. The server then ends the old one.
 - If a change is not committed within 10 seconds, the server ends the group.
 - A device has 30 seconds to come back after a lost connection. If it is the sharer, the group
@@ -445,7 +449,7 @@ A device is written as `<user id>:<session id>`, as in its credential.
 
 | `reason` | Meaning | What the app does |
 | --- | --- | --- |
-| `over` | To a viewer: the share ended | Say so |
+| `over` | To a viewer: the share ended. To the sharer: the stream ended, by another device or a newer stream | Say so |
 | `gone` | The group is gone, or this device can't be in it any more. The share may go on | A sharer starts a new group. A viewer asks again, with the newest group of that person in `presence` |
 | `full` | No place is free for someone outside the call, or in the group | Say so |
 | `taken_out` | The person who shares took this one out | Say so |
@@ -462,7 +466,7 @@ for 10 seconds.
 | `code` | Meaning |
 | --- | --- |
 | `not_in_call` | To `watch_start`: this connection does not speak for a device in the group of that call |
-| `forbidden` | No permission to share there, or no such voice channel |
+| `forbidden` | No permission to share there, no such voice channel, or not a running stream of this device there |
 | `stale` | Made for an earlier epoch or list, or the sender has no such part in a group with that id |
 | `invalid`, `too_large`, `slow_down`, `unavailable` | As in a call |
 | `full` | The device watches 4 shares already, or 1000 people have been taken out |

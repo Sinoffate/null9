@@ -1,0 +1,116 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Widget;
+
+import 'call_access.dart';
+import 'call_service.dart';
+import 'share_support.dart';
+import 'watch_agreement.dart';
+
+export 'watch_agreement.dart' show StreamPlace;
+
+/// What streaming needs from the Null9 server.
+abstract interface class StreamServer {
+  /// The voice channel that the stream belongs to.
+  String get channelId;
+
+  /// Says that this device streams from now on. Throws a [CallException] if it may not.
+  Future<StreamPlace> begin();
+
+  /// Asks for a connection that only sends a picture, and with [withSound] its sound if
+  /// this person may speak there. Null if there is none right now. Throws a
+  /// [CallException] if this person may not share there.
+  Future<SharePlace?> askForPlace({required bool withSound});
+}
+
+/// Sends this device's screen without being in a call, or beside it. See
+/// `docs/streams.md`. This never opens a microphone.
+abstract interface class Streaming {
+  ValueListenable<StreamState> get state;
+
+  /// Starts to capture [source], then has [server] begin the stream. So there is none if
+  /// the person changes their mind. Throws a [CallException] if it does not work out. The
+  /// other values are as for [CallService.startShare].
+  Future<void> start(
+    ShareSource source, {
+    required StreamServer server,
+    required int frameRate,
+    int? height,
+    int? maxKbps,
+    EncoderChoice encoder = const EncoderChoice(),
+    bool withSound = false,
+  });
+
+  Future<void> stop();
+
+  /// The same as [CallService.preview], for the stream.
+  Widget? get preview;
+
+  /// Sets the server's limits, for this stream and later ones.
+  Future<void> limit(ShareLimits limits);
+}
+
+enum StreamPhase {
+  off,
+
+  /// Nothing goes out yet.
+  starting,
+  live,
+
+  /// The connection was lost. It comes back by itself, or the stream ends.
+  reconnecting,
+}
+
+@immutable
+class StreamState {
+  const StreamState({
+    this.phase = StreamPhase.off,
+    this.channelId,
+    this.streamId,
+    this.isEncrypted = false,
+    this.hasSound = false,
+    this.soundNotice,
+    this.notice,
+    this.encoder,
+  });
+
+  final StreamPhase phase;
+
+  /// Null while [phase] is [StreamPhase.off].
+  final String? channelId;
+
+  /// Null until the server knows the stream.
+  final String? streamId;
+
+  /// Whether everything that goes out is encrypted. Without viewers nothing does.
+  final bool isEncrypted;
+
+  /// Whether the sound goes along.
+  final bool hasSound;
+
+  /// Why the sound that the person wanted is not there, while the stream goes on.
+  final String? soundNotice;
+
+  /// Why the last stream ended by itself. Null once there is another one.
+  final String? notice;
+
+  /// What encodes the picture, where the person can choose that.
+  final ShareEncoder? encoder;
+
+  bool get isOn => phase != StreamPhase.off;
+
+  List<Object?> get _all => [
+    phase,
+    channelId,
+    streamId,
+    isEncrypted,
+    hasSound,
+    soundNotice,
+    notice,
+    encoder,
+  ];
+  @override
+  bool operator ==(Object other) =>
+      other is StreamState && listEquals(other._all, _all);
+  @override
+  int get hashCode => Object.hashAll(_all);
+}

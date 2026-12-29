@@ -6,8 +6,11 @@ import 'dart:typed_data';
 import 'package:null9/api/host_info.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/permissions/models.dart';
+import 'package:null9/theme/theme_file.dart';
+import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_version.dart';
 
@@ -194,9 +197,185 @@ class FakeNull9Api implements Null9Api {
   Future<SignedIn> signIn({
     required String username,
     required String password,
+    Proof? proof,
   }) async {
     _check('sign in $username');
+    _checkProof(proof);
     return SignedIn(account, 'token-of-$username');
+  }
+
+  /// The second step at sign-in. This code is always right.
+  bool twoFactorOn = false;
+  static const rightCode = '123456';
+  static const recoveryCodeList = [
+    'abcd-efgh-2345-mnop',
+    'bcde-fghi-3456-nopq',
+  ];
+  int recoveryCodesLeft = 8;
+
+  /// Whether the server knows security keys, and those of the account.
+  bool knowsKeys = false;
+  final List<SecurityKey> securityKeys = [];
+
+  /// The name that the server says its keys are for.
+  String keyName = 'voice.example.org';
+  int _challenges = 0;
+
+  /// What a key is asked for now. Every answer to it is right.
+  String get challengeId => 'challenge-$_challenges';
+
+  /// Thrown for the requests about the second step only.
+  ApiException? twoFactorFailure;
+
+  bool get _hasSecondStep => twoFactorOn || securityKeys.isNotEmpty;
+
+  void _checkCode(String code) {
+    if (twoFactorFailure case final failure?) throw failure;
+    if (code != rightCode) {
+      throw const ApiException(ApiProblem.codeWrong, 'Wrong code.');
+    }
+  }
+
+  void _checkProof(Proof? proof) {
+    if (!_hasSecondStep) return;
+    if (twoFactorFailure case final failure?) throw failure;
+    switch (proof) {
+      case CodeProof(:final code):
+        _checkCode(code);
+      case KeyProof(:final challengeId):
+        final isRight = challengeId == this.challengeId;
+        _challenges++;
+        if (!isRight) throw const ApiException(ApiProblem.keyWrong, 'Wrong.');
+      case null:
+        _challenges++;
+        throw ApiException(
+          ApiProblem.codeNeeded,
+          'Update Null9.',
+          secondStep: knowsKeys
+              ? SecondStep(
+                  hasApp: twoFactorOn,
+                  key: securityKeys.isEmpty
+                      ? null
+                      : KeyChallenge(challengeId, {
+                          'rpId': keyName,
+                          'challenge': 'AAECAwQFBgcICQoLDA0ODw',
+                          'allowCredentials': [
+                            {'type': 'public-key', 'id': 'AQID'},
+                          ],
+                        }),
+                )
+              : null,
+        );
+    }
+  }
+
+  /// Empty if there was a second step already.
+  List<String> _codesFor({required bool isFirst}) =>
+      isFirst ? recoveryCodeList : const [];
+
+  @override
+  Future<TwoFactorStatus> twoFactor() async {
+    if (twoFactorFailure case final failure?) throw failure;
+    return TwoFactorStatus(
+      isAvailable: true,
+      isOn: _hasSecondStep,
+      recoveryCodesLeft: _hasSecondStep ? recoveryCodesLeft : 0,
+      hasApp: twoFactorOn,
+      canAddKeys: knowsKeys,
+      keys: [...securityKeys],
+    );
+  }
+
+  @override
+  Future<AuthenticatorKey> startTwoFactor(
+    String password, {
+    Proof? proof,
+  }) async {
+    _check('start two-factor with $password');
+    _checkProof(proof);
+    return AuthenticatorKey('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567');
+  }
+
+  @override
+  Future<List<String>> confirmTwoFactor(
+    String code, {
+    required bool signOutOthers,
+  }) async {
+    _check('confirm two-factor with $code, others out: $signOutOthers');
+    _checkCode(code);
+    final codes = _codesFor(isFirst: !_hasSecondStep);
+    twoFactorOn = true;
+    return codes;
+  }
+
+  @override
+  Future<List<String>> newRecoveryCodes(String password, {Proof? proof}) async {
+    _check('new recovery codes with $password');
+    _checkProof(proof);
+    recoveryCodesLeft = 8;
+    return recoveryCodeList;
+  }
+
+  @override
+  Future<void> turnOffTwoFactor(String password, {Proof? proof}) async {
+    _check('turn off two-factor with $password');
+    _checkProof(proof);
+    twoFactorOn = false;
+    securityKeys.clear();
+  }
+
+  @override
+  Future<void> removeAuthenticatorApp(String password, {Proof? proof}) async {
+    _check('remove the app with $password');
+    _checkProof(proof);
+    twoFactorOn = false;
+  }
+
+  @override
+  Future<KeyChallenge> startSecurityKey(String password, {Proof? proof}) async {
+    _check('start a key with $password');
+    _checkProof(proof);
+    _challenges++;
+    return KeyChallenge(challengeId, {
+      'rp': {'id': keyName, 'name': 'Null9'},
+      'user': {'id': 'AQID', 'name': 'ann', 'displayName': 'Ann'},
+      'challenge': 'AAECAwQFBgcICQoLDA0ODw',
+      'pubKeyCredParams': [
+        {'type': 'public-key', 'alg': -7},
+      ],
+    });
+  }
+
+  @override
+  Future<List<String>> confirmSecurityKey(
+    KeyProof answer, {
+    required String name,
+    required bool signOutOthers,
+  }) async {
+    _check('add the key $name, others out: $signOutOthers');
+    if (answer.challengeId != challengeId) {
+      throw const ApiException(ApiProblem.keyWrong, 'Wrong.');
+    }
+    final codes = _codesFor(isFirst: !_hasSecondStep);
+    securityKeys.add(
+      SecurityKey(
+        id: 'k${securityKeys.length}',
+        name: name,
+        addedAt: DateTime(2026, 12, 29),
+      ),
+    );
+    return codes;
+  }
+
+  @override
+  Future<void> removeSecurityKey(
+    String keyId,
+    String password, {
+    Proof? proof,
+  }) async {
+    _check('remove the key $keyId with $password');
+    _checkProof(proof);
+    securityKeys.removeWhere((key) => key.id == keyId);
   }
 
   @override
@@ -242,15 +421,45 @@ class FakeNull9Api implements Null9Api {
   /// What people say about themselves.
   final Map<String, String> abouts = {};
 
-  Account _changeMe({String? displayName, String? about, String? picture}) =>
-      account = Account(
-        id: account.id,
-        username: account.username,
-        displayName: displayName ?? account.displayName,
-        isAdmin: account.isAdmin,
-        about: about ?? account.about,
-        picture: picture,
-      );
+  /// The samples behind the ids of join sounds.
+  final Map<String, Uint8List> joinSounds = {};
+
+  @override
+  Future<Account> setJoinSound(Uint8List sound) async {
+    _check('set join sound');
+    final id = 'sound-${joinSounds.length}';
+    joinSounds[id] = sound;
+    return _changeMe(picture: account.picture, joinSound: () => id);
+  }
+
+  @override
+  Future<Account> removeJoinSound() async {
+    _check('remove join sound');
+    return _changeMe(picture: account.picture, joinSound: () => null);
+  }
+
+  @override
+  Future<Uint8List> readJoinSound(String soundId) async {
+    _check('join sound $soundId');
+    return joinSounds[soundId] ??
+        (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  Account _changeMe({
+    String? displayName,
+    String? about,
+    String? picture,
+    String? Function()? joinSound,
+  }) => account = Account(
+    id: account.id,
+    username: account.username,
+    displayName: displayName ?? account.displayName,
+    isAdmin: account.isAdmin,
+    about: about ?? account.about,
+    picture: picture,
+    joinSound: joinSound == null ? account.joinSound : joinSound(),
+    hasJoinSounds: account.hasJoinSounds,
+  );
 
   @override
   Future<Account> updateMe({String? displayName, String? about}) async {
@@ -288,6 +497,45 @@ class FakeNull9Api implements Null9Api {
     _check('picture $pictureId');
     return pictures[pictureId] ??
         (throw const ApiException(ApiProblem.notFound, 'Not found.'));
+  }
+
+  /// Null for a server that is too old to keep any.
+  List<ServerTheme>? themeList = [];
+  final Map<String, Uint8List> themeFiles = {};
+
+  @override
+  Future<List<ServerTheme>?> serverThemes(String serverId) async {
+    _check('themes of $serverId');
+    return themeList;
+  }
+
+  @override
+  Future<ServerTheme> shareTheme(String serverId, Uint8List theme) async {
+    _check('share a theme on $serverId');
+    final shared = ServerTheme(
+      id: 't${themeFiles.length + 1}',
+      name: readThemeHere(theme).name,
+      sharedBy: account.id,
+    );
+    themeFiles[shared.id] = theme;
+    themeList = [shared, ...themeList!];
+    return shared;
+  }
+
+  @override
+  Future<Uint8List> readServerTheme(
+    String serverId,
+    String themeId, {
+    required int limit,
+  }) async {
+    _check('theme $themeId of $serverId');
+    return themeFiles[themeId]!;
+  }
+
+  @override
+  Future<void> removeServerTheme(String serverId, String themeId) async {
+    _check('remove theme $themeId of $serverId');
+    themeList = [...themeList!.where((theme) => theme.id != themeId)];
   }
 
   @override
@@ -460,6 +708,56 @@ class FakeNull9Api implements Null9Api {
     );
   }
 
+  /// What a page of ended streams holds at most.
+  int streamPage = 50;
+
+  /// Whether the server is too old for streams.
+  bool hasNoStreams = false;
+  List<int>? serverKey = const [9];
+
+  @override
+  Future<StreamList> streams(String serverId, {int? before}) async {
+    // Every load asks for them, so the log leaves them out.
+    if (failure case final failure?) throw failure;
+    if (hasNoStreams) {
+      throw const ApiException(ApiProblem.notFound, 'That was not found.');
+    }
+    final all = posted.where((m) => m.isStream).toList().reversed;
+    final ended = all
+        .where((m) => m.streamEndedAt != null && m.seq < (before ?? 1 << 40))
+        .toList();
+    return StreamList(
+      running: [...all.where((m) => m.streamEndedAt == null)],
+      ended: ended.take(streamPage).toList(),
+      hasMore: ended.length > streamPage,
+    );
+  }
+
+  @override
+  Future<StartedStream> startStream(
+    String channelId, {
+    required String title,
+    required String nonce,
+  }) async {
+    _check('stream $title in $channelId');
+    final message = Message(
+      id: 'stream-$nonce',
+      channelId: channelId,
+      seq: ++seq,
+      authorId: account.id,
+      authorName: account.displayName,
+      body: title,
+      nonce: nonce,
+      createdAt: DateTime.now(),
+      isStream: true,
+    );
+    posted.add(message);
+    return StartedStream(message, serverKey: serverKey);
+  }
+
+  @override
+  Future<void> endStream(String streamId) async => _check('end $streamId');
+
   @override
   Future<void> follow(String rootId, {required bool isFollowing}) async {
     _check('follow $rootId $isFollowing');
@@ -494,6 +792,7 @@ class FakeNull9Api implements Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
     bool addsToGroup = false,
   }) async {
     _check('create $name ${kind.name}');
@@ -504,7 +803,13 @@ class FakeNull9Api implements Null9Api {
       serverId,
       (channels) => [
         ...channels,
-        Channel(id: name, name: name, kind: kind, permissions: everything),
+        Channel(
+          id: name,
+          name: name,
+          kind: kind,
+          sound: sound ?? const VoiceSound(),
+          permissions: everything,
+        ),
       ],
     );
     return name;
@@ -784,9 +1089,30 @@ class FakeNull9Api implements Null9Api {
   }
 
   @override
-  Future<ShareGrant> shareInCall(String channelId) async {
-    _check('share $channelId');
+  Future<ShareGrant> shareInCall(
+    String channelId, {
+    bool withSound = false,
+  }) async {
+    _check('share $channelId${withSound ? ' with sound' : ''}');
     return const ShareGrant(url: 'wss://share.example', token: 'share token');
+  }
+
+  @override
+  Future<ShareGrant> watchCall(String channelId) async {
+    _check('watch $channelId');
+    return const ShareGrant(url: 'wss://watch.example', token: 'watch token');
+  }
+
+  @override
+  Future<ShareGrant> speakToViewers(String channelId) async {
+    _check('speak to viewers $channelId');
+    return const ShareGrant(url: 'wss://voice.example', token: 'voice token');
+  }
+
+  @override
+  Future<String> sessionId() async {
+    _check('session id');
+    return 'this-session';
   }
 
   NotificationSettings notifications = const NotificationSettings();

@@ -5,7 +5,7 @@ use std::{
 };
 
 use null9_server::{
-    App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, setup, text,
+    App, MIGRATOR, accounts, auth, config, deletion, error::Error, serve, setup, text, two_factor,
 };
 use sqlx::{
     ConnectOptions, Connection, PgPool,
@@ -23,6 +23,9 @@ Usage: null9-server [command]
   (no command)                Run the server
   create-admin <username>     Create an account that can create servers
   reset-password <username>   Set a new password and sign out every device
+  turn-off-two-factor <username>
+                              Let someone who lost their authenticator app sign in with
+                              only their password
   delete-account <username> [--give-servers-to <username>]
                               Delete an account and everything the person wrote
   healthcheck                 Exit with 0 if the server on this machine is healthy
@@ -44,6 +47,7 @@ async fn main() -> ExitCode {
         [] => run().await,
         ["create-admin", username] => create_admin(username).await,
         ["reset-password", username] => reset_password(username).await,
+        ["turn-off-two-factor", username] => turn_off_two_factor(username).await,
         ["delete-account", username] => delete_account(username, None).await,
         ["delete-account", username, "--give-servers-to", heir] => {
             delete_account(username, Some(heir)).await
@@ -73,9 +77,16 @@ async fn run() -> Result<(), String> {
     if config.about.host_name.is_none() || config.about.host_contact.is_none() {
         tracing::warn!("people cannot see who runs this: set NULL9_HOST_NAME, NULL9_HOST_CONTACT");
     }
+    if config.two_factor_key.is_none() {
+        tracing::warn!("people cannot turn on two-factor sign-in: set NULL9_TWO_FACTOR_KEY");
+    }
     let db = database().await?;
+    let app = App::new(db.clone(), config);
+    if !app.has_security_keys() {
+        tracing::warn!("people cannot use security keys: set NULL9_DOMAIN to a domain name");
+    }
     if setup::has_no_accounts(&db).await.map_err(explain)? {
-        if config.setup_code.is_some() {
+        if app.config.setup_code.is_some() {
             tracing::info!("no accounts yet: sign in with the app and give it the setup code");
         } else {
             tracing::warn!("no accounts yet: make the first one with create-admin");
@@ -84,7 +95,7 @@ async fn run() -> Result<(), String> {
     let listener =
         TcpListener::bind(listen).await.map_err(|e| format!("Cannot listen on {listen}: {e}"))?;
     tracing::info!(%listen, "ready");
-    serve(App::new(db, config), listener, stop_signal()).await.map_err(|e| e.to_string())
+    serve(app, listener, stop_signal()).await.map_err(|e| e.to_string())
 }
 
 async fn stop_signal() {
@@ -140,8 +151,27 @@ async fn create_admin(username: &str) -> Result<(), String> {
 async fn reset_password(username: &str) -> Result<(), String> {
     let username = text::username(username).map_err(explain)?;
     let hash = read_password()?;
-    accounts::reset_password(&database().await?, &username, &hash).await.map_err(explain)?;
+    let db = database().await?;
+    let id = accounts::reset_password(&db, &username, &hash).await.map_err(explain)?;
     println!("Changed the password for {username}.");
+    let mut connection = db.acquire().await.map_err(|e| e.to_string())?;
+    if two_factor::is_on(&mut connection, id).await.map_err(explain)? {
+        println!(
+            "Signing in still takes their security key or authenticator app. If they lost that too, \
+             run turn-off-two-factor {username}."
+        );
+    }
+    Ok(())
+}
+
+async fn turn_off_two_factor(username: &str) -> Result<(), String> {
+    let username = text::username(username).map_err(explain)?;
+    let db = database().await?;
+    if two_factor::turn_off_for(&db, &username).await.map_err(explain)? {
+        println!("{username} can now sign in with only their password.");
+    } else {
+        println!("Two-factor sign-in was not on for {username}.");
+    }
     Ok(())
 }
 
@@ -223,6 +253,9 @@ fn explain(error: Error) -> String {
         | Error::Conflict(m)
         | Error::Gone(m)
         | Error::Unavailable(m) => m.into(),
+        Error::TwoFactorNeeded(_) | Error::TwoFactorWrong | Error::SecurityKeyWrong => {
+            "This needs a second step.".into()
+        }
         Error::NotFound => "There is no such account.".into(),
         Error::TooManyRequests => "Too many requests.".into(),
     }

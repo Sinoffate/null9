@@ -15,9 +15,11 @@ import '../state/session.dart';
 import '../state/timeline.dart';
 import '../stream_windows/stream_windows.dart';
 import '../theme/palette.dart';
+import 'mention_picker.dart';
 import 'mentions.dart';
 import 'message_tile.dart';
 import 'parts.dart';
+import 'typing_sign.dart';
 
 /// The messages of a channel or a thread, and the box to write in.
 class TimelineView extends StatefulWidget {
@@ -27,6 +29,7 @@ class TimelineView extends StatefulWidget {
     required this.timeline,
     required this.channel,
     this.whenEmpty,
+    this.isInWindow = false,
   });
 
   final Session session;
@@ -35,6 +38,9 @@ class TimelineView extends StatefulWidget {
 
   /// Shown instead of messages while there are none.
   final Widget? whenEmpty;
+
+  /// Whether it stands beside a stream in a window of its own.
+  final bool isInWindow;
 
   @override
   State<TimelineView> createState() => _TimelineViewState();
@@ -77,16 +83,21 @@ class _TimelineViewState extends State<TimelineView>
   /// Whether the person is looking at the newest message.
   bool get _isAtNewest {
     final state = WidgetsBinding.instance.lifecycleState;
-    final isLooking =
-        (state == null || state == AppLifecycleState.resumed) &&
-        // Someone who watches a stream in its own window may not see this one.
-        !(StreamWindows.maybeOf(context)?.hasFocus ?? false);
+    final windows = StreamWindows.maybeOf(context);
+    final isInStream = windows?.hasFocus ?? false;
+    final isLooking = widget.isInWindow
+        // A phone has no windows, and fills its screen with the stream.
+        ? isInStream || !(windows?.isSupported ?? false)
+        : (state == null || state == AppLifecycleState.resumed) &&
+              // Someone who watches a stream in its own window may not see this one.
+              !isInStream;
     return isLooking && _heldAt == null && !_timeline.hasNewer && _isLow;
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _session.typing.stopped(_timeline);
     _session.inView.remove(_timeline);
     _timeline.removeListener(_onChange);
     _scroll.dispose();
@@ -168,8 +179,10 @@ class _TimelineViewState extends State<TimelineView>
       return;
     }
     _text.clear();
+    _session.typing.stopped(_timeline);
     _timeline.draftFiles.value = const [];
-    unawaited(_timeline.send(writeMentions(text, _session.idOf), files: files));
+    final body = writeMentions(text, _session.members);
+    unawaited(_timeline.send(body, files: files));
     _toNewest();
     _writing.requestFocus();
   }
@@ -199,10 +212,12 @@ class _TimelineViewState extends State<TimelineView>
     await showDialog<void>(
       context: context,
       builder: (_) => _EditDialog(
+        session: _session,
+        channelId: widget.channel.id,
         text: readMentions(message.body, _session.usernameOf),
         mayBeEmpty: message.files.isNotEmpty,
         onSave: (text) async {
-          final body = writeMentions(text, _session.idOf);
+          final body = writeMentions(text, _session.members);
           if (body == message.body) return;
           _timeline.apply(await _session.api.edit(message.id, body));
         },
@@ -237,13 +252,18 @@ class _TimelineViewState extends State<TimelineView>
     await _attempt(() => _session.api.delete(message.id));
   }
 
-  Widget _tile(Message message, {bool isInThread = false}) {
+  Widget _tile(
+    Message message, {
+    bool isInThread = false,
+    bool follows = false,
+  }) {
     final isMine = message.authorId == _session.account.id;
     return MessageTile(
       key: ValueKey(message.id),
       session: _session,
       message: message,
       isInThread: isInThread,
+      follows: follows,
       mayReact: widget.channel.may('add_reactions'),
       mayModerate: widget.channel.may('manage_messages'),
       onReact: (emoji, {required reacted}) => unawaited(
@@ -271,6 +291,7 @@ class _TimelineViewState extends State<TimelineView>
         ? _timeline.pending
         : const <PendingMessage>[];
     final root = _timeline.root;
+    // The page of a stream has its title already.
     final hasTop = root != null || _timeline.hasOlder;
     final count = pending.length + shown.length;
     final target = _target;
@@ -279,14 +300,24 @@ class _TimelineViewState extends State<TimelineView>
         ? 0
         : pending.length +
               shown.where((message) => message.seq > target.seq).length;
-    final inset = _isThread ? 20.0 : 28.0;
+    final inset = _isThread
+        ? context.palette.threadInset
+        : context.palette.inset;
 
     Widget tryAgain(ApiException problem, VoidCallback retry) => Note(
       text: problem.message,
       action: OutlinedButton(onPressed: retry, child: const Text('Try again')),
     );
+    final followers = _followers(
+      shown,
+      pending,
+      target,
+      ownId: _session.account.id,
+    );
     Widget item(int index) {
-      final gap = EdgeInsets.only(top: palette.gap);
+      EdgeInsets gap(Object message) => EdgeInsets.only(
+        top: followers.contains(message) ? palette.smallGap : palette.gap,
+      );
       if (index == count) {
         if (_timeline.olderProblem case final problem?) {
           return tryAgain(problem, _timeline.retryOlder);
@@ -294,17 +325,19 @@ class _TimelineViewState extends State<TimelineView>
         if (_timeline.hasOlder) {
           return const Center(child: Text('Loading older messages…'));
         }
+        if (root!.isStream) return const _AboutChat();
         return _ThreadTop(
           count: _timeline.messages.length,
-          child: _tile(root!, isInThread: true),
+          child: _tile(root, isInThread: true),
         );
       }
       if (index < pending.length) {
         final message = pending[pending.length - 1 - index];
         return Padding(
           key: ValueKey(message.nonce),
-          padding: gap,
+          padding: gap(message),
           child: PendingTile(
+            follows: followers.contains(message),
             session: _session,
             message: message,
             onRetry: () => _timeline.retry(message),
@@ -320,14 +353,18 @@ class _TimelineViewState extends State<TimelineView>
               !DateUtils.isSameDay(shown[at - 1].createdAt, message.createdAt));
       return Padding(
         key: ValueKey(message.id),
-        padding: gap,
+        padding: gap(message),
         child: Column(
           children: [
             if (startsDay) _Day(message.createdAt),
             if (message.id == target?.id)
               _Found(child: _tile(message, isInThread: _isThread))
             else
-              _tile(message, isInThread: _isThread),
+              _tile(
+                message,
+                isInThread: _isThread,
+                follows: followers.contains(message),
+              ),
           ],
         ),
       );
@@ -378,7 +415,7 @@ class _TimelineViewState extends State<TimelineView>
         child: problem == null
             ? const Text('Loading messages…')
             : Padding(
-                padding: const EdgeInsets.all(28),
+                padding: EdgeInsets.all(context.palette.inset),
                 child: Note(
                   text: problem.message,
                   action: OutlinedButton(
@@ -410,7 +447,9 @@ class _TimelineViewState extends State<TimelineView>
         held != null && (_timeline.messages.lastOrNull?.seq ?? 0) > held;
     final isAway =
         held != null || (_target != null && (_timeline.hasNewer || !_isLow));
-    final inset = _isThread ? 20.0 : 28.0;
+    final inset = _isThread
+        ? context.palette.threadInset
+        : context.palette.inset;
     return Column(
       children: [
         Expanded(
@@ -434,17 +473,27 @@ class _TimelineViewState extends State<TimelineView>
           ),
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(inset, 0, inset, 16),
+          padding: EdgeInsets.symmetric(horizontal: inset),
           child: widget.channel.may('send_messages')
               ? _Composer(
+                  session: _session,
+                  channelId: widget.channel.id,
                   controller: _text,
                   focusNode: _writing,
-                  hint: _isThread ? 'Reply' : 'Message ${widget.channel.name}',
+                  hint: _timeline.root?.isStream ?? false
+                      ? 'Message the stream chat'
+                      : _isThread
+                      ? 'Reply'
+                      : 'Message ${widget.channel.name}',
                   files: _timeline.draftFiles,
                   maxFileBytes: widget.channel.may('attach_files')
                       ? _session.server?.maxFileBytes
                       : null,
                   onSend: _send,
+                  onTyped: (text) => _session.typing.typed(
+                    _timeline,
+                    isEmpty: text.trim().isEmpty,
+                  ),
                 )
               : _session.server?.timedOutUntil != null
               ? TimeoutNote(until: _session.server!.timedOutUntil!)
@@ -454,9 +503,53 @@ class _TimelineViewState extends State<TimelineView>
                   style: TextStyle(fontSize: 15, color: context.palette.muted),
                 ),
         ),
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          child: TypingSign(session: _session, timeline: _timeline),
+        ),
       ],
     );
   }
+}
+
+/// How long one picture and name stand for everything that someone writes.
+const _together = Duration(minutes: 5);
+
+/// The messages that go under the picture and name of the one before them, because the same
+/// person wrote both.
+Set<Object> _followers(
+  List<Message> sent,
+  List<PendingMessage> pending,
+  Message? target, {
+  required String ownId,
+}) {
+  final followers = <Object>{};
+  // Who wrote the message with the last picture, and when. Null if the next message needs
+  // its own.
+  ({String? by, DateTime at})? head;
+  void add(Object message, String? by, DateTime at) {
+    if (head case final head?
+        when head.by == by &&
+            DateUtils.isSameDay(head.at, at) &&
+            at.difference(head.at).abs() < _together) {
+      followers.add(message);
+    } else {
+      head = (by: by, at: at);
+    }
+  }
+
+  for (final message in sent) {
+    // Every deleted account has the same id, and a marked message stands alone.
+    final isAlone =
+        message.authorId == deletedAccountId || message.id == target?.id;
+    if (isAlone) head = null;
+    add(message, message.authorId, message.createdAt);
+    if (isAlone || message.replyCount > 0) head = null;
+  }
+  for (final message in pending) {
+    add(message, ownId, message.createdAt);
+  }
+  return followers;
 }
 
 /// Marks the message that someone asked to see.
@@ -494,16 +587,39 @@ class _Day extends StatelessWidget {
         : MaterialLocalizations.of(context).formatFullDate(day);
     return Padding(
       padding: EdgeInsets.only(bottom: palette.gap),
-      child: Row(
-        spacing: 12,
-        children: [
-          Expanded(child: Divider(color: palette.line)),
-          Text(name, style: TextStyle(fontSize: 13, color: palette.muted)),
-          Expanded(child: Divider(color: palette.line)),
-        ],
+      child: LayoutBuilder(
+        builder: (_, box) => Row(
+          spacing: 12,
+          children: [
+            Expanded(child: Divider(color: palette.line)),
+            // A whole date with large text needs more than one line on a phone.
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth - 64),
+              child: Text(
+                name,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: palette.muted),
+              ),
+            ),
+            Expanded(child: Divider(color: palette.line)),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// Stands above the chat of a stream, because its picture is encrypted and this is not.
+class _AboutChat extends StatelessWidget {
+  const _AboutChat();
+
+  @override
+  Widget build(BuildContext context) => Text(
+    'Everyone who can see the channel can read this chat, and it stays when the '
+    'stream ends. The picture is encrypted. The chat and the title are not, so '
+    'the server can read them.',
+    style: TextStyle(fontSize: 14, height: 1.4, color: context.palette.muted),
+  );
 }
 
 /// The message that started a thread, above its replies.
@@ -534,14 +650,19 @@ int _tooLong(String text) => text.runes.length - _longest;
 
 class _Composer extends StatelessWidget {
   const _Composer({
+    required this.session,
+    required this.channelId,
     required this.controller,
     required this.focusNode,
     required this.hint,
     required this.files,
     required this.maxFileBytes,
     required this.onSend,
+    required this.onTyped,
   });
 
+  final Session session;
+  final String channelId;
   final TextEditingController controller;
   final FocusNode focusNode;
   final String hint;
@@ -550,6 +671,9 @@ class _Composer extends StatelessWidget {
   /// Null when no files can be shared here.
   final int? maxFileBytes;
   final VoidCallback onSend;
+
+  /// What the person wrote so far. Not called for changes that they did not type.
+  final ValueChanged<String> onTyped;
 
   @override
   Widget build(BuildContext context) {
@@ -575,26 +699,35 @@ class _Composer extends StatelessWidget {
                 if (hasKeyboard && !controller.value.isComposingRangeValid)
                   const SingleActivator(LogicalKeyboardKey.enter): onSend,
               },
-              child: TextField(
+              child: MentionPicker(
+                session: session,
+                channelId: channelId,
                 controller: controller,
-                focusNode: focusNode,
-                autofocus: hasKeyboard,
-                minLines: 1,
-                maxLines: 8,
-                textCapitalization: TextCapitalization.sentences,
-                keyboardType: TextInputType.multiline,
-                decoration: InputDecoration(
-                  hintText: hint,
-                  contentPadding: const EdgeInsets.all(16),
-                  prefixIcon: switch (maxFileBytes) {
-                    final max? => AttachButton(files: files, maxFileBytes: max),
-                    null => null,
-                  },
-                  suffixIcon: IconButton(
-                    tooltip: 'Send',
-                    color: palette.text,
-                    icon: const Icon(Icons.send_outlined),
-                    onPressed: over > 0 || tooMany || isEmpty ? null : onSend,
+                child: TextField(
+                  controller: controller,
+                  focusNode: focusNode,
+                  onChanged: onTyped,
+                  autofocus: hasKeyboard,
+                  minLines: 1,
+                  maxLines: 8,
+                  textCapitalization: TextCapitalization.sentences,
+                  keyboardType: TextInputType.multiline,
+                  decoration: InputDecoration(
+                    hintText: hint,
+                    contentPadding: EdgeInsets.all(palette.composerPadding),
+                    prefixIcon: switch (maxFileBytes) {
+                      final max? => AttachButton(
+                        files: files,
+                        maxFileBytes: max,
+                      ),
+                      null => null,
+                    },
+                    suffixIcon: IconButton(
+                      tooltip: 'Send',
+                      color: palette.text,
+                      icon: const Icon(Icons.send_outlined),
+                      onPressed: over > 0 || tooMany || isEmpty ? null : onSend,
+                    ),
                   ),
                 ),
               ),
@@ -608,11 +741,15 @@ class _Composer extends StatelessWidget {
 
 class _EditDialog extends StatefulWidget {
   const _EditDialog({
+    required this.session,
+    required this.channelId,
     required this.text,
     required this.mayBeEmpty,
     required this.onSave,
   });
 
+  final Session session;
+  final String channelId;
   final String text;
 
   /// A message with files needs no text.
@@ -664,11 +801,16 @@ class _EditDialogState extends State<_EditDialog> {
         spacing: 8,
         children: [
           Flexible(
-            child: TextField(
+            child: MentionPicker(
+              session: widget.session,
+              channelId: widget.channelId,
               controller: _text,
-              autofocus: true,
-              minLines: 2,
-              maxLines: 12,
+              child: TextField(
+                controller: _text,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 12,
+              ),
             ),
           ),
           if (_problem case final problem?) Problem(problem),

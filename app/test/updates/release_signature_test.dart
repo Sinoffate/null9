@@ -42,6 +42,13 @@ void main() {
     );
   });
 
+  test('keeps the test key apart from the others', () async {
+    final keys = await loadReleaseKeys(rootBundle);
+    final testKeys = await loadReleaseKeys(rootBundle, forTests: true);
+    expect(testKeys.length, lessThanOrEqualTo(1));
+    expect(keys, isNot(contains(testKeys.firstOrNull)));
+  });
+
   test('uses exactly the update keys that are in release-keys', () async {
     final keys = await loadReleaseKeys(rootBundle);
     final files = Directory('release-keys')
@@ -49,6 +56,7 @@ void main() {
         .whereType<File>()
         .where((file) => file.path.endsWith('.pub'))
         .map((file) => file.readAsStringSync());
-    expect(keys, unorderedEquals(files));
+    final testKeys = await loadReleaseKeys(rootBundle, forTests: true);
+    expect([...keys, ...testKeys], unorderedEquals(files));
   });
 }

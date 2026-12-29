@@ -20,6 +20,13 @@ exceptions = [
     { crate = "hpke-rs", allow = ["MPL-2.0"] },
     { crate = "hpke-rs-crypto", allow = ["MPL-2.0"] },
     { crate = "hpke-rs-rust-crypto", allow = ["MPL-2.0"] },
+    # Checks security keys at sign-in. The same goes for these. See
+    # docs/decisions/0013-security-keys-at-sign-in.md.
+    { crate = "crypto-glue", allow = ["MPL-2.0"] },
+    { crate = "webauthn-attestation-ca", allow = ["MPL-2.0"] },
+    { crate = "webauthn-rs", allow = ["MPL-2.0"] },
+    { crate = "webauthn-rs-core", allow = ["MPL-2.0"] },
+    { crate = "webauthn-rs-proto", allow = ["MPL-2.0"] },
 ]
 
 [bans]

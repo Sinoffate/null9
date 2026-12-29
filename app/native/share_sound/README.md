@@ -23,6 +23,10 @@ only watch the share, and hold no key of the call, would hear the call.
 | `mixer.cc` | Makes one even stream, 100 pieces a second, of what comes |
 | `share_sound_test.cc` | The test, with real sound |
 
+The app records with it for a share on its own connection, and the
+[share part](../../share_part/README.md) for a stream that it sends. The share part leaves out
+what the app plays, not only itself.
+
 ## Test
 
 ```sh

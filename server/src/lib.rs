@@ -21,6 +21,7 @@ use tower_http::{set_header::SetResponseHeaderLayer, timeout::TimeoutLayer};
 pub mod about;
 mod access;
 pub mod accounts;
+mod activity;
 pub mod auth;
 mod away;
 mod batches;
@@ -34,6 +35,7 @@ pub mod events;
 mod extract;
 mod files;
 mod invites;
+mod join_sounds;
 mod keys;
 mod layers;
 mod limits;
@@ -53,17 +55,24 @@ mod previews;
 mod profiles;
 mod reactions;
 mod roles;
+mod security_keys;
 mod servers;
 pub mod setup;
+mod sound;
 mod spacers;
 mod streams;
+mod talking;
 mod temporary;
 pub mod text;
+mod themes;
 mod threads;
 mod timeouts;
+pub mod two_factor;
+mod typing;
 mod upload_test;
 mod version;
 mod voice;
+mod voice_state;
 mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
@@ -84,12 +93,19 @@ pub struct Shared {
     batches: batches::Batches,
     upload_tests: upload_test::Running,
     wakes: broadcast::Sender<events::Wake>,
+    typing: broadcast::Sender<typing::Typing>,
     /// Woken when there is a deleted account to erase.
     erase: Notify,
     media: Option<media::Media>,
     seats: temporary::Seats,
     old_whispers: calls::OldWhispers,
     presence: watch::Sender<Arc<presence::Everywhere>>,
+    talking: talking::Talking,
+    activities: activity::Said,
+    talkers: watch::Sender<Arc<talking::Everywhere>>,
+    voice_states: voice_state::Said,
+    security_keys: security_keys::SecurityKeys,
+    started: Instant,
 }
 
 impl Deref for App {
@@ -107,8 +123,13 @@ impl App {
             media: config.calls.clone().map(media::Media::new),
             old_whispers: calls::OldWhispers::default(),
             presence: watch::Sender::default(),
+            talking: talking::Talking::default(),
+            activities: activity::Said::default(),
+            talkers: watch::Sender::default(),
+            voice_states: voice_state::Said::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
+            security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -117,8 +138,14 @@ impl App {
             batches: batches::Batches::default(),
             upload_tests: upload_test::Running::default(),
             wakes: broadcast::Sender::new(1024),
+            typing: broadcast::Sender::new(256),
             erase: Notify::new(),
+            started: Instant::now(),
         }))
+    }
+
+    pub fn has_security_keys(&self) -> bool {
+        self.security_keys.are_available()
     }
 
     /// Call after committing something that may have deleted files.
@@ -139,6 +166,7 @@ pub async fn serve(
         tokio::spawn(events::listen(app.db.clone(), app.wakes.clone())),
         tokio::spawn(events::clean_up(app.db.clone())),
         tokio::spawn(presence::watch(app.clone())),
+        tokio::spawn(talking::watch(app.clone())),
         tokio::spawn(keys::watch(app.clone())),
         tokio::spawn(deletion::watch(app.clone())),
         tokio::spawn(streams::watch(app.clone())),
@@ -172,8 +200,17 @@ fn router(app: App) -> Router {
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
+        .route("/join-sounds/{sound}", get(join_sounds::show))
         .route("/me/delete", post(deletion::delete_me))
         .route("/me/password", put(accounts::change_password))
+        .route("/me/two-factor", get(two_factor::show).post(two_factor::start))
+        .route("/me/two-factor/confirm", post(two_factor::confirm))
+        .route("/me/two-factor/recovery-codes", post(two_factor::replace_recovery_codes))
+        .route("/me/two-factor/off", post(two_factor::turn_off))
+        .route("/me/two-factor/app/remove", post(two_factor::remove_app))
+        .route("/me/two-factor/security-keys", post(security_keys::start))
+        .route("/me/two-factor/security-keys/confirm", post(security_keys::confirm))
+        .route("/me/two-factor/security-keys/{key}/remove", post(security_keys::remove))
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
         .route("/me/notifications", get(notifications::get))
@@ -199,6 +236,11 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans", get(members::bans))
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
+        .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
+        .route(
+            "/servers/{server}/members/{user}/join-sound/off",
+            put(join_sounds::turn_off).delete(join_sounds::allow),
+        )
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))
@@ -234,6 +276,7 @@ fn router(app: App) -> Router {
         .route("/channels/{channel}/call", post(calls::join))
         .route("/channels/{channel}/whisper", post(calls::whisper))
         .route("/channels/{channel}/share", post(calls::share))
+        .route("/channels/{channel}/share-voice", post(calls::share_voice))
         .route("/channels/{channel}/watch", post(calls::watch))
         .route("/channels/{channel}/call/limits", get(voice::list))
         .route(
@@ -272,8 +315,10 @@ fn router(app: App) -> Router {
         // Below the two limits above, because these take larger bodies, and a file can take a
         // while. Each has its own checks.
         .route("/api/v1/files/{file}/content", put(files::upload))
+        .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
+        .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
         .layer(SetResponseHeaderLayer::overriding(
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),

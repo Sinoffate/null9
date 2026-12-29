@@ -25,7 +25,7 @@ class SystemThemeFiles implements ThemeFiles {
   const SystemThemeFiles();
 
   static const _types = [
-    XTypeGroup(label: 'Null9 themes', extensions: ['json']),
+    XTypeGroup(label: 'Null9 themes', extensions: [themeEnding, 'json']),
   ];
 
   /// Android has no window for saving in the library we use.
@@ -35,7 +35,12 @@ class SystemThemeFiles implements ThemeFiles {
   @override
   Future<List<int>?> open() async {
     try {
-      final file = await openFile(acceptedTypeGroups: _types);
+      final file = await openFile(
+        // Android does not know the ending, and would not let anyone pick such a file.
+        acceptedTypeGroups: defaultTargetPlatform == TargetPlatform.android
+            ? const []
+            : _types,
+      );
       return file == null ? null : await readThemeBytes(file.openRead());
     } on ThemeFileException {
       rethrow;
@@ -49,7 +54,7 @@ class SystemThemeFiles implements ThemeFiles {
     try {
       final place = await getSaveLocation(
         acceptedTypeGroups: _types,
-        suggestedName: '$name.json',
+        suggestedName: '$name.$themeEnding',
       );
       if (place == null) return false;
       await XFile.fromData(Uint8List.fromList(utf8.encode(text)))

@@ -1,16 +1,27 @@
 //! Runs the share part against a real media server, with real packets.
 
+// On Windows it only takes streams, and tests/obs.rs has calls with those.
+#![cfg(target_os = "linux")]
+
 mod common;
 
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use livekit_token::VideoGrants;
 use serde_json::json;
+use tokio::time::sleep;
 
-use common::{App, FIRST, NAME, SECOND, Viewer, hex, limits, room, server, share_token, token};
+use common::{
+    App, FIRST, NAME, SECOND, TRACK, Viewer, hex, limits, room, server, share_token, to_server,
+    token,
+};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn sends_nothing_without_a_key() {
@@ -117,18 +128,191 @@ async fn connects_again_and_checks_everything_again() {
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
 
-    app.say(json!({ "connect": { "address": server(), "token": share_token(&room) } }));
+    app.say(to_server(share_token(&room)));
     app.expect(json!({ "is": "connected" }));
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
     assert_eq!(watcher.right(), 0);
 
     // It says so when there is no way in, and can try again.
-    app.say(json!({ "connect": { "address": server(), "token": "wrong" } }));
+    app.say(to_server("wrong"));
     app.expect(json!({ "is": "lost" }));
     friend.sees_it_leave().await;
-    app.say(json!({ "connect": { "address": server(), "token": share_token(&room) } }));
+    app.say(to_server(share_token(&room)));
     app.expect(json!({ "is": "connected" }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+}
+
+fn names(viewer: &Viewer) -> Vec<String> {
+    viewer.tracks().into_iter().map(|(_, name)| name).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_those_with_the_key_see_what_a_graphics_card_encoded() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let stranger = Viewer::join(&room, "stranger", &[(0, SECOND)]).await;
+    let mut app = App::connect_with_card(&room, 600);
+    app.wait(1).await;
+    assert_eq!(watcher.packets().await, 0);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    app.wait(2).await;
+    assert!(watcher.packets().await > 0);
+    assert_eq!((watcher.right(), stranger.right()), (0, 0));
+    // It is not encoded again.
+    assert_eq!(friend.size.load(Relaxed), 360);
+    // By itself, the card would make the next key frame after 20 seconds.
+    let late = Viewer::join(&room, "late", &[(0, FIRST)]).await;
+    late.sees_more().await;
+
+    // The same goes after a pause.
+    app.say(json!({ "use": { "slot": null } }));
+    app.wait(1).await;
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn loses_nothing_when_a_graphics_card_gives_two_at_once() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::start_with(|part| part.env("ENCODED_FOR", "600").env("IN_PAIRS", "1"));
+    app.join_with_card(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    let before = friend.right();
+    app.wait(5).await;
+    let count = friend.right() - before;
+    // 30 in a second. With every lost one, the viewer waits for the next key frame.
+    assert!(count > 125, "{count} of 150 pictures");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn goes_on_encrypted_when_the_graphics_card_fails() {
+    let room = room();
+    let watcher = Viewer::join(&room, "watcher", &[]).await;
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect_with_card(&room, 8);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+
+    app.expect(json!({ "is": "encoded_by", "encoder": "processor" }));
+    app.expect(json!({ "is": "lost" }));
+    friend.sees_it_leave().await;
+    app.say(to_server(share_token(&room)));
+    app.expect(json!({ "is": "connected" }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    // Now the media library encodes it, and makes it smaller.
+    assert_eq!(friend.size.load(Relaxed), 180);
+    assert_eq!((watcher.right(), friend.wrong.load(Relaxed)), (0, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn closes_a_connection_in_good_order_when_it_is_replaced_early() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+
+    let slow = SlowServer::start();
+    app.say(json!({ "connect":
+        { "address": slow.address, "token": share_token(&room), "track": TRACK } }));
+    slow.wait_until(|slow| slow.is_asked).await;
+    app.say(to_server(share_token(&room)));
+    app.expect(json!({ "is": "connected" }));
+    app.expect(json!({ "is": "encrypted" }));
+    assert!(!slow.state.lock().unwrap().is_left, "it was dropped half open");
+    slow.state.lock().unwrap().may_answer = true;
+    slow.wait_until(|slow| slow.is_left).await;
+    // And that does the new one no harm.
+    app.wait(2).await;
+    friend.sees_more().await;
+    assert!(app.reports.is_empty(), "{:?}", app.reports);
+}
+
+/// Stands before the media server, and keeps its answers back until told otherwise.
+struct SlowServer {
+    address: String,
+    state: Arc<Mutex<Slow>>,
+}
+
+#[derive(Default)]
+struct Slow {
+    is_asked: bool,
+    may_answer: bool,
+    is_left: bool,
+}
+
+impl SlowServer {
+    /// For one connection.
+    fn start() -> Self {
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("ws://{}", door.local_addr().unwrap());
+        let state = Arc::new(Mutex::new(Slow::default()));
+        let seen = state.clone();
+        thread::spawn(move || {
+            let mut part = door.accept().unwrap().0;
+            let mut real = TcpStream::connect(server().strip_prefix("ws://").unwrap()).unwrap();
+            let (mut to_part, mut from_real) =
+                (part.try_clone().unwrap(), real.try_clone().unwrap());
+            let answers = seen.clone();
+            thread::spawn(move || {
+                while !answers.lock().unwrap().may_answer {
+                    thread::sleep(Duration::from_millis(10));
+                }
+                let _ = io::copy(&mut from_real, &mut to_part);
+                let _ = to_part.shutdown(Shutdown::Write);
+            });
+            let mut bytes = [0; 4096];
+            while let Ok(count @ 1..) = part.read(&mut bytes) {
+                seen.lock().unwrap().is_asked = true;
+                let _ = real.write_all(&bytes[..count]);
+            }
+            seen.lock().unwrap().is_left = true;
+        });
+        Self { address, state }
+    }
+
+    async fn wait_until(&self, is_so: fn(&Slow) -> bool) {
+        let start = Instant::now();
+        while !is_so(&self.state.lock().unwrap()) {
+            assert!(start.elapsed() < Duration::from_secs(10), "it did not happen");
+            sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gives_the_picture_the_name_of_its_keys() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    assert_eq!(names(&friend), [TRACK]);
+
+    // The app goes on with another group.
+    app.say(json!({ "use": { "slot": null } }));
+    app.say(json!({
+        "connect": { "address": server(), "token": share_token(&room), "track": "watch:next" }
+    }));
+    app.expect(json!({ "is": "connected" }));
+    app.wait(1).await;
+    assert_eq!(names(&friend), ["watch:next"]);
+    let seen = friend.right();
+    app.wait(1).await;
+    assert_eq!(friend.right(), seen);
+    app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
     friend.sees_more().await;
 }
@@ -157,7 +341,7 @@ async fn ends_when_the_desktop_ends_the_capture() {
     let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
     let mut app = App::start_with(|command| command.env("ENDS_AFTER", "3"));
     app.choose();
-    app.say(json!({ "connect": { "address": server(), "token": share_token(&room) } }));
+    app.say(to_server(share_token(&room)));
     app.expect(json!({ "is": "connected" }));
     app.expect(json!({ "is": "ended", "why": "capture_ended" }));
     friend.sees_it_leave().await;
@@ -168,7 +352,7 @@ async fn refuses_a_place_under_another_name() {
     let room = room();
     let mut app = App::start();
     let other = token(&room, "someone:else:share", VideoGrants::default());
-    app.say(json!({ "connect": { "address": server(), "token": other } }));
+    app.say(to_server(other));
     app.expect(json!({ "is": "ended", "why": "not_encrypted" }));
 }
 
@@ -208,7 +392,7 @@ fn takes_no_key_or_token_before_the_person_has_chosen() {
     let start = json!({ "start": { "name": NAME, "cursor": true, "limits": limits(180) } });
     for command in [
         json!({ "key": { "slot": 0, "key": hex(FIRST) } }),
-        json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "token" } }),
+        json!({ "connect": { "address": "ws://127.0.0.1:1", "token": "token", "track": TRACK } }),
     ] {
         let mut app = App::start_with(|command| command.env("CHOSEN_AFTER", "60"));
         app.say(start.clone());
@@ -234,7 +418,7 @@ async fn shows_no_key_or_token_to_other_programs() {
     app.choose();
     let token = share_token(&room);
     app.say(json!({ "key": { "slot": 0, "key": hex(FIRST) } }));
-    app.say(json!({ "connect": { "address": server(), "token": token } }));
+    app.say(to_server(&token));
     app.expect(json!({ "is": "connected" }));
     app.say(json!({ "use": { "slot": 0 } }));
     app.expect(json!({ "is": "encrypted" }));
@@ -258,4 +442,74 @@ async fn shows_no_key_or_token_to_other_programs() {
     assert!(!may_dump(&app.part));
     let owner = std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(part + "/mem").unwrap());
     assert_eq!(owner, 0);
+}
+
+/// Nobody else is in the call, and there is not even a connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_the_app_what_it_captures_when_asked() {
+    let mut app = App::start();
+    app.wait(1).await;
+    assert_eq!(app.previews.try_iter().count(), 0);
+    let previews = app.look().await;
+    assert!((5..=12).contains(&previews.len()), "{} in a second", previews.len());
+    for preview in &previews {
+        assert_eq!((preview.width, preview.height), (640, 360));
+        // The made-up picture is green and yellow.
+        let [_, _, blue, opaque] = preview.color();
+        assert_eq!(opaque, 255);
+        assert!(blue < 90, "{blue}");
+    }
+    app.wait(1).await;
+    assert_eq!(app.previews.try_iter().count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_the_app_what_a_graphics_card_encodes() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect_with_card(&room, 600);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    assert!(app.look().await.len() >= 5);
+    friend.sees_more().await;
+}
+
+/// Previews are more than fits in the pipe, and the others in the call must not wait for them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_app_does_not_hold_up_the_share() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    app.say(json!({ "preview": true }));
+    app.is_frozen.store(true, Relaxed);
+    for _ in 0..2 {
+        sleep(Duration::from_secs(1)).await;
+        app.write(json!("alive"));
+        friend.sees_more().await;
+    }
+    app.is_frozen.store(false, Relaxed);
+    app.say(json!("alive"));
+}
+
+/// A preview fills the pipe, so the share part waits in the middle of it when the app freezes.
+#[tokio::test(flavor = "multi_thread")]
+async fn ends_when_the_app_freezes_during_a_preview() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::connect(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    app.say(json!({ "preview": true }));
+    app.is_frozen.store(true, Relaxed);
+    sleep(Duration::from_millis(500)).await;
+    // The last that it hears. The answer has to wait for the preview.
+    app.write(json!("alive"));
+    let took = app.end();
+    assert!(took < Duration::from_secs(7), "{took:?}");
+    friend.sees_it_leave().await;
 }

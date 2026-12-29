@@ -12,6 +12,7 @@ import 'package:null9/sounds/sound_player.dart';
 import 'package:null9/sounds/tone_choice.dart';
 import 'package:null9/sounds/tone_player.dart';
 import 'package:null9/sounds/tones.dart';
+import 'package:null9/sounds/wav_reader.dart';
 
 import 'wav.dart';
 
@@ -100,6 +101,26 @@ void main() {
     );
     expect(await at(1), closeTo(16384, 800));
     expect(await at(0.1), closeTo(1638, 100));
+
+    // A long sound can be ended early.
+    final long = readWav(wav(seconds: 10), maxSeconds: 10);
+    final took = Stopwatch();
+    expect(
+      await loudest('null9_b', () async {
+        took.start();
+        final playback = SoundPlayer.forJoinSounds().start(
+          long,
+          name: 'Join sounds',
+          speakerId: 'Test_speaker_B',
+        );
+        await Future<void>.delayed(const Duration(seconds: 1));
+        playback.stop();
+        await playback.done;
+        took.stop();
+      }),
+      closeTo(16384, 800),
+    );
+    expect(took.elapsedMilliseconds, lessThan(3000));
   }, skip: ready ? false : 'set NULL9_TEST_PULSE=1 where PulseAudio runs');
 
   test('a missing sound system breaks nothing', () async {

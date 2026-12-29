@@ -5,8 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/voice_sound.dart';
+import 'package:null9/state/closed.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
 
@@ -81,6 +84,190 @@ void main() {
     expect(session.server, isNotNull);
   });
 
+  group('talking', () {
+    CallState inCall({bool isTalking = true, bool isMuted = false}) =>
+        CallState(
+          phase: CallPhase.inCall,
+          people: [
+            CallPerson(
+              id: 'ann:1',
+              name: 'Ann',
+              isMe: true,
+              isMuted: isMuted,
+              isEncrypted: true,
+              isTalking: isTalking,
+            ),
+          ],
+        );
+    List<Object?> said() => [
+      for (final message in live.socket.sent.cast<Json>())
+        if (message['type'] == 'talking')
+          (message['channel_id'], message['talking']),
+    ];
+
+    test('in a call is told to the people outside it', () async {
+      await start();
+      calls.state.value = inCall();
+      expect(said(), isEmpty, reason: 'It is not a call of this server');
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall();
+      calls.state.value = inCall();
+      expect(said(), [('workshop', true)]);
+      calls.state.value = inCall(isMuted: true);
+      calls.state.value = inCall(isTalking: false);
+      expect(said().skip(1), [('workshop', false)]);
+      calls.state.value = inCall();
+      await session.leaveCall();
+      expect(said().skip(2), [('workshop', true), ('workshop', false)]);
+    });
+
+    test('is told again after the connection was lost', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall();
+      live.push({
+        'type': 'talking',
+        'server_id': 's1',
+        'channels': {
+          'lounge': [benId],
+        },
+      });
+      await pumpEventQueue();
+      expect(session.isTalkingIn('lounge', benId), isTrue);
+      expect(session.isTalkingIn('workshop', benId), isFalse);
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      expect(session.isTalkingIn('lounge', benId), isFalse);
+      expect(said(), [('workshop', true), ('workshop', true)]);
+    });
+  });
+
+  group('muting and deafening', () {
+    CallState inCall({
+      bool isMuted = false,
+      bool isDeafened = false,
+      bool maySpeak = true,
+      List<CallPerson> people = const [],
+    }) => CallState(
+      phase: CallPhase.inCall,
+      isMuted: isMuted,
+      isDeafened: isDeafened,
+      maySpeak: maySpeak,
+      people: people,
+    );
+    CallPerson ben({
+      String device = '1',
+      bool isMuted = true,
+      bool isConnected = true,
+    }) => CallPerson(
+      id: '$benId:$device',
+      name: 'Ben',
+      isMe: false,
+      isMuted: isMuted,
+      isEncrypted: true,
+      isConnected: isConnected,
+    );
+    List<Object?> said() => [
+      for (final message in live.socket.sent.cast<Json>())
+        if (message['type'] == 'voice_state')
+          (message['channel_id'], message['muted'], message['deafened']),
+    ];
+    Future<void> hear(String channelId, {bool isDeafened = false}) async {
+      live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': ['ann', benId],
+        'calls': {
+          channelId: {
+            benId: {'self_muted': true, 'deafened': isDeafened},
+          },
+        },
+      });
+      await pumpEventQueue();
+    }
+
+    test('is told to others, only when it changes', () async {
+      await start();
+      calls.state.value = inCall(isMuted: true);
+      expect(said(), isEmpty, reason: 'It is not a call of this server');
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall();
+      final before = said().length;
+      calls.state.value = inCall(isMuted: true);
+      calls.state.value = inCall(isMuted: true, people: [ben()]);
+      calls.state.value = inCall(isMuted: true, isDeafened: true);
+      await session.leaveCall();
+      expect(said().skip(before), [
+        ('workshop', true, false),
+        ('workshop', true, true),
+        ('workshop', false, false),
+      ]);
+    });
+
+    test('is told again after the connection was lost', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall(isMuted: true);
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      expect(said().skip(said().length - 2), [
+        ('workshop', true, false),
+        ('workshop', true, false),
+      ]);
+    });
+
+    test('counts as muted for someone who may only listen', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall(maySpeak: false);
+      expect(said().last, ('workshop', true, false));
+    });
+
+    test('of others comes from the server outside their call', () async {
+      await start();
+      expect(session.closedIn('lounge', benId), Closed.nothing);
+      await hear('lounge');
+      expect(session.closedIn('lounge', benId), Closed.microphone);
+      await hear('lounge', isDeafened: true);
+      expect(session.closedIn('lounge', benId), Closed.everything);
+    });
+
+    test('of others in the own call goes by their microphone', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      await hear('workshop', isDeafened: true);
+      Closed closed(List<CallPerson> people) {
+        calls.state.value = inCall(people: people);
+        return session.closedIn('workshop', benId);
+      }
+
+      expect(closed([ben()]), Closed.everything);
+      // The server is late, or wrong.
+      expect(closed([ben(isMuted: false)]), Closed.nothing);
+      // One of their two devices can still be heard.
+      expect(closed([ben(), ben(device: '2', isMuted: false)]), Closed.nothing);
+      // Nobody knows about the microphone of someone who is not connected.
+      expect(closed([ben(isConnected: false)]), Closed.nothing);
+      expect(closed([]), Closed.nothing);
+    });
+
+    test('of this person shows at once in their own call', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      const me = CallPerson(
+        id: 'ann:1',
+        name: 'Ann',
+        isMe: true,
+        isMuted: true,
+        isEncrypted: true,
+      );
+      calls.state.value = inCall(isMuted: true, people: [me]);
+      expect(session.closedIn('workshop', 'ann'), Closed.microphone);
+      calls.state.value = inCall(isMuted: true, isDeafened: true, people: [me]);
+      expect(session.closedIn('workshop', 'ann'), Closed.everything);
+    });
+  });
+
   test('says when the notification settings may have changed', () async {
     var changes = 0;
     session.notificationChanges.listen((_) => changes++);
@@ -89,6 +276,49 @@ void main() {
     live.push({'type': 'notifications_changed'});
     await pumpEventQueue();
     expect(changes, 2);
+  });
+
+  group('a stream', () {
+    Message stream({DateTime? ended}) => Message(
+      id: 'hills',
+      channelId: 'workshop',
+      seq: 101,
+      authorId: benId,
+      authorName: 'Ben',
+      body: 'Hills',
+      nonce: 'n',
+      createdAt: DateTime(2026, 12, 27),
+      isStream: true,
+      streamEndedAt: ended,
+    );
+
+    test('tells nobody that it started, and stands in the list', () async {
+      await start();
+      final arrived = <String>[];
+      session.arrivals.listen((one) => arrived.add(one.message.id));
+      live.event('message_created', 101, message: stream());
+      await pumpEventQueue();
+      expect(arrived, isEmpty);
+      expect(channel('workshop').unread, 0);
+      expect(session.streams.of('s1')!.running.single.id, 'hills');
+    });
+
+    test('opens with its chat, also from an answer in it', () async {
+      await start();
+      api.posted.add(stream());
+      live.event('message_created', 101, message: stream());
+      final reply = api.post('workshop', 'Nice', root: 'hills');
+      await pumpEventQueue();
+      expect((await session.streamOf(reply))!.id, 'hills');
+      expect(await session.streamOf(api.post('netcode', 'hi')), isNull);
+      session.openStream(stream());
+      await pumpEventQueue();
+      expect(session.thread!.messages.single.body, 'Nice');
+      session.leaveStream('other');
+      expect(session.thread, isNotNull);
+      session.leaveStream('hills');
+      expect(session.thread, isNull);
+    });
   });
 
   group('unread', () {
@@ -926,15 +1156,29 @@ void main() {
       expect(calls.joined!.keys!.nameOf(benId), 'Ben');
     });
 
+    test('put a share on the streams page', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      final stream = (await calls.joined!.beginStream!())!;
+      expect(api.log, contains('stream  in workshop'));
+      expect(session.streams.find(stream.id)!.channelId, 'workshop');
+      stream.end();
+      await pumpEventQueue();
+      expect(api.log, contains('end ${stream.id}'));
+    });
+
     test('get a place for a share from the server', () async {
       await start();
       await session.joinCall(channel('workshop'));
-      final ask = calls.joined!.askToShare!;
+      final askToShare = calls.joined!.askToShare!;
+      Future<SharePlace?> ask() => askToShare(withSound: false);
       expect(await ask(), (
         server: 'wss://share.example',
         token: 'share token',
       ));
       expect(api.log, contains('share workshop'));
+      await askToShare(withSound: true);
+      expect(api.log, contains('share workshop with sound'));
 
       for (final problem in ApiProblem.values) {
         api.failure = ApiException(problem, 'Why.');
@@ -1284,6 +1528,47 @@ void main() {
       await pumpEventQueue();
       expect(calls.shareLimits.maxFrameRate, 20);
       expect(calls.shareLimits.maxHeight, isNull);
+    });
+
+    test('uses the sound of the channel, and changes it at once', () async {
+      void set(VoiceSound sound) {
+        final old = api.serverList.first;
+        api.serverList = [
+          old.withChannels([
+            for (final channel in old.channels)
+              channel.id == 'workshop'
+                  ? Channel(
+                      id: channel.id,
+                      name: channel.name,
+                      kind: channel.kind,
+                      permissions: channel.permissions,
+                      sound: sound,
+                    )
+                  : channel,
+          ]),
+        ];
+      }
+
+      const music = VoiceSound(mode: SoundMode.music, kbps: 192);
+      set(music);
+      await start();
+      expect(calls.sound, const VoiceSound());
+      await session.joinCall(channel('workshop'));
+      expect(calls.sound, music);
+      set(const VoiceSound(kbps: 32));
+      live.event('channels_changed', 101);
+      await pumpEventQueue();
+      expect(calls.sound, const VoiceSound(kbps: 32));
+      expect(session.callNotice, contains('for voice now'));
+      session.dismissCallNotice();
+      set(const VoiceSound(kbps: 64));
+      live.event('channels_changed', 102);
+      await pumpEventQueue();
+      expect(session.callNotice, isNull);
+      set(music);
+      live.event('channels_changed', 103);
+      await pumpEventQueue();
+      expect(session.callNotice, contains('others also hear the room'));
     });
 
     /// Joins while an older call, still closing, sets the state to idle.

@@ -1,4 +1,5 @@
 import 'dart:ffi';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -10,6 +11,20 @@ final class _SampleSpec extends Struct {
   external int rate;
   @Uint8()
   external int channels;
+}
+
+/// In bytes, where [_noChoice] leaves it to the system.
+final class _BufferSizes extends Struct {
+  @Uint32()
+  external int maxLength;
+  @Uint32()
+  external int targetLength;
+  @Uint32()
+  external int before;
+  @Uint32()
+  external int minimalRequest;
+  @Uint32()
+  external int fragment;
 }
 
 /// The beginning of `pa_sink_info`. The rest is left out, because only PulseAudio makes
@@ -28,13 +43,25 @@ typedef _SinkCallback = Void Function(
   Pointer<Void>,
 );
 
+const _noChoice = 0xffffffff;
 const _signed16 = 3;
 const _playback = 1;
 const _ready = 4;
 const _operationRunning = 0;
 
-/// Plays [samples], and returns when they have been heard. PipeWire takes the same calls.
-void playOnPulseAudio(Int16List samples, int rate, String? speaker) {
+/// How much of a sound the system gets ahead of time, in seconds. By default it is about
+/// two, and stopping would take that long.
+const _ahead = 0.2;
+
+/// Plays [samples], and returns when they have been heard or [isStopped] says so. PipeWire
+/// takes the same calls. People see [name] beside the volume of it.
+void playOnPulseAudio(
+  Int16List samples,
+  int rate,
+  String? speaker,
+  String name,
+  bool Function() isStopped,
+) {
   final sink = speaker == null ? null : _findSink(speaker);
   final simple = DynamicLibrary.open('libpulse-simple.so.0');
   final open = simple
@@ -47,7 +74,7 @@ void playOnPulseAudio(Int16List samples, int rate, String? speaker) {
           Pointer<Utf8>,
           Pointer<_SampleSpec>,
           Pointer<Void>,
-          Pointer<Void>,
+          Pointer<_BufferSizes>,
           Pointer<Int32>,
         ),
         Pointer<Void> Function(
@@ -58,7 +85,7 @@ void playOnPulseAudio(Int16List samples, int rate, String? speaker) {
           Pointer<Utf8>,
           Pointer<_SampleSpec>,
           Pointer<Void>,
-          Pointer<Void>,
+          Pointer<_BufferSizes>,
           Pointer<Int32>,
         )
       >('pa_simple_new');
@@ -67,11 +94,13 @@ void playOnPulseAudio(Int16List samples, int rate, String? speaker) {
         Int32 Function(Pointer<Void>, Pointer<Void>, Size, Pointer<Int32>),
         int Function(Pointer<Void>, Pointer<Void>, int, Pointer<Int32>)
       >('pa_simple_write');
-  final drain = simple
-      .lookupFunction<
+  int Function(Pointer<Void>, Pointer<Int32>) finish(String name) =>
+      simple.lookupFunction<
         Int32 Function(Pointer<Void>, Pointer<Int32>),
         int Function(Pointer<Void>, Pointer<Int32>)
-      >('pa_simple_drain');
+      >(name);
+  final drain = finish('pa_simple_drain');
+  final flush = finish('pa_simple_flush');
   final free = simple
       .lookupFunction<
         Void Function(Pointer<Void>),
@@ -83,22 +112,34 @@ void playOnPulseAudio(Int16List samples, int rate, String? speaker) {
       ..format = _signed16
       ..rate = rate
       ..channels = 1;
+    final sizes = arena<_BufferSizes>();
+    sizes.ref
+      ..maxLength = _noChoice
+      ..targetLength = (rate * _ahead).round() * 2
+      ..before = _noChoice
+      ..minimalRequest = _noChoice
+      ..fragment = _noChoice;
     final stream = open(
       nullptr,
       'Null9'.toNativeUtf8(allocator: arena),
       _playback,
       sink?.toNativeUtf8(allocator: arena) ?? nullptr,
-      'Mute and unmute'.toNativeUtf8(allocator: arena),
+      name.toNativeUtf8(allocator: arena),
       spec,
       nullptr,
-      nullptr,
+      sizes,
       nullptr,
     );
     if (stream == nullptr) throw StateError('no sound');
     final data = arena<Int16>(samples.length);
     data.asTypedList(samples.length).setAll(0, samples);
-    write(stream, data.cast(), samples.lengthInBytes, nullptr);
-    drain(stream, nullptr);
+    // Waits while the system has enough.
+    final piece = rate ~/ 20;
+    for (var i = 0; i < samples.length && !isStopped(); i += piece) {
+      final length = min(piece, samples.length - i);
+      write(stream, (data + i).cast(), length * 2, nullptr);
+    }
+    (isStopped() ? flush : drain)(stream, nullptr);
     free(stream);
   });
 }

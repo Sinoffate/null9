@@ -6,7 +6,8 @@ import 'models.dart';
 import 'parts.dart';
 import 'ranks.dart';
 
-/// What can be done about someone in the call in [channel], as menu entries.
+/// What can be done about someone who is in the call in [channel] or streams there, as
+/// menu entries.
 /// Only for people ranked below the viewer.
 List<Widget> callActions(
   BuildContext context,
@@ -15,7 +16,9 @@ List<Widget> callActions(
   Channel channel,
 ) {
   final api = session.api.permissions;
-  final isMuted = session.callers(channel.id)[userId]?.isMuted ?? false;
+  final caller = session.callers(channel.id)[userId];
+  final isInCall = caller != null;
+  final isMuted = caller?.isMuted ?? false;
   final others = [
     for (final other in session.server?.channels ?? const <Channel>[])
       if (other.kind == ChannelKind.voice &&
@@ -24,7 +27,7 @@ List<Widget> callActions(
         other,
   ];
   return [
-    if (channel.may('mute_members'))
+    if (isInCall && channel.may('mute_members'))
       MenuItemButton(
         leadingIcon: Icon(isMuted ? Icons.mic_none : Icons.mic_off_outlined),
         onPressed: () => attempt(
@@ -35,7 +38,7 @@ List<Widget> callActions(
         child: Text(isMuted ? 'End mute for everyone' : 'Mute for everyone'),
       ),
     if (channel.may('move_members')) ...[
-      if (others.isNotEmpty)
+      if (isInCall && others.isNotEmpty)
         SubmenuButton(
           leadingIcon: const Icon(Icons.drive_file_move_outline),
           menuChildren: [
@@ -59,8 +62,11 @@ List<Widget> callActions(
           askFirst(
             context,
             session,
-            title: 'Take $name out of the call?',
+            title: isInCall
+                ? 'Take $name out of the call?'
+                : 'Take $name out of ${channel.name}?',
             text:
+                '${isInCall ? '' : 'Their stream ends. '}'
                 '$name cannot join ${channel.name} again until someone lets '
                 'them back in, or the call has been empty for half a minute.',
             action: 'Take out',
@@ -70,7 +76,9 @@ List<Widget> callActions(
             },
           );
         },
-        child: const Text('Take out of the call'),
+        child: Text(
+          isInCall ? 'Take out of the call' : 'Take out of ${channel.name}',
+        ),
       ),
     ],
   ];

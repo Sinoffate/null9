@@ -22,6 +22,8 @@ use tokio_tungstenite::{
 
 pub const PASSWORD: &str = "a long test password";
 pub const CALL_SECRET: &str = "test-only-secret-that-is-32-chars-or-more";
+/// Security keys are bound to it.
+pub const DOMAIN: &str = "voice.example.org";
 pub const SETUP_CODE: &str = "test-setup-code-1234";
 /// Nothing listens there, as when the media server is down.
 const NO_MEDIA: &str = "http://127.0.0.1:9";
@@ -36,18 +38,22 @@ pub struct TestServer {
 
 impl TestServer {
     pub async fn start(db: PgPool) -> Self {
-        Self::start_with(db, 200_000, NO_MEDIA).await
+        Self::start_with(db, 200_000, NO_MEDIA, true).await
+    }
+
+    pub async fn start_without_two_factor_key(db: PgPool) -> Self {
+        Self::start_with(db, 200_000, NO_MEDIA, false).await
     }
 
     pub async fn start_with_space(db: PgPool, max_file_bytes: i64) -> Self {
-        Self::start_with(db, max_file_bytes, NO_MEDIA).await
+        Self::start_with(db, max_file_bytes, NO_MEDIA, true).await
     }
 
     pub async fn start_with_media(db: PgPool, url: &str) -> Self {
-        Self::start_with(db, 200_000, url).await
+        Self::start_with(db, 200_000, url, true).await
     }
 
-    async fn start_with(db: PgPool, max_file_bytes: i64, url: &str) -> Self {
+    async fn start_with(db: PgPool, max_file_bytes: i64, url: &str, two_factor: bool) -> Self {
         let files = std::env::temp_dir().join(format!("null9-test-{}", uuid::Uuid::new_v4()));
         let config = Config {
             listen: ([127, 0, 0, 1], 0).into(),
@@ -71,6 +77,8 @@ impl TestServer {
                 ..Default::default()
             },
             setup_code: Code::choose(SETUP_CODE),
+            two_factor_key: two_factor.then_some([8; 32]),
+            domain: Some(DOMAIN.into()),
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -255,6 +263,12 @@ impl Client {
         Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
     }
 
+    pub async fn set_join_sound(&self, samples: Vec<u8>) -> Reply {
+        let request = self.raw(Method::PUT, "/me/join-sound").body(samples);
+        let response = request.send().await.unwrap();
+        Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
+    }
+
     pub fn raw(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let request = client.request(method, format!("http://{}/api/v1{path}", self.address));
@@ -289,12 +303,12 @@ impl Live {
         self.0.send(Message::text(message.to_string())).await.unwrap();
     }
 
-    /// The next message, or the close code as a number. Skips who is present, which can
-    /// arrive at any time.
+    /// The next message, or the close code as a number. Skips who is present
+    /// and who is talking, which can arrive at any time.
     pub async fn next(&mut self) -> Value {
         loop {
             let message = self.next_of_any().await;
-            if message["type"] != "presence" {
+            if message["type"] != "presence" && message["type"] != "talking" {
                 return message;
             }
         }
@@ -314,6 +328,32 @@ impl Live {
         };
         let done = tokio::time::timeout(std::time::Duration::from_secs(15), wait).await;
         assert!(done.is_ok(), "wanted {wanted}, last was {last}");
+    }
+
+    pub async fn next_presence(&mut self) -> Value {
+        loop {
+            let message = self.next_of_any().await;
+            if message["type"] == "presence" {
+                return message;
+            }
+        }
+    }
+
+    /// Waits for the next news about who is talking.
+    pub async fn next_talking(&mut self) -> Value {
+        loop {
+            let message = self.next_of_any().await;
+            if message["type"] == "talking" {
+                return message;
+            }
+        }
+    }
+
+    /// Like `next_talking`, but there must be none for a second.
+    pub async fn hears_of_no_talking(&mut self) {
+        let wait = std::time::Duration::from_secs(1);
+        let news = tokio::time::timeout(wait, self.next_talking()).await;
+        assert!(news.is_err(), "{news:?}");
     }
 
     async fn next_of_any(&mut self) -> Value {
