@@ -1,0 +1,123 @@
+# 0012: Let the people who run a server update it from the app
+
+**Status:** Proposed, 2026-12-29. The project owner asked for it. It waits for a design check
+by `security-engineer`, and for the owner's choice about test versions.
+
+## Context
+
+Updating a server takes a terminal and several commands. The people who run one want to press
+a button in the app instead.
+
+The Null9 server can't replace itself. It runs without rights, and only Docker can start the
+new version. Whoever can give orders to Docker controls the whole machine. So the hard part
+is to keep that power away from the Null9 server, which strangers can reach.
+
+## Decision
+
+A small helper runs beside the server, if the host turns it on. It can do one thing: install
+the newest Null9 version that our keys signed. The server can only ask it to start.
+
+### What people see
+
+Accounts that can create servers get an **Update server** button on the Updates page in the
+server's settings. The app says that calls will end and that the server will be away for a few
+minutes, and asks once. Then it shows each step, waits while the server is away, and says how
+it ended. Where the helper is off, the page links to the guide, as it does now.
+
+### The request says nothing
+
+The server and the helper share two folders, and no network connection:
+
+| Folder | Server | Helper | Holds |
+| --- | --- | --- | --- |
+| `update/request` | Writes | Looks and deletes | One empty file, which means "update now" |
+| `update/status` | Reads | Writes | The step, the version, how it ended, and a sign of life |
+
+- The helper never opens anything in the first folder. It only looks whether the file is there.
+  So there is no version, address or command that a harmful server could choose.
+- The status holds fixed words and version numbers. The app has the sentences for them. Errors
+  from Docker stay in the helper's own log on the machine.
+- The helper runs one update at a time, and starts at most one every 10 minutes.
+
+**A server that someone took over can therefore only start an update to a newer, signed
+version.** The worst it can do with that is end calls.
+
+### What the helper trusts
+
+- Each version gets one more file, `null9-server-linux-x64.tar.gz`, with the built server
+  and the files of `deploy/`. It is in the signed list of
+  [decision 0006](0006-signed-updates.md), so the same keys cover it. The files name the exact
+  hash of every other image, such as the database.
+- The helper holds the public keys, copied into it when the host turns it on. It checks the
+  signature with `minisign` before it reads the list, then the version, size and hash.
+  Downloads go only over HTTPS to GitHub.
+- It installs only a version that is higher than the one that runs. A server that was built by
+  hand has no exact version. Then the helper takes the newest one, once.
+- The host picks stable or test versions on the machine. Neither the app nor the server can
+  change that. As in [decision 0009](0009-test-versions.md), the test key counts only for
+  test versions.
+- **An update never changes the helper or its keys.** The host does that by hand, by turning it
+  on again. So no version can loosen these rules by itself.
+
+### The steps
+
+1. Find the version, download it to the disk, check it, load the server's image and pull the
+   others. The server still runs. If any of this fails, nothing has changed.
+2. Stop the web proxy and the Null9 server. From here on nobody can change anything.
+3. Back up the database to `deploy/backups/`, which only root can read. The newest three
+   stay.
+4. Put the new files in `deploy/` and run the new `setup.sh` with the answers it had before, so
+   that new keys get made. `settings.env`, `secrets/` and `files/` stay as they are.
+5. Start everything but the web proxy, and wait until the server, the database and the media
+   server are well.
+6. Start the web proxy and report the new version.
+
+If step 3, 4 or 5 fails, the helper puts back the old files, the old image and the database
+from step 3, and starts the old version. Nobody could reach the server in between, so nothing
+is lost and nobody has to sign in again.
+
+If the machine restarts in the middle, the helper finds its own note of the step when it
+starts, and goes back to the old version in the same way.
+
+### How the helper runs
+
+- It is a container of its own project, so that an update of the server never touches it.
+  `deploy/app-updates.sh on` builds and starts it, and `off` removes it. It is off by default.
+- It gets Docker's socket, `deploy/`, and the machine's network, which `setup.sh` needs to find
+  addresses. It listens on nothing, has a read-only system and no extra rights.
+- **With Docker's socket it is as powerful as root.** The limits above are what its script does,
+  not walls around it. So the script stays short, and any change to it needs a security review.
+
+## What this does not stop
+
+- **A stolen signing key** can put harmful code on machines with the helper on, as root, once an
+  admin presses the button. For test versions, taking over our GitHub account is enough,
+  because that key is there.
+- **Someone who takes over an admin's account** can start an update.
+- **Hiding a version.** Someone who controls our releases can keep new ones from being found.
+
+## What follows
+
+- The server's machine contacts GitHub, but only after an admin pressed the button. GitHub then
+  sees its address. The security model and the self-hosting guide have to say so.
+- Every change to `server/` or `deploy/` on `main` has to make a test version too.
+- A server built for a test version has to know its full name, such as `0.3.0-test.57`.
+- The backup covers the database, not the shared files, which an update doesn't touch. The guide
+  still asks hosts to make full backups of their own.
+- A new main version of PostgreSQL can't be installed this way. The helper refuses before
+  it stops anything, and the guide has to say what to do.
+- It starts with x86-64. Servers on ARM are updated by hand until there is a file for them.
+- Hosts update by hand once more, to get the helper.
+
+## Other ways we looked at
+
+- **Docker's socket in the Null9 server** needs no helper, but one hole in the server would give
+  away the machine.
+- **Building the newest source on the machine** is what the guide does by hand. Nothing in it is
+  signed, and it is slow on small machines.
+- **Watchtower and similar tools** follow a tag in a registry. They know neither our signatures
+  nor the backup, and can't change `compose.yaml` or run `setup.sh`.
+- **A program on the machine without a container** can't be installed the same way everywhere.
+  Unraid, for one, doesn't use systemd.
+- **Updating without asking** goes against decision 0006: nothing is installed until a person
+  presses the button.
