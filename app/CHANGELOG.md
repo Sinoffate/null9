@@ -123,6 +123,9 @@ The first version of the app, for testing calls between a few people.
 - Play short sounds into a call from your own soundboard, on Windows and Linux. Add WAV, OGG or
   MP3 files of up to 15 seconds in Null9 settings, under Soundboard, and give each a key if you
   like. You see who plays a sound, and can turn soundboards down or off without losing voices.
+- Record a call to a file on your own computer, on Windows and Linux, under "More" in the call.
+  Everyone sees who records, and hears a sound when it starts. Someone's voice is only in the
+  file once their app shows that. A server can ask people not to record.
 - Watch a shared screen without joining voice: press Watch beside whoever shares. Everyone who
   watches is on a list that all of them can see, and you can take someone out of your share.
 - Stream your screen without joining voice: Streams, at the top of the list of channels, shows
