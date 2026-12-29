@@ -127,8 +127,15 @@ class CallEncryption extends E2EEManager {
     return keys;
   }
 
-  /// Whether [receiveWith] still holds for the track [name].
-  bool isReceiving(String name) => _receivedWith.containsKey(name);
+  /// Whether [receiveWith] still holds for the track [name], and for [sender] if given.
+  bool isReceiving(String name, {String? sender}) =>
+      switch (_receivedWith[name]) {
+        final own? => sender == null || own.sender == sender,
+        null => false,
+      };
+
+  /// The names of the tracks with keys of their own that we would open.
+  Iterable<String> get received => _receivedWith.keys;
 
   /// Closes the track [name], and tells the media server to send no more of it. To open it
   /// again, it has to be asked for again, because a track gets its keys when it arrives.

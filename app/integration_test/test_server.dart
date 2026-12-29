@@ -2,12 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_key_library.dart';
 import 'package:null9/call/key_agreement.dart';
-import 'package:null9/call/keys/api.dart';
 import 'package:null9/call/media_keys.dart';
+import 'package:null9/call/whisper_agreement.dart';
 
 /// A Null9 server made for these tests. The README says how.
 final testServer = Platform.environment['NULL9_SERVER'] ?? '127.0.0.1:8080';
@@ -72,7 +73,8 @@ class TestCall {
   final String _server;
   final String channel;
 
-  Future<TestPerson> person() async {
+  /// Someone in [at], or in [channel].
+  Future<TestPerson> person({String? at}) async {
     final invite = await ask(
       'POST',
       '/servers/$_server/invites',
@@ -90,7 +92,7 @@ class TestCall {
     );
     final token = (account as Map)['token'] as String;
     final person = TestPerson._(
-      channel,
+      at ?? channel,
       token,
       (account['account'] as Map)['id'] as String,
     );
@@ -155,9 +157,35 @@ class TestPerson implements KeyChannel {
   final devices = CallDevices();
   @override
   String nameOf(String userId) => 'someone';
+  final _disconnections = StreamController<void>.broadcast(sync: true);
   @override
-  DeviceTrust trustOf(String userId, String deviceKey) =>
-      DeviceTrust.notVerified;
+  Stream<void> get disconnections => _disconnections.stream;
+  @override
+  bool get isConnected => _socket != null;
+
+  /// The device keys that this person verified before, by user id.
+  final verified = <String, String>{};
+  @override
+  DeviceTrust trustOf(String userId, String deviceKey) {
+    if (verified[userId] == deviceKey) return DeviceTrust.verified;
+    return verified.containsValue(deviceKey)
+        ? DeviceTrust.wrongPerson
+        : DeviceTrust.notVerified;
+  }
+
+  @override
+  final whisperAnswers = WhisperAnswers();
+  bool acceptsWhispers = true;
+  @override
+  bool acceptsWhispersFrom(String userId) => acceptsWhispers;
+  @override
+  Future<({String server, String token})> whisperAccess(
+    String channelId,
+  ) async {
+    final grant =
+        await ask('POST', '/channels/$channelId/whisper', token: token) as Map;
+    return (server: grant['url'] as String, token: grant['token'] as String);
+  }
 
   Future<void> connect() async {
     final next = _socket = await WebSocket.connect(
@@ -167,7 +195,8 @@ class TestPerson implements KeyChannel {
     next.add(jsonEncode({'type': 'resume', 'cursors': <String, int>{}}));
     next.listen((text) {
       final message = jsonDecode(text as String) as Map<String, Object?>;
-      if ((message['type']! as String).startsWith('call_')) {
+      final type = message['type']! as String;
+      if (type.startsWith('call_') || type.startsWith('whisper_')) {
         _messages.add(message);
       } else {
         _others.add(message);
@@ -186,7 +215,7 @@ class TestPerson implements KeyChannel {
     final me = (await access()).identity;
     final keys = KeyAgreement(
       channelId: channelId,
-      device: device ?? CallDevice(identity: me),
+      device: device ?? await devices.forCall(me),
       keys: MediaKeys(
         me: me,
         write: (_, _, _) async {},
@@ -201,8 +230,10 @@ class TestPerson implements KeyChannel {
   }
 
   Future<void> disconnect() async {
-    await _socket?.close();
+    final old = _socket;
     _socket = null;
+    _disconnections.add(null);
+    await old?.close();
   }
 
   /// What a real app gets before it joins the call.

@@ -975,6 +975,38 @@ void main() {
       expect(got, ['call_wait', 'connected']);
     });
 
+    test('hear at once that the live connection is gone', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      final keys = calls.joined!.keys!;
+      final got = <String>[];
+      keys.disconnections.listen((_) => got.add('gone ${keys.isConnected}'));
+      keys.reconnections.listen((_) => got.add('back ${keys.isConnected}'));
+      expect(keys.isConnected, isTrue);
+      session.pause();
+      expect(got, ['gone false']);
+      session.resume();
+      await pumpEventQueue();
+      live.ready();
+      await pumpEventQueue();
+      expect(got.last, 'back true');
+      got.clear();
+      live.drop();
+      await pumpEventQueue();
+      expect(got, ['gone false']);
+    });
+
+    test('ask for access to whisper, and refuse to listen for now', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      final keys = calls.joined!.keys!;
+      final access = await keys.whisperAccess('attic');
+      expect(api.log, contains('whisper attic'));
+      expect(access.server, api.grant.url);
+      // Until the app shows who whispers.
+      expect(keys.acceptsWhispersFrom(benId), isFalse);
+    });
+
     test('keep the names of their server while another is open', () async {
       await start();
       await session.joinCall(channel('workshop'));

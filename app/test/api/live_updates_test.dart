@@ -101,6 +101,9 @@ void main() {
     });
     live.send({'type': 'call_leave'});
     expect(server.socket.sent.last, {'type': 'call_leave'});
+    server.push({'type': 'whisper_ended', 'group_id': 'g', 'reason': 'over'});
+    await tester.pump();
+    expect((updates.last as LiveCall).message['group_id'], 'g');
     server.drop();
     await tester.pump();
     live.send({'type': 'call_leave'});

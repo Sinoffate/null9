@@ -259,6 +259,9 @@ abstract interface class Null9Api {
 
   Future<CallGrant> joinCall(String channelId);
 
+  /// Lets a call whisper to people in another voice channel, and do nothing else there.
+  Future<WhisperGrant> whisperTo(String channelId);
+
   /// Asks for a second connection to the call, which only sends what this device shares.
   /// With [withSound], it may send sound too, if this person may speak there.
   Future<ShareGrant> shareInCall(String channelId, {bool withSound = false});

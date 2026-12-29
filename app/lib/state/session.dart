@@ -16,6 +16,7 @@ import '../call/call_service.dart';
 import '../call/watching.dart';
 import '../call/share_support.dart';
 import '../call/voice_sound.dart';
+import '../call/whisper_agreement.dart';
 import '../permissions/models.dart';
 import '../profiles/profile_pictures.dart';
 import '../sounds/join_sounds.dart';
@@ -140,6 +141,7 @@ class Session extends ChangeNotifier {
       onSignedOut: _onSignedOut,
       onAccountDeleted: onAccountDeleted,
     );
+    _live.status.addListener(_onLiveStatus);
     codeChecks = CodeChecks(
       calls.state,
       usernameOf: (userId) => _members[_callServerId]?[userId]?.username,
@@ -265,6 +267,8 @@ class Session extends ChangeNotifier {
   late final CallDevices _callDevices;
   final _callMessages = StreamController<Json>.broadcast(sync: true);
   final _callConnections = StreamController<void>.broadcast(sync: true);
+  final _callDisconnections = StreamController<void>.broadcast(sync: true);
+  final _whisperAnswers = WhisperAnswers();
   final _watchMessages = StreamController<Json>.broadcast(sync: true);
   final _watchConnections = StreamController<void>.broadcast(sync: true);
   final _presences = StreamController<void>.broadcast(sync: true);
@@ -377,7 +381,12 @@ class Session extends ChangeNotifier {
   Map<String, int> pause() {
     _isPaused = true;
     _live.stop();
+    _callDisconnections.add(null);
     return _wasReady ? Map.of(_cursors) : const {};
+  }
+
+  void _onLiveStatus() {
+    if (!liveStatus.value.isConnected) _callDisconnections.add(null);
   }
 
   /// Gets everything that was missed since [pause].
@@ -1900,6 +1909,7 @@ class Session extends ChangeNotifier {
     calls.watching.use(null);
     _isDisposed = true;
     calls.state.removeListener(_onCallState);
+    _live.status.removeListener(_onLiveStatus);
     codeChecks.dispose();
     channelPeople.dispose();
     _talking.dispose();
@@ -1925,6 +1935,7 @@ class Session extends ChangeNotifier {
       _lostChannels,
       _callMessages,
       _callConnections,
+      _callDisconnections,
       _watchMessages,
       _watchConnections,
       _presences,
@@ -1958,6 +1969,13 @@ class _CallKeyChannel implements KeyChannel {
   Stream<void> get reconnections => _session._callConnections.stream;
 
   @override
+  Stream<void> get disconnections => _session._callDisconnections.stream;
+
+  @override
+  bool get isConnected =>
+      !_session._isPaused && _session.liveStatus.value.isConnected;
+
+  @override
   void send(Json message) => _session._live.send(message);
 
   @override
@@ -1969,6 +1987,21 @@ class _CallKeyChannel implements KeyChannel {
   @override
   DeviceTrust trustOf(String userId, String deviceKey) =>
       _session.knownDevices.trustOf(userId, deviceKey);
+
+  @override
+  WhisperAnswers get whisperAnswers => _session._whisperAnswers;
+
+  // The app can't show who whispers yet (#220).
+  @override
+  bool acceptsWhispersFrom(String userId) => false;
+
+  @override
+  Future<({String server, String token})> whisperAccess(
+    String channelId,
+  ) async {
+    final grant = await _session.api.whisperTo(channelId);
+    return (server: grant.url, token: grant.token);
+  }
 }
 
 /// Carries everything about watching over the same connection. A person can watch without
