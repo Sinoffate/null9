@@ -17,7 +17,7 @@ pub struct Config {
     pub two_factor_key: Option<[u8; 32]>,
     /// The folder that the helper for updates shares with this server.
     pub update_dir: Option<PathBuf>,
-    /// Where apps find this server. People's security keys are bound to it.
+    /// Where apps find this server. People's security keys and certificates are bound to it.
     pub domain: Option<String>,
 }
 

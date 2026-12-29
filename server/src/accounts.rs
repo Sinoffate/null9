@@ -7,13 +7,12 @@ use uuid::Uuid;
 use crate::{
     App,
     auth::{self, Caller, ClientAddress},
+    challenges::Purpose,
     error::{Error, Result, is_duplicate},
     events,
     extract::{Json, Path},
-    invites,
-    security_keys::{Answer, Purpose},
-    text,
-    two_factor::{self, Step},
+    invites, text,
+    two_factor::{self, Proof, Step},
 };
 
 type State = axum::extract::State<App>;
@@ -51,9 +50,8 @@ pub struct Register {
 pub struct SignIn {
     username: String,
     password: String,
-    /// The second step, for an account that has one.
-    code: Option<String>,
-    security_key: Option<Answer>,
+    #[serde(flatten)]
+    proof: Proof,
     #[serde(default)]
     device_name: String,
 }
@@ -165,7 +163,7 @@ pub async fn sign_in(
             .await?;
     unchanged.ok_or(WRONG)?;
     if two_factor::is_on(&mut tx, id).await? {
-        let Some(step) = Step::read(body.code.as_deref(), body.security_key) else {
+        let Some(step) = Step::read(body.proof) else {
             app.limits.sign_in_succeeded(address, &username);
             return Err(two_factor::needed(&app, &mut tx, id, Purpose::SignIn).await?);
         };

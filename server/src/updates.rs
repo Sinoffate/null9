@@ -15,9 +15,9 @@ use tokio::fs;
 use crate::{
     App,
     auth::Caller,
+    challenges::Purpose,
     error::{Error, Result},
     extract::Json,
-    security_keys::Purpose,
     two_factor::{self, Change},
     version,
 };
