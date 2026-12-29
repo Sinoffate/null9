@@ -383,6 +383,7 @@ mod tests {
             about: Default::default(),
             setup_code: None,
             two_factor_key: None,
+            domain: None,
         };
         let app = App::new(db.clone(), config);
         let left = async || -> Vec<Uuid> {

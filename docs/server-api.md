@@ -27,7 +27,7 @@ wording:
 | 404 | `not_found` | Does not exist, or the person may not see it |
 | 409 | `conflict` | Clashes with how things are now, such as a taken username |
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
-| 403 | `two_factor_needed`, `two_factor_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
+| 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
@@ -55,9 +55,9 @@ wording:
 | --- | --- | --- |
 | `POST /setup` | `code`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
-| `POST /sign-in` | `username`, `password`, `device_name`?, [`code`](#two-factor-sign-in)? | `account` and `token` |
+| `POST /sign-in` | `username`, `password`, `device_name`?, [`code` or `security_key`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture` |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, and `released`. Needs `is_admin` |
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
@@ -82,19 +82,32 @@ wording:
 ### Two-factor sign-in
 
 A person can add a second step to signing in: a code from any authenticator app that follows
-TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)).
+TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)), [security keys](#security-keys), or
+both. Then any one of them will do.
 
 | Request | Body | Answer |
 | --- | --- | --- |
-| `GET /me/two-factor` | | `is_available`, `is_on`, `recovery_codes_left` |
-| `POST /me/two-factor` | `password` | `key`, in base32 |
+| `GET /me/two-factor` | | `is_available`, `is_on`, `has_app`, `recovery_codes_left`, `are_security_keys_available`, `security_keys` |
+| `POST /me/two-factor` | `password`, proof | `key`, in base32 |
 | `POST /me/two-factor/confirm` | `code`, `sign_out_others`? (`false`) | `recovery_codes`. Turns it on |
-| `POST /me/two-factor/recovery-codes` | `password`, `code` | `recovery_codes`. The earlier ones stop working |
-| `POST /me/two-factor/off` | `password`, `code` | `204` |
+| `POST /me/two-factor/recovery-codes` | `password`, proof | `recovery_codes`. The earlier ones stop working |
+| `POST /me/two-factor/off` | `password`, proof | `204`. Removes every kind of second step |
+| `POST /me/two-factor/app/remove` | `password`, proof | `204`. Leaves security keys on |
+| `POST /me/two-factor/security-keys` | `password`, proof | `challenge_id` and `publicKey` |
+| `POST /me/two-factor/security-keys/confirm` | `challenge_id`, `credential`, `name`, `sign_out_others`? (`false`) | `recovery_codes`. Adds the key |
+| `POST /me/two-factor/security-keys/{key}/remove` | `password`, proof | `204` |
 
-- **Signing in:** the right password without a `code` answers `403` with `two_factor_needed`.
-  Send all of it again with the code. A wrong or used one answers `two_factor_wrong`. A wrong
-  password answers `401` as always, so nobody learns from it that there is a second step.
+- **Proof** is a `code` or a `security_key`, for an account that has a second step already.
+- **Signing in:** the right password without proof answers `403` with `two_factor_needed`.
+  The `error` then has `second_step`: `has_app`, and `security_key`, which is `null` or what a
+  [security key](#security-keys) has to sign. Send all of it again with the proof. A wrong or
+  used code answers `two_factor_wrong`, and a wrong key `security_key_wrong`. A wrong password
+  answers `401` as always, so nobody learns from it that there is a second step. The changes
+  above ask in the same way.
+- `is_on` says whether there is any kind of second step, and `has_app` whether there is an
+  authenticator app. Removing the last kind also removes the recovery codes.
+- `recovery_codes` is empty when a kind is added to an account that has another. The codes it
+  has stay good.
 - **Turning it on:** the app shows the key as a QR code of
   `otpauth://totp/Null9:<username>%40<address>?secret=<key>&issuer=Null9&algorithm=SHA1&digits=6&period=30`
   and as text. Nothing changes until `confirm` gets a code. Starting again replaces the key.
@@ -107,7 +120,29 @@ TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)).
   only with the other sign-ins from an address.
 - `is_available` is `false` without `NULL9_TWO_FACTOR_KEY`. Then turning it on answers `503`,
   and so do codes from an app that was added before. Recovery codes still work.
-- A server from before this answers `404`.
+- A server from before this answers `404`. One from before security keys leaves out `has_app`,
+  `are_security_keys_available`, `security_keys` and `second_step`.
+
+#### Security keys
+
+These are FIDO2 keys, such as a YubiKey. `publicKey` and `credential` have the JSON form of
+[WebAuthn](https://www.w3.org/TR/webauthn-3/), with bytes in base64url. `security_key` has the
+`challenge_id` and the `credential`.
+
+- **The app must use the host that it is connected to as the RP ID,** over HTTPS with a valid
+  certificate. It must never take the one in `publicKey`, and stops if the two differ. In a
+  browser, the browser sees to that. Here only the app can, or a harmful server could pass on
+  what another server asks and sign in there.
+- The server's own name is in `NULL9_DOMAIN`. Keys stop working when it changes, and don't work
+  through another name or an IP address. People then need another second step or a recovery code.
+- A challenge is for one account and one purpose. It ends with the first answer, after
+  5 minutes, or when the server restarts. For a change, it is also for one session.
+- `security_keys` has the `id`, `name`, `created_at` and `last_used_at` of each, up to 10. A name
+  has 1 to 60 characters.
+- Wrong answers do not count towards the limit for codes, because nobody can guess one. The
+  limits for each address and session still hold.
+- `are_security_keys_available` is `false` without `NULL9_DOMAIN`. Then adding one or using one
+  answers `503`, and `second_step` does not ask for one.
 
 ### Profiles
 
@@ -117,6 +152,9 @@ TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)).
 | `GET /pictures/{picture}` | | The picture |
 | `PUT /me/picture` | The picture itself, not JSON | The account |
 | `DELETE /me/picture` | | The account |
+| `GET /join-sounds/{sound}` | | The [join sound](#join-sounds) |
+| `PUT /me/join-sound` | The samples themselves, not JSON | The account |
+| `DELETE /me/join-sound` | | The account |
 
 Only the person and people who share a server with them get a profile or a picture. For
 everyone else, neither exists.
@@ -132,7 +170,7 @@ everyone else, neither exists.
 - It never decodes a picture. An app must check one in the same way before it does, because
   a server may not have. If the check fails, or the picture turns out to be damaged, it
   shows the person's first letter.
-- A new name, text or picture counts towards one limit: 10 at once, then one a minute.
+- A new name, text, picture or join sound counts towards one limit: 10 at once, then one a minute.
 - A picture proves nothing about who someone is, because anyone can copy one. Apps leave
   them out where people check each other's devices, and show the username in a profile.
 
@@ -143,13 +181,33 @@ everyone else, neither exists.
 | Parts, in this order | `IHDR`, one or more `IDAT`, `IEND` | `IHDR`, `acTL`, and for each frame `fcTL` and its `IDAT` (first frame) or `fdAT`, then `IEND` |
 | Frames | | 2 to 100, each for at least 40 ms. The first covers the whole picture |
 
+### Join sounds
+
+A sound of up to 10 seconds that everyone in a voice channel hears when the person joins, and
+they do too. Each app in the call loads it and plays it for itself, so it is not part of the
+call. Like a picture, the server can read it.
+
+- It is one channel of signed 16-bit samples, the low byte first, 48,000 a second, with
+  nothing around them. So it has an even number of bytes, from 2 to 960,000. Send
+  `Content-Length`. The app makes that from the file that someone picks.
+- `join_sound` in the account and in the list of members is an id, or `null` without one. A
+  new sound has a new id, and the old id stops working. `member_updated` announces a change.
+- Only the person and people who share a server with them can load it.
+- An app must check the size itself, and hold back a sound that is too loud, because neither
+  is certain.
+- **Turning one off:** `PUT /servers/{server}/members/{user}/join-sound/off` turns off someone's
+  sound on one server, also one that they choose later, and `DELETE` allows it again. It takes
+  `mute_members` for the whole server and ranking above them. `join_sound` in the list of
+  members is `null` meanwhile. `join_sound_off` there is `true` only for the person and for
+  people with `mute_members`. Leaving the server ends it.
+
 ### Deleting an account
 
 `POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
 `403`. The answer is `409` while the person owns a server, and for the last account with
 `is_admin`. If no answer arrives, the account may be gone: signing in shows which.
 
-- The username, display name, profile, picture, password hash, two-factor sign-in, sessions, memberships and invites go before
+- The username, display name, profile, picture, join sound, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - The server then erases messages, files and reactions, a few hundred at a time. A deleted
@@ -175,6 +233,7 @@ everyone else, neither exists.
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
+| `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `mute_members` |
 | `GET /servers/{server}/bans` | | `ban_members` |
 | `PUT /servers/{server}/bans/{user}` | `reason`? | `ban_members` |
 | `DELETE /servers/{server}/bans/{user}` | | `ban_members` |
@@ -272,6 +331,7 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `action` | `details` |
 | --- | --- |
 | `member_kicked`, `member_unbanned`, `timeout_ended`, `owner_changed` | |
+| `join_sound_turned_off`, `join_sound_allowed` | |
 | `member_banned` | `reason` |
 | `timeout_given` | `minutes`, `reason` |
 | `member_muted`, `member_unmuted`, `member_taken_out`, `member_let_in` | |
@@ -905,7 +965,7 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list |
-| `member_updated` | `user_id` | They have a new display name, picture or `about`. Load the members again, and their profile if it is open |
+| `member_updated` | `user_id` | They have a new display name, picture, join sound or `about`. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
@@ -944,7 +1004,9 @@ start from now. The server then sends:
   not. It is left out when there are none. Only `calls` says who is in the call.
 - `activities` has [what people play](#what-someone-plays), if they want others to know. It is
   left out when there is none.
-- `muted` means muted by a moderator. The server does not know who muted themselves.
+- `muted` means muted by a moderator.
+- `self_muted` and `deafened` are there, and `true`, while the person closed their own
+  microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
 - `being_removed` means that the person has a device that may not be in the call any more,
   but may still hear it: the media server has not disconnected it, or the call's keys have
   not changed yet. This normally lasts a second or two. It lasts longer when the media
@@ -955,6 +1017,26 @@ start from now. The server then sends:
 - This comes from the media server and is for the channel list only. During a call, the
   app shows who can listen from the call's own member list, as in
   [call-keys.md](call-keys.md).
+
+### Muted and deafened
+
+While a device is in a call, its app says over the same connection what the person closed:
+
+```json
+{ "type": "voice_state", "channel_id": "<channel id>", "muted": true, "deafened": false }
+```
+
+- Send it on joining, with every change, and again after every `ready`. Send it with both set
+  to `false` on leaving. The server keeps only the last one from each device.
+- Someone who is deafened is muted too. Someone who may not speak counts as muted. A microphone
+  that push to talk or voice activation closes does not.
+- The server passes it on in `presence` to everyone who can see the channel, for as long as
+  this connection lasts and the device is in that call. Someone in the call on several devices
+  is muted, or deafened, only if they are on all of them.
+- During a call, see by yourself whose microphone is closed, and show someone as deafened only
+  if it is.
+- The server keeps this in memory only. It is never stored or logged. Any app can claim it, so
+  it does not prove that someone hears nothing.
 
 ### What someone plays
 
@@ -1084,6 +1166,7 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
 | `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
+| `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
@@ -1114,7 +1197,7 @@ null9-server healthcheck
 ```
 
 `reset-password` leaves two-factor sign-in on. `turn-off-two-factor` is for someone who has lost
-both their authenticator app and their recovery codes.
+their authenticator app or security keys, and their recovery codes.
 
 `delete-account` shows what will go and reads the username once more to confirm. Without
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a

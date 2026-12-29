@@ -245,6 +245,11 @@ class SeparateShare {
       case ShareReport.lost:
         _isSending = false;
         _tryAgain();
+      case ShareReport.wrongService:
+        _onProblem?.call(
+          'OBS is set to another service. In OBS, under Settings, Stream, set '
+          'Service to WHIP. Then enter the server and the token again.',
+        );
       case ShareReport.wrongPassword:
         _onProblem?.call(
           'OBS tried to connect with another token. Copy the one here into its '

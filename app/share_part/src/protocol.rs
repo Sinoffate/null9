@@ -282,6 +282,8 @@ pub enum Report {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Problem {
+    /// The service is not WHIP.
+    Service,
     /// The password is wrong.
     Password,
     /// It uses something other than H.264 with 8 bits and 4:2:0, or sends several sizes.

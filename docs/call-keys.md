@@ -342,7 +342,7 @@ delay and losses of the voice, and lowers the limit during the share when those 
 | App | Not for OBS: show a preview, or stop that |
 | Share part | Did what the message with this number asked |
 | Share part | The person chose something, or a stream has begun, and its size |
-| Share part | Something in OBS is set wrong: the password, the format, or the time between key frames |
+| Share part | Something in OBS is set wrong: the service, the password, the format, or the time between key frames |
 | Share part | A preview picture: its size, of at most 960 by 540, and then its pixels. About ten a second, and fewer if the app is slow |
 | Share part | The sound does not go along, and why, such as no right to speak |
 | Share part | Connected. Encrypted and sending. The connection broke |
@@ -693,8 +693,8 @@ The server must:
   sizes. LiveKit reads a loudness value from each audio packet, so turning off quiet
   detection would not hide this. The app sends voice at a constant bitrate, which hides
   what packet sizes reveal. See [voice settings](voice-settings.md).
-- **People who can see the channel** can see who is in its call and who is talking, also
-  without joining. They can't hear it. The Null9 server passes this on and keeps none of it.
+- **People who can see the channel** can see who is in its call, who is talking, and who is
+  muted or deafened, also without joining. They can't hear it. The Null9 server passes this on and keeps none of it.
 - **A member faking another member.** Everyone in a call can work out every sender's
   key, so someone who also controls the media server could fake another member's audio
   or share.

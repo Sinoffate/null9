@@ -78,6 +78,7 @@ struct Null9Capture {
     hdr_share::Options options;
     options.with_cursor = source.with_cursor;
     options.on_every_screen = true;
+    options.frame_rate = source.frame_rate;
     share_ = source.window ? hdr_share::ForWindow(source.window, options)
                            : hdr_share::ForScreen(source.screen, options);
     is_on_card_ = source.encoder != kProcessor;

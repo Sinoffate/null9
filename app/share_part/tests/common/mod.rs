@@ -261,11 +261,15 @@ impl App {
     /// The same, with a graphics card that encodes the pictures for so many seconds.
     pub fn connect_with_card(room: &str, seconds: u32) -> Self {
         let mut app = Self::start_with(|part| part.env("ENCODED_FOR", seconds.to_string()));
-        app.say_what();
-        app.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
-        app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
-        app.join(room);
+        app.join_with_card(room);
         app
+    }
+
+    pub fn join_with_card(&mut self, room: &str) {
+        self.say_what();
+        self.expect(json!({ "is": "encoded_by", "encoder": "nvenc" }));
+        self.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+        self.join(room);
     }
 
     fn say_what(&mut self) {

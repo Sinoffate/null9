@@ -21,6 +21,7 @@ import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/screens/account_page.dart';
 import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/channel_list.dart';
+import 'package:null9/screens/closed_sign.dart';
 import 'package:null9/screens/hold_to_talk.dart';
 import 'package:null9/screens/null9.dart';
 import 'package:null9/screens/timeline_view.dart';
@@ -2224,6 +2225,84 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('^Ann, .*talking')), findsNothing);
     });
 
+    _testDesktop('shows who muted or deafened themselves', (tester) async {
+      await open(tester);
+      void ben(Json closed) => live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': ['ann', benId],
+        'calls': {
+          'workshop': {benId: closed},
+        },
+      });
+      Finder sign(String words) => find.descendant(
+        of: find.byType(ChannelList),
+        matching: find.byWidgetPredicate(
+          (it) => it is ClosedSign && it.words == words,
+        ),
+      );
+      ben({});
+      await tester.pumpAndSettle();
+      expect(find.byType(ClosedSign), findsNothing);
+      ben({'self_muted': true});
+      await tester.pumpAndSettle();
+      expect(sign('Muted'), findsOneWidget);
+      expect(sign('Deafened'), findsNothing);
+      expect(find.bySemanticsLabel('Ben, in Workshop, muted'), findsOneWidget);
+      ben({'self_muted': true, 'deafened': true});
+      await tester.pumpAndSettle();
+      expect(sign('Muted'), findsOneWidget);
+      expect(sign('Deafened'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Ben, in Workshop, muted and deafened'),
+        findsOneWidget,
+      );
+      // A moderator's mute takes the place of their own.
+      ben({'self_muted': true, 'muted': true});
+      await tester.pumpAndSettle();
+      expect(sign('Muted'), findsNothing);
+      expect(sign('Muted by a moderator'), findsOneWidget);
+    });
+
+    _testDesktop('shows it in the open call too', (tester) async {
+      await open(tester);
+      live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': ['ann', benId],
+        'calls': {
+          'workshop': {
+            benId: {'self_muted': true, 'deafened': true},
+          },
+        },
+      });
+      final session = app.session!;
+      await session.joinCall(
+        session.server!.channels.firstWhere((c) => c.id == 'workshop'),
+      );
+      session.showCall();
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        notPrivate: null,
+        people: [
+          CallPerson(
+            id: '$benId:1',
+            name: 'Ben',
+            isMe: false,
+            isMuted: true,
+            isEncrypted: true,
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final signs = find.descendant(
+        of: find.byType(VoiceView),
+        matching: find.byType(ClosedSign),
+      );
+      expect(signs, findsNWidgets(2));
+      expect(find.text('Deafened'), findsOneWidget);
+    });
+
     for (final isModerator in [true, false]) {
       _testDesktop('${isModerator ? 'tells' : 'does not tell'} '
           '${isModerator ? 'moderators' : 'others'} who is not yet removed', (
@@ -3128,10 +3207,10 @@ void main() {
       if (size == _phone) await tapOn(tester, find.text('Account'));
     }
 
-    /// It is at the end of the page.
-    Future<void> tapDelete(WidgetTester tester) async {
+    /// The page makes only what is near the screen.
+    Future<void> scrollTo(WidgetTester tester, Finder finder) async {
       await tester.scrollUntilVisible(
-        button('Delete account'),
+        finder,
         200,
         scrollable: find
             .descendant(
@@ -3141,8 +3220,13 @@ void main() {
             .first,
       );
       // It can be there and still be below the edge of the screen.
-      await tester.ensureVisible(button('Delete account'));
+      await tester.ensureVisible(finder);
       await tester.pumpAndSettle();
+    }
+
+    /// It is at the end of the page.
+    Future<void> tapDelete(WidgetTester tester) async {
+      await scrollTo(tester, button('Delete account'));
       await tapOn(tester, button('Delete account'));
     }
 
@@ -3162,6 +3246,7 @@ void main() {
     _testDesktop('shows who runs the server', (tester) async {
       await openAccount(tester);
       expect(find.text('ann on voice.example.org'), findsOneWidget);
+      await scrollTo(tester, find.text('Run by: Ann'));
       expect(find.text('Run by: Ann'), findsOneWidget);
       expect(
         message('You must be at least 16 to use this server.'),
@@ -3173,6 +3258,7 @@ void main() {
     _testDesktop('follows a server that was updated', (tester) async {
       api.host = HostInfo.nothing;
       await openAccount(tester);
+      await scrollTo(tester, find.text('About this server'));
       expect(find.text('Run by: Ann'), findsNothing);
       api.host = const HostInfo(name: 'Ann');
       live.drop();
@@ -3186,10 +3272,9 @@ void main() {
       await open(tester);
       api.failure = ApiException.offline;
       await tapOn(tester, find.byTooltip('Null9 settings'));
+      await scrollTo(tester, button('Try again'));
       expect(find.text('Could not reach the server'), findsOneWidget);
       api.failure = null;
-      await tester.ensureVisible(button('Try again'));
-      await tester.pumpAndSettle();
       await tapOn(tester, button('Try again'));
       expect(find.text('Run by: Ann'), findsOneWidget);
     });
@@ -3224,7 +3309,7 @@ void main() {
       await tapOn(tester, button('Delete my account'));
       expect(find.text(perhapsDeleted), findsOneWidget);
       await tapOn(tester, button('Cancel'));
-      expect(find.text('About this server'), findsOneWidget);
+      expect(find.text('Your profile'), findsOneWidget);
     });
 
     _testDesktop('waits until their servers are gone', (tester) async {
@@ -3301,7 +3386,7 @@ void main() {
       await open(tester);
       await tapOn(tester, find.text('Workshop'));
       await openSettings(tester);
-      expect(find.text('About this server'), findsOneWidget);
+      expect(find.text('Your profile'), findsOneWidget);
       await tapOn(tester, button('Mute'));
       expect(calls.state.value.isMuted, isTrue);
       await tapOn(tester, find.text('Updates'));

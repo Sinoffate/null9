@@ -59,6 +59,16 @@ void main() {
     expect(VoiceSettings.fromJson({...json, 'tones': 7}).tones, isEmpty);
   });
 
+  test('the volume of join sounds is kept, and damage gives the usual one', () {
+    double read(Object? saved) =>
+        VoiceSettings.fromJson({'joinSounds': saved}).joinSounds;
+    final json = const VoiceSettings().withJoinSounds(0).toJson();
+    expect(VoiceSettings.fromJson(json).joinSounds, 0);
+    for (final damaged in [null, 'x', -1, 2, double.nan]) {
+      expect(read(damaged), 0.5);
+    }
+  });
+
   test(
     'a quiet voice opens the microphone, and the noise of a room does not',
     () {

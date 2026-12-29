@@ -133,6 +133,9 @@ pub fn run(port: u16, password: &Password, tell: Tell) -> Why {
                 {
                     tell(News::Problem(Problem::Password));
                 }
+                if refusal == Refusal::OtherService {
+                    tell(News::Problem(Problem::Service));
+                }
                 door::answer(&mut obs, Err(refusal));
             }
         }

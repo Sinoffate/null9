@@ -23,6 +23,8 @@ class Account {
     this.isAdmin = false,
     this.about = '',
     this.picture,
+    this.joinSound,
+    this.hasJoinSounds = true,
   });
 
   Account.fromJson(Json json)
@@ -31,7 +33,9 @@ class Account {
       displayName = json['display_name'] as String,
       isAdmin = json['is_admin'] as bool,
       about = json['about'] as String?,
-      picture = json['picture'] as String?;
+      picture = json['picture'] as String?,
+      joinSound = json['join_sound'] as String?,
+      hasJoinSounds = json.containsKey('join_sound');
 
   final String id;
   final String username;
@@ -46,6 +50,12 @@ class Account {
 
   /// The id of their picture.
   final String? picture;
+
+  /// The id of the sound that others hear when they join a call.
+  final String? joinSound;
+
+  /// False for a server that is too old for those.
+  final bool hasJoinSounds;
 }
 
 /// What someone shows about themselves to people who share a server with them.
@@ -401,6 +411,8 @@ class Channel implements ListRow {
 class Caller {
   const Caller({
     this.isMuted = false,
+    this.isSelfMuted = false,
+    this.isDeafened = false,
     this.isBeingRemoved = false,
     this.isSharing = false,
     this.watchGroups = const [],
@@ -408,6 +420,8 @@ class Caller {
 
   Caller.fromJson(Json json)
     : isMuted = json['muted'] as bool? ?? false,
+      isSelfMuted = json['self_muted'] as bool? ?? false,
+      isDeafened = json['deafened'] as bool? ?? false,
       isBeingRemoved = json['being_removed'] as bool? ?? false,
       isSharing = json['sharing_screen'] as bool? ?? false,
       watchGroups = [
@@ -415,8 +429,14 @@ class Caller {
           id as String,
       ];
 
-  /// By a moderator. The server does not know who muted themselves.
+  /// By a moderator.
   final bool isMuted;
+
+  /// By themselves, on every device that they are in the call with. Their app says so.
+  final bool isSelfMuted;
+
+  /// The same for hearing nothing of the call.
+  final bool isDeafened;
 
   /// Whether someone who was taken out could still listen.
   final bool isBeingRemoved;
@@ -431,6 +451,8 @@ class Caller {
   bool operator ==(Object other) =>
       other is Caller &&
       other.isMuted == isMuted &&
+      other.isSelfMuted == isSelfMuted &&
+      other.isDeafened == isDeafened &&
       other.isBeingRemoved == isBeingRemoved &&
       other.isSharing == isSharing &&
       listEquals(other.watchGroups, watchGroups);
@@ -438,6 +460,8 @@ class Caller {
   @override
   int get hashCode => Object.hash(
     isMuted,
+    isSelfMuted,
+    isDeafened,
     isBeingRemoved,
     isSharing,
     Object.hashAll(watchGroups),
@@ -445,7 +469,8 @@ class Caller {
 
   @override
   String toString() =>
-      'Caller($isMuted, $isBeingRemoved, $isSharing, $watchGroups)';
+      'Caller($isMuted, $isSelfMuted, $isDeafened, $isBeingRemoved, $isSharing, '
+      '$watchGroups)';
 }
 
 @immutable
@@ -456,6 +481,8 @@ class Member {
     required this.displayName,
     this.roleIds = const {},
     this.picture,
+    this.joinSound,
+    this.isJoinSoundOff = false,
   });
 
   Member.fromJson(Json json)
@@ -463,6 +490,8 @@ class Member {
       username = json['username'] as String,
       displayName = json['display_name'] as String,
       picture = json['picture'] as String?,
+      joinSound = json['join_sound'] as String?,
+      isJoinSoundOff = json['join_sound_off'] == true,
       roleIds = {for (final id in json['role_ids'] as List) id as String};
 
   final String id;
@@ -474,6 +503,13 @@ class Member {
 
   /// The id of their picture.
   final String? picture;
+
+  /// The id of the sound that others hear when they join a call here.
+  final String? joinSound;
+
+  /// Whether a moderator turned it off on this server. The server tells only the person and
+  /// those who could change it.
+  final bool isJoinSoundOff;
 }
 
 /// One kind of reaction to a message.
