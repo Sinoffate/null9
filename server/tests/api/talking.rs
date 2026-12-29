@@ -15,7 +15,7 @@ fn news(server: &str, channels: Value) -> Value {
 }
 
 fn in_call(channel: &str, person: &Client) -> Value {
-    let caller = json!({ "sharing_screen": false, "muted": false, "being_removed": false, "priority": false });
+    let caller = json!({ "sharing_screen": false, "muted": false, "being_removed": false, "priority": false, "recording": false });
     json!({ (channel): { (person.id.as_str()): caller } })
 }
 
