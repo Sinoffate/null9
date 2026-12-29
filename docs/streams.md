@@ -11,7 +11,10 @@ built. It builds on [watch keys](watch-keys.md), so read that first.
   person may see, and starts one. Nobody has to be in voice for either.
 - **Streaming without voice.** The person hears nobody, nobody hears them, and their
   microphone stays off unless they turn on
-  [their voice for viewers](watch-keys.md#the-voice-of-the-sharer), which is still being built. They can join and leave voice meanwhile, and the stream goes on.
+  [their voice for viewers](watch-keys.md#the-voice-of-the-sharer). They can join and
+  leave voice meanwhile, and the stream goes on.
+- **A preview** of their own stream, for whoever streams from the app. It works as [for a
+  share in a call](design/watch-screens.md#seeing-what-you-share).
 - **A chat for each stream,** next to the picture, also in a window of its own, and on
   phones. It can still be read and written in after the stream has ended.
 

@@ -708,6 +708,50 @@ void main() {
       expect(find.text('Stop'), findsOneWidget);
     });
 
+    _testDesktop('sees and says whom viewers hear', (tester) async {
+      await open(tester);
+      await start(tester, own(viewers: [_device('dax')]));
+      final row = find.widgetWithText(SwitchListTile, 'Viewers hear your mic');
+      expect(find.text('Off. People in voice still hear you.'), findsOneWidget);
+      await tapOn(tester, row);
+      expect(calls.viewerVoice.state.value.isOn, isTrue);
+
+      Future<void> hear(Set<String> heard) async {
+        calls.state.value = CallState(
+          phase: CallPhase.inCall,
+          people: const [
+            CallPerson(
+              id: 'ann:1',
+              name: 'Ann',
+              isMe: true,
+              isMuted: false,
+              isEncrypted: true,
+            ),
+            CallPerson(
+              id: 'mako:1',
+              name: 'Mako',
+              isMe: false,
+              isMuted: false,
+              isEncrypted: true,
+            ),
+          ],
+          notPrivate: null,
+          heardByViewers: heard,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      // Their own switch says it already.
+      await hear({'ann:1'});
+      expect(find.textContaining(RegExp(r"Viewers hear .*'s")), findsNothing);
+      expect(find.text('Viewers hear you'), findsOneWidget);
+      await hear({'mako:1'});
+      expect(find.text("Viewers hear Mako's microphone"), findsOneWidget);
+      expect(find.text('Viewers hear their microphone'), findsOneWidget);
+      await hear({});
+      expect(find.textContaining("Viewers hear Mako's"), findsNothing);
+    });
+
     _testDesktop('takes someone out after a question', (tester) async {
       await open(tester);
       final viewers = [_device('tess', isInCall: true)];
@@ -790,6 +834,66 @@ void main() {
       await tapOn(tester, sound());
       await tapOn(tester, find.text('Share Notes'));
       expect(calls.isSharedWithSound, isFalse);
+    });
+
+    _testDesktop('sees a preview once they want it', (tester) async {
+      final system = FakeWindows(tester);
+      await open(tester, windows: StreamWindows(system));
+      await start(tester, own());
+      // Nothing can be shown, as of a stream from OBS.
+      expect(button('Show preview'), findsNothing);
+      calls.preview = const Text('what I share');
+      await show(tester, [], own: own(viewers: [_device('tess')]));
+      final picture = find.text('what I share');
+      expect(picture, findsNothing);
+      await tapOn(tester, button('Show preview'));
+      expect(picture, findsOneWidget);
+      expect(find.text('Only you see this'), findsOneWidget);
+
+      // Nobody sees it while the app is minimized.
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(picture, findsNothing);
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(picture, findsOneWidget);
+
+      // Only one of the two places shows it.
+      await tapOn(tester, find.byTooltip('Open the preview in its own window'));
+      expect(system.log, ['open What you share']);
+      expect(picture, findsOneWidget);
+      expect(find.text('The preview is in its own window'), findsOneWidget);
+      await tapOn(tester, find.byTooltip('Close the preview window'));
+      expect(system.opened, isEmpty);
+      expect(picture, findsOneWidget);
+
+      await tapOn(tester, find.byTooltip('Hide preview'));
+      expect(picture, findsNothing);
+      expect(button('Show preview'), findsOneWidget);
+    });
+
+    _testDesktop('loses the preview window with the share', (tester) async {
+      final system = FakeWindows(tester);
+      await open(tester, windows: StreamWindows(system));
+      calls.preview = const Text('what I share');
+      await start(tester, own());
+      await tapOn(tester, button('Show preview'));
+      await tapOn(tester, find.byTooltip('Open the preview in its own window'));
+      expect(system.opened, hasLength(1));
+      calls.preview = null;
+      await calls.stopShare();
+      await tester.pumpAndSettle();
+      expect(system.opened, isEmpty);
     });
 
     _testDesktop('sees that the sound goes along', (tester) async {

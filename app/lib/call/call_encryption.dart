@@ -72,7 +72,12 @@ class CallEncryption extends E2EEManager {
   // track is published under the name of its keys.
 
   /// How the names of such tracks begin. They are never opened with a key of the call.
-  static const _ownKeys = ['watch:', 'watch-sound:', 'whisper:'];
+  static const _ownKeys = [
+    'watch:',
+    'watch-sound:',
+    'watch-voice:',
+    'whisper:',
+  ];
 
   final _sentWith = <LocalTrack, SentKeys>{};
   final _receivedWith =

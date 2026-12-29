@@ -33,8 +33,10 @@ class FakeProgram implements Process {
 
   void say(Map<String, Object?> report) => write('${jsonEncode(report)}\n');
 
-  void write(String text) {
-    if (!_output.isClosed) _output.add(utf8.encode(text));
+  void write(String text) => writeBytes(utf8.encode(text));
+
+  void writeBytes(List<int> bytes) {
+    if (!_output.isClosed) _output.add(bytes);
   }
 
   bool get wasKilled => _exit.isCompleted;

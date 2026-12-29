@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use livekit::webrtc::prelude::I420Buffer;
 use null9_share::capture::{Picture, Show, Source};
 use null9_share::obs::h264::{Frame, Rebuilder};
+use null9_share::previews::{Previews, Small};
 use null9_share::protocol::{Encoder, Settings, Why};
 
 /// 600 times the same picture of 640x360, that x264 made. Only the first is a key frame.
@@ -16,10 +17,13 @@ struct MadeUp {
     ends_after: Duration,
     /// How long a graphics card encodes, before it fails.
     encoded_for: Duration,
+    /// Whether every tenth picture comes late, together with the next one. A graphics card
+    /// that is busy with a game does that.
+    in_pairs: bool,
 }
 
 impl Source for MadeUp {
-    fn run(self, _: &Settings, mut show: Show) -> Why {
+    fn run(self, _: &Settings, mut show: Show, previews: &Previews) -> Why {
         thread::sleep(self.chosen_after);
         let card = if self.encoded_for.is_zero() { vec![] } else { frames() };
         let start = Instant::now();
@@ -27,6 +31,9 @@ impl Source for MadeUp {
         let mut next = 0;
         while start.elapsed() < self.ends_after {
             let wanted = if start.elapsed() < self.encoded_for {
+                if previews.is_due(Instant::now()) {
+                    previews.give(Small::of(&mut draw(count)));
+                }
                 let Frame { data, is_key } = &card[next % card.len()];
                 show(Picture::Encoded {
                     encoder: Encoder::Nvenc,
@@ -40,7 +47,12 @@ impl Source for MadeUp {
             };
             count += 1;
             next = if wanted.key_frame { 0 } else { next + 1 };
-            thread::sleep(Duration::from_secs(1) / wanted.frame_rate);
+            let turn = Duration::from_secs(1) / wanted.frame_rate;
+            match count % 10 {
+                0 if self.in_pairs => {}
+                1 if self.in_pairs => thread::sleep(turn * 2),
+                _ => thread::sleep(turn),
+            }
         }
         Why::CaptureEnded
     }
@@ -77,5 +89,6 @@ fn main() {
         chosen_after: seconds("CHOSEN_AFTER", 0),
         ends_after: seconds("ENDS_AFTER", 600),
         encoded_for: seconds("ENCODED_FOR", 0),
+        in_pairs: std::env::var_os("IN_PAIRS").is_some(),
     });
 }

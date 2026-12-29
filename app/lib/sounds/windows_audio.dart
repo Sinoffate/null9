@@ -48,9 +48,14 @@ const _queryInstanceIdSize = 0x0812;
 typedef _HeaderC = Uint32 Function(IntPtr, Pointer<_WaveHeader>, Uint32);
 typedef _Header = int Function(int, Pointer<_WaveHeader>, int);
 
-/// Plays [samples], and returns when they have been heard. [speaker] is the endpoint ID
-/// that WebRTC also uses.
-void playOnWindows(Int16List samples, int rate, String? speaker) {
+/// Plays [samples], and returns when they have been heard or [isStopped] says so. [speaker]
+/// is the endpoint ID that WebRTC also uses.
+void playOnWindows(
+  Int16List samples,
+  int rate,
+  String? speaker,
+  bool Function() isStopped,
+) {
   final winmm = DynamicLibrary.open('winmm.dll');
   final open = winmm
       .lookupFunction<
@@ -102,6 +107,7 @@ void playOnWindows(Int16List samples, int rate, String? speaker) {
       final limit = Stopwatch()..start();
       final longest = samples.length * 2000 ~/ rate + 1000;
       while (header.ref.flags & _done == 0 &&
+          !isStopped() &&
           limit.elapsedMilliseconds < longest) {
         sleep(const Duration(milliseconds: 10));
       }

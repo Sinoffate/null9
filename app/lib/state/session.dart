@@ -18,8 +18,10 @@ import '../call/share_support.dart';
 import '../call/voice_sound.dart';
 import '../permissions/models.dart';
 import '../profiles/profile_pictures.dart';
+import '../sounds/join_sounds.dart';
 import '../voice_input/voice_input.dart';
 import 'channel_people.dart';
+import 'closed.dart';
 import 'code_checks.dart';
 import 'known_devices.dart';
 import 'streams.dart';
@@ -172,7 +174,9 @@ class Session extends ChangeNotifier {
   ActivityNews? _activity;
   late final channelPeople = ChannelPeople(api);
   late final _talking = TalkingNews(_live.send);
+  late final _closedNews = ClosedNews(_live.send);
   late final pictures = ProfilePictures(api);
+  late final _joinSounds = LoadedJoinSounds(api);
 
   /// What people stream, also without being in voice.
   late final streams = Streams(
@@ -735,6 +739,7 @@ class Session extends ChangeNotifier {
         _notificationChanges.add(null);
         _onReady(cursors);
         _talking.reconnected();
+        _closedNews.reconnected();
         _activity?.reconnected();
         _callConnections.add(null);
         // A share needs its call to be known on the new connection first.
@@ -938,17 +943,63 @@ class Session extends ChangeNotifier {
   /// Whether someone can be heard in the call in [channelId], on the server on screen. In
   /// this person's own call only the app's own measurement counts.
   bool isTalkingIn(String channelId, String userId) {
-    final state = calls.state.value;
-    if (channelId == _callChannelId &&
-        (state.phase == CallPhase.inCall ||
-            state.phase == CallPhase.reconnecting)) {
-      return state.people.any(
+    if (_isIn(channelId)) {
+      return calls.state.value.people.any(
         (person) =>
             person.userId == userId && person.isTalking && !person.isMuted,
       );
     }
     final serverId = _serverId;
     return serverId != null && _talking.isTalking(serverId, channelId, userId);
+  }
+
+  /// Whether this device is in the call in [channelId], and so knows about it by itself.
+  bool _isIn(String channelId) =>
+      channelId == _callChannelId &&
+      switch (calls.state.value.phase) {
+        CallPhase.inCall || CallPhase.reconnecting => true,
+        CallPhase.idle || CallPhase.joining => false,
+      };
+
+  /// What someone closed for themselves in the call in [channelId], on the server on
+  /// screen. In this person's own call the app sees by itself who is muted, and has the
+  /// server's word only for who is deafened. Changes with [talking] and with the rest.
+  Closed closedIn(String channelId, String userId) {
+    final caller = callers(channelId)[userId];
+    var isMuted = caller?.isSelfMuted ?? false;
+    var isDeafened = caller?.isDeafened ?? false;
+    if (_isIn(channelId)) {
+      final state = calls.state.value;
+      final theirs = state.people.where(
+        (person) => person.userId == userId && person.isConnected,
+      );
+      isMuted =
+          theirs.isNotEmpty &&
+          theirs.every(
+            (person) => person.isMuted || person.isMe && !state.maySpeak,
+          );
+      if (userId == account.id) isDeafened = state.isDeafened;
+    }
+    if (!isMuted) return Closed.nothing;
+    return isDeafened ? Closed.everything : Closed.microphone;
+  }
+
+  /// Lets others see what this person closed in their call.
+  void _sayWhatIsClosed() {
+    final state = calls.state.value;
+    final channelId = _callChannelId;
+    if (channelId == null || !_isIn(channelId)) {
+      _closedNews.show(null, Closed.nothing);
+      return;
+    }
+    _closedNews.show(
+      channelId,
+      state.isDeafened
+          ? Closed.everything
+          : state.isMuted || !state.maySpeak
+          ? Closed.microphone
+          : Closed.nothing,
+    );
   }
 
   /// Lets the people outside this person's call see when they talk in it.
@@ -1197,6 +1248,20 @@ class Session extends ChangeNotifier {
     }
     return null;
   }
+
+  /// Loads the sound that someone in the call chose for joining. Null if they have none, or
+  /// a moderator of the server that the call is on turned it off.
+  LoadJoinSound? joinSoundOf(String userId) =>
+      switch (_members[_callServerId]?[userId]?.joinSound) {
+        null => null,
+        final id => () => _joinSounds.load(id),
+      };
+
+  /// The servers where a moderator turned off this person's own join sound.
+  List<ServerSummary> get serversWithoutMyJoinSound => [
+    for (final server in servers)
+      if (_members[server.id]?[account.id]?.isJoinSoundOff ?? false) server,
+  ];
 
   /// Changes what others see of the person, and answers once the server has it. Throws an
   /// [ApiException] if that did not work out.
@@ -1678,6 +1743,7 @@ class Session extends ChangeNotifier {
     _runningJoin = null;
     _callServerId = _callChannelId = null;
     _sayWhetherTalking();
+    _sayWhatIsClosed();
     notifyListeners();
   }
 
@@ -1687,6 +1753,7 @@ class Session extends ChangeNotifier {
   void _onCallState() {
     _onMicrophone();
     _sayWhetherTalking();
+    _sayWhatIsClosed();
     final state = calls.state.value;
     if (state.phase != CallPhase.idle) {
       _lastClosed = (isMuted: state.isMuted, isDeafened: state.isDeafened);
@@ -1968,4 +2035,7 @@ class _WatchServer implements WatchServer {
   @override
   Future<SharePlace?> askToWatch(String channelId) =>
       _session._askForPlace(() => _session.api.watchCall(channelId));
+  @override
+  Future<SharePlace?> askToSpeak(String channelId) =>
+      _session._askForPlace(() => _session.api.speakToViewers(channelId));
 }

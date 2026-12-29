@@ -68,7 +68,8 @@ starts alongside step 2.
   ([#102](https://github.com/Sinoffate/null9/issues/102)) and installing updates from the app
   ([#103](https://github.com/Sinoffate/null9/issues/103)).
 - **Signing in:** an optional second step, with a code from any authenticator app
-  ([#377](https://github.com/Sinoffate/null9/issues/377)).
+  ([#377](https://github.com/Sinoffate/null9/issues/377)), or a security key or smart card
+  ([#405](https://github.com/Sinoffate/null9/issues/405)).
 - **Privacy:** deleting an account ([#168](https://github.com/Sinoffate/null9/issues/168)), and
   showing who runs a server and its youngest age before someone joins
   ([#169](https://github.com/Sinoffate/null9/issues/169)). [Children's privacy](childrens-privacy.md)

@@ -59,8 +59,8 @@ bool MayHideFrame() {
 // One capture, on one graphics card.
 class Session {
  public:
-  Session(const capture::GraphicsCaptureItem& item, IDXGIAdapter1* adapter, bool with_cursor)
-      : size_(item.Size()), started_(Clock::now()) {
+  Session(const capture::GraphicsCaptureItem& item, IDXGIAdapter1* adapter, const Options& options)
+      : size_(item.Size()) {
     check_hresult(D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr,
                                     D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
                                     D3D11_SDK_VERSION, &device_, nullptr, nullptr));
@@ -81,11 +81,14 @@ class Session {
     session_ = pool_.CreateCaptureSession(item);
     if (ApiInformation::IsPropertyPresent(winrt::name_of<capture::GraphicsCaptureSession>(),
                                           L"IsCursorCaptureEnabled")) {
-      session_.IsCursorCaptureEnabled(with_cursor);
+      session_.IsCursorCaptureEnabled(options.with_cursor);
     }
+    if (options.frame_rate > 0) AskFor(options.frame_rate);
     static const bool may_hide_frame = MayHideFrame();
     if (may_hide_frame) session_.IsBorderRequired(false);
     session_.StartCapture();
+    // Only now, because all of that can take seconds on a computer that is busy.
+    started_ = Clock::now();
   }
 
   ~Session() {
@@ -148,6 +151,21 @@ class Session {
   }
 
  private:
+  // Older versions of Windows can't be told, and always give every picture.
+  void AskFor(int frame_rate) {
+    if (!ApiInformation::IsPropertyPresent(winrt::name_of<capture::GraphicsCaptureSession>(),
+                                           L"MinUpdateInterval")) {
+      return;
+    }
+    // Twice as often as needed, as OBS does: the pictures never come exactly when we look. With
+    // less than a millisecond, Windows gives fewer.
+    try {
+      session_.MinUpdateInterval(std::chrono::microseconds(std::max(500'000 / frame_rate, 1000)));
+    } catch (const winrt::hresult_error&) {
+      // Then it stays as Windows wants it, which is still a share.
+    }
+  }
+
   winrt::Windows::Graphics::SizeInt32 size_;
   Clock::time_point started_;
   bool has_picture_ = false;
@@ -274,7 +292,7 @@ class HdrShareImpl : public HdrShare {
     check_hresult(window_ ? interop->CreateForWindow(window_, id, winrt::put_abi(item))
                           : interop->CreateForMonitor(display_->monitor, id, winrt::put_abi(item)));
     if (!window_ || !card_) card_ = display_->adapter;
-    return std::make_unique<Session>(item, card_.Get(), options_.with_cursor);
+    return std::make_unique<Session>(item, card_.Get(), options_);
   }
 
   const HWND window_;

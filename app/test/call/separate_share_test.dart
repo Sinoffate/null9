@@ -164,6 +164,7 @@ void main() {
       run((time) {
         stream(time, begins: false);
         for (final (what, words) in [
+          ('service', 'Service to WHIP'),
           ('password', 'Bearer Token'),
           ('settings', 'H.264'),
           ('key_frames', 'Keyframe Interval'),

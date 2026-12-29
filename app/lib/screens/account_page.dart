@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api/host_info.dart';
 import '../api/null9_api.dart';
 import '../profiles/profile_editor.dart';
+import '../sounds/join_sound_editor.dart';
 import '../state/session.dart';
 import '../state/settings.dart';
 import '../theme/palette.dart';
@@ -12,6 +13,7 @@ import '../two_factor/two_factor_section.dart';
 import 'delete_account.dart';
 import 'host_panel.dart';
 import 'parts.dart';
+import 'voice_pages.dart';
 
 /// The person's account, who runs the server it is on, and the way to delete it.
 class AccountPage extends StatefulWidget {
@@ -56,6 +58,7 @@ class _AccountPageState extends State<AccountPage> {
   @override
   Widget build(BuildContext context) {
     final account = widget.session.account;
+    final voice = VoiceScope.of(context);
     final muted = TextStyle(fontSize: 16, color: context.palette.muted);
     final children = _isDeleting
         ? [
@@ -72,6 +75,12 @@ class _AccountPageState extends State<AccountPage> {
             ),
             const SizedBox(height: 16),
             ProfileEditor(session: widget.session),
+            const SizedBox(height: 28),
+            JoinSoundEditor(
+              session: widget.session,
+              volume: voice.settings.joinSounds,
+              speakerId: voice.settings.speakerId,
+            ),
             const SizedBox(height: 28),
             TwoFactorSection(session: widget.session),
             const SizedBox(height: 28),

@@ -223,6 +223,11 @@ if docker compose logs server | grep -q 'NULL9_TWO_FACTOR_KEY'; then
     exit 1
 fi
 echo "ok: the server gets a key for two-factor sign-in, and setup adds a missing one"
+if docker compose logs server | grep -q 'NULL9_DOMAIN'; then
+    echo "FAIL: the server does not know its domain name, which security keys need" >&2
+    exit 1
+fi
+echo "ok: the server can use security keys"
 
 password=$(od -An -N 16 -tx1 /dev/urandom | tr -d ' \n')
 set_up() {

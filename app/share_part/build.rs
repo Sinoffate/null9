@@ -64,7 +64,10 @@ fn build_card(native: &Path) {
         .define("_UNICODE", None)
         .includes([&hdr, &hw])
         .files(["displays.cc", "hdr_share.cc", "to_sdr.cc"].map(|name| hdr.join(name)))
-        .files(["media_foundation.cc", "nvenc.cc", "to_nv12.cc"].map(|name| hw.join(name)))
+        .files(
+            ["media_foundation.cc", "nvenc.cc", "small_picture.cc", "to_nv12.cc"]
+                .map(|name| hw.join(name)),
+        )
         .file(ours.join("card.cc"))
         .warnings(true)
         .extra_warnings(true)

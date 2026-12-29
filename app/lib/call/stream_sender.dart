@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show Widget;
 import 'package:livekit_client/livekit_client.dart' hide StreamState;
 
 import 'call_access.dart';
@@ -18,6 +19,7 @@ import 'separate_share.dart';
 import 'share_allowance.dart';
 import 'share_connection.dart';
 import 'share_part.dart';
+import 'share_preview.dart';
 import 'share_sound.dart';
 import 'share_sound_sender.dart';
 import 'share_support.dart';
@@ -138,6 +140,13 @@ class StreamSender implements Streaming {
   Future<void> stop() async {
     if (_now case final stream?) await _end(stream, null);
   }
+
+  @override
+  Widget? get preview => switch (_now) {
+    _Stream(:final part?) => part.preview,
+    _Stream(:final track?) => previewOfScreen(track, _support),
+    _ => null,
+  };
 
   @override
   Future<void> limit(ShareLimits limits) async {

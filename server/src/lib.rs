@@ -35,6 +35,7 @@ pub mod events;
 mod extract;
 mod files;
 mod invites;
+mod join_sounds;
 mod keys;
 mod layers;
 mod limits;
@@ -54,6 +55,7 @@ mod previews;
 mod profiles;
 mod reactions;
 mod roles;
+mod security_keys;
 mod servers;
 pub mod setup;
 mod sound;
@@ -70,6 +72,7 @@ mod typing;
 mod upload_test;
 mod version;
 mod voice;
+mod voice_state;
 mod whispers;
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
@@ -100,6 +103,8 @@ pub struct Shared {
     talking: talking::Talking,
     activities: activity::Said,
     talkers: watch::Sender<Arc<talking::Everywhere>>,
+    voice_states: voice_state::Said,
+    security_keys: security_keys::SecurityKeys,
     started: Instant,
 }
 
@@ -121,8 +126,10 @@ impl App {
             talking: talking::Talking::default(),
             activities: activity::Said::default(),
             talkers: watch::Sender::default(),
+            voice_states: voice_state::Said::default(),
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
+            security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -135,6 +142,10 @@ impl App {
             erase: Notify::new(),
             started: Instant::now(),
         }))
+    }
+
+    pub fn has_security_keys(&self) -> bool {
+        self.security_keys.are_available()
     }
 
     /// Call after committing something that may have deleted files.
@@ -189,12 +200,17 @@ fn router(app: App) -> Router {
         .route("/me", get(accounts::me).patch(profiles::update))
         .route("/users/{user}", get(profiles::show))
         .route("/pictures/{picture}", get(profiles::picture))
+        .route("/join-sounds/{sound}", get(join_sounds::show))
         .route("/me/delete", post(deletion::delete_me))
         .route("/me/password", put(accounts::change_password))
         .route("/me/two-factor", get(two_factor::show).post(two_factor::start))
         .route("/me/two-factor/confirm", post(two_factor::confirm))
         .route("/me/two-factor/recovery-codes", post(two_factor::replace_recovery_codes))
         .route("/me/two-factor/off", post(two_factor::turn_off))
+        .route("/me/two-factor/app/remove", post(two_factor::remove_app))
+        .route("/me/two-factor/security-keys", post(security_keys::start))
+        .route("/me/two-factor/security-keys/confirm", post(security_keys::confirm))
+        .route("/me/two-factor/security-keys/{key}/remove", post(security_keys::remove))
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
         .route("/me/notifications", get(notifications::get))
@@ -221,6 +237,10 @@ fn router(app: App) -> Router {
         .route("/servers/{server}/bans/{user}", put(members::ban).delete(members::unban))
         .route("/servers/{server}/log", get(log::list))
         .route("/servers/{server}/themes/{theme}", get(themes::show).delete(themes::remove))
+        .route(
+            "/servers/{server}/members/{user}/join-sound/off",
+            put(join_sounds::turn_off).delete(join_sounds::allow),
+        )
         .route("/servers/{server}/timeouts", get(timeouts::list))
         .route("/servers/{server}/timeouts/{user}", put(timeouts::give).delete(timeouts::end))
         .route("/ready-made-roles", get(roles::ready_made))
@@ -298,6 +318,7 @@ fn router(app: App) -> Router {
         .route("/api/v1/servers/{server}/themes", get(themes::list).post(themes::share))
         .route("/api/v1/me/upload-test", post(upload_test::receive))
         .route("/api/v1/me/picture", put(profiles::set_picture).delete(profiles::remove_picture))
+        .route("/api/v1/me/join-sound", put(join_sounds::set).delete(join_sounds::remove))
         .layer(SetResponseHeaderLayer::overriding(
             CACHE_CONTROL,
             HeaderValue::from_static("no-store"),

@@ -53,6 +53,9 @@ struct Options {
   // For tests, on computers with one screen. Once a second, the window seems to have moved to
   // a screen of another graphics card.
   bool test_other_cards = false;
+  // How many pictures in a second will be asked for, or 0 to leave it to Windows. By itself,
+  // Windows can give fewer than 60 from a screen that shows more.
+  int frame_rate = 0;
 };
 
 // `window` is an HWND. It stays on the graphics card where it was first captured, also when it

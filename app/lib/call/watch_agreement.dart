@@ -61,10 +61,13 @@ class WatchDevice {
 
 String _userOf(String identity) => identity.split(':').first;
 
-/// What a share sends. Each has a key of its own, because both go out at the same time.
+/// What a share sends. Each has a key of its own, because they go out at the same time.
 enum WatchTrack {
   picture('watch:'),
-  sound('watch-sound:');
+  sound('watch-sound:'),
+
+  /// What the sharer says, for those who don't hear them in a call.
+  voice('watch-voice:');
 
   const WatchTrack(this.prefix);
 
@@ -363,6 +366,7 @@ class SharedWatch {
     _group = WatchGroup._(id, {
       WatchTrack.picture: keys.mediaKey,
       WatchTrack.sound: keys.soundKey,
+      WatchTrack.voice: keys.voiceKey,
     }).._use(keys.epoch());
     _tell('watch_start', {
       'channel_id': channelId,
@@ -743,8 +747,11 @@ class Watch {
   bool get mayReceive => phase == WatchPhase.watching && _hasPicture;
   bool _hasPicture = false;
 
-  /// How loud its sound is on this device. 1 is normal.
+  /// How loud its sound is on this device, and the sharer's voice with it. 1 is normal.
   double volume = 1;
+
+  /// Whether we hear the sharer in a call, so that their voice must not come in twice.
+  bool isHeardInCall = false;
 
   /// Keys of a sharer with a warning that the person wants to see anyway.
   final _accepted = <String>{};
@@ -940,6 +947,7 @@ class Watch {
     _group = WatchGroup._(_groupId, {
       WatchTrack.picture: keys.mediaKey,
       WatchTrack.sound: keys.soundKey,
+      WatchTrack.voice: keys.voiceKey,
     });
     _enter(keys);
   }

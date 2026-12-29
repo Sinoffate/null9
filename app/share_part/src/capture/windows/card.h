@@ -8,7 +8,14 @@
 extern "C" {
 
 // The numbers are the same in mod.rs.
-enum Null9Encoder : int32_t { kProcessor = 0, kNvenc = 1, kOtherCard = 2, kAutomatic = 3 };
+enum Null9Encoder : int32_t {
+  kProcessor = 0,
+  kNvenc = 1,
+  kOtherCard = 2,
+  kAutomatic = 3,
+  // Not an encoder: a small picture for the person who shares, see Null9Wanted::with_small.
+  kSmall = 4,
+};
 
 struct Null9Source {
   // An HWND, or 0 for a screen.
@@ -19,6 +26,8 @@ struct Null9Source {
   Null9Encoder encoder;
   // From 1 to 5, only for NVENC.
   int32_t preset;
+  // The most pictures in a second, when it begins.
+  int32_t frame_rate;
 };
 
 struct Null9Wanted {
@@ -27,12 +36,16 @@ struct Null9Wanted {
   int32_t height;
   int32_t kbps;
   bool key_frame;
+  // Give a small picture too, of at most 960 x 540. It comes with one of the next calls, and
+  // only while the graphics card encodes.
+  bool with_small;
 };
 
 struct Null9Picture {
-  // What encoded it. With kProcessor, nothing did yet, and it is in the three planes.
+  // What encoded it. With kProcessor, nothing did yet, and it is in the three planes. With
+  // kSmall, it is in the first one, as red, green, blue and 255 for each pixel.
   Null9Encoder encoder;
-  // What was captured.
+  // What was captured. With kSmall, the size of the small picture.
   int32_t width;
   int32_t height;
   // In microseconds. Only the difference between two of them means something.

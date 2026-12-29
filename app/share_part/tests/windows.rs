@@ -9,14 +9,16 @@ mod common;
 
 use std::process::Command;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::Ordering::Relaxed;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::Graphics::Gdi::CreateSolidBrush;
+use windows_sys::Win32::Foundation::{HWND, RECT};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateSolidBrush, DeleteObject, FillRect, GetDC, ReleaseDC,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
@@ -77,6 +79,28 @@ impl Window {
         // SAFETY: the window is open.
         let done = unsafe { SetWindowPos(self.0 as HWND, null_mut(), 0, 0, width, height, flags) };
         assert_ne!(done, 0);
+    }
+
+    /// Changes how bright it is 100 times in a second, until `stop`. Viewers still know it.
+    fn flicker(&self, stop: Arc<AtomicBool>) -> thread::JoinHandle<()> {
+        let window = self.0;
+        thread::spawn(move || {
+            let whole = RECT { left: 0, top: 0, right: 640, bottom: 360 };
+            let mut turn = 0;
+            while !stop.load(Relaxed) {
+                turn += 1;
+                let light = 195 + turn % 11;
+                // SAFETY: the window is open, and what this makes it also gives back.
+                unsafe {
+                    let paper = GetDC(window as HWND);
+                    let brush = CreateSolidBrush((light << 8) | light);
+                    FillRect(paper, &raw const whole, brush);
+                    DeleteObject(brush);
+                    ReleaseDC(window as HWND, paper);
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        })
     }
 
     fn close(&self) {
@@ -156,6 +180,14 @@ async fn shares_a_window_that_the_card_encodes() {
     let late = Viewer::join(&room, "late", &[(0, FIRST)]).await;
     late.sees_more().await;
 
+    let previews = app.look().await;
+    assert!(previews.len() >= 5, "{} in a second", previews.len());
+    for preview in &previews {
+        assert_eq!((preview.width, preview.height), (640, 360));
+        // The window is yellow.
+        assert_eq!(preview.color(), [200, 200, 0, 255]);
+    }
+
     app.say(json!({ "limit": limits(90) }));
     app.wait(2).await;
     friend.sees_more().await;
@@ -174,6 +206,36 @@ async fn shares_a_window_that_the_card_encodes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn shows_a_moving_window_without_pauses() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let window = Window::open();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flickers = window.flicker(stop.clone());
+    let mut app = run();
+    let mut command = start_with(json!({ "window": window.0 }), "card");
+    command["start"]["limits"] = json!({ "frame_rate": 60, "height": 360, "kbps": 8000 });
+    app.say(command);
+    app.expect(json!({ "is": "encoded_by", "encoder": "card" }));
+    app.expect(json!({ "is": "chosen", "width": 640, "height": 360 }));
+    app.join(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    let mut counts = vec![];
+    for _ in 0..8 {
+        let before = friend.right();
+        app.wait(1).await;
+        counts.push(friend.right() - before);
+    }
+    stop.store(true, Relaxed);
+    flickers.join().unwrap();
+    println!("pictures in each second: {counts:?}");
+    // GitHub's machine has other work too. Without a pause, it gets close to 60.
+    assert!(counts.iter().sum::<u32>() > 8 * 45, "{counts:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn shares_a_window_without_a_card() {
     let room = room();
     let watcher = Viewer::join(&room, "watcher", &[]).await;
@@ -187,6 +249,9 @@ async fn shares_a_window_without_a_card() {
     friend.sees_more().await;
     assert_eq!(friend.size.load(Relaxed), 180);
     assert_eq!(watcher.right(), 0);
+    let previews = app.look().await;
+    assert!(previews.len() >= 5, "{} in a second", previews.len());
+    assert!(previews.iter().all(|one| (one.width, one.height) == (640, 360)));
 }
 
 #[test]

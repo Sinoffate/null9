@@ -22,6 +22,8 @@ use tokio_tungstenite::{
 
 pub const PASSWORD: &str = "a long test password";
 pub const CALL_SECRET: &str = "test-only-secret-that-is-32-chars-or-more";
+/// Security keys are bound to it.
+pub const DOMAIN: &str = "voice.example.org";
 pub const SETUP_CODE: &str = "test-setup-code-1234";
 /// Nothing listens there, as when the media server is down.
 const NO_MEDIA: &str = "http://127.0.0.1:9";
@@ -76,6 +78,7 @@ impl TestServer {
             },
             setup_code: Code::choose(SETUP_CODE),
             two_factor_key: two_factor.then_some([8; 32]),
+            domain: Some(DOMAIN.into()),
         };
         let listener = TcpListener::bind(config.listen).await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -257,6 +260,12 @@ impl Client {
 
     pub async fn set_picture(&self, image: Vec<u8>) -> Reply {
         let response = self.raw(Method::PUT, "/me/picture").body(image).send().await.unwrap();
+        Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
+    }
+
+    pub async fn set_join_sound(&self, samples: Vec<u8>) -> Reply {
+        let request = self.raw(Method::PUT, "/me/join-sound").body(samples);
+        let response = request.send().await.unwrap();
         Reply { status: response.status().as_u16(), body: response.json().await.unwrap() }
     }
 

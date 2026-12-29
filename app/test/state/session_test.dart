@@ -8,6 +8,7 @@ import 'package:null9/call/call_access.dart';
 import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/voice_sound.dart';
+import 'package:null9/state/closed.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
 
@@ -137,6 +138,132 @@ void main() {
       await pumpEventQueue();
       expect(session.isTalkingIn('lounge', benId), isFalse);
       expect(said(), [('workshop', true), ('workshop', true)]);
+    });
+  });
+
+  group('muting and deafening', () {
+    CallState inCall({
+      bool isMuted = false,
+      bool isDeafened = false,
+      bool maySpeak = true,
+      List<CallPerson> people = const [],
+    }) => CallState(
+      phase: CallPhase.inCall,
+      isMuted: isMuted,
+      isDeafened: isDeafened,
+      maySpeak: maySpeak,
+      people: people,
+    );
+    CallPerson ben({
+      String device = '1',
+      bool isMuted = true,
+      bool isConnected = true,
+    }) => CallPerson(
+      id: '$benId:$device',
+      name: 'Ben',
+      isMe: false,
+      isMuted: isMuted,
+      isEncrypted: true,
+      isConnected: isConnected,
+    );
+    List<Object?> said() => [
+      for (final message in live.socket.sent.cast<Json>())
+        if (message['type'] == 'voice_state')
+          (message['channel_id'], message['muted'], message['deafened']),
+    ];
+    Future<void> hear(String channelId, {bool isDeafened = false}) async {
+      live.push({
+        'type': 'presence',
+        'server_id': 's1',
+        'online': ['ann', benId],
+        'calls': {
+          channelId: {
+            benId: {'self_muted': true, 'deafened': isDeafened},
+          },
+        },
+      });
+      await pumpEventQueue();
+    }
+
+    test('is told to others, only when it changes', () async {
+      await start();
+      calls.state.value = inCall(isMuted: true);
+      expect(said(), isEmpty, reason: 'It is not a call of this server');
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall();
+      final before = said().length;
+      calls.state.value = inCall(isMuted: true);
+      calls.state.value = inCall(isMuted: true, people: [ben()]);
+      calls.state.value = inCall(isMuted: true, isDeafened: true);
+      await session.leaveCall();
+      expect(said().skip(before), [
+        ('workshop', true, false),
+        ('workshop', true, true),
+        ('workshop', false, false),
+      ]);
+    });
+
+    test('is told again after the connection was lost', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall(isMuted: true);
+      live.ready({'s1': 100});
+      await pumpEventQueue();
+      expect(said().skip(said().length - 2), [
+        ('workshop', true, false),
+        ('workshop', true, false),
+      ]);
+    });
+
+    test('counts as muted for someone who may only listen', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      calls.state.value = inCall(maySpeak: false);
+      expect(said().last, ('workshop', true, false));
+    });
+
+    test('of others comes from the server outside their call', () async {
+      await start();
+      expect(session.closedIn('lounge', benId), Closed.nothing);
+      await hear('lounge');
+      expect(session.closedIn('lounge', benId), Closed.microphone);
+      await hear('lounge', isDeafened: true);
+      expect(session.closedIn('lounge', benId), Closed.everything);
+    });
+
+    test('of others in the own call goes by their microphone', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      await hear('workshop', isDeafened: true);
+      Closed closed(List<CallPerson> people) {
+        calls.state.value = inCall(people: people);
+        return session.closedIn('workshop', benId);
+      }
+
+      expect(closed([ben()]), Closed.everything);
+      // The server is late, or wrong.
+      expect(closed([ben(isMuted: false)]), Closed.nothing);
+      // One of their two devices can still be heard.
+      expect(closed([ben(), ben(device: '2', isMuted: false)]), Closed.nothing);
+      // Nobody knows about the microphone of someone who is not connected.
+      expect(closed([ben(isConnected: false)]), Closed.nothing);
+      expect(closed([]), Closed.nothing);
+    });
+
+    test('of this person shows at once in their own call', () async {
+      await start();
+      await session.joinCall(channel('workshop'));
+      const me = CallPerson(
+        id: 'ann:1',
+        name: 'Ann',
+        isMe: true,
+        isMuted: true,
+        isEncrypted: true,
+      );
+      calls.state.value = inCall(isMuted: true, people: [me]);
+      expect(session.closedIn('workshop', 'ann'), Closed.microphone);
+      calls.state.value = inCall(isMuted: true, isDeafened: true, people: [me]);
+      expect(session.closedIn('workshop', 'ann'), Closed.everything);
     });
   });
 

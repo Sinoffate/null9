@@ -15,6 +15,7 @@
 
 #include "encoder.h"
 #include "hdr_share.h"
+#include "small_picture.h"
 #include "to_nv12.h"
 
 namespace {
@@ -77,6 +78,7 @@ struct Null9Capture {
     hdr_share::Options options;
     options.with_cursor = source.with_cursor;
     options.on_every_screen = true;
+    options.frame_rate = source.frame_rate;
     share_ = source.window ? hdr_share::ForWindow(source.window, options)
                            : hdr_share::ForScreen(source.screen, options);
     is_on_card_ = source.encoder != kProcessor;
@@ -85,7 +87,6 @@ struct Null9Capture {
   Null9State Next(const Null9Wanted& wanted, Null9Take take, void* context) {
     if (source_.window && !IsWindow(reinterpret_cast<HWND>(source_.window))) return kEnded;
     is_key_due_ |= wanted.key_frame;
-    const auto now = Clock::now();
     Answer answer;
     if (is_on_card_) {
       answer = share_->NextOnCard([this](const hdr_share::OnCard& picture) {
@@ -94,11 +95,13 @@ struct Null9Capture {
         if (device_.Get() != picture.device) {
           encoder_.reset();
           to_nv12_.reset();
+          small_.reset();
           device_ = picture.device;
         }
       });
       if ((answer == Answer::kNew || answer == Answer::kSame) && picture_) {
         Encode(wanted, take, context);
+        if (is_on_card_) Shrink(wanted.with_small, take, context);
       }
     } else {
       const auto give = [&](const hdr_share::Planes& planes) {
@@ -118,6 +121,8 @@ struct Null9Capture {
       // Someone who starts to watch now needs a picture too, even if nothing moves.
       if (answer == Answer::kSame) share_->Again(give);
     }
+    // Starting can take seconds, which must not count as failing: it is tried again first.
+    const auto now = Clock::now();
     if (answer != Answer::kUseOrdinary) {
       failing_since_.reset();
     } else if (!failing_since_) {
@@ -129,6 +134,31 @@ struct Null9Capture {
   }
 
  private:
+  // Gives the last small picture, and begins the next one if it `is_due`. If that does not work,
+  // the share goes on without them.
+  void Shrink(bool is_due, Null9Take take, void* context) {
+    if (small_failed_) return;
+    try {
+      if (small_) {
+        small_->Take([&](const uint8_t* pixels, int stride, int width, int height) {
+          Null9Picture picture = {};
+          picture.encoder = kSmall;
+          picture.width = width;
+          picture.height = height;
+          picture.planes[0] = pixels;
+          picture.strides[0] = stride;
+          take(context, &picture);
+        });
+      }
+      if (!is_due) return;
+      if (!small_) small_ = std::make_unique<hw_share::SmallPicture>(device_.Get());
+      small_->Begin(picture_.Get(), size_.width, size_.height);
+    } catch (const Failure&) {
+      small_.reset();
+      small_failed_ = true;
+    }
+  }
+
   void Encode(const Null9Wanted& wanted, Null9Take take, void* context) {
     try {
       if (!Prepare(wanted)) {
@@ -218,6 +248,9 @@ struct Null9Capture {
   ComPtr<ID3D11Device> device_;
   ComPtr<ID3D11ShaderResourceView> picture_;
   Size size_ = {};
+
+  std::unique_ptr<hw_share::SmallPicture> small_;
+  bool small_failed_ = false;
 
   std::unique_ptr<hw_share::ToNv12> to_nv12_;
   std::unique_ptr<Encoder> encoder_;

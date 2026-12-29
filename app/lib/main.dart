@@ -20,6 +20,8 @@ import 'hotkeys/hotkey_choices.dart';
 import 'hotkeys/hotkeys.dart';
 import 'screens/null9.dart';
 import 'sounds/call_sounds.dart';
+import 'sounds/join_sounds.dart';
+import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
 import 'state/app_model.dart';
 import 'state/known_devices.dart';
@@ -31,6 +33,7 @@ import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
+import 'ui/tray.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 
@@ -48,6 +51,7 @@ Future<void> main() async {
   // First, so that the app does not start in another look.
   await settings.load();
   CardDecoding.here?.follow(settings);
+  Tray.here?.follow(settings);
   final keys = KeySystem.current.createWatchers(
     appId: 'io.github.sinoffate.null9',
     nameOf: (action) => HotkeyAction.values.byName(action).title,
@@ -59,8 +63,17 @@ Future<void> main() async {
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
-  if (TonePlayer.forThisSystem() case final player?) {
-    CallSounds(voice: voice, player: player);
+  late final AppModel app;
+  final tones = TonePlayer.forThisSystem();
+  CallSounds(
+    voice: voice,
+    player: tones,
+    joinSounds: JoinSounds(
+      player: SoundPlayer.forJoinSounds(),
+      soundOf: (userId) => app.session?.joinSoundOf(userId),
+    ),
+  );
+  if (tones case final player?) {
     // Now, and not when a choice changes, because that can still be undone.
     unawaited(
       player.own.keepOnly([
@@ -68,7 +81,7 @@ Future<void> main() async {
       ]),
     );
   }
-  final app = AppModel(
+  app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),

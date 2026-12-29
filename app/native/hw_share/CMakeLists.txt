@@ -37,7 +37,7 @@ if(NOT WIN32)
   return()
 endif()
 
-add_library(hw_share STATIC media_foundation.cc nvenc.cc to_nv12.cc)
+add_library(hw_share STATIC media_foundation.cc nvenc.cc small_picture.cc to_nv12.cc)
 target_include_directories(hw_share SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/nvenc")
 target_compile_features(hw_share PUBLIC cxx_std_17)
 target_compile_definitions(hw_share PRIVATE NOMINMAX UNICODE _UNICODE)

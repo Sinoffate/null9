@@ -147,8 +147,8 @@ cd deploy
 ```
 
 `docker build` is a step of its own because the builder in some Unraid versions is too
-old for `docker compose` to use. To update, run everything from `cd` on again, with
-`--force-recreate` added at the end. Then [check that it keeps running](#check-that-it-keeps-running).
+old for `docker compose` to use. Now [check that it keeps running](#check-that-it-keeps-running).
+Later, [update it on Unraid](#update-on-unraid) with the steps there.
 
 In Nginx Proxy Manager, add a proxy host:
 
@@ -204,6 +204,102 @@ and the machine's Tailscale address, from `tailscale ip -4`:
 
 Nothing else on the machine may use port 443 on the Tailscale address.
 
+## Update
+
+Pick the steps for your machine: [Unraid](#update-on-unraid), or
+[any other Linux machine](#update-on-another-linux-machine). Do them in order, one block at
+a time, and read what each one says before you go on.
+
+- **Accounts, messages, files and settings stay.** Never delete `deploy/secrets/`.
+- **Your server keeps running until the last command.** That one ends calls in progress and
+  takes the server offline for about a minute. If an earlier step shows an error, stop
+  there: the old version goes on as before.
+- **Update the server before the apps** if the notes of a new version say that both changed.
+
+### Update on Unraid
+
+These steps are for a server that was [installed on Unraid](#unraid-with-nginx-proxy-manager)
+as this page says. Nothing changes in Nginx Proxy Manager. Open Unraid's terminal.
+
+**1. Make a backup.** This writes `null9.backup` and `null9-files.tar`, and replaces the
+ones from last time:
+
+```sh
+cd /mnt/user/appdata/null9/deploy
+(umask 077; docker compose exec -T database pg_dump -U null9 -Fc \
+    --exclude-table-data=call_groups null9 > null9.backup)
+(umask 077; tar -cf null9-files.tar -C files --exclude=./partial .)
+ls -lh null9.backup null9-files.tar
+```
+
+The last line lists both files. `null9.backup` must not have the size 0.
+
+**2. Download the new version** over the old one:
+
+```sh
+cd /mnt/user/appdata/null9
+curl -fL https://github.com/Sinoffate/null9/archive/main.tar.gz | tar xz --strip-components=1
+```
+
+**3. Build it.** This takes a few minutes:
+
+```sh
+cd /mnt/user/appdata/null9
+docker build -t null9-server -f server/Dockerfile .
+```
+
+It worked if there is no line with `ERROR` at the end.
+
+**4. Start the new version.** Put your own address in place of `voice.example.org`, and your
+own port if you didn't pick 8480. It is the only line here that you have to change:
+
+```sh
+cd /mnt/user/appdata/null9/deploy
+./setup.sh --proxy-port 8480 voice.example.org && docker compose up -d --force-recreate
+```
+
+If you gave `setup.sh` a second address when you installed, add it again after the first.
+`grep NULL9_ .env` shows what you used last time. When `setup.sh` says "Start it with:
+docker compose up -d", you don't have to: the second half of the line does it.
+
+**5. Check it.** Wait a minute, then:
+
+```sh
+cd /mnt/user/appdata/null9/deploy
+docker compose ps -a
+```
+
+All four parts should say "Up" for about a minute. If not, see
+[Check that it keeps running](#check-that-it-keeps-running).
+
+**6. Once only: keep a copy of the two-factor key.** If step 4 said "Created
+secrets/two-factor-key", show the key and save it somewhere private, such as a password
+manager:
+
+```sh
+cat /mnt/user/appdata/null9/deploy/secrets/two-factor-key; echo
+```
+
+[Back up and restore](#back-up-and-restore) says why. The backup from step 1 doesn't have it.
+
+### Update on another Linux machine
+
+Run these in the `null9` folder that you made when you [installed the server](#start-it).
+
+**1. Make a backup** with the two commands under
+[Back up and restore](#back-up-and-restore), in the `deploy` folder.
+
+**2. Download, build and start the new version.** Give `setup.sh` everything you gave it the
+first time, such as `--proxy-port 8480` or a second address:
+
+```sh
+cd deploy
+git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate
+```
+
+**3. Check it,** and keep a copy of the two-factor key, as in steps 5 and 6
+[for Unraid](#update-on-unraid).
+
 ## Look after it
 
 The app shows people who run the server which version it is and whether a newer one is out,
@@ -215,24 +311,11 @@ this.
 | --- | --- |
 | See if it is running | `docker compose ps` |
 | Read the logs | `docker compose logs` |
-| Update | `git pull && ./setup.sh voice.example.org && docker compose up -d --build --force-recreate` (this ends calls in progress). Give `setup.sh` everything you gave it the first time |
+| Update | See [Update](#update) |
 | Set a forgotten password | `docker compose exec -T server /null9-server reset-password theirname` |
-| Let in someone who lost their authenticator app and recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
+| Let in someone who lost their authenticator app or security key, and their recovery codes | `docker compose exec -T server /null9-server turn-off-two-factor theirname`. Make sure that it is really them. They sign in with their password and can turn it on again |
 | Delete someone's account | `docker compose exec -T server /null9-server delete-account theirname`. See [below](#delete-an-account) |
 | Stop it | `docker compose down` (adding `--volumes` deletes every account and message) |
-
-Run `setup.sh` at every update, as above. It keeps the keys you have and adds any that a
-newer version needs, such as the one that apps need to agree on call keys.
-
-### Update
-
-1. [Back up](#back-up-and-restore).
-2. Pick a quiet moment, because this ends calls in progress.
-3. Run the command for "Update" in the table above. On
-   [Unraid](#unraid-with-nginx-proxy-manager), run its own commands again instead, as
-   described there.
-4. [Check that it keeps running](#check-that-it-keeps-running), and that Updates in the
-   server's settings shows the new version.
 
 ### Check that it keeps running
 

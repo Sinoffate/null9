@@ -62,6 +62,13 @@ abstract interface class Null9Api {
   /// Someone's picture. It is untrusted.
   Future<Uint8List> readPicture(String pictureId);
 
+  /// Takes a sound as `joinSoundToBytes` makes it.
+  Future<Account> setJoinSound(Uint8List sound);
+  Future<Account> removeJoinSound();
+
+  /// Someone's join sound. It is untrusted.
+  Future<Uint8List> readJoinSound(String soundId);
+
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
 
@@ -227,6 +234,10 @@ abstract interface class Null9Api {
   /// Asks for a connection that only receives shares, for someone who is not in the call.
   /// The server gives it once this device is among those who watch one there.
   Future<ShareGrant> watchCall(String channelId);
+
+  /// Asks for a connection that only sends this person's voice to those who watch what this
+  /// device shares.
+  Future<ShareGrant> speakToViewers(String channelId);
 
   /// The id of this sign-in. Together with the person's id, it names this device.
   Future<String> sessionId();

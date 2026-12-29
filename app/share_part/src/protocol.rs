@@ -1,4 +1,5 @@
-//! What the app and the share part say to each other: one line of JSON for each message.
+//! What the app and the share part say to each other: one line of JSON for each message. Only
+//! the pixels of a preview are no text.
 //!
 //! Anything unknown, too long or out of order is an error, and the share part then stops.
 
@@ -62,6 +63,9 @@ pub enum Command {
     Limit(Limits),
     /// Leave out all pictures, or go on. Only for a stream, which can't be made smaller.
     Hold(bool),
+    /// Also give the app small pictures of what is captured, or stop that. Not for a stream,
+    /// which OBS shows itself.
+    Preview(bool),
     /// The app is still there.
     Alive,
     /// End the share.
@@ -86,7 +90,11 @@ impl Command {
             Command::Connect { track, sound, .. } => {
                 !track.is_empty() && sound.as_ref().is_none_or(|name| !name.is_empty())
             }
-            Command::Encoders | Command::Hold(_) | Command::Alive | Command::Stop => true,
+            Command::Encoders
+            | Command::Hold(_)
+            | Command::Preview(_)
+            | Command::Alive
+            | Command::Stop => true,
         }
     }
 }
@@ -262,6 +270,9 @@ pub enum Report {
     Connected,
     /// Pictures go out, encrypted with the key in use.
     Encrypted,
+    /// A small picture of what is captured. Right after this line come its pixels, with four
+    /// bytes for each.
+    Preview { width: u32, height: u32 },
     /// The connection broke, and nothing is sent. The app may send a new token.
     Lost,
     /// The last thing it says.
@@ -271,6 +282,8 @@ pub enum Report {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Problem {
+    /// The service is not WHIP.
+    Service,
     /// The password is wrong.
     Password,
     /// It uses something other than H.264 with 8 bits and 4:2:0, or sends several sizes.
@@ -417,6 +430,7 @@ mod tests {
             Ok(Command::Open { port: 47009, password: Password(KEY.into()) })
         );
         assert_eq!(read(r#"{"n":1,"do":{"hold":true}}"#), Ok(Command::Hold(true)));
+        assert_eq!(read(r#"{"n":1,"do":{"preview":true}}"#), Ok(Command::Preview(true)));
         assert_eq!(read(r#"{"n":1,"do":"alive"}"#), Ok(Command::Alive));
         assert_eq!(read(r#"{"n":1,"do":"stop"}"#), Ok(Command::Stop));
     }

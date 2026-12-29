@@ -11,6 +11,7 @@ import '../permissions/ranks.dart';
 import '../permissions/timeouts.dart';
 import '../profiles/person_picture.dart';
 import '../state/call_volumes.dart';
+import '../state/closed.dart';
 import '../state/code_checks.dart';
 import '../state/session.dart';
 import '../stream_details/call_details_button.dart';
@@ -21,6 +22,7 @@ import '../ui/device_picker.dart';
 import 'call_bar.dart' show MicrophoneSign, canShare;
 import 'call_errors.dart';
 import 'caller_menu.dart';
+import 'closed_sign.dart';
 import 'hold_to_talk.dart';
 import 'join_call.dart';
 import 'microphone_note.dart';
@@ -547,6 +549,12 @@ class _Person extends StatelessWidget {
     final isTalking = person.isTalking && !person.isMuted;
     final volume = (person.volume * 100).round();
     final caller = session.callers(channel.id)[person.userId];
+    final isMutedByModerator = caller?.isMuted ?? false;
+    // This is about one device, and its microphone is what the app sees by itself.
+    final isMuted = person.isMuted && person.isConnected;
+    final isDeafened = person.isMe
+        ? state.isDeafened
+        : isMuted && (caller?.isDeafened ?? false);
     final maySpeak = state.maySpeak && !channel.isMutedHere;
     final hasKeys =
         !person.isMe && checks.code != null && person.deviceKey != null;
@@ -558,17 +566,14 @@ class _Person extends StatelessWidget {
     final isBlocked = isClosed && state.overdue.contains(person.id);
     final about = [
       if (isTalking) 'Talking',
-      // Known only for this device.
-      if (person.isMe && state.isDeafened) 'Deafened',
+      if (isDeafened) 'Deafened',
       if (person.isMe && !maySpeak)
         session.muteReason(channel)
-      else if (caller?.isMuted ?? false)
+      else if (isMutedByModerator)
         'Muted by a moderator'
       else if (state.microphoneProblem case final problem? when person.isMe)
         problem.short
-      else if (person.isMuted &&
-          person.isConnected &&
-          !(person.isMe && state.isDeafened))
+      else if (isMuted && !isDeafened)
         'Muted',
       if (CallLimits.isFor(channel) && (caller?.isBeingRemoved ?? false))
         'Not yet removed',
@@ -580,6 +585,8 @@ class _Person extends StatelessWidget {
         person.isMe ? MicrophoneSign.noSound : 'No sound from them yet'
       else if (isClosed && !isBlocked)
         'Checking encryption',
+      if (state.heardByViewers.contains(person.id))
+        person.isMe ? 'Viewers hear you' : 'Viewers hear their microphone',
       if (volume != 100) 'Volume $volume%',
     ].join('. ');
     final along = isTile ? MainAxisAlignment.center : MainAxisAlignment.start;
@@ -621,6 +628,16 @@ class _Person extends StatelessWidget {
             ),
           ),
           if (hasSign) TrustIcon(trust, place: SignPlace.window),
+          ...closedSigns(
+            isDeafened
+                ? Closed.everything
+                : isMuted
+                ? Closed.microphone
+                : Closed.nothing,
+            isMutedByModerator: isMutedByModerator,
+            colour: palette.muted,
+            moderatorColour: palette.danger,
+          ),
         ],
       ),
       if (isBlocked)

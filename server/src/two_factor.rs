@@ -1,5 +1,6 @@
 //! The optional second step at sign-in: a code from any authenticator app (TOTP, RFC 6238),
-//! or one of the recovery codes for when that app is gone.
+//! a security key (see `security_keys.rs`), or one of the recovery codes for when those are
+//! gone.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,6 +10,7 @@ use chacha20poly1305::{
     aead::{Aead, Payload},
 };
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use totp_rs::{Algorithm, Builder, Secret, Totp};
@@ -20,6 +22,7 @@ use crate::{
     error::{Error, Result},
     events,
     extract::Json,
+    security_keys::{self, Answer, Purpose},
 };
 
 type State = axum::extract::State<App>;
@@ -32,13 +35,13 @@ const ALREADY_ON: Error = Error::Conflict("Two-factor sign-in is already on.");
 pub struct Status {
     /// False on a server without a key to protect those of authenticator apps with.
     is_available: bool,
+    /// With any kind of second step.
     is_on: bool,
+    has_app: bool,
+    /// False on a server that does not know its own domain name.
+    are_security_keys_available: bool,
+    security_keys: Vec<security_keys::Key>,
     recovery_codes_left: i64,
-}
-
-#[derive(Deserialize)]
-pub struct Start {
-    password: String,
 }
 
 #[derive(Serialize)]
@@ -55,12 +58,16 @@ pub struct Confirm {
     sign_out_others: bool,
 }
 
+/// What a change to the second step takes. Without the last two, an account that has a
+/// second step is asked for it.
 #[derive(Deserialize)]
 pub struct Change {
     password: String,
-    code: String,
+    code: Option<String>,
+    security_key: Option<Answer>,
 }
 
+/// Empty if the account already had some, from another kind of second step.
 #[derive(Serialize)]
 pub struct RecoveryCodes {
     recovery_codes: Vec<String>,
@@ -84,6 +91,21 @@ impl Typed {
             1..=8 => Some(Self::FromApp(code)),
             _ => Some(Self::Recovery(code)),
         }
+    }
+}
+
+/// The second step as someone gave it.
+pub enum Step {
+    Typed(Typed),
+    Key(Box<Answer>),
+}
+
+impl Step {
+    /// `None` if there was nothing.
+    pub fn read(code: Option<&str>, security_key: Option<Answer>) -> Option<Self> {
+        security_key
+            .map(|key| Self::Key(Box::new(key)))
+            .or_else(|| code.and_then(Typed::read).map(Self::Typed))
     }
 }
 
@@ -153,14 +175,48 @@ fn hash(recovery_code: &str) -> Vec<u8> {
     Sha256::digest(recovery_code).to_vec()
 }
 
-pub async fn is_on(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
+async fn has_app(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
     let query = "SELECT EXISTS (SELECT FROM two_factor WHERE user_id = $1 AND is_on)";
     Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
 }
 
-/// Checks the second step and uses the code up, which holds once `db` commits. Fails with
-/// `TwoFactorWrong` if it is not right, or was used before.
-pub async fn check(app: &App, db: &mut PgConnection, user_id: Uuid, typed: Typed) -> Result<()> {
+/// Whether the account has any kind of second step.
+pub async fn is_on(db: &mut PgConnection, user_id: Uuid) -> Result<bool> {
+    let query = "SELECT EXISTS (SELECT FROM two_factor WHERE user_id = $1 AND is_on)
+         OR EXISTS (SELECT FROM security_keys WHERE user_id = $1)";
+    Ok(sqlx::query_scalar(query).bind(user_id).fetch_one(db).await?)
+}
+
+/// What to answer when the second step is missing: which kinds there are, and what a
+/// security key has to sign. Only for someone who gave the right password.
+pub async fn needed(
+    app: &App,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    purpose: Purpose,
+) -> Result<Error> {
+    let has_app = has_app(db, user_id).await?;
+    let security_key = security_keys::ask(app, db, user_id, purpose).await?;
+    Ok(Error::TwoFactorNeeded(json!({ "has_app": has_app, "security_key": security_key })))
+}
+
+/// Checks the second step and uses it up, which holds once `db` commits. Fails with
+/// `TwoFactorWrong` or `SecurityKeyWrong` if it is not right, or was used before.
+pub async fn check(
+    app: &App,
+    db: &mut PgConnection,
+    user_id: Uuid,
+    purpose: Purpose,
+    step: Step,
+) -> Result<()> {
+    let typed = match step {
+        Step::Typed(typed) => typed,
+        // Nobody can guess a signature, so this has no limit for the account.
+        Step::Key(answer) => {
+            let is_right = security_keys::check(app, db, user_id, purpose, *answer).await?;
+            return if is_right { Ok(()) } else { Err(Error::SecurityKeyWrong) };
+        }
+    };
     let is_right = match &typed {
         Typed::FromApp(code) => {
             app.limits.two_factor(user_id)?;
@@ -208,6 +264,17 @@ async fn use_app_code(
     Ok(true)
 }
 
+/// Makes other changes to this account, and sign-ins to it, wait until the transaction ends.
+pub async fn hold(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
+    let exists: Option<bool> = sqlx::query_scalar(
+        "SELECT true FROM users WHERE id = $1 AND NOT being_deleted FOR NO KEY UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(db)
+    .await?;
+    exists.map(|_| ()).ok_or(Error::Unauthorized("This account was deleted."))
+}
+
 /// Starts a change that needs the caller's password. The account can't change until it is
 /// done.
 async fn with_password(
@@ -229,7 +296,7 @@ async fn with_password(
     let mut tx = app.db.begin().await?;
     let unchanged: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM users WHERE id = $1 AND password_hash = $2 AND NOT being_deleted
-         FOR SHARE",
+         FOR NO KEY UPDATE",
     )
     .bind(caller.user_id)
     .bind(stored)
@@ -239,19 +306,71 @@ async fn with_password(
     Ok(tx)
 }
 
-/// The same, for a change that also needs a code.
+/// The same, and also takes the second step of an account that has one. Returns whether it
+/// does.
+pub async fn with_proof(
+    app: &App,
+    caller: Caller,
+    body: Change,
+) -> Result<(Transaction<'static, Postgres>, bool)> {
+    let mut tx = with_password(app, caller, body.password).await?;
+    if !is_on(&mut tx, caller.user_id).await? {
+        return Ok((tx, false));
+    }
+    let purpose = Purpose::Change(caller.session_id);
+    let Some(step) = Step::read(body.code.as_deref(), body.security_key) else {
+        // The password was right, and they will send it again.
+        app.limits.password_change_unfinished(caller.user_id);
+        return Err(needed(app, &mut tx, caller.user_id, purpose).await?);
+    };
+    check(app, &mut tx, caller.user_id, purpose, step).await?;
+    Ok((tx, true))
+}
+
+/// The same, for a change that makes no sense without a second step.
 async fn with_both(
     app: &App,
     caller: Caller,
     body: Change,
 ) -> Result<Transaction<'static, Postgres>> {
-    let mut tx = with_password(app, caller, body.password).await?;
-    if !is_on(&mut tx, caller.user_id).await? {
-        return Err(NOT_ON);
+    let (tx, is_on) = with_proof(app, caller, body).await?;
+    if is_on { Ok(tx) } else { Err(NOT_ON) }
+}
+
+/// Finishes adding a kind of second step. The first one gives the account recovery codes.
+pub async fn turned_on(
+    db: &mut PgConnection,
+    caller: Caller,
+    was_on: bool,
+    sign_out_others: bool,
+) -> Result<Json<RecoveryCodes>> {
+    if sign_out_others {
+        sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
+            .bind(caller.user_id)
+            .bind(caller.session_id)
+            .execute(&mut *db)
+            .await?;
+        events::wake_user(&mut *db, caller.user_id).await?;
     }
-    let typed = Typed::read(&body.code).ok_or(Error::TwoFactorNeeded)?;
-    check(app, &mut tx, caller.user_id, typed).await?;
-    Ok(tx)
+    if was_on {
+        return Ok(Json(RecoveryCodes { recovery_codes: Vec::new() }));
+    }
+    // One that was only started took no second step, so it must not be finished now.
+    sqlx::query("DELETE FROM two_factor WHERE user_id = $1 AND NOT is_on")
+        .bind(caller.user_id)
+        .execute(&mut *db)
+        .await?;
+    new_recovery_codes(db, caller.user_id).await
+}
+
+pub async fn forget_recovery_codes_if_off(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
+    if !is_on(db, user_id).await? {
+        sqlx::query("DELETE FROM recovery_codes WHERE user_id = $1")
+            .bind(user_id)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
 }
 
 /// Replaces the recovery codes, and returns the new ones. They cannot be shown again.
@@ -281,25 +400,29 @@ async fn new_recovery_codes(db: &mut PgConnection, user_id: Uuid) -> Result<Json
 }
 
 pub async fn show(app: State, caller: Caller) -> Result<Json<Status>> {
-    let (is_on, recovery_codes_left) = sqlx::query_as(
-        "SELECT EXISTS (SELECT FROM two_factor WHERE user_id = $1 AND is_on),
-             (SELECT count(*) FROM recovery_codes WHERE user_id = $1)",
-    )
-    .bind(caller.user_id)
-    .fetch_one(&app.db)
-    .await?;
+    let mut db = app.db.acquire().await?;
+    let has_app = has_app(&mut db, caller.user_id).await?;
+    let security_keys = security_keys::list(&mut db, caller.user_id).await?;
+    let recovery_codes_left =
+        sqlx::query_scalar("SELECT count(*) FROM recovery_codes WHERE user_id = $1")
+            .bind(caller.user_id)
+            .fetch_one(&mut *db)
+            .await?;
     Ok(Json(Status {
         is_available: app.config.two_factor_key.is_some(),
-        is_on,
+        is_on: has_app || !security_keys.is_empty(),
+        has_app,
+        are_security_keys_available: app.security_keys.are_available(),
+        security_keys,
         recovery_codes_left,
     }))
 }
 
 /// Makes a key for the person's authenticator app. Nothing changes at sign-in until
 /// `confirm`, and starting again replaces the key.
-pub async fn start(app: State, caller: Caller, Json(body): Json<Start>) -> Result<Json<Key>> {
+pub async fn start(app: State, caller: Caller, Json(body): Json<Change>) -> Result<Json<Key>> {
     let seal = Seal::of(&app)?;
-    let mut tx = with_password(&app, caller, body.password).await?;
+    let (mut tx, _) = with_proof(&app, caller, body).await?;
     let mut key = [0u8; 20];
     rand::fill(&mut key);
     let saved = sqlx::query(
@@ -326,7 +449,9 @@ pub async fn confirm(
 ) -> Result<Json<RecoveryCodes>> {
     app.limits.two_factor_setup(caller.user_id)?;
     let mut tx = app.db.begin().await?;
-    if is_on(&mut tx, caller.user_id).await? {
+    hold(&mut tx, caller.user_id).await?;
+    let was_on = is_on(&mut tx, caller.user_id).await?;
+    if has_app(&mut tx, caller.user_id).await? {
         return Err(ALREADY_ON);
     }
     let Some(Typed::FromApp(code)) = Typed::read(&body.code) else {
@@ -339,15 +464,7 @@ pub async fn confirm(
         .bind(caller.user_id)
         .execute(&mut *tx)
         .await?;
-    if body.sign_out_others {
-        sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
-            .bind(caller.user_id)
-            .bind(caller.session_id)
-            .execute(&mut *tx)
-            .await?;
-        events::wake_user(&mut tx, caller.user_id).await?;
-    }
-    let codes = new_recovery_codes(&mut tx, caller.user_id).await?;
+    let codes = turned_on(&mut tx, caller, was_on, body.sign_out_others).await?;
     tx.commit().await?;
     Ok(codes)
 }
@@ -363,29 +480,57 @@ pub async fn replace_recovery_codes(
     Ok(codes)
 }
 
+/// Removes every kind of second step.
 pub async fn turn_off(app: State, caller: Caller, Json(body): Json<Change>) -> Result<StatusCode> {
     let mut tx = with_both(&app, caller, body).await?;
-    sqlx::query("DELETE FROM two_factor WHERE user_id = $1")
-        .bind(caller.user_id)
-        .execute(&mut *tx)
-        .await?;
+    remove_all(&mut tx, caller.user_id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// For the command line, when someone has lost their authenticator app and their recovery
-/// codes. Returns whether it was on. Fails with `NotFound` if there is no such account.
-pub async fn turn_off_for(db: &PgPool, username: &str) -> Result<bool> {
-    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE username = $1")
-        .bind(username)
-        .fetch_one(db)
+/// Removes only the authenticator app.
+pub async fn remove_app(
+    app: State,
+    caller: Caller,
+    Json(body): Json<Change>,
+) -> Result<StatusCode> {
+    let mut tx = with_both(&app, caller, body).await?;
+    let removed = sqlx::query("DELETE FROM two_factor WHERE user_id = $1 AND is_on")
+        .bind(caller.user_id)
+        .execute(&mut *tx)
         .await?;
-    let was_on: Option<bool> =
-        sqlx::query_scalar("DELETE FROM two_factor WHERE user_id = $1 RETURNING is_on")
-            .bind(user_id)
-            .fetch_optional(db)
+    if removed.rows_affected() == 0 {
+        return Err(Error::Conflict("You have no authenticator app here."));
+    }
+    forget_recovery_codes_if_off(&mut tx, caller.user_id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn remove_all(db: &mut PgConnection, user_id: Uuid) -> Result<()> {
+    for query in [
+        "DELETE FROM two_factor WHERE user_id = $1",
+        "DELETE FROM security_keys WHERE user_id = $1",
+        "DELETE FROM recovery_codes WHERE user_id = $1",
+    ] {
+        sqlx::query(query).bind(user_id).execute(&mut *db).await?;
+    }
+    Ok(())
+}
+
+/// For the command line, when someone has lost their second step and their recovery codes.
+/// Returns whether it was on. Fails with `NotFound` if there is no such account.
+pub async fn turn_off_for(db: &PgPool, username: &str) -> Result<bool> {
+    let mut tx = db.begin().await?;
+    let user_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM users WHERE username = $1 FOR NO KEY UPDATE")
+            .bind(username)
+            .fetch_one(&mut *tx)
             .await?;
-    Ok(was_on.unwrap_or(false))
+    let was_on = is_on(&mut tx, user_id).await?;
+    remove_all(&mut tx, user_id).await?;
+    tx.commit().await?;
+    Ok(was_on)
 }
 
 #[cfg(test)]

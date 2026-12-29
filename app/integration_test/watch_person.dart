@@ -141,6 +141,7 @@ class WatchPerson {
     TestPerson made, {
     bool withSharePart = false,
     String? onCard,
+    WatchingShares? watching,
   }) async {
     // Only the app's own connection may speak for them.
     await made.disconnect();
@@ -163,7 +164,7 @@ class WatchPerson {
               desktopOffers: true,
             ),
           )
-        : LiveKitCallService();
+        : LiveKitCallService(watching: watching);
     final address = ServerAddress.parse('http://$testServer');
     final api = HttpNull9Api(address)..token = made.token;
     late final WatchPerson person;
@@ -210,6 +211,15 @@ class WatchPerson {
       .where((one) => one.name.startsWith('watch-sound:') == isShare)
       .firstOrNull
       ?.track;
+
+  /// The voice that [sharer] sends to viewers in [room], whether it was asked for or not.
+  RemoteTrackPublication? voiceOf(Room? room, WatchPerson sharer) => room
+      ?.remoteParticipants
+      .values
+      .where((person) => person.identity.startsWith('${sharer.id}:'))
+      .where((person) => person.identity.endsWith(':voice:share'))
+      .expand((person) => person.audioTrackPublications)
+      .firstOrNull;
 
   Future<void> share({int? maxKbps, bool withSound = false}) async {
     final source = (await service.shareSources()).first;

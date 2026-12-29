@@ -2,6 +2,7 @@
 
 use std::future::{Future, pending};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use livekit::e2ee::key_provider::{KeyDerivationAlgorithm, KeyProvider, KeyProviderOptions};
@@ -43,6 +44,11 @@ const MOST_KBPS: u32 = 100_000;
 /// Twice what most people stream with. An encoder of the graphics card begins with it too.
 const FIRST_ENCODED_KBPS: u32 = 12_000;
 
+/// How long to leave WebRTC with an encoded frame before it gets another. When two come at once,
+/// it drops one. The kit then sends nothing before the next key frame, and viewers see the
+/// picture stop. Graphics cards that are busy with a game often finish two at once.
+const APART: Duration = Duration::from_millis(4);
+
 /// How long we wait for a connection to be closed. It may not answer any more.
 const CLOSING: Duration = Duration::from_secs(1);
 
@@ -68,6 +74,8 @@ struct State {
     outlet: Option<Outlet>,
     /// Set while the pictures are encoded already. Otherwise the media library does it.
     encoded: Option<Encoded>,
+    /// When WebRTC got the last of them.
+    gave_encoded: Option<Instant>,
     /// What encodes them, as we told the app.
     encoder: Encoder,
     /// Nothing if we capture the pictures ourselves.
@@ -192,6 +200,7 @@ impl State {
             resolution: VideoResolution { width: size.0, height: size.1 },
             frame_metadata: None,
         });
+        self.gave_encoded = Some(Instant::now());
     }
 
     /// What we want from whoever captures from now on.
@@ -237,6 +246,7 @@ impl Share {
             size: None,
             outlet: None,
             encoded: None,
+            gave_encoded: None,
             encoder: Encoder::Processor,
             stream: None,
             sound: with_sound.then(Sound::default),
@@ -266,6 +276,11 @@ impl Share {
 
     pub fn has_sound(&self) -> bool {
         self.state().sound.is_some()
+    }
+
+    /// Whether this passes on what OBS sends.
+    pub fn is_stream(&self) -> bool {
+        self.state().stream.is_some()
     }
 
     /// Goes on without the sound, which could not be recorded.
@@ -330,8 +345,16 @@ impl Share {
         self.state().size.is_some()
     }
 
-    /// Sends a captured picture, if every check has passed.
+    /// Sends a captured picture, if every check has passed. It can wait a moment first, see
+    /// [`APART`].
     pub fn show(&self, picture: Picture) -> Wanted {
+        if matches!(picture, Picture::Encoded { .. }) {
+            // Not while we hold the state, because a change of keys must never wait.
+            let before = self.state().gave_encoded;
+            if let Some(before) = before {
+                thread::sleep((before + APART).saturating_duration_since(Instant::now()));
+            }
+        }
         let now = Instant::now();
         let mut state = self.state();
         let (captured, encoder) = match &picture {

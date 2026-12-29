@@ -14,6 +14,7 @@ import 'look_page.dart';
 import 'streams_page.dart';
 import 'verified_page.dart';
 import 'voice_pages.dart';
+import 'window_page.dart';
 
 /// One page of the settings.
 class SettingsPage {
@@ -48,6 +49,13 @@ final activityPage = SettingsPage(
   'Activity',
   Icons.sports_esports_outlined,
   (_, session, _) => ActivityPage(games: session.games!),
+);
+
+/// Only where the window can hide in the tray.
+final windowPage = SettingsPage(
+  'Window',
+  Icons.web_asset,
+  (settings, _, _) => WindowPage(settings: settings),
 );
 
 final verifiedPage = SettingsPage(
@@ -97,6 +105,7 @@ final settingsPages = [
   streamsPage,
   hotkeysPage,
   activityPage,
+  windowPage,
   verifiedPage,
   updatesPage,
 ];
@@ -109,12 +118,14 @@ class SettingsList extends StatelessWidget {
     required this.hasHotkeys,
     required this.hasGames,
     required this.hasCardDecoding,
+    required this.hasTray,
     this.selected,
   });
 
   final bool hasHotkeys;
   final bool hasGames;
   final bool hasCardDecoding;
+  final bool hasTray;
   final SettingsPage? selected;
   final void Function(SettingsPage page) onSelected;
 
@@ -141,7 +152,8 @@ class SettingsList extends StatelessWidget {
         for (final page in settingsPages)
           if ((page != hotkeysPage || hasHotkeys) &&
               (page != activityPage || hasGames) &&
-              (page != streamsPage || hasCardDecoding))
+              (page != streamsPage || hasCardDecoding) &&
+              (page != windowPage || hasTray))
             ListButton(
               icon: page.icon,
               text: page.title,

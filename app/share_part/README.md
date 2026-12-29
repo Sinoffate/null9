@@ -18,6 +18,7 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 | `src/checks.rs` | What must be true before a picture may leave |
 | `src/recorder/` | What the computer plays, without the app, through [share_sound](../native/share_sound/README.md) |
 | `src/capture/` | Pictures of what the person chose |
+| `src/previews.rs` | Small ones for the person who shares, only while the app asks. They never hold up the share |
 | `src/capture/windows/` | The same on Windows, encoded on the graphics card if it can |
 | `src/process/` | Pipes, the port for OBS, and keeping other programs out of its memory, for each system |
 | `src/obs/door.rs` | Reads the web requests from OBS, and refuses all others |
@@ -81,6 +82,9 @@ processor. Without a wish, NVENC comes first. The program says what it really us
 - If the card fails during a share, its encoder starts again once. After that, the processor
   takes over. That needs another track, so the connection ends as if it had broken. The app
   gives a new token, and every check starts from the beginning.
+- A card that is busy with a game often finishes two frames at once. They go on at least 4 ms
+  apart, because WebRTC drops one of two that come together, and viewers then see nothing new
+  until the next key frame.
 - The media library encrypts each frame after the encoder. As with OBS, only the parts go on
   that it encrypts, and the parameter sets.
 - On a computer with two graphics cards, it uses the one that the shared screen is connected

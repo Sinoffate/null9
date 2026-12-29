@@ -15,6 +15,9 @@ The first version of the app, for testing calls between a few people.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
 - Type @ to choose who to mention from a list, with the arrow keys and Enter or with a press.
   You can also write a username or display name yourself, with or without capitals.
+- Choose a join sound of up to 10 seconds in Null9 settings, under Account. Everyone in a voice
+  channel hears it when you join, and so do you. It has to be a WAV file for now. How loud you
+  hear these is under Voice and sound, and moderators can turn someone's off.
 - See who is typing in a channel or thread. If you don't want others to see when you are,
   turn it off in Null9 settings, under Account.
 - Let others see which game you play, with details from the game such as the map or the size of
@@ -78,6 +81,8 @@ The first version of the app, for testing calls between a few people.
   you verified, and you can take it back there.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
   Linux, a short sound tells you what happened.
+- See who is muted or deafened, by the icons beside their name in a voice channel, also from
+  outside the call. A red microphone means that a moderator muted them.
 - Hear when you join a call, and when someone else joins or leaves it, on Windows and Linux.
   Each sound has its own volume, and you can pick another one for it.
 - Test your microphone, and choose if it opens when you speak or while you hold a key,
@@ -93,6 +98,12 @@ The first version of the app, for testing calls between a few people.
   and Linux. You can turn this down or off in the settings.
 - See who can read the open channel, online and offline, in a list on the right. Make it
   wider or narrower by its edge, or close it.
+- Null9 opens where you left it: on the same monitor, in the same place and size, also after
+  an update. If that monitor is gone, it opens on the nearest one. On Linux with Wayland, the
+  desktop chooses the place, and only the size comes back.
+- Keep Null9 beside the clock when you minimize or close its window, and stay in your call.
+  Both are off until you turn them on in Null9 settings, under Window. On Linux this needs a
+  desktop with tray icons, and minimizing to them needs X11.
 - Less empty space: messages that one person sends within five minutes stand under one name,
   and lists, headers and the call page are tighter. If you like it wider, choose "Roomy"
   under "Spacing" in the look settings.
@@ -109,6 +120,10 @@ The first version of the app, for testing calls between a few people.
   who streams and starts a stream of your own. You hear nobody, and your microphone stays off.
   You can join and leave voice meanwhile. "Share sound too" sends what your computer plays
   along, without the call.
+- Let people who only watch hear you: turn on "Viewers hear your mic" where you stop your share
+  or stream. Turning it off mutes you just for them. It is off whenever you start, people in the
+  same voice channel hear you only once, and they see that viewers hear your microphone. This
+  needs the newest server.
 - Every stream has a chat beside the picture, also in a window of its own. It stays open when
   the stream ends, and you find it later under Ended streams. A screen that someone shares
   from inside a call is under Streams too, with a chat.
@@ -133,8 +148,13 @@ The first version of the app, for testing calls between a few people.
   how loud each share is for them, with the speaker icon above it. Windows needs version 2004
   or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
+- On Windows, a share starts even while the computer is busy, instead of ending at once.
+- On Windows, shares and streams that your graphics card encodes no longer stop for a moment
+  again and again, above all while a game keeps the card busy.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
+- See what you share or stream while it goes on: press "Show preview" in the panel of your
+  share. You can open it in a window of its own. Only you see it.
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
   above the picture, or press it. It also says what to look at when a stream stutters, what the
   person who shares encodes with, and what your device decodes with.

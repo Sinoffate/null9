@@ -24,6 +24,8 @@ services:
       NULL9_CALL_SIGNING_KEY_FILE: /run/secrets/call-signing-key
       NULL9_SETUP_CODE_FILE: /run/secrets/setup-code
       NULL9_TWO_FACTOR_KEY_FILE: /run/secrets/two-factor-key
+      # People's security keys are bound to this name.
+      NULL9_DOMAIN: ${NULL9_DOMAIN:?run setup.sh first}
       NULL9_FILES_DIR: /files
     volumes:
       - database-socket:/run/postgresql

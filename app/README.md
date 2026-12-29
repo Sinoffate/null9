@@ -328,9 +328,14 @@ with `null9-server create-admin ann` first.
   it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
 - `stream_test.dart` streams without joining voice, with and without sound, and joins and
   leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
+  same and PulseAudio, and nothing else may play meanwhile.
 - `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
   picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
   the packets, which needs root and `iptables`.
+- `own_preview_test.dart` looks at the preview of one's own stream and share on the app's
+  screens. It needs the same as `watch_share_test.dart`, and X11 or Windows with a window
+  manager. `NULL9_TEST_HOLD=5` keeps each picture there for 5 seconds.
 - `obs_stream_test.dart` streams from a real OBS. It needs the same as `private_call_test.dart`, the
   [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
   moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
@@ -358,6 +363,21 @@ Linux with X11. It needs a sound system, but no server. A virtual screen also ne
 manager, such as openbox, or no window can fill the screen. The windows for streams in
 `windows/runner` use two functions that Flutter does not document yet. Run this test on
 Windows after every change of the Flutter version.
+
+The runners remember where the app's window was (`window_memory` in `linux/runner` and
+`windows/runner`), in the registry on Windows and in `window.ini` beside the settings on Linux.
+`native/window_place.h` decides where it goes if its monitor is gone, and has a small test:
+
+```sh
+c++ -std=c++14 native/test/window_place_test.cpp -o /tmp/window_place_test
+/tmp/window_place_test
+```
+
+The runners also hide the window in the tray (`tray` in `linux/runner` and `windows/runner`).
+On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
+extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do
+what they always did. Starting the app while it is hidden brings that window back, instead of a
+second copy. `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

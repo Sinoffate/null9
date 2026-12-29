@@ -10,8 +10,10 @@ use crate::{
     error::{Error, Result, is_duplicate},
     events,
     extract::{Json, Path},
-    invites, text,
-    two_factor::{self, Typed},
+    invites,
+    security_keys::{Answer, Purpose},
+    text,
+    two_factor::{self, Step},
 };
 
 type State = axum::extract::State<App>;
@@ -26,6 +28,7 @@ pub struct Account {
     /// What the person says about themselves.
     pub about: String,
     pub picture: Option<Uuid>,
+    pub join_sound: Option<Uuid>,
 }
 
 #[derive(Serialize)]
@@ -50,6 +53,7 @@ pub struct SignIn {
     password: String,
     /// The second step, for an account that has one.
     code: Option<String>,
+    security_key: Option<Answer>,
     #[serde(default)]
     device_name: String,
 }
@@ -85,6 +89,7 @@ pub async fn insert(
         is_admin,
         about: String::new(),
         picture: None,
+        join_sound: None,
     };
     let inserted = sqlx::query(
         "INSERT INTO users (id, username, display_name, password_hash, is_admin)
@@ -160,11 +165,11 @@ pub async fn sign_in(
             .await?;
     unchanged.ok_or(WRONG)?;
     if two_factor::is_on(&mut tx, id).await? {
-        let Some(typed) = body.code.as_deref().and_then(Typed::read) else {
+        let Some(step) = Step::read(body.code.as_deref(), body.security_key) else {
             app.limits.sign_in_succeeded(address, &username);
-            return Err(Error::TwoFactorNeeded);
+            return Err(two_factor::needed(&app, &mut tx, id, Purpose::SignIn).await?);
         };
-        two_factor::check(&app, &mut tx, id, typed).await?;
+        two_factor::check(&app, &mut tx, id, Purpose::SignIn, step).await?;
     }
     app.limits.sign_in_succeeded(address, &username);
     let account = load(&mut tx, id).await?;
@@ -183,8 +188,10 @@ pub async fn me(app: State, caller: Caller) -> Result<Json<Account>> {
 
 pub async fn load(db: &mut PgConnection, user_id: Uuid) -> Result<Account> {
     let account = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.is_admin, u.about, p.id AS picture
-         FROM users u LEFT JOIN pictures p ON p.user_id = u.id WHERE u.id = $1",
+        "SELECT u.id, u.username, u.display_name, u.is_admin, u.about, p.id AS picture,
+             s.id AS join_sound
+         FROM users u LEFT JOIN pictures p ON p.user_id = u.id
+         LEFT JOIN join_sounds s ON s.user_id = u.id WHERE u.id = $1",
     )
     .bind(user_id)
     .fetch_one(db)
