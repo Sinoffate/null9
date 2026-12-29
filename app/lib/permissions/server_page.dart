@@ -4,9 +4,10 @@ import '../api/models.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
 import 'parts.dart';
+import 'timeouts.dart' show minutesText;
 
-/// The server's name, how much people may send when they share a screen, and whether they
-/// may record calls.
+/// The server's name, how much people may send when they share a screen, whether they may
+/// record calls, and where those go who are away.
 class ServerPage extends StatefulWidget {
   const ServerPage({super.key, required this.session});
 
@@ -28,6 +29,9 @@ class _ServerPageState extends State<ServerPage> {
   _Choice? _rate;
   _Choice? _speed;
   bool? _mayRecord;
+  bool? _movesAway;
+  String? _awayChannelId;
+  int? _awayMinutes;
   int? _viewers;
   bool _isBusy = false;
 
@@ -47,12 +51,13 @@ class _ServerPageState extends State<ServerPage> {
     super.dispose();
   }
 
-  Future<void> _save(
+  Future<void> _save({
     String? name,
     ScreenLimits? limits,
     int? viewers,
+    (Away?,)? away,
     bool? mayRecord,
-  ) async {
+  }) async {
     final session = widget.session;
     setState(() => _isBusy = true);
     final isDone = await attempt(
@@ -62,6 +67,7 @@ class _ServerPageState extends State<ServerPage> {
         session.serverId!,
         name: name,
         screenLimits: limits,
+        away: away,
         maxViewers: viewers,
         isRecordingAllowed: mayRecord,
       ),
@@ -72,6 +78,9 @@ class _ServerPageState extends State<ServerPage> {
       if (isDone) {
         _height = _rate = _speed = null;
         _mayRecord = null;
+        _movesAway = null;
+        _awayChannelId = null;
+        _awayMinutes = null;
         _viewers = null;
       }
     });
@@ -92,10 +101,36 @@ class _ServerPageState extends State<ServerPage> {
     final isOther = viewers != _server.maxViewers;
     final mayRecord = _mayRecord ?? _server.isRecordingAllowed;
     final isRecordingChanged = mayRecord != _server.isRecordingAllowed;
+    final channels = [
+      for (final channel in _server.channels)
+        if (channel.kind == ChannelKind.voice && channel.temporary == null)
+          channel,
+    ];
+    final savedAway = _server.away;
+    final wasDeleted = savedAway != null && savedAway.channelId == null;
+    final savedSetting = wasDeleted ? null : savedAway;
+    final movesAway = _movesAway ?? savedSetting != null;
+    // What was chosen can be deleted meanwhile.
+    final awayChannel =
+        channels
+            .where((c) => c.id == (_awayChannelId ?? savedAway?.channelId))
+            .firstOrNull ??
+        channels.firstOrNull;
+    final away = movesAway && awayChannel != null
+        ? Away(
+            channelId: awayChannel.id,
+            minutes: _awayMinutes ?? savedAway?.minutes ?? 20,
+          )
+        : null;
+    final isAwayChanged = away != savedSetting;
     final maySave =
         !_isBusy &&
         name.isNotEmpty &&
-        (isRenamed || isLimited || isOther || isRecordingChanged);
+        (isRenamed ||
+            isLimited ||
+            isOther ||
+            isAwayChanged ||
+            isRecordingChanged);
     return Align(
       alignment: Alignment.topLeft,
       child: ConstrainedBox(
@@ -164,13 +199,93 @@ class _ServerPageState extends State<ServerPage> {
               value: !mayRecord,
               onChanged: (ask) => setState(() => _mayRecord = !ask),
             ),
+            if (_server.knowsAway) ...[
+              const SectionTitle('Away channel'),
+              if (wasDeleted)
+                const Text(
+                  'This turned off by itself, because the away channel was '
+                  'deleted.',
+                  style: TextStyle(fontSize: 16),
+                ),
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: movesAway && awayChannel != null,
+                  title: const Text('Move people who are away'),
+                  subtitle: Text(
+                    awayChannel == null
+                        ? 'Make a voice channel for it first'
+                        : 'Off on a new server',
+                  ),
+                  onChanged: awayChannel == null
+                      ? null
+                      : (value) => setState(() => _movesAway = value),
+                ),
+              ),
+              if (away != null) ...[
+                InputDecorator(
+                  decoration: const InputDecoration(labelText: 'Voice channel'),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: away.channelId,
+                      isExpanded: true,
+                      isDense: true,
+                      items: [
+                        for (final channel in channels)
+                          DropdownMenuItem(
+                            value: channel.id,
+                            child: Text(
+                              channel.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (id) => setState(() => _awayChannelId = id),
+                    ),
+                  ),
+                ),
+                InputDecorator(
+                  decoration: const InputDecoration(labelText: 'After'),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<int>(
+                      value: away.minutes,
+                      isExpanded: true,
+                      isDense: true,
+                      items: [
+                        // Another app may have set one that is not offered here.
+                        for (final minutes in {
+                          5, 10, 15, 20, 30, 45, 60, 120, away.minutes, //
+                        }.toList()..sort())
+                          DropdownMenuItem(
+                            value: minutes,
+                            child: Text(minutesText(minutes)),
+                          ),
+                      ],
+                      onChanged: (minutes) =>
+                          setState(() => _awayMinutes = minutes),
+                    ),
+                  ),
+                ),
+              ],
+              Muted(
+                "Each person's own app notices that they are away, and asks them "
+                'first. The server only sees that they moved. People who share '
+                'a screen, or may not join '
+                '${awayChannel?.name ?? 'that channel'}, stay where they are. So '
+                'does anyone whose device does not say how long nobody used it. '
+                'Playing with a game controller does not count as using it. '
+                'A phone needs its screen off and notifications turned on.',
+              ),
+            ],
             FilledButton(
               onPressed: maySave
                   ? () => _save(
-                      isRenamed ? name : null,
-                      isLimited ? limits : null,
-                      isOther ? viewers : null,
-                      isRecordingChanged ? mayRecord : null,
+                      name: isRenamed ? name : null,
+                      limits: isLimited ? limits : null,
+                      away: isAwayChanged ? (away,) : null,
+                      viewers: isOther ? viewers : null,
+                      mayRecord: isRecordingChanged ? mayRecord : null,
                     )
                   : null,
               child: const Text('Save'),

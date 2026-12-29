@@ -7,6 +7,7 @@ import 'hold_trigger.dart';
 import 'hold_watcher.dart';
 import 'hotkey.dart';
 import 'hotkey_watcher.dart';
+import 'idle_time.dart';
 import 'lock_aware_watcher.dart';
 import 'polling_held_keys.dart';
 import 'polling_hotkeys.dart';
@@ -92,6 +93,23 @@ enum KeySystem {
         );
       case none:
         return null;
+    }
+  }
+
+  /// How long nobody has used this computer, in any app. Null where the system does not say,
+  /// which never means that they are away. It does not tell what was used, or in which app.
+  Future<Duration?> idleTime() async {
+    try {
+      return switch (this) {
+        windows => readWindowsIdle(),
+        x11 => readX11Idle(),
+        // An X11 server for older apps runs here too, but notices only input for those.
+        wayland => await desktopIdle(DBusClient.session),
+        none => null,
+      };
+    } on Object {
+      // Such as a library that is not installed.
+      return null;
     }
   }
 

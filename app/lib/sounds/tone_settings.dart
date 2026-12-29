@@ -33,6 +33,7 @@ class ToneSettings extends StatefulWidget {
   static const microphone = [
     [Tone.mute, Tone.unmute],
     [Tone.deafen, Tone.undeafen],
+    [Tone.stillThere],
   ];
   static const joining = [
     [Tone.join, Tone.arrive, Tone.depart],

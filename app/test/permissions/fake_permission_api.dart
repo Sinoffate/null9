@@ -53,8 +53,9 @@ class FakePermissionApi implements PermissionApi {
     ScreenLimits? screenLimits,
     bool? isRecordingAllowed,
     int? maxViewers,
+    (Away?,)? away,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'recording': ?isRecordingAllowed, 'max_viewers': ?maxViewers, if (away case (final setting,)?) 'away': setting})}',
   );
 
   @override

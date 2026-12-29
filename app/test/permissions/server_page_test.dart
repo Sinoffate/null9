@@ -132,6 +132,66 @@ void main() {
     expect(isEnabled(tester, 'Save'), isTrue);
   });
 
+  group('the away channel', () {
+    final tick = find.byType(CheckboxListTile);
+
+    Future<void> pick(WidgetTester tester, String now, String choice) async {
+      await tapOn(tester, find.text(now));
+      await tester.tap(find.text(choice).last);
+      await tester.pumpAndSettle();
+    }
+
+    testDesktop('is turned on, changed and turned off', (tester) async {
+      final it = OpenApp();
+      await it.openSettings(tester, 'Server');
+      expect(find.text('After'), findsNothing);
+      await tapOn(tester, tick);
+      await pick(tester, '20 minutes', '1 hour');
+      it.api.serverList = [
+        serverWith(away: const Away(channelId: 'room', minutes: 60)),
+      ];
+      await tapOn(tester, find.text('Save'));
+      expect(
+        it.api.log,
+        contains('change server {"away":{"channel_id":"room","minutes":60}}'),
+      );
+      expect(isEnabled(tester, 'Save'), isFalse);
+      expect(find.text('1 hour'), findsOneWidget);
+      await tapOn(tester, tick);
+      await tapOn(tester, find.text('Save'));
+      expect(it.api.log, contains('change server {"away":null}'));
+    });
+
+    testDesktop('says that it is off because the channel was deleted', (
+      tester,
+    ) async {
+      final it = OpenApp()
+        ..api.serverList = [
+          serverWith(away: const Away(channelId: null, minutes: 45)),
+        ];
+      await it.openSettings(tester, 'Server');
+      expect(find.textContaining('was deleted'), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(tick).value, isFalse);
+      expect(isEnabled(tester, 'Save'), isFalse);
+      await tapOn(tester, tick);
+      expect(find.text('45 minutes'), findsOneWidget);
+      expect(isEnabled(tester, 'Save'), isTrue);
+    });
+
+    testDesktop('needs a voice channel, and a server that knows it', (
+      tester,
+    ) async {
+      final it = OpenApp()..api.serverList = [serverWith(hasVoice: false)];
+      await it.openSettings(tester, 'Server');
+      expect(find.text('Make a voice channel for it first'), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(tick).onChanged, isNull);
+      it.api.serverList = [serverWith(seq: 101, knowsAway: false)];
+      it.live.event('server_updated', 101);
+      await tester.pumpAndSettle();
+      expect(tick, findsNothing);
+    });
+  });
+
   testDesktop('only shows it to people who may manage the server', (
     tester,
   ) async {
