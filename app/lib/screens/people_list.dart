@@ -41,6 +41,31 @@ class _PeopleListState extends State<PeopleList> {
 
   late final ChannelPeople _people = widget.session.channelPeople;
 
+  /// The rows on screen, each with all that it was built from. Flutter skips a widget that
+  /// is the same object as before, and most changes in the app touch nobody's row.
+  final Map<String, (Object, _Person)> _rows = {};
+
+  _Person _row(Member member, {required bool isDim}) {
+    final session = widget.session;
+    final role = session.colourRoleOf(member.id);
+    final activity = session.activityOf(member.id);
+    final from = (member, role, activity, widget.isOnList, isDim);
+    if (_rows[member.id] case (final old, final row) when old == from) {
+      return row;
+    }
+    final row = _Person(
+      key: ValueKey(member.id),
+      member: member,
+      isMe: member.id == session.account.id,
+      role: role,
+      activity: activity,
+      isOnList: widget.isOnList,
+      isDim: isDim,
+    );
+    _rows[member.id] = (from, row);
+    return row;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -98,18 +123,21 @@ class _PeopleListState extends State<PeopleList> {
       // Nobody is offline before the server said who is online.
       final isKnown = session.onlineCount != null;
       final isFolded = isKnown && (settings.choice<bool>(_folded) ?? false);
-      Widget people(List<Member> members, {bool isDim = false}) =>
-          SliverList.builder(
-            itemCount: members.length,
-            itemBuilder: (_, index) => _Person(
-              member: members[index],
-              isMe: members[index].id == session.account.id,
-              role: session.colourRoleOf(members[index].id),
-              activity: session.activityOf(members[index].id),
-              isOnList: isOnList,
-              isDim: isDim,
-            ),
-          );
+      // Some of them left.
+      if (_rows.length > session.memberCount) _rows.clear();
+      Widget people(List<Member> members, {bool isDim = false}) {
+        // So that a row moves when someone above it comes or goes, and is not made again.
+        late final places = {
+          for (final (at, member) in members.indexed) member.id: at,
+        };
+        return SliverList.builder(
+          itemCount: members.length,
+          findChildIndexCallback: (key) =>
+              places[(key as ValueKey<String>).value],
+          itemBuilder: (_, index) => _row(members[index], isDim: isDim),
+        );
+      }
+
       return CustomScrollView(
         slivers: [
           SliverPadding(
@@ -227,6 +255,7 @@ class _Title extends StatelessWidget {
 
 class _Person extends StatelessWidget {
   const _Person({
+    super.key,
     required this.member,
     required this.isMe,
     required this.role,
