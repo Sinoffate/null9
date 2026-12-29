@@ -249,6 +249,18 @@ as the sounds for muting.
 - **While deafened,** others come and go without a sound, because the person asked for
   silence.
 
+### How the built-in sounds sound
+
+**Asked for by the project owner, 2026-12-29:** sounds of a higher quality for each event.
+
+- **Four styles** play the same melodies: "Original", a gentle electric piano that the owner
+  picked by ear as the default, "Mallet", "Bells" and "Retro".
+- **Muting and deafening fall, the opposites rise,** in every style. Each note is damped when
+  the next begins, so that the direction stays clear.
+- **They are worked out in the app** (`app/lib/sounds/tones.dart`), so there are no recordings
+  and no licences. Each ends in silence within a second, and those of one style are about
+  equally loud.
+
 ### Join sounds that people choose
 
 **Asked for by the project owner, 2026-12-29:** a sound of up to 10 seconds that everyone in
