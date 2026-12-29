@@ -197,6 +197,9 @@ The first version of the app, for testing calls between a few people.
 - Choose on the Updates page whether you get stable versions, or test versions with the newest
   changes. On Android, you change by installing the other one.
 - Null9 has its own icon on Windows and Android.
+- Null9 is lighter than in the first test versions. It rests while you don't use it, has less to
+  do when messages arrive, people come online or you move a slider, and themes with a scene
+  behind the messages cost much less. The app for Android is less than half as large.
 
 ### For people who run a server
 
@@ -205,6 +208,8 @@ The first version of the app, for testing calls between a few people.
 - Update the server from there with one button, once you turned that on. It backs up the
   database first, and goes back by itself if the new version does not start. "Update from
   the app" in the guide for running your own server says how.
+- The server needs less memory, and gives the machine it runs on less to do, above all while
+  people are in calls and while they join or leave.
 
 ### Known problems
 
