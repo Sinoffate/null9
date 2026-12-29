@@ -64,9 +64,9 @@ Measured on 2026-12-27 as described at the top, at a constant bitrate:
 
 ## The version of Opus
 
-WebRTC still comes with a copy of Opus from March 2025, between versions 1.5.2 and 1.6. From the
-next build of [our media library](../app/native/webrtc/README.md), the apps for Windows and Linux
-have Opus 1.6.1, the newest release. It is for its fixes. **It sounds the same.** Scores of Opus
+WebRTC still comes with a copy of Opus from March 2025, between versions 1.5.2 and 1.6. Since
+2026-12-29, [our media library](../app/native/webrtc/README.md) gives the apps for Windows and
+Linux Opus 1.6.1, the newest release. It is for its fixes. **It sounds the same.** Scores of Opus
 alone on 2026-12-29, one channel at a constant bitrate:
 
 | Sound | Bitrate | Loss | March 2025 | 1.6.1 |
