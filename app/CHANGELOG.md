@@ -157,7 +157,8 @@ The first version of the app, for testing calls between a few people.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
-  share. You can open it in a window of its own. Only you see it.
+  share. Only you see it. It is sharp and smooth, with up to 30 pictures a second, also in a
+  window of its own.
 - See how the connection of a stream does, and who watches it: hold the mouse over the icon
   above the picture, or press it. It also says what to look at when a stream stutters, what the
   person who shares encodes with, and what your device decodes with.
