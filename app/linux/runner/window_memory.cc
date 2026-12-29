@@ -198,3 +198,22 @@ void window_memory_stop(GtkWindow* window) {
   self->timer = 0;
   look(self);
 }
+
+void window_memory_return(GtkWindow* window) {
+  auto* self =
+      static_cast<WindowMemory*>(g_object_get_data(G_OBJECT(window), kName));
+  // Otherwise the desktop looks for a new place. A maximized window would also
+  // forget how large it was before.
+  if (can_place(window) && self->has_position) {
+    gtk_window_move(window, self->place.left, self->place.top);
+  }
+  gtk_window_resize(window, self->place.width, self->place.height);
+  if (!self->is_maximized) return;
+  gtk_window_maximize(window);
+  // GTK does not place a maximized window that was shown before.
+  if (can_place(window) && self->has_position) {
+    gdk_window_move_resize(gtk_widget_get_window(GTK_WIDGET(window)),
+                           self->place.left, self->place.top,
+                           self->place.width, self->place.height);
+  }
+}

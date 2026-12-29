@@ -13,6 +13,7 @@ These files are made from the drawings above. Remake them when the icon changes:
 
 - `../windows/runner/resources/app_icon.ico` holds 16, 20, 24, 32, 40, 48, 64 and
   256 px. The three smallest come from `null9-small.svg`.
+- `../linux/runner/tray.png` is `null9-small.svg` at 96 px, for the tray.
 - `../android/app/src/main/res/mipmap-*/ic_launcher.png` is for Android 7. Newer versions
   use `drawable/ic_launcher_foreground.xml`, which repeats the same lines and also
   serves as the single-colour icon that follows the phone's theme.

@@ -17,6 +17,7 @@ bool FlutterWindow::OnCreate() {
   }
 
   memory_.Restore(GetHandle());
+  tray_.Start(GetHandle());
   RECT frame = GetClientArea();
 
   // The size here must match the window dimensions to avoid unnecessary surface
@@ -36,14 +37,25 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
-        if (call.method_name() != "raise") {
+        using flutter::EncodableMap;
+        using flutter::EncodableValue;
+        if (call.method_name() == "raise") {
+          // A notification was clicked.
+          tray_.Open();
+          result->Success();
+        } else if (call.method_name() == "setTray") {
+          const auto& about = std::get<EncodableMap>(*call.arguments());
+          tray_.Set(std::get<bool>(about.at(EncodableValue("minimizes"))),
+                    std::get<bool>(about.at(EncodableValue("closes"))));
+          result->Success();
+        } else if (call.method_name() == "traySupport") {
+          result->Success(EncodableValue(EncodableMap{
+              {EncodableValue("canClose"), EncodableValue(true)},
+              {EncodableValue("canMinimize"), EncodableValue(true)},
+          }));
+        } else {
           result->NotImplemented();
-          return;
         }
-        // A notification was clicked.
-        if (IsIconic(GetHandle())) ShowWindow(GetHandle(), SW_RESTORE);
-        SetForegroundWindow(GetHandle());
-        result->Success();
       });
   stream_windows_ = std::make_unique<StreamWindows>(
       flutter_controller_->engine(), GetHandle());
@@ -62,6 +74,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  tray_.Stop();
   stream_windows_ = nullptr;
   window_channel_ = nullptr;
   if (flutter_controller_) {
@@ -76,6 +89,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   memory_.OnMessage(hwnd, message, wparam);
+  if (std::optional<LRESULT> result = tray_.OnMessage(message, wparam, lparam)) {
+    return *result;
+  }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {

@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "flutter_window.h"
+#include "tray.h"
 #include "utils.h"
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -12,6 +13,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
+
+  // Someone who starts the app while it is hidden wants that window back, not
+  // a second copy of the app.
+  if (Tray::OpenOther(kWindowClassName)) return EXIT_SUCCESS;
 
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.

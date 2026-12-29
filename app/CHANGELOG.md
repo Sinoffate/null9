@@ -101,6 +101,9 @@ The first version of the app, for testing calls between a few people.
 - Null9 opens where you left it: on the same monitor, in the same place and size, also after
   an update. If that monitor is gone, it opens on the nearest one. On Linux with Wayland, the
   desktop chooses the place, and only the size comes back.
+- Keep Null9 beside the clock when you minimize or close its window, and stay in your call.
+  Both are off until you turn them on in Null9 settings, under Window. On Linux this needs a
+  desktop with tray icons, and minimizing to them needs X11.
 - Less empty space: messages that one person sends within five minutes stand under one name,
   and lists, headers and the call page are tighter. If you like it wider, choose "Roomy"
   under "Spacing" in the look settings.

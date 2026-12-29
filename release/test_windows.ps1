@@ -19,6 +19,9 @@ Add-Type -Name Window -Namespace Null9 -MemberDefinition @'
     IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int command);
 [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr window);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wide, IntPtr other);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string title);
 '@
 
 function Get-Place($Process) {
@@ -76,6 +79,36 @@ $third | Stop-Process -Force
 $third | Wait-Process
 Remove-Item $notices
 Invoke-Setup $Installer $silent
+
+# With the tray, minimizing and closing hide the window, and starting the app again brings
+# it back.
+function Assert-Hidden($Window, [bool] $Hidden, $When) {
+    Start-Sleep 2
+    if ([Null9.Window]::IsWindowVisible($Window) -eq $Hidden) { throw "$When, the window is wrongly shown or hidden." }
+}
+$settings = "$env:APPDATA\nullHybrid\Null9"
+[void](New-Item -ItemType Directory -Force $settings)
+Set-Content "$settings\settings.json" '{"choices":{"tray.minimize":true,"tray.close":true}}'
+$tray = Start-Process "$app\null9.exe" -PassThru
+Start-Sleep 10
+$window = [Null9.Window]::FindWindow('FLUTTER_RUNNER_WIN32_WINDOW', 'Null9')
+Assert-Hidden $window $false 'After the start'
+$minimize = 0x112, [IntPtr] 0xF020
+$close = 0x10, [IntPtr]::Zero
+foreach ($message in $minimize, $close) {
+    [void][Null9.Window]::PostMessage($window, $message[0], $message[1], [IntPtr]::Zero)
+    Assert-Hidden $window $true "After message $($message[0])"
+    if ($tray.HasExited) { throw 'The app ended instead of hiding in the tray.' }
+    $again = Start-Process "$app\null9.exe" -PassThru
+    if (-not $again.WaitForExit(10000)) { throw 'A second copy of the app runs.' }
+    Assert-Hidden $window $false 'After starting the app again'
+}
+# An installer can close it while it is hidden.
+[void][Null9.Window]::PostMessage($window, $close[0], $close[1], [IntPtr]::Zero)
+Assert-Hidden $window $true 'Before the update'
+Invoke-Setup $Installer $silent
+if (-not $tray.WaitForExit(5000)) { throw 'The app in the tray is still running after the update.' }
+Remove-Item "$settings\settings.json"
 
 Invoke-Setup "$app\unins000.exe" $silent
 # The uninstaller finishes in a copy of itself.
