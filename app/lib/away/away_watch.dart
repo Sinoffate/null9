@@ -20,6 +20,7 @@ class AwayWatch extends ChangeNotifier {
   }) {
     session.addListener(_onChange);
     session.calls.state.addListener(_onChange);
+    session.calls.streaming.state.addListener(_onChange);
     _onChange();
   }
 
@@ -141,6 +142,7 @@ class AwayWatch extends ChangeNotifier {
     _ticks?.cancel();
     session.removeListener(_onChange);
     session.calls.state.removeListener(_onChange);
+    session.calls.streaming.state.removeListener(_onChange);
     super.dispose();
   }
 }

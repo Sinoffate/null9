@@ -1,0 +1,261 @@
+//! Captures with Windows' own means, and encodes on the graphics card. card.cc does the work.
+
+use std::ffi::c_void;
+use std::ptr::NonNull;
+use std::slice;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use livekit::webrtc::prelude::I420Buffer;
+
+use super::{Picture, Show, Wanted};
+use crate::obs::h264::Rebuilder;
+use crate::previews::{LONGEST, Previews, Small};
+use crate::protocol::{Encoder, Settings, What, Why};
+
+// As in card.h.
+const PROCESSOR: i32 = 0;
+const NVENC: i32 = 1;
+const OTHER_CARD: i32 = 2;
+const AUTOMATIC: i32 = 3;
+const SMALL: i32 = 4;
+const GOES_ON: i32 = 0;
+
+#[repr(C)]
+struct RawSource {
+    window: isize,
+    screen: i32,
+    with_cursor: bool,
+    encoder: i32,
+    preset: i32,
+    frame_rate: i32,
+}
+
+#[repr(C)]
+struct RawWanted {
+    frame_rate: i32,
+    height: i32,
+    kbps: i32,
+    key_frame: bool,
+    with_small: bool,
+}
+
+#[repr(C)]
+struct RawPicture {
+    encoder: i32,
+    width: i32,
+    height: i32,
+    time: i64,
+    data: *const u8,
+    length: usize,
+    planes: [*const u8; 3],
+    strides: [i32; 3],
+}
+
+#[repr(C)]
+struct RawCapture {
+    _private: [u8; 0],
+}
+
+type Take = extern "C" fn(*mut c_void, *const RawPicture);
+
+unsafe extern "C" {
+    fn null9_capture_open(source: *const RawSource) -> *mut RawCapture;
+    fn null9_capture_next(
+        capture: *mut RawCapture,
+        wanted: *const RawWanted,
+        take: Take,
+        context: *mut c_void,
+    ) -> i32;
+    fn null9_capture_close(capture: *mut RawCapture);
+    fn null9_encoder_works(encoder: i32) -> bool;
+}
+
+pub fn encoders() -> Vec<Encoder> {
+    let mut work = vec![];
+    for (encoder, number) in [(Encoder::Nvenc, NVENC), (Encoder::Card, OTHER_CARD)] {
+        // SAFETY: it takes any of the numbers above.
+        if unsafe { null9_encoder_works(number) } {
+            work.push(encoder);
+        }
+    }
+    work
+}
+
+/// A capture that runs. It stays on the thread that opened it.
+struct Capture(NonNull<RawCapture>);
+
+impl Capture {
+    fn open(what: What, settings: &Settings) -> Option<Self> {
+        let (window, screen) = match what {
+            What::Screen(number) => (0, number),
+            // 0 would mean a screen.
+            What::Window(0) => return None,
+            What::Window(handle) => (handle.try_into().ok()?, 0),
+        };
+        let source = RawSource {
+            window,
+            screen,
+            with_cursor: settings.cursor,
+            encoder: match settings.encoder {
+                Encoder::Automatic => AUTOMATIC,
+                Encoder::Nvenc => NVENC,
+                Encoder::Card => OTHER_CARD,
+                Encoder::Processor => PROCESSOR,
+            },
+            preset: settings.preset.into(),
+            frame_rate: settings.limits.frame_rate.try_into().unwrap_or(i32::MAX),
+        };
+        // SAFETY: it only reads the source, before it returns.
+        NonNull::new(unsafe { null9_capture_open(&raw const source) }).map(Self)
+    }
+
+    /// Gives what there is to the taker. False if there will never be anything again.
+    fn next(&mut self, wanted: Wanted, small: bool, taker: &mut Taker) -> bool {
+        let number = |value: u32| value.try_into().unwrap_or(i32::MAX);
+        let wanted = RawWanted {
+            frame_rate: number(wanted.frame_rate),
+            height: wanted.height.map_or(0, number),
+            kbps: number(wanted.kbps),
+            key_frame: wanted.key_frame,
+            with_small: small,
+        };
+        let context = std::ptr::from_mut(taker).cast();
+        // SAFETY: the capture is open, and `take` gets the taker only while this runs.
+        unsafe { null9_capture_next(self.0.as_ptr(), &raw const wanted, take, context) == GOES_ON }
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        // SAFETY: it is open, and nothing uses it any more.
+        unsafe { null9_capture_close(self.0.as_ptr()) }
+    }
+}
+
+/// Takes in the pictures.
+struct Taker<'a> {
+    show: Show,
+    previews: &'a Previews,
+    rebuilder: Rebuilder,
+    wanted: Wanted,
+    has_started: bool,
+    /// Whether the last picture came from the graphics card.
+    is_encoded: bool,
+}
+
+extern "C" fn take(taker: *mut c_void, picture: *const RawPicture) {
+    // SAFETY: `Capture::next` gave the taker and waits for us. The picture is there until we
+    // return.
+    let (taker, picture) = unsafe { (&mut *taker.cast::<Taker>(), &*picture) };
+    if picture.encoder == SMALL {
+        // SAFETY: as above.
+        if let Some(small) = unsafe { copy_small(picture) } {
+            taker.previews.give(small);
+        }
+        return;
+    }
+    // SAFETY: as above.
+    if let Some(picture) = unsafe { taker.read(picture) } {
+        taker.is_encoded = matches!(picture, Picture::Encoded { .. });
+        let wanted = (taker.show)(picture);
+        // There can be more than one before the encoder hears of it.
+        let key_frame = wanted.key_frame || taker.wanted.key_frame;
+        taker.wanted = Wanted { key_frame, ..wanted };
+        taker.has_started = true;
+    }
+}
+
+impl Taker<'_> {
+    /// # Safety
+    /// The picture must be as card.h says.
+    unsafe fn read(&mut self, raw: &RawPicture) -> Option<Picture> {
+        let captured = (raw.width.try_into().ok()?, raw.height.try_into().ok()?);
+        let encoder = match raw.encoder {
+            NVENC => Encoder::Nvenc,
+            OTHER_CARD => Encoder::Card,
+            // SAFETY: the same.
+            _ => return Some(Picture::Plain(unsafe { copy(raw, captured) })),
+        };
+        // SAFETY: there are that many bytes.
+        let data = unsafe { slice::from_raw_parts(raw.data, raw.length) };
+        // It leaves out what would not be encrypted, such as the name of the encoder.
+        let frame = self.rebuilder.rebuild(data).ok()??;
+        let size = self.rebuilder.size?;
+        Some(Picture::Encoded { encoder, frame, size, captured, time: raw.time })
+    }
+}
+
+/// # Safety
+/// The first plane must be as large as a picture of this size, with four bytes for each pixel.
+unsafe fn copy_small(raw: &RawPicture) -> Option<Small> {
+    let (width, height) = (raw.width.try_into().ok()?, raw.height.try_into().ok()?);
+    if width > LONGEST.0 || height > LONGEST.1 {
+        return None;
+    }
+    let length = width as usize * 4;
+    let mut pixels = Vec::with_capacity(length * height as usize);
+    for row in 0..height as isize {
+        // SAFETY: each row has at least that many bytes.
+        pixels.extend_from_slice(unsafe {
+            slice::from_raw_parts(raw.planes[0].offset(row * raw.strides[0] as isize), length)
+        });
+    }
+    Some(Small { width, height, pixels })
+}
+
+/// # Safety
+/// The planes must be as large as an I420 picture of this size.
+unsafe fn copy(raw: &RawPicture, (width, height): (u32, u32)) -> I420Buffer {
+    let mut picture = I420Buffer::new(width, height);
+    let strides = picture.strides();
+    let (y, u, v) = picture.data_mut();
+    let half = (width.div_ceil(2), height.div_ceil(2));
+    let planes = [(y, strides.0, (width, height)), (u, strides.1, half), (v, strides.2, half)];
+    for (i, (to, stride, (width, height))) in planes.into_iter().enumerate() {
+        for (row, to) in to.chunks_mut(stride as usize).take(height as usize).enumerate() {
+            // SAFETY: each row has at least `width` bytes.
+            let from = unsafe {
+                let start = raw.planes[i].offset(row as isize * raw.strides[i] as isize);
+                slice::from_raw_parts(start, width as usize)
+            };
+            to[..width as usize].copy_from_slice(from);
+        }
+    }
+    picture
+}
+
+impl super::Source for super::Desktop {
+    fn run(self, settings: &Settings, show: Show, previews: &Previews) -> Why {
+        let Some(mut capture) = settings.what.and_then(|what| Capture::open(what, settings)) else {
+            return Why::CannotCapture;
+        };
+        let wanted = Wanted {
+            frame_rate: settings.limits.frame_rate,
+            height: settings.limits.height,
+            kbps: settings.limits.kbps,
+            key_frame: false,
+        };
+        let mut taker = Taker {
+            show,
+            previews,
+            rebuilder: Rebuilder::default(),
+            wanted,
+            has_started: false,
+            is_encoded: false,
+        };
+        let mut next = Instant::now();
+        loop {
+            let wanted = taker.wanted;
+            taker.wanted.key_frame = false;
+            // The caller makes them from plain pictures.
+            let small = taker.is_encoded && previews.is_due(Instant::now());
+            if !capture.next(wanted, small, &mut taker) {
+                return if taker.has_started { Why::CaptureEnded } else { Why::CannotCapture };
+            }
+            // After a slow picture, carry on from now instead of catching up.
+            next = (next + Duration::from_secs(1) / wanted.frame_rate).max(Instant::now());
+            thread::sleep(next.saturating_duration_since(Instant::now()));
+        }
+    }
+}

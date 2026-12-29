@@ -27,6 +27,7 @@ class FakeDownload implements UpdateDownload {
   final update = FakeUpdate();
   UpdateException? error;
   List<AppVersion>? asked;
+  AppVersion? backTo;
 
   /// Holds the download back halfway until it completes.
   Completer<void>? hold;
@@ -35,9 +36,11 @@ class FakeDownload implements UpdateDownload {
   Future<CheckedUpdate> fetch(
     List<AppVersion> releases, {
     required AppVersion installed,
+    AppVersion? backTo,
     void Function(double part)? onProgress,
   }) async {
     asked = releases;
+    this.backTo = backTo;
     if (error case final error?) throw error;
     if (hold case final hold?) {
       onProgress?.call(0.5);

@@ -1,8 +1,7 @@
 # Screens for watching a share without joining voice
 
-**Status:** Proposals for release 0.3.0
-([#269](https://github.com/Sinoffate/null9/issues/269)). The project owner asked for this,
-and has not seen the screens yet.
+**Status:** Built for release 0.3.0
+([#269](https://github.com/Sinoffate/null9/issues/269)). The project owner asked for this, and has not seen the screens yet.
 
 Who may watch, and how the app knows who does, is in the security design for the same
 issue. This page says how it looks. The rules from [main screens](main-screens.md) and
@@ -18,7 +17,8 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
   channel's page. It never joins voice. The channel's own row does that.
 - Someone who may not join the channel gets no button.
 - For someone in that call, the button does the same, and they stay in the call.
-- People outside the call still don't see who is talking in it, also while they watch.
+- People outside the call see who is talking in it, in the list of channels, also while they
+  watch. They don't hear it.
 - A screen reader says "Watch Mako's screen".
 
 ## Watching
@@ -34,6 +34,11 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 | "Stop watching" | Closes the picture. The person is off the list within about 4 seconds |
 | "4 viewers" above the picture | Shows or hides the list. Whether it is open is remembered |
 
+- **Volume** is an icon beside the other buttons of the picture while the share has sound. It
+  opens like [the details](main-screens.md#the-details-of-a-stream), with a button that
+  silences the share and a slider up to 200%. It changes only what this person hears.
+- It is also in full screen and in a window of its own. The volume is kept for the person who
+  shares, so it holds for their next share too.
 - **The list** has one row for each device, with "In voice" or "Only watching". "Only
   watching" is also right for someone who is in another call.
 - It counts the viewers, the person themselves included, and not the one who shares.
@@ -42,12 +47,42 @@ issue. This page says how it looks. The rules from [main screens](main-screens.m
 - The list takes the place of a chat, thread or list of people that is open on that side.
   That comes back when the list is closed.
 - In full screen and in a window of its own, the number of viewers stays with the other
-  controls.
-- With several shares, each one is a tab with a list of its own.
+  controls. It opens the list together with [the details of the
+  stream](main-screens.md#the-details-of-a-stream).
+- With several shares, the list belongs to the one that is large.
 
 ![Watching a share in one channel while talking in another](desktop-watch-other-call.png)
 
 Someone in another call keeps it. The call panel says what they watch and whom they hear.
+
+## Watching several at once
+
+![Three shared screens at once, each as large as the others](desktop-watch-several.png)
+
+![One of them large, with the others small below it](desktop-watch-one-large.png)
+
+![Two shared screens on Android, one below the other](android-watch-several.png)
+
+The project owner asked for this, and has not seen these screens yet. Up to four shares and
+streams can be open, from one channel or several. The Null9 server sets that limit.
+
+- "Watch" adds one to those that are open. With two or more, all show at once, as large as
+  the space allows. They stay in the order in which they were opened, and never move because
+  someone talks.
+- A click on a picture makes it large. The others stand small below it, or to its right if
+  that leaves the large one larger. A click on a small one swaps them, and "Show all" goes
+  back.
+- The viewers, or the chat of a stream, stand only beside the large one. Everywhere else the
+  viewers are behind [the icon for the details](main-screens.md#the-details-of-a-stream).
+- Each has its own volume above its picture, so that one can be silent while another is heard.
+- One that is in a window of its own leaves its room to the others. A line above them says
+  where it is, with "Show it here".
+- On a phone they stand below each other. A stream with its chat has no room for the small
+  ones there, so only "Show all" leads to them. With large text, all of it scrolls.
+- The panel says "Encrypted" only when that holds for all of them. "Stop watching" there
+  closes all, and the cross above a picture closes that one.
+- When the voice of the call suffers, pictures pause one after another, and the large one is
+  the last. The rules are in [watch keys](../watch-keys.md#the-connection).
 
 ## Waiting, and when it does not work
 
@@ -74,6 +109,7 @@ Someone in another call keeps it. The call panel says what they watch and whom t
 | The share ended | "Mako stopped sharing" | Close. It closes by itself after 10 seconds |
 | The person lost access, or a moderator took them out | "You can't watch this any more" | Close |
 | The key changes, or the connection is lost for a moment | "Reconnecting", over the last picture, which is made dark | Stop watching |
+| The voice of the call suffers from the picture | "Paused, so that your call stays clear". It comes back by itself | Stop watching |
 
 - "Not available" gives both possible reasons, because the app can't tell them apart. It
   never says that Mako refused, and Mako is not told that someone tried.
@@ -89,6 +125,12 @@ Someone in another call keeps it. The call panel says what they watch and whom t
 ![The share window says who can watch](desktop-watch-before-sharing.png)
 
 - The window says this each time, before sharing starts, with the name of the channel.
+
+- **"Share sound too"** is a switch in the same window. It is off at first, and later as the
+  person left it. Below it stands whose sound viewers hear: that of the window's program, or of
+  everything but Null9. Someone who may not speak does not get the switch.
+- While sound goes along, the call panel says "You share your screen and sound". If it stops
+  working, the share goes on without it and a message says so.
 
 ![The number of viewers in the call panel, and the list](desktop-watch-viewers.png)
 
@@ -121,3 +163,18 @@ A device that would get one of the four warnings is let in only after this quest
 - Several at once are asked about one after another, with "and 2 more".
 - "Look closer" opens the explanation of the warning. For a device that is not in the call,
   it leaves out "Compare codes" unless both apps have a code for the two of them.
+
+### Seeing what you share
+
+- **"Show preview"** in the call panel, or in the panel of a stream, shows people what they
+  share while it goes on. "Hide preview" ends that. The device remembers the choice.
+- It is off at first. It costs the computer a little, and someone who shares the whole screen
+  sees the preview in the preview.
+- It can stand in a window of its own, for example on a second screen.
+- **It shows what is captured, not what viewers get.** So it works before anyone watches, needs
+  no connection, and does not show a poor one. It is smaller than the share, has about ten
+  pictures a second, and has no sound.
+- It takes no pictures in the panel while the app is minimized.
+- There is none for a stream from OBS, which shows its own. Nor is there one under Wayland
+  without the [share part](../../app/share_part/README.md), because the desktop would ask once
+  more what to share.

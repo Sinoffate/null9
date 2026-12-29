@@ -1,10 +1,12 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../call/voice_sound.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/models.dart';
 import '../permissions/permission_api.dart';
+import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
 
@@ -24,7 +26,14 @@ abstract interface class Null9Api {
   /// Who runs the server and what they ask of people. Needs no [token]. A server that
   /// does not say gives [HostInfo.nothing].
   Future<HostInfo> about();
-  Future<SignedIn> signIn({required String username, required String password});
+
+  /// [code] is the second step, for an account that has one. Without it, such an account
+  /// gives [ApiProblem.codeNeeded].
+  Future<SignedIn> signIn({
+    required String username,
+    required String password,
+    Proof? proof,
+  });
 
   /// Makes the first account on a new server, with the setup code that its owner has.
   Future<SignedIn> setUp({
@@ -53,6 +62,13 @@ abstract interface class Null9Api {
   /// Someone's picture. It is untrusted.
   Future<Uint8List> readPicture(String pictureId);
 
+  /// Takes a sound as `joinSoundToBytes` makes it.
+  Future<Account> setJoinSound(Uint8List sound);
+  Future<Account> removeJoinSound();
+
+  /// Someone's join sound. It is untrusted.
+  Future<Uint8List> readJoinSound(String soundId);
+
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
 
@@ -60,9 +76,59 @@ abstract interface class Null9Api {
   /// answers.
   Future<void> deleteAccount(String password);
 
+  /// How the second step at sign-in stands. An old server does not know it.
+  Future<TwoFactorStatus> twoFactor();
+
+  // A change below takes a proof if the account has a second step. Without one, the
+  // server asks for it, as at [signIn].
+
+  /// Makes a key for an authenticator app. Nothing changes until [confirmTwoFactor].
+  Future<AuthenticatorKey> startTwoFactor(String password, {Proof? proof});
+
+  /// Adds the authenticator app with a first code. Returns new recovery codes, if any.
+  Future<List<String>> confirmTwoFactor(
+    String code, {
+    required bool signOutOthers,
+  });
+
+  /// Makes the earlier recovery codes useless.
+  Future<List<String>> newRecoveryCodes(String password, {Proof? proof});
+
+  /// Removes the authenticator app and every security key.
+  Future<void> turnOffTwoFactor(String password, {Proof? proof});
+
+  /// Leaves the security keys.
+  Future<void> removeAuthenticatorApp(String password, {Proof? proof});
+
+  /// Asks for a new security key. Nothing changes until [confirmSecurityKey].
+  Future<KeyChallenge> startSecurityKey(String password, {Proof? proof});
+
+  /// Adds the security key that answered. Returns new recovery codes, if any.
+  Future<List<String>> confirmSecurityKey(
+    KeyProof answer, {
+    required String name,
+    required bool signOutOthers,
+  });
+  Future<void> removeSecurityKey(String keyId, String password, {Proof? proof});
+
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
   Future<List<Member>> members(String serverId);
+
+  /// The themes that people shared on a server, the newest first. Null from a server that
+  /// is too old to keep any.
+  Future<List<ServerTheme>?> serverThemes(String serverId);
+
+  /// Takes a theme file.
+  Future<ServerTheme> shareTheme(String serverId, Uint8List theme);
+
+  /// The file of one. It is untrusted.
+  Future<Uint8List> readServerTheme(
+    String serverId,
+    String themeId, {
+    required int limit,
+  });
+  Future<void> removeServerTheme(String serverId, String themeId);
 
   /// The ids of everyone who can see a channel.
   Future<Set<String>> viewers(String channelId);
@@ -93,6 +159,7 @@ abstract interface class Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
     bool addsToGroup = false,
   });
 
@@ -126,6 +193,20 @@ abstract interface class Null9Api {
   /// The followed threads, or those whose newest reply is before a `seq`.
   Future<ThreadPage> threads(String serverId, {int? before});
   Future<void> follow(String rootId, {required bool isFollowing});
+
+  /// The running streams that the person can see, and the newest that ended, or those
+  /// before a `seq`. An older server has none, and answers [ApiProblem.notFound].
+  Future<StreamList> streams(String serverId, {int? before});
+
+  /// Says that this device streams in a voice channel. The [title] may be empty.
+  Future<StartedStream> startStream(
+    String channelId, {
+    required String title,
+    required String nonce,
+  });
+
+  /// Only for the person who streams.
+  Future<void> endStream(String streamId);
   Future<Message> send(
     String channelId, {
     required String body,
@@ -179,7 +260,19 @@ abstract interface class Null9Api {
   Future<CallGrant> joinCall(String channelId);
 
   /// Asks for a second connection to the call, which only sends what this device shares.
-  Future<ShareGrant> shareInCall(String channelId);
+  /// With [withSound], it may send sound too, if this person may speak there.
+  Future<ShareGrant> shareInCall(String channelId, {bool withSound = false});
+
+  /// Asks for a connection that only receives shares, for someone who is not in the call.
+  /// The server gives it once this device is among those who watch one there.
+  Future<ShareGrant> watchCall(String channelId);
+
+  /// Asks for a connection that only sends this person's voice to those who watch what this
+  /// device shares.
+  Future<ShareGrant> speakToViewers(String channelId);
+
+  /// The id of this sign-in. Together with the person's id, it names this device.
+  Future<String> sessionId();
 
   /// Sends [size] bytes that the server throws away, to time how fast that goes. Gives up
   /// as soon as [stopped] completes.
@@ -216,13 +309,26 @@ enum ApiProblem {
   /// It clashes with how things are now.
   conflict,
 
+  /// The password was right, but the account also asks for a second step.
+  codeNeeded,
+  codeWrong,
+
+  /// The server did not accept the answer of the security key.
+  keyWrong,
+
   /// Anything else that the server refused or could not do.
   refused,
 }
 
 /// A request that did not work out. [message] is for the user.
 class ApiException implements Exception {
-  const ApiException(this.problem, this.message, {this.roleId, this.userId});
+  const ApiException(
+    this.problem,
+    this.message, {
+    this.roleId,
+    this.userId,
+    this.secondStep,
+  });
 
   static const notNull9 = ApiException(
     ApiProblem.notNull9,
@@ -240,6 +346,9 @@ class ApiException implements Exception {
   /// The role or person whose permissions stood in the way, if the server said.
   final String? roleId;
   final String? userId;
+
+  /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
+  final SecondStep? secondStep;
 
   /// Whether the same request may work a little later.
   bool get isPassing =>

@@ -57,10 +57,15 @@ pub struct Limits {
     register: Bucket<IpAddr>,
     strangers: Bucket<IpAddr>,
     password: Bucket<Uuid>,
+    two_factor: Bucket<Uuid>,
+    two_factor_setup: Bucket<Uuid>,
     profiles: Bucket<Uuid>,
+    themes: Bucket<Uuid>,
     requests: Bucket<Uuid>,
     messages: Bucket<Uuid>,
     reactions: Bucket<Uuid>,
+    typing: Bucket<Uuid>,
+    activity: Bucket<Uuid>,
     searches: Bucket<Uuid>,
     files: Bucket<Uuid>,
     temporary_channels: Bucket<Uuid>,
@@ -70,6 +75,7 @@ pub struct Limits {
     whisper_changes: Bucket<Uuid>,
     watch_messages: Bucket<Uuid>,
     watch_changes: Bucket<Uuid>,
+    talking: Bucket<Uuid>,
     /// These two count bytes.
     upload_tests: Bucket<Uuid>,
     all_upload_tests: Bucket<()>,
@@ -83,10 +89,17 @@ impl Default for Limits {
             register: Bucket::new(20.0, 1.0 / 60.0),
             strangers: Bucket::new(60.0, 1.0),
             password: Bucket::new(5.0, 1.0 / 60.0),
+            // Three of a million codes are right at any time. At this rate, someone who knows
+            // the password has a chance of 1 in 1,000 for each day of trying.
+            two_factor: Bucket::new(10.0, 1.0 / 300.0),
+            two_factor_setup: Bucket::new(10.0, 1.0 / 60.0),
             profiles: Bucket::new(10.0, 1.0 / 60.0),
+            themes: Bucket::new(10.0, 1.0 / 60.0),
             requests: Bucket::new(200.0, 20.0),
             messages: Bucket::new(20.0, 2.0),
             reactions: Bucket::new(20.0, 1.0),
+            typing: Bucket::new(10.0, 1.0),
+            activity: Bucket::new(5.0, 0.25),
             searches: Bucket::new(10.0, 1.0),
             files: Bucket::new(50.0, 1.0),
             temporary_channels: Bucket::new(10.0, 1.0 / 60.0),
@@ -98,6 +111,8 @@ impl Default for Limits {
             // A sharer may have to let in 99 people at once, one by one.
             watch_messages: Bucket::new(200.0, 5.0),
             watch_changes: Bucket::new(30.0, 0.2),
+            // Pauses between words make at most three or four in a second.
+            talking: Bucket::new(40.0, 5.0),
             // One check by the app sends about 3 MB, and at most twice that.
             upload_tests: Bucket::new(12_000_000.0, 50_000.0),
             all_upload_tests: Bucket::new(40_000_000.0, 2_000_000.0),
@@ -134,10 +149,36 @@ impl Limits {
         self.password.take(user)
     }
 
+    /// For a right password that has to be sent again with the second step.
+    pub fn password_change_unfinished(&self, user: Uuid) {
+        self.password.give_back(&user);
+    }
+
+    /// Counts from every address together, because someone who has the password can try from
+    /// many.
+    pub fn two_factor(&self, user: Uuid) -> Result<()> {
+        self.two_factor.take(user)
+    }
+
+    /// For the first code from a new authenticator app. Apart from the others, so that typing
+    /// mistakes here do not get in the way of signing in.
+    pub fn two_factor_setup(&self, user: Uuid) -> Result<()> {
+        self.two_factor_setup.take(user)
+    }
+
+    /// Only failures should count towards the limit.
+    pub fn two_factor_succeeded(&self, user: Uuid) {
+        self.two_factor.give_back(&user);
+    }
+
     /// Every app that shares a server with this person hears of a new name or
     /// picture.
     pub fn profile_change(&self, user: Uuid) -> Result<()> {
         self.profiles.take(user)
+    }
+
+    pub fn theme(&self, user: Uuid) -> Result<()> {
+        self.themes.take(user)
     }
 
     pub fn request(&self, user: Uuid) -> Result<()> {
@@ -150,6 +191,15 @@ impl Limits {
 
     pub fn reaction(&self, user: Uuid) -> Result<()> {
         self.reactions.take(user)
+    }
+
+    pub fn typing(&self, session: Uuid) -> Result<()> {
+        self.typing.take(session)
+    }
+
+    /// Every app that shares a server with this person hears of it.
+    pub fn activity(&self, session: Uuid) -> Result<()> {
+        self.activity.take(session)
     }
 
     pub fn search(&self, user: Uuid) -> Result<()> {
@@ -190,6 +240,10 @@ impl Limits {
     /// For messages that make others in a whisper group do work.
     pub fn whisper_change(&self, session: Uuid) -> Result<()> {
         self.whisper_changes.take(session)
+    }
+
+    pub fn talking(&self, session: Uuid) -> Result<()> {
+        self.talking.take(session)
     }
 
     /// Counts the bytes before they arrive, for the person and for the whole server.

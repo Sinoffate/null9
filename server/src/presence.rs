@@ -15,11 +15,13 @@ use uuid::Uuid;
 use crate::{
     App,
     access::Access,
+    activity::Activities,
     calls,
     error::Result,
     keys,
     media::{Media, Rooms},
-    temporary,
+    talking::Talkers,
+    temporary, voice_state,
 };
 
 const EVERY: Duration = Duration::from_secs(1);
@@ -30,18 +32,37 @@ const FAILURES_ALLOWED: u32 = 10;
 /// Every server that has someone online or in a call.
 pub type Everywhere = HashMap<Uuid, Arc<Present>>;
 pub type Calls = BTreeMap<Uuid, BTreeMap<Uuid, InCall>>;
+/// By channel and stream.
+pub type Streams = BTreeMap<Uuid, BTreeMap<Uuid, Streaming>>;
 
 /// One person in a call, whichever device they use.
 #[derive(Clone, Default, PartialEq, Serialize)]
 pub struct InCall {
     sharing_screen: bool,
-    /// By a moderator. The server does not know who muted themselves.
+    /// By a moderator.
     muted: bool,
+    /// By themselves, on every device that they are in the call with. Their apps say so.
+    #[serde(skip_serializing_if = "is_false")]
+    self_muted: bool,
+    /// The same for hearing nothing of the call.
+    #[serde(skip_serializing_if = "is_false")]
+    deafened: bool,
     /// They may not be in the call any more, but may still hear it.
     being_removed: bool,
     /// The groups of the shares that others can ask to watch, one for each device.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     watch_groups: BTreeSet<Uuid>,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
+/// What an app needs to ask to watch a stream.
+#[derive(Clone, PartialEq, Serialize)]
+pub struct Streaming {
+    user_id: Uuid,
+    watch_group: Uuid,
 }
 
 /// Who is present in one server.
@@ -50,14 +71,41 @@ pub struct Present {
     online: BTreeSet<Uuid>,
     /// The people in each voice channel.
     calls: Calls,
+    /// The streams that can be watched now, in the call or not.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    streams: Streams,
+    /// What people play, if they want others to know. Only of those who are online.
+    #[serde(skip_serializing_if = "Activities::is_empty")]
+    activities: Activities,
 }
 
 impl Present {
     /// Without the channels that this person cannot see.
     pub fn seen_by(&self, access: &Access) -> Self {
-        let calls = self.calls.iter().filter(|(id, _)| access.can_view(**id));
-        Self { online: self.online.clone(), calls: calls.map(|(k, v)| (*k, v.clone())).collect() }
+        Self {
+            online: self.online.clone(),
+            calls: visible(&self.calls, access),
+            streams: visible(&self.streams, access),
+            activities: self.activities.clone(),
+        }
     }
+
+    /// Those in `talking`, by channel and user, whom the others in a call can hear.
+    pub fn talkers(&self, talking: &HashSet<(Uuid, Uuid)>) -> Talkers {
+        let mut talkers = Talkers::new();
+        for (channel, user) in talking {
+            let person = self.calls.get(channel).and_then(|people| people.get(user));
+            if person.is_some_and(|person| !person.muted && !person.being_removed) {
+                talkers.entry(*channel).or_default().insert(*user);
+            }
+        }
+        talkers
+    }
+}
+
+fn visible<T: Clone>(channels: &BTreeMap<Uuid, T>, access: &Access) -> BTreeMap<Uuid, T> {
+    let seen = channels.iter().filter(|(id, _)| access.can_view(**id));
+    seen.map(|(id, what)| (*id, what.clone())).collect()
 }
 
 /// Keeps `app.presence` up to date, and calls in line with permissions, for ever.
@@ -110,14 +158,20 @@ pub async fn watch(app: App) {
                 }
             }
         }
-        let calls = list(&rooms, &removing, &app.keys, failures);
+        app.talking.set_devices(&rooms.in_calls);
+        let calls = list(&rooms, &removing, &app.keys, &app.voice_states, failures);
         let online = app.connections.people();
         if online.is_empty() {
             // Nobody to tell, so leave the database alone.
             app.presence.send_replace(Arc::default());
             continue;
         }
-        match find(&app, &online, &calls).await {
+        let mut streams = Streams::new();
+        for (channel, stream, user_id, watch_group) in app.keys.running_streams() {
+            let running = streams.entry(channel).or_default();
+            running.insert(stream, Streaming { user_id, watch_group });
+        }
+        match find(&app, &online, &calls, &streams).await {
             Ok(now) => {
                 database_failed = false;
                 publish(&app, now);
@@ -168,15 +222,24 @@ fn list(
     rooms: &Rooms,
     removing: &HashSet<(Uuid, Uuid)>,
     keys: &keys::Calls,
+    voice_states: &voice_state::Said,
     failures: u32,
 ) -> Calls {
     let mut calls = Calls::new();
     for device in &rooms.in_calls {
-        let Some((user, _)) = device.owner() else { continue };
+        let Some((user, session)) = device.owner() else { continue };
         // After a while without news, only those who have to go still matter.
         if failures < FAILURES_ALLOWED || removing.contains(&(device.channel_id, user)) {
             let people = calls.entry(device.channel_id).or_default();
-            people.entry(user).or_default().sharing_screen |= device.sharing_screen;
+            let closed = voice_states.of(session, device.channel_id);
+            let person = people.entry(user).or_insert(InCall {
+                self_muted: true,
+                deafened: true,
+                ..InCall::default()
+            });
+            person.sharing_screen |= device.sharing_screen;
+            person.self_muted &= closed.muted;
+            person.deafened &= closed.deafened;
         }
     }
     for share in &rooms.sharing {
@@ -201,20 +264,30 @@ fn list(
     calls
 }
 
-async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid, Present>> {
+async fn find(
+    app: &App,
+    online: &[Uuid],
+    calls: &Calls,
+    streams: &Streams,
+) -> Result<HashMap<Uuid, Present>> {
     let mut found = HashMap::<Uuid, Present>::new();
+    let activities = app.activities.now();
     let members: Vec<(Uuid, Uuid)> =
         sqlx::query_as("SELECT server_id, user_id FROM members WHERE user_id = ANY($1)")
             .bind(online)
             .fetch_all(&app.db)
             .await?;
     for (server, user) in members {
-        found.entry(server).or_default().online.insert(user);
+        let present = found.entry(server).or_default();
+        present.online.insert(user);
+        if let Some(activity) = activities.get(&user) {
+            present.activities.insert(user, Arc::clone(activity));
+        }
     }
-    if !calls.is_empty() {
+    if !calls.is_empty() || !streams.is_empty() {
         let channels: Vec<(Uuid, Uuid)> =
             sqlx::query_as("SELECT server_id, id FROM channels WHERE id = ANY($1)")
-                .bind(calls.keys().copied().collect::<Vec<_>>())
+                .bind(calls.keys().chain(streams.keys()).copied().collect::<Vec<_>>())
                 .fetch_all(&app.db)
                 .await?;
         let muted: HashSet<(Uuid, Uuid)> = sqlx::query_as(
@@ -227,11 +300,15 @@ async fn find(app: &App, online: &[Uuid], calls: &Calls) -> Result<HashMap<Uuid,
         .into_iter()
         .collect();
         for (server, channel) in channels {
-            let mut people = calls[&channel].clone();
+            let present = found.entry(server).or_default();
+            if let Some(running) = streams.get(&channel) {
+                present.streams.insert(channel, running.clone());
+            }
+            let Some(mut people) = calls.get(&channel).cloned() else { continue };
             for (user, in_call) in &mut people {
                 in_call.muted = muted.contains(&(channel, *user));
             }
-            found.entry(server).or_default().calls.insert(channel, people);
+            present.calls.insert(channel, people);
         }
     }
     Ok(found)

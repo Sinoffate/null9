@@ -211,6 +211,7 @@ void main() {
       away: (const Away(channelId: 'c1', minutes: 20),),
     );
     await api.updateServer('s1', away: (null,));
+    await api.updateServer('s1', maxViewers: 0);
     expect(requests.map((one) => (one.$1, one.$2)).toSet(), {
       ('PATCH', '/servers/s1'),
     });
@@ -223,6 +224,7 @@ void main() {
         'away': {'channel_id': 'c1', 'minutes': 20},
       },
       {'away': null},
+      {'max_viewers': 0},
     ]);
   });
 

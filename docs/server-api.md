@@ -10,7 +10,7 @@ How apps talk to the Null9 server. The code is in `server/`.
   it on the WebSocket request too.
 - Something the person may not see answers `404`, exactly as if it did not exist.
 - A request body can be up to 64 KB, except when uploading a file or a
-  [picture](#profiles), or [testing the upload](#testing-the-upload).
+  [picture](#profiles) or a [theme](#themes), or [testing the upload](#testing-the-upload).
 
 Errors look like this. `message` is written for people. Check `code`, not the
 wording:
@@ -27,6 +27,7 @@ wording:
 | 404 | `not_found` | Does not exist, or the person may not see it |
 | 409 | `conflict` | Clashes with how things are now, such as a taken username |
 | 410 | `gone` | A shared file has been lost from the disk, such as after restoring a backup |
+| 403 | `two_factor_needed`, `two_factor_wrong`, `security_key_wrong` | See [two-factor sign-in](#two-factor-sign-in) |
 | 429 | `too_many_requests` | Slow down, then try again |
 | 503 | `unavailable` | Busy, or a part such as calls is not set up |
 
@@ -54,9 +55,9 @@ wording:
 | --- | --- | --- |
 | `POST /setup` | `code`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
 | `POST /register` | `invite`, `username`, `password`, `display_name`?, `device_name`? | `201`, `account` and `token` |
-| `POST /sign-in` | `username`, `password`, `device_name`? | `account` and `token` |
+| `POST /sign-in` | `username`, `password`, `device_name`?, [`code` or `security_key`](#two-factor-sign-in)? | `account` and `token` |
 | `POST /sign-out` | | `204` |
-| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture` |
+| `GET /me` | | The account: `id`, `username`, `display_name`, `is_admin`, `about`, `picture`, `join_sound` |
 | `PATCH /me` | `display_name`?, `about`? | The account |
 | `GET /version` | | `version`, such as `0.3.0`, and `released`. Needs `is_admin` |
 | `PUT /me/password` | `current`, `new` | `204`. Signs out every other device |
@@ -78,6 +79,71 @@ wording:
 - `released` is false for a build from before the release of `version`, such as a test
   build. A server from before `GET /version` answers `404`.
 
+### Two-factor sign-in
+
+A person can add a second step to signing in: a code from any authenticator app that follows
+TOTP ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)), [security keys](#security-keys), or
+both. Then any one of them will do.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /me/two-factor` | | `is_available`, `is_on`, `has_app`, `recovery_codes_left`, `are_security_keys_available`, `security_keys` |
+| `POST /me/two-factor` | `password`, proof | `key`, in base32 |
+| `POST /me/two-factor/confirm` | `code`, `sign_out_others`? (`false`) | `recovery_codes`. Turns it on |
+| `POST /me/two-factor/recovery-codes` | `password`, proof | `recovery_codes`. The earlier ones stop working |
+| `POST /me/two-factor/off` | `password`, proof | `204`. Removes every kind of second step |
+| `POST /me/two-factor/app/remove` | `password`, proof | `204`. Leaves security keys on |
+| `POST /me/two-factor/security-keys` | `password`, proof | `challenge_id` and `publicKey` |
+| `POST /me/two-factor/security-keys/confirm` | `challenge_id`, `credential`, `name`, `sign_out_others`? (`false`) | `recovery_codes`. Adds the key |
+| `POST /me/two-factor/security-keys/{key}/remove` | `password`, proof | `204` |
+
+- **Proof** is a `code` or a `security_key`, for an account that has a second step already.
+- **Signing in:** the right password without proof answers `403` with `two_factor_needed`.
+  The `error` then has `second_step`: `has_app`, and `security_key`, which is `null` or what a
+  [security key](#security-keys) has to sign. Send all of it again with the proof. A wrong or
+  used code answers `two_factor_wrong`, and a wrong key `security_key_wrong`. A wrong password
+  answers `401` as always, so nobody learns from it that there is a second step. The changes
+  above ask in the same way.
+- `is_on` says whether there is any kind of second step, and `has_app` whether there is an
+  authenticator app. Removing the last kind also removes the recovery codes.
+- `recovery_codes` is empty when a kind is added to an account that has another. The codes it
+  has stay good.
+- **Turning it on:** the app shows the key as a QR code of
+  `otpauth://totp/Null9:<username>%40<address>?secret=<key>&issuer=Null9&algorithm=SHA1&digits=6&period=30`
+  and as text. Nothing changes until `confirm` gets a code. Starting again replaces the key.
+- There are 8 recovery codes, and each works once wherever a `code` is asked for, apart from
+  `confirm`. They are shown only in that answer. Capitals, spaces and dashes make no difference.
+- A code works once. The one before and the one after the current code count too, for clocks
+  that are a little off.
+- Wrong codes are limited for each account, from all addresses together: 10 at once, then one
+  every 5 minutes. After that, even the right one answers `429`. Recovery codes are limited
+  only with the other sign-ins from an address.
+- `is_available` is `false` without `NULL9_TWO_FACTOR_KEY`. Then turning it on answers `503`,
+  and so do codes from an app that was added before. Recovery codes still work.
+- A server from before this answers `404`. One from before security keys leaves out `has_app`,
+  `are_security_keys_available`, `security_keys` and `second_step`.
+
+#### Security keys
+
+These are FIDO2 keys, such as a YubiKey. `publicKey` and `credential` have the JSON form of
+[WebAuthn](https://www.w3.org/TR/webauthn-3/), with bytes in base64url. `security_key` has the
+`challenge_id` and the `credential`.
+
+- **The app must use the host that it is connected to as the RP ID,** over HTTPS with a valid
+  certificate. It must never take the one in `publicKey`, and stops if the two differ. In a
+  browser, the browser sees to that. Here only the app can, or a harmful server could pass on
+  what another server asks and sign in there.
+- The server's own name is in `NULL9_DOMAIN`. Keys stop working when it changes, and don't work
+  through another name or an IP address. People then need another second step or a recovery code.
+- A challenge is for one account and one purpose. It ends with the first answer, after
+  5 minutes, or when the server restarts. For a change, it is also for one session.
+- `security_keys` has the `id`, `name`, `created_at` and `last_used_at` of each, up to 10. A name
+  has 1 to 60 characters.
+- Wrong answers do not count towards the limit for codes, because nobody can guess one. The
+  limits for each address and session still hold.
+- `are_security_keys_available` is `false` without `NULL9_DOMAIN`. Then adding one or using one
+  answers `503`, and `second_step` does not ask for one.
+
 ### Profiles
 
 | Request | Body | Answer |
@@ -86,6 +152,9 @@ wording:
 | `GET /pictures/{picture}` | | The picture |
 | `PUT /me/picture` | The picture itself, not JSON | The account |
 | `DELETE /me/picture` | | The account |
+| `GET /join-sounds/{sound}` | | The [join sound](#join-sounds) |
+| `PUT /me/join-sound` | The samples themselves, not JSON | The account |
+| `DELETE /me/join-sound` | | The account |
 
 Only the person and people who share a server with them get a profile or a picture. For
 everyone else, neither exists.
@@ -101,7 +170,7 @@ everyone else, neither exists.
 - It never decodes a picture. An app must check one in the same way before it does, because
   a server may not have. If the check fails, or the picture turns out to be damaged, it
   shows the person's first letter.
-- A new name, text or picture counts towards one limit: 10 at once, then one a minute.
+- A new name, text, picture or join sound counts towards one limit: 10 at once, then one a minute.
 - A picture proves nothing about who someone is, because anyone can copy one. Apps leave
   them out where people check each other's devices, and show the username in a profile.
 
@@ -112,13 +181,33 @@ everyone else, neither exists.
 | Parts, in this order | `IHDR`, one or more `IDAT`, `IEND` | `IHDR`, `acTL`, and for each frame `fcTL` and its `IDAT` (first frame) or `fdAT`, then `IEND` |
 | Frames | | 2 to 100, each for at least 40 ms. The first covers the whole picture |
 
+### Join sounds
+
+A sound of up to 10 seconds that everyone in a voice channel hears when the person joins, and
+they do too. Each app in the call loads it and plays it for itself, so it is not part of the
+call. Like a picture, the server can read it.
+
+- It is one channel of signed 16-bit samples, the low byte first, 48,000 a second, with
+  nothing around them. So it has an even number of bytes, from 2 to 960,000. Send
+  `Content-Length`. The app makes that from the file that someone picks.
+- `join_sound` in the account and in the list of members is an id, or `null` without one. A
+  new sound has a new id, and the old id stops working. `member_updated` announces a change.
+- Only the person and people who share a server with them can load it.
+- An app must check the size itself, and hold back a sound that is too loud, because neither
+  is certain.
+- **Turning one off:** `PUT /servers/{server}/members/{user}/join-sound/off` turns off someone's
+  sound on one server, also one that they choose later, and `DELETE` allows it again. It takes
+  `mute_members` for the whole server and ranking above them. `join_sound` in the list of
+  members is `null` meanwhile. `join_sound_off` there is `true` only for the person and for
+  people with `mute_members`. Leaving the server ends it.
+
 ### Deleting an account
 
 `POST /me/delete` ends the account at once and cannot be undone. A wrong password answers
 `403`. The answer is `409` while the person owns a server, and for the last account with
 `is_admin`. If no answer arrives, the account may be gone: signing in shows which.
 
-- The username, display name, profile, picture, password hash, sessions, memberships and invites go before
+- The username, display name, profile, picture, join sound, password hash, two-factor sign-in, sessions, memberships and invites go before
   the answer. Their live connections close with `4002`, and calls go on without them, with
   new keys. Someone else can take the username.
 - The server then erases messages, files and reactions, a few hundred at a time. A deleted
@@ -144,6 +233,7 @@ everyone else, neither exists.
 | `PUT /servers/{server}/owner` | `user_id` | Being the owner |
 | `GET /servers/{server}/members?after=` | | Membership |
 | `DELETE /servers/{server}/members/{user}` | | `kick_members`, or yourself to leave |
+| `PUT`, `DELETE /servers/{server}/members/{user}/join-sound/off` | | `mute_members` |
 | `GET /servers/{server}/bans` | | `ban_members` |
 | `PUT /servers/{server}/bans/{user}` | `reason`? | `ban_members` |
 | `DELETE /servers/{server}/bans/{user}` | | `ban_members` |
@@ -160,7 +250,7 @@ everyone else, neither exists.
 `owner_id`, `seq`, `screen_limits`, `threads`, the caller's `permissions` and `timed_out_until`, `roles`, channel `groups`, and the
 `channels` and [`spacers`](#spacers) they can see. `max_file_bytes` is the largest file that can be shared, or
 `null` when file sharing is off. `away` is the [away channel](#away-channel). Each channel has `name`, `topic`, `group_id`, `position`,
-`kind`, `emoji`, `color`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
+`kind`, `emoji`, `color`, `sound`, `follows_group`, `permissions`, `read_seq`, `unread` and `mentions`. `muted` and
 `removed` say whether a moderator has [muted the caller or taken them out](#moderating-a-call) there. A group has
 the caller's `permissions` in it too, and is left out when they can neither see a channel in it nor
 manage it. The
@@ -200,6 +290,31 @@ leave, and delete their own messages.
 - `GET /servers/{server}` has `timed_out_until` for the caller, or `null`. No live event
   announces that the time is up, so the app loads the server again at that moment.
 
+### Themes
+
+People share looks for the app with everyone on a server.
+
+| Request | Body | Answer |
+| --- | --- | --- |
+| `GET /servers/{server}/themes` | | The themes, the newest first: `id`, `name`, `size` in bytes, `shared_by`, `created_at` |
+| `POST /servers/{server}/themes` | The [theme file](../app/README.md#theme-files) itself | The theme, as in the list |
+| `GET /servers/{server}/themes/{theme}` | | The file, as it was sent |
+| `DELETE /servers/{server}/themes/{theme}` | | |
+
+- Every member can load them. Sharing takes `send_messages` and `attach_files` for the whole
+  server. Whoever shared a theme can take it out, and so can anyone with `manage_messages`.
+- A file can have up to 1,000,000 bytes with a picture, and 65,536 without. Send
+  `Content-Length`.
+- The server refuses a file with any part it does not know. Colors are codes such as
+  `#0d2b2f`, and choices are single words of lower-case letters. A theme can't hold an address.
+- A picture is part of the file, in base64, and only in version 3. It is a PNG with 8 bits
+  each of red, green and blue, not interlaced, with 1 to 1600 pixels on each side. Its parts
+  are `IHDR`, one or more `IDAT`, and `IEND`. The server checks that and never decodes it.
+- An app must check a theme in the same way before it uses it, because a server may not have.
+- There can be 100 themes in a server, and 10 from one person. Someone can share 10 at once,
+  then one a minute.
+- No live event announces a change. Load the list when someone opens it.
+
 ### The log
 
 The log says who did what, to whom and when. It covers moderation, and changes to roles,
@@ -216,19 +331,21 @@ was done by someone who has deleted their account since. A role, channel or grou
 | `action` | `details` |
 | --- | --- |
 | `member_kicked`, `member_unbanned`, `timeout_ended`, `owner_changed` | |
+| `join_sound_turned_off`, `join_sound_allowed` | |
 | `member_banned` | `reason` |
 | `timeout_given` | `minutes`, `reason` |
 | `member_muted`, `member_unmuted`, `member_taken_out`, `member_let_in` | |
 | `member_moved_out`, `member_moved_in` | None. A move adds both, one for each channel |
 | `message_deleted` | None. Only when someone deletes another person's message |
 | `reaction_removed` | None. Only when someone removes another person's reaction |
+| `theme_removed` | None. Only when someone takes out another person's theme |
 | `role_created`, `role_deleted` | `name`, `permissions` |
 | `role_updated` | Changed: `name`, `position`, `permissions`, `color` |
 | `role_given`, `role_taken` | `name`. Also `invite_id` when an invite gave it, and `actor_id` is then who made the invite |
 | `role_withheld` | `name`, `invite_id`. Someone joined, but the invite could no longer give its role. `actor_id` is `null` |
 | `override_changed` | Changed: `allow`, `deny` |
 | `channel_created` | `name`, `kind`. Also `temporary` for a temporary channel |
-| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `follows_group`, `max_people` |
+| `channel_updated` | Changed: `name`, `topic`, `emoji`, `color`, `moved`, `follows_group`, `sound_mode`, `sound_kbps`, `max_people` |
 | `group_updated` | Changed: `name` |
 | `channel_deleted`, `group_created`, `group_deleted` | `name`. When the server deletes an empty temporary channel, `by_server` is true |
 | `spacer_created`, `spacer_deleted` | `style`, `text` |
@@ -288,8 +405,8 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 | Request | Body | Needs |
 | --- | --- | --- |
-| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
-| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
+| `POST /servers/{server}/channels` | `name`, `kind`, `topic`?, `group_id`?, `overrides`?, `follows_group`?, `sound`? | `manage_channels` in the group, if there is one. Overrides also need `manage_roles` |
+| `PATCH /channels/{channel}` | `name`?, `topic`?, `group_id`?, `after`?, `follows_group`?, `emoji`?, `color`?, `sound`? | `manage_channels`, also in a new group. Changing `follows_group` needs `manage_roles` too, and turning it on needs `manage_channels` in the group |
 | `DELETE /channels/{channel}` | | `manage_channels` |
 | `GET /channels/{channel}/people` | | `view_channel` |
 | `POST /servers/{server}/groups` | `name` | `manage_channels` |
@@ -297,6 +414,12 @@ Everything else here needs `manage_roles`. Permissions are lists of names:
 
 - `kind` is `text` for messages, or `voice` for calls and screen shares. A channel keeps
   its kind. A new server starts with one of each.
+- `sound` says how apps send voices in a voice channel: `{ "mode": "voice", "kbps": 96 }`,
+  which is also what a new channel gets. `mode` is `voice` or `music`, and `kbps` is from 32
+  to 256, for each person who talks. Always send both. Apps use Opus for both modes, and
+  keep to a constant bitrate ([voice settings](voice-settings.md)). A change counts at once,
+  also in a call. Text channels have a `sound` that means nothing, and setting it answers
+  `400`. So does choosing one for a new temporary channel.
 - Managing a group takes seeing it, with one exception: someone whose roles leave out
   `view_channel` can still rename and delete groups and add channels, unless the group's
   own overrides keep them out. They cannot see or change its overrides.
@@ -518,6 +641,7 @@ time, because saying it only sometimes would give a hidden channel away.
     one whose device signed out, or has had no
     [watch group](call-key-messages.md#watching-a-share) in that channel for a minute. Apps
     hear of the end with `message_updated`.
+  - The answer to `POST` also has the `server_key` for that watch group.
   - `GET` lists the `running` streams and those that `ended`, the newest first, in the
     channels that the person can see. Page with the `seq` of the last one in `ended`.
   - Deleting the message of a running stream answers `409`.
@@ -647,10 +771,11 @@ see inside encrypted video. Setting `screen_limits` replaces all three.
 
 `POST /channels/{channel}/share` lets the device send its screen from a separate program,
 as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It returns `url`,
-`room` and `token`.
+`room`, `token` and `screen_limits`.
 
 - It needs `connect` and `share_screen`, or it answers `403`. It answers `409` unless this
-  device is in the call and has its keys.
+  device is in the call and has its keys, or has the watch group of a
+  [stream](streams.md) that needs no call.
 - The token lasts 5 minutes and allows sending `screen_share` only. It does not allow
   hearing or seeing anyone.
 - With `?sound=true` it also allows `screen_share_audio`, if the person has `speak`. Without
@@ -659,6 +784,18 @@ as [call-keys.md](call-keys.md#sharing-from-a-separate-part) describes. It retur
   token to go on with the picture.
 - Its identity is `<user id>:<session id>:share`, and it has no name.
 - In `presence` it counts as its device sharing, and never as someone in the call.
+
+`POST /channels/{channel}/share-voice` lets a device send the voice of its owner to those who
+watch what it shares, as [watch-keys.md](watch-keys.md#the-voice-of-the-sharer) describes. It
+has no body, and returns `url`, `room` and `token`.
+
+- It needs `connect`, `share_screen` and `speak`, or it answers `403`. It answers `409` unless
+  this device has the watch group of a share in that channel, in the call or not.
+- The token lasts 5 minutes and allows sending `screen_share_audio` only. It does not allow
+  hearing or seeing anyone.
+- Its identity is `<user id>:<session id>:voice:share`, and it has no name.
+- It never shows in `presence`. The connection ends with the share, and when the person may not
+  speak any more.
 
 `POST /channels/{channel}/watch` lets a device receive a share without being in the call, as
 [watch-keys.md](watch-keys.md) describes. It has no body, and returns `url`, `room` and
@@ -686,7 +823,9 @@ call with what they may do now:
 - Someone who lost `speak` or `share_screen` stays, but their microphone or screen stops.
   LiveKit tells the app about its new permissions. Getting one back works the same way.
 - A share from a separate program ends with its device's place in the call, whatever the
-  reason. It also ends when its owner loses `share_screen`, or when it may do anything
+  reason, or with the watch group of its stream if that needs no call. After a restart of
+  the Null9 server, a stream that was running has 30 seconds to start a new group. A share
+  also ends when its owner loses `share_screen`, or when it may do anything
   other than what its token allowed. Its rights are never changed.
 - Someone who only watches is disconnected when they leave the watch group, lose `connect` or
   `view_channel`, or could do anything other than receive. After a restart of the Null9
@@ -724,7 +863,8 @@ They hold for every device of that person, and for the one voice channel.
   `whisper` in every channel of the server. It lasts until a
   moderator ends it, also after leaving the call or the server.
 - **Removal.** Disconnects the person and takes away `connect`. It lasts until a moderator
-  lets them back in, or the call has been empty for 30 seconds. No live update tells them
+  lets them back in, or the call has been empty for 30 seconds with nobody else streaming
+  in that channel. No live update tells them
   that the call is over.
 - **Move.** Works only if the person is in the call and may `connect` to the other
   channel. The server disconnects them, and their app joins the other call. They may go
@@ -756,8 +896,8 @@ never learns who talks or whether someone is at their computer:
   It says why, and offers the way back.
 - It moves only its own device, never the person's other ones. There is no request to move
   someone for being away, and no `call_moved` arrives, so that one always means a moderator.
-- It stays where it is while it shares a screen, when the person lacks `connect` in the away
-  channel, or when the call is in another server.
+- It stays where it is while it shares a screen or streams one, when the person lacks
+  `connect` in the away channel, or when the call is in another server.
 
 `GET /servers/{server}` gives `away` in the same form, or `null` when it is off. It is also
 `null` for someone who cannot see the channel. Deleting the channel turns this off. The owner
@@ -810,6 +950,8 @@ start from now. The server then sends:
 | `joined` | The person joined `server_id` | Load it |
 | `removed` | They left, or it was deleted | Forget it |
 | `presence` | Who is `online` and in `calls` in `server_id` | Replace what it showed before |
+| `talking` | Who is talking in the calls in `server_id` | Replace what it showed before. See [Talking](#talking) |
+| `typing` | `user_id` is typing in `channel_id`, or stopped | See [Who is typing](#who-is-typing) |
 | `channel_read` | Another device read `channel_id` up to `seq` | Update its unread marks |
 | `thread_read` | Another device read the thread `root_id` up to `seq` | The same |
 | `thread_followed` | `following` changed for the thread `root_id` | Add or remove it |
@@ -823,7 +965,7 @@ start from now. The server then sends:
 | --- | --- | --- |
 | `message_created`, `message_updated` | `message` as it is now | Show it. A deleted one has `deleted` set |
 | `member_joined`, `member_left` | `user_id` | Update the member list |
-| `member_updated` | `user_id` | They have a new display name, picture or `about`. Load the members again, and their profile if it is open |
+| `member_updated` | `user_id` | They have a new display name, picture, join sound or `about`. Load the members again, and their profile if it is open |
 | `server_updated`, `channels_changed`, `access_changed` | | Load the server again |
 
 - After losing the connection, connect again with the stored cursors. Nothing is
@@ -844,7 +986,9 @@ start from now. The server then sends:
   "type": "presence",
   "server_id": "<server id>",
   "online": ["<user id>"],
-  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "watch_groups": ["<group id>"] } } }
+  "calls": { "<channel id>": { "<user id>": { "sharing_screen": true, "muted": false, "being_removed": false, "watch_groups": ["<group id>"] } } },
+  "streams": { "<channel id>": { "<stream id>": { "user_id": "<user id>", "watch_group": "<group id>" } } },
+  "activities": { "<user id>": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } }
 }
 ```
 
@@ -856,7 +1000,13 @@ start from now. The server then sends:
   watches and so nothing is sent.
 - `watch_groups` has the group of each share that others can ask to watch. It is left out
   when there is none. It says nothing about who watches.
-- `muted` means muted by a moderator. The server does not know who muted themselves.
+- `streams` has the streams that others can ask to watch, whether the person is in the call or
+  not. It is left out when there are none. Only `calls` says who is in the call.
+- `activities` has [what people play](#what-someone-plays), if they want others to know. It is
+  left out when there is none.
+- `muted` means muted by a moderator.
+- `self_muted` and `deafened` are there, and `true`, while the person closed their own
+  microphone, or hears nothing of the call. See [Muted and deafened](#muted-and-deafened).
 - `being_removed` means that the person has a device that may not be in the call any more,
   but may still hear it: the media server has not disconnected it, or the call's keys have
   not changed yet. This normally lasts a second or two. It lasts longer when the media
@@ -868,6 +1018,65 @@ start from now. The server then sends:
   app shows who can listen from the call's own member list, as in
   [call-keys.md](call-keys.md).
 
+### Muted and deafened
+
+While a device is in a call, its app says over the same connection what the person closed:
+
+```json
+{ "type": "voice_state", "channel_id": "<channel id>", "muted": true, "deafened": false }
+```
+
+- Send it on joining, with every change, and again after every `ready`. Send it with both set
+  to `false` on leaving. The server keeps only the last one from each device.
+- Someone who is deafened is muted too. Someone who may not speak counts as muted. A microphone
+  that push to talk or voice activation closes does not.
+- The server passes it on in `presence` to everyone who can see the channel, for as long as
+  this connection lasts and the device is in that call. Someone in the call on several devices
+  is muted, or deafened, only if they are on all of them.
+- During a call, see by yourself whose microphone is closed, and show someone as deafened only
+  if it is.
+- The server keeps this in memory only. It is never stored or logged. Any app can claim it, so
+  it does not prove that someone hears nothing.
+
+### What someone plays
+
+If the person turned this on, their app says over the same connection which game they play:
+
+```json
+{ "type": "activity", "activity": { "name": "Hollow Hills", "details": "Ranked", "state": "In the lobby", "party": [2, 4], "since": 1767000000 } }
+```
+
+- Send it when it changes and after every `ready`, at most every 4 seconds. Send it with
+  `activity` set to `null` when they stop, or turn this off. That always counts, however often
+  something was sent before.
+- `since` is when they started, in seconds since 1970. `party` is how many are in their group and
+  how many fit, up to 100,000. `details`, `state` and `party` can be left out.
+- Each text is one line of at most 128 characters, with the same rules as a display name. If one
+  breaks them, the server shows nothing for that device. A `party` that makes no sense is left out.
+- Everyone who shares a server with the person gets it in `presence`, for as long as this device is
+  connected. If several devices say something, the newest counts.
+- The server keeps this in memory only. It is never stored or logged.
+- Any app can claim any game. Show it as plain text, and never where people check who someone is.
+
+### Who is typing
+
+While someone writes, their app sends this over the same connection:
+
+```json
+{ "type": "typing", "channel_id": "<channel id>", "root_id": "<message id>", "typing": true }
+```
+
+- `root_id` is the message that started a thread, and is left out for the channel itself.
+- Send it when they start, and again at most every 4 seconds while they go on. Send it once
+  with `typing` set to `false` when they send the message, empty the box or go elsewhere.
+- Never send anything about the text, not even its length.
+- Send nothing if the person turned this off. Null9's app has a switch for it, for each device.
+- The server passes it on, with their `user_id`, to everyone else who can see the channel. It
+  keeps and logs nothing.
+- It needs `send_messages`. In a voice channel it works only with the `root_id` of a stream,
+  for its chat. Anything else is ignored without an answer.
+- Stop showing someone after 8 seconds without news, or when their message arrives.
+
 | Close code | Meaning |
 | --- | --- |
 | 1012 | The server is restarting. Connect again |
@@ -875,6 +1084,40 @@ start from now. The server then sends:
 | 4000 | The first message was not a valid `resume` |
 | 4001 | The session has ended. Sign in again |
 | 4002 | The account was deleted |
+
+### Talking
+
+While a device is in a call, its app says over the same connection when the others in that
+call start and stop hearing its microphone:
+
+```json
+{ "type": "talking", "channel_id": "<channel id>", "talking": true }
+```
+
+- Say it again every few seconds for as long as it goes on. The server forgets it after 10
+  seconds, when the live connection ends, and once the device is no longer in the call.
+- The server ignores it from a device that is not in that call, and shows nothing for someone
+  who is muted by a moderator or being removed. There is no answer. Someone who says it more
+  than 5 times a second for long is not heard.
+- Never say it about a whisper, or while the microphone is muted or closed. It says nothing
+  about loudness.
+
+The server tells everyone who can see the channel, in the call or not:
+
+```json
+{
+  "type": "talking",
+  "server_id": "<server id>",
+  "channels": { "<channel id>": ["<user id>"] }
+}
+```
+
+- It always holds everyone who is talking in that server, at most 4 times a second, and only
+  when something changed. Channels that the person cannot see are left out.
+- After `ready`, take nobody to be talking until the first one arrives. While nobody talks,
+  none arrives.
+- For the call that the app is in, use its own measurement instead.
+- The server keeps this in memory only. It is never stored or logged.
 
 ## Limits
 
@@ -888,6 +1131,8 @@ start from now. The server then sends:
 | New display names by one person | 10, then 1 a minute |
 | Messages and edits by one person | 20, then 2 a second |
 | Reactions added or removed by one person | 20, then 1 a second |
+| News about typing from one device | 10, then 1 a second |
+| News about games from one device | 5, then 1 every 4 seconds |
 | Searches by one person | 10, then 1 a second |
 | Files announced by one person | 50, then 1 a second |
 | Temporary channels made or changed by one person | 10, then 1 a minute |
@@ -920,6 +1165,8 @@ Put HTTPS in front of it: it speaks plain HTTP only.
 | `NULL9_HOST_NAME` | Who runs the server, up to 60 characters. **Anyone can read it** |
 | `NULL9_HOST_CONTACT` | How to reach them, up to 200 characters. **Anyone can read it** |
 | `NULL9_SETUP_CODE` | A random code of 16 characters or more, which the app asks for to make the first account. Without it, only `create-admin` can make that |
+| `NULL9_TWO_FACTOR_KEY` | 64 random hexadecimal digits, such as from `openssl rand -hex 32`. Encrypts the keys of authenticator apps in the database. Without it, nobody can turn on two-factor sign-in. After a change, people who have it need a recovery code |
+| `NULL9_DOMAIN` | The domain name at which apps find this server, such as `voice.example`. [Security keys](#security-keys) are bound to it. Without it, nobody can use one |
 | `NULL9_YOUNGEST_AGE` | The youngest age that the app states, from 1 to 99. 16 unless set |
 | `NULL9_PRIVACY_URL` | Web address of the host's privacy notice, starting with `https://` |
 | `LIVEKIT_PUBLIC_URL` | Where apps reach LiveKit, such as `wss://voice.example` |
@@ -944,9 +1191,13 @@ servers. The first two read the password from standard input:
 ```sh
 null9-server create-admin ann
 null9-server reset-password ann
+null9-server turn-off-two-factor ann
 null9-server delete-account ann --give-servers-to ben
 null9-server healthcheck
 ```
+
+`reset-password` leaves two-factor sign-in on. `turn-off-two-factor` is for someone who has lost
+their authenticator app or security keys, and their recovery codes.
 
 `delete-account` shows what will go and reads the username once more to confirm. Without
 `--give-servers-to`, it refuses while the person owns a server. The new owner must be a

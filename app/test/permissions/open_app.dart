@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:global_keys/global_keys.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:null9/activity/game_sharing.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/hotkeys/hotkeys.dart';
 import 'package:null9/notifications/app_notifications.dart';
@@ -72,14 +75,19 @@ ServerDetails serverWith({
   String name = 'nullHybrid',
   List<Role> roles = roles,
   ScreenLimits screenLimits = const ScreenLimits(),
+  VoiceSound sound = const VoiceSound(),
+  int? maxViewers = 25,
   DateTime? timedOutUntil,
   Away? away,
   bool knowsAway = true,
   bool hasVoice = true,
+  int? maxFileBytes,
 }) => ServerDetails(
   id: 's1',
   name: name,
   screenLimits: screenLimits,
+  maxViewers: maxViewers,
+  maxFileBytes: maxFileBytes,
   seq: seq,
   away: away,
   knowsAway: knowsAway,
@@ -102,6 +110,7 @@ ServerDetails serverWith({
         kind: ChannelKind.voice,
         groupId: 'staff',
         followsGroup: true,
+        sound: sound,
         permissions: held,
       ),
     Channel(
@@ -141,7 +150,11 @@ class OpenApp {
   final live = FakeLive();
   final calls = FakeCallService();
   final releases = FakeReleases();
-  late final VoiceInput voice = voiceFor(calls);
+
+  /// Null as on a phone, where a button on the screen opens the microphone. Set before the
+  /// app opens.
+  HoldWatcher? watcher;
+  late final VoiceInput voice = voiceFor(calls, watcher: watcher);
 
   /// Null as on a phone, unless a test sets it before it opens the app.
   Hotkeys? hotkeys;
@@ -151,6 +164,9 @@ class OpenApp {
   /// Null as on a computer, unless a test sets it before it opens the app.
   FakePhone? phone;
   final notices = FakeNotices();
+
+  /// Null as on a phone, unless a test sets it before it opens the app.
+  GameSharing? games;
   late AppModel app;
 
   FakePermissionApi get permissions => api.permissions;
@@ -160,11 +176,15 @@ class OpenApp {
   late final settings = Settings(store);
 
   /// The server says who is online.
-  void presence(List<String> online) => live.push({
+  void presence(
+    List<String> online, {
+    Map<String, Object> activities = const {},
+  }) => live.push({
     'type': 'presence',
     'server_id': 's1',
     'online': online,
     'calls': <String, Object>{},
+    if (activities.isNotEmpty) 'activities': activities,
   });
 
   Future<void> open(WidgetTester tester, {Size size = desktop}) async {
@@ -188,6 +208,7 @@ class OpenApp {
       hotkeys: hotkeys,
       idleTime: idleTime,
       askStillThere: askStillThere,
+      games: games,
       makeApi: (_) => api,
       connectLive: (_, _) => live.connect(),
       settings: settings,

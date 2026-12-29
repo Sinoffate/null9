@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/permissions/parts.dart';
 
@@ -284,6 +285,41 @@ void main() {
     expect(it.api.log, contains('delete group staff'));
   });
 
+  Future<void> choose(WidgetTester tester, Type of, String text) async {
+    await tapOn(
+      tester,
+      of == SoundMode
+          ? find.byType(DropdownButtonFormField<SoundMode>)
+          : find.byType(DropdownButtonFormField<int>),
+    );
+    await tapOn(tester, find.text(text).last);
+  }
+
+  testDesktop('changes the sound of a voice channel', (tester) async {
+    it.api.serverList = [
+      serverWith(sound: const VoiceSound(mode: SoundMode.music, kbps: 80)),
+    ];
+    await it.openSettings(tester, 'Channel permissions');
+    await tapOn(tester, find.byTooltip('More for netcode'));
+    await tapOn(tester, find.text('Channel settings'));
+    expect(find.byType(DropdownButtonFormField<SoundMode>), findsNothing);
+    await tapOn(tester, button('Cancel'));
+    await choosePlace(tester, 'Staff room');
+    await tapOn(tester, find.byTooltip('More for Staff room'));
+    await tapOn(tester, find.text('Channel settings'));
+    expect(find.text('80 kbps'), findsOneWidget);
+    expect(find.text('People in the call switch at once.'), findsOneWidget);
+    await choose(tester, SoundMode, 'Opus for voice');
+    expect(find.text('80 kbps'), findsOneWidget);
+    await choose(tester, int, '256 kbps');
+    expect(find.textContaining('slow connections'), findsOneWidget);
+    await tapOn(tester, button('Save'));
+    expect(
+      it.api.log,
+      contains('save null room {"sound":{"mode":"voice","kbps":256}}'),
+    );
+  });
+
   group('making a channel', () {
     Future<void> start(WidgetTester tester) async {
       await it.open(tester);
@@ -328,7 +364,10 @@ void main() {
 
     testDesktop('keeps the choices out of the way until asked', (tester) async {
       await start(tester);
-      expect(find.text('Everyone can see it and join it'), findsOneWidget);
+      expect(
+        find.textContaining('Everyone can see it and join it'),
+        findsOneWidget,
+      );
       expect(find.text('Who can see it'), findsNothing);
       await openAdvanced(tester);
       expect(find.text('Who can see it'), findsOneWidget);
@@ -337,17 +376,42 @@ void main() {
       expect(find.text('Who can send messages'), findsOneWidget);
     });
 
+    testDesktop('chooses the codec and bitrate of a voice channel', (
+      tester,
+    ) async {
+      await start(tester);
+      expect(find.textContaining('Opus for voice, 96 kbps'), findsOneWidget);
+      await openAdvanced(tester);
+      await choose(tester, SoundMode, 'Opus for music');
+      expect(find.textContaining('Noise removal is off'), findsOneWidget);
+      await choose(tester, int, '64 kbps');
+      expect(find.textContaining('Opus for music, 64 kbps'), findsOneWidget);
+      await tapOn(tester, button('Make channel'));
+      final made = it.api.serverList.single.channels.last;
+      expect(made.sound, const VoiceSound(mode: SoundMode.music, kbps: 64));
+    });
+
+    testDesktop('a text channel has no sound', (tester) async {
+      await start(tester);
+      await chooseText(tester);
+      expect(find.textContaining('kbps'), findsNothing);
+      await openAdvanced(tester);
+      expect(find.byType(DropdownButtonFormField<SoundMode>), findsNothing);
+    });
+
     testDesktop('hides it from the start', (tester) async {
       await start(tester);
       await openAdvanced(tester);
       await tapOn(tester, only(0));
       expect(
-        find.text('Only the owner and administrators can see it'),
+        find.textContaining(
+          'Only the owner and administrators can see it. Opus',
+        ),
         findsOneWidget,
       );
       expect(find.textContaining('Nobody chosen yet'), findsOneWidget);
       await tapOn(tester, chip('Builder', 0));
-      expect(find.text('Only Builder can see it'), findsOneWidget);
+      expect(find.textContaining('Only Builder can see it'), findsOneWidget);
       expect(find.textContaining('Nobody chosen yet'), findsNothing);
       await tapOn(tester, button('Make channel'));
       expect(made(), {

@@ -7,6 +7,9 @@
 #include <memory>
 #include <string>
 
+// Of every window that the app opens.
+constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+
 // A class abstraction for a high DPI-aware Win32 Window. Intended to be
 // inherited from by classes that wish to specialize with custom
 // rendering and input handling
@@ -36,8 +39,9 @@ class Win32Window {
   // |Show| is called. Returns true if the window was created successfully.
   bool Create(const std::wstring& title, const Point& origin, const Size& size);
 
-  // Show the current window. Returns true if the window was successfully shown.
-  bool Show();
+  // Show the current window, as |command| of ShowWindow says. Returns true if the
+  // window was successfully shown.
+  bool Show(int command = SW_SHOWNORMAL);
 
   // Release OS resources associated with window.
   void Destroy();

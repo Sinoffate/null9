@@ -1,0 +1,310 @@
+diff --git a/BUILD.gn b/BUILD.gn
+index 6cfd468..87d4a30 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -99,6 +99,7 @@ rtc_shared_library("libwebrtc") {
+     "include/rtc_rtp_transceiver.h",
+     "include/rtc_session_description.h",
+     "include/rtc_types.h",
++    "include/rtc_video_decoder.h",
+     "include/rtc_video_device.h",
+     "include/rtc_video_frame.h",
+     "include/rtc_video_processor.h",
+@@ -109,6 +110,8 @@ rtc_shared_library("libwebrtc") {
+     "include/helper.h",
+     "src/helper.cc",
+     "src/base/portable.cc",
++    "src/internal/app_video_decoder.cc",
++    "src/internal/app_video_decoder.h",
+     "src/internal/custom_audio_transport_impl.cc",
+     "src/internal/custom_audio_transport_impl.h",
+     "src/internal/local_audio_track.cc",
+@@ -270,6 +273,8 @@ rtc_shared_library("libwebrtc") {
+     "../api/video:video_frame",
+     "../api/video_codecs:builtin_video_decoder_factory",
+     "../api/video_codecs:builtin_video_encoder_factory",
++    "../api/video_codecs:video_codecs_api",
++    "../api/video_codecs:rtc_software_fallback_wrappers",
+     "../common_video",
+     "../media:rtc_audio_video",
+     "../media:rtc_internal_video_codecs",
+diff --git a/include/rtc_video_decoder.h b/include/rtc_video_decoder.h
+new file mode 100644
+index 0000000..92f0753
+--- /dev/null
++++ b/include/rtc_video_decoder.h
+@@ -0,0 +1,67 @@
++#ifndef LIB_WEBRTC_RTC_VIDEO_DECODER_HXX
++#define LIB_WEBRTC_RTC_VIDEO_DECODER_HXX
++
++#include <cstddef>
++#include <cstdint>
++
++#include "rtc_types.h"
++
++namespace libwebrtc {
++
++/**
++ * @brief A decoder of the app's own for received H.264 video.
++ *
++ * WebRTC's decoder on the processor takes over when this one can't go on. All
++ * functions are called one after another, but not always on the same thread.
++ */
++class RTCVideoDecoder {
++ public:
++  enum class Answer {
++    kDone,
++    // This frame can't be decoded, but the next key frame can.
++    kNeedsKeyFrame,
++    // The processor has to decode the rest of the stream.
++    kUseProcessor,
++  };
++
++  // A picture as NV12: the brightness, and then both colors in turns. It stays
++  // valid until the next call.
++  struct Picture {
++    const uint8_t* y = nullptr;
++    int stride_y = 0;
++    const uint8_t* uv = nullptr;
++    int stride_uv = 0;
++    int width = 0;
++    int height = 0;
++  };
++
++  /**
++   * @brief Decodes one frame, which has the parts of one picture in the form of
++   * H.264's Annex B. The frame is decrypted already.
++   *
++   * With kDone, `picture` holds the picture of this very frame.
++   */
++  virtual Answer Decode(const uint8_t* data, size_t size, Picture* picture) = 0;
++
++  /** @brief Ends it and frees its memory. Nothing is called after this. */
++  virtual void Delete() = 0;
++
++ protected:
++  virtual ~RTCVideoDecoder() {}
++};
++
++/**
++ * @brief Makes a decoder for one received stream, just before its first frame.
++ * Returns nullptr to leave the stream to the processor.
++ */
++typedef RTCVideoDecoder* (*RTCVideoDecoderMaker)();
++
++/**
++ * @brief Sets who makes the decoders for H.264. It counts for streams that start
++ * after this call. nullptr, as at first, leaves all of them to the processor.
++ */
++LIB_WEBRTC_API void SetH264DecoderMaker(RTCVideoDecoderMaker maker);
++
++}  // namespace libwebrtc
++
++#endif  // LIB_WEBRTC_RTC_VIDEO_DECODER_HXX
+diff --git a/src/internal/app_video_decoder.cc b/src/internal/app_video_decoder.cc
+new file mode 100644
+index 0000000..e3dfc63
+--- /dev/null
++++ b/src/internal/app_video_decoder.cc
+@@ -0,0 +1,158 @@
++#include "src/internal/app_video_decoder.h"
++
++#include <atomic>
++#include <optional>
++#include <utility>
++#include <vector>
++
++#include "absl/strings/match.h"
++#include "api/environment/environment.h"
++#include "api/video/encoded_image.h"
++#include "api/video/i420_buffer.h"
++#include "api/video/resolution.h"
++#include "api/video/video_frame.h"
++#include "api/video_codecs/builtin_video_decoder_factory.h"
++#include "api/video_codecs/sdp_video_format.h"
++#include "api/video_codecs/video_decoder.h"
++#include "api/video_codecs/video_decoder_software_fallback_wrapper.h"
++#include "common_video/include/video_frame_buffer_pool.h"
++#include "include/rtc_video_decoder.h"
++#include "modules/video_coding/include/video_error_codes.h"
++#include "third_party/libyuv/include/libyuv/convert.h"
++
++namespace libwebrtc {
++
++namespace {
++
++std::atomic<RTCVideoDecoderMaker> h264_decoder_maker{nullptr};
++
++// Larger than anything the app's decoder may give.
++constexpr int kLargestSide = 16384;
++// As many as WebRTC's own H.264 decoder may have in use.
++constexpr size_t kMostPictures = 300;
++
++class AppVideoDecoder : public webrtc::VideoDecoder {
++ public:
++  ~AppVideoDecoder() override { Release(); }
++
++  bool Configure(const Settings& settings) override {
++    Release();
++    const RTCVideoDecoderMaker maker = h264_decoder_maker.load();
++    if (maker == nullptr ||
++        settings.codec_type() != webrtc::kVideoCodecH264) {
++      return false;
++    }
++    decoder_ = maker();
++    return decoder_ != nullptr;
++  }
++
++  int32_t Decode(const webrtc::EncodedImage& image,
++                 int64_t render_time_ms) override {
++    if (decoder_ == nullptr || callback_ == nullptr)
++      return WEBRTC_VIDEO_CODEC_UNINITIALIZED;
++    if (image.data() == nullptr || image.size() == 0)
++      return WEBRTC_VIDEO_CODEC_ERR_PARAMETER;
++    RTCVideoDecoder::Picture picture;
++    switch (decoder_->Decode(image.data(), image.size(), &picture)) {
++      case RTCVideoDecoder::Answer::kDone:
++        break;
++      case RTCVideoDecoder::Answer::kNeedsKeyFrame:
++        return WEBRTC_VIDEO_CODEC_ERROR;
++      case RTCVideoDecoder::Answer::kUseProcessor:
++        return WEBRTC_VIDEO_CODEC_FALLBACK_SOFTWARE;
++    }
++    if (picture.y == nullptr || picture.uv == nullptr || picture.width <= 0 ||
++        picture.height <= 0 || picture.width > kLargestSide ||
++        picture.height > kLargestSide || picture.stride_y < picture.width ||
++        picture.stride_uv < (picture.width + 1) / 2 * 2) {
++      return WEBRTC_VIDEO_CODEC_FALLBACK_SOFTWARE;
++    }
++    webrtc::scoped_refptr<webrtc::I420Buffer> buffer =
++        pool_.CreateI420Buffer(picture.width, picture.height);
++    if (buffer == nullptr)
++      return WEBRTC_VIDEO_CODEC_NO_OUTPUT;
++    libyuv::NV12ToI420(picture.y, picture.stride_y, picture.uv,
++                       picture.stride_uv, buffer->MutableDataY(),
++                       buffer->StrideY(), buffer->MutableDataU(),
++                       buffer->StrideU(), buffer->MutableDataV(),
++                       buffer->StrideV(), picture.width, picture.height);
++    webrtc::VideoFrame frame = webrtc::VideoFrame::Builder()
++                                   .set_video_frame_buffer(buffer)
++                                   .set_rtp_timestamp(image.RtpTimestamp())
++                                   .set_color_space(image.ColorSpace())
++                                   .build();
++    callback_->Decoded(frame, std::nullopt, std::nullopt);
++    return WEBRTC_VIDEO_CODEC_OK;
++  }
++
++  int32_t RegisterDecodeCompleteCallback(
++      webrtc::DecodedImageCallback* callback) override {
++    callback_ = callback;
++    return WEBRTC_VIDEO_CODEC_OK;
++  }
++
++  int32_t Release() override {
++    if (decoder_ != nullptr)
++      decoder_->Delete();
++    decoder_ = nullptr;
++    return WEBRTC_VIDEO_CODEC_OK;
++  }
++
++  DecoderInfo GetDecoderInfo() const override {
++    DecoderInfo info;
++    info.implementation_name = ImplementationName();
++    info.is_hardware_accelerated = true;
++    return info;
++  }
++
++  const char* ImplementationName() const override { return "App"; }
++
++ private:
++  RTCVideoDecoder* decoder_ = nullptr;
++  webrtc::DecodedImageCallback* callback_ = nullptr;
++  webrtc::VideoFrameBufferPool pool_{/*zero_initialize=*/false, kMostPictures};
++};
++
++class AppVideoDecoderFactory : public webrtc::VideoDecoderFactory {
++ public:
++  using webrtc::VideoDecoderFactory::QueryCodecSupport;
++
++  std::unique_ptr<webrtc::VideoDecoder> Create(
++      const webrtc::Environment& env,
++      const webrtc::SdpVideoFormat& format) override {
++    std::unique_ptr<webrtc::VideoDecoder> own = own_->Create(env, format);
++    if (own == nullptr || !absl::EqualsIgnoreCase(format.name, "H264") ||
++        h264_decoder_maker.load() == nullptr) {
++      return own;
++    }
++    return webrtc::CreateVideoDecoderSoftwareFallbackWrapper(
++        env, std::move(own), std::make_unique<AppVideoDecoder>());
++  }
++
++  std::vector<webrtc::SdpVideoFormat> GetSupportedFormats() const override {
++    return own_->GetSupportedFormats();
++  }
++
++  CodecSupport QueryCodecSupport(
++      const webrtc::SdpVideoFormat& format,
++      bool reference_scaling,
++      std::optional<webrtc::Resolution> resolution) const override {
++    return own_->QueryCodecSupport(format, reference_scaling, resolution);
++  }
++
++ private:
++  const std::unique_ptr<webrtc::VideoDecoderFactory> own_ =
++      webrtc::CreateBuiltinVideoDecoderFactory();
++};
++
++}  // namespace
++
++void SetH264DecoderMaker(RTCVideoDecoderMaker maker) {
++  h264_decoder_maker = maker;
++}
++
++std::unique_ptr<webrtc::VideoDecoderFactory> CreateAppVideoDecoderFactory() {
++  return std::make_unique<AppVideoDecoderFactory>();
++}
++
++}  // namespace libwebrtc
+diff --git a/src/internal/app_video_decoder.h b/src/internal/app_video_decoder.h
+new file mode 100644
+index 0000000..ccb4d33
+--- /dev/null
++++ b/src/internal/app_video_decoder.h
+@@ -0,0 +1,16 @@
++#ifndef INTERNAL_APP_VIDEO_DECODER_HXX
++#define INTERNAL_APP_VIDEO_DECODER_HXX
++
++#include <memory>
++
++#include "api/video_codecs/video_decoder_factory.h"
++
++namespace libwebrtc {
++
++// WebRTC's own decoders, and for H.264 the app's decoder in front of them if it
++// has set one with SetH264DecoderMaker().
++std::unique_ptr<webrtc::VideoDecoderFactory> CreateAppVideoDecoderFactory();
++
++}  // namespace libwebrtc
++
++#endif  // INTERNAL_APP_VIDEO_DECODER_HXX
+diff --git a/src/rtc_peerconnection_factory_impl.cc b/src/rtc_peerconnection_factory_impl.cc
+index cf524b6..334a39b 100644
+--- a/src/rtc_peerconnection_factory_impl.cc
++++ b/src/rtc_peerconnection_factory_impl.cc
+@@ -16,6 +16,7 @@
+ #include "rtc_rtp_capabilities_impl.h"
+ #include "rtc_video_device_impl.h"
+ #include "rtc_video_source_impl.h"
++#include "src/internal/app_video_decoder.h"
+ #if defined(USE_INTEL_MEDIA_SDK)
+ #include "src/win/mediacapabilities.h"
+ #include "src/win/msdkvideodecoderfactory.h"
+@@ -107,7 +108,7 @@ bool RTCPeerConnectionFactoryImpl::Initialize() {
+             webrtc::CreateBuiltinVideoDecoderFactory()),
+ #else
+         webrtc::CreateBuiltinVideoEncoderFactory(),
+-        webrtc::CreateBuiltinVideoDecoderFactory(),
++        CreateAppVideoDecoderFactory(),
+ #endif
+         nullptr, audio_processing_impl_->GetAudioProcessing(), nullptr,
+         // The field trials configured through RTCFieldTrials, e.g. WARP's

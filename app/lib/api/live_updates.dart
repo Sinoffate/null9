@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../activity/game_activity.dart';
 import 'models.dart';
 import 'null9_api.dart';
 import 'server_address.dart';
@@ -114,6 +115,34 @@ sealed class LiveUpdate {
               userId: Caller.fromJson(person as Json),
           },
       },
+      streams: {
+        for (final MapEntry(key: channelId, value: streams)
+            in (json['streams'] as Json? ?? const {}).entries)
+          channelId: {
+            for (final MapEntry(key: id, value: stream)
+                in (streams as Json).entries)
+              id: (
+                userId: (stream as Json)['user_id'] as String,
+                watchGroup: stream['watch_group'] as String,
+              ),
+          },
+      },
+      activities: {
+        for (final MapEntry(key: userId, value: activity)
+            in (json['activities'] as Json? ?? const {}).entries)
+          userId: GameActivity.fromJson(activity as Json),
+      },
+    ),
+    'talking' => LiveTalking(json['server_id'] as String, {
+      for (final MapEntry(key: channelId, value: people)
+          in (json['channels'] as Json).entries)
+        channelId: {for (final id in people as List) id as String},
+    }),
+    'typing' => LiveTyping(
+      channelId: json['channel_id'] as String,
+      rootId: json['root_id'] as String?,
+      userId: json['user_id'] as String,
+      isTyping: json['typing'] as bool,
     ),
     'call_muted' => _moderated(json, CallModeration.muted),
     'call_unmuted' => _moderated(json, CallModeration.unmuted),
@@ -123,6 +152,7 @@ sealed class LiveUpdate {
     'notifications_changed' => const LiveNotificationsChanged(),
     // The rest of these are about its keys.
     final String type when type.startsWith('call_') => LiveCall(json),
+    final String type when type.startsWith('watch_') => LiveWatch(json),
     _ => null,
   };
 
@@ -135,17 +165,36 @@ sealed class LiveUpdate {
       );
 }
 
+/// A stream that others can ask to watch, in the call or not.
+typedef LiveStream = ({String userId, String watchGroup});
+
 /// Who is online in a server, and who is in each of its calls, by channel.
 class LivePresence extends LiveUpdate {
   const LivePresence(
     this.serverId, {
     required this.online,
     required this.calls,
+    this.streams = const {},
+    this.activities = const {},
   });
 
   final String serverId;
   final Set<String> online;
   final Map<String, Map<String, Caller>> calls;
+
+  /// By channel, and then by the id of the stream.
+  final Map<String, Map<String, LiveStream>> streams;
+
+  /// Which game people play, of those who want others to know.
+  final Map<String, GameActivity> activities;
+}
+
+/// Who is talking in each call of a server, by channel.
+class LiveTalking extends LiveUpdate {
+  const LiveTalking(this.serverId, this.channels);
+
+  final String serverId;
+  final Map<String, Set<String>> channels;
 }
 
 enum CallModeration { muted, unmuted, takenOut, letIn, moved }
@@ -170,6 +219,12 @@ class LiveCallModeration extends LiveUpdate {
 /// Something about the keys of a call, as `docs/call-key-messages.md` describes.
 class LiveCall extends LiveUpdate {
   const LiveCall(this.message);
+  final Json message;
+}
+
+/// Something about watching a share, as `docs/call-key-messages.md` describes.
+class LiveWatch extends LiveUpdate {
+  const LiveWatch(this.message);
   final Json message;
 }
 
@@ -230,6 +285,21 @@ class LiveChannelRead extends LiveUpdate {
   const LiveChannelRead(this.channelId, this.seq);
   final String channelId;
   final int seq;
+}
+
+/// Someone else is typing in a channel, or in the thread [rootId] there, or stopped.
+class LiveTyping extends LiveUpdate {
+  const LiveTyping({
+    required this.channelId,
+    required this.userId,
+    required this.isTyping,
+    this.rootId,
+  });
+
+  final String channelId;
+  final String? rootId;
+  final String userId;
+  final bool isTyping;
 }
 
 /// Another device changed a notification setting.
@@ -300,7 +370,7 @@ class LiveUpdates {
     _socket = null;
   }
 
-  /// Sends something about the keys of a call. Without a connection it is lost, and the
+  /// Sends something about a call, typing or a game. Without a connection it is lost, and a
   /// call catches up after the next [LiveReady].
   void send(Json message) {
     if (status.value.isConnected) _socket?.send(jsonEncode(message));

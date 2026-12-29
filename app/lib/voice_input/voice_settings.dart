@@ -21,6 +21,7 @@ class VoiceSettings {
     this.noise = NoiseSuppression.strong,
     this.sounds = true,
     this.tones = const {},
+    this.joinSounds = 0.5,
   });
 
   /// Reads saved settings. Anything missing or unreadable gets its default, so a
@@ -34,6 +35,7 @@ class VoiceSettings {
         (json['threshold'] == 0.05 ? null : json['threshold']);
     final talkKey = json['talkKey'];
     final tones = json['tones'];
+    final joinSounds = json['joinSounds'];
     return VoiceSettings(
       microphoneId: _text(json['microphone']),
       speakerId: _text(json['speaker']),
@@ -50,8 +52,11 @@ class VoiceSettings {
         if (tones is Map)
           for (final tone in Tone.values)
             if (tones[tone.name] case final choice?)
-              tone: ToneChoice.fromJson(choice),
+              tone: ToneChoice.fromJson(tone, choice),
       },
+      joinSounds: joinSounds is num && joinSounds >= 0 && joinSounds <= 1
+          ? joinSounds.toDouble()
+          : defaults.joinSounds,
     );
   }
 
@@ -75,11 +80,16 @@ class VoiceSettings {
   /// How to take background noise out of the microphone.
   final NoiseSuppression noise;
 
-  /// Whether muting and deafening make a sound that only this person hears.
+  /// Whether muting and deafening make a sound that only this person hears. The sounds for
+  /// joining are turned off by their volume.
   final bool sounds;
 
-  /// The person's own choices among those sounds. The others are as they came.
+  /// The person's own choices among the sounds of a call. The others are as they came.
   final Map<Tone, ToneChoice> tones;
+
+  /// How loud the sounds are that people chose for everyone to hear when they join, from 0,
+  /// which is off, to 1.
+  final double joinSounds;
 
   VoiceSettings withMicrophone(String? id) => _copy(microphoneId: () => id);
   VoiceSettings withSpeaker(String? id) => _copy(speakerId: () => id);
@@ -91,6 +101,7 @@ class VoiceSettings {
   VoiceSettings withNoise(NoiseSuppression noise) => _copy(noise: noise);
   VoiceSettings withSounds(bool sounds) => _copy(sounds: sounds);
   VoiceSettings withTones(Map<Tone, ToneChoice> tones) => _copy(tones: tones);
+  VoiceSettings withJoinSounds(double volume) => _copy(joinSounds: volume);
 
   // Some are functions, because null means something for them.
   VoiceSettings _copy({
@@ -103,6 +114,7 @@ class VoiceSettings {
     NoiseSuppression? noise,
     bool? sounds,
     Map<Tone, ToneChoice>? tones,
+    double? joinSounds,
   }) => VoiceSettings(
     microphoneId: microphoneId == null ? this.microphoneId : microphoneId(),
     speakerId: speakerId == null ? this.speakerId : speakerId(),
@@ -113,6 +125,7 @@ class VoiceSettings {
     noise: noise ?? this.noise,
     sounds: sounds ?? this.sounds,
     tones: tones ?? this.tones,
+    joinSounds: joinSounds ?? this.joinSounds,
   );
 
   Map<String, Object?> toJson() => {
@@ -128,5 +141,6 @@ class VoiceSettings {
       for (final MapEntry(:key, :value) in tones.entries)
         key.name: value.toJson(),
     },
+    'joinSounds': joinSounds,
   };
 }

@@ -1,8 +1,10 @@
-//! What the app and the share part say to each other: one line of JSON for each message.
+//! What the app and the share part say to each other: one line of JSON for each message. Only
+//! the pixels of a preview are no text.
 //!
 //! Anything unknown, too long or out of order is an error, and the share part then stops.
 
 use std::fmt;
+use std::num::NonZeroU32;
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
@@ -25,16 +27,31 @@ pub struct Message {
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
-    /// Let the person choose what to share.
+    /// Say which encoders work on this computer, and end.
+    Encoders,
+    /// Share something. On Linux, the desktop lets the person choose what.
     Start(Settings),
     /// Get ready to take a stream from OBS instead.
     Receive(Stream),
     /// Wait for OBS on this port of this computer. It must know the password.
     Open { port: u16, password: Password },
-    /// Connect to the media server and share, or connect again with a new token.
-    Connect { address: String, token: Token },
-    /// Put a key in a slot.
-    Key { slot: u8, key: Key },
+    /// Connect to the media server and share, or connect again with a new token. The picture
+    /// gets the name `track`, which tells the viewers which key it uses.
+    /// The sound goes along only if there is some, and this gives its track a name.
+    Connect {
+        address: String,
+        token: Token,
+        track: String,
+        #[serde(default)]
+        sound: Option<String>,
+    },
+    /// Put a key in a slot, and the one for the sound in the slot next to it.
+    Key {
+        slot: u8,
+        key: Key,
+        #[serde(default)]
+        sound: Option<Key>,
+    },
     /// Encrypt with this slot from now on, or with none, and then nothing is sent.
     Use {
         #[serde(deserialize_with = "Option::deserialize")] // It may be null, not missing.
@@ -46,6 +63,9 @@ pub enum Command {
     Limit(Limits),
     /// Leave out all pictures, or go on. Only for a stream, which can't be made smaller.
     Hold(bool),
+    /// Also give the app small pictures of what is captured, or stop that. Not for a stream,
+    /// which OBS shows itself.
+    Preview(bool),
     /// The app is still there.
     Alive,
     /// End the share.
@@ -55,13 +75,26 @@ pub enum Command {
 impl Command {
     fn makes_sense(&self) -> bool {
         match self {
-            Command::Start(settings) => !settings.name.is_empty() && settings.limits.make_sense(),
+            Command::Start(settings) => {
+                !settings.name.is_empty()
+                    && settings.limits.make_sense()
+                    && (1..=5).contains(&settings.preset)
+            }
             Command::Receive(stream) => !stream.name.is_empty() && stream.limits.make_sense(),
             Command::Open { port, password } => *port != 0 && password.0.len() >= 32,
-            Command::Key { slot, .. } | Command::Forget { slot } => *slot < KEY_SLOTS,
+            // One key must never encrypt two things.
+            Command::Key { slot, key, sound } => *slot < KEY_SLOTS && sound.as_ref() != Some(key),
+            Command::Forget { slot } => *slot < KEY_SLOTS,
             Command::Use { slot } => slot.is_none_or(|slot| slot < KEY_SLOTS),
             Command::Limit(limits) => limits.make_sense(),
-            Command::Connect { .. } | Command::Hold(_) | Command::Alive | Command::Stop => true,
+            Command::Connect { track, sound, .. } => {
+                !track.is_empty() && sound.as_ref().is_none_or(|name| !name.is_empty())
+            }
+            Command::Encoders
+            | Command::Hold(_)
+            | Command::Preview(_)
+            | Command::Alive
+            | Command::Stop => true,
         }
     }
 }
@@ -73,6 +106,44 @@ pub struct Settings {
     pub name: String,
     pub cursor: bool,
     pub limits: Limits,
+    /// What the person chose in the app, on Windows.
+    #[serde(default)]
+    pub what: Option<What>,
+    #[serde(default)]
+    pub encoder: Encoder,
+    /// NVIDIA's name for how much work goes into each picture, from P1 to P5.
+    #[serde(default = "best_preset")]
+    pub preset: u8,
+    /// Record sound too, but never what this process and those that it started play. It is the
+    /// app, which plays the call.
+    #[serde(default)]
+    pub sound_without: Option<NonZeroU32>,
+}
+
+fn best_preset() -> u8 {
+    5
+}
+
+/// Something to share on Windows, as the app's list names it.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum What {
+    Screen(i32),
+    Window(i64),
+}
+
+/// What encodes the pictures. If the chosen one does not work, the next best does it, and in
+/// the end the processor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Encoder {
+    #[default]
+    Automatic,
+    /// NVIDIA's own.
+    Nvenc,
+    /// The one that the card's maker added to Windows.
+    Card,
+    Processor,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -186,12 +257,22 @@ pub enum Report {
     Done { n: u64 },
     /// Something is wrong with what OBS sends. The share goes on, or keeps waiting.
     Problem { what: Problem },
+    /// These encoders work, best first.
+    Encoders { work: Vec<Encoder> },
+    /// This encodes the pictures from now on. Before the first of these, it is the processor.
+    EncodedBy { encoder: Encoder },
     /// The person chose something, or a stream has begun, and this is its size.
     Chosen { width: u32, height: u32 },
+    /// The recorded sound does not go along. The picture still does. If the recording failed,
+    /// this comes before `Chosen`, and otherwise after `Connected`.
+    NoSound { why: WhyNoSound },
     /// Connected to the media server, and not sending yet.
     Connected,
     /// Pictures go out, encrypted with the key in use.
     Encrypted,
+    /// A small picture of what is captured. Right after this line come its pixels, with four
+    /// bytes for each.
+    Preview { width: u32, height: u32 },
     /// The connection broke, and nothing is sent. The app may send a new token.
     Lost,
     /// The last thing it says.
@@ -201,12 +282,27 @@ pub enum Report {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Problem {
+    /// The service is not WHIP.
+    Service,
     /// The password is wrong.
     Password,
     /// It uses something other than H.264 with 8 bits and 4:2:0, or sends several sizes.
     Settings,
     /// It has too much time between key frames.
     KeyFrames,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WhyNoSound {
+    /// This system can't record it, or something is wrong with its sound.
+    Failed,
+    /// The window belongs to Null9, or to a program that started it.
+    IsOurs,
+    /// The window has gone, or does not say whose it is.
+    UnknownWindow,
+    /// The token does not let us send it.
+    NotAllowed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -261,16 +357,63 @@ mod tests {
         let limits = Limits { frame_rate: 60, height: Some(1080), kbps: 8000 };
         let [limit, start] = with_limits(r#"{"frame_rate":60,"height":1080,"kbps":8000}"#);
         assert_eq!(read(&limit), Ok(Command::Limit(limits)));
-        let settings = Settings { name: "a:b:share".into(), cursor: true, limits };
-        assert_eq!(read(&start), Ok(Command::Start(settings)));
+        let settings = Settings {
+            name: "a:b:share".into(),
+            cursor: true,
+            limits,
+            what: None,
+            encoder: Encoder::Automatic,
+            preset: 5,
+            sound_without: None,
+        };
+        assert_eq!(read(&start), Ok(Command::Start(settings.clone())));
+        let more = r#""name":"a:b:share","what":{"window":197412},"encoder":"nvenc","preset":3,"sound_without":77"#;
+        let settings = Settings {
+            what: Some(What::Window(197412)),
+            encoder: Encoder::Nvenc,
+            preset: 3,
+            sound_without: NonZeroU32::new(77),
+            ..settings
+        };
         assert_eq!(
-            read(r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t"}}}"#),
-            Ok(Command::Connect { address: "wss://a.example".into(), token: Token("t".into()) })
+            read(&start.replace(r#""name":"a:b:share""#, more)),
+            Ok(Command::Start(settings))
+        );
+        assert_eq!(read(r#"{"n":1,"do":"encoders"}"#), Ok(Command::Encoders));
+        assert_eq!(
+            read(
+                r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w"}}}"#
+            ),
+            Ok(Command::Connect {
+                address: "wss://a.example".into(),
+                token: Token("t".into()),
+                track: "w".into(),
+                sound: None
+            })
+        );
+        assert_eq!(
+            read(
+                r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":"s"}}}"#
+            ),
+            Ok(Command::Connect {
+                address: "wss://a.example".into(),
+                token: Token("t".into()),
+                track: "w".into(),
+                sound: Some("s".into())
+            })
         );
         let key = Key(std::array::from_fn(|i| i as u8));
         assert_eq!(
             read(&format!(r#"{{"n":1,"do":{{"key":{{"slot":15,"key":"{KEY}"}}}}}}"#)),
-            Ok(Command::Key { slot: 15, key })
+            Ok(Command::Key { slot: 15, key, sound: None })
+        );
+        let (key, sound) = (Key(std::array::from_fn(|i| i as u8)), Some(Key([0xab; 32])));
+        let other = "ab".repeat(32);
+        assert_eq!(
+            read(&format!(
+                r#"{{"n":1,"do":{{"key":{{"slot":0,"key":"{KEY}","sound":"{other}"}}}}}}"#
+            )),
+            Ok(Command::Key { slot: 0, key, sound })
         );
         assert_eq!(read(r#"{"n":1,"do":{"use":{"slot":3}}}"#), Ok(Command::Use { slot: Some(3) }));
         assert_eq!(read(r#"{"n":1,"do":{"use":{"slot":null}}}"#), Ok(Command::Use { slot: None }));
@@ -287,6 +430,7 @@ mod tests {
             Ok(Command::Open { port: 47009, password: Password(KEY.into()) })
         );
         assert_eq!(read(r#"{"n":1,"do":{"hold":true}}"#), Ok(Command::Hold(true)));
+        assert_eq!(read(r#"{"n":1,"do":{"preview":true}}"#), Ok(Command::Preview(true)));
         assert_eq!(read(r#"{"n":1,"do":"alive"}"#), Ok(Command::Alive));
         assert_eq!(read(r#"{"n":1,"do":"stop"}"#), Ok(Command::Stop));
     }
@@ -300,6 +444,7 @@ mod tests {
             r#"{"n":1,"do":"stop","more":1}"#,
             r#"{"n":1,"do":"stop"} {"n":2,"do":"stop"}"#,
             r#"{"n":1,"do":{"use":{}}}"#,
+            r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t"}}}"#,
             r#"{"n":1,"do":{"start":{"name":"a"}}}"#,
         ] {
             assert_eq!(read(line), Err(Refused), "{line}");
@@ -309,9 +454,14 @@ mod tests {
     #[test]
     fn refuses_values_that_make_no_sense() {
         for line in [
+            r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":""}}}"#,
             r#"{"n":1,"do":{"use":{"slot":16}}}"#,
             r#"{"n":1,"do":{"forget":{"slot":16}}}"#,
             r#"{"n":1,"do":{"open":{"port":47009,"password":"short"}}}"#,
+            r#"{"n":1,"do":{"connect":{"address":"wss://a.example","token":"t","track":"w","sound":""}}}"#,
+            &format!(r#"{{"n":1,"do":{{"key":{{"slot":1,"key":"{KEY}","sound":"0011"}}}}}}"#),
+            // The same key for both.
+            &format!(r#"{{"n":1,"do":{{"key":{{"slot":1,"key":"{KEY}","sound":"{KEY}"}}}}}}"#),
             &format!(r#"{{"n":1,"do":{{"open":{{"port":0,"password":"{KEY}"}}}}}}"#),
             &format!(r#"{{"n":1,"do":{{"key":{{"slot":16,"key":"{KEY}"}}}}}}"#),
             r#"{"n":1,"do":{"key":{"slot":1,"key":"0011"}}}"#,
@@ -339,6 +489,16 @@ mod tests {
         let [_, start] = with_limits(r#"{"frame_rate":30,"height":null,"kbps":1}"#);
         assert!(read(&start).is_ok());
         assert_eq!(read(&start.replace("a:b:share", "")), Err(Refused));
+        for more in [
+            r#""preset":0"#,
+            r#""preset":6"#,
+            r#""encoder":"best""#,
+            r#""what":{}"#,
+            r#""sound_without":0"#,
+        ] {
+            let start = start.replace(r#""cursor":true"#, &format!(r#""cursor":true,{more}"#));
+            assert_eq!(read(&start), Err(Refused), "{more}");
+        }
     }
 
     #[test]
@@ -363,7 +523,12 @@ mod tests {
 
     #[test]
     fn never_shows_a_key_or_token() {
-        let connect = Command::Connect { address: "a".into(), token: Token("secret".into()) };
+        let connect = Command::Connect {
+            address: "a".into(),
+            token: Token("secret".into()),
+            track: "w".into(),
+            sound: None,
+        };
         assert!(!format!("{connect:?}").contains("secret"));
         assert_eq!(format!("{:?}", Key([7; 32])), "Key");
         let open = Command::Open { port: 1, password: Password("secret".into()) };
@@ -379,6 +544,14 @@ mod tests {
             r#"{"is":"chosen","width":640,"height":360}"#
         );
         assert_eq!(text(Report::Encrypted), r#"{"is":"encrypted"}"#);
+        assert_eq!(
+            text(Report::Encoders { work: vec![Encoder::Nvenc, Encoder::Card] }),
+            r#"{"is":"encoders","work":["nvenc","card"]}"#
+        );
+        assert_eq!(
+            text(Report::EncodedBy { encoder: Encoder::Processor }),
+            r#"{"is":"encoded_by","encoder":"processor"}"#
+        );
         assert_eq!(
             text(Report::Ended { why: Why::NothingChosen }),
             r#"{"is":"ended","why":"nothing_chosen"}"#

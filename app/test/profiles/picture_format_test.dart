@@ -9,48 +9,7 @@ import 'package:null9/profiles/picture_format.dart';
 import 'package:null9/profiles/profile_pictures.dart';
 
 import 'drawings.dart';
-
-/// The parts of a PNG file, to put a changed one together.
-typedef _Part = (String kind, List<int> data);
-
-List<_Part> _partsOf(Uint8List file) {
-  final data = ByteData.sublistView(file);
-  final parts = <_Part>[];
-  for (var at = 8; at < file.length;) {
-    final size = data.getUint32(at);
-    parts.add((
-      ascii.decode(file.sublist(at + 4, at + 8)),
-      file.sublist(at + 8, at + 8 + size),
-    ));
-    at += size + 12;
-  }
-  return parts;
-}
-
-Uint8List _fileOf(List<_Part> parts) {
-  final file = BytesBuilder()
-    ..add([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
-  void number(int value) =>
-      file.add((ByteData(4)..setUint32(0, value)).buffer.asUint8List());
-  for (final (kind, data) in parts) {
-    final body = [...ascii.encode(kind), ...data];
-    number(data.length);
-    file.add(body);
-    number(_checksum(body));
-  }
-  return file.takeBytes();
-}
-
-int _checksum(List<int> bytes) {
-  var sum = 0xFFFFFFFF;
-  for (final byte in bytes) {
-    sum ^= byte;
-    for (var i = 0; i < 8; i++) {
-      sum = sum.isOdd ? 0xEDB88320 ^ (sum >> 1) : sum >> 1;
-    }
-  }
-  return sum ^ 0xFFFFFFFF;
-}
+import 'png_files.dart';
 
 Future<List<({Uint8List pixels, int side, int time})>> _open(
   Uint8List file, {
@@ -159,8 +118,8 @@ void main() {
     refuses('a file that is too long', () => Uint8List(maxPictureBytes + 1));
     for (final kind in ['tEXt', 'iCCP', 'PLTE', 'eXIf', 'zzZz']) {
       refuses('a $kind part', () {
-        final parts = _partsOf(stillPicture);
-        return _fileOf([
+        final parts = partsOf(stillPicture);
+        return fileOf([
           parts[0],
           (kind, const [1]),
           ...parts.skip(1),
@@ -168,26 +127,26 @@ void main() {
       });
     }
     refuses('other sizes', () {
-      final parts = _partsOf(stillPicture);
+      final parts = partsOf(stillPicture);
       final header = [...parts[0].$2]..[2] = 2;
-      return _fileOf([('IHDR', header), ...parts.skip(1)]);
+      return fileOf([('IHDR', header), ...parts.skip(1)]);
     });
     refuses('other kinds of colour', () {
-      final parts = _partsOf(stillPicture);
+      final parts = partsOf(stillPicture);
       final header = [...parts[0].$2]..[9] = 2;
-      return _fileOf([('IHDR', header), ...parts.skip(1)]);
+      return fileOf([('IHDR', header), ...parts.skip(1)]);
     });
     refuses('pixels that unpack to much more', () {
       final bomb = zlib.encode(Uint8List(300 * 1000 * 1000));
-      return _fileOf([
-        _partsOf(stillPicture)[0],
+      return fileOf([
+        partsOf(stillPicture)[0],
         ('IDAT', bomb),
         ('IEND', const []),
       ]);
     });
     refuses('too few pixels', () {
-      return _fileOf([
-        _partsOf(stillPicture)[0],
+      return fileOf([
+        partsOf(stillPicture)[0],
         ('IDAT', zlib.encode(Uint8List(100))),
         ('IEND', const []),
       ]);
@@ -195,12 +154,12 @@ void main() {
 
     /// [change] gets the control part of the second frame.
     Uint8List withSecond(void Function(ByteData control) change) {
-      final parts = _partsOf(movingPicture);
+      final parts = partsOf(movingPicture);
       final at = parts.lastIndexWhere((part) => part.$1 == 'fcTL');
       final data = Uint8List.fromList(parts[at].$2);
       change(ByteData.sublistView(data));
       parts[at] = ('fcTL', data);
-      return _fileOf(parts);
+      return fileOf(parts);
     }
 
     test('nothing in an unchanged one', () {
@@ -210,14 +169,14 @@ void main() {
     refuses('a frame outside it', () => withSecond((c) => c.setUint32(12, 1)));
     refuses('a frame too short', () => withSecond((c) => c.setUint16(20, 39)));
     refuses('a wrong number of frames', () {
-      final parts = _partsOf(movingPicture);
+      final parts = partsOf(movingPicture);
       parts[1] = ('acTL', [0, 0, 0, 3, 0, 0, 0, 0]);
-      return _fileOf(parts);
+      return fileOf(parts);
     });
     refuses('too many frames', () {
-      final parts = _partsOf(movingPicture);
+      final parts = partsOf(movingPicture);
       parts[1] = ('acTL', [0, 0, 0, 101, 0, 0, 0, 0]);
-      return _fileOf(parts);
+      return fileOf(parts);
     });
   });
 
@@ -260,11 +219,11 @@ void main() {
     });
 
     test('that is far too large is refused before it is opened', () async {
-      final header = [..._partsOf(stillPicture)[0].$2]
+      final header = [...partsOf(stillPicture)[0].$2]
         ..setAll(0, [0, 1, 0, 0, 0, 1, 0, 0]);
       await expectLater(
         makePicture(
-          _fileOf([('IHDR', header), ..._partsOf(stillPicture).skip(1)]),
+          fileOf([('IHDR', header), ...partsOf(stillPicture).skip(1)]),
         ),
         throwsA(PictureProblem.tooLarge),
       );

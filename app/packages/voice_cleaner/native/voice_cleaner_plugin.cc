@@ -2,6 +2,7 @@
 //
 // flutter_webrtc offers this place only to C++.
 
+#include <algorithm>
 #include <cstddef>
 
 #include <flutter_webrtc/flutter_web_r_t_c_plugin.h>
@@ -23,13 +24,30 @@ class Cleaner : public libwebrtc::RTCAudioProcessing::CustomProcessing {
  public:
   explicit Cleaner(ProcessFunction process) : process_(process) {}
 
-  void Initialize(int sample_rate_hz, int num_channels) override {}
+  // WebRTC calls this whenever one of these changes, never during Process.
+  void Initialize(int sample_rate_hz, int num_channels) override {
+    channels_ = num_channels;
+  }
 
   // Every 10 ms, on WebRTC's sound thread, after echo is removed. num_frames counts the
   // samples of all bands together.
+  //
+  // The microphone has two channels while the sound of a share goes out, because WebRTC
+  // records as many as the track with the most. It mentions only the first, and the others
+  // follow it in the same memory. A voice is sent in mono, so everything that we left alone
+  // in them would be heard beside the cleaned voice, which comes a little later.
   void Process(int num_bands, int num_frames, int buffer_size,
                float* buffer) override {
-    if (num_frames > 0) process_(buffer, static_cast<size_t>(num_frames));
+    if (num_frames <= 0) return;
+    for (int i = 0; channels_ > 1 && i < num_frames; i++) {
+      float sum = 0;
+      for (int channel = 0; channel < channels_; channel++)
+        sum += buffer[channel * num_frames + i];
+      buffer[i] = sum / channels_;
+    }
+    process_(buffer, static_cast<size_t>(num_frames));
+    for (int channel = 1; channel < channels_; channel++)
+      std::copy_n(buffer, num_frames, buffer + channel * num_frames);
   }
 
   void Reset(int new_rate) override {}
@@ -37,6 +55,7 @@ class Cleaner : public libwebrtc::RTCAudioProcessing::CustomProcessing {
 
  private:
   const ProcessFunction process_;
+  int channels_ = 1;
 };
 
 }  // namespace

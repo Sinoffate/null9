@@ -24,6 +24,7 @@ Future<void> _choose(WidgetTester tester, String label, String choice) async {
 const _picture = 'Largest picture';
 const _rate = 'Most frames per second';
 const _speed = 'Fastest for each shared screen';
+const _viewers = 'Most viewers outside the call, for each shared screen';
 
 void main() {
   testDesktop('renames the server, and leaves the limits alone', (
@@ -71,6 +72,33 @@ void main() {
       ),
     );
     expect(isEnabled(tester, 'Save'), isFalse);
+  });
+
+  testDesktop('sets how many can watch without joining, and nothing else', (
+    tester,
+  ) async {
+    final it = OpenApp();
+    await it.openSettings(tester, 'Server');
+    expect(_chosen(tester, _viewers), 25);
+    await tapOn(tester, _menu(_viewers));
+    // The server always has a limit.
+    expect(find.text('No limit'), findsNWidgets(3));
+    await tester.tap(find.text('Nobody').last);
+    await tester.pumpAndSettle();
+    it.api.serverList = [serverWith(maxViewers: 0)];
+    await tapOn(tester, find.text('Save'));
+    expect(it.api.log, contains('change server {"max_viewers":0}'));
+    expect(isEnabled(tester, 'Save'), isFalse);
+  });
+
+  testDesktop('leaves that out for a server that does not know it', (
+    tester,
+  ) async {
+    final it = OpenApp();
+    it.api.serverList = [serverWith(maxViewers: null)];
+    await it.openSettings(tester, 'Server');
+    expect(_menu(_viewers), findsNothing);
+    expect(_menu(_speed), findsOneWidget);
   });
 
   testDesktop('follows what others change, except where someone is choosing', (

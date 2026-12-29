@@ -140,10 +140,15 @@ first.
 - `lib/theme/` turns the few choices in a `Look` into every colour and size. No screen has
   colours of its own, apart from the squares with people's initials. Text stays readable
   whatever the look asks for.
+  `backdrop.dart` draws the scene behind the messages. It may use only the two colours that
+  the palette made for it, and a test reads every dot of every scene. A picture of someone's
+  own (`theme_picture.dart`) lies under the background colour, for the same reason.
 - `lib/api/` talks to the Null9 server. Only `http_null9_api.dart` and `live_updates.dart`
   use the network.
 - `lib/state/` holds what the app knows. `Session` applies live updates, and `Timeline`
   holds the messages of one channel or thread and sends each message once.
+- `lib/activity/` finds the game that someone plays, if they want others to see it, and hears
+  from games what goes on in them. `game_sharing.dart` puts it together.
 - `lib/screens/` has the screens. To add a page to the settings, add it to
   `settingsPages` in `settings_view.dart`.
   `temporary_channel.dart` has all of what a temporary channel shows.
@@ -160,6 +165,11 @@ first.
   `people_in_call.dart` says who is who, by the keys that each sound uses.
   `microphone_access.dart` asks the system whether Null9 may use the microphone. On Windows,
   `windows_microphone.dart` opens it for a moment to find out.
+- `lib/call/stream_sender.dart` sends a stream, over a connection of its own that is not part
+  of any call. `lib/state/streams.dart` knows the streams of each server and tells it about
+  ours. The chat of a stream is a thread, so `timeline.dart` holds it.
+- `lib/stream_details/` shows what `lib/call/stream_details.dart` measures about a stream, and
+  `lib/call/call_details.dart` about the voice of a call.
 - `lib/ui/` has the test client's screens. The app reuses its share window and device
   menus.
 - `lib/message_body/` draws the text of a message with its formatting. `web_link.dart`
@@ -167,6 +177,12 @@ first.
 - `lib/files/` shows, saves and sends the files that people share. Open pictures only with
   `shared_picture.dart`, which checks their size first. `outgoing_file.dart` takes place,
   time and camera out of photos before they are sent, or has the person decide.
+- `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
+  the list of a server's themes.
+- `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
+- `lib/security_keys/` asks a security key to sign something. `key_order.dart` decides for
+  which server, and is the only thing that stops a harmful server from using someone's key
+  for another one. Each system has a file of its own that talks to the key.
 - `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
   not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
@@ -180,10 +196,11 @@ first.
 - `lib/call/system_microphone.dart` finds the microphone that the system would use, and lists
   it first. Without it, a call on Windows opens the first one that the media library lists,
   whatever the person set in Windows.
-- `lib/sounds/` plays the sounds for muting and deafening, past the call and to the person only.
+- `lib/sounds/` plays the sounds for muting, deafening, joining and leaving, past
+  the call and to the person only.
   `tones.dart` works out the built-in ones, so there are no sound files. People can pick
   another one or a WAV file of their own for each, which `own_sounds.dart` copies into the
-  app's folder on that device. None can be made silent alone, because hearing "mute" but not
+  app's folder on that device. Those for muting and deafening can't be made silent alone, because hearing "mute" but not
   "unmute" would mislead. Phones have none.
 - `packages/voice_cleaner/` takes noise out of the microphone on Windows and Linux, before
   anything is encoded or encrypted. `lib/call/noise_removal.dart` decides when it runs and when
@@ -199,7 +216,8 @@ first.
 
 ## Theme files
 
-A theme is a JSON file of at most 64 KB, and "Share as a file" writes one:
+A theme is a JSON file of at most 64 KB, or 1 MB with a picture. "Share as a file" and "Post in a channel" write one
+that ends in `.null9theme`:
 
 ```json
 {
@@ -222,6 +240,27 @@ A theme is a JSON file of at most 64 KB, and "Share as a file" writes one:
 
 Themes come from strangers, so `lib/theme/theme_file.dart` refuses a file with anything
 missing, unknown or out of place. A new field needs a new version number.
+
+A theme with a backdrop or with `raised` corners is version 2. A backdrop is one more part:
+
+```json
+"backdrop": { "scene": "city", "color": "#d81b60" }
+```
+
+`scene` is the name of a drawing in `lib/theme/backdrop.dart`.
+
+A theme with a picture of someone's own is version 3, and always has one in that place:
+
+```json
+"backdrop": { "picture": "iVBORw0KGgo..." }
+```
+
+`picture` is a PNG in Base64, never an address, and only of the kind that `writeBackdrop` in
+`lib/profiles/picture_format.dart` makes. A theme with none of these is still written as version 1, so that older versions of the
+app can read it.
+
+The chat shows a file with that ending as a small preview. The ending proves nothing, so a
+file that `theme_file.dart` refuses shows as any other file.
 
 ## Patch notes
 
@@ -262,7 +301,7 @@ NULL9_TEST_X11=1 xvfb-run -a dart test
 To try a key by hand, also on Wayland, run `dart run example/watch.dart f9 ctrl+shift+m`
 there.
 
-The sounds for muting have a test that plays them, where PulseAudio runs:
+These sounds have a test that plays them, where PulseAudio runs:
 
 ```sh
 NULL9_TEST_PULSE=1 flutter test test/sounds
@@ -301,7 +340,7 @@ export NULL9_TEST_TOKEN_A=$(token ana) NULL9_TEST_TOKEN_B=$(token ben)
 flutter test integration_test/call_test.dart -d linux
 ```
 
-Four tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
+Seven tests need a real [Null9 server](../docs/server-api.md) with `NULL9_CALL_SIGNING_KEY`
 set. Use one made for this, because they leave accounts behind. Create the account `ann`
 with `null9-server create-admin ann` first.
 
@@ -309,8 +348,28 @@ with `null9-server create-admin ann` first.
 - `watch_agreement_test.dart` agrees on the keys of shares, for people in the call and outside
   it. It needs the media server of `private_call_test.dart`, but no sound. All of it signs up
   18 people, and a Null9 server allows 20 at once and then one a minute.
+- `allowed_codecs_test.dart` checks that the media library offers and accepts only what calls
+  encrypt. It needs no server.
 - `private_call_test.dart` holds whole calls. It also needs what `call_test.dart` needs,
   with a media server that shares its key and secret with the Null9 server.
+- `watch_share_test.dart` shares and watches with real pictures, in the call and outside it.
+  It needs the same as `private_call_test.dart`, and a screen of 1920 by 1080 with something
+  that moves. All of it signs up more people than a Null9 server allows at once, so parts of
+  it wait. With `NULL9_SHARE_PART`, it shares from the [share part](share_part/README.md) too.
+- `stream_test.dart` streams without joining voice, with and without sound, and joins and
+  leaves voice meanwhile. It needs the same as `watch_share_test.dart`.
+- `viewer_voice_test.dart` lets those who only watch hear the person who shares. It needs the
+  same and PulseAudio, and nothing else may play meanwhile.
+- `watch_delay_test.dart` needs the same. It measures how long a viewer waits for the
+  picture, and what the others notice. `NULL9_TEST_LOSS=0.05` also makes one viewer lose 5% of
+  the packets, which needs root and `iptables`.
+- `own_preview_test.dart` looks at the preview of one's own stream and share on the app's
+  screens. It needs the same as `watch_share_test.dart`, and X11 or Windows with a window
+  manager. `NULL9_TEST_HOLD=5` keeps each picture there for 5 seconds.
+- `obs_stream_test.dart` streams from a real OBS. It needs the same as `private_call_test.dart`, the
+  [share part](share_part/README.md) itself in `NULL9_SHARE_PART`, and an OBS with a scene that
+  moves and makes sound. `NULL9_TEST_OBS` names a script that starts it streaming and ends it when
+  the script ends, and `NULL9_TEST_OBS_TOKEN` is the token that is set in it.
 - `voice_screens_test.dart` sets up push to talk on the app's screens and uses it in a call.
   It needs the same.
 
@@ -330,9 +389,25 @@ export NULL9_TEST_CUT="sudo -n integration_test/cut_network.sh"
 ```
 
 `integration_test/stream_windows_test.dart` opens a stream in real windows, on Windows or on
-Linux with X11. It needs a sound system, but no server. The windows for streams in
+Linux with X11. It needs a sound system, but no server. A virtual screen also needs a window
+manager, such as openbox, or no window can fill the screen. The windows for streams in
 `windows/runner` use two functions that Flutter does not document yet. Run this test on
 Windows after every change of the Flutter version.
+
+The runners remember where the app's window was (`window_memory` in `linux/runner` and
+`windows/runner`), in the registry on Windows and in `window.ini` beside the settings on Linux.
+`native/window_place.h` decides where it goes if its monitor is gone, and has a small test:
+
+```sh
+c++ -std=c++14 native/test/window_place_test.cpp -o /tmp/window_place_test
+/tmp/window_place_test
+```
+
+The runners also hide the window in the tray (`tray` in `linux/runner` and `windows/runner`).
+On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
+extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do
+what they always did. Starting the app while it is hidden brings that window back, instead of a
+second copy. `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:null9/sounds/tone_settings.dart';
 import 'package:null9/sounds/tones.dart';
 
 void main() {
@@ -23,7 +24,7 @@ void main() {
     for (final (tone, style) in all) {
       // At the usual volume.
       final samples = [for (final x in tone.samples(style)) x ~/ 2];
-      expect(samples.length / toneRate, inInclusiveRange(0.1, 0.5));
+      expect(samples.length / toneRate, inInclusiveRange(0.1, 0.6));
       expect(
         samples.map((sample) => sample.abs()).reduce((a, b) => a > b ? a : b),
         inInclusiveRange(2000, 10000),
@@ -37,6 +38,7 @@ void main() {
     for (final (tone, style) in all) {
       // Nothing closes or opens with this one.
       if (tone == Tone.stillThere) continue;
+      if (ToneSettings.joining.single.contains(tone)) continue;
       final rises = tone == Tone.unmute || tone == Tone.undeafen;
       final samples = tone.samples(style);
       final first = pitch(samples.take(samples.length ~/ 3));

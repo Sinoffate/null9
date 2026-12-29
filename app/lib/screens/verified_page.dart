@@ -42,7 +42,7 @@ class VerifiedPage extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 916),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(28, 8, 28, 28),
+            padding: context.palette.page(top: 8),
             children: [
               if (problem != null) ...[
                 Note(text: problem.message),

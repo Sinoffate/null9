@@ -4,7 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
+import 'package:null9/call/call_key_link.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/watching.dart';
 import 'package:null9/notifications/app_notifications.dart';
 import 'package:null9/notifications/notification_settings.dart';
 import 'package:null9/notifications/server_settings.dart';
@@ -120,6 +122,37 @@ void main() {
       expect(system.visible, isEmpty);
     });
   });
+
+  test(
+    'someone who has to be let in to a share is told of without a name',
+    () async {
+      const device = ShareDevice(
+        identity: '$benId:1',
+        deviceKey: 'key',
+        name: 'Ben',
+        trust: DeviceTrust.otherDevice,
+      );
+      Future<void> ask(List<ShareDevice> questions) async {
+        calls.watching.state.value = WatchState(
+          own: OwnShareState(channelId: 'workshop', questions: questions),
+        );
+        await pumpEventQueue();
+      }
+
+      await connect();
+      await ask([device]);
+      // The question is on screen.
+      expect(system.visible, isEmpty);
+      await ask([]);
+      isInFront = false;
+      await ask([device]);
+      final notice = system.visible.values.single;
+      expect(notice.title, 'Someone wants to watch your screen');
+      expect('${notice.title} ${notice.body}', isNot(contains('Ben')));
+      await ask([]);
+      expect(system.visible, isEmpty);
+    },
+  );
 
   test('a mention is shown with names, and cleared once it is read', () async {
     await connect();

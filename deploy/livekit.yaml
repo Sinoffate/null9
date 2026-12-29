@@ -20,6 +20,14 @@ turn:
   udp_port: 3478
   # Only answer that question. Never forward anyone's traffic to another address.
   deny_peer_cidrs: ["0.0.0.0/0", "::/0"]
+room:
+  # Only what the apps encrypt. They refuse anything else themselves, too. RTX sends lost
+  # packets of pictures again.
+  enabled_codecs:
+    - mime: audio/opus
+    - mime: video/vp8
+    - mime: video/h264
+    - mime: video/rtx
 logging:
   level: info
   # The Null9 server asks who is in the calls every second. Without this, those lines hide

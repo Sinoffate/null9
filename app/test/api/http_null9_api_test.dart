@@ -6,10 +6,12 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/api/http_null9_api.dart';
 import 'package:null9/api/models.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/two_factor/models.dart';
 
 const _message = {
   'id': 'm1',
@@ -60,7 +62,9 @@ void main() {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       final Object? body;
-      if (request.uri.path.endsWith('/me/picture')) {
+      if (request.uri.path.endsWith('/me/picture') ||
+          request.uri.path.endsWith('/me/join-sound') ||
+          request.uri.path.endsWith('/themes')) {
         body = await request.expand((part) => part).toList();
       } else {
         final text = await utf8.decodeStream(request);
@@ -104,6 +108,45 @@ void main() {
     addTearDown(uploader.close);
     return uploader;
   }
+
+  test('lists, starts and ends streams', () async {
+    final message = {..._message, 'is_stream': true};
+    answer = (request, _) => reply(request, 200, {
+      'running': [message],
+      'ended': [
+        {...message, 'id': 'm0', 'stream_ended_at': '2026-12-26T11:00:00Z'},
+      ],
+      'has_more': true,
+    });
+    final list = await api.streams('s1', before: 7);
+    expect(requests.last.$2, endsWith('/servers/s1/streams?before=7'));
+    expect(list.running.single.isStream, isTrue);
+    expect(list.running.single.streamEndedAt, isNull);
+    expect(list.ended.single.streamEndedAt, isNotNull);
+    expect(list.hasMore, isTrue);
+
+    answer = (request, _) => reply(request, 201, {
+      ...message,
+      'server_key': base64Encode([9]),
+    });
+    final started = await api.startStream('c1', title: 'Hills', nonce: 'n');
+    expect(requests.last.$2, endsWith('/channels/c1/streams'));
+    expect(requests.last.$3, {'title': 'Hills', 'nonce': 'n'});
+    expect(started.serverKey, [9]);
+
+    answer = (request, _) => reply(request, 204);
+    await api.endStream('m1');
+    expect(requests.last.$2, endsWith('/streams/m1/end'));
+  });
+
+  test('asks for sound beside a share only when it is wanted', () async {
+    answer = (request, _) =>
+        reply(request, 200, {'url': 'wss://call.example', 'token': 't'});
+    await api.shareInCall('c1');
+    expect(requests.last.$2, endsWith('/channels/c1/share'));
+    await api.shareInCall('c1', withSound: true);
+    expect(requests.last.$2, endsWith('/channels/c1/share?sound=true'));
+  });
 
   group('uploading', () {
     test('reads who can see a channel', () async {
@@ -401,6 +444,183 @@ void main() {
     expect(requests.last.$4, 'Bearer secret');
   });
 
+  test('sends a code only when there is one', () async {
+    Json refusal(String code) => {
+      'error': {'code': code, 'message': 'No.'},
+    };
+    for (final (typed, said, problem) in [
+      (null, 'two_factor_needed', ApiProblem.codeNeeded),
+      (const CodeProof('123456'), 'two_factor_wrong', ApiProblem.codeWrong),
+    ]) {
+      answer = (request, _) => reply(request, 403, refusal(said));
+      await expectLater(
+        api.signIn(username: 'ann', password: 'long enough', proof: typed),
+        throwsA(
+          isA<ApiException>().having((e) => e.problem, 'problem', problem),
+        ),
+      );
+      final sent = requests.last.$3! as Json;
+      expect(sent.containsKey('code'), typed != null);
+      expect(sent['code'], typed?.code);
+    }
+  });
+
+  test(
+    'reads what a security key has to answer, and sends the answer',
+    () async {
+      answer = (request, _) => reply(request, 403, {
+        'error': {
+          'code': 'two_factor_needed',
+          'message': 'No.',
+          'second_step': {
+            'has_app': false,
+            'security_key': {
+              'challenge_id': 'c1',
+              'publicKey': {'rpId': 'voice.example.org'},
+            },
+          },
+        },
+      });
+      Future<void> signIn([Proof? proof]) =>
+          api.signIn(username: 'ann', password: 'long enough', proof: proof);
+      final asked = await signIn().then<SecondStep?>(
+        (_) => null,
+        onError: (Object error) => (error as ApiException).secondStep,
+      );
+      expect(asked!.hasApp, isFalse);
+      expect(asked.key!.publicKey, {'rpId': 'voice.example.org'});
+
+      answer = (request, _) => reply(request, 403, {
+        'error': {'code': 'security_key_wrong', 'message': 'No.'},
+      });
+      await expectLater(
+        signIn(KeyProof(asked.key!.id, {'id': 'AQID'})),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.problem,
+            'problem',
+            ApiProblem.keyWrong,
+          ),
+        ),
+      );
+      expect((requests.last.$3! as Json)['security_key'], {
+        'challenge_id': 'c1',
+        'credential': {'id': 'AQID'},
+      });
+
+      // Not what a Null9 server says.
+      answer = (request, _) => reply(request, 403, {
+        'error': {
+          'code': 'two_factor_needed',
+          'message': 'No.',
+          'second_step': {'has_app': 'yes'},
+        },
+      });
+      await expectLater(
+        signIn(),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.problem,
+            'problem',
+            ApiProblem.notNull9,
+          ),
+        ),
+      );
+    },
+  );
+
+  test('turns two-factor sign-in on and off', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, {
+      'is_available': true,
+      'is_on': true,
+      'recovery_codes_left': 7,
+    });
+    final status = await api.twoFactor();
+    expect((status.isAvailable, status.isOn), (true, true));
+    expect(status.recoveryCodesLeft, 7);
+
+    answer = (request, _) =>
+        reply(request, 200, {'key': 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'});
+    expect((await api.startTwoFactor('pw')).inGroups, startsWith('ABCD EFGH'));
+
+    const codes = ['abcd-efgh-2345-mnop'];
+    answer = (request, _) => reply(request, 200, {'recovery_codes': codes});
+    expect(await api.confirmTwoFactor('123456', signOutOthers: true), codes);
+    expect(requests.last.$3, {'code': '123456', 'sign_out_others': true});
+    expect(
+      await api.newRecoveryCodes('pw', proof: const CodeProof('123456')),
+      codes,
+    );
+
+    answer = (request, _) => reply(request, 204);
+    await api.turnOffTwoFactor('pw', proof: CodeProof(codes.single));
+    expect(requests.last.$3, {'password': 'pw', 'code': codes.single});
+    expect(requests.map((request) => '${request.$1} ${request.$2}'), [
+      'GET /api/v1/me/two-factor',
+      'POST /api/v1/me/two-factor',
+      'POST /api/v1/me/two-factor/confirm',
+      'POST /api/v1/me/two-factor/recovery-codes',
+      'POST /api/v1/me/two-factor/off',
+    ]);
+  });
+
+  test('adds and removes security keys', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, {
+      'is_available': true,
+      'is_on': true,
+      'has_app': false,
+      'recovery_codes_left': 8,
+      'are_security_keys_available': true,
+      'security_keys': [
+        {
+          'id': 'k1',
+          'name': 'Blue',
+          'created_at': '2026-12-29T08:00:00Z',
+          'last_used_at': null,
+        },
+      ],
+    });
+    final status = await api.twoFactor();
+    expect((status.hasApp, status.canAddKeys), (false, true));
+    expect(status.keys.single.name, 'Blue');
+    expect(status.keys.single.usedAt, isNull);
+
+    answer = (request, _) => reply(request, 200, {
+      'challenge_id': 'c1',
+      'publicKey': {'challenge': 'AAEC'},
+    });
+    const proof = CodeProof('123456');
+    final challenge = await api.startSecurityKey('pw', proof: proof);
+    expect(requests.last.$3, {'password': 'pw', 'code': '123456'});
+
+    // It had another second step, so there are no new codes.
+    answer = (request, _) => reply(request, 200, {'recovery_codes': []});
+    final codes = await api.confirmSecurityKey(
+      KeyProof(challenge.id, const {'id': 'AQID'}),
+      name: 'Blue',
+      signOutOthers: false,
+    );
+    expect(codes, isEmpty);
+    expect(requests.last.$3, {
+      'challenge_id': 'c1',
+      'credential': {'id': 'AQID'},
+      'name': 'Blue',
+      'sign_out_others': false,
+    });
+
+    answer = (request, _) => reply(request, 204);
+    await api.removeSecurityKey('k1', 'pw', proof: proof);
+    await api.removeAuthenticatorApp('pw', proof: proof);
+    expect(requests.map((request) => '${request.$1} ${request.$2}').skip(1), [
+      'POST /api/v1/me/two-factor/security-keys',
+      'POST /api/v1/me/two-factor/security-keys/confirm',
+      'POST /api/v1/me/two-factor/security-keys/k1/remove',
+      'POST /api/v1/me/two-factor/app/remove',
+    ]);
+  });
+
   test('reads a page of messages', () async {
     answer = (request, _) => reply(request, 200, {
       'messages': [_message],
@@ -451,6 +671,7 @@ void main() {
         },
         '/api/v1/servers/s1/channels' => {'id': 'c9', 'name': 'Lounge'},
         '/api/v1/messages/m1' => _message,
+        '/api/v1/channels/c1/share' => {'url': 'wss://x', 'token': 't'},
         _ => null,
       },
     );
@@ -463,18 +684,28 @@ void main() {
       's1',
       name: 'Lounge',
       kind: ChannelKind.voice,
+      sound: const VoiceSound(mode: SoundMode.music, kbps: 128),
     );
     expect(id, 'c9');
     expect((await api.message('m1')).seq, 7);
     await api.follow('m1', isFollowing: false);
+    for (final withSound in [false, true]) {
+      await api.shareInCall('c1', withSound: withSound);
+    }
     expect(
       [for (final (method, path, body, _) in requests) (method, path, '$body')],
       [
         ('POST', '/api/v1/servers/s1/search', '{query: hello, before: 9}'),
         ('GET', '/api/v1/servers/s1/threads?before=10', 'null'),
-        ('POST', '/api/v1/servers/s1/channels', '{name: Lounge, kind: voice}'),
+        (
+          'POST',
+          '/api/v1/servers/s1/channels',
+          '{name: Lounge, kind: voice, sound: {mode: music, kbps: 128}}',
+        ),
         ('GET', '/api/v1/messages/m1', 'null'),
         ('PUT', '/api/v1/messages/m1/follow', '{following: false}'),
+        ('POST', '/api/v1/channels/c1/share', 'null'),
+        ('POST', '/api/v1/channels/c1/share?sound=true', 'null'),
       ],
     );
   });
@@ -744,6 +975,23 @@ void main() {
     );
   });
 
+  test('asks for a place to watch, and which sign-in this is', () async {
+    answer = (request, _) => reply(request, 200, switch (request.method) {
+      'POST' => {'url': 'wss://a.example', 'room': 'c1', 'token': 't'},
+      _ => [
+        {'id': 'x', 'current': false},
+        {'id': 'y', 'current': true},
+      ],
+    });
+    final grant = await api.watchCall('c1');
+    expect((grant.url, grant.token), ('wss://a.example', 't'));
+    expect(await api.sessionId(), 'y');
+    expect(
+      [for (final (method, path, _, _) in requests) (method, path)],
+      [('POST', '/api/v1/channels/c1/watch'), ('GET', '/api/v1/me/sessions')],
+    );
+  });
+
   test('says who was in the way of a change', () async {
     answer = (request, _) => reply(request, 403, {
       'error': {
@@ -909,6 +1157,26 @@ void main() {
       expect(requests.last.$2, '/api/v1/pictures/p1');
     });
 
+    test('takes a join sound as it is, and gives it back', () async {
+      answer = (request, _) => reply(request, 200, {...me, 'join_sound': 'j1'});
+      final account = await api.setJoinSound(Uint8List.fromList([1, 2]));
+      expect((account.joinSound, account.hasJoinSounds), ('j1', true));
+      expect(requests.single.$1, 'PUT');
+      expect(requests.single.$3, [1, 2]);
+      await api.removeJoinSound();
+      expect(requests.last.$1, 'DELETE');
+
+      var size = 960000;
+      answer = (request, _) async {
+        request.response.add(Uint8List(size));
+        await request.response.close();
+      };
+      expect(await api.readJoinSound('j1'), hasLength(size));
+      expect(requests.last.$2, '/api/v1/join-sounds/j1');
+      size++;
+      await expectLater(api.readJoinSound('j1'), throwsA(isA<ApiException>()));
+    });
+
     test('is empty of what an older server does not know', () async {
       answer = (request, _) => reply(request, 200, {
         'id': 'u1',
@@ -918,6 +1186,55 @@ void main() {
       });
       final account = await api.me();
       expect((account.about, account.picture), (null, null));
+    });
+  });
+
+  group('the themes of a server', () {
+    const theme = {
+      'id': 't1',
+      'name': 'Lava',
+      'size': 3,
+      'shared_by': 'u2',
+      'created_at': '2026-12-27T10:00:00Z',
+    };
+
+    test('are listed, shared, read and removed', () async {
+      answer = (request, _) => reply(request, 200, [theme]);
+      final listed = (await api.serverThemes('s1'))!.single;
+      expect((listed.id, listed.name, listed.sharedBy), ('t1', 'Lava', 'u2'));
+
+      int? size;
+      answer = (request, _) {
+        size = request.contentLength;
+        return reply(request, 201, theme);
+      };
+      final shared = await api.shareTheme('s1', Uint8List.fromList([1, 2, 3]));
+      expect((shared.id, size), ('t1', 3));
+      expect(requests.last.$1, 'POST');
+      expect(requests.last.$2, '/api/v1/servers/s1/themes');
+      expect(requests.last.$3, [1, 2, 3]);
+
+      answer = (request, _) async {
+        request.response.add([1, 2, 3]);
+        await request.response.close();
+      };
+      expect(await api.readServerTheme('s1', 't1', limit: 3), [1, 2, 3]);
+      expect(requests.last.$2, '/api/v1/servers/s1/themes/t1');
+      await expectLater(
+        api.readServerTheme('s1', 't1', limit: 2),
+        throwsA(isA<ApiException>()),
+      );
+
+      answer = (request, _) => reply(request, 204, null);
+      await api.removeServerTheme('s1', 't1');
+      expect(requests.last.$1, 'DELETE');
+    });
+
+    test('are not there on an older server', () async {
+      answer = (request, _) => reply(request, 404, {
+        'error': {'code': 'not_found', 'message': 'Not found.'},
+      });
+      expect(await api.serverThemes('s1'), isNull);
     });
   });
 }

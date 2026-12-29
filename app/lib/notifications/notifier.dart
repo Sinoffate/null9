@@ -139,6 +139,7 @@ class Notifier {
 
   /// No conversation has this one.
   static const _callId = 0;
+  static const _watchId = -1;
 
   /// Says that the app ended the call by itself. This ignores do not disturb, because the
   /// person thinks that others hear them. It names no channel and nobody in it.
@@ -174,6 +175,23 @@ class Notifier {
 
   Future<void> clearStillThere() =>
       _inOrder(() => _system.clear(_stillThereId));
+
+  /// Says that someone waits to be let in to what this person shares. It names nobody,
+  /// because the notification could be in the picture.
+  Future<void> askedToWatch() async {
+    if (_settings.value.doNotDisturb) return;
+    await _inOrder(
+      () => _system.show(
+        const Notice(
+          id: _watchId,
+          title: 'Someone wants to watch your screen',
+          body: 'Open Null9 to answer.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> clearAsked() => _inOrder(() => _system.clear(_watchId));
 
   /// For when the session ends, or the person turns notifications off.
   Future<void> clearAll() {

@@ -10,7 +10,12 @@ server covers passwords, permissions and stored text. Call encryption is not bui
 | Direct messages, with their files and voice messages (planned for step 5 of the [roadmap](roadmap.md)) | End-to-end encrypted | No |
 | Passwords | Stored only as a slow, salted hash (Argon2id) | Only while signing in |
 | Sign-in tokens | Stored only as a hash. One for each device, and each can be revoked | Only while in use |
+| Public keys of security keys, for [two-factor sign-in](#security-keys) | As they are. They can only check a signature | Yes |
+| Keys of authenticator apps, for [two-factor sign-in](#two-factor-sign-in) | Encrypted, with a secret that is not in the database | Yes, to check a code |
+| Recovery codes | Stored only as a hash. Each works once | Only while in use |
 | Who is in a call, who speaks, and when | Encrypted in transit | Yes |
+| Who is typing, and in which channel | Encrypted in transit, never stored or logged | Yes, but never the text before it is sent |
+| Which game someone plays, if they turned that on | Encrypted in transit, never stored or logged | Yes, while they play |
 
 ## Who we defend against
 
@@ -27,6 +32,46 @@ has no accounts yet. So the first account, which can create servers, needs a ran
 code that `setup.sh` makes. The code stays in a private file on the machine, is never logged,
 and does nothing once there is an account. Tries are limited for each address.
 
+## Two-factor sign-in
+
+People can turn on a second step for their own account: a code from an authenticator app, or a
+[security key](#security-keys).
+Then a stolen password is not enough to sign in.
+[Decision 0010](decisions/0010-second-step-at-sign-in.md) says how the keys are kept.
+
+- The server asks for a code only after the right password. A wrong password gets the same
+  answer whether or not the account has a second step.
+- A code works once, and for at most 90 seconds. Wrong ones count for the account from every
+  address together: 10 at once, then one every 5 minutes. Someone who has the password gets the
+  right one with a chance of about 1 in 1,000 for each day of trying.
+- That person can use up those tries, and then the owner's codes are refused too. Recovery codes
+  still work then, because they are too long to guess and are limited only for each address.
+- Turning it off, or making new recovery codes, takes the password and a code.
+- It does not protect a device that is already signed in. Turning it on offers to sign out the
+  others.
+- The app draws the QR code itself. The key goes to nobody else, and neither it nor a code is
+  logged. After setup, nobody can see the key or the recovery codes again.
+- Someone who controls the server can turn it off for anyone.
+
+### Security keys
+
+A security key, such as a YubiKey, signs a random challenge when someone touches it.
+[Decision 0013](decisions/0013-security-keys-at-sign-in.md) has the choices behind this.
+
+- **Fake servers:** the key signs the name of the server that it is for, so an answer is good
+  nowhere else. In a browser, the browser fills in that name. In Null9 the app does, from the
+  address that it is connected to over HTTPS, and never from what a server says. A code from an
+  authenticator app has no such protection: someone can be tricked into typing it elsewhere.
+- **The weakest kind counts.** Someone with both a key and an authenticator app can still be
+  tricked out of a code. They can remove the app and keep only keys.
+- The server keeps the public key, a counter, a name and two dates for each. None of them is
+  secret. It does not ask which make or model a key is.
+- A challenge is given out only after the right password, for one account and one purpose. It
+  works once, for at most 5 minutes.
+- A counter that goes back is refused, because it can mean that a key was copied. Some keys do
+  not count, and then nothing can be said about that.
+- Adding or removing a key takes the password, and a second step if there is one already.
+
 ## Profile pictures
 
 People see each other's pictures without asking for them, so a harmful one would reach
@@ -41,6 +86,34 @@ everyone. That is why there is only one narrow kind.
 - Only people who share a server with someone can load their picture or profile.
 - A picture is no proof of who someone is. The screens that compare devices leave them out,
   and warnings about people depend only on keys.
+
+## Join sounds
+
+People hear each other's join sounds without asking for them.
+
+- The app reads the WAV file that someone picks for themselves, and sends only its samples.
+  Titles and anything else in the file stay behind.
+- What the server keeps and hands out is bare samples, with no format around them. Any bytes
+  of a valid length are a sound, so there is nothing to decode that could be harmful. The
+  server and the app both check the length.
+- A sound that is too loud is made quieter by the app that plays it, which does not trust the
+  one that sent it. Each person can turn all of them down or off, and a moderator can turn off
+  someone's on their server.
+- They are not part of a call. The server can read them, like a profile picture, and the app
+  never sends anything it hears in a call that way.
+- A join sound is no proof of who joined.
+
+## Shared themes
+
+People use themes from others, in a chat or from a server's list. A theme must not be able to
+run anything or contact anyone.
+
+- A theme file holds a few named values, and nothing that could be an address. The server and
+  the app both refuse a file with any part they do not know.
+- The server takes a picture in a theme only as one narrow kind of still PNG inside the file.
+  It checks which parts the picture has, their order and the size in pixels, and never
+  decodes it.
+- Only members of a server can load its themes, and a browser would save one and not open it.
 
 ## Deleting an account
 
@@ -60,7 +133,7 @@ their author.
 
 The app talks to the servers a person joins. The one other place is GitHub, for the
 list of released versions. It asks when someone presses "Check for updates", and at most
-once a day at start if they said yes to that. The app asks once, sends nothing before the
+once a day at start if they said yes to that, or once an hour with test versions. The app asks once, sends nothing before the
 answer, and has a switch in its settings. GitHub then sees their internet address, as any
 website does. The request does not say which version they have or anything about them or
 their server.
@@ -74,6 +147,10 @@ When someone presses Update, the app also downloads the new version from GitHub,
 shows GitHub which version and system that is. The app installs it only if one of the
 [update keys](decisions/0006-signed-updates.md) signed it.
 
+People can choose to get [test versions](decisions/0009-test-versions.md). GitHub signs those by
+itself, so whoever takes over our GitHub account could send them a harmful one. A stable app
+never gets one unless the person turns that on.
+
 ## Choosing what to share
 
 While the window for sharing a screen is open, and at no other time, the app tests how fast
@@ -81,6 +158,30 @@ it can send to the Null9 server. The person who runs the server can see that per
 speed and that they opened the window. The test holds only random filler, which the server
 throws away, and nothing from the screen. The result stays in the app's memory until the
 window closes. It is not saved, logged or sent anywhere.
+
+## Which game someone plays
+
+People can let others on their servers see which game they play. It is off on each device until
+they turn it on. While it is off, the app looks at no programs and opens nothing. Then they
+pick the games. Every game that the app finds starts turned off, also one installed later, and
+nobody sees anything of it until the person picks it. A game that they add by hand counts as
+picked.
+
+- The app compares the paths of running programs with the folders of the games that Steam and
+  the Epic launcher installed, and with programs that the person added. It asks for nothing
+  else of a program, and all of that stays on the computer.
+- It sends the game's name, when it started, and what the game says about itself: up to two
+  lines and the size of the party. Never a path, a process or what else is installed.
+- Games say this over the local connection that they use for Discord's app. The app answers
+  there only while a game is picked and no other program has that name. It is closed to other computers and to other
+  people who use this one.
+- What a game says counts only if the system says that it comes from a process of a game that the
+  app found by itself. The name never comes from the game. Pictures, links, buttons and the
+  secrets for joining a match are thrown away, so nothing is loaded from anywhere. No game learns
+  who the person is.
+- This text is cleaned like a display name, and shown as plain text. A changed app can claim any
+  game, as it can any display name, so it proves nothing about anyone.
+- The server keeps it in memory for as long as that device is connected.
 
 ## Notifications
 

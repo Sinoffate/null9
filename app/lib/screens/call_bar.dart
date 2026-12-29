@@ -3,17 +3,31 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
 import '../call/call_service.dart';
+import '../call/share_support.dart';
+import '../call/watching.dart' hide Watching;
 import '../state/session.dart';
+import '../stream_details/call_details_button.dart';
+import '../state/settings.dart';
+import '../state/stream_password.dart';
+import '../state/system_secret.dart';
 import '../theme/palette.dart';
 import '../ui/share_dialog.dart';
+import '../ui/stream_dialog.dart';
 import '../voice_input/voice_input.dart';
 import '../voice_input/voice_settings.dart';
+import 'call_places.dart';
 import 'encryption_sign.dart';
 import 'parts.dart';
+import 'share_viewers.dart';
+import 'stream_microphone.dart';
+import 'streaming_panel.dart';
+import 'watching_view.dart';
 import 'who_is_here.dart';
 
 bool canShare(CallService calls) =>
-    calls.shareSupport.screens || calls.shareSupport.windows;
+    calls.shareSupport.screens ||
+    calls.shareSupport.windows ||
+    calls.shareSupport.streams;
 
 /// Runs [action] and shows why it did not work out.
 Future<void> attemptCall(
@@ -28,17 +42,78 @@ Future<void> attemptCall(
   }
 }
 
-Future<void> pickShare(BuildContext context, Session session) async {
+const _shareSound = 'share.sound';
+const _shareEncoder = 'share.encoder';
+const _sharePreset = 'share.preset';
+
+/// What the person chose last time.
+EncoderChoice encoderIn(Settings settings) {
+  final name = settings.choice<String>(_shareEncoder);
+  final preset = settings.choice<int>(_sharePreset);
+  return EncoderChoice(
+    ShareEncoder.values.asNameMap()[name] ?? ShareEncoder.automatic,
+    (preset ?? EncoderChoice.bestPreset).clamp(1, EncoderChoice.bestPreset),
+  );
+}
+
+/// Offers [choice] again next time. Null changes nothing.
+void keepEncoder(Settings settings, EncoderChoice? choice) {
+  if (choice == null) return;
+  final EncoderChoice(:encoder, :preset) = choice;
+  settings
+    ..setChoice(
+      _shareEncoder,
+      encoder == ShareEncoder.automatic ? null : encoder.name,
+    )
+    ..setChoice(
+      _sharePreset,
+      preset == EncoderChoice.bestPreset ? null : preset,
+    );
+}
+
+/// Whether sound went along with what this person shared last.
+bool sharesSound(Settings settings) =>
+    settings.choice<bool>(_shareSound) ?? false;
+
+/// Remembers the answer. Null when the person was not asked.
+void rememberSound(Settings settings, {required bool? withSound}) {
+  if (withSound == null) return;
+  settings.setChoice(_shareSound, withSound ? true : null);
+}
+
+Future<void> pickShare(
+  BuildContext context,
+  Session session,
+  Settings settings,
+) async {
   final choice = await showDialog<ShareChoice>(
     context: context,
     builder: (_) => ShareDialog(
       calls: session.calls,
       limits: session.shareLimits,
-      limitsInWords: _inWords(session.screenLimits),
+      limitsInWords: limitsInWords(session.screenLimits),
+      channelName: session.callChannel?.name,
+      offersStream: session.calls.shareSupport.streams,
+      startsWithSound: sharesSound(settings),
+      startsWithEncoder: encoderIn(settings),
       sendTest: session.api.testUpload,
     ),
   );
   if (choice == null || !context.mounted) return;
+  if (choice.source == ShareSource.obs) {
+    return showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => StreamDialog(
+        calls: session.calls,
+        password: StreamPassword(SystemSecret.streamPassword(settings)),
+        kbps: choice.maxKbps,
+        limitsInWords: limitsInWords(session.screenLimits, isStream: true),
+      ),
+    );
+  }
+  rememberSound(settings, withSound: choice.withSound);
+  keepEncoder(settings, choice.encoder);
   await attemptCall(
     context,
     () => session.calls.startShare(
@@ -46,11 +121,14 @@ Future<void> pickShare(BuildContext context, Session session) async {
       frameRate: choice.frameRate,
       height: choice.height,
       maxKbps: choice.maxKbps,
+      withSound: choice.withSound ?? false,
+      encoder: choice.encoder ?? const EncoderChoice(),
     ),
   );
 }
 
-String? _inWords(ScreenLimits limits) {
+/// What a server allows for shared screens. Null without limits.
+String? limitsInWords(ScreenLimits limits, {bool isStream = false}) {
   final all = [
     if (limits.maxHeight case final height?) '$height lines',
     if (limits.maxFps case final rate?) '$rate frames per second',
@@ -58,17 +136,18 @@ String? _inWords(ScreenLimits limits) {
   ];
   return all.isEmpty
       ? null
-      : 'This server allows at most ${all.join(', ')}. Anything above that is '
-            'lowered.';
+      : 'This server allows at most ${all.join(', ')}. Anything above that '
+            '${isStream ? 'ends the stream' : 'is lowered'}.';
 }
 
 /// What a person can do to their call right now, by a button or by a hotkey. Null is what
 /// they can't do.
 class CallActions {
-  CallActions(this._context, this._session);
+  CallActions(this._context, this._session, this._settings);
 
   final BuildContext _context;
   final Session _session;
+  final Settings _settings;
 
   CallService get _calls => _session.calls;
   CallState get _state => _calls.state.value;
@@ -102,8 +181,11 @@ class CallActions {
 
   /// Asks what to share. Nothing is shared before the person chooses.
   Future<void> Function()? get share =>
-      _state.phase == CallPhase.inCall && !isSharing && canShare(_calls)
-      ? () => pickShare(_context, _session)
+      _state.phase == CallPhase.inCall &&
+          !isSharing &&
+          !_calls.streaming.state.value.isOn &&
+          canShare(_calls)
+      ? () => pickShare(_context, _session, _settings)
       : null;
 
   Future<void> leave() => attemptCall(_context, _session.leaveCall);
@@ -114,35 +196,79 @@ class CallBar extends StatelessWidget {
   const CallBar({
     super.key,
     required this.session,
+    required this.settings,
     required this.onOpen,
+    required this.onWatch,
     this.isPhone = false,
     this.isCallOpen = true,
+    this.isStreamOpen = false,
   });
 
   final Session session;
+  final Settings settings;
 
   /// Opens the voice channel.
   final VoidCallback onOpen;
+
+  /// Shows what this person watches.
+  final VoidCallback onWatch;
   final bool isPhone;
 
   /// Whether the call itself is on screen, with the button to talk.
   final bool isCallOpen;
 
+  /// Whether a stream is on screen, whose page has all that the panels here have.
+  final bool isStreamOpen;
+
+  /// Who shares a screen in this person's own call that they don't watch yet.
+  String? _nextShare(Channel channel) {
+    final watching = session.calls.watching;
+    final watched = {
+      for (final one in watching.state.value.watched)
+        if (one.channelId == channel.id) one.userId,
+    };
+    return session
+        .callers(channel.id)
+        .keys
+        .where(
+          (id) =>
+              id != session.account.id &&
+              !watched.contains(id) &&
+              watching.canWatch(channel.id, id),
+        )
+        .firstOrNull;
+  }
+
   @override
   Widget build(BuildContext context) {
     final channel = session.callChannel;
-    if (channel == null) return const SizedBox.shrink();
+    if (channel == null) {
+      return ValueListenableBuilder(
+        valueListenable: session.calls.viewerVoice.state,
+        builder: (context, voice, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Nobody should have to look for the way to turn it off.
+            if (!isStreamOpen || voice.isOn) StreamingPanel(session: session),
+            if (!isStreamOpen) WatchPanel(session: session, onOpen: onWatch),
+          ],
+        ),
+      );
+    }
     final palette = context.palette;
     final calls = session.calls;
-    return ValueListenableBuilder(
-      valueListenable: calls.state,
-      builder: (context, state, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        calls.state,
+        calls.watching.state,
+        calls.streaming.state,
+        calls.viewerVoice.state,
+      ]),
+      builder: (context, _) {
+        final state = calls.state.value;
         final isIn = state.phase == CallPhase.inCall;
-        final actions = CallActions(context, session);
+        final actions = CallActions(context, session, settings);
         final maySpeak = actions.maySpeak;
-        final watch = state.shares
-            .where((share) => !share.isMine && share.isEncrypted)
-            .firstOrNull;
         final isJoining =
             state.phase == CallPhase.joining || state.phase == CallPhase.idle;
         final title = switch (state.phase) {
@@ -181,7 +307,8 @@ class CallBar extends StatelessWidget {
             onTap: actions.deafen,
           ),
           if (!isPhone && canShare(calls))
-            if (actions.isSharing)
+            // The panel about the share has the same button.
+            if (actions.isSharing && calls.watching.state.value.own == null)
               _CallButton(
                 icon: Icons.stop_screen_share_outlined,
                 text: 'Stop',
@@ -216,29 +343,43 @@ class CallBar extends StatelessWidget {
           onTap: onOpen,
           child: child,
         );
+        final name = InkWell(
+          onTap: onOpen,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: isPhone ? 48 : 0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: palette.listText,
+                ),
+              ),
+            ),
+          ),
+        );
         final about = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            InkWell(
-              onTap: onOpen,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: isPhone ? 48 : 0),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: palette.listText,
-                    ),
+            if (isPhone || !isIn)
+              name
+            else
+              Row(
+                children: [
+                  Expanded(child: name),
+                  CallDetailsButton(
+                    connection: calls.connection,
+                    colour: palette.listText,
+                    warning: palette.listAccent,
+                    isSmall: true,
                   ),
-                ),
+                ],
               ),
-            ),
             Wrap(
               spacing: 12,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -263,9 +404,45 @@ class CallBar extends StatelessWidget {
                         style: TextStyle(fontSize: 14, color: palette.listText),
                       ),
               ),
+            if (isIn && state.isForMusic)
+              opens(
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Icon(Icons.music_note, size: 16, color: palette.listText),
+                    Flexible(
+                      child: Text(
+                        'Music, noise removal off',
+                        style: TextStyle(fontSize: 14, color: palette.listText),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (isIn) opens(HeardByViewers(session: session)),
             ArrivalNews(checks: session.codeChecks),
           ],
         );
+        final watched = calls.watching.state.value.watched;
+        final next = _nextShare(channel);
+        // Only what is there, because each one takes room.
+        final shares = [
+          if (next != null)
+            FilledButton.icon(
+              onPressed: () => CallPlaces.of(context).watch(channel.id, next),
+              icon: const Icon(Icons.monitor),
+              label: Text("Watch ${session.nameOf(next)}'s screen"),
+            ),
+          if (!isStreamOpen &&
+              watched.any((one) => one.phase != WatchPhase.ended))
+            WatchPanel(session: session, onOpen: onWatch),
+          if (calls.streaming.state.value.isOn) ...[
+            if (!isStreamOpen || calls.viewerVoice.state.value.isOn)
+              StreamingPanel(session: session),
+          ] else if (calls.watching.state.value.own != null)
+            OwnSharePanel(session: session, onStop: actions.stopSharing),
+        ];
         return Semantics(
           container: true,
           explicitChildNodes: true,
@@ -276,12 +453,19 @@ class CallBar extends StatelessWidget {
               padding: const EdgeInsets.all(14),
               // Beside the buttons, large text would get one word to a line.
               child: isPhone && !hasLargeText(context)
-                  ? Row(
-                      spacing: 8,
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
                       children: [
-                        Expanded(child: about),
-                        for (final button in buttons)
-                          SizedBox(width: 66, child: button),
+                        ...shares,
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(child: about),
+                            for (final button in buttons)
+                              SizedBox(width: 66, child: button),
+                          ],
+                        ),
                       ],
                     )
                   : Column(
@@ -289,12 +473,7 @@ class CallBar extends StatelessWidget {
                       spacing: 12,
                       children: [
                         about,
-                        if (watch != null && !isPhone)
-                          FilledButton.icon(
-                            onPressed: onOpen,
-                            icon: const Icon(Icons.monitor),
-                            label: Text("Watch ${watch.name}'s screen"),
-                          ),
+                        ...shares,
                         Row(
                           spacing: 6,
                           children: [

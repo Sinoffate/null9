@@ -1,0 +1,189 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../api/models.dart';
+import '../permissions/models.dart';
+import '../permissions/navigation.dart';
+import '../permissions/parts.dart';
+import '../permissions/place_dialogs.dart';
+import '../permissions/ranks.dart';
+import '../state/session.dart';
+import 'channel_look.dart';
+import 'parts.dart';
+import 'sound_picker.dart';
+
+/// Everything about [channel] that can change after it was made, for someone who manages it.
+/// [open] shows a page of the server's settings.
+Future<void> showChannelSettings(
+  BuildContext context,
+  Session session,
+  Channel channel, {
+  required void Function(ServerPlace place) open,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) =>
+      _ChannelSettings(session: session, channel: channel, open: open),
+);
+
+class _ChannelSettings extends StatefulWidget {
+  const _ChannelSettings({
+    required this.session,
+    required this.channel,
+    required this.open,
+  });
+
+  final Session session;
+
+  /// As it was when the window opened.
+  final Channel channel;
+  final void Function(ServerPlace place) open;
+
+  @override
+  State<_ChannelSettings> createState() => _ChannelSettingsState();
+}
+
+class _ChannelSettingsState extends State<_ChannelSettings> {
+  late final _name = TextEditingController(text: widget.channel.name);
+  late final _topic = TextEditingController(text: widget.channel.topic);
+  late ChannelLook _look = (
+    emoji: widget.channel.emoji,
+    color: widget.channel.color,
+  );
+  late var _sound = widget.channel.sound;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _topic.dispose();
+    super.dispose();
+  }
+
+  /// Only what this person changed, so that it does not undo what someone else changed
+  /// meanwhile. Null for nothing.
+  ChannelChange? get _change {
+    final old = widget.channel;
+    final name = _name.text.trim();
+    final topic = _topic.text.trim();
+    final hasName = name != old.name;
+    final hasTopic = topic != old.topic;
+    final hasEmoji = _look.emoji != old.emoji;
+    final hasColour = _look.color != old.color;
+    final hasSound = _sound != old.sound;
+    if (![hasName, hasTopic, hasEmoji, hasColour, hasSound].contains(true)) {
+      return null;
+    }
+    return ChannelChange(
+      name: hasName ? name : null,
+      topic: hasTopic ? topic : null,
+      emoji: hasEmoji ? (text: _look.emoji) : null,
+      color: hasColour ? (value: _look.color) : null,
+      sound: hasSound ? _sound : null,
+    );
+  }
+
+  Future<void> _save(ChannelChange change) async {
+    if (change.name?.isEmpty ?? false) {
+      throw const FormatException('Type a name first.');
+    }
+    await widget.session.api.permissions.saveChannel(widget.channel.id, change);
+    await widget.session.reload();
+  }
+
+  /// Something with a window or page of its own.
+  Widget _elsewhere(
+    String title,
+    String text,
+    String action,
+    VoidCallback? onPressed,
+  ) => Row(
+    spacing: 12,
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: const TextStyle(fontSize: 15)),
+            Muted(text),
+          ],
+        ),
+      ),
+      OutlinedButton(onPressed: onPressed, child: Text(action)),
+    ],
+  );
+
+  Widget _permissions(Channel channel, {required bool isChanged}) {
+    final place = Place.channel(channel.id);
+    final group = widget.session.groupOf(channel.groupId)?.name ?? 'its group';
+    return _elsewhere(
+      'Who can see and use it',
+      isChanged
+          ? 'Save your changes first to go there.'
+          : channel.followsGroup
+          ? 'The same as in $group'
+          : 'Set for each role and person',
+      'Permissions',
+      isChanged
+          ? null
+          : () {
+              Navigator.pop(context);
+              widget.open(ChannelsPlace(place));
+            },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    // Moving it is saved at once, and shows here.
+    listenable: widget.session,
+    builder: (context, _) {
+      final session = widget.session;
+      final channel = session.channelOf(widget.channel.id) ?? widget.channel;
+      final change = _change;
+      final name = _name.text.trim();
+      return ActionDialog(
+        session: session,
+        title: 'Settings for ${widget.channel.name}',
+        action: 'Save',
+        onAction: change == null ? null : () => _save(change),
+        children: [
+          LabelledField(
+            label: 'Channel name',
+            controller: _name,
+            onChanged: (_) => setState(() {}),
+          ),
+          LabelledField(
+            label: 'What it is for',
+            controller: _topic,
+            onChanged: (_) => setState(() {}),
+          ),
+          ChannelLookPicker(
+            kind: channel.kind,
+            name: name.isEmpty ? channel.name : name,
+            value: _look,
+            onChanged: (look) => setState(() => _look = look),
+          ),
+          if (channel.kind == ChannelKind.voice) ...[
+            SoundPicker(
+              value: _sound,
+              onChanged: (sound) => setState(() => _sound = sound),
+            ),
+            const Muted('People in the call switch at once.'),
+          ],
+          if (session.server?.groups.isNotEmpty ?? false)
+            _elsewhere(
+              'Group',
+              channel.groupId == null
+                  ? 'No group'
+                  : session.groupOf(channel.groupId)?.name ??
+                        "A group that you can't see",
+              'Move',
+              () => unawaited(moveToGroup(context, session, channel)),
+            ),
+          if (session.manageablePlaces.contains(Place.channel(channel.id)))
+            _permissions(channel, isChanged: change != null),
+        ],
+      );
+    },
+  );
+}

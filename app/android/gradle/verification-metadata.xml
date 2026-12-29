@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Gradle refuses to build if either library is not exactly this one: WebRTC, which
-     encrypts the calls, and audioswitch, which chooses the microphone and speaker.
-     Update the hashes together with flutter_webrtc. -->
+<!-- Gradle refuses to build unless each of these libraries is exactly this one: WebRTC, which
+     encrypts the calls, audioswitch, which chooses the microphone and speaker, and
+     YubiKit, which talks to security keys. Update the hashes of the first two together
+     with flutter_webrtc, and those of YubiKit with its version in app/build.gradle.kts. -->
 <verification-metadata xmlns="https://schema.gradle.org/dependency-verification">
    <configuration>
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
       <trusted-artifacts>
-         <trust group="^(?!(io[.]github[.]webrtc-sdk|com[.]github[.]davidliu)$).*$" regex="true"/>
+         <trust group="^(?!(io[.]github[.]webrtc-sdk|com[.]github[.]davidliu|com[.]yubico[.]yubikit)$).*$" regex="true"/>
       </trusted-artifacts>
    </configuration>
    <components>
@@ -17,6 +18,39 @@
          </artifact>
          <artifact name="audioswitch-039a35aefab7747c557242fa216c9ea11743b604.pom">
             <sha256 value="b01278803fe0a007591a44143e1919a406c0c529794b13aa30e86a87532095fd"/>
+         </artifact>
+      </component>
+      <component group="com.yubico.yubikit" name="android" version="3.4.0">
+         <artifact name="android-3.4.0.aar">
+            <sha256 value="f8a9cdc81a87dddc4966bea719acebb04a96dc16e1086d2e1776292137932256"/>
+         </artifact>
+         <artifact name="android-3.4.0.module">
+            <sha256 value="f51313f855f5c25d22a91604c346f45df86fceadfe4f2cb7a894d89e3ba28543"/>
+         </artifact>
+         <artifact name="android-3.4.0.pom">
+            <sha256 value="1db1708fcd8802a69ccd4d8a4f3bb5e29e4443f3e4465374892ebc128caa0d4d"/>
+         </artifact>
+      </component>
+      <component group="com.yubico.yubikit" name="core" version="3.4.0">
+         <artifact name="core-3.4.0.jar">
+            <sha256 value="d1cb32d03566bcfe13f1449ec76867fbf38d4d364983bdcb63253c727a8d2701"/>
+         </artifact>
+         <artifact name="core-3.4.0.module">
+            <sha256 value="3e729cfce8725a7efa3f6b733fa14626e51d2f53a6c3b94b3e65fbe97fce69b7"/>
+         </artifact>
+         <artifact name="core-3.4.0.pom">
+            <sha256 value="1be1cf6fe6626a1073dd0497effb27933a538dad9f694aeca60bd1a00e818032"/>
+         </artifact>
+      </component>
+      <component group="com.yubico.yubikit" name="fido" version="3.4.0">
+         <artifact name="fido-3.4.0.jar">
+            <sha256 value="4fa3842bb2e86475c838f604a4b2e90051f904a00e27e3d9f03209f85449ea43"/>
+         </artifact>
+         <artifact name="fido-3.4.0.module">
+            <sha256 value="6a66cdde5156859d807a0ba924d232d93d1dd5c421b79f1dc34d8e29f4f35f92"/>
+         </artifact>
+         <artifact name="fido-3.4.0.pom">
+            <sha256 value="925fec4cc86dc07906b7e35b400927eaf83ce6af4bc00772dedca3818aaa6767"/>
          </artifact>
       </component>
       <component group="io.github.webrtc-sdk" name="android" version="150.7871.10">

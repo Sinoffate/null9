@@ -51,9 +51,10 @@ class FakePermissionApi implements PermissionApi {
     String serverId, {
     String? name,
     ScreenLimits? screenLimits,
+    int? maxViewers,
     (Away?,)? away,
   }) async => _save(
-    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, if (away case (final setting,)?) 'away': setting})}',
+    'change server ${jsonEncode({'name': ?name, 'limits': ?screenLimits, 'max_viewers': ?maxViewers, if (away case (final setting,)?) 'away': setting})}',
   );
 
   @override
@@ -280,6 +281,16 @@ class FakePermissionApi implements PermissionApi {
 
   @override
   Future<List<CallLimit>> callLimits(String channelId) async => limits;
+
+  /// Whose join sound was turned off or allowed, as asked for.
+  final joinSoundsOff = <(String, bool)>[];
+
+  @override
+  Future<void> setJoinSoundOff(
+    String serverId,
+    String userId, {
+    required bool isOff,
+  }) async => joinSoundsOff.add((userId, isOff));
 
   @override
   Future<void> setMutedInCall(

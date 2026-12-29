@@ -6,9 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/stream_details.dart';
 import 'package:null9/stream_windows/stream_picture.dart';
 import 'package:null9/stream_windows/stream_source.dart';
 import 'package:null9/stream_windows/stream_windows.dart';
+import 'package:null9/theme/look.dart';
+import 'package:null9/theme/palette.dart';
 
 import '../fake_call_service.dart';
 import 'fake_windows.dart';
@@ -41,6 +44,7 @@ void main() {
     source = CallShareSource(calls, _share);
     await tester.pumpWidget(
       MaterialApp(
+        theme: Palette.of(Look.standard).theme,
         builder: (_, child) =>
             StreamWindowsLayer(windows: windows, child: child!),
         home: Scaffold(body: StreamPicture(source: source)),
@@ -144,6 +148,41 @@ void main() {
     await tester.pump(kDoubleTapTimeout);
     await tester.pump();
     expect(opacity(), 1);
+  });
+
+  testWidgets('the details open in the window, and keep the controls there', (
+    tester,
+  ) async {
+    await show(tester);
+    calls.details = const StreamDetails(isMine: false, width: 640, height: 360);
+    await press(tester, 'Open in its own window');
+    // The one in the app is still there too, if the page has one.
+    final icon = find.byIcon(Icons.info_outline);
+    expect(tester.viewOf(icon).viewId, system.opened.keys.single);
+    await tester.tap(icon);
+    await tester.pumpAndSettle();
+    final size = find.text('640 × 360');
+    expect(tester.viewOf(size).viewId, system.opened.keys.single);
+    double opacity() => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(of: icon, matching: find.byType(AnimatedOpacity)),
+        )
+        .opacity;
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pump();
+    expect(opacity(), 1);
+
+    // Only the details close, and the window stays in full screen.
+    await press(tester, 'Full screen');
+    await tester.tap(icon);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(size, findsNothing);
+    expect(system.log.last, 'full screen true');
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(opacity(), 0);
   });
 
   testWidgets('a window says that the stream ended, and closes', (

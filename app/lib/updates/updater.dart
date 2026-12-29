@@ -50,15 +50,20 @@ class Updater extends ChangeNotifier {
   /// An update must not cut off a call.
   bool get isInCall => _calls.value.phase != CallPhase.idle;
 
-  Future<void> download() async {
+  /// With [backTo], a stable version from that one on may replace a newer test version.
+  Future<void> download({bool withTests = false, AppVersion? backTo}) async {
     if (phase != UpdatePhase.idle) return;
     _enter(UpdatePhase.downloading);
     progress = 0;
     try {
-      final releases = await _source.fetch(downTo: installed);
+      final releases = await _source.fetch(
+        downTo: backTo ?? installed,
+        withTests: withTests,
+      );
       _update = await _download.fetch(
         [for (final release in releases) release.version],
         installed: installed,
+        backTo: backTo,
         onProgress: _onProgress,
       );
       _enter(UpdatePhase.ready);

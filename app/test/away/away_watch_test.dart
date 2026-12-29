@@ -5,6 +5,7 @@ import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/away/away_watch.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/streaming.dart';
 import 'package:null9/state/known_devices.dart';
 import 'package:null9/state/session.dart';
 
@@ -132,6 +133,20 @@ void main() {
       person.close();
       expect(time.pendingTimers, isEmpty);
     });
+  });
+
+  run('leaves someone alone while they stream', (person) {
+    final streaming = person.calls.streaming.state;
+    streaming.value = const StreamState(phase: StreamPhase.live);
+    person.wait(minutes: 60);
+    expect(person.readings, 0);
+    expect(person.callId, 'workshop');
+    // Afterwards the time counts anew.
+    streaming.value = const StreamState();
+    person.wait(minutes: 18);
+    expect(person.watch.secondsLeft, isNull);
+    person.wait(minutes: 2, seconds: 5);
+    expect(person.callId, 'away');
   });
 
   run('waits 5 minutes, even if the server says less', (person) {

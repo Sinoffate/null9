@@ -121,14 +121,14 @@ void main() {
 
   testWidgets('choosing a key hides the level to open at', (tester) async {
     await show(tester);
-    // Five of them are for the sounds.
-    expect(find.byType(Slider), findsNWidgets(6));
+    // Nine of them are for the sounds.
+    expect(find.byType(Slider), findsNWidgets(10));
     expect(find.textContaining('while you are muted'), findsOneWidget);
     await tester.ensureVisible(find.text('While I hold a key'));
     await tester.tap(find.text('While I hold a key'));
     await tester.pump();
     expect(settings.mode, VoiceMode.pushToTalk);
-    expect(find.byType(Slider), findsNWidgets(5));
+    expect(find.byType(Slider), findsNWidgets(9));
     expect(find.textContaining('while you are muted'), findsNothing);
   });
 
@@ -255,12 +255,14 @@ void main() {
   testWidgets('the sounds can be turned off', (tester) async {
     await show(tester);
     const name = 'Play a sound when I mute or deafen';
-    expect(find.byType(ToneSettings), findsOneWidget);
+    expect(find.byType(ToneSettings), findsNWidgets(2));
     await tester.ensureVisible(find.text(name));
     await tester.tap(find.text(name));
     await tester.pump();
     expect(settings.sounds, isFalse);
-    expect(find.byType(ToneSettings), findsNothing);
+    // Those for joining stay.
+    expect(find.byType(ToneSettings), findsOneWidget);
+    expect(find.text('Someone joins'), findsOneWidget);
     expect(VoiceSettings.fromJson(settings.toJson()).sounds, isFalse);
   });
 

@@ -1,5 +1,6 @@
 //! Checks that a picture is exactly what the Null9 app makes: a small PNG, still or moving,
-//! with nothing in it but the picture. It reads the outline of the file and never decodes it.
+//! or a larger still one for a theme, with nothing in it but the picture. It reads the outline
+//! of the file and never decodes it.
 
 /// A still picture is this wide and high, in pixels.
 pub const STILL: u32 = 256;
@@ -9,11 +10,34 @@ pub const MAX_FRAMES: u32 = 100;
 /// Each frame stays for at least this long, or a picture could keep a device busy.
 const MIN_MILLISECONDS: u32 = 40;
 
+/// The picture in a theme has at most this many pixels on a side.
+pub const BACKDROP: u32 = 1600;
+
 const START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// Whether every part of the file is one we know, in its place and within the limits.
 pub fn is_ours(file: &[u8]) -> bool {
     check(file).is_some()
+}
+
+/// The same for the picture in a theme. It has no opacity, and never moves.
+pub fn is_backdrop(file: &[u8]) -> bool {
+    check_backdrop(file).is_some()
+}
+
+fn check_backdrop(file: &[u8]) -> Option<()> {
+    let mut rest = file.strip_prefix(START)?;
+    let header = part(&mut rest)?;
+    let (width, height) = (number(header.data, 0)?, number(header.data, 4)?);
+    let fits = [width, height].iter().all(|side| (1..=BACKDROP).contains(side));
+    // 8 bits each of red, green and blue, not interlaced.
+    let is_plain = header.data.get(8..)? == [8, 2, 0, 0, 0];
+    if header.kind != b"IHDR" || !fits || !is_plain {
+        return None;
+    }
+    let next = part(&mut rest)?;
+    let last = after_all(b"IDAT", next, &mut rest)?;
+    ends(&last, rest)
 }
 
 struct Part<'a> {
@@ -127,7 +151,7 @@ fn check_frame(frame: &Part, side: u32, is_first: bool) -> Option<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     fn part(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
@@ -145,6 +169,15 @@ mod tests {
 
     fn file(parts: &[Vec<u8>]) -> Vec<u8> {
         [START, &parts.concat()].concat()
+    }
+
+    fn backdrop_header(width: u32, height: u32, rest: [u8; 5]) -> Vec<u8> {
+        part(b"IHDR", &[numbers(&[width, height]), rest.to_vec()].concat())
+    }
+
+    pub fn backdrop(width: u32, height: u32) -> Vec<u8> {
+        let header = backdrop_header(width, height, [8, 2, 0, 0, 0]);
+        file(&[header, part(b"IDAT", b"x"), part(b"IDAT", b"y"), end()])
     }
 
     fn end() -> Vec<u8> {
@@ -219,6 +252,39 @@ mod tests {
             b"GIF89a".to_vec(),
         ] {
             assert!(!is_ours(&bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_backdrop_is_a_still_picture_with_nothing_extra() {
+        for (width, height) in [(1, 1), (1600, 900), (900, 1600), (1600, 1600)] {
+            assert!(is_backdrop(&backdrop(width, height)));
+            assert!(!is_ours(&backdrop(width, height)));
+        }
+        for (width, height) in [(0, 9), (9, 0), (1601, 9), (9, 1601), (u32::MAX, u32::MAX)] {
+            assert!(!is_backdrop(&backdrop(width, height)), "{width} x {height}");
+        }
+        let whole = backdrop(16, 9);
+        for size in 0..whole.len() {
+            assert!(!is_backdrop(&whole[..size]), "{size}");
+        }
+        assert!(!is_backdrop(&[whole.as_slice(), b"x"].concat()));
+        let dots = part(b"IDAT", b"x");
+        let kind = |rest| backdrop_header(16, 9, rest);
+        let fine = kind([8, 2, 0, 0, 0]);
+        for bad in [
+            file(&still()),
+            file(&moving()),
+            // With opacity, with 16 bits, interlaced.
+            file(&[kind([8, 6, 0, 0, 0]), dots.clone(), end()]),
+            file(&[kind([16, 2, 0, 0, 0]), dots.clone(), end()]),
+            file(&[kind([8, 2, 0, 0, 1]), dots.clone(), end()]),
+            file(&[fine.clone(), end()]),
+            file(&[fine.clone(), part(b"eXIf", b"at home"), dots.clone(), end()]),
+            file(&[fine.clone(), dots.clone(), part(b"tEXt", b"at home"), end()]),
+            file(&[fine, dots, part(b"IEND", b"x")]),
+        ] {
+            assert!(!is_backdrop(&bad), "{bad:?}");
         }
     }
 

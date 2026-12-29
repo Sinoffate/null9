@@ -31,6 +31,7 @@ class _ServerPageState extends State<ServerPage> {
   bool? _movesAway;
   String? _awayChannelId;
   int? _awayMinutes;
+  int? _viewers;
   bool _isBusy = false;
 
   ServerDetails get _server => widget.session.server!;
@@ -49,7 +50,12 @@ class _ServerPageState extends State<ServerPage> {
     super.dispose();
   }
 
-  Future<void> _save(String? name, ScreenLimits? limits, (Away?,)? away) async {
+  Future<void> _save({
+    String? name,
+    ScreenLimits? limits,
+    int? viewers,
+    (Away?,)? away,
+  }) async {
     final session = widget.session;
     setState(() => _isBusy = true);
     final isDone = await attempt(
@@ -60,6 +66,7 @@ class _ServerPageState extends State<ServerPage> {
         name: name,
         screenLimits: limits,
         away: away,
+        maxViewers: viewers,
       ),
     );
     if (!mounted) return;
@@ -70,6 +77,7 @@ class _ServerPageState extends State<ServerPage> {
         _movesAway = null;
         _awayChannelId = null;
         _awayMinutes = null;
+        _viewers = null;
       }
     });
   }
@@ -85,6 +93,8 @@ class _ServerPageState extends State<ServerPage> {
     final name = _name.text.trim();
     final isRenamed = name != _server.name;
     final isLimited = limits != saved;
+    final viewers = _viewers ?? _server.maxViewers;
+    final isOther = viewers != _server.maxViewers;
     final channels = [
       for (final channel in _server.channels)
         if (channel.kind == ChannelKind.voice && channel.temporary == null)
@@ -110,7 +120,7 @@ class _ServerPageState extends State<ServerPage> {
     final maySave =
         !_isBusy &&
         name.isNotEmpty &&
-        (isRenamed || isLimited || isAwayChanged);
+        (isRenamed || isLimited || isOther || isAwayChanged);
     return Align(
       alignment: Alignment.topLeft,
       child: ConstrainedBox(
@@ -152,6 +162,21 @@ class _ServerPageState extends State<ServerPage> {
               inWords: _megabits,
               onChosen: (rate) => setState(() => _speed = (rate,)),
             ),
+            if (viewers != null) ...[
+              _LimitMenu(
+                label: 'Most viewers outside the call, for each shared screen',
+                choices: const [0, 5, 10, 25, 50, 99],
+                chosen: viewers,
+                mayBeNone: false,
+                inWords: (count) => count == 0 ? 'Nobody' : '$count',
+                onChosen: (count) => setState(() => _viewers = count),
+              ),
+              const Muted(
+                'People can watch a shared screen without joining the call. The '
+                'server sends each of them a copy. People in the call can always '
+                'watch, and do not count.',
+              ),
+            ],
             if (_server.knowsAway) ...[
               const SectionTitle('Away channel'),
               if (wasDeleted)
@@ -233,9 +258,10 @@ class _ServerPageState extends State<ServerPage> {
             FilledButton(
               onPressed: maySave
                   ? () => _save(
-                      isRenamed ? name : null,
-                      isLimited ? limits : null,
-                      isAwayChanged ? (away,) : null,
+                      name: isRenamed ? name : null,
+                      limits: isLimited ? limits : null,
+                      away: isAwayChanged ? (away,) : null,
+                      viewers: isOther ? viewers : null,
                     )
                   : null,
               child: const Text('Save'),
@@ -259,6 +285,7 @@ class _LimitMenu extends StatelessWidget {
     required this.chosen,
     required this.inWords,
     required this.onChosen,
+    this.mayBeNone = true,
   });
 
   final String label;
@@ -266,6 +293,9 @@ class _LimitMenu extends StatelessWidget {
   final int? chosen;
   final String Function(int value) inWords;
   final ValueChanged<int?> onChosen;
+
+  /// Whether "No limit" is a choice.
+  final bool mayBeNone;
 
   @override
   Widget build(BuildContext context) {
@@ -279,7 +309,8 @@ class _LimitMenu extends StatelessWidget {
           isExpanded: true,
           isDense: true,
           items: [
-            const DropdownMenuItem(value: null, child: Text('No limit')),
+            if (mayBeNone)
+              const DropdownMenuItem(value: null, child: Text('No limit')),
             for (final value in all)
               DropdownMenuItem(value: value, child: Text(inWords(value))),
           ],
