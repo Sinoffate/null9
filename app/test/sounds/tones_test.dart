@@ -46,6 +46,8 @@ void main() {
 
   test('closing falls and opening rises', () {
     for (final (tone, style) in all) {
+      // Nothing closes or opens with this one.
+      if (tone == Tone.stillThere) continue;
       if (ToneSettings.joining.single.contains(tone)) continue;
       final rises = tone == Tone.unmute || tone == Tone.undeafen;
       final samples = tone.samples(style);

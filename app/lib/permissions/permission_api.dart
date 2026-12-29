@@ -7,11 +7,13 @@ import 'models.dart';
 ///
 /// Each call throws an `ApiException` when it does not work out.
 abstract interface class PermissionApi {
-  /// Changes only what is given. [screenLimits] replaces all three limits.
+  /// Changes only what is given. [screenLimits] replaces all three limits. [away] holds the
+  /// new setting, or null to turn it off.
   Future<void> updateServer(
     String serverId, {
     String? name,
     ScreenLimits? screenLimits,
+    (Away?,)? away,
     int? maxViewers,
   });
 

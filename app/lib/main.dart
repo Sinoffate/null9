@@ -63,9 +63,13 @@ Future<void> main() async {
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
+  final phone = defaultTargetPlatform == TargetPlatform.android
+      ? AndroidPhone()
+      : null;
+  late final AppNotifications notifications;
   late final AppModel app;
   final tones = TonePlayer.forThisSystem();
-  CallSounds(
+  final sounds = CallSounds(
     voice: voice,
     player: tones,
     joinSounds: JoinSounds(
@@ -89,6 +93,10 @@ Future<void> main() async {
     makeApi: HttpNull9Api.new,
     connectLive: connectLive,
     settings: settings,
+    idleTime: phone == null
+        ? KeySystem.current.idleTime
+        : () => notifications.screenOffTime(),
+    askStillThere: sounds.askStillThere,
     hotkeys: keys == null
         ? null
         : Hotkeys(
@@ -102,10 +110,7 @@ Future<void> main() async {
         : GameSharing(settings, door: GameDoor.forThisSystem()),
   );
   final updates = UpdateChecks(settings);
-  final phone = defaultTargetPlatform == TargetPlatform.android
-      ? AndroidPhone()
-      : null;
-  final notifications = AppNotifications(
+  notifications = AppNotifications(
     app: app,
     device: settings,
     system: phone ?? desktopNotices(),

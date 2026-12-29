@@ -99,6 +99,33 @@ class ServerSummary {
   final int seq;
 }
 
+/// Where a server moves people who are away. Each person's own app does the moving.
+@immutable
+class Away {
+  const Away({required this.channelId, required this.minutes});
+
+  /// Apps wait at least this long whatever the server says. A server that sent less could
+  /// see from the moves, almost at once, who is at their computer.
+  static const leastMinutes = 5;
+
+  Away.fromJson(Json json)
+    : channelId = json['channel_id'] as String?,
+      minutes = json['minutes'] as int;
+
+  /// Null when the channel was deleted, which turned this off.
+  final String? channelId;
+  final int minutes;
+
+  Json toJson() => {'channel_id': channelId, 'minutes': minutes};
+
+  @override
+  bool operator ==(Object other) =>
+      other is Away && other.channelId == channelId && other.minutes == minutes;
+
+  @override
+  int get hashCode => Object.hash(channelId, minutes);
+}
+
 @immutable
 class ServerDetails extends ServerSummary {
   const ServerDetails({
@@ -116,6 +143,8 @@ class ServerDetails extends ServerSummary {
     this.unreadThreads = 0,
     this.mentionedThreads = 0,
     this.screenLimits = const ScreenLimits(),
+    this.away,
+    this.knowsAway = true,
     this.maxViewers,
   });
 
@@ -134,6 +163,11 @@ class ServerDetails extends ServerSummary {
       unreadThreads = (json['threads'] as Json)['unread'] as int,
       mentionedThreads = (json['threads'] as Json)['mentioned'] as int,
       screenLimits = ScreenLimits.fromJson(json['screen_limits'] as Json),
+      away = switch (json['away']) {
+        final Json away => Away.fromJson(away),
+        _ => null,
+      },
+      knowsAway = json.containsKey('away'),
       maxViewers = json['max_viewers'] as int?,
       super.fromJson();
 
@@ -181,6 +215,12 @@ class ServerDetails extends ServerSummary {
   final int mentionedThreads;
   final ScreenLimits screenLimits;
 
+  /// Null when this is off, and for people who can't see the channel.
+  final Away? away;
+
+  /// Whether the server is new enough to have an away channel.
+  final bool knowsAway;
+
   /// How many devices outside the call may watch one shared screen. Null if this server is
   /// too old for that.
   final int? maxViewers;
@@ -200,6 +240,8 @@ class ServerDetails extends ServerSummary {
     unreadThreads: unreadThreads,
     mentionedThreads: mentionedThreads,
     screenLimits: screenLimits,
+    away: away,
+    knowsAway: knowsAway,
     maxViewers: maxViewers,
   );
 }

@@ -32,6 +32,8 @@ class AppModel extends ChangeNotifier {
     required this.connectLive,
     required this.settings,
     this.hotkeys,
+    this.idleTime,
+    this.askStillThere,
     this.games,
     SecretStore? deviceKey,
     KnownDevices? knownDevices,
@@ -58,6 +60,13 @@ class AppModel extends ChangeNotifier {
 
   /// Null on a phone, which has no keys to press.
   final Hotkeys? hotkeys;
+
+  /// How long nobody has used this computer. Null on a system that never says so, where
+  /// nobody is moved for being away.
+  final Future<Duration?> Function()? idleTime;
+
+  /// Plays the sound that goes with the question.
+  final void Function()? askStillThere;
 
   /// Null on a phone, which can't tell which game runs.
   final GameSharing? games;
