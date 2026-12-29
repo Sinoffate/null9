@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "io.github.sinoffate.null9"
-    compileSdk = flutter.compileSdkVersion
+    // YubiKit needs 37, and Flutter's own is still 36. This changes nothing about which
+    // phones the app runs on.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -38,6 +40,13 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // Security keys at sign-in. Update the hashes in gradle/verification-metadata.xml too.
+    implementation("com.yubico.yubikit:android:3.4.0")
+    implementation("com.yubico.yubikit:fido:3.4.0")
+    implementation("com.yubico.yubikit:piv:3.4.0")
 }
 
 flutter {

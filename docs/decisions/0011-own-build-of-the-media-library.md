@@ -42,4 +42,6 @@ For the decoder:
   When WebRTC fixes a security hole, that takes us a day more than before.
 - The build takes its tools from Google at the versions that WebRTC names, except for
   `depot_tools`, which is always the newest.
+- Since 2026-12-29 the build also puts in a newer Opus than WebRTC's, from Chromium's own copy.
+  When Opus fixes a security hole, we have to notice it ourselves until WebRTC catches up.
 - If `libwebrtc` gets an opening like this one, we can go back to its ready-made files.

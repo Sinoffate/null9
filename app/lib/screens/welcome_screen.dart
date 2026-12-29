@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../api/host_info.dart';
 import '../api/null9_api.dart';
 import '../api/server_address.dart';
+import '../certificates/card_order.dart';
 import '../state/app_model.dart';
 import '../theme/palette.dart';
+import '../two_factor/device_proof.dart';
+import '../two_factor/models.dart';
 import '../two_factor/two_factor_dialogs.dart';
 import '../updates/update_question.dart';
 import '../updates/updates_view.dart';
@@ -70,7 +73,8 @@ class WelcomeScreen extends StatelessWidget {
 
 /// Making an account takes two steps, because only the invite says which server to ask who
 /// runs it. A server without accounts leads to [setUp] instead, from either way in.
-/// An account with two-factor sign-in also asks for a [code].
+/// An account with two-factor sign-in also asks for a [code], a security key or a
+/// smart card.
 enum _Step { signIn, code, invite, register, setUp }
 
 class _Form extends StatefulWidget {
@@ -91,6 +95,15 @@ class _FormState extends State<_Form> {
   final _username = TextEditingController();
   final _password = TextEditingController();
   _Step _step = _Step.signIn;
+
+  /// What the server asks for in [_Step.code]. Null from one that knows only codes.
+  SecondStep? _asked;
+
+  /// The same, until its challenges are used. Each is good for one try only.
+  SecondStep? _unused;
+
+  /// What the person chose to use.
+  ProofDevice? _device;
 
   /// What the invite led to. Set in the last step.
   Invitation? _invitation;
@@ -141,12 +154,21 @@ class _FormState extends State<_Form> {
             );
           }
         case _Step.code:
-          await widget.app.signIn(
-            ServerAddress.parse(_address.text),
-            username: username,
-            password: _password.text,
-            code: _secondStep.text,
-          );
+          final address = ServerAddress.parse(_address.text);
+          // An empty code means the key or card, for whoever has one.
+          final withDevice =
+              _devices.isNotEmpty && _secondStep.text.trim().isEmpty;
+          final proof = withDevice
+              ? await _useDevice(address, username)
+              : CodeProof(_secondStep.text);
+          if (proof != null) {
+            await widget.app.signIn(
+              address,
+              username: username,
+              password: _password.text,
+              proof: proof,
+            );
+          }
         case _Step.invite:
           final invitation = Invitation.parse(_invite.text);
           _host = await widget.app.about(invitation.address);
@@ -186,9 +208,17 @@ class _FormState extends State<_Form> {
       _problem = _step == _Step.code ? explainCode(error) : error.message;
       if (error.problem == ApiProblem.codeNeeded) {
         // The first time, that is not a problem.
-        if (_step == _Step.signIn) _problem = null;
+        final isFirst = _step == _Step.signIn;
+        if (isFirst) _problem = null;
         _secondStep.clear();
         _step = _Step.code;
+        _asked = error.secondStep;
+        _unused = _asked;
+        // There is nothing to choose, so it asks for the key or card right away.
+        if (isFirst && _devices.length == 1 && !_asked!.hasApp) {
+          setState(() => _isBusy = false);
+          return _enter();
+        }
       } else if (_step == _Step.code && error.problem == ApiProblem.signedOut) {
         // The password was changed in the meantime.
         _step = _Step.signIn;
@@ -200,6 +230,38 @@ class _FormState extends State<_Form> {
       }
     }
     if (mounted) setState(() => _isBusy = false);
+  }
+
+  /// What can be the second step in place of a code, on this device.
+  List<ProofDevice> get _devices => devicesFor(_asked);
+
+  /// Null if the person changed their mind.
+  Future<Proof?> _useDevice(ServerAddress address, String username) async {
+    var step = _unused;
+    _unused = null;
+    if (step == null) {
+      try {
+        await widget.app.signIn(
+          address,
+          username: username,
+          password: _password.text,
+        );
+        // It was turned off in the meantime, so that was enough.
+        return null;
+      } on ApiException catch (error) {
+        step = error.secondStep;
+        if (devicesFor(step).isEmpty) rethrow;
+      }
+    }
+    if (!mounted) return null;
+    final device = _device;
+    return proveWithDevice(
+      context,
+      address,
+      step!,
+      CardPurpose.signIn,
+      device: devicesFor(step).contains(device) ? device : null,
+    );
   }
 
   void _startSetup(ServerAddress address, {String? code}) {
@@ -298,7 +360,9 @@ class _FormState extends State<_Form> {
         _Step.invite,
       ),
       _Step.code => (
-        'Enter your code',
+        _asked?.takesDevice != true
+            ? 'Enter your code'
+            : 'Confirm that it is you',
         'Sign in',
         'Signing in…',
         'Back',
@@ -366,15 +430,46 @@ class _FormState extends State<_Form> {
                 'on ${_address.text.trim()}.',
                 style: const TextStyle(fontSize: 16, height: 1.5),
               ),
+              if (_devices.isNotEmpty) ...[
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (final device in _devices)
+                      FilledButton.icon(
+                        icon: Icon(device.icon),
+                        label: Text('Use my ${device.label}'),
+                        onPressed: _isBusy
+                            ? null
+                            : () {
+                                _device = device;
+                                _secondStep.clear();
+                                _enter();
+                              },
+                      ),
+                  ],
+                ),
+                const Text(
+                  'Or type a code:',
+                  style: TextStyle(fontSize: 16, height: 1.5),
+                ),
+              ] else if (_asked?.takesDevice ?? false)
+                Text(
+                  "This device can't use "
+                  '${_asked?.key == null ? 'smart cards' : 'security keys'}, so '
+                  'it takes a code.',
+                  style: const TextStyle(fontSize: 16, height: 1.5),
+                ),
               CodeField(
                 controller: _secondStep,
                 isEnabled: !_isBusy,
-                autofocus: true,
+                hasApp: _asked?.hasApp ?? true,
+                autofocus: _devices.isEmpty,
                 onSubmitted: _enter,
               ),
               ...problem,
               Text(
-                'Lost both? The person who runs the server can turn it off for '
+                '${_asked?.takesDevice != true ? 'Lost both?' : 'Lost everything?'} The person who runs the server can turn it off for '
                 'you.',
                 style: small,
               ),
