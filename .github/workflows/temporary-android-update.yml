@@ -1,0 +1,87 @@
+# Temporary, never for main: installs the Android file of pull request 421 over the last
+# test version, on an emulator, and starts it.
+name: Temporary Android update test
+on:
+  push:
+    branches: [claude/project-thread-a55o8s]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  try:
+    name: Android ${{ matrix.api }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 35]
+    steps:
+      - name: Get both files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 0.4.0-test.63 -R "$GITHUB_REPOSITORY" -p null9-android.apk -O old.apk
+          gh run download 52535478197 -R "$GITHUB_REPOSITORY" -n null9-Android -D new
+          mv new/*.apk new.apk
+          sha256sum *.apk
+          ls -l *.apk
+      - name: Sign both with one throwaway key
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore k.jks -storepass throwaway -keypass throwaway \
+            -alias k -keyalg RSA -validity 10 -dname CN=test
+          for f in old new; do
+            "$tools/apksigner" sign --ks k.jks --ks-pass pass:throwaway "$f.apk"
+            "$tools/aapt2" dump badging "$f.apk" | grep -E "^package|native-code"
+            "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$f.apk" | grep extractNativeLibs
+          done
+      - name: Install, update and start
+        run: |
+          set +e
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          sdk=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | head -1)
+          image="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          yes | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          echo no | "$sdk/avdmanager" create avd -n t -k "$image" -d pixel_5 --force
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+            -memory 4096 -partition-size 6000 > emulator.log 2>&1 &
+          adb wait-for-device
+          timeout 400 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -50 emulator.log; exit 1; }
+          sleep 20
+          app=io.github.sinoffate.null9
+          failed=0
+          show() {
+            echo "== $1"
+            adb logcat -c
+            adb shell monkey -p $app -c android.intent.category.LAUNCHER 1 > /dev/null
+            sleep 25
+            pid=$(adb shell pidof $app | tr -d '\r')
+            echo "process: ${pid:-NONE}"
+            [ -n "$pid" ] || failed=1
+            adb shell dumpsys activity activities | grep -iE "ResumedActivity" | head -2
+            adb logcat -d | grep -E "FATAL|UnsatisfiedLink|dlopen|$app.*(died|crash)|E/flutter|E flutter|Displayed $app" | head -30
+            adb shell dumpsys package $app | grep -E "versionName|versionCode|nativeLibraryPath|legacyNativeLibraryDir|firstInstallTime|lastUpdateTime|primaryCpuAbi"
+            path=$(adb shell pm path $app | tr -d '\r' | sed 's/package://;s#/base.apk##')
+            adb root > /dev/null; adb wait-for-device
+            echo "installed size, kB:"; adb shell du -k "$path"
+            echo "own data:"; adb shell "find /data/data/$app -type f | sort | head -20"
+            adb exec-out screencap -p > "$1.png"
+            convert "$1.png" -resize 270x -colors 32 "$1-small.png" || python3 -c "print('no convert')"
+            echo "PICTURE $1 $(base64 -w0 "$1-small.png")"
+            adb shell am force-stop $app
+          }
+          adb install old.apk || failed=1
+          show old
+          adb shell "run-as $app true" 2>/dev/null
+          adb shell "echo kept > /data/data/$app/kept-over-the-update"
+          # A build of a pull request has a lower number than a test version.
+          adb install -r -d new.apk || failed=1
+          echo "file from before: $(adb shell cat /data/data/$app/kept-over-the-update)"
+          show updated
+          adb uninstall $app
+          adb install new.apk || failed=1
+          show fresh
+          exit $failed
