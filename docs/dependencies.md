@@ -38,7 +38,7 @@ would warn us.
 | openmls_rust_crypto | 0.7.0 | MIT | None found | Brings in `hpke-rs` (MPL 2.0) |
 | openmls_basic_credential | 0.7.0 | MIT | None found | Holds the device key |
 | zeroize | 1.9.2 | MIT or Apache 2.0 | None found | Overwrites media keys in memory after use |
-| unicode-security | 0.1.3 | MIT or Apache 2.0 | None found | Unicode's list of letters that look alike, to warn about a name that imitates someone verified. Brings in `unicode-script` and `tinyvec`, both under the same licences |
+| unicode-security | 0.1.4 | MIT or Apache 2.0 | None found | Unicode's list of letters that look alike, to warn about a name that imitates someone verified. Brings in `unicode-script` and `tinyvec`, both under the same licences |
 | unicode-normalization | 0.1.26 | MIT or Apache 2.0, and Unicode 3.0 | None found | Turns wide or decorated letters into plain ones for the same check |
 | flutter_rust_bridge | 2.13.0 | MIT | None found | Connects the app to the Rust key library |
 | flutter_rust_bridge_hooks | 2.13.0 | MIT | Not in a database we could reach | Builds the Rust library as part of the app, with native_toolchain_rust 1.2.0 (MIT). Both run only while building |
