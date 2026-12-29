@@ -66,7 +66,9 @@ class _Person {
       _energyOf(other, whispers: false),
     ]);
     final before = await now();
-    await _wait(3000);
+    // The one arrives a little later than the other. In less time, a pause in the speech
+    // that only one of them reached counts for too much.
+    await _wait(8000);
     final after = await now();
     return (after[0] - before[0]) / (after[1] - before[1]);
   }
