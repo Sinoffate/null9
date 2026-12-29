@@ -177,7 +177,8 @@ Only four things make one track wait for another:
 
 Opus 1.6 features are not in step 2. In May 2026 a WebRTC developer said there
 were no immediate plans to support one of them, so using them could mean changing
-the WebRTC library ourselves.
+the WebRTC library ourselves. Later [measurements](../voice-settings.md#the-version-of-opus)
+showed no gain from them.
 
 ## Out of scope
 

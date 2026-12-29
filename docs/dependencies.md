@@ -22,6 +22,7 @@ would warn us.
 | flutter_local_notifications_linux | 9.0.0 | BSD 3-Clause | Not in a database we could reach | Shows desktop notifications. Brings in `dbus` (MPL 2.0) |
 | flutter_local_notifications_windows | 4.1.0 | BSD 3-Clause | Not in a database we could reach | The same on Windows. Brings in `timezone` (BSD 2-Clause) and `xml` (MIT) |
 | WebRTC, prebuilt by webrtc-sdk | m150.7871.10 | BSD 3-Clause, plus the licences of its parts | Not checked yet | Does the media encryption. See below |
+| Opus | 1.6.1 | BSD 3-Clause | Not in a database we could reach | In [our build of WebRTC](../app/native/webrtc/README.md) for Windows and Linux, from Chromium's copy. Android and the share part have the copy from March 2025 that comes with their WebRTC. All of them understand each other |
 | LiveKit Rust kit | 0.15.0 | Apache 2.0 | None found | Shares screens on Linux under Wayland. The "Share part" workflow checks everything it brings in. See below |
 | WebRTC, prebuilt by LiveKit | `webrtc-a6e4448` | BSD 3-Clause, plus the licences of its parts | Not checked yet | In the Rust kit. We check the hash of the download, which the kit's own build doesn't |
 | libc (Rust) | 0.2 | MIT or Apache 2.0 | None found | Pipes, and keeping the share part's memory private. The Rust kit already uses it |
@@ -142,7 +143,7 @@ app gets another WebRTC version. Then:
    names each part and its licence file.
 2. Take the licence texts at the commits that WebRTC's `DEPS` names, and update the version
    and FFmpeg's commit in the file.
-3. Update the address and the hash in `scripts/opus_notice.sh`.
+3. Update the address and the hash in `scripts/opus_notice.sh`. Opus 1.6.1 has the same text.
 
 The notice of Opus is not in the repository, because the owner wants to keep its text out.
 `scripts/opus_notice.sh` downloads it, checks its hash and puts it into the app. The builds on
