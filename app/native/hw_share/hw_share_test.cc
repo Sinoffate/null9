@@ -532,27 +532,48 @@ void CheckSmall(ID3D11Device* device) {
   ComPtr<ID3D11ShaderResourceView> view;
   Check(device->CreateShaderResourceView(texture.Get(), nullptr, &view), "view");
   hw_share::SmallPicture shrinker(device);
-  bool is_right = false;
-  const auto look = [&](const uint8_t* rows, int stride, int width, int height) {
-    is_right = width == 960 && height == 270;
-    for (int y = 0; is_right && y < height; ++y) {
-      const uint8_t* const row = rows + static_cast<size_t>(y) * stride;
-      const uint8_t* const left = row + 100 * 4;
-      const uint8_t* const right = row + 800 * 4;
-      is_right = left[0] == 255 && left[1] == 128 && left[2] == 0 && left[3] == 255 &&
-                 right[0] == 0 && right[1] == 255 && right[2] == 0 && right[3] == 255;
+  // One is shrunk. The other has the size of the original, and its colors have to change from one
+  // pixel to the next.
+  constexpr struct {
+    int most_width, most_height, width, height, beside;
+  } kLooks[] = {{960, 540, 960, 270, 2}, {1920, 1080, 1920, 1080, 1}};
+  for (const auto& wanted : kLooks) {
+    const bool is_whole = wanted.height == 1080;
+    ComPtr<ID3D11ShaderResourceView> shown = view;
+    if (is_whole) {
+      const CD3D11_TEXTURE2D_DESC half(DXGI_FORMAT_B8G8R8A8_UNORM, 1920, 1080, 1, 1,
+                                       D3D11_BIND_SHADER_RESOURCE);
+      // The middle of the picture above.
+      const D3D11_SUBRESOURCE_DATA middle = {pixels.data() + 960, kWidth * 4, 0};
+      Check(device->CreateTexture2D(&half, &middle, texture.ReleaseAndGetAddressOf()),
+            "CreateTexture2D");
+      Check(device->CreateShaderResourceView(texture.Get(), nullptr,
+                                             shown.ReleaseAndGetAddressOf()),
+            "view");
     }
-  };
-  Expect(!shrinker.Take(look), "there is no small picture before the first");
-  shrinker.Begin(view.Get(), kWidth, kHeight);
-  bool is_there = false;
-  for (int i = 0; i < 200 && !is_there; ++i) {
-    is_there = shrinker.Take(look);
-    if (!is_there) Sleep(10);
+    bool is_right = false;
+    const auto look = [&](const uint8_t* rows, int stride, int width, int height) {
+      is_right = width == wanted.width && height == wanted.height;
+      for (int y = 0; is_right && y < height; ++y) {
+        const uint8_t* const row = rows + static_cast<size_t>(y) * stride;
+        const uint8_t* const left = row + (width / 2 - wanted.beside) * 4;
+        const uint8_t* const right = row + (width / 2 + wanted.beside - 1) * 4;
+        is_right = left[0] == 255 && left[1] == 128 && left[2] == 0 && left[3] == 255 &&
+                   right[0] == 0 && right[1] == 255 && right[2] == 0 && right[3] == 255;
+      }
+    };
+    Expect(!shrinker.Take(look), "there is no small picture before the first");
+    shrinker.Begin(shown.Get(), is_whole ? 1920 : kWidth, kHeight, wanted.most_width,
+                   wanted.most_height);
+    bool is_there = false;
+    for (int i = 0; i < 200 && !is_there; ++i) {
+      is_there = shrinker.Take(look);
+      if (!is_there) Sleep(10);
+    }
+    Expect(is_there, "the small picture arrives");
+    Expect(is_right, "the small picture has the right size and colors");
+    Expect(!shrinker.Take(look), "each small picture comes once");
   }
-  Expect(is_there, "the small picture arrives");
-  Expect(is_right, "the small picture has the right size and colors");
-  Expect(!shrinker.Take(look), "each small picture comes once");
 }
 
 // Runs one part of the test, and goes on with the next if it fails.
