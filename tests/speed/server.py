@@ -367,12 +367,14 @@ async def watch(server, database, seconds, work=None):
     elapsed = time.perf_counter() - began
     used = cpu_seconds(pid) - used
     database_used = sum(max(0, cpu_seconds(p) - postgres[p]) for p in postgres)
-    memory = memory_mb(pid)
+    memory, own_memory = memory_mb(pid), memory_mb(pid, "RssAnon")
     statements = database.statements()
     return {
         "server_cpu_percent_of_a_core": round(100 * used / elapsed, 2),
         "database_cpu_percent_of_a_core": round(100 * database_used / elapsed, 2),
         "memory_mb": round(memory, 1),
+        # Without the parts of the program's file, whose number depends on the disk cache.
+        "own_memory_mb": round(own_memory, 1),
         "statements_a_second": round(statements / elapsed, 1),
         "busiest_statements": database.busiest(),
     }

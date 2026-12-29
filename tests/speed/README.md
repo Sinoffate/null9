@@ -74,6 +74,9 @@ server and the tests also use. So divide the processor use by the pictures befor
 `--noise off` turns noise removal off, and
 `--pictures` keeps pictures of the screen, to see that the app did what it should.
 
+To compare memory, use `own_memory_mb`. `memory_mb` also counts the files of the program that are in
+memory, and that changed by 5 MB between runs of the very same server.
+
 ## What the numbers leave out
 
 - **Windows, Android and graphics cards.** The app draws with the processor here, which costs far
