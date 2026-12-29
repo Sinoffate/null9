@@ -5,15 +5,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/api/null9_api.dart';
+import 'package:null9/security_keys/key_reader.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
+import 'package:null9/two_factor/models.dart';
 import 'package:null9/updates/release.dart';
 import 'package:null9/updates/server_updates.dart';
 import 'package:null9/updates/server_version.dart';
 import 'package:null9/updates/update_checks.dart';
 import 'package:null9/updates/update_question.dart';
 
+import '../fake_key_reader.dart';
 import '../fake_settings_store.dart';
 import '../permissions/open_app.dart';
 
@@ -183,7 +186,7 @@ void main() {
     await tester.tap(_confirm);
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
-    expect(it.api.log, contains('update the server with long password and ""'));
+    expect(it.api.log, contains('update the server with long password'));
     expect(find.text('Asking the server to update…'), findsOneWidget);
     // Nobody can ask twice.
     expect(
@@ -238,6 +241,51 @@ void main() {
     expect(find.textContaining('Asking the server'), findsNothing);
     await tapOn(tester, find.text('Cancel'));
     expect(find.text('Update server'), findsOneWidget);
+  });
+
+  testDesktop('takes a security key from someone who has no app', (
+    tester,
+  ) async {
+    final reader = FakeKeyReader();
+    final before = KeyReader.here;
+    KeyReader.here = reader;
+    addTearDown(() => KeyReader.here = before);
+    final it = OpenApp();
+    it.releases.versions = ['9999.0.0'];
+    it.api
+      ..knowsKeys = true
+      ..securityKeys.add(
+        SecurityKey(id: 'k1', name: 'Mine', addedAt: DateTime(2026)),
+      )
+      ..version = _runs('0.0.1', update: _says(ServerUpdateState.idle));
+    var asked = 0;
+    it.api.onUpdateServer = () => asked++;
+    await it.openSettings(tester, 'Updates');
+    // Nobody types a code.
+    await _ask(tester, code: '');
+    expect(find.text('Recovery code'), findsOneWidget);
+    await tester.tap(_confirm);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Use your security key'), findsOneWidget);
+    expect(asked, 0);
+
+    // Changing your mind asks for nothing.
+    reader.cancel();
+    await tester.pumpAndSettle();
+    expect(find.text('Update the server?'), findsOneWidget);
+    expect(asked, 0);
+
+    await tester.tap(_confirm);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    reader.touch();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(asked, 1);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Asking the server to update…'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testDesktop('stops waiting for a helper that does nothing', (tester) async {

@@ -178,6 +178,22 @@ async fn only_those_with_the_key_see_what_a_graphics_card_encoded() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn loses_nothing_when_a_graphics_card_gives_two_at_once() {
+    let room = room();
+    let friend = Viewer::join(&room, "friend", &[(0, FIRST)]).await;
+    let mut app = App::start_with(|part| part.env("ENCODED_FOR", "600").env("IN_PAIRS", "1"));
+    app.join_with_card(&room);
+    app.say(json!({ "use": { "slot": 0 } }));
+    app.expect(json!({ "is": "encrypted" }));
+    friend.sees_more().await;
+    let before = friend.right();
+    app.wait(5).await;
+    let count = friend.right() - before;
+    // 30 in a second. With every lost one, the viewer waits for the next key frame.
+    assert!(count > 125, "{count} of 150 pictures");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn goes_on_encrypted_when_the_graphics_card_fails() {
     let room = room();
     let watcher = Viewer::join(&room, "watcher", &[]).await;

@@ -153,6 +153,9 @@ clears the rest. On Wayland the desktop reports only the shortcuts the person ag
 - `lib/theme_sharing/` shows a theme that someone shared, posts one in a channel, and has
   the list of a server's themes.
 - `lib/two_factor/` turns two-factor sign-in on and off, and draws the QR code for it.
+- `lib/security_keys/` asks a security key to sign something. `key_order.dart` decides for
+  which server, and is the only thing that stops a harmful server from using someone's key
+  for another one. Each system has a file of its own that talks to the key.
 - `lib/profiles/` has the profile window and the pictures that people choose. The app draws a
   picked file again as a PNG of its own, and opens nothing that `picture_format.dart` does
   not pass, whatever the server sends. `PersonPicture` shows someone's picture. Where people
@@ -372,6 +375,12 @@ The runners remember where the app's window was (`window_memory` in `linux/runne
 c++ -std=c++14 native/test/window_place_test.cpp -o /tmp/window_place_test
 /tmp/window_place_test
 ```
+
+The runners also hide the window in the tray (`tray` in `linux/runner` and `windows/runner`).
+On Linux they speak the StatusNotifierItem protocol over the session bus. GNOME needs an
+extension for that, which Ubuntu has. Where there is no tray, minimizing and closing do
+what they always did. Starting the app while it is hidden brings that window back, instead of a
+second copy. `linux/runner/tray.png` is `icon/null9-small.svg` at 96 px.
 
 `integration_test/server_test.dart` signs in, chats and answers in a thread through a real
 [Null9 server](../docs/server-api.md#running-it). It makes a new server and account each

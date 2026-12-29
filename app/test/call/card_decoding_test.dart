@@ -61,6 +61,7 @@ void main() {
               hasHotkeys: false,
               hasGames: false,
               hasCardDecoding: has,
+              hasTray: false,
             ),
           ),
         ),

@@ -20,6 +20,10 @@ everyone's server has a name of its own. A server may be on a private network.
   A key that has a PIN asks for that too.
 - **Beside the authenticator app:** any one kind of second step is enough, and the recovery codes
   belong to the account. A person can remove the app and keep only keys.
+- **The app reaches keys through what each system offers.** Windows has a part for them, and lets
+  no program go around it. On Linux the app loads the system's `libfido2`, as OpenSSH does,
+  and ships nothing. On Android it brings Yubico's YubiKit, set to take keys of any maker. We
+  looked at `ctap-hid-fido2` for Linux, but it would be one more crate to ship and follow.
 - **No check of the make** of a key. We would refuse none, and it says more about a person than
   the server needs to know.
 - **Challenges stay in the server's memory.** A restart ends them, and people try again.

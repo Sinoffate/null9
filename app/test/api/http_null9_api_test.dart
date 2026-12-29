@@ -11,6 +11,7 @@ import 'package:null9/permissions/models.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/api/server_address.dart';
 import 'package:null9/notifications/notification_settings.dart';
+import 'package:null9/two_factor/models.dart';
 
 const _message = {
   'id': 'm1',
@@ -449,20 +450,84 @@ void main() {
     };
     for (final (typed, said, problem) in [
       (null, 'two_factor_needed', ApiProblem.codeNeeded),
-      ('123456', 'two_factor_wrong', ApiProblem.codeWrong),
+      (const CodeProof('123456'), 'two_factor_wrong', ApiProblem.codeWrong),
     ]) {
       answer = (request, _) => reply(request, 403, refusal(said));
       await expectLater(
-        api.signIn(username: 'ann', password: 'long enough', code: typed),
+        api.signIn(username: 'ann', password: 'long enough', proof: typed),
         throwsA(
           isA<ApiException>().having((e) => e.problem, 'problem', problem),
         ),
       );
       final sent = requests.last.$3! as Json;
       expect(sent.containsKey('code'), typed != null);
-      expect(sent['code'], typed);
+      expect(sent['code'], typed?.code);
     }
   });
+
+  test(
+    'reads what a security key has to answer, and sends the answer',
+    () async {
+      answer = (request, _) => reply(request, 403, {
+        'error': {
+          'code': 'two_factor_needed',
+          'message': 'No.',
+          'second_step': {
+            'has_app': false,
+            'security_key': {
+              'challenge_id': 'c1',
+              'publicKey': {'rpId': 'voice.example.org'},
+            },
+          },
+        },
+      });
+      Future<void> signIn([Proof? proof]) =>
+          api.signIn(username: 'ann', password: 'long enough', proof: proof);
+      final asked = await signIn().then<SecondStep?>(
+        (_) => null,
+        onError: (Object error) => (error as ApiException).secondStep,
+      );
+      expect(asked!.hasApp, isFalse);
+      expect(asked.key!.publicKey, {'rpId': 'voice.example.org'});
+
+      answer = (request, _) => reply(request, 403, {
+        'error': {'code': 'security_key_wrong', 'message': 'No.'},
+      });
+      await expectLater(
+        signIn(KeyProof(asked.key!.id, {'id': 'AQID'})),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.problem,
+            'problem',
+            ApiProblem.keyWrong,
+          ),
+        ),
+      );
+      expect((requests.last.$3! as Json)['security_key'], {
+        'challenge_id': 'c1',
+        'credential': {'id': 'AQID'},
+      });
+
+      // Not what a Null9 server says.
+      answer = (request, _) => reply(request, 403, {
+        'error': {
+          'code': 'two_factor_needed',
+          'message': 'No.',
+          'second_step': {'has_app': 'yes'},
+        },
+      });
+      await expectLater(
+        signIn(),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.problem,
+            'problem',
+            ApiProblem.notNull9,
+          ),
+        ),
+      );
+    },
+  );
 
   test('turns two-factor sign-in on and off', () async {
     api.token = 'secret';
@@ -483,10 +548,13 @@ void main() {
     answer = (request, _) => reply(request, 200, {'recovery_codes': codes});
     expect(await api.confirmTwoFactor('123456', signOutOthers: true), codes);
     expect(requests.last.$3, {'code': '123456', 'sign_out_others': true});
-    expect(await api.newRecoveryCodes('pw', '123456'), codes);
+    expect(
+      await api.newRecoveryCodes('pw', proof: const CodeProof('123456')),
+      codes,
+    );
 
     answer = (request, _) => reply(request, 204);
-    await api.turnOffTwoFactor('pw', codes.single);
+    await api.turnOffTwoFactor('pw', proof: CodeProof(codes.single));
     expect(requests.last.$3, {'password': 'pw', 'code': codes.single});
     expect(requests.map((request) => '${request.$1} ${request.$2}'), [
       'GET /api/v1/me/two-factor',
@@ -494,6 +562,62 @@ void main() {
       'POST /api/v1/me/two-factor/confirm',
       'POST /api/v1/me/two-factor/recovery-codes',
       'POST /api/v1/me/two-factor/off',
+    ]);
+  });
+
+  test('adds and removes security keys', () async {
+    api.token = 'secret';
+    answer = (request, _) => reply(request, 200, {
+      'is_available': true,
+      'is_on': true,
+      'has_app': false,
+      'recovery_codes_left': 8,
+      'are_security_keys_available': true,
+      'security_keys': [
+        {
+          'id': 'k1',
+          'name': 'Blue',
+          'created_at': '2026-12-29T08:00:00Z',
+          'last_used_at': null,
+        },
+      ],
+    });
+    final status = await api.twoFactor();
+    expect((status.hasApp, status.canAddKeys), (false, true));
+    expect(status.keys.single.name, 'Blue');
+    expect(status.keys.single.usedAt, isNull);
+
+    answer = (request, _) => reply(request, 200, {
+      'challenge_id': 'c1',
+      'publicKey': {'challenge': 'AAEC'},
+    });
+    const proof = CodeProof('123456');
+    final challenge = await api.startSecurityKey('pw', proof: proof);
+    expect(requests.last.$3, {'password': 'pw', 'code': '123456'});
+
+    // It had another second step, so there are no new codes.
+    answer = (request, _) => reply(request, 200, {'recovery_codes': []});
+    final codes = await api.confirmSecurityKey(
+      KeyProof(challenge.id, const {'id': 'AQID'}),
+      name: 'Blue',
+      signOutOthers: false,
+    );
+    expect(codes, isEmpty);
+    expect(requests.last.$3, {
+      'challenge_id': 'c1',
+      'credential': {'id': 'AQID'},
+      'name': 'Blue',
+      'sign_out_others': false,
+    });
+
+    answer = (request, _) => reply(request, 204);
+    await api.removeSecurityKey('k1', 'pw', proof: proof);
+    await api.removeAuthenticatorApp('pw', proof: proof);
+    expect(requests.map((request) => '${request.$1} ${request.$2}').skip(1), [
+      'POST /api/v1/me/two-factor/security-keys',
+      'POST /api/v1/me/two-factor/security-keys/confirm',
+      'POST /api/v1/me/two-factor/security-keys/k1/remove',
+      'POST /api/v1/me/two-factor/app/remove',
     ]);
   });
 
@@ -787,7 +911,7 @@ void main() {
 
     requests.clear();
     answer = (request, _) => reply(request, 204);
-    await api.updateServer('long password', '123456');
+    await api.updateServer('long password', proof: const CodeProof('123456'));
     final (method, path, body, _) = requests.single;
     expect((method, path), ('POST', '/api/v1/version/update'));
     expect(body, {'password': 'long password', 'code': '123456'});

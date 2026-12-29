@@ -50,6 +50,9 @@ struct Options {
   float test_peak = 0;
   // Also gives the pictures of ordinary screens, exactly as they are.
   bool on_every_screen = false;
+  // How many pictures in a second will be asked for, or 0 to leave it to Windows. By itself,
+  // Windows can give fewer than 60 from a screen that shows more.
+  int frame_rate = 0;
 };
 
 // `window` is an HWND.

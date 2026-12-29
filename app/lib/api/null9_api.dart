@@ -32,7 +32,7 @@ abstract interface class Null9Api {
   Future<SignedIn> signIn({
     required String username,
     required String password,
-    String? code,
+    Proof? proof,
   });
 
   /// Makes the first account on a new server, with the setup code that its owner has.
@@ -72,9 +72,9 @@ abstract interface class Null9Api {
   /// Only for an administrator. Null from a server that is too old to say.
   Future<ServerVersion?> serverVersion();
 
-  /// Asks for an update of the server, which ends all calls. [code] is only for people with
-  /// two-factor sign-in.
-  Future<void> updateServer(String password, String code);
+  /// Asks for an update of the server, which ends all calls. Takes a proof if the
+  /// account has a second step, like the changes to that.
+  Future<void> updateServer(String password, {Proof? proof});
 
   /// Deletes the person's account for good. The server may end the session before it
   /// answers.
@@ -83,18 +83,37 @@ abstract interface class Null9Api {
   /// How the second step at sign-in stands. An old server does not know it.
   Future<TwoFactorStatus> twoFactor();
 
-  /// Makes a key for an authenticator app. Nothing changes until [confirmTwoFactor].
-  Future<AuthenticatorKey> startTwoFactor(String password);
+  // A change below takes a proof if the account has a second step. Without one, the
+  // server asks for it, as at [signIn].
 
-  /// Turns the second step on with a first code. Returns the recovery codes.
+  /// Makes a key for an authenticator app. Nothing changes until [confirmTwoFactor].
+  Future<AuthenticatorKey> startTwoFactor(String password, {Proof? proof});
+
+  /// Adds the authenticator app with a first code. Returns new recovery codes, if any.
   Future<List<String>> confirmTwoFactor(
     String code, {
     required bool signOutOthers,
   });
 
-  /// Makes the earlier recovery codes useless. [code] can be one of them.
-  Future<List<String>> newRecoveryCodes(String password, String code);
-  Future<void> turnOffTwoFactor(String password, String code);
+  /// Makes the earlier recovery codes useless.
+  Future<List<String>> newRecoveryCodes(String password, {Proof? proof});
+
+  /// Removes the authenticator app and every security key.
+  Future<void> turnOffTwoFactor(String password, {Proof? proof});
+
+  /// Leaves the security keys.
+  Future<void> removeAuthenticatorApp(String password, {Proof? proof});
+
+  /// Asks for a new security key. Nothing changes until [confirmSecurityKey].
+  Future<KeyChallenge> startSecurityKey(String password, {Proof? proof});
+
+  /// Adds the security key that answered. Returns new recovery codes, if any.
+  Future<List<String>> confirmSecurityKey(
+    KeyProof answer, {
+    required String name,
+    required bool signOutOthers,
+  });
+  Future<void> removeSecurityKey(String keyId, String password, {Proof? proof});
 
   Future<List<ServerSummary>> servers();
   Future<ServerDetails> server(String serverId);
@@ -281,9 +300,12 @@ enum ApiProblem {
   /// It clashes with how things are now.
   conflict,
 
-  /// The password was right, but the account also asks for a code.
+  /// The password was right, but the account also asks for a second step.
   codeNeeded,
   codeWrong,
+
+  /// The server did not accept the answer of the security key.
+  keyWrong,
 
   /// Anything else that the server refused or could not do.
   refused,
@@ -291,7 +313,13 @@ enum ApiProblem {
 
 /// A request that did not work out. [message] is for the user.
 class ApiException implements Exception {
-  const ApiException(this.problem, this.message, {this.roleId, this.userId});
+  const ApiException(
+    this.problem,
+    this.message, {
+    this.roleId,
+    this.userId,
+    this.secondStep,
+  });
 
   static const notNull9 = ApiException(
     ApiProblem.notNull9,
@@ -309,6 +337,9 @@ class ApiException implements Exception {
   /// The role or person whose permissions stood in the way, if the server said.
   final String? roleId;
   final String? userId;
+
+  /// What to ask the person for, with [ApiProblem.codeNeeded]. An old server says nothing.
+  final SecondStep? secondStep;
 
   /// Whether the same request may work a little later.
   bool get isPassing =>

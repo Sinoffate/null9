@@ -163,14 +163,24 @@ class HttpNull9Api implements Null9Api {
           'conflict' => ApiProblem.conflict,
           'two_factor_needed' => ApiProblem.codeNeeded,
           'two_factor_wrong' => ApiProblem.codeWrong,
+          'security_key_wrong' => ApiProblem.keyWrong,
           _ => ApiProblem.refused,
         },
         message,
         roleId: _idIn(error, 'role_id'),
         userId: _idIn(error, 'user_id'),
+        secondStep: _secondStepIn(error),
       );
     }
     throw ApiException.notNull9;
+  }
+
+  static SecondStep? _secondStepIn(Json error) {
+    try {
+      return SecondStep.read(error['second_step']);
+    } on TypeError {
+      throw ApiException.notNull9;
+    }
   }
 
   static String? _idIn(Json error, String name) => switch (error[name]) {
@@ -228,7 +238,7 @@ class HttpNull9Api implements Null9Api {
   Future<SignedIn> signIn({
     required String username,
     required String password,
-    String? code,
+    Proof? proof,
   }) => readAnswer(
     _ask(
       'POST',
@@ -236,7 +246,7 @@ class HttpNull9Api implements Null9Api {
       body: {
         'username': username,
         'password': password,
-        'code': ?code,
+        ...?proof?.toJson(),
         'device_name': _deviceName,
       },
     ),
@@ -333,11 +343,8 @@ class HttpNull9Api implements Null9Api {
   }
 
   @override
-  Future<void> updateServer(String password, String code) => _ask(
-    'POST',
-    '/version/update',
-    body: {'password': password, 'code': code},
-  );
+  Future<void> updateServer(String password, {Proof? proof}) =>
+      _ask('POST', '/version/update', body: _proven(password, proof));
 
   @override
   Future<void> deleteAccount(String password) =>
@@ -347,11 +354,18 @@ class HttpNull9Api implements Null9Api {
   Future<TwoFactorStatus> twoFactor() =>
       readAnswer(_ask('GET', '/me/two-factor'), TwoFactorStatus.fromJson);
 
+  /// The body of a change to the second step.
+  static Json _proven(String password, Proof? proof) => {
+    'password': password,
+    ...?proof?.toJson(),
+  };
+
   @override
-  Future<AuthenticatorKey> startTwoFactor(String password) => readAnswer(
-    _ask('POST', '/me/two-factor', body: {'password': password}),
-    AuthenticatorKey.fromJson,
-  );
+  Future<AuthenticatorKey> startTwoFactor(String password, {Proof? proof}) =>
+      readAnswer(
+        _ask('POST', '/me/two-factor', body: _proven(password, proof)),
+        AuthenticatorKey.fromJson,
+      );
 
   @override
   Future<List<String>> confirmTwoFactor(
@@ -367,21 +381,63 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<List<String>> newRecoveryCodes(String password, String code) =>
+  Future<List<String>> newRecoveryCodes(String password, {Proof? proof}) =>
       readAnswer(
         _ask(
           'POST',
           '/me/two-factor/recovery-codes',
-          body: {'password': password, 'code': code},
+          body: _proven(password, proof),
         ),
         readRecoveryCodes,
       );
 
   @override
-  Future<void> turnOffTwoFactor(String password, String code) => _ask(
+  Future<void> turnOffTwoFactor(String password, {Proof? proof}) =>
+      _ask('POST', '/me/two-factor/off', body: _proven(password, proof));
+
+  @override
+  Future<void> removeAuthenticatorApp(String password, {Proof? proof}) =>
+      _ask('POST', '/me/two-factor/app/remove', body: _proven(password, proof));
+
+  @override
+  Future<KeyChallenge> startSecurityKey(String password, {Proof? proof}) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/me/two-factor/security-keys',
+          body: _proven(password, proof),
+        ),
+        KeyChallenge.fromJson,
+      );
+
+  @override
+  Future<List<String>> confirmSecurityKey(
+    KeyProof answer, {
+    required String name,
+    required bool signOutOthers,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/me/two-factor/security-keys/confirm',
+      body: {
+        'challenge_id': answer.challengeId,
+        'credential': answer.credential,
+        'name': name,
+        'sign_out_others': signOutOthers,
+      },
+    ),
+    readRecoveryCodes,
+  );
+
+  @override
+  Future<void> removeSecurityKey(
+    String keyId,
+    String password, {
+    Proof? proof,
+  }) => _ask(
     'POST',
-    '/me/two-factor/off',
-    body: {'password': password, 'code': code},
+    '/me/two-factor/security-keys/$keyId/remove',
+    body: _proven(password, proof),
   );
 
   @override

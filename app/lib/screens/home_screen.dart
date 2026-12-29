@@ -24,6 +24,7 @@ import '../theme/backdrop.dart';
 import '../theme/look.dart';
 import '../theme/palette.dart';
 import '../ui/raise_window.dart';
+import '../ui/tray.dart';
 import '../updates/update_checks.dart';
 import 'beside.dart';
 import 'call_bar.dart';
@@ -818,6 +819,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           hasHotkeys: _hotkeys != null,
                           hasGames: _session.games != null,
                           hasCardDecoding: CardDecoding.here != null,
+                          hasTray: Tray.here != null,
                           onSelected: (page) =>
                               setState(() => _settingsPage = page),
                         ),
@@ -939,6 +941,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       hasHotkeys: _hotkeys != null,
                       hasGames: _session.games != null,
                       hasCardDecoding: CardDecoding.here != null,
+                      hasTray: Tray.here != null,
                       selected: _settingsPage ?? settingsPages.first,
                       onSelected: (page) =>
                           setState(() => _settingsPage = page),

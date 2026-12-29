@@ -14,4 +14,7 @@ void window_memory_start(GtkWindow* window);
 // Saves what changed in the last moment. Call it before the app ends.
 void window_memory_stop(GtkWindow* window);
 
+// Puts |window|, which was hidden, where it was before. Call it before showing it.
+void window_memory_return(GtkWindow* window);
+
 #endif  // RUNNER_WINDOW_MEMORY_H_

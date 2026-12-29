@@ -39,6 +39,7 @@ object AppEngine {
         notices = madeNotices
         background = BackgroundChannel(context, messenger)
         MicrophoneChannel(context, messenger)
+        SecurityKeyChannel(context, messenger)
         ToneChannel(messenger)
         made.addEngineLifecycleListener(
             object : FlutterEngine.EngineLifecycleListener {

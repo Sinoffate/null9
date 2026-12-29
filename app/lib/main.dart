@@ -33,6 +33,7 @@ import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
+import 'ui/tray.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 
@@ -50,6 +51,7 @@ Future<void> main() async {
   // First, so that the app does not start in another look.
   await settings.load();
   CardDecoding.here?.follow(settings);
+  Tray.here?.follow(settings);
   final keys = KeySystem.current.createWatchers(
     appId: 'io.github.sinoffate.null9',
     nameOf: (action) => HotkeyAction.values.byName(action).title,

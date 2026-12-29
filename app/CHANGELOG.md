@@ -10,6 +10,9 @@ The first version of the app, for testing calls between a few people.
 - Turn on two-factor sign-in (2FA) in Null9 settings, under Account, with any authenticator
   app. Signing in then takes a code as well as your password. Save the recovery codes, in
   case you lose the app.
+- Or use a security key, such as a YubiKey, on Windows, Linux and Android. Add it in the same
+  place. Then signing in takes your password and a touch of the key. Add a second key as a
+  spare. The person who runs the server has to update it first.
 - Write in text channels, reply in threads, mention people, and edit or delete your
   messages. What you write while offline is sent once the connection is back.
 - Format messages with Markdown: bold, italics, lists, quotes, links and coloured code.
@@ -101,6 +104,9 @@ The first version of the app, for testing calls between a few people.
 - Null9 opens where you left it: on the same monitor, in the same place and size, also after
   an update. If that monitor is gone, it opens on the nearest one. On Linux with Wayland, the
   desktop chooses the place, and only the size comes back.
+- Keep Null9 beside the clock when you minimize or close its window, and stay in your call.
+  Both are off until you turn them on in Null9 settings, under Window. On Linux this needs a
+  desktop with tray icons, and minimizing to them needs X11.
 - Less empty space: messages that one person sends within five minutes stand under one name,
   and lists, headers and the call page are tighter. If you like it wider, choose "Roomy"
   under "Spacing" in the look settings.
@@ -144,6 +150,8 @@ The first version of the app, for testing calls between a few people.
   or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - On Windows, a share starts even while the computer is busy, instead of ending at once.
+- On Windows, shares and streams that your graphics card encodes no longer stop for a moment
+  again and again, above all while a game keeps the card busy.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your

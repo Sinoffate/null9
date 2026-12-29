@@ -8,6 +8,7 @@ import '../message_body/message_body.dart';
 import '../permissions/parts.dart';
 import '../screens/parts.dart';
 import '../state/session.dart';
+import '../two_factor/models.dart';
 import '../two_factor/two_factor_dialogs.dart';
 import 'release.dart' hide Note;
 import 'release_source.dart';
@@ -129,9 +130,9 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
   }
 
   Future<void> _update(ServerUpdate update) async {
-    bool asksCode;
+    final TwoFactorStatus status;
     try {
-      asksCode = (await widget.session.api.twoFactor()).isOn;
+      status = await widget.session.api.twoFactor();
     } on ApiException catch (error) {
       if (mounted) setState(() => _problem = error.message);
       return;
@@ -139,16 +140,17 @@ class _ServerUpdatesPageState extends State<ServerUpdatesPage> {
     if (!mounted) return;
     final hasAsked = await showDialog<bool>(
       context: context,
-      builder: (context) => PasswordAndCode(
+      builder: (context) => PasswordAndProof(
+        session: widget.session,
+        status: status,
         title: 'Update the server?',
         text:
             'This ends all calls, and nobody can use the server for a few '
             'minutes. It backs up its database first, and goes back to the old '
             'version if the new one does not start.',
         action: 'Update server',
-        asksCode: asksCode,
-        onAction: (password, code) async {
-          await widget.session.api.updateServer(password, code);
+        onAction: (password, proof) async {
+          await widget.session.api.updateServer(password, proof: proof);
           if (context.mounted) Navigator.pop(context, true);
         },
       ),

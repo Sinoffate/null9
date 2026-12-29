@@ -28,6 +28,7 @@ struct RawSource {
     with_cursor: bool,
     encoder: i32,
     preset: i32,
+    frame_rate: i32,
 }
 
 #[repr(C)]
@@ -103,6 +104,7 @@ impl Capture {
                 Encoder::Processor => PROCESSOR,
             },
             preset: settings.preset.into(),
+            frame_rate: settings.limits.frame_rate.try_into().unwrap_or(i32::MAX),
         };
         // SAFETY: it only reads the source, before it returns.
         NonNull::new(unsafe { null9_capture_open(&raw const source) }).map(Self)

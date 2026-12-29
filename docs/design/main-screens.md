@@ -79,7 +79,8 @@ be a text channel, or a voice channel with its call and shared screens.
 | What the person running the server can see | Text that stays in step with the [security model](../security-model.md) |
 
 Someone who turned on the second step is asked for a code after a right password. The same
-field takes a recovery code.
+field takes a recovery code. Someone with a [security key](#security-keys) can use that
+instead.
 
 ![Android sign-in asking for a code from an authenticator app](android-two-factor-sign-in.png)
 
@@ -533,6 +534,24 @@ not behind a menu.
 - "Account" also holds the second step at sign-in. It is off until the person turns it on.
 
 ![Desktop window with a QR code and a key for an authenticator app](desktop-two-factor-add.png)
+
+### Security keys
+
+![Settings with two security keys, and the way to add another](desktop-security-keys.png)
+
+- The same place in "Account" lists the security keys of the account, with the day each was
+  added and last used. Adding one takes the password, a name and a touch.
+- **Windows shows its own window** for the touch and the PIN. On Linux and Android, Null9
+  says what to do and asks for the PIN when a key has one. Android also takes a key that is
+  held against the phone.
+- **At sign-in,** Null9 asks for the key right away if it is the only second step. Otherwise
+  the person chooses between the key and a code.
+- **Lockout:** with one key, the page suggests a second one. With an authenticator app beside
+  the keys, it offers to remove the app and says why: a code can be tricked out of someone.
+  Nothing is removed unless the person asks.
+- Where the device can't use keys, a code still works, and the page says what is missing.
+
+![Android sign-in waiting for a security key](android-security-key-sign-in.png)
 
 ## Look settings
 

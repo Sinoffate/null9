@@ -203,8 +203,8 @@ pub async fn check(
     let Ok(used) = checker.finish_securitykey_authentication(&answer.credential, &state) else {
         return Ok(false);
     };
-    // `webauthn-rs` compared the counter with the one from when the challenge was made. The
-    // key may have been used or removed since.
+    // `webauthn-rs` compared the counter with the one from when the key was added. The key may
+    // have been used since, or removed.
     let updated = sqlx::query(
         "UPDATE security_keys SET counter = $3, last_used_at = now()
          WHERE user_id = $1 AND credential_id = $2 AND (counter < $3 OR (counter = 0 AND $3 = 0))",
