@@ -84,6 +84,8 @@ The first version of the app, for testing calls between a few people.
   you verified, and you can take it back there.
 - Choose your microphone and speaker, mute yourself, or deafen the whole call. On Windows and
   Linux, a short sound tells you what happened.
+- The sounds for muting, joining and leaving are played like instruments: a gentle electric
+  piano, or in the settings a wooden mallet, bells or an old game console.
 - See who is muted or deafened, by the icons beside their name in a voice channel, also from
   outside the call. A red microphone means that a moderator muted them.
 - Hear when you join a call, and when someone else joins or leaves it, on Windows and Linux.
