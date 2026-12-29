@@ -349,11 +349,12 @@ impl App {
         }
     }
 
-    /// Turns the previews on, waits a second, and turns them off. Gives what came.
-    pub async fn look(&mut self) -> Vec<Preview> {
-        self.say(json!({ "preview": true }));
+    /// Turns previews of at most this size on, waits a second, and turns them off. Gives what
+    /// came.
+    pub async fn look(&mut self, width: u32, height: u32) -> Vec<Preview> {
+        self.say(json!({ "preview": { "width": width, "height": height } }));
         self.wait(1).await;
-        self.say(json!({ "preview": false }));
+        self.say(json!({ "preview": null }));
         // The last one can still be on its way.
         self.wait(1).await;
         self.previews.try_iter().collect()

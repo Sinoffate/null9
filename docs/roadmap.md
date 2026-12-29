@@ -18,7 +18,8 @@ and Android, with screen sharing from desktop.
 
 - Test Linux screen sharing first, because it could change the app framework.
 - Agree on targets for delay, audio quality and server load before building.
-- Test Opus 1.6 features only after plain Opus works.
+- Test Opus 1.6 features only after plain Opus works. Done:
+  [they did not help](voice-settings.md#the-version-of-opus).
 - Follow the [step 2 plan](plans/step-2-voice-proof.md) for targets and tasks.
 
 **Done when:** the group holds a one-hour call and the measurements meet the

@@ -83,7 +83,9 @@ async fn run() -> Result<(), String> {
     let db = database().await?;
     let app = App::new(db.clone(), config);
     if !app.has_security_keys() {
-        tracing::warn!("people cannot use security keys: set NULL9_DOMAIN to a domain name");
+        tracing::warn!(
+            "people cannot use security keys or certificates: set NULL9_DOMAIN to a domain name"
+        );
     }
     if setup::has_no_accounts(&db).await.map_err(explain)? {
         if app.config.setup_code.is_some() {
@@ -253,9 +255,10 @@ fn explain(error: Error) -> String {
         | Error::Conflict(m)
         | Error::Gone(m)
         | Error::Unavailable(m) => m.into(),
-        Error::TwoFactorNeeded(_) | Error::TwoFactorWrong | Error::SecurityKeyWrong => {
-            "This needs a second step.".into()
-        }
+        Error::TwoFactorNeeded(_)
+        | Error::TwoFactorWrong
+        | Error::SecurityKeyWrong
+        | Error::CertificateWrong => "This needs a second step.".into(),
         Error::NotFound => "There is no such account.".into(),
         Error::TooManyRequests => "Too many requests.".into(),
     }

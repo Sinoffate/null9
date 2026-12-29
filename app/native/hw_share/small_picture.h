@@ -13,14 +13,16 @@ namespace hw_share {
 // Use it from one thread. Every function throws Failure if the graphics card refuses.
 class SmallPicture {
  public:
-  static constexpr int kMostWidth = 960;
-  static constexpr int kMostHeight = 540;
+  static constexpr int kMostWidth = 1920;
+  static constexpr int kMostHeight = 1080;
 
   explicit SmallPicture(ID3D11Device* device);
 
-  // Begins to make a small copy of `picture`, which has this size. Does nothing while the one
-  // before it was not taken. It never waits for the card.
-  void Begin(ID3D11ShaderResourceView* picture, int width, int height);
+  // Begins to make a small copy of `picture`, which has this size. It keeps the shape and is at
+  // most as large as given, and as the largest above. Does nothing while the one before it was not
+  // taken. It never waits for the card.
+  void Begin(ID3D11ShaderResourceView* picture, int width, int height, int most_width,
+             int most_height);
 
   // Gives the copy to `take`, if the card is done with it: red, green, blue and 255 for each
   // pixel, only there until `take` returns. False if there is none yet.
@@ -28,7 +30,7 @@ class SmallPicture {
                 take);
 
  private:
-  void Resize(int width, int height);
+  void Resize(int width, int height, int most_width, int most_height);
 
   Microsoft::WRL::ComPtr<ID3D11Device> device_;
   Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;

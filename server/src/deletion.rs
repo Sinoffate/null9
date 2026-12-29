@@ -141,6 +141,7 @@ pub async fn close(
         "DELETE FROM sessions WHERE user_id = $1",
         "DELETE FROM two_factor WHERE user_id = $1",
         "DELETE FROM security_keys WHERE user_id = $1",
+        "DELETE FROM certificates WHERE user_id = $1",
         "DELETE FROM recovery_codes WHERE user_id = $1",
         "DELETE FROM pictures WHERE user_id = $1",
         "DELETE FROM join_sounds WHERE user_id = $1",

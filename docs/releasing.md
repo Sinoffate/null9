@@ -119,7 +119,10 @@ tag that people may already have seen. Release the next version instead.
 
 ## Update the signing script
 
-Only when the script says it has to, or a release needs a newer one. With the drive
+The version of 29 December 2026 also signs the server's file, and refuses a draft without it.
+Copies from before then have to be replaced.
+
+After that, only when the script says it has to, or a release needs a newer one. With the drive
 connected, look at what changed, and copy the new script only if you understand every line
 or someone you trust has explained it to you outside GitHub:
 
@@ -129,8 +132,8 @@ git diff --no-index KEYS/sign.py release/sign.py
 
 ## Test versions
 
-A test version such as `0.3.0-test.57` comes out by itself after every change to the app on
-`main`. The [Test builds](../.github/workflows/test-builds.yml) workflow signs it with keys
+A test version such as `0.3.0-test.57` comes out by itself after every change to the app or the
+server on `main`. The [Test builds](../.github/workflows/test-builds.yml) workflow signs it with keys
 that are only for that, as [decision 0009](decisions/0009-test-versions.md) explains.
 
 Its patch notes write themselves, both on GitHub and in the app. They list the lines that

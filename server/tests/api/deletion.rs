@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    certificates::add_with_code as add_certificate,
     common::{Client, PASSWORD, TestServer, text},
     files::wait_until_empty,
     profiles::picture,
@@ -32,6 +33,8 @@ const ABOUT_PEOPLE: &[(&str, &str)] = &[
     ("channel_notify.user_id", "goes with the row"),
     ("events.subject_id", "emptied when it is a person"),
     ("files.name", "goes with the row"),
+    ("certificates.name", "goes with the row"),
+    ("certificates.user_id", "goes with the row"),
     ("files.uploader_id", "goes with the row, and the file with it"),
     ("invites.created_by", "goes with the row"),
     ("join_sounds.user_id", "goes with the row, and the sound with it"),
@@ -78,6 +81,7 @@ const OTHERS: &str = "
     bans: server_id created_at
     call_groups: channel_id state
     call_limits: server_id channel_id kind created_at
+    certificates: id public_key created_at last_used_at
     channel_groups: id server_id name position
     channel_notify: channel_id server_id level
     channels: id server_id group_id name topic position created_at kind follows_group
@@ -184,6 +188,7 @@ async fn fill(server: &TestServer, ann: &Client, zan: &Client, id: &str, channel
     zan.set_join_sound(vec![1; 100]).await.ok(200);
     let (_, codes) = turn_on(zan).await;
     add_with_code(zan, "Zanzibar's key", &codes[0]).await;
+    add_certificate(zan, "Zanzibar's card", &codes[1]).await;
     share(zan, id, theme("Zanzibar").to_string()).await.ok(201);
     let everything = json!(["administrator"]);
     ann.give_role(id, zan, everything).await;

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../call/call_service.dart';
 import '../call/share_support.dart';
 import '../share_check/share_advice.dart';
+import '../share_check/share_sizes.dart';
 import '../share_check/upload_check.dart';
 
 /// The name of [encoder] for people.
@@ -20,6 +21,7 @@ class ShareChoice {
     this.source,
     this.frameRate,
     this.height, {
+    this.width,
     this.maxKbps,
     this.withSound,
     this.encoder,
@@ -30,6 +32,9 @@ class ShareChoice {
 
   /// The most lines to send. Null means full size.
   final int? height;
+
+  /// The most columns to send. Null means as many as fit the height.
+  final int? width;
 
   /// The most to send, in kilobits per second. Null when the person chose settings of
   /// their own.
@@ -42,10 +47,22 @@ class ShareChoice {
   final EncoderChoice? encoder;
 }
 
+/// What people can pick besides the listed sizes and frame rates.
+enum _Pick {
+  /// Follows the advice, also when that changes.
+  recommended,
+
+  /// Only for the size.
+  full,
+
+  /// What they type.
+  other,
+}
+
 /// Asks what to share, how large, and at how many frames per second.
 ///
 /// It checks the upload while it is open, and at no other time, and fills in what should
-/// stay smooth. What the person typed is never replaced.
+/// stay smooth. What the person picked or typed is never replaced.
 class ShareDialog extends StatefulWidget {
   const ShareDialog({
     super.key,
@@ -108,7 +125,12 @@ class _ShareDialogState extends State<ShareDialog> {
   List<ShareSource>? _sources;
   ShareSource? _source;
   ShareAim _aim = ShareAim.motion;
-  bool _isByHand = false;
+
+  /// A [_Pick] or a [PictureSize].
+  Object _size = _Pick.recommended;
+
+  /// A [_Pick] or a number.
+  Object _rate = _Pick.recommended;
   late bool _withSound = widget.startsWithSound ?? false;
   String? _problem;
 
@@ -216,7 +238,6 @@ class _ShareDialogState extends State<ShareDialog> {
           ? null
           : ShareAdvice.pixelsOnCard,
     );
-    if (!_isByHand) _useAdvice();
   }
 
   /// Nothing tells the size of a window, or which screen is which. It is at most that of
@@ -230,9 +251,8 @@ class _ShareDialogState extends State<ShareDialog> {
   }
 
   void _useAdvice() {
-    _isByHand = false;
-    _frameRate.text = '${_advice.frameRate}';
-    _height.text = '${_advice.height}';
+    _size = _Pick.recommended;
+    _rate = _Pick.recommended;
   }
 
   void _share(ShareSource source) {
@@ -247,8 +267,17 @@ class _ShareDialogState extends State<ShareDialog> {
         ),
       );
     }
-    final frameRate = parseFrameRate(_frameRate.text);
-    final (height, isHeightValid) = parseHeight(_height.text);
+    final frameRate = switch (_rate) {
+      final int rate => rate,
+      _Pick.other => parseFrameRate(_frameRate.text),
+      _ => _advice.frameRate,
+    };
+    final (width, (height, isHeightValid)) = switch (_size) {
+      final PictureSize size => (size.width, (size.height, true)),
+      _Pick.full => (null, (null, true)),
+      _Pick.other => (null, parseHeight(_height.text)),
+      _ => (null, (_advice.height, true)),
+    };
     if (frameRate == null || !isHeightValid) {
       final field = frameRate == null ? 'frames per second' : 'picture height';
       setState(() => _problem = 'For $field, enter a whole number from 1 up.');
@@ -261,6 +290,7 @@ class _ShareDialogState extends State<ShareDialog> {
         source,
         frameRate,
         height,
+        width: width,
         maxKbps: isAdvice ? _advice.kbps : null,
         withSound: _offersSound ? _withSound : null,
         encoder: _encoders.isEmpty
@@ -269,6 +299,91 @@ class _ShareDialogState extends State<ShareDialog> {
       ),
     );
   }
+
+  Widget _resolutions() => DropdownButtonFormField<Object>(
+    isExpanded: true,
+    initialValue: _size,
+    decoration: const InputDecoration(
+      labelText: 'Resolution',
+      helperText: 'Made smaller to fit, but never stretched or larger.',
+      helperMaxLines: 2,
+    ),
+    items: [
+      _item(_Pick.recommended, 'Recommended (${_advice.height} lines)'),
+      _item(_Pick.full, 'Full size'),
+      for (final MapEntry(key: shape, value: sizes) in shareSizes.entries) ...[
+        DropdownMenuItem(
+          value: shape,
+          enabled: false,
+          child: Text(
+            shape,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+        ),
+        for (final size in sizes)
+          _item(
+            size,
+            '${size.width} × ${size.height}',
+            isAllowed: size.height <= (widget.limits.maxHeight ?? size.height),
+          ),
+      ],
+      _item(_Pick.other, 'Other…'),
+    ],
+    onChanged: (size) => setState(() {
+      if (size == _Pick.other) _height.text = '${_heightNow ?? ''}';
+      _size = size!;
+    }),
+  );
+
+  /// The height that is picked. Null for full size.
+  int? get _heightNow => switch (_size) {
+    final PictureSize size => size.height,
+    _Pick.full => null,
+    _Pick.other => parseHeight(_height.text).$1,
+    _ => _advice.height,
+  };
+
+  Widget _frameRates() => DropdownButtonFormField<Object>(
+    isExpanded: true,
+    initialValue: _rate,
+    decoration: const InputDecoration(labelText: 'Frames per second'),
+    items: [
+      _item(_Pick.recommended, 'Recommended (${_advice.frameRate})'),
+      for (final rate in shareFrameRates)
+        _item(
+          rate,
+          '$rate',
+          isAllowed: rate <= (widget.limits.maxFrameRate ?? rate),
+        ),
+      _item(_Pick.other, 'Other…'),
+    ],
+    onChanged: (rate) => setState(() {
+      if (rate == _Pick.other) {
+        final now = _rate;
+        _frameRate.text = '${now is int ? now : _advice.frameRate}';
+      }
+      _rate = rate!;
+    }),
+  );
+
+  DropdownMenuItem<Object> _item(
+    Object value,
+    String text, {
+    bool isAllowed = true,
+  }) => DropdownMenuItem(
+    value: value,
+    enabled: isAllowed,
+    child: Text(
+      isAllowed ? text : '$text, more than this server allows',
+      overflow: TextOverflow.ellipsis,
+      style: isAllowed
+          ? null
+          : TextStyle(color: Theme.of(context).disabledColor),
+    ),
+  );
 
   /// The server lets nobody send sound who may not speak.
   bool get _offersSound =>
@@ -414,25 +529,32 @@ class _ShareDialogState extends State<ShareDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: _frameRate,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => setState(() => _isByHand = true),
-                decoration: const InputDecoration(
-                  labelText: 'Frames per second',
+              _resolutions(),
+              if (_size == _Pick.other) ...[
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _height,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Picture height',
+                    helperText:
+                        'Such as 1200 or 1600. Leave empty for full size.',
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: 16),
-              TextField(
-                controller: _height,
-                keyboardType: TextInputType.number,
-                onChanged: (_) => setState(() => _isByHand = true),
-                decoration: const InputDecoration(
-                  labelText: 'Picture height',
-                  helperText:
-                      'Such as 1080 or 1440. Leave empty for full size.',
+              _frameRates(),
+              if (_rate == _Pick.other) ...[
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _frameRate,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Your own frame rate',
+                    helperText: 'Such as 50 or 75.',
+                  ),
                 ),
-              ),
+              ],
               if (_encoders.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 DropdownButtonFormField<ShareEncoder>(
@@ -529,7 +651,7 @@ class _ShareDialogState extends State<ShareDialog> {
               Wrap(
                 spacing: 8,
                 children: [
-                  if (_isByHand)
+                  if (_size != _Pick.recommended || _rate != _Pick.recommended)
                     TextButton(
                       onPressed: () => setState(_useAdvice),
                       child: const Text('Use recommended'),

@@ -81,9 +81,20 @@ jobs:
           ref: 584149477d9c9232fc4ea47229d88a69e8201d10
           path: libwebrtc
           persist-credentials: false
+      # Chromium's copy of Opus 1.6.1, with the build file that WebRTC needs. No WebRTC version
+      # that flutter_webrtc uses has it yet.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: chromium/chromium
+          ref: dfd269b79ced09ff5dab53d00083a2e482dfb141
+          sparse-checkout: third_party/opus
+          path: chromium
+          persist-credentials: false
       - name: Add our changes
         run: |
+          grep -Eq '^Version: v1\.6\.1\s*$' chromium/third_party/opus/README.chromium
           git -C webrtc-build apply --verbose "$PWD/app/native/webrtc/no_h265.patch"
+          git -C webrtc-build apply --verbose "$PWD/app/native/webrtc/newest_opus.patch"
           git -C libwebrtc apply --verbose "$PWD/app/native/webrtc/decoder.patch"
       - name: Make room and install the build tools
         if: matrix.system == 'linux'
@@ -97,6 +108,7 @@ jobs:
           SYSTEM: ${{ matrix.system }}
           FOLDER: ${{ matrix.folder }}
         run: |
+          export NEWEST_OPUS="$PWD/chromium/third_party/opus"
           python3 webrtc-build/scripts/build.py build "libwebrtc_${SYSTEM}_x64" \
             --libwebrtc-dir libwebrtc --work-dir "$FOLDER" --no-history
           mkdir out
