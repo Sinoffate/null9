@@ -26,6 +26,8 @@ struct Null9Source {
   Null9Encoder encoder;
   // From 1 to 5, only for NVENC.
   int32_t preset;
+  // The most pictures in a second, when it begins.
+  int32_t frame_rate;
 };
 
 struct Null9Wanted {

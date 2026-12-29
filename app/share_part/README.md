@@ -82,6 +82,9 @@ processor. Without a wish, NVENC comes first. The program says what it really us
 - If the card fails during a share, its encoder starts again once. After that, the processor
   takes over. That needs another track, so the connection ends as if it had broken. The app
   gives a new token, and every check starts from the beginning.
+- A card that is busy with a game often finishes two frames at once. They go on at least 4 ms
+  apart, because WebRTC drops one of two that come together, and viewers then see nothing new
+  until the next key frame.
 - The media library encrypts each frame after the encoder. As with OBS, only the parts go on
   that it encrypts, and the parameter sets.
 - On a computer with two graphics cards, it uses the one that the shared screen is connected

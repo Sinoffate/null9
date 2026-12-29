@@ -144,6 +144,8 @@ The first version of the app, for testing calls between a few people.
   or newer.
 - Share an HDR screen or game from Windows without it looking washed out to others.
 - On Windows, a share starts even while the computer is busy, instead of ending at once.
+- On Windows, shares and streams that your graphics card encodes no longer stop for a moment
+  again and again, above all while a game keeps the card busy.
 - Watch a shared screen in full screen. On Windows and Linux you can also open it in a window
   of its own, to keep it on another monitor while you chat or minimize Null9.
 - See what you share or stream while it goes on: press "Show preview" in the panel of your
