@@ -26,6 +26,17 @@ void main() {
     expect(contrast(white, white), closeTo(1, 0.01));
   });
 
+  test('draws a backdrop only for a look that has one', () {
+    final plain = Palette.of(Look.standard);
+    expect(plain.art, plain.main);
+    expect(plain.artAccent, plain.main);
+    for (final look in Look.readyMade.where((l) => l.scene != Scene.none)) {
+      final p = Palette.of(look);
+      expect(p.art, isNot(p.main), reason: look.name);
+      expect(p.artAccent, isNot(p.main), reason: look.name);
+    }
+  });
+
   // Nobody may be able to hide a warning or a call control with a theme.
   final looks = {
     for (final look in Look.readyMade) look.name: look,
@@ -42,6 +53,23 @@ void main() {
         text: colour,
         accent: colour,
       ),
+    // A backdrop in the colour of the text, or in one as strong as it can be.
+    for (final (back, text) in const [
+      (Color(0xFF000000), Color(0xFFFFFFFF)),
+      (Color(0xFFFFFFFF), Color(0xFF000000)),
+      (Color(0xFF777777), Color(0xFFFFFFFF)),
+      (Color(0xFF200040), Color(0xFFFFFF00)),
+    ])
+      for (final colour in [text, const Color(0xFFFF0000)])
+        'backdrop $colour behind $text on $back': Look(
+          name: 'Loud',
+          list: back,
+          background: back,
+          text: text,
+          accent: colour,
+          scene: Scene.grid,
+          sceneColour: colour,
+        ),
   };
   for (final MapEntry(key: name, value: look) in looks.entries) {
     test('stays readable: $name', () {
@@ -63,6 +91,19 @@ void main() {
         'list accent on list': (p.listAccent, p.list),
         'text on accent': (p.onAccent, p.accent),
         'text on leave': (p.onLeave, p.leave),
+        // The strongest colours of a backdrop, and one on the way there.
+        for (final art in [
+          p.art,
+          p.artAccent,
+          Color.lerp(p.main, p.art, 0.5)!,
+          Color.lerp(p.art, p.artAccent, 0.5)!,
+        ]) ...{
+          'text on art $art': (p.text, art),
+          'muted on art $art': (p.muted, art),
+          'warning on art $art': (p.warning, art),
+          'danger on art $art': (p.danger, art),
+          'role on art $art': (p.roleOnMain(const Color(0xFF808080))!, art),
+        },
         for (final role in const [
           Color(0xFF000000),
           Color(0xFF000080),

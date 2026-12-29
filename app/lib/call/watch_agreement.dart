@@ -61,43 +61,82 @@ class WatchDevice {
 
 String _userOf(String identity) => identity.split(':').first;
 
-/// One watch group, and the place where the media library has its keys. After a problem,
+/// What a share sends. Each has a key of its own, because they go out at the same time.
+enum WatchTrack {
+  picture('watch:'),
+  sound('watch-sound:'),
+
+  /// What the sharer says, for those who don't hear them in a call.
+  voice('watch-voice:');
+
+  const WatchTrack(this.prefix);
+
+  /// How the names of its tracks begin.
+  final String prefix;
+}
+
+/// One watch group, and the places where the media library has its keys. After a problem,
 /// a share goes on with another one.
 class WatchGroup {
-  WatchGroup._(this.groupId, this._mediaKey);
+  WatchGroup._(this.groupId, this._makeKey);
 
   final String groupId;
-  final Uint8List Function() _mediaKey;
+  final Map<WatchTrack, Uint8List Function()> _makeKey;
 
-  /// The name of its key in the media library, and of its track.
-  String get keyName => 'watch:$groupId';
+  /// The name of a key in the media library, and of the track that uses it.
+  String nameOf(WatchTrack track) => '${track.prefix}$groupId';
 
   /// The epoch of the newest key. Null without any.
   int? get epoch => _epoch;
   int? _epoch;
-  MediaKeys? _keys;
+  final _keys = <WatchTrack, MediaKeys>{};
+  bool _hasBoth = false;
 
-  /// From now on, [keys] gets every key of this group.
-  void giveKeysTo(MediaKeys keys) {
-    unawaited(_keys?.clear());
-    _keys = keys;
-    _give();
+  /// From now on, [keys] gets every key for [track] in this group, and nothing else does.
+  /// [withSound] gives those of the picture the ones of the sound too, for a program that
+  /// sends both.
+  void giveKeysTo(MediaKeys? keys, WatchTrack track, {bool withSound = false}) {
+    if (track == WatchTrack.picture) _hasBoth = withSound;
+    unawaited(_keys.remove(track)?.clear());
+    if (keys == null) return;
+    _keys[track] = keys;
+    _give(track);
   }
 
   void _use(int epoch) {
     _epoch = epoch;
-    _give();
+    _keys.keys.forEach(_give);
   }
 
-  void _give() {
+  void _give(WatchTrack track) {
     final epoch = _epoch;
-    if (epoch != null) _keys?.load(epoch, {keyName: _mediaKey()});
+    if (epoch == null) return;
+    _keys[track]?.load(epoch, {
+      for (final made in [
+        track,
+        if (_hasBoth && track == WatchTrack.picture) WatchTrack.sound,
+      ])
+        nameOf(made): _makeKey[made]!(),
+    });
   }
 
-  void _stop() {
+  /// Everyone can use the keys of this epoch.
+  void _everyoneHas(int epoch) {
+    for (final keys in _keys.values) {
+      keys.everyoneHas(epoch);
+    }
+  }
+
+  /// Completes once a program that had a key has stopped sending. Null without one.
+  Future<void>? _stop() {
     _epoch = null;
-    unawaited(_keys?.clear());
-    _keys = null;
+    for (final keys in _keys.values) {
+      unawaited(keys.clear());
+    }
+    // Only a picture is ever sent by another program.
+    final stopped = _keys[WatchTrack.picture]?.lendingStopped;
+    _keys.clear();
+    return stopped;
   }
 }
 
@@ -146,9 +185,22 @@ const _tryAgainAfter = Duration(seconds: 5);
 /// The server lets go of a device that has not come back by then.
 const _resumeWithin = Duration(seconds: 30);
 
+/// A stream that this device started. Its share needs no call.
+typedef StreamPlace = ({
+  /// The id of the message that its chat hangs from.
+  String id,
+
+  /// The public key of the Null9 server, which otherwise comes from the call. It says
+  /// nothing about who anybody is.
+  List<int> serverKey,
+});
+
 /// Why our own share ended.
-enum ShareEnd {
+enum OwnShareEnd {
   stopped,
+
+  /// The stream was ended, perhaps on another device.
+  over,
   notInCall,
 
   /// We may not share there any more.
@@ -161,7 +213,8 @@ enum ShareEnd {
 
 /// The keys of the screen that this device shares, and who has them.
 class SharedWatch {
-  SharedWatch._(this._all, this.channelId);
+  SharedWatch._(this._all, this.channelId, this.stream, String? streamId)
+    : _streamId = stream?.id ?? streamId;
 
   /// How long the server has to remove someone whom the person took out.
   static const _removeWithin = Duration(seconds: 10);
@@ -169,8 +222,23 @@ class SharedWatch {
   final WatchAgreement _all;
   final String channelId;
 
-  ShareEnd? get end => _end;
-  ShareEnd? _end;
+  /// Null for a share that belongs to the call.
+  final StreamPlace? stream;
+
+  /// What the share is on the streams page. A share in the call has one too, unless the
+  /// server knows none.
+  String? get streamId => _streamId;
+  String? _streamId;
+
+  /// Null while there can be no group, for want of a call.
+  List<int>? get _serverKey => stream?.serverKey ?? _all._host.serverKey;
+
+  OwnShareEnd? get end => _end;
+  OwnShareEnd? _end;
+
+  /// Completes once [end] is known.
+  Future<void> get ended => _ended.future;
+  final _ended = Completer<void>();
 
   /// Null while there is none, for example without a call.
   WatchGroup? get group => _group;
@@ -187,6 +255,8 @@ class SharedWatch {
   final _answers = <(String, String), bool>{};
   final _takenOut = <String>{};
 
+  /// Whether the server knows the group.
+  bool get isStarted => _isStarted;
   bool _isStarted = false;
 
   /// We are back after a lost connection, and don't know yet who was removed.
@@ -198,6 +268,13 @@ class SharedWatch {
   /// The newest epoch that the server knows the picture uses.
   int? _told;
   final _tries = _Tries();
+
+  /// Another program may still send with a key of the last group until then. The server may
+  /// count on that when it hears of a new group.
+  Future<void>? _stopping;
+
+  /// Whether to start once that is over.
+  bool _isDue = false;
   Timer? _removal;
   Timer? _again;
   Timer? _resume;
@@ -258,13 +335,17 @@ class SharedWatch {
   }
 
   /// The person stops sharing.
-  void stop() => _finish(ShareEnd.stopped, tell: true);
+  void stop() => _finish(OwnShareEnd.stopped, tell: true);
 
   void _start() {
     _again?.cancel();
-    final serverKey = _all._host.serverKey;
+    final serverKey = _serverKey;
     // Entering the call starts it.
     if (_end != null || _group != null || serverKey == null) return;
+    if (_stopping != null) {
+      _isDue = true;
+      return;
+    }
     final id = _newId();
     final device = _all._host.newDevice();
     final SpeakerGroup keys;
@@ -276,17 +357,24 @@ class SharedWatch {
         channelId: channelId,
       );
     } on CallKeyError {
-      return _finish(ShareEnd.failed);
+      return _finish(OwnShareEnd.failed);
     } finally {
       // The group has its own hold on it.
       device.dispose();
     }
     _keys = keys;
-    _group = WatchGroup._(id, keys.mediaKey).._use(keys.epoch());
+    _group = WatchGroup._(id, {
+      WatchTrack.picture: keys.mediaKey,
+      WatchTrack.sound: keys.soundKey,
+      WatchTrack.voice: keys.voiceKey,
+    }).._use(keys.epoch());
     _tell('watch_start', {
       'channel_id': channelId,
       'group_info': base64Encode(keys.takeGroupInfo()!),
       if (_takenOut.isNotEmpty) 'without': [..._takenOut],
+      'stream_id': ?_streamId,
+      // Joining and leaving the call then change nothing.
+      if (stream != null) 'outside': true,
     });
   }
 
@@ -299,15 +387,26 @@ class SharedWatch {
     _urgent = _told = null;
     _viewers = const [];
     _offers.clear();
-    _group?._stop();
+    _isDue = false;
+    if (_group?._stop() case final stopping?) {
+      _stopping = stopping;
+      unawaited(stopping.then((_) => _hasStopped(stopping)));
+    }
     _group = null;
     _keys?.stop();
     _keys = null;
   }
 
-  void _finish(ShareEnd end, {bool tell = false}) {
+  void _hasStopped(Future<void> stopping) {
+    if (_stopping != stopping) return;
+    _stopping = null;
+    if (_isDue) _startNow();
+  }
+
+  void _finish(OwnShareEnd end, {bool tell = false}) {
     if (_end != null) return;
     _end = end;
+    _ended.complete();
     final id = _group?.groupId;
     _drop();
     _tries.stop();
@@ -335,7 +434,7 @@ class SharedWatch {
   }
 
   void _callChanged() {
-    if (_all._host.serverKey == null) return;
+    if (_serverKey == null) return;
     if (_group == null) {
       if (!(_again?.isActive ?? false) && _tries._waiting == null) _start();
       return;
@@ -386,15 +485,17 @@ class SharedWatch {
       case 'watch_commit':
         _commit(keys, message);
       case 'watch_everyone_ready':
-        _group!._keys?.everyoneHas(message.number('epoch'));
+        _group!._everyoneHas(message.number('epoch'));
       case 'watch_ended':
         switch (message['reason']) {
           case 'gone':
             _startAgain();
           case 'not_in_call':
-            _finish(ShareEnd.notInCall);
+            _finish(OwnShareEnd.notInCall);
+          case 'over':
+            _finish(OwnShareEnd.over);
           default:
-            _finish(ShareEnd.removed);
+            _finish(OwnShareEnd.removed);
         }
       case 'watch_refused':
         _refused(message['about'], message['code']);
@@ -423,8 +524,9 @@ class SharedWatch {
   /// Lets in every device on offer that passes, once. See "Who the sharer's app lets in"
   /// in `docs/watch-keys.md`.
   void _judge() {
-    // Without the group of the call, nobody can tell who claims to be someone in it.
-    if (_all._host.serverKey == null) return;
+    // Without the group of the call, nobody can tell who claims to be someone in it. A
+    // stream has no call to belong to.
+    if (_serverKey == null) return;
     final packages = <String>[];
     for (final MapEntry(key: identity, value: offer)
         in _offers.entries.toList()) {
@@ -455,7 +557,7 @@ class SharedWatch {
     } on CallKeyError catch (error) {
       // An honest server never lists someone whom this app did not let in.
       if (error == CallKeyError.brokenRule) {
-        _finish(ShareEnd.notPrivate, tell: true);
+        _finish(OwnShareEnd.notPrivate, tell: true);
       }
       // Otherwise someone was just taken back, and a new list follows.
       return;
@@ -483,7 +585,7 @@ class SharedWatch {
       return;
     }
     final group = _group!.._use(keys.epoch());
-    if (_urgent == epoch) group._keys?.everyoneHas(keys.epoch());
+    if (_urgent == epoch) group._everyoneHas(keys.epoch());
     _urgent = null;
     _checkViewers();
     _offers.removeWhere(
@@ -519,10 +621,15 @@ class SharedWatch {
           // The connection may not speak for our call yet.
           case 'not_in_call' || 'slow_down' || 'unavailable':
             _startSoon();
+          case 'forbidden' when stream == null && _streamId != null:
+            // The server can have ended the stream while our connection to it was away. The
+            // share itself may still go on.
+            _streamId = null;
+            _startAgain();
           case 'forbidden':
-            _finish(ShareEnd.removed);
+            _finish(OwnShareEnd.removed);
           default:
-            _finish(ShareEnd.failed);
+            _finish(OwnShareEnd.failed);
         }
       case 'watch_let_in' || 'watch_resume' when code != 'stale':
         // Nothing would come of it any more. A new group tells the server everything.
@@ -604,6 +711,9 @@ class Watch {
   final String userId;
   String _groupId;
 
+  /// The group of the share, which stays the same while we are in it.
+  String get groupId => _groupId;
+
   /// Other shares of this person, which are never what was lost.
   late final Set<String> _others;
 
@@ -633,8 +743,15 @@ class Watch {
   List<WatchDevice> _viewers = const [];
 
   /// Whether to ask the media server for the picture and show it.
+  /// The same goes for its sound.
   bool get mayReceive => phase == WatchPhase.watching && _hasPicture;
   bool _hasPicture = false;
+
+  /// How loud its sound is on this device, and the sharer's voice with it. 1 is normal.
+  double volume = 1;
+
+  /// Whether we hear the sharer in a call, so that their voice must not come in twice.
+  bool isHeardInCall = false;
 
   /// Keys of a sharer with a warning that the person wants to see anyway.
   final _accepted = <String>{};
@@ -827,7 +944,11 @@ class Watch {
       _hasPicture = true;
       _all._onChanged();
     });
-    _group = WatchGroup._(_groupId, keys.mediaKey);
+    _group = WatchGroup._(_groupId, {
+      WatchTrack.picture: keys.mediaKey,
+      WatchTrack.sound: keys.soundKey,
+      WatchTrack.voice: keys.voiceKey,
+    });
     _enter(keys);
   }
 
@@ -948,10 +1069,15 @@ class WatchAgreement {
   List<Watch> get watches => List.unmodifiable(_watches);
   final _watches = <Watch>[];
 
-  /// Starts the keys of a share in the call of [channelId]. Null if there is one already.
-  SharedWatch? share(String channelId) {
+  /// Starts the keys of a share in the call of [channelId], or of a [stream] there. Null if
+  /// there is one already. A share in the call can be the stream [streamId] too.
+  SharedWatch? share(
+    String channelId, {
+    StreamPlace? stream,
+    String? streamId,
+  }) {
     if (_shared != null) return null;
-    final share = _shared = SharedWatch._(this, channelId);
+    final share = _shared = SharedWatch._(this, channelId, stream, streamId);
     share._start();
     _onChanged();
     return share;

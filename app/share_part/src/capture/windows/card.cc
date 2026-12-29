@@ -1,0 +1,310 @@
+#include "card.h"
+
+#include <combaseapi.h>
+#include <d3d11_4.h>
+#include <dxgi1_2.h>
+#include <winrt/base.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <optional>
+#include <utility>
+
+#include "encoder.h"
+#include "hdr_share.h"
+#include "small_picture.h"
+#include "to_nv12.h"
+
+namespace {
+
+using hdr_share::Answer;
+using hw_share::Encoder;
+using hw_share::Failure;
+using Microsoft::WRL::ComPtr;
+using Clock = std::chrono::steady_clock;
+
+// The largest picture that every encoder for H.264 takes, whichever way it lies.
+constexpr double kLongest = 4096;
+constexpr double kMostPixels = 4096.0 * 2304;
+// How long there may be no way to capture before the share ends.
+constexpr auto kPatience = std::chrono::seconds(4);
+// How often the encoder may fail before the processor takes over for good.
+constexpr int kMostFailures = 2;
+// An encoder that can't change its bitrate has to start again, but not all the time.
+constexpr auto kSameBitrateFor = std::chrono::seconds(3);
+
+struct Size {
+  int width;
+  int height;
+  bool operator==(const Size& other) const {
+    return width == other.width && height == other.height;
+  }
+};
+
+// The size to encode, which keeps the shape. `height` is the most lines, or 0.
+Size Fit(int width, int height, int most_lines) {
+  double scale = 1;
+  if (most_lines > 0) scale = std::min(scale, static_cast<double>(most_lines) / height);
+  scale = std::min(scale, kLongest / std::max(width, height));
+  scale = std::min(scale, std::sqrt(kMostPixels / width / height));
+  const auto even = [scale](int length) {
+    return std::max(2, static_cast<int>(length * scale + 0.5) & ~1);
+  };
+  return {even(width), even(height)};
+}
+
+std::unique_ptr<Encoder> Open(Null9Encoder which, ID3D11Device* device,
+                              const hw_share::Wanted& wanted, int preset) {
+  Failure failure = {};
+  if (which == kNvenc) {
+    preset = std::clamp(preset, hw_share::kFastestPreset, hw_share::kBestPreset);
+    return hw_share::OpenNvenc(device, wanted, preset, &failure);
+  }
+  auto encoder = hw_share::OpenMediaFoundation(device, wanted, &failure);
+#ifdef NULL9_TEST_ENCODER
+  if (!encoder) encoder = hw_share::OpenOnProcessor(device, wanted);
+#endif
+  return encoder;
+}
+
+}  // namespace
+
+struct Null9Capture {
+ public:
+  explicit Null9Capture(const Null9Source& source) : source_(source) {
+    hdr_share::Options options;
+    options.with_cursor = source.with_cursor;
+    options.on_every_screen = true;
+    options.frame_rate = source.frame_rate;
+    share_ = source.window ? hdr_share::ForWindow(source.window, options)
+                           : hdr_share::ForScreen(source.screen, options);
+    is_on_card_ = source.encoder != kProcessor;
+  }
+
+  Null9State Next(const Null9Wanted& wanted, Null9Take take, void* context) {
+    if (source_.window && !IsWindow(reinterpret_cast<HWND>(source_.window))) return kEnded;
+    is_key_due_ |= wanted.key_frame;
+    Answer answer;
+    if (is_on_card_) {
+      answer = share_->NextOnCard([this](const hdr_share::OnCard& picture) {
+        size_ = {picture.width, picture.height};
+        picture_ = picture.picture;
+        if (device_.Get() != picture.device) {
+          encoder_.reset();
+          to_nv12_.reset();
+          small_.reset();
+          device_ = picture.device;
+        }
+      });
+      if ((answer == Answer::kNew || answer == Answer::kSame) && picture_) {
+        Encode(wanted, take, context);
+        if (is_on_card_) Shrink(wanted.with_small, take, context);
+      }
+    } else {
+      const auto give = [&](const hdr_share::Planes& planes) {
+        Null9Picture picture = {};
+        picture.encoder = kProcessor;
+        picture.width = planes.width;
+        picture.height = planes.height;
+        picture.planes[0] = planes.y;
+        picture.planes[1] = planes.u;
+        picture.planes[2] = planes.v;
+        picture.strides[0] = planes.y_stride;
+        picture.strides[1] = planes.u_stride;
+        picture.strides[2] = planes.v_stride;
+        take(context, &picture);
+      };
+      answer = share_->Next(give);
+      // Someone who starts to watch now needs a picture too, even if nothing moves.
+      if (answer == Answer::kSame) share_->Again(give);
+    }
+    // Starting can take seconds, which must not count as failing: it is tried again first.
+    const auto now = Clock::now();
+    if (answer != Answer::kUseOrdinary) {
+      failing_since_.reset();
+    } else if (!failing_since_) {
+      failing_since_ = now;
+    } else if (now - *failing_since_ > kPatience) {
+      return kEnded;
+    }
+    return kGoesOn;
+  }
+
+ private:
+  // Gives the last small picture, and begins the next one if it `is_due`. If that does not work,
+  // the share goes on without them.
+  void Shrink(bool is_due, Null9Take take, void* context) {
+    if (small_failed_) return;
+    try {
+      if (small_) {
+        small_->Take([&](const uint8_t* pixels, int stride, int width, int height) {
+          Null9Picture picture = {};
+          picture.encoder = kSmall;
+          picture.width = width;
+          picture.height = height;
+          picture.planes[0] = pixels;
+          picture.strides[0] = stride;
+          take(context, &picture);
+        });
+      }
+      if (!is_due) return;
+      if (!small_) small_ = std::make_unique<hw_share::SmallPicture>(device_.Get());
+      small_->Begin(picture_.Get(), size_.width, size_.height);
+    } catch (const Failure&) {
+      small_.reset();
+      small_failed_ = true;
+    }
+  }
+
+  void Encode(const Null9Wanted& wanted, Null9Take take, void* context) {
+    try {
+      if (!Prepare(wanted)) {
+        // There is none that works, so the processor has to do it from now on.
+        is_on_card_ = false;
+        return;
+      }
+      if (ID3D11Texture2D* const target = encoder_->Target()) {
+        to_nv12_->Convert(picture_.Get(), target, encoded_.width, encoded_.height);
+        encoder_->Send(std::chrono::duration_cast<std::chrono::microseconds>(
+                           Clock::now().time_since_epoch())
+                           .count(),
+                       is_key_due_);
+        is_key_due_ = false;
+      }
+      // Most encoders are done long before the next picture. Waiting here saves the time
+      // until then.
+      std::chrono::microseconds patience(1'000'000 / wanted.frame_rate / 2);
+      hw_share::Frame frame;
+      while (encoder_->Take(&frame, patience)) {
+        Null9Picture picture = {};
+        picture.encoder = which_;
+        picture.width = size_.width;
+        picture.height = size_.height;
+        picture.time = frame.time_us;
+        picture.data = frame.data.data();
+        picture.length = frame.data.size();
+        take(context, &picture);
+        patience = {};
+      }
+    } catch (const Failure&) {
+      Failed();
+    } catch (const winrt::hresult_error&) {
+      Failed();
+    }
+  }
+
+  void Failed() {
+    encoder_.reset();
+    to_nv12_.reset();
+    is_on_card_ = ++failures_ < kMostFailures;
+  }
+
+  // Makes sure that there is an encoder for this. False if none works.
+  bool Prepare(const Null9Wanted& wanted) {
+    const Size size = Fit(size_.width, size_.height, wanted.height);
+    const auto now = Clock::now();
+    if (encoder_ && size == encoded_ && wanted.frame_rate == frame_rate_) {
+      const double change = static_cast<double>(wanted.kbps) / kbps_;
+      // The estimate of the connection moves a little all the time.
+      if (change > 0.95 && change < 1.05) return true;
+      if (encoder_->SetBitrate(wanted.kbps)) {
+        kbps_ = wanted.kbps;
+        return true;
+      }
+      if ((change > 0.75 && change < 1.5) || now - opened_ < kSameBitrateFor) return true;
+    }
+    encoder_.reset();
+    if (!to_nv12_) to_nv12_ = std::make_unique<hw_share::ToNv12>(device_.Get());
+    encoded_ = size;
+    frame_rate_ = wanted.frame_rate;
+    kbps_ = wanted.kbps;
+    opened_ = now;
+    // NVENC comes first, unless the person chose otherwise.
+    const Null9Encoder first = source_.encoder == kOtherCard ? kOtherCard : kNvenc;
+    const Null9Encoder second = first == kNvenc ? kOtherCard : kNvenc;
+    for (const Null9Encoder which : {first, second}) {
+      encoder_ = Open(which, device_.Get(), {size.width, size.height, frame_rate_, kbps_},
+                      source_.preset);
+      if (encoder_) {
+        which_ = which;
+        // Nobody can use anything of a new encoder before its first key frame.
+        is_key_due_ = true;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const Null9Source source_;
+  std::unique_ptr<hdr_share::HdrShare> share_;
+  std::optional<Clock::time_point> failing_since_;
+
+  bool is_on_card_;
+  int failures_ = 0;
+  // The last picture that was captured, and the card that it is on.
+  ComPtr<ID3D11Device> device_;
+  ComPtr<ID3D11ShaderResourceView> picture_;
+  Size size_ = {};
+
+  std::unique_ptr<hw_share::SmallPicture> small_;
+  bool small_failed_ = false;
+
+  std::unique_ptr<hw_share::ToNv12> to_nv12_;
+  std::unique_ptr<Encoder> encoder_;
+  Null9Encoder which_ = kProcessor;
+  Size encoded_ = {};
+  int frame_rate_ = 0;
+  int kbps_ = 0;
+  Clock::time_point opened_;
+  bool is_key_due_ = false;
+};
+
+// No exception may leave these functions, because Rust can't catch it.
+
+Null9Capture* null9_capture_open(const Null9Source* source) {
+  try {
+    return new Null9Capture(*source);
+  } catch (...) {
+    return nullptr;
+  }
+}
+
+Null9State null9_capture_next(Null9Capture* capture, const Null9Wanted* wanted, Null9Take take,
+                              void* context) {
+  try {
+    return capture->Next(*wanted, take, context);
+  } catch (...) {
+    return kEnded;
+  }
+}
+
+void null9_capture_close(Null9Capture* capture) { delete capture; }
+
+bool null9_encoder_works(Null9Encoder encoder) {
+  try {
+    // Media Foundation needs it, and only a capture sets it up otherwise.
+    CO_MTA_USAGE_COOKIE cookie;
+    if (FAILED(CoIncrementMTAUsage(&cookie))) return false;
+    ComPtr<IDXGIFactory1> factory;
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return false;
+    ComPtr<IDXGIAdapter1> adapter;
+    for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); i++) {
+      ComPtr<ID3D11Device> device;
+      ComPtr<ID3D11Multithread> threads;
+      if (FAILED(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0,
+                                   D3D11_SDK_VERSION, &device, nullptr, nullptr)) ||
+          FAILED(device.As(&threads))) {
+        continue;
+      }
+      threads->SetMultithreadProtected(TRUE);
+      if (Open(encoder, device.Get(), {1920, 1080, 60, 8000}, hw_share::kBestPreset)) return true;
+    }
+  } catch (...) {
+    // A driver that can't even be asked is of no use.
+  }
+  return false;
+}

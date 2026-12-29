@@ -20,6 +20,7 @@ use crate::{
     error::{Error, Result, is_duplicate},
     events::{self, Event},
     extract::{Json, Path, Query},
+    keys,
     messages::{self, Message, NONCE_USED},
     permissions::Permissions,
     text,
@@ -39,6 +40,15 @@ pub struct Create {
     title: String,
     /// As for a message.
     nonce: Uuid,
+}
+
+#[derive(Serialize)]
+pub struct Started {
+    #[serde(flatten)]
+    message: Message,
+    /// What the server signs with in the stream's watch group. Someone in a call has it from
+    /// there, but a stream does not need the call. `None` if calls have no keys here.
+    server_key: Option<keys::Bytes>,
 }
 
 #[derive(Serialize)]
@@ -68,12 +78,13 @@ pub async fn create(
     caller: Caller,
     Path(channel_id): Path<Uuid>,
     Json(body): Json<Create>,
-) -> Result<(StatusCode, Json<Message>)> {
+) -> Result<(StatusCode, Json<Started>)> {
     app.limits.message(caller.user_id)?;
     let title = title(&body.title)?;
     if app.config.calls.is_none() {
         return Err(Error::Unavailable("Calls are not set up on this server."));
     }
+    let server_key = app.keys.server_key();
     let mut tx = app.db.begin().await?;
     let access = access::lock_for_channel(&mut tx, channel_id, caller.user_id).await?;
     if !access.channel(channel_id).contains(Permissions::SHARE_IN_CALL) {
@@ -100,7 +111,8 @@ pub async fn create(
         if made_in != channel_id || !is_stream {
             return Err(NONCE_USED);
         }
-        return Ok((StatusCode::OK, Json(messages::by_id(&mut tx, id, caller.user_id).await?)));
+        let message = messages::by_id(&mut tx, id, caller.user_id).await?;
+        return Ok((StatusCode::OK, Json(Started { message, server_key })));
     }
 
     let before: Vec<Uuid> = sqlx::query_scalar(
@@ -109,8 +121,8 @@ pub async fn create(
     .bind(caller.session_id)
     .fetch_all(&mut *tx)
     .await?;
-    for id in before {
-        end_one(&mut tx, id).await?;
+    for id in &before {
+        end_one(&mut tx, *id).await?;
     }
     let id = Uuid::now_v7();
     let event = Event::MessageCreated { channel: channel_id, message: id };
@@ -147,7 +159,8 @@ pub async fn create(
     };
     let message = messages::by_id(&mut tx, id, caller.user_id).await?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(message)))
+    app.keys.end_streams(&before);
+    Ok((StatusCode::CREATED, Json(Started { message, server_key })))
 }
 
 /// Only for the person who streams. It does no harm to a stream that has ended.
@@ -162,6 +175,7 @@ pub async fn end(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result<Sta
     }
     end_one(&mut tx, id).await?;
     tx.commit().await?;
+    app.keys.end_streams(&[id]);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -223,6 +237,45 @@ async fn end_one(db: &mut PgConnection, id: Uuid) -> Result<()> {
     Ok(())
 }
 
+/// True if this device started that stream in that channel, and it has not ended.
+pub async fn is_running(
+    db: &PgPool,
+    id: Uuid,
+    (user, session): (Uuid, Uuid),
+    channel_id: Uuid,
+) -> Result<bool> {
+    let found = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM streams s JOIN sessions o ON o.id = s.session_id
+             WHERE s.message_id = $1 AND s.channel_id = $2 AND s.ended_at IS NULL
+                 AND o.id = $3 AND o.user_id = $4)",
+    )
+    .bind(id)
+    .bind(channel_id)
+    .bind(session)
+    .bind(user)
+    .fetch_one(db)
+    .await?;
+    Ok(found)
+}
+
+/// Ends what is still shared of streams that have ended, such as one that was ended while its
+/// app was about to share.
+async fn end_shares(app: &App) -> Result<()> {
+    let shared: Vec<Uuid> = app.keys.running_streams().into_iter().map(|s| s.1).collect();
+    if shared.is_empty() {
+        return Ok(());
+    }
+    let ended: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM unnest($1::uuid[]) id WHERE NOT EXISTS
+             (SELECT FROM streams s WHERE s.message_id = id AND s.ended_at IS NULL)",
+    )
+    .bind(shared)
+    .fetch_all(&app.db)
+    .await?;
+    app.keys.end_streams(&ended);
+    Ok(())
+}
+
 /// Ends the streams whose device is gone, for ever.
 pub async fn watch(app: App) {
     let mut ticks = time::interval(EVERY);
@@ -231,7 +284,8 @@ pub async fn watch(app: App) {
     loop {
         ticks.tick().await;
         let is_sharing = |device, channel| app.keys.is_sharer(device, channel);
-        if let Err(error) = seen.end_lost(&app.db, Instant::now(), is_sharing).await {
+        let done = seen.end_lost(&app.db, Instant::now(), is_sharing).await;
+        if let Err(error) = done.and(end_shares(&app).await) {
             tracing::warn!(?error, "could not look for streams that have ended");
         }
     }

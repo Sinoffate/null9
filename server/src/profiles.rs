@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use axum::{
-    body::{self, HttpBody},
+    body::{self, Bytes, HttpBody},
     extract::Request,
     response::{IntoResponse, Response},
 };
@@ -83,18 +83,30 @@ pub async fn update(app: State, caller: Caller, Json(body): Json<Update>) -> Res
     Ok(Json(account))
 }
 
-/// Takes the picture itself, not JSON.
-pub async fn set_picture(app: State, caller: Caller, request: Request) -> Result<Json<Account>> {
+/// Reads something that others will see or hear of the caller. Nothing larger than `largest`
+/// gets into memory.
+pub async fn receive(
+    app: &App,
+    caller: Caller,
+    request: Request,
+    what: &str,
+    largest: usize,
+) -> Result<Bytes> {
     let body = request.into_body();
     // From `Content-Length`, which the web server then holds the app to.
-    if body.size_hint().exact().is_none_or(|size| size > LARGEST_PICTURE as u64) {
-        return invalid(format!("A picture can have at most {LARGEST_PICTURE} bytes."));
+    if body.size_hint().exact().is_none_or(|size| size > largest as u64) {
+        return invalid(format!("A {what} can have at most {largest} bytes."));
     }
     app.limits.profile_change(caller.user_id)?;
-    let image = timeout(SLOWEST_UPLOAD, body::to_bytes(body, LARGEST_PICTURE))
+    timeout(SLOWEST_UPLOAD, body::to_bytes(body, largest))
         .await
         .map_err(|_| Error::Invalid("The upload took too long.".into()))?
-        .map_err(|_| Error::Invalid("The upload was cut off.".into()))?;
+        .map_err(|_| Error::Invalid("The upload was cut off.".into()))
+}
+
+/// Takes the picture itself, not JSON.
+pub async fn set_picture(app: State, caller: Caller, request: Request) -> Result<Json<Account>> {
+    let image = receive(&app, caller, request, "picture", LARGEST_PICTURE).await?;
     if !png::is_ours(&image) {
         return invalid("That is not a picture this server accepts.");
     }
@@ -144,8 +156,8 @@ pub async fn picture(app: State, caller: Caller, Path(id): Path<Uuid>) -> Result
 }
 
 /// A change to what others see of someone.
-struct Change {
-    tx: Transaction<'static, Postgres>,
+pub struct Change {
+    pub tx: Transaction<'static, Postgres>,
     user_id: Uuid,
     servers: Vec<Uuid>,
 }
@@ -153,7 +165,7 @@ struct Change {
 impl Change {
     /// Locks the person's servers and then the account, as everything else does. Until the
     /// change is saved, the account can't be deleted and they can't join a server.
-    async fn start(app: &App, caller: Caller) -> Result<Self> {
+    pub async fn start(app: &App, caller: Caller) -> Result<Self> {
         let user_id = caller.user_id;
         let mut tx = app.db.begin().await?;
         let locked = members::lock_servers_of(&mut tx, user_id).await?;
@@ -172,7 +184,7 @@ impl Change {
     }
 
     /// Saves it, and tells everyone who can see it.
-    async fn save(mut self) -> Result<()> {
+    pub async fn save(mut self) -> Result<()> {
         for server_id in self.servers {
             events::emit(&mut self.tx, server_id, Event::MemberUpdated(self.user_id)).await?;
         }

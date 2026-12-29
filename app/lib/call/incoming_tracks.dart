@@ -6,6 +6,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:flutter_webrtc/src/native/media_stream_track_impl.dart';
 import 'package:flutter_webrtc/src/native/rtc_peerconnection_impl.dart';
 
+import 'allowed_codecs.dart';
+import 'constant_bitrate.dart';
 import 'resending.dart';
 import 'steady_recording.dart';
 
@@ -42,6 +44,13 @@ class CallConnections {
 
   /// Runs just before the kit decides whether to use one of the server's addresses.
   void Function()? beforeAddress;
+
+  /// Whether something from others is in stereo, by the name that the media server gave
+  /// it. Voices are not.
+  bool Function(String track)? isStereo;
+
+  /// What we send in stereo and without pauses, by the media library's names.
+  final ownStereoTracks = <String>{};
 
   final _ownTracks = <String>{};
 
@@ -80,6 +89,9 @@ class _Connection extends RTCPeerConnectionNative {
   Future<void> _lastStep = Future.value();
   bool _isSafe = true;
 
+  /// The parts of the last offer from the server that carry stereo sound.
+  Set<String> _stereo = const {};
+
   Future<void> _lastToSend = Future.value();
 
   /// Whether something could not be given its encryption.
@@ -103,8 +115,22 @@ class _Connection extends RTCPeerConnectionNative {
     Future<void> apply(String sdp) => super.setRemoteDescription(
       rtc.RTCSessionDescription(sdp, description.type),
     );
-    final named = withOwnNames(description.sdp ?? '', _id);
-    if (description.type != 'offer') return apply(named);
+    final named = withOwnNames(withAllowedCodecs(description.sdp ?? ''), _id);
+    if (description.type != 'offer') {
+      final own = (await getLocalDescription())?.sdp ?? '';
+      final isOurs = _call.ownStereoTracks.contains;
+      return apply(
+        // Pauses would tell the media server whether anything is played.
+        withoutPauses(
+          withStereo(named, partsOfTracks(own, isOurs).contains),
+          placesOfTracks(own, isOurs),
+        ),
+      );
+    }
+    _stereo = partsOfTracks(
+      description.sdp ?? '',
+      _call.isStereo ?? (_) => false,
+    );
 
     // A new receiver first gets its decryption and is closed, and only then hears
     // which stream to expect. So this covers any stream that ever reaches it.
@@ -138,7 +164,13 @@ class _Connection extends RTCPeerConnectionNative {
   @override
   Future<rtc.RTCSessionDescription> createAnswer([
     Map<String, dynamic>? constraints,
-  ]) => _inTurn(() => super.createAnswer(constraints ?? {}));
+  ]) => _inTurn(() async {
+    final answer = await super.createAnswer(constraints ?? {});
+    return rtc.RTCSessionDescription(
+      withStereo(answer.sdp ?? '', _stereo.contains),
+      answer.type,
+    );
+  });
 
   @override
   Future<void> setLocalDescription(rtc.RTCSessionDescription description) =>
@@ -197,9 +229,9 @@ class _Connection extends RTCPeerConnectionNative {
       throw StateError('Something would go out unencrypted.');
     }
     final offer = await super.createOffer(constraints ?? {});
-    if (!waitsForResentVoice) return offer;
+    final sdp = withAllowedCodecs(offer.sdp ?? '');
     return rtc.RTCSessionDescription(
-      withVoiceResending(offer.sdp ?? ''),
+      waitsForResentVoice ? withVoiceResending(sdp) : sdp,
       offer.type,
     );
   });

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/null9_api.dart';
 import 'package:null9/call/call_service.dart';
+import 'package:null9/call/share_support.dart';
 import 'package:null9/share_check/upload_check.dart';
 import 'package:null9/ui/share_dialog.dart';
 
@@ -40,7 +41,14 @@ void main() {
     throw const ApiException(ApiProblem.notFound, 'Not found.');
   }
 
-  Future<void> open(WidgetTester tester, {SendTest? sendTest}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    SendTest? sendTest,
+    bool? startsWithSound,
+    EncoderChoice? startsWithEncoder,
+    bool? maySpeak,
+    bool offersStream = false,
+  }) async {
     hold = Completer<void>();
     tester.view.physicalSize = const Size(1200, 1200);
     tester.view.devicePixelRatio = 1;
@@ -53,7 +61,14 @@ void main() {
           builder: (context) => TextButton(
             onPressed: () async => choice = await showDialog<ShareChoice>(
               context: context,
-              builder: (_) => ShareDialog(calls: calls, sendTest: sendTest),
+              builder: (_) => ShareDialog(
+                calls: calls,
+                startsWithSound: startsWithSound,
+                startsWithEncoder: startsWithEncoder,
+                maySpeak: maySpeak,
+                offersStream: offersStream,
+                sendTest: sendTest,
+              ),
             ),
             child: const Text('Open'),
           ),
@@ -166,5 +181,186 @@ void main() {
     expect(textOf(tester, 'Frames per second'), '30');
     await share(tester);
     expect(choice?.maxKbps, 1400);
+  });
+
+  group('sound', () {
+    const title = 'Share sound too';
+    Finder about(String words) => find.textContaining(words);
+
+    testWidgets('is off until it is switched on, and says what is heard', (
+      tester,
+    ) async {
+      await open(tester, startsWithSound: false);
+      expect(
+        tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+        isFalse,
+      );
+      expect(about('everything that this computer plays'), findsOneWidget);
+      await tester.tap(find.text('Notes'));
+      await tester.pumpAndSettle();
+      expect(about('the program of this window'), findsOneWidget);
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+      await share(tester);
+      expect(choice?.withSound, isTrue);
+    });
+
+    testWidgets('starts as it was left', (tester) async {
+      await open(tester, startsWithSound: true);
+      await share(tester);
+      expect(choice?.withSound, isTrue);
+    });
+
+    testWidgets('of a window is everything where the desktop offers it', (
+      tester,
+    ) async {
+      calls = FakeCallService(
+        shareSupport: const ShareSupport(
+          screens: true,
+          windows: true,
+          desktopOffers: true,
+          sound: true,
+        ),
+      )..state.value = const CallState(phase: CallPhase.inCall);
+      await open(tester, startsWithSound: true);
+      await tester.tap(find.text('Notes'));
+      await tester.pumpAndSettle();
+      expect(about('everything that this computer plays'), findsOneWidget);
+    });
+
+    testWidgets('is not offered where it can not be sent', (tester) async {
+      await open(tester);
+      expect(find.text(title), findsNothing);
+      await share(tester);
+      expect(choice?.withSound, isNull);
+    });
+
+    testWidgets('is not offered to someone who may not speak', (tester) async {
+      await open(tester, startsWithSound: true);
+      expect(find.text(title), findsOneWidget);
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        maySpeak: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(title), findsNothing);
+      await share(tester);
+      expect(choice?.withSound, isNull);
+    });
+
+    testWidgets('of a stream goes by its channel, not by the call', (
+      tester,
+    ) async {
+      await open(tester, startsWithSound: true, maySpeak: false);
+      expect(find.text(title), findsNothing);
+      await share(tester);
+      expect(choice?.withSound, isNull);
+
+      calls.state.value = const CallState(
+        phase: CallPhase.inCall,
+        maySpeak: false,
+      );
+      await open(tester, startsWithSound: true, maySpeak: true);
+      expect(find.text(title), findsOneWidget);
+    });
+  });
+
+  group('encoder', () {
+    final encoders = find.byType(DropdownButtonFormField<ShareEncoder>);
+    final presets = find.byType(DropdownButtonFormField<int>);
+
+    Future<void> pick(WidgetTester tester, Finder list, String item) async {
+      await tester.ensureVisible(list);
+      await tester.tap(list);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item).last);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('of the graphics card is used unless they choose', (
+      tester,
+    ) async {
+      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      expect(find.text('Automatic (NVIDIA NVENC)'), findsOneWidget);
+      expect(
+        find.text('P5, the best picture (same as P6 and P7)'),
+        findsOneWidget,
+      );
+      expect(textOf(tester, 'Frames per second'), '60');
+      await share(tester);
+      expect(choice?.encoder, const EncoderChoice());
+    });
+
+    testWidgets('and its preset can be chosen', (tester) async {
+      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      await pick(tester, encoders, 'NVIDIA NVENC');
+      await pick(tester, presets, 'P3');
+      await share(tester);
+      expect(choice?.encoder, const EncoderChoice(ShareEncoder.nvenc, 3));
+    });
+
+    testWidgets('has presets only for NVENC', (tester) async {
+      calls.encoders = [ShareEncoder.nvenc, ShareEncoder.card];
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      await pick(tester, encoders, 'AMD or Intel graphics');
+      expect(presets, findsNothing);
+      expect(textOf(tester, 'Frames per second'), '60');
+      await pick(tester, encoders, 'Processor');
+      expect(presets, findsNothing);
+      expect(textOf(tester, 'Frames per second'), '30');
+      await share(tester);
+      expect(choice?.encoder?.encoder, ShareEncoder.processor);
+    });
+
+    testWidgets('starts as it was left, if it is still there', (tester) async {
+      calls.encoders = [ShareEncoder.card];
+      const left = EncoderChoice(ShareEncoder.nvenc, 2);
+      await open(tester, startsWithEncoder: left);
+      expect(find.text('Automatic (AMD or Intel graphics)'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      calls.encoders = [ShareEncoder.nvenc];
+      await open(tester, startsWithEncoder: left);
+      expect(find.text('P2'), findsOneWidget);
+      await share(tester);
+      expect(choice?.encoder, left);
+    });
+
+    testWidgets('is not offered without one on the card', (tester) async {
+      await open(tester, startsWithEncoder: const EncoderChoice());
+      expect(encoders, findsNothing);
+      await share(tester);
+      expect(choice?.encoder, isNull);
+    });
+
+    testWidgets('is not offered in a test call', (tester) async {
+      calls.encoders = [ShareEncoder.nvenc];
+      await open(tester);
+      expect(encoders, findsNothing);
+      expect(textOf(tester, 'Frames per second'), '30');
+    });
+  });
+
+  testWidgets('leaves everything to OBS for a stream', (tester) async {
+    await open(tester, startsWithSound: true, offersStream: true);
+    expect(field('Picture height'), findsOneWidget);
+    await tester.tap(find.text('Stream from OBS'));
+    await tester.pumpAndSettle();
+    expect(field('Picture height'), findsNothing);
+    expect(find.text('Share sound too'), findsNothing);
+    expect(find.textContaining('Recommended'), findsNothing);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(choice?.source, ShareSource.obs);
+    // Without a check of the upload, there is nothing to advise.
+    expect(choice?.maxKbps, isNull);
+  });
+
+  testWidgets('offers no stream where OBS can not send one', (tester) async {
+    await open(tester);
+    expect(find.text('Stream from OBS'), findsNothing);
   });
 }

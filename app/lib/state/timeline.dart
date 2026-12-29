@@ -34,6 +34,8 @@ class PendingMessage {
 
   /// The person took it back.
   bool _isDiscarded = false;
+
+  static String newNonce() => randomId();
 }
 
 class _Discarded implements Exception {

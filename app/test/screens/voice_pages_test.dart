@@ -5,6 +5,7 @@ import 'package:null9/screens/call_bar.dart';
 import 'package:null9/screens/voice_pages.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/call/noise_removal.dart';
+import 'package:null9/call/voice_sound.dart';
 import 'package:null9/state/settings.dart';
 import 'package:null9/theme/look.dart';
 import 'package:null9/theme/palette.dart';
@@ -44,6 +45,24 @@ void main() {
     calls.state.value = const CallState(phase: CallPhase.joining);
     await tester.pump();
     expect(find.text('Test my microphone'), findsNothing);
+  });
+
+  testWidgets('says that a music channel keeps the noise', (tester) async {
+    final calls = FakeCallService();
+    calls.state.value = const CallState(phase: CallPhase.inCall);
+    final voice = voiceFor(calls);
+    addTearDown(voice.dispose);
+    await show(
+      tester,
+      VoiceScope(
+        voice: voice,
+        child: SoundPage(settings: Settings(FakeSettingsStore())),
+      ),
+    );
+    expect(find.textContaining('Off in this call'), findsNothing);
+    await calls.setSound(const VoiceSound(mode: SoundMode.music));
+    await tester.pump();
+    expect(find.textContaining('Off in this call'), findsOneWidget);
   });
 
   testWidgets('the call bar names the button where there are no keys', (

@@ -62,7 +62,7 @@ class _Person implements WatchHost {
     _seen = group;
     late final MediaKeys keys;
     keys = MediaKeys(
-      me: group.keyName,
+      me: group.nameOf(WatchTrack.picture),
       write: (place, slot, key) async =>
           slots[(place, slot)] = Uint8List.fromList(key),
       use: (slot) async {
@@ -74,7 +74,7 @@ class _Person implements WatchHost {
       },
       onFailed: () => fail('A key was refused'),
     );
-    group.giveKeysTo(keys);
+    group.giveKeysTo(keys, WatchTrack.picture);
   }
 
   /// The server lists only shares of people who are connected to the media server.
@@ -106,7 +106,7 @@ class _Person implements WatchHost {
   /// The key that opens the picture of [sharer] now, if this person has it.
   bool canOpen(_Person sharer) {
     final slot = sharer.sending;
-    final name = sharer.watching.shared?.group?.keyName;
+    final name = sharer.watching.shared?.group?.nameOf(WatchTrack.picture);
     if (slot == null || name == null) return false;
     final key = sharer.slots[(name, slot)];
     return key != null && '${slots[(name, slot)]}' == '$key';

@@ -1,10 +1,14 @@
-/// A version of the app, such as 0.3.0.
+/// A version of the app, such as 0.3.0, or a test version on the way to it, such as
+/// 0.3.0-test.57.
 class AppVersion implements Comparable<AppVersion> {
-  const AppVersion(this.major, this.minor, this.patch);
+  const AppVersion(this.major, this.minor, this.patch, [this.test]);
 
-  static final _pattern = RegExp(r'^(\d{1,5})\.(\d{1,5})\.(\d{1,5})$');
+  static final _pattern = RegExp(
+    r'^(\d{1,5})\.(\d{1,5})\.(\d{1,5})'
+    r'(?:-test\.(\d{1,5}))?$',
+  );
 
-  /// Null unless [text] is three plain numbers, so that nothing else from the
+  /// Null unless [text] is exactly in one of these two forms, so that nothing else from the
   /// network can pass for a version.
   static AppVersion? tryParse(String text) {
     final match = _pattern.firstMatch(text);
@@ -13,6 +17,10 @@ class AppVersion implements Comparable<AppVersion> {
       int.parse(match[1]!),
       int.parse(match[2]!),
       int.parse(match[3]!),
+      switch (match[4]) {
+        final test? => int.parse(test),
+        null => null,
+      },
     );
   }
 
@@ -20,11 +28,23 @@ class AppVersion implements Comparable<AppVersion> {
   final int minor;
   final int patch;
 
+  /// The number of a test version. Null for a stable one.
+  final int? test;
+
+  bool get isTest => test != null;
+
   @override
   int compareTo(AppVersion other) {
     if (major != other.major) return major.compareTo(other.major);
     if (minor != other.minor) return minor.compareTo(other.minor);
-    return patch.compareTo(other.patch);
+    if (patch != other.patch) return patch.compareTo(other.patch);
+    // Test versions come before the stable one that they lead to.
+    return switch ((test, other.test)) {
+      (null, null) => 0,
+      (null, _) => 1,
+      (_, null) => -1,
+      (final mine?, final theirs?) => mine.compareTo(theirs),
+    };
   }
 
   @override
@@ -32,10 +52,11 @@ class AppVersion implements Comparable<AppVersion> {
       other is AppVersion && compareTo(other) == 0;
 
   @override
-  int get hashCode => Object.hash(major, minor, patch);
+  int get hashCode => Object.hash(major, minor, patch, test);
 
   @override
-  String toString() => '$major.$minor.$patch';
+  String toString() =>
+      '$major.$minor.$patch${test == null ? '' : '-test.$test'}';
 }
 
 enum NoteKind { heading, item, paragraph }

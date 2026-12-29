@@ -1,0 +1,759 @@
+// Watching shares with real pictures: a real Null9 server, a real media server, and the
+// app from its session down. The README says how to run it. The numbers in the names are
+// those of "How it is tested" in docs/watch-keys.md.
+// The server limits how fast people can sign up, so a test may have to wait.
+@Timeout(Duration(minutes: 3))
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:livekit_client/livekit_client.dart'
+    show RemoteTrack, RemoteTrackPublication, Room, TrackSource, TrackType;
+import 'package:null9/call/call_service.dart';
+import 'package:null9/call/noise_removal.dart';
+import 'package:null9/call/share_support.dart';
+import 'package:null9/call/stream_details.dart';
+import 'package:null9/call/watch_connection.dart';
+import 'package:null9/call/watching.dart';
+
+import 'test_server.dart';
+import 'tones.dart';
+import 'two_microphones.dart';
+import 'watch_person.dart';
+
+String _inWords(StreamDetails one) =>
+    '${one.width}x${one.height}, ${one.frameRate} pictures, ${one.kbps} kbps, '
+    '${one.roundTrip}, held ${one.held}, lost ${one.lost}, skipped '
+    '${one.skipped}, ${one.codec}, hardware ${one.usesHardware}, '
+    '${one.trouble}';
+
+/// The voice that a test makes up.
+class _Heard {
+  Duration now = const Duration(hours: 1);
+  int received = 1000000;
+  int lost = 0;
+}
+
+final _heard = _Heard();
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  late TestCall call;
+  late List<WatchPerson> people;
+
+  setUp(() async {
+    call = await TestCall.create();
+    people = [];
+  });
+  tearDown(() async {
+    for (final person in people) {
+      await person.service.leave();
+      person.session.dispose();
+    }
+  });
+
+  Future<WatchPerson> person({
+    bool withSharePart = false,
+    String? onCard,
+  }) async {
+    final one = await WatchPerson.start(
+      await call.person(),
+      withSharePart: withSharePart,
+      onCard: onCard,
+    );
+    people.add(one);
+    return one;
+  }
+
+  Future<WatchPerson> inCall({
+    bool withSharePart = false,
+    String? onCard,
+    NoiseSuppression? noise,
+  }) async {
+    final one = await person(withSharePart: withSharePart, onCard: onCard);
+    if (noise != null) await one.service.setNoiseSuppression(noise);
+    await one.join(call.channel);
+    await until(
+      'they are in the call',
+      () => one.service.state.value.isPrivate,
+      () => '${one.service.state.value.notice} ${one.session.callNotice}',
+    );
+    return one;
+  }
+
+  for (final withSharePart in [false, true]) {
+    group(
+      withSharePart ? 'from the share part,' : 'from the app,',
+      () {
+        testWidgets('people in the call and outside it see a share', (
+          tester,
+        ) async {
+          final sharer = await inCall(withSharePart: withSharePart);
+          final inside = await inCall();
+          final outside = await person();
+          await sharer.share();
+          await inside.watch(sharer, call.channel);
+          await outside.watch(sharer, call.channel);
+
+          final everyone = {inside.id, outside.id};
+          await until(
+            'all have the same list',
+            () =>
+                [
+                  sharer.viewersOfOwn,
+                  inside.viewersOfWatched,
+                  outside.viewersOfWatched,
+                ].every(
+                  (one) =>
+                      '${one.toList()..sort()}' ==
+                      '${everyone.toList()..sort()}',
+                ),
+          );
+          // They watch, but are not in the call.
+          expect(outside.service.state.value.phase, CallPhase.idle);
+          for (final one in [sharer, inside]) {
+            expect(one.service.state.value.people, hasLength(2));
+          }
+          final shown = {
+            for (final one in sharer.own!.viewers) one.userId: one.isInCall,
+          };
+          expect(shown, {inside.id: true, outside.id: false});
+
+          // Both ends can measure it, apart from a share by the share part.
+          Future<StreamDetails> measured(Stream<StreamDetails?> from) => from
+              .where((one) => one?.kbps != null && one?.lost != null)
+              .cast<StreamDetails>()
+              .first
+              .timeout(const Duration(seconds: 20));
+          for (final one in [inside, outside]) {
+            final details = await measured(one.watching.detailsOf(one.watched));
+            debugPrint('received: ${_inWords(details)}');
+            expect(details.height, greaterThan(100));
+            expect(details.kbps, greaterThan(0));
+            expect(details.roundTrip, isNotNull);
+            expect(details.codec, 'VP8');
+            expect(details.usesHardware, isFalse);
+          }
+          final sent = sharer.service.detailsOf(
+            sharer.service.state.value.shares.singleWhere((one) => one.isMine),
+          );
+          if (withSharePart) {
+            expect(sent, isNull);
+          } else {
+            final details = await measured(sent!);
+            debugPrint('sent: ${_inWords(details)}');
+            expect(details.height, greaterThan(100));
+            expect(details.kbps, greaterThan(0));
+            expect(details.roundTrip, isNotNull);
+          }
+
+          // Taking someone out does not touch the others.
+          sharer.watching.takeOut(outside.id);
+          await until(
+            'they are out',
+            () => outside.watched.end == WatchEnd.takenOut,
+            outside.describe,
+          );
+          expect(outside.watched.hasPicture, isFalse);
+          await until(
+            'the list says so',
+            () => sharer.viewersOfOwn.length == 1,
+          );
+          await inside.expectPictures();
+          expect(inside.service.state.value.people, hasLength(2));
+
+          await sharer.service.stopShare();
+          await until(
+            'it is over',
+            () => inside.watched.end == WatchEnd.over,
+            inside.describe,
+          );
+          expect(sharer.own, isNull);
+        });
+
+        testWidgets('a viewer comes into the call and leaves it again', (
+          tester,
+        ) async {
+          final sharer = await inCall(withSharePart: withSharePart);
+          final viewer = await person();
+          await sharer.share();
+          await viewer.watch(sharer, call.channel);
+          await viewer.join(call.channel);
+          await until(
+            'they are in the call',
+            () => viewer.service.state.value.isPrivate,
+          );
+          await viewer.sees(sharer);
+          await until(
+            'the sharer sees that',
+            () => sharer.own!.viewers.every((one) => one.isInCall),
+          );
+          await viewer.session.leaveCall();
+          await until(
+            'they are out of the call',
+            () => viewer.service.state.value.phase == CallPhase.idle,
+          );
+          await viewer.sees(sharer);
+          await until(
+            'the sharer sees that',
+            () => sharer.own!.viewers.every((one) => !one.isInCall),
+          );
+        });
+      },
+      skip: withSharePart && sharePart == null
+          ? 'NULL9_SHARE_PART is not set.'
+          : false,
+    );
+  }
+
+  testWidgets('1, 2. nobody can open what is not for them', (tester) async {
+    final sharer = await inCall();
+    final inside = await inCall();
+    final outside = await person();
+    await sharer.share();
+
+    // Only a blank picture leaves while nobody watches.
+    bool isOpen() => sharer
+        .service
+        .room!
+        .localParticipant!
+        .videoTrackPublications
+        .single
+        .track!
+        .mediaStreamTrack
+        .enabled;
+    expect(isOpen(), isFalse);
+    await outside.watch(sharer, call.channel);
+    expect(isOpen(), isTrue);
+
+    // The app itself asks for nothing else.
+    final alone =
+        (outside.watching.connectionTo(call.channel)! as WatchConnection).room!;
+    Iterable<RemoteTrackPublication> got(Room room, TrackType kind) => room
+        .remoteParticipants
+        .values
+        .expand((person) => person.trackPublications.values)
+        .where((one) => one.kind == kind && one.subscribed);
+    expect(got(alone, TrackType.AUDIO), isEmpty);
+    expect(got(inside.service.room!, TrackType.VIDEO), isEmpty);
+
+    final voice = await force(alone, TrackType.AUDIO);
+    await untilMoreThan(voice, 'packetsReceived', 200);
+    expect(await countOf(voice, 'totalAudioEnergy'), 0);
+    final heard = got(inside.service.room!, TrackType.AUDIO).first.track!;
+    await untilMoreThan(heard, 'totalAudioEnergy', 0);
+
+    final picture = await force(inside.service.room!, TrackType.VIDEO);
+    await untilMoreThan(picture, 'packetsReceived', 100);
+    expect(await countOf(picture, 'framesDecoded'), 0);
+    await outside.expectPictures();
+  });
+
+  testWidgets('a voice stays clean while the share has sound', (tester) async {
+    await addMicrophoneInRoom('Null9TestVoice');
+    // Steady, so the noise suppression takes it for noise.
+    await play('Null9TestVoiceRoom', left: 440, right: 440, isOwn: true);
+    await chooseForSystem('Null9TestVoice');
+    await addSpeaker('Null9TestSpeaker');
+    await chooseSpeaker('Null9TestSpeaker');
+    await addSpeaker('Null9TestGame');
+    await play('Null9TestGame', left: 1000, right: 1500, isOwn: false);
+    final sharer = await inCall(noise: NoiseSuppression.off);
+    final inside = await inCall(noise: NoiseSuppression.off);
+    await inside.service.setMuted(true);
+    Future<double> loudness() async {
+      await Future<void>.delayed(const Duration(seconds: 4));
+      final heard = await tonesOf(
+        inside.soundOf(inside.service.room, isShare: false)!,
+      );
+      debugPrint('voice: $heard');
+      return heard[440]!.$1;
+    }
+
+    expect(await loudness(), greaterThan(1000));
+    await sharer.service.setNoiseSuppression(NoiseSuppression.strong);
+    await Future<void>.delayed(const Duration(seconds: 6));
+    expect(await loudness(), lessThan(300));
+
+    await sharer.share(withSound: true);
+    await inside.watch(sharer, call.channel);
+    await until('there is sound', () => inside.watched.hasSound);
+    inside.watching.setVolume(inside.watched, 0);
+    expect(await loudness(), lessThan(300));
+  });
+
+  // Nothing else may play on this machine meanwhile.
+  for (final withSharePart in [false, true]) {
+    testWidgets(
+      'the sound of a share, ${withSharePart ? 'beside the share part' : 'from the app'}',
+      (tester) async {
+        await addMicrophoneInRoom('Null9TestVoice');
+        await play('Null9TestVoiceRoom', left: 440, right: 440, isOwn: true);
+        await chooseForSystem('Null9TestVoice');
+        // Or the microphone would hear what the others say.
+        await addSpeaker('Null9TestSpeaker');
+        await chooseSpeaker('Null9TestSpeaker');
+        await addSpeaker('Null9TestGame');
+        await play('Null9TestGame', left: 1000, right: 1500, isOwn: false);
+        // Anything else would take a steady tone for noise.
+        const noise = NoiseSuppression.off;
+        final sharer = await inCall(withSharePart: withSharePart, noise: noise);
+        final inside = await inCall(noise: noise);
+        final outside = await person();
+        await sharer.share(withSound: true);
+        await inside.watch(sharer, call.channel);
+        await outside.watch(sharer, call.channel);
+        for (final one in [inside, outside]) {
+          await until(
+            'there is sound',
+            () => one.watched.hasSound,
+            () =>
+                '${sharer.service.state.value.shareNotice} '
+                '${sharer.service.room?.localParticipant?.trackPublications.values.map((one) => '${one.source} ${one.name} ${one.track?.mediaStreamTrack.enabled}')}',
+          );
+        }
+        expect(sharer.service.state.value.shareNotice, isNull);
+        await Future<void>.delayed(const Duration(seconds: 3));
+
+        final alone =
+            (outside.watching.connectionTo(call.channel)! as WatchConnection)
+                .room;
+        for (final room in [inside.service.room, alone]) {
+          final tones = await tonesOf(inside.soundOf(room, isShare: true)!);
+          debugPrint('share: $tones');
+          expect(tones[1000]!.$1, greaterThan(3000));
+          expect(tones[1500]!.$2, greaterThan(3000));
+          // It is in stereo.
+          expect(tones[1000]!.$2, lessThan(100));
+          expect(tones[1500]!.$1, lessThan(100));
+          // Neither the microphone nor the call, which this app plays, is in it.
+          expect(tones[440]!.$1, lessThan(5));
+          expect(tones[440]!.$2, lessThan(5));
+        }
+        // All of them are in one app here. What it plays confuses its echo removal, so
+        // it has to be quiet before the voice is worth looking at.
+        await inside.service.setMuted(true);
+        for (final one in [inside, outside]) {
+          one.watching.setVolume(one.watched, 0);
+        }
+        await inside.service.setVolume(
+          inside.service.state.value.people.firstWhere((one) => !one.isMe),
+          0,
+        );
+        await Future<void>.delayed(const Duration(seconds: 3));
+        final voice = await tonesOf(
+          inside.soundOf(inside.service.room, isShare: false)!,
+        );
+        debugPrint('voice: $voice');
+        expect(voice[440]!.$1, greaterThan(1000));
+        expect(voice[1000]!.$1, lessThan(5));
+
+        await inside.service.setMuted(false);
+        await until(
+          'everyone is heard',
+          () => [sharer, inside].every(
+            (one) => one.service.state.value.people.every(
+              (person) => person.isEncrypted,
+            ),
+          ),
+        );
+
+        // It is nobody's voice.
+        for (final one in [sharer, inside]) {
+          final people = one.service.state.value.people;
+          expect(people, hasLength(2));
+          expect(people.every((person) => person.isEncrypted), isTrue);
+          expect(one.service.state.value.overdue, isEmpty);
+        }
+
+        // It goes on after the microphone was opened anew.
+        await sharer.service.setNoiseSuppression(NoiseSuppression.builtIn);
+        await until('it stops', () => !inside.watched.hasSound);
+        await until('it is back', () => inside.watched.hasSound);
+
+        final heard = inside.soundOf(inside.service.room, isShare: true)!;
+        expect(heard.mediaStreamTrack.enabled, isTrue);
+        await inside.service.setDeafened(true);
+        expect(heard.mediaStreamTrack.enabled, isFalse);
+        await inside.service.setDeafened(false);
+        expect(heard.mediaStreamTrack.enabled, isTrue);
+
+        await sharer.service.stopShare();
+        await until(
+          'it is over',
+          () => inside.watched.end == WatchEnd.over,
+          inside.describe,
+        );
+        expect(inside.watched.hasSound, isFalse);
+        await until(
+          'the track is gone',
+          () => sharer.service.room!.localParticipant!.audioTrackPublications
+              .every((one) => one.source == TrackSource.microphone),
+        );
+      },
+      skip: withSharePart && sharePart == null,
+    );
+  }
+
+  testWidgets('a moderator who mutes someone ends the sound of their share', (
+    tester,
+  ) async {
+    final sharer = await inCall();
+    final viewer = await person();
+    await sharer.share(withSound: true);
+    await viewer.watch(sharer, call.channel);
+    await until('there is sound', () => viewer.watched.hasSound);
+    await call.moderate('PUT', sharer.id, 'mute');
+    await until('it ends', () => !viewer.watched.hasSound);
+    await until(
+      'they are told',
+      () => sharer.service.state.value.shareNotice != null,
+    );
+    await viewer.expectPictures();
+  });
+
+  testWidgets('10. the picture goes on while the Null9 server is away', (
+    tester,
+  ) async {
+    final sharer = await inCall();
+    final inside = await inCall();
+    final outside = await person();
+    await sharer.share();
+    await inside.watch(sharer, call.channel);
+    await outside.watch(sharer, call.channel);
+    for (final one in [sharer, inside, outside]) {
+      one
+        ..hasServer = false
+        ..socket!.close();
+    }
+    await Future<void>.delayed(const Duration(seconds: 4));
+    await inside.expectPictures();
+    await outside.expectPictures();
+    for (final one in [sharer, inside, outside]) {
+      one.hasServer = true;
+    }
+    await until(
+      'everyone is back',
+      () => [
+        sharer,
+        inside,
+        outside,
+      ].every((one) => one.session.liveStatus.value.isConnected),
+    );
+    await Future<void>.delayed(const Duration(seconds: 3));
+    await inside.sees(sharer);
+    await outside.sees(sharer);
+    expect(sharer.viewersOfOwn, {inside.id, outside.id});
+    final late = await person();
+    await late.watch(sharer, call.channel);
+  });
+
+  testWidgets('someone in another call watches too', (tester) async {
+    final sharer = await inCall();
+    final attic = await call.anotherChannel();
+    final viewer = await person();
+    await until(
+      'they know the channel',
+      () => viewer.session.server!.channels.any((one) => one.id == attic),
+    );
+    await viewer.join(attic);
+    await sharer.share();
+    await viewer.watch(sharer, call.channel);
+    expect(viewer.service.state.value.isPrivate, isTrue);
+    expect(viewer.session.callChannel!.id, attic);
+    // Nobody hears more than their own call.
+    expect(viewer.service.state.value.people, hasLength(1));
+    expect(sharer.service.state.value.people, hasLength(1));
+  });
+
+  testWidgets('someone in the call watches three shares at once', (
+    tester,
+  ) async {
+    final viewer = await inCall();
+    final sharers = [for (var i = 0; i < 3; i++) await inCall()];
+    for (final sharer in sharers) {
+      await sharer.share(maxKbps: 1000);
+      await until(
+        'there is something to watch',
+        () => viewer.watching.canWatch(call.channel, sharer.id),
+      );
+      viewer.watching.watch(call.channel, sharer.id);
+    }
+    List<WatchedShare> open() => viewer.watching.state.value.watched;
+    Future<num> decoded(WatchedShare share) => countOf(
+      viewer.watching.trackOf(share) as RemoteTrack?,
+      'framesDecoded',
+    );
+
+    /// All of them get new pictures.
+    Future<void> allMove(int count) async {
+      await until(
+        'there are $count pictures',
+        () => open().where((one) => one.hasPicture).length == count,
+        viewer.describe,
+      );
+      final moving = open().where((one) => one.hasPicture).toList();
+      final before = [for (final one in moving) await decoded(one)];
+      await Future<void>.delayed(const Duration(seconds: 5));
+      for (final (i, one) in moving.indexed) {
+        final now = await decoded(one);
+        debugPrint('${one.name}: ${now - before[i]} pictures in 5 seconds');
+        expect(now, greaterThan(before[i] + 5));
+      }
+    }
+
+    await allMove(3);
+    expect(viewer.service.state.value.isPrivate, isTrue);
+
+    // Far ahead of the real clock, so that the real looks change nothing.
+    void hear(int looks, {required int losing}) {
+      for (var i = 0; i < looks; i++) {
+        _heard.now += const Duration(seconds: 2);
+        _heard.received += 1000 - losing;
+        _heard.lost += losing;
+        viewer.watching.lookAtVoice(
+          now: _heard.now,
+          delay: null,
+          received: _heard.received,
+          lost: _heard.lost,
+        );
+      }
+    }
+
+    hear(3, losing: 0);
+    hear(2, losing: 300);
+    expect([for (final one in open()) one.isPaused], [false, false, true]);
+    await allMove(2);
+    hear(8, losing: 0);
+    expect(open().any((one) => one.isPaused), isFalse);
+    await allMove(3);
+
+    // One that is closed leaves the others alone.
+    viewer.watching.close(open()[1]);
+    await until('they are off the list', () => sharers[1].viewersOfOwn.isEmpty);
+    await allMove(2);
+  });
+
+  testWidgets('people see a share again of someone who comes back', (
+    tester,
+  ) async {
+    final viewer = await inCall();
+    final sharer = await person();
+    for (var i = 0; i < 3; i++) {
+      await sharer.join(call.channel);
+      await until(
+        'they are in the call',
+        () => sharer.service.state.value.isPrivate,
+      );
+      for (var j = 0; j < 2; j++) {
+        await sharer.share();
+        await viewer.watch(sharer, call.channel);
+        await sharer.service.stopShare();
+        await until(
+          'share $j of visit $i ends',
+          () => viewer.watched.end == WatchEnd.over,
+          viewer.describe,
+        );
+      }
+      await sharer.session.leaveCall();
+      await until(
+        'they are gone',
+        () => viewer.service.state.value.people.length == 1,
+      );
+    }
+  });
+
+  testWidgets('someone sees that they share while the keys begin anew', (
+    tester,
+  ) async {
+    final sharer = await inCall();
+    final viewer = await person();
+    await sharer.share();
+    await viewer.watch(sharer, call.channel);
+    final state = sharer.service.state;
+    bool isListed() => state.value.shares.any((one) => one.isMine);
+    var wasMissing = false;
+    void look() => wasMissing |= !isListed();
+    state.addListener(look);
+    String group() =>
+        sharer.session.callers(call.channel)[sharer.id]!.watchGroups.single;
+    final before = group();
+    void loseGroup() => sharer.socket!.pretend({
+      'type': 'watch_ended',
+      'group_id': group(),
+      'reason': 'gone',
+    });
+    loseGroup();
+    await until('there is a new group', () => group() != before);
+    await viewer.sees(sharer);
+    state.removeListener(look);
+    expect(wasMissing, isFalse);
+
+    // They can also stop it right then, and it does not come back.
+    loseGroup();
+    await Future<void>.delayed(Duration.zero);
+    await sharer.service.stopShare();
+    expect(isListed(), isFalse);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(isListed(), isFalse);
+    expect(sharer.own, isNull);
+    expect(sharer.service.room!.localParticipant!.videoTrackPublications, []);
+  });
+
+  testWidgets('a share ends with the call of whoever shares', (tester) async {
+    final sharer = await inCall();
+    final viewer = await person();
+    await sharer.share();
+    await viewer.watch(sharer, call.channel);
+    await sharer.session.leaveCall();
+    await until(
+      'it is over',
+      () => viewer.watched.end != null,
+      viewer.describe,
+    );
+    expect(viewer.watched.hasPicture, isFalse);
+    expect(sharer.own, isNull);
+  });
+
+  group('the encoder of a graphics card', () {
+    ShareEncoder? encoderOf(WatchPerson one) =>
+        one.service.state.value.shareEncoder;
+
+    testWidgets('sends the share, and the processor takes over', (
+      tester,
+    ) async {
+      final viewer = await inCall();
+      final sharer = await inCall(onCard: cardFor(15));
+      expect(await sharer.service.shareEncoders(), [ShareEncoder.nvenc]);
+      await sharer.share();
+      expect(encoderOf(sharer), ShareEncoder.nvenc);
+      await viewer.watch(sharer, call.channel);
+      await until(
+        'the processor takes over',
+        () => encoderOf(sharer) == ShareEncoder.processor,
+      );
+      await until(
+        'it is sent again',
+        () => sharer.service.state.value.shares.single.isEncrypted,
+      );
+      await viewer.sees(sharer);
+      expect(sharer.service.state.value.shareNotice, isNull);
+      await sharer.service.stopShare();
+      expect(sharer.service.state.value.shares, isEmpty);
+    }, skip: sharePart == null);
+
+    testWidgets('leaves the share to the kit if it can not capture', (
+      tester,
+    ) async {
+      final viewer = await inCall();
+      final sharer = await inCall(onCard: cardThatFails());
+      await sharer.share();
+      expect(encoderOf(sharer), ShareEncoder.processor);
+      expect(sharer.service.state.value.shareNotice, isNull);
+      await viewer.watch(sharer, call.channel);
+    });
+  });
+
+  group('the share part', () {
+    late WatchPerson viewer;
+    late WatchPerson sharer;
+
+    void testShare(String name, Future<void> Function() body) =>
+        testWidgets(name, (tester) async {
+          viewer = await inCall();
+          sharer = await inCall(withSharePart: true);
+          await sharer.share();
+          await viewer.watch(sharer, call.channel);
+          await body();
+        }, skip: sharePart == null);
+
+    Future<int> program() async {
+      final found = await Process.run('pgrep', [
+        '-P',
+        '$pid',
+        '-f',
+        sharePart!,
+      ]);
+      return int.parse((found.stdout as String).trim());
+    }
+
+    bool isRunning(int program) => Directory('/proc/$program').existsSync();
+    bool isOver() =>
+        viewer.watched.end == WatchEnd.over && !viewer.watched.hasPicture;
+
+    testShare('can share again, and shows the person once', () async {
+      for (final one in [viewer, sharer]) {
+        expect(one.service.state.value.people, hasLength(2));
+      }
+      await sharer.service.stopShare();
+      expect(sharer.service.state.value.shares, isEmpty);
+      expect(sharer.service.state.value.shareNotice, isNull);
+      await until('it is gone', isOver, viewer.describe);
+      await sharer.share();
+      await viewer.watch(sharer, call.channel);
+    });
+
+    testShare('keeps to the speed that was chosen', () async {
+      await sharer.service.stopShare();
+      await until('it is gone', isOver, viewer.describe);
+      await sharer.share(maxKbps: 400);
+      await viewer.watch(sharer, call.channel);
+      const time = Duration(seconds: 6);
+      final before = await viewer.incoming('bytesReceived');
+      await Future<void>.delayed(time);
+      final bytes = await viewer.incoming('bytesReceived') - before;
+      expect(bytes * 8 / time.inMilliseconds, inInclusiveRange(50, 550));
+    });
+
+    testShare('stops while there are no keys, and comes back', () async {
+      sharer.socket!.pretend({
+        'type': 'call_rejoin',
+        'channel_id': call.channel,
+        'reason': 'out_of_step',
+      });
+      await until(
+        'it has stopped',
+        () => !sharer.service.state.value.shares.single.isEncrypted,
+      );
+      await until(
+        'it is back',
+        () =>
+            sharer.service.state.value.isPrivate &&
+            sharer.service.state.value.shares.single.isEncrypted,
+      );
+      await viewer.sees(sharer);
+    });
+
+    testShare('ends with the call', () async {
+      final running = await program();
+      await sharer.session.leaveCall();
+      expect(isRunning(running), isFalse);
+      await until('it is gone', isOver, viewer.describe);
+    });
+
+    testShare('ends when a moderator removes the person', () async {
+      final running = await program();
+      await call.moderate('PUT', sharer.id, 'removal');
+      await until('it is gone', isOver, viewer.describe);
+      await until('the program has ended', () => !isRunning(running));
+    });
+
+    testShare('is ended when it hangs, and the person is told', () async {
+      final running = await program();
+      Process.killPid(running, ProcessSignal.sigstop);
+      await until('it has ended', () => !isRunning(running));
+      await until(
+        'they are told',
+        () => sharer.service.state.value.shareNotice != null,
+      );
+      expect(sharer.service.state.value.shares, isEmpty);
+      expect(sharer.service.state.value.isPrivate, isTrue);
+      await until('it is gone', isOver, viewer.describe);
+    });
+  });
+}

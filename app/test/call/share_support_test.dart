@@ -12,6 +12,22 @@ void main() {
     expect(support.desktopAsks, isFalse);
   });
 
+  for (final (version, isThere) in [
+    ('"Windows 11 Pro" 10.0 (Build 26100)', true),
+    ('"Windows 10 Home" 10.0 (Build 19041)', true),
+    ('"Windows 10 Home" 10.0 (Build 18363)', false),
+    ('', false),
+  ]) {
+    test('Windows shares sound if it can leave out the call: $version', () {
+      final support = ShareSupport.detect(
+        operatingSystem: 'windows',
+        environment: {},
+        systemVersion: version,
+      );
+      expect(support.sound, isThere);
+    });
+  }
+
   test('Linux with X11 shares screens and windows', () {
     final support = ShareSupport.detect(
       operatingSystem: 'linux',
@@ -61,6 +77,20 @@ void main() {
     );
     expect(support.windows, isTrue);
     expect(support.desktopOffers, isFalse);
+  });
+
+  test('OBS can stream where the share part is', () {
+    for (final system in ['windows', 'linux', 'android']) {
+      for (final isThere in [true, false]) {
+        final support = ShareSupport.detect(
+          operatingSystem: system,
+          environment: {'DISPLAY': ':0'},
+          hasSharePart: isThere,
+        );
+        expect(support.streams, isThere && system != 'android');
+        expect(support.encodesOnCard, isThere && system == 'windows');
+      }
+    }
   });
 
   test('Linux without any display shares nothing', () {

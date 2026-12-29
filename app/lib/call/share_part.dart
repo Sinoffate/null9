@@ -5,6 +5,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'media_keys.dart';
+import 'share_preview.dart';
+import 'share_support.dart';
 
 /// The most that the program may send. Null [height] means as many lines as there are.
 class PartLimits {
@@ -46,6 +48,9 @@ class PartLimits {
   int get hashCode => Object.hash(frameRate, height, kbps);
 }
 
+/// A screen or window, by the number that Windows and the kit's list give it.
+typedef PartSource = ({int id, bool isWindow});
+
 /// What the program says while it runs.
 enum ShareReport {
   /// It is in the call, and sends nothing yet.
@@ -56,6 +61,39 @@ enum ShareReport {
 
   /// The connection broke, and nothing is sent. It needs a new token.
   lost,
+
+  /// OBS is set to another service than WHIP.
+  wrongService,
+
+  /// OBS has another password.
+  wrongPassword,
+
+  /// OBS makes a kind of picture that we can't pass on.
+  wrongSettings,
+
+  /// There is too much time between the key frames of OBS.
+  fewKeyFrames,
+
+  /// Something else encodes the pictures now. See [SharePart.encoder].
+  otherEncoder,
+
+  /// The picture goes out without sound. See [SharePart.whyNoSound].
+  noSound,
+}
+
+/// Why the sound of a share does not go along.
+enum WhyNoSound {
+  /// This system can't record it, or something is wrong with its sound.
+  failed,
+
+  /// The window belongs to Null9, or to a program that started it.
+  isOurs,
+
+  /// The window has gone, or does not say whose it is.
+  unknownWindow,
+
+  /// The person may not speak there.
+  notAllowed,
 }
 
 /// Why a share ended.
@@ -69,6 +107,17 @@ enum ShareEnd {
   /// The shared window was closed, or the desktop ended the share.
   captureEnded,
 
+  /// OBS stopped streaming.
+  streamEnded,
+
+  /// Another program uses the port for OBS.
+  portTaken,
+
+  /// The stream has more than the server allows: lines, frames or data.
+  tooTall,
+  tooFast,
+  tooMuchData,
+
   /// The encryption did not work, so nothing was sent.
   notEncrypted,
 
@@ -79,8 +128,9 @@ enum ShareEnd {
   crashed,
 }
 
-/// The program that shares a screen or window on Linux under Wayland, and what we say to
-/// it. See "Sharing from a separate part" in `docs/call-keys.md`.
+/// The program that shares a screen or window on Linux under Wayland, or on Windows with the
+/// encoder of the graphics card, or passes on a stream from OBS, and what we say to it. See
+/// "Sharing from a separate part" in `docs/call-keys.md`, and `docs/obs-streams.md`.
 ///
 /// Every command completes once the program has confirmed it, or has ended. Either way it
 /// is true from then on, because a program that has ended sends nothing.
@@ -102,15 +152,16 @@ class SharePart implements KeyHolder {
   /// Where the program is, next to the app itself. We never look for it anywhere else.
   /// Null where the app comes without it.
   static String? installed() {
-    if (!Platform.isLinux) return null;
+    if (!Platform.isLinux && !Platform.isWindows) return null;
+    final name = Platform.isWindows ? 'null9-share.exe' : 'null9-share';
     final program = File(
-      '${File(Platform.resolvedExecutable).parent.path}/null9-share',
+      '${File(Platform.resolvedExecutable).parent.path}/$name',
     );
     return program.existsSync() ? program.path : null;
   }
 
-  /// Starts [program], which belongs to the app. It gets only what the desktop needs from
-  /// our environment.
+  /// Starts [program], which belongs to the app. It gets only what the system needs from our
+  /// environment.
   static Future<SharePart> start(String program) async => SharePart(
     await Process.start(
       program,
@@ -126,6 +177,7 @@ class SharePart implements KeyHolder {
     'DBUS_SESSION_BUS_ADDRESS',
     'HOME',
     'LANG',
+    'SystemRoot', // Windows has no network without it.
     'WAYLAND_DISPLAY',
     'XDG_CURRENT_DESKTOP',
     'XDG_RUNTIME_DIR',
@@ -145,47 +197,128 @@ class SharePart implements KeyHolder {
   /// Longer than anything it says.
   static const _longestLine = 1024;
 
+  static const _onCard = [ShareEncoder.nvenc, ShareEncoder.card];
+
   final Process _program;
   late final Timer _alive;
   final _heard = <int>[];
+
+  /// The picture whose pixels arrive now, and how many bytes are there.
+  PreviewPicture? _arriving;
+  int _arrived = 0;
   final _waiting = <int, ({Completer<void> done, Timer timer})>{};
   final _reports = StreamController<ShareReport>.broadcast();
   final _chosen = Completer<(int, int)?>();
+  final _encoders = Completer<List<ShareEncoder>>();
   final _ended = Completer<ShareEnd>();
   Timer? _leaving;
   ShareEnd? _why;
   int _count = 0;
   bool _hasAnswered = false;
 
+  /// What encodes the pictures now.
+  ShareEncoder get encoder => _encoder;
+  ShareEncoder _encoder = ShareEncoder.processor;
+
+  /// Why there is no sound, although we asked for it.
+  WhyNoSound? get whyNoSound => _whyNoSound;
+  WhyNoSound? _whyNoSound;
+
   Stream<ShareReport> get reports => _reports.stream;
+
+  /// Small pictures of what it captures, about ten a second. It makes them only while someone
+  /// listens. Not for [receive].
+  Stream<PreviewPicture> get previews => _previews.stream;
+  late final _previews = StreamController<PreviewPicture>.broadcast(
+    onListen: () => _say({'preview': true}),
+    onCancel: () => _say({'preview': false}),
+  );
 
   /// Completes once the program has ended.
   Future<ShareEnd> get ended => _ended.future;
 
-  /// Lets the desktop ask the person what to share. Gives its width and height, or null if
-  /// they chose nothing.
-  /// [name] is what the media server must call it.
-  Future<(int, int)?> choose(String name, PartLimits limits) {
+  /// Asks which encoders of the graphics card work on this computer, the best first. The
+  /// program ends after that.
+  Future<List<ShareEncoder>> encoders() {
+    _say('encoders');
+    return _encoders.future;
+  }
+
+  /// Shares [source] with [encoder]. Without a source, the desktop asks the person what to
+  /// share. Gives its width and height, or null if there is nothing to share.
+  /// [name] is what the media server must call it. With [withSound], it also records what
+  /// the source plays, or the whole computer, but never what this app plays.
+  Future<(int, int)?> choose(
+    String name,
+    PartLimits limits, {
+    PartSource? source,
+    EncoderChoice? encoder,
+    bool withSound = false,
+  }) {
     _say({
-      'start': {'name': name, 'cursor': true, 'limits': limits},
+      'start': {
+        'name': name,
+        'cursor': true,
+        'limits': limits,
+        if (source case (:final id, :final isWindow))
+          'what': {isWindow ? 'window' : 'screen': id},
+        if (encoder != null) ...{
+          'encoder': encoder.encoder.name,
+          'preset': encoder.preset,
+        },
+        if (withSound) 'sound_without': pid,
+      },
     });
     return _chosen.future;
   }
 
-  /// Connects to the media server, also again after the connection was lost.
-  Future<void> connect({required String address, required String token}) =>
-      _say({
-        'connect': {'address': address, 'token': token},
-      });
+  /// Waits for a stream from OBS on this [port] of this computer. OBS must know the
+  /// [password]. Gives the size of its picture once it begins, or null if it never does.
+  Future<(int, int)?> receive(
+    String name,
+    PartLimits limits, {
+    required int port,
+    required String password,
+  }) {
+    _say({
+      'receive': {'name': name, 'limits': limits},
+    });
+    _say({
+      'open': {'port': port, 'password': password},
+    });
+    return _chosen.future;
+  }
 
-  @override
-  Future<void> setKey(int slot, Uint8List key) => _say({
-    'key': {
-      'slot': slot,
-      'key': [for (final byte in key) byte.toRadixString(16).padLeft(2, '0')]
-          .join(),
+  /// Leaves out all pictures of a stream, or goes on.
+  Future<void> hold({required bool isHeld}) => _say({'hold': isHeld});
+
+  /// Connects to the media server, also again after the connection was lost. The picture
+  /// goes out under the name [track], and the sound under the name [sound].
+  Future<void> connect({
+    required String address,
+    required String token,
+    required String track,
+    String? sound,
+  }) => _say({
+    'connect': {
+      'address': address,
+      'token': token,
+      'track': track,
+      'sound': ?sound,
     },
   });
+
+  @override
+  Future<void> setKey(int slot, Uint8List key, [Uint8List? sound]) => _say({
+    'key': {
+      'slot': slot,
+      'key': _digits(key),
+      if (sound != null) 'sound': _digits(sound),
+    },
+  });
+
+  static String _digits(Uint8List key) =>
+      [for (final byte in key) byte.toRadixString(16).padLeft(2, '0')].join();
 
   @override
   Future<void> forget(int slot) => _say({
@@ -230,7 +363,18 @@ class SharePart implements KeyHolder {
   }
 
   void _hear(List<int> bytes) {
-    for (final byte in bytes) {
+    for (var i = 0; i < bytes.length; i++) {
+      if (_arriving case final picture?) {
+        final count = min(bytes.length - i, picture.pixels.length - _arrived);
+        picture.pixels.setRange(_arrived, _arrived + count, bytes, i);
+        _arrived += count;
+        i += count - 1;
+        if (_arrived < picture.pixels.length) return;
+        _arriving = null;
+        if (!_previews.isClosed) _previews.add(picture);
+        continue;
+      }
+      final byte = bytes[i];
       if (byte != 0x0a) {
         _heard.add(byte);
         if (_heard.length <= _longestLine) continue;
@@ -262,17 +406,73 @@ class SharePart implements KeyHolder {
           }
           when width > 0 && height > 0 && !_chosen.isCompleted:
         _chosen.complete((width, height));
+      case {'is': 'encoders', 'work': final List<Object?> work}
+          when !_encoders.isCompleted:
+        final known = [
+          for (final name in work)
+            for (final one in _onCard)
+              if (one.name == name) one,
+        ];
+        if (known.length != work.length) return false;
+        _encoders.complete(known);
+      case {'is': 'encoded_by', 'encoder': final String name}:
+        final now = [
+          ..._onCard,
+          ShareEncoder.processor,
+        ].where((one) => one.name == name).firstOrNull;
+        if (now == null) return false;
+        _encoder = now;
+        _reports.add(ShareReport.otherEncoder);
+      case {'is': 'no_sound', 'why': final String name}:
+        final why = switch (name) {
+          'failed' => WhyNoSound.failed,
+          'is_ours' => WhyNoSound.isOurs,
+          'unknown_window' => WhyNoSound.unknownWindow,
+          'not_allowed' => WhyNoSound.notAllowed,
+          _ => null,
+        };
+        if (why == null) return false;
+        _whyNoSound = why;
+        _reports.add(ShareReport.noSound);
+      case {
+            'is': 'preview',
+            'width': final int width,
+            'height': final int height,
+          }
+          when width > 0 &&
+              width <= PreviewPicture.mostWidth &&
+              height > 0 &&
+              height <= PreviewPicture.mostHeight:
+        _arriving = PreviewPicture(
+          width,
+          height,
+          Uint8List(width * height * 4),
+        );
+        _arrived = 0;
       case {'is': 'connected'}:
         _reports.add(ShareReport.connected);
       case {'is': 'encrypted'}:
         _reports.add(ShareReport.encrypted);
       case {'is': 'lost'}:
         _reports.add(ShareReport.lost);
+      case {'is': 'problem', 'what': 'service'}:
+        _reports.add(ShareReport.wrongService);
+      case {'is': 'problem', 'what': 'password'}:
+        _reports.add(ShareReport.wrongPassword);
+      case {'is': 'problem', 'what': 'settings'}:
+        _reports.add(ShareReport.wrongSettings);
+      case {'is': 'problem', 'what': 'key_frames'}:
+        _reports.add(ShareReport.fewKeyFrames);
       case {'is': 'ended', 'why': final String why}:
         _why = switch (why) {
           'stopped' => ShareEnd.stopped,
           'nothing_chosen' => ShareEnd.nothingChosen,
           'capture_ended' => ShareEnd.captureEnded,
+          'stream_ended' => ShareEnd.streamEnded,
+          'port_taken' => ShareEnd.portTaken,
+          'too_tall' => ShareEnd.tooTall,
+          'too_fast' => ShareEnd.tooFast,
+          'too_much_data' => ShareEnd.tooMuchData,
           'not_encrypted' => ShareEnd.notEncrypted,
           'cannot_capture' ||
           'wrong_codec' ||
@@ -298,11 +498,13 @@ class SharePart implements KeyHolder {
     _leaving?.cancel();
     _ended.complete(_why ?? (isAsked ? ShareEnd.stopped : ShareEnd.crashed));
     if (!_chosen.isCompleted) _chosen.complete(null);
+    if (!_encoders.isCompleted) _encoders.complete(const []);
     for (final waiting in _waiting.values) {
       waiting.timer.cancel();
       waiting.done.complete();
     }
     _waiting.clear();
     unawaited(_reports.close());
+    unawaited(_previews.close());
   }
 }

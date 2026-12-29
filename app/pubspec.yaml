@@ -41,6 +41,7 @@ dependencies:
   url_launcher: ^6.3.3
   flutter_local_notifications_linux: 9.0.0
   flutter_local_notifications_windows: 4.1.0
+  qr: 4.0.1
 
 dev_dependencies:
   fake_async: ^1.3.0
@@ -62,6 +63,8 @@ flutter:
     - licenses/webrtc.txt
     # Only says how to get the notice. scripts/opus_notice.sh replaces it before a build.
     - licenses/opus.txt
+    # The description of NVIDIA's encoder, which the Windows share part is built with.
+    - licenses/nvenc.txt
 
   assets:
     # The patch notes shown in the app.

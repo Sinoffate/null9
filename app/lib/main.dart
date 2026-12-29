@@ -5,8 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:global_keys/global_keys.dart';
 
+import 'activity/game_door.dart';
+import 'activity/game_sharing.dart';
 import 'api/http_null9_api.dart';
 import 'api/live_updates.dart';
+import 'call/card_decoding.dart';
 import 'call/livekit_call_service.dart';
 import 'call/share_part.dart';
 import 'notifications/app_notifications.dart';
@@ -18,6 +21,7 @@ import 'hotkeys/hotkeys.dart';
 import 'screens/null9.dart';
 import 'soundboard/board_sound.dart';
 import 'sounds/call_sounds.dart';
+import 'sounds/join_sounds.dart';
 import 'sounds/phone_tones.dart';
 import 'sounds/sound_player.dart';
 import 'sounds/tone_player.dart';
@@ -32,6 +36,7 @@ import 'stream_windows/stream_windows.dart';
 import 'stream_windows/window_system.dart';
 import 'updates/make_updater.dart';
 import 'state/voice_choices.dart';
+import 'ui/tray.dart';
 import 'updates/update_checks.dart';
 import 'voice_input/voice_input.dart';
 
@@ -48,6 +53,8 @@ Future<void> main() async {
   final settings = Settings(FileSettingsStore());
   // First, so that the app does not start in another look.
   await settings.load();
+  CardDecoding.here?.follow(settings);
+  Tray.here?.follow(settings);
   final keys = KeySystem.current.createWatchers(
     appId: 'io.github.sinoffate.null9',
     nameOf: (id) => switch (SoundHotkey.fromId(id)) {
@@ -67,8 +74,17 @@ Future<void> main() async {
     save: (choices) async => saveVoiceChoices(settings, choices),
     settings: loadVoiceChoices(settings),
   );
-  if (TonePlayer.forThisSystem() case final player?) {
-    CallSounds(voice: voice, player: player);
+  late final AppModel app;
+  final tones = TonePlayer.forThisSystem();
+  CallSounds(
+    voice: voice,
+    player: tones,
+    joinSounds: JoinSounds(
+      player: SoundPlayer.forJoinSounds(),
+      soundOf: (userId) => app.session?.joinSoundOf(userId),
+    ),
+  );
+  if (tones case final player?) {
     // Now, and not when a choice changes, because that can still be undone.
     unawaited(
       player.own.keepOnly([
@@ -77,7 +93,7 @@ Future<void> main() async {
     );
   }
   final soundPlayer = SoundPlayer.forThisSystem();
-  final app = AppModel(
+  app = AppModel(
     store: SystemSessionStore(),
     deviceKey: SystemSecret.deviceKey(settings),
     knownDevices: KnownDevices(SystemSecret.knownDevices(settings)),
@@ -88,7 +104,7 @@ Future<void> main() async {
     soundPlayer: soundPlayer,
     // Nobody can turn this one off, or make it quieter.
     playRecordingSound: () => soundPlayer == null
-        ? playOnPhone(recordingSound())
+        ? playToEndOnPhone(recordingSound())
         : soundPlayer
               .start(
                 recordingSound(),
@@ -104,6 +120,9 @@ Future<void> main() async {
             save: (choices) => saveHotkeys(settings, choices),
             choices: loadHotkeys(settings),
           ),
+    games: defaultTargetPlatform == TargetPlatform.android
+        ? null
+        : GameSharing(settings, door: GameDoor.forThisSystem()),
   );
   final updates = UpdateChecks(settings);
   final phone = defaultTargetPlatform == TargetPlatform.android

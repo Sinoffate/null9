@@ -142,12 +142,12 @@ void main() {
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(1000, 800);
     await tester.pumpAndSettle();
-    expect(width(tester), 300);
+    expect(width(tester), 336);
     expect(
       tester.getSize(find.byType(TimelineView)).width,
       greaterThanOrEqualTo(400),
     );
-    tester.view.physicalSize = const Size(860, 800);
+    tester.view.physicalSize = const Size(830, 800);
     await tester.pumpAndSettle();
     expect(sidebar, findsNothing);
     // The same list opens over the messages instead.
@@ -155,7 +155,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(AlertDialog),
-        matching: find.text('@mako'),
+        matching: find.byTooltip('Mako\n@mako'),
       ),
       findsOneWidget,
     );
@@ -232,8 +232,8 @@ void main() {
     await tapOn(tester, find.text('netcode'));
     await tapOn(tester, find.byTooltip('People'));
     expect(find.text('People who can see netcode'), findsOneWidget);
-    expect(find.text('@mako'), findsOneWidget);
-    expect(find.text('@tess'), findsNothing);
+    expect(find.byTooltip('Mako\n@mako'), findsOneWidget);
+    expect(find.byTooltip('Tess\n@tess'), findsNothing);
   });
 
   group('A name', () {
@@ -269,7 +269,7 @@ void main() {
       expect(colourOf(tester, name('Mako')), palette.roleOnList(_red));
       expect(colourOf(tester, name('Tess')), palette.roleOnList(_navy));
       expect(colourOf(tester, name('Vee')), palette.listText);
-      expect(name('@mako, Moderator'), findsOneWidget);
+      expect(name('Moderator'), findsOneWidget);
       final inChat = find.descendant(
         of: find.byType(TimelineView),
         matching: find.text('Mako'),

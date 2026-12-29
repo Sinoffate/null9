@@ -13,7 +13,7 @@ class SoundProblem implements Exception {
   String toString() => message;
 }
 
-/// The longest sound file, in seconds.
+/// The longest file for a sound that only this person hears, in seconds.
 const maxSoundSeconds = 3;
 
 const _pcm = 1;
@@ -24,7 +24,7 @@ const _extensible = 0xfffe;
 ///
 /// It reads only sound that is not compressed, so that a small file can't become a huge
 /// one. The bytes come from a stranger, so nothing the file says about itself is trusted.
-Int16List readWav(Uint8List bytes) {
+Int16List readWav(Uint8List bytes, {int maxSeconds = maxSoundSeconds}) {
   const notWav = SoundProblem('This is not a WAV file that Null9 can play.');
   final data = ByteData.sublistView(bytes);
   bool says(int at, String text) =>
@@ -78,9 +78,9 @@ Int16List readWav(Uint8List bytes) {
 
   final width = bits ~/ 8;
   final frames = sound.length ~/ (width * channels);
-  if (frames > maxSoundSeconds * rate) {
-    throw const SoundProblem(
-      'This file is longer than $maxSoundSeconds seconds. Choose a shorter one.',
+  if (frames > maxSeconds * rate) {
+    throw SoundProblem(
+      'This file is longer than $maxSeconds seconds. Choose a shorter one.',
     );
   }
   double frame(int index) {

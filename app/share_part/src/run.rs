@@ -1,8 +1,7 @@
 //! Runs one share: does what the app says, and ends when it should.
 
 use std::fs::File;
-use std::io::Write;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -13,12 +12,14 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::capture::Source;
+use crate::capture::{self, Picture, Source};
 use crate::obs::receiver::{self, News};
+use crate::previews::{Previews, Small};
 use crate::process;
 use crate::protocol::{
     Command, LONGEST_LINE, Message, Password, Reader, Report, Settings, Stream, Token, Why,
 };
+use crate::recorder::Recorder;
 use crate::share::{Ended, Share};
 
 /// How long the app may say nothing. It says that it is still there every second.
@@ -31,18 +32,32 @@ const GOODBYE: Duration = Duration::from_secs(1);
 pub fn run(source: impl Source) -> ! {
     let Ok((from_app, to_app)) = process::take_pipes() else { process::end() };
     let Ok(runtime) = Runtime::new() else { process::end() };
+    let (previews, pictures) = Previews::new();
     let session = Arc::new(Session {
-        to_app: Mutex::new(to_app.into()),
+        to_app: Mutex::new(to_app),
+        writes_since: Mutex::new(None),
+        previews,
         runtime,
         share: OnceLock::new(),
         connection: Mutex::new(None),
     });
+    let shows = session.clone();
+    thread::spawn(move || {
+        for small in pictures {
+            shows.preview(&small);
+        }
+    });
+    let watches = session.clone();
+    thread::spawn(move || watches.end_if_nobody_reads());
     let why = session.follow(from_app, source);
     session.finish(why);
 }
 
 struct Session {
     to_app: Mutex<File>,
+    /// When we began to write what the app has not taken in yet.
+    writes_since: Mutex<Option<Instant>>,
+    previews: Previews,
     runtime: Runtime,
     share: OnceLock<Share>,
     /// There is only ever one. Dropping the sender closes it.
@@ -51,13 +66,42 @@ struct Session {
 
 impl Session {
     fn tell(&self, report: &Report) {
+        self.write(report, &[]);
+    }
+
+    /// Shows the app what is captured.
+    fn preview(&self, small: &Small) {
+        if self.previews.is_on() {
+            let (width, height) = (small.width, small.height);
+            self.write(&Report::Preview { width, height }, &small.pixels);
+        }
+    }
+
+    fn write(&self, report: &Report, pixels: &[u8]) {
         let mut line = serde_json::to_vec(report).unwrap_or_default();
         line.push(b'\n');
         let mut to_app = lock(&self.to_app);
-        if to_app.write_all(&line).is_err() || matches!(report, Report::Ended { .. }) {
+        *lock(&self.writes_since) = Some(Instant::now());
+        let is_written = to_app.write_all(&line).and_then(|()| to_app.write_all(pixels)).is_ok();
+        *lock(&self.writes_since) = None;
+        if !is_written || matches!(report, Report::Ended { .. }) {
             // The app has gone, or this was the last thing to say.
             process::end();
         }
+    }
+
+    /// Ends the share if the app reads nothing for as long as it may say nothing. A preview does
+    /// not fit in the pipe, so a frozen app leaves us waiting in the middle of one. Then
+    /// [`Session::follow`] can't confirm anything, and no longer notices the silence.
+    fn end_if_nobody_reads(self: &Arc<Self>) -> ! {
+        while lock(&self.writes_since).is_none_or(|since| since.elapsed() < SILENCE) {
+            thread::sleep(SILENCE / 16);
+        }
+        let session = self.clone();
+        thread::spawn(move || session.finish(None));
+        // Something else could be ending the share already, and wait to say why.
+        thread::sleep(GOODBYE * 2);
+        process::end();
     }
 
     /// Does what the app says. Returns why the share must end, or nothing if the app has
@@ -65,7 +109,7 @@ impl Session {
     ///
     /// The commands about keys are done right here, so that a slow connection never keeps an
     /// old key in use, and the app's confirmation means what it says.
-    fn follow(self: &Arc<Self>, from_app: OwnedFd, source: impl Source) -> Option<Why> {
+    fn follow(self: &Arc<Self>, from_app: File, source: impl Source) -> Option<Why> {
         let mut lines = Lines::new(from_app);
         let mut reader = Reader::default();
         let mut source = Some(source);
@@ -86,6 +130,11 @@ impl Session {
                     self.tell(&Report::Done { n });
                     return Some(Why::Stopped);
                 }
+                (Command::Encoders, None) => {
+                    self.tell(&Report::Encoders { work: capture::encoders() });
+                    self.tell(&Report::Done { n });
+                    return Some(Why::Stopped);
+                }
                 (Command::Start(settings), None) => self.start(settings, source.take()?),
                 (Command::Receive(Stream { name, limits }), None) => {
                     // The password comes next, and no desktop looks at us here.
@@ -102,11 +151,16 @@ impl Session {
                         return Some(Why::NotUnderstood);
                     }
                 }
-                (Command::Connect { address, token }, Some(share)) if share.has_picture() => {
-                    self.connect(address, token);
+                (Command::Preview(is_on), Some(share)) if !share.is_stream() => {
+                    self.previews.turn(is_on);
                 }
-                (Command::Key { slot, key }, Some(share)) if share.has_picture() => {
-                    if !share.set_key(slot, &key) {
+                (Command::Connect { address, token, track, sound }, Some(share))
+                    if share.has_picture() && (sound.is_none() || share.has_sound()) =>
+                {
+                    self.connect(address, token, track, sound);
+                }
+                (Command::Key { slot, key, sound }, Some(share)) if share.has_picture() => {
+                    if !share.set_keys(slot, &key, sound.as_ref()) {
                         return Some(Why::NotEncrypted);
                     }
                 }
@@ -142,6 +196,11 @@ impl Session {
                         hears.finish(why);
                     }
                 }
+                News::Sound(samples) => {
+                    if let Some(share) = hears.share.get() {
+                        share.hear(&samples);
+                    }
+                }
                 News::Problem(what) => hears.tell(&Report::Problem { what }),
             });
             let why = receiver::run(port, &password, tell);
@@ -150,22 +209,47 @@ impl Session {
     }
 
     fn start(self: &Arc<Self>, settings: Settings, source: impl Source) {
-        let share = Share::new(settings.name.clone(), settings.limits, self.reporter());
+        let with_sound = settings.sound_without.is_some();
+        let share = Share::new(settings.name.clone(), settings.limits, with_sound, self.reporter());
         let _ = self.share.set(share);
         let session = self.clone();
         thread::spawn(move || {
-            let shown = session.clone();
-            let show = Box::new(move |picture| match shown.share.get() {
-                Some(share) => share.show(picture),
-                None => 1, // It is set before this thread starts.
+            let share = || session.share.get().expect("it is set before this thread starts");
+            let heard = session.clone();
+            let hear = Box::new(move |samples: &[i16]| {
+                if let Some(share) = heard.share.get() {
+                    share.hear(samples);
+                }
             });
-            let why = source.run(&settings, show);
+            // Before the capture, because the first picture hides our memory. A sound server
+            // may want to look at who asks.
+            let _recorder = Recorder::start(&settings, hear).unwrap_or_else(|why| {
+                share().leave_out_sound(why);
+                None
+            });
+            let shown = session.clone();
+            let show = Box::new(move |mut picture| {
+                let share = shown.share.get().expect("it is set before this thread starts");
+                if let Picture::Plain(picture) = &mut picture
+                    && shown.previews.is_due(Instant::now())
+                {
+                    shown.previews.give(Small::of(picture));
+                }
+                share.show(picture)
+            });
+            let why = source.run(&settings, show, &session.previews);
             session.finish(Some(why));
         });
     }
 
     /// Connects to the media server, once any connection before this one is closed.
-    fn connect(self: &Arc<Self>, address: String, token: Token) {
+    fn connect(
+        self: &Arc<Self>,
+        address: String,
+        token: Token,
+        track: String,
+        sound: Option<String>,
+    ) {
         let mut connection = lock(&self.connection);
         let before = connection.take();
         let session = self.clone();
@@ -176,7 +260,7 @@ impl Session {
                 let _ = task.await;
             }
             let Some(share) = session.share.get() else { return };
-            match share.connect(&address, &token, closing).await {
+            match share.connect(address, token, &track, sound.as_deref(), closing).await {
                 Ended::Closed => {}
                 Ended::Lost => session.tell(&Report::Lost),
                 Ended::Wrong(why) => session.tell(&Report::Ended { why }),
@@ -211,12 +295,12 @@ struct TooLong;
 
 /// Reads lines, and gives up when the app closes the pipe or says nothing.
 struct Lines {
-    pipe: OwnedFd,
+    pipe: File,
     buffer: Zeroizing<Vec<u8>>,
 }
 
 impl Lines {
-    fn new(pipe: OwnedFd) -> Self {
+    fn new(pipe: File) -> Self {
         // It never grows, so it never leaves a copy of a key behind.
         Self { pipe, buffer: Zeroizing::new(Vec::with_capacity(LONGEST_LINE + 1)) }
     }
@@ -237,12 +321,13 @@ impl Lines {
                 return Some(Err(TooLong));
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            if !process::wait_for_input(self.pipe.as_raw_fd(), left) {
+            if !process::wait_for_input(&self.pipe, left) {
                 return None;
             }
             let have = self.buffer.len();
             self.buffer.resize(LONGEST_LINE + 1, 0);
-            let count = process::read(self.pipe.as_raw_fd(), &mut self.buffer[have..]);
+            // An error means that the app has gone, too.
+            let count = self.pipe.read(&mut self.buffer[have..]).unwrap_or(0);
             self.buffer.truncate(have + count);
             if count == 0 {
                 return None;
@@ -255,9 +340,14 @@ impl Lines {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    type Owned = std::os::fd::OwnedFd;
+    #[cfg(target_os = "windows")]
+    type Owned = std::os::windows::io::OwnedHandle;
+
     fn pipe() -> (Lines, std::io::PipeWriter) {
         let (from, to) = std::io::pipe().unwrap();
-        (Lines::new(from.into()), to)
+        (Lines::new(Owned::from(from).into()), to)
     }
 
     const SHORT: Duration = Duration::from_millis(50);
@@ -293,7 +383,9 @@ mod tests {
     #[test]
     fn refuses_an_endless_line() {
         let (mut lines, mut to) = pipe();
-        to.write_all(&[b'a'; LONGEST_LINE + 1]).unwrap();
-        assert!(matches!(lines.next(SHORT), Some(Err(TooLong))));
+        // Not every system takes all of it before we read.
+        let writing = thread::spawn(move || to.write_all(&[b'a'; LONGEST_LINE + 1]));
+        assert!(matches!(lines.next(Duration::from_secs(5)), Some(Err(TooLong))));
+        writing.join().unwrap().unwrap();
     }
 }

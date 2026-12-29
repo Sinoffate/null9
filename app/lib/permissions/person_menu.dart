@@ -26,7 +26,8 @@ List<Widget> personActions(
   Channel? call,
 }) {
   final server = session.server;
-  if (server == null || session.memberOf(userId) == null) return const [];
+  final member = session.memberOf(userId);
+  if (server == null || member == null) return const [];
   final may = server.permissions.contains;
   final isBelow = session.outranks(Subject.person(userId));
   // Only where these entries have a place to lead to.
@@ -34,6 +35,28 @@ List<Widget> personActions(
       context.getInheritedWidgetOfExactType<ServerNavigation>() != null;
   return [
     if (call != null && isBelow) ...callActions(context, session, userId, call),
+    if (isBelow &&
+        may('mute_members') &&
+        (member.joinSound != null || member.isJoinSoundOff))
+      MenuItemButton(
+        leadingIcon: Icon(
+          member.isJoinSoundOff
+              ? Icons.music_note_outlined
+              : Icons.music_off_outlined,
+        ),
+        onPressed: () => attempt(
+          context,
+          session,
+          () => session.api.permissions.setJoinSoundOff(
+            server.id,
+            userId,
+            isOff: !member.isJoinSoundOff,
+          ),
+        ),
+        child: Text(
+          member.isJoinSoundOff ? 'Allow join sound' : 'Turn off join sound',
+        ),
+      ),
     if (isBelow && may('time_out_members'))
       MenuItemButton(
         leadingIcon: const Icon(Icons.schedule),
@@ -46,7 +69,9 @@ List<Widget> personActions(
         onPressed: () => showRolesDialog(context, session, userId),
         child: const Text('Roles'),
       ),
-    if (canOpen && session.mayOpen(WhyPlace(userId: userId)))
+    if (canOpen &&
+        ServerNavigation.maybeOf(context) != null &&
+        session.mayOpen(WhyPlace(userId: userId)))
       MenuItemButton(
         leadingIcon: const Icon(Icons.help_outline),
         onPressed: () => ServerNavigation.of(context)(WhyPlace(userId: userId)),
@@ -95,7 +120,8 @@ class _HarmfulItem extends StatelessWidget {
   }
 }
 
-/// A button with [personActions] behind it. Shows nothing without any.
+/// A button with [personActions] behind it, or [child] with them. Without any, it shows
+/// [child] alone or nothing.
 class PersonMenu extends StatelessWidget {
   const PersonMenu({
     super.key,
@@ -103,6 +129,8 @@ class PersonMenu extends StatelessWidget {
     required this.userId,
     this.call,
     this.before = const [],
+    this.controller,
+    this.child,
   });
 
   final Session session;
@@ -114,20 +142,30 @@ class PersonMenu extends StatelessWidget {
   /// More entries, above the others.
   final List<Widget> before;
 
+  /// Opens the menu in other ways too.
+  final MenuController? controller;
+
+  /// Stands in place of the button. Only [controller] opens the menu then.
+  final Widget? child;
+
   @override
   Widget build(BuildContext context) {
     final items = [
       ...before,
       ...personActions(context, session, userId, call: call),
     ];
-    if (items.isEmpty) return const SizedBox.shrink();
+    if (items.isEmpty) return child ?? const SizedBox.shrink();
     return MenuAnchor(
+      controller: controller,
       menuChildren: items,
-      builder: (context, menu, _) => IconButton(
-        tooltip: 'Options for ${session.nameOf(userId)}',
-        onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-        icon: const Icon(Icons.more_horiz),
-      ),
+      child: child,
+      builder: (context, menu, child) =>
+          child ??
+          IconButton(
+            tooltip: 'Options for ${session.nameOf(userId)}',
+            onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+            icon: const Icon(Icons.more_horiz),
+          ),
     );
   }
 }

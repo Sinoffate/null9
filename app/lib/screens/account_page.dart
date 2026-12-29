@@ -5,17 +5,22 @@ import 'package:material_ui/material_ui.dart';
 import '../api/host_info.dart';
 import '../api/null9_api.dart';
 import '../profiles/profile_editor.dart';
+import '../sounds/join_sound_editor.dart';
 import '../state/session.dart';
+import '../state/settings.dart';
 import '../theme/palette.dart';
+import '../two_factor/two_factor_section.dart';
 import 'delete_account.dart';
 import 'host_panel.dart';
 import 'parts.dart';
+import 'voice_pages.dart';
 
 /// The person's account, who runs the server it is on, and the way to delete it.
 class AccountPage extends StatefulWidget {
-  const AccountPage({super.key, required this.session});
+  const AccountPage({super.key, required this.session, required this.settings});
 
   final Session session;
+  final Settings settings;
 
   @override
   State<AccountPage> createState() => _AccountPageState();
@@ -25,11 +30,19 @@ class _AccountPageState extends State<AccountPage> {
   bool _isDeleting = false;
   HostInfo? _host;
   bool _hasFailed = false;
+  late final StreamSubscription<void> _reconnections;
 
   @override
   void initState() {
     super.initState();
+    _reconnections = widget.session.reconnections.listen((_) => _loadHost());
     unawaited(_loadHost());
+  }
+
+  @override
+  void dispose() {
+    unawaited(_reconnections.cancel());
+    super.dispose();
   }
 
   Future<void> _loadHost() async {
@@ -45,6 +58,7 @@ class _AccountPageState extends State<AccountPage> {
   @override
   Widget build(BuildContext context) {
     final account = widget.session.account;
+    final voice = VoiceScope.of(context);
     final muted = TextStyle(fontSize: 16, color: context.palette.muted);
     final children = _isDeleting
         ? [
@@ -62,6 +76,14 @@ class _AccountPageState extends State<AccountPage> {
             const SizedBox(height: 16),
             ProfileEditor(session: widget.session),
             const SizedBox(height: 28),
+            JoinSoundEditor(
+              session: widget.session,
+              volume: voice.settings.joinSounds,
+              speakerId: voice.settings.speakerId,
+            ),
+            const SizedBox(height: 28),
+            TwoFactorSection(session: widget.session),
+            const SizedBox(height: 28),
             const PageHeading('About this server'),
             const SizedBox(height: 12),
             if (_host case final host?)
@@ -76,7 +98,21 @@ class _AccountPageState extends State<AccountPage> {
               )
             else
               Text('Loading…', style: muted),
-            const SizedBox(height: 32),
+            const SizedBox(height: 20),
+            ListenableBuilder(
+              listenable: widget.settings,
+              builder: (context, _) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show others when you are typing'),
+                subtitle: const Text(
+                  'People who can read the channel see your name while you '
+                  'type, but never the text. This is for this device only.',
+                ),
+                value: widget.settings.sharesTyping,
+                onChanged: (isOn) => widget.settings.sharesTyping = isOn,
+              ),
+            ),
+            const SizedBox(height: 24),
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: OutlinedButton(
@@ -89,11 +125,14 @@ class _AccountPageState extends State<AccountPage> {
       alignment: Alignment.topLeft,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640),
-        child: ListView(
-          // Starts at the top when the way to delete the account opens.
-          key: ValueKey(_isDeleting),
-          padding: const EdgeInsets.fromLTRB(28, 12, 28, 28),
-          children: children,
+        child: Material(
+          type: MaterialType.transparency,
+          child: ListView(
+            // Starts at the top when the way to delete the account opens.
+            key: ValueKey(_isDeleting),
+            padding: context.palette.page(top: 12),
+            children: children,
+          ),
         ),
       ),
     );

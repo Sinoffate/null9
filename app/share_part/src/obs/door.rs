@@ -20,6 +20,9 @@ const PATIENCE: Duration = Duration::from_secs(2);
 /// How long the other side may take to close the connection after our answer.
 const CLOSING: Duration = Duration::from_millis(500);
 
+/// How a connection with RTMP begins. No web request does, so no web page can send it.
+const RTMP: u8 = 3;
+
 /// Where OBS sends to.
 pub const PATH: &str = "/obs";
 
@@ -43,6 +46,8 @@ pub enum Refusal {
     NoPassword {
         is_obs: bool,
     },
+    /// OBS speaks RTMP, because another service is chosen there.
+    OtherService,
     /// From a web page, or for another address.
     Foreign,
     UnknownPath,
@@ -60,7 +65,7 @@ pub enum Refusal {
 impl Refusal {
     fn status(self) -> &'static str {
         match self {
-            Self::Malformed => "400 Bad Request",
+            Self::Malformed | Self::OtherService => "400 Bad Request",
             Self::WrongPassword | Self::NoPassword { .. } => "401 Unauthorized",
             Self::Foreign => "403 Forbidden",
             Self::UnknownPath => "404 Not Found",
@@ -87,6 +92,9 @@ pub fn read(stream: &mut TcpStream, port: u16, password: &Password) -> Result<Re
             break end;
         }
         read_more(stream, &mut data, deadline)?;
+        if data.first() == Some(&RTMP) {
+            return Err(Refusal::OtherService);
+        }
     };
     let head = Head::parse(&data[..end])?;
     let length = head.check(port, password)?;
@@ -338,6 +346,13 @@ mod tests {
             let text = request(&[(name, value)]);
             assert_eq!(read_text(&text), Err(refusal), "{name}: {:.40}", value.unwrap_or("none"));
         }
+    }
+
+    #[test]
+    fn knows_the_other_way_that_obs_sends() {
+        let mut hello = vec![RTMP];
+        hello.resize(1537, 0);
+        assert_eq!(read_parts(vec![hello], Duration::ZERO), Err(Refusal::OtherService));
     }
 
     #[test]

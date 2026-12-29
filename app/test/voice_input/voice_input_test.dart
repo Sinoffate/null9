@@ -124,6 +124,52 @@ void main() {
     });
   });
 
+  group('for viewers, without a call', () {
+    test('the microphone waits for the key too', () {
+      run(talkKey, (async) {
+        microphoneTest.start();
+        calls.isMicrophoneOpen = false;
+        calls.viewerVoice.turnOn();
+        async.flushMicrotasks();
+        expect(microphoneTest.isRunning, isFalse);
+        expect(calls.isMicrophoneOpen, isFalse);
+        watcher.hold(true);
+        expect(calls.isMicrophoneOpen, isTrue);
+        calls.viewerVoice.turnOff();
+        async.flushMicrotasks();
+        expect(calls.isMicrophoneOpen, isFalse);
+        expect(watcher.watching, isNull);
+      });
+    });
+
+    test('it goes on after a call, and begins closed again', () {
+      run(const VoiceSettings(threshold: 0.2), (async) {
+        calls.viewerVoice.turnOn();
+        join(async);
+        calls.level.add(0.5);
+        expect(calls.isMicrophoneOpen, isTrue);
+        calls.leave();
+        async.flushMicrotasks();
+        expect(calls.isMicrophoneOpen, isFalse);
+        calls.level.add(0.5);
+        expect(calls.isMicrophoneOpen, isTrue);
+      });
+    });
+
+    test('nobody hears another microphone that they did not choose', () {
+      run(const VoiceSettings(microphoneId: 'm2'), (async) {
+        calls.viewerVoice.turnOn();
+        async.flushMicrotasks();
+        expect(calls.microphone?.id, 'm2');
+        calls.microphoneList = [calls.microphoneList.first];
+        async.elapse(VoiceInput.deviceCheck);
+        expect(calls.viewerVoice.state.value.isOn, isFalse);
+        expect(calls.viewerVoice.state.value.notice, contains('unplugged'));
+        expect(calls.state.value.isMuted, isFalse);
+      });
+    });
+  });
+
   group('devices', () {
     const headset = VoiceSettings(microphoneId: 'm2');
 

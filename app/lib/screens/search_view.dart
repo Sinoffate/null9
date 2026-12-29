@@ -100,7 +100,7 @@ class _SearchViewState extends State<SearchView> {
   Widget build(BuildContext context) {
     final found = _found;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(28, 4, 28, 28),
+      padding: context.palette.page(),
       children: [
         LabelledField(
           label: 'Words to find',

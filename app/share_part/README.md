@@ -1,13 +1,14 @@
 # Share part
 
-A small program that shares one screen or window into a call, or a stream from OBS. The Linux app starts it
-under Wayland, where Flutter's kit can't share single windows
-([#216](https://github.com/Sinoffate/null9/issues/216)). The app's side is in
+A small program that shares one screen or window into a call, or a stream from OBS. The
+Linux app starts it under Wayland, where Flutter's kit can't share single windows
+([#216](https://github.com/Sinoffate/null9/issues/216)). The apps for Windows and Linux start
+it for OBS ([#310](https://github.com/Sinoffate/null9/issues/310)). The app's side is in
 `app/lib/call/separate_share.dart` and `share_part.dart`.
 
 Read "Sharing from a separate part" in [docs/call-keys.md](../../docs/call-keys.md) before
 changing anything here. It says what the program may know, and when it must stop. The design
-for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md). The app can't use that part yet.
+for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md).
 
 | File | What is in it |
 | --- | --- |
@@ -15,19 +16,24 @@ for OBS is in [docs/obs-streams.md](../../docs/obs-streams.md). The app can't us
 | `src/run.rs` | Does what the app says, and ends the program |
 | `src/share.rs` | The keys, the encryption and the connection to the media server |
 | `src/checks.rs` | What must be true before a picture may leave |
-| `src/capture.rs` | Pictures of what the person chose |
-| `src/process.rs` | Pipes, and keeping other programs out of its memory |
+| `src/recorder/` | What the computer plays, without the app, through [share_sound](../native/share_sound/README.md) |
+| `src/capture/` | Pictures of what the person chose |
+| `src/previews.rs` | Small ones for the person who shares, only while the app asks. They never hold up the share |
+| `src/capture/windows/` | The same on Windows, encoded on the graphics card if it can |
+| `src/process/` | Pipes, the port for OBS, and keeping other programs out of its memory, for each system |
 | `src/obs/door.rs` | Reads the web requests from OBS, and refuses all others |
 | `src/obs/receiver.rs` | Takes the stream from OBS |
 | `src/obs/h264.rs` | Rebuilds each frame from the parts that may leave |
+| `src/obs/sound.rs` | Decodes the sound from OBS, and gives it on without a pause |
 | `src/obs/measure.rs` | Finds out whether a stream is more than the server allows |
 | `patches/` | Our small changes to LiveKit's Rust kit and to `str0m-rust-crypto` |
 | `prepare_kit.py` | Gets both and WebRTC, checks their hashes, and applies the changes |
 
 ## Build and test it
 
-You need Linux, Rust, clang 21 or newer, the GLib headers (`libglib2.0-dev`), and a LiveKit
-server for the tests.
+You need Rust and a LiveKit server for the tests. On Linux you also need clang 21 or newer and
+the headers of GLib, PulseAudio and XCB (`libglib2.0-dev libpulse-dev libxcb1-dev`), and on Windows Visual Studio's C++ tools. The two `CC` and
+`CXX` below are for Linux only.
 
 ```sh
 python3 -I prepare_kit.py
@@ -36,10 +42,13 @@ export LIVEKIT_SERVER=/path/to/livekit-server
 cargo test
 ```
 
-The tests start the server themselves and run real calls. They use a program with a made-up
-picture, `examples/made_up_picture.rs`, because a test can't choose something in the
-desktop's window. `cargo test --test calls` or `--test obs` alone does not build that program
-again after a change, so run `cargo build --examples` first.
+The tests start the server themselves and run real calls. Those in `tests/calls.rs` and
+`tests/sound.rs` run on Linux only. The latter also need PulseAudio or PipeWire, `pacat`, and a
+speaker, which can be a made-up one: `pactl load-module module-null-sink`. All of them use a
+program with a made-up picture, `examples/made_up_picture.rs`, because a test can't choose
+something in the desktop's window. It can also pretend that a graphics card encodes, and then
+fails. `cargo test --test calls` or any other single file does not build that program again
+after a change, so run `cargo build --examples` first.
 
 `tests/obs.rs` has a made-up OBS. To try a real one, set it up as follows, start this test, and
 press Start Streaming within a minute:
@@ -55,21 +64,46 @@ cargo test --test obs -- --ignored
 OBS from Flathub has WHIP. OBS's own package for Ubuntu does not.
 
 The app's own tests of whole calls share with that program too. Name it when you run
-`private_call_test.dart`, as [the app's README](../README.md) says:
+`watch_share_test.dart`, as [the app's README](../README.md) says:
 
 ```sh
 export NULL9_SHARE_PART=$PWD/target/debug/examples/made_up_picture
 ```
 
+## Encoded on the graphics card
+
+On Windows, a picture stays on the graphics card from the capture until it is encoded
+([hdr_share](../native/hdr_share/README.md) captures, [hw_share](../native/hw_share/README.md)
+encodes). The app can ask for NVENC, for the encoder of an AMD or Intel card, or for the
+processor. Without a wish, NVENC comes first. The program says what it really uses.
+
+- If the chosen encoder does not work, the other one is tried, and then the processor, which
+  makes VP8. The program has no H.264 encoder of its own.
+- If the card fails during a share, its encoder starts again once. After that, the processor
+  takes over. That needs another track, so the connection ends as if it had broken. The app
+  gives a new token, and every check starts from the beginning.
+- A card that is busy with a game often finishes two frames at once. They go on at least 4 ms
+  apart, because WebRTC drops one of two that come together, and viewers then see nothing new
+  until the next key frame.
+- The media library encrypts each frame after the encoder. As with OBS, only the parts go on
+  that it encrypts, and the parameter sets.
+- On a computer with two graphics cards, it uses the one that the shared screen is connected
+  to. If that one lacks the chosen encoder, the next best does it.
+- Pictures with more than 4096 pixels on a side, or more than 4096 x 2304 in all, are made
+  smaller, because not every H.264 encoder takes more.
+
+GitHub's machines have no graphics card. `tests/windows.rs` runs there with Windows' own
+encoder in its place: `cargo test --features test_encoder`. Never build the app with that.
+
 ## Put it into the app
 
 ```sh
 cargo build --release
-(cd .. && flutter build linux --release)
+(cd .. && flutter build linux --release) # Or windows.
 ```
 
 The build of the app puts the program next to the app if it is there. Without it, the app
-still shares whole screens under Wayland, but not single windows. On GitHub, the app builds
+offers no stream from OBS, and shares no single windows under Wayland. On GitHub, the app builds
 do both steps, and fail without the program.
 
 ## A new version of the kit

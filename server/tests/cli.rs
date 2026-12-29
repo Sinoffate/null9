@@ -80,6 +80,32 @@ async fn an_admin_is_created_once_and_can_get_a_new_password(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn someone_who_lost_their_authenticator_app_can_be_let_in(db: PgPool) {
+    let url = address(&db);
+    let command = |args: &[&str]| program(args, &[("DATABASE_URL", &url)]);
+    let turn_off = ["turn-off-two-factor", "ann"];
+    fails_with(run(command(&turn_off), "").await, "no such account");
+    assert!(run(command(&["create-admin", "ann"]), PASSWORD).await.status.success());
+    let off = run(command(&turn_off), "").await;
+    assert_eq!(off.stdout, b"Two-factor sign-in was not on for ann.\n");
+
+    sqlx::query(
+        "INSERT INTO two_factor (user_id, sealed_key, is_on) SELECT id, 'x', true FROM users",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    // A new password alone does not get past it.
+    let reset = run(command(&["reset-password", "ann"]), PASSWORD).await;
+    let said = String::from_utf8(reset.stdout).unwrap();
+    assert!(said.contains("run turn-off-two-factor ann"), "{said}");
+    let off = run(command(&turn_off), "").await;
+    assert_eq!(off.stdout, b"ann can now sign in with only their password.\n");
+    let reset = run(command(&["reset-password", "ann"]), PASSWORD).await;
+    assert_eq!(reset.stdout, b"Changed the password for ann.\n");
+}
+
+#[sqlx::test]
 async fn an_account_is_deleted_only_after_typing_its_name_again(db: PgPool) {
     let url = address(&db);
     let command = |args: &[&str]| program(args, &[("DATABASE_URL", &url)]);
@@ -142,6 +168,8 @@ async fn the_health_check_follows_the_server_and_its_database(db: PgPool) {
         files: None,
         about: Default::default(),
         setup_code: None,
+        two_factor_key: None,
+        domain: None,
     };
     let app = null9_server::App::new(db.clone(), config);
     let server = tokio::spawn(null9_server::serve(app, listener, std::future::pending()));
@@ -168,6 +196,7 @@ async fn wrong_settings_stop_the_server_with_a_reason() {
         (vec![("NULL9_TRUSTED_PROXIES", "127.0.0.1, proxy")], "proxy is not an IP address"),
         (vec![("NULL9_YOUNGEST_AGE", "none")], "NULL9_YOUNGEST_AGE must be"),
         (vec![("NULL9_SETUP_CODE", "too-short")], "NULL9_SETUP_CODE must be"),
+        (vec![("NULL9_TWO_FACTOR_KEY", "too-short")], "NULL9_TWO_FACTOR_KEY must be 64"),
         (vec![calls, key], "Set all or none"),
         (vec![calls, key, ("LIVEKIT_API_SECRET", "short")], "at least 32 characters"),
         // Complete call settings are fine, so the next problem is the missing database.

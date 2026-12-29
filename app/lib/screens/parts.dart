@@ -337,6 +337,15 @@ class _PageHeadingState extends State<PageHeading> {
   }
 }
 
+/// An icon to click that is no higher than a line of text. For a mouse only: a finger needs
+/// the usual size.
+final flatIconButton = IconButton.styleFrom(
+  padding: EdgeInsets.zero,
+  minimumSize: const Size(32, 24),
+  maximumSize: const Size(40, 24),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
 /// Below this width, the app looks as it does on a phone.
 const phoneWidth = 760.0;
 

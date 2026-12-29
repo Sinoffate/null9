@@ -67,6 +67,9 @@ class AppNotifications {
 
   /// The end of a call that has a notification.
   FailedCall? _toldOf;
+
+  /// Whether a viewer waits for an answer.
+  bool _isAsked = false;
   final ServerNotificationSettings _store;
   Notifier? _notifier;
 
@@ -108,6 +111,8 @@ class AppNotifications {
     }
     _listening = const [];
     _session?.removeListener(_onCall);
+    _session?.calls.watching.state.removeListener(_onWatching);
+    _isAsked = false;
     _toldOf = null;
     _waiting.clear();
     _unopened = null;
@@ -116,6 +121,7 @@ class AppNotifications {
     _store.use(session?.api);
     if (session == null) return;
     session.addListener(_onCall);
+    session.calls.watching.state.addListener(_onWatching);
     final notifier = _notifier;
     _listening = [
       session.notificationChanges.listen((_) => _store.load()),
@@ -146,6 +152,19 @@ class AppNotifications {
     unawaited(_notifier?.tookOutOfCall());
   }
 
+  /// Tells someone who is looking at another app that a viewer waits for an answer.
+  void _onWatching() {
+    final asks =
+        _session?.calls.watching.state.value.own?.questions.isNotEmpty ?? false;
+    if (asks == _isAsked) return;
+    _isAsked = asks;
+    if (!asks) {
+      unawaited(_notifier?.clearAsked());
+    } else if (!_isInFront() && phone?.isOn != false) {
+      unawaited(_notifier?.askedToWatch());
+    }
+  }
+
   /// Once nothing runs in the background, nothing would hide them on a locked phone.
   void _onTurnedOff() {
     _waiting.clear();
@@ -162,6 +181,7 @@ class AppNotifications {
   void dispose() {
     _app.removeListener(_onApp);
     _session?.removeListener(_onCall);
+    _session?.calls.watching.state.removeListener(_onWatching);
     for (final subscription in _listening) {
       unawaited(subscription.cancel());
     }

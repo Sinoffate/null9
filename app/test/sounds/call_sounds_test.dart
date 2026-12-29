@@ -1,7 +1,9 @@
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:null9/call/call_access.dart';
+import 'package:null9/call/call_service.dart';
 import 'package:null9/sounds/call_sounds.dart';
+import 'package:null9/sounds/comings_and_goings.dart';
 import 'package:null9/sounds/own_sounds.dart';
 import 'package:null9/sounds/tone_choice.dart';
 import 'package:null9/sounds/tone_player.dart';
@@ -30,6 +32,7 @@ void main() {
   late FakeCallService calls;
   late VoiceInput voice;
   late FakePlayer player;
+  late List<Tone> beforeRun;
   final access = CallAccess.parse(
     server: 'ws://127.0.0.1:7880',
     token: 'a.b.c',
@@ -42,7 +45,10 @@ void main() {
     player = FakePlayer();
     final sounds = CallSounds(voice: voice, player: player);
     voice.join(access);
-    time.elapse(const Duration(seconds: 1));
+    time.elapse(const Duration(seconds: 3));
+    beforeRun = [for (final (tone, _) in player.played) tone];
+    player.played.clear();
+    player.choices.clear();
     body(time);
     sounds.dispose();
     voice.dispose();
@@ -56,8 +62,157 @@ void main() {
     return tones;
   }
 
-  test('joining makes no sound', () {
-    run((time) => expect(played(time), isEmpty));
+  /// Changes who else is in the call.
+  void show(
+    List<String> others, {
+    CallPhase phase = CallPhase.inCall,
+    bool isDeafened = false,
+    Set<String> gone = const {},
+    List<String> withKeysOnly = const [],
+  }) => calls.state.value = CallState(
+    phase: phase,
+    isMuted: isDeafened,
+    isDeafened: isDeafened,
+    gone: gone,
+    people: [
+      FakeCallService.me,
+      for (final id in [...others, ...withKeysOnly])
+        CallPerson(
+          id: id,
+          name: id,
+          isMe: false,
+          isMuted: false,
+          isEncrypted: true,
+          isConnected: !withKeysOnly.contains(id),
+        ),
+    ],
+  );
+
+  test('joining makes a sound once', () {
+    run((time) {
+      expect(beforeRun, [Tone.join]);
+      expect(played(time), isEmpty);
+      show(const [], phase: CallPhase.reconnecting);
+      show(const []);
+      expect(played(time), isEmpty, reason: 'a lost connection came back');
+    });
+  });
+
+  test('moving to another call makes the sound again', () {
+    run((time) {
+      calls.leave();
+      time.flushMicrotasks();
+      expect(played(time), isEmpty);
+      voice.join(access);
+      expect(played(time), [Tone.join]);
+    });
+  });
+
+  test('people who are there already make no sound of their own', () {
+    run((time) {
+      calls.leave();
+      time.flushMicrotasks();
+      show(['ben', 'cem']);
+      expect(played(time), [Tone.join]);
+      show(['ben', 'cem', 'dee']);
+      expect(played(time), isEmpty, reason: 'the list was still filling up');
+    });
+  });
+
+  test('someone who leaves and is back at once is heard both times', () {
+    run((time) {
+      show(['ben']);
+      expect(played(time), [Tone.arrive]);
+      time.elapse(ComingsAndGoings.pause);
+      // Their keys go a moment later than they do.
+      show([], gone: {'ben'}, withKeysOnly: ['ben']);
+      show([], gone: {'ben'});
+      show(['ben']);
+      expect(played(time), [Tone.depart, Tone.arrive]);
+    });
+  });
+
+  test('several people who leave at once are one sound', () {
+    run((time) {
+      show(['ben', 'cem']);
+      played(time);
+      show(['cem'], gone: {'ben'});
+      show([], gone: {'ben', 'cem'});
+      expect(played(time), [Tone.depart]);
+    });
+  });
+
+  test('someone who loses the connection leaves when they stay away', () {
+    run((time) {
+      show(['ben']);
+      played(time);
+      show([]);
+      time.elapse(ComingsAndGoings.grace - const Duration(seconds: 2));
+      expect(played(time), isEmpty);
+      expect(played(time), [Tone.depart]);
+      show(['ben']);
+      expect(played(time), [Tone.arrive]);
+    });
+  });
+
+  test('several people at once are one sound', () {
+    run((time) {
+      show(['ben', 'cem']);
+      show(['ben', 'cem', 'dee']);
+      expect(played(time), [Tone.arrive]);
+      show(['ben', 'cem', 'dee', 'eli']);
+      expect(played(time), isEmpty);
+      time.elapse(ComingsAndGoings.pause);
+      show(['ben', 'cem', 'dee', 'eli', 'fay']);
+      expect(played(time), [Tone.arrive]);
+    });
+  });
+
+  test('someone whose connection dropped is not new', () {
+    run((time) {
+      show(['ben']);
+      time.elapse(const Duration(minutes: 1));
+      player.played.clear();
+      show([]);
+      time.elapse(const Duration(seconds: 10));
+      show(['ben']);
+      expect(played(time), isEmpty);
+    });
+  });
+
+  test('nobody is new after this device lost its connection', () {
+    run((time) {
+      show(['ben', 'cem']);
+      time.elapse(const Duration(minutes: 1));
+      player.played.clear();
+      show([], phase: CallPhase.reconnecting);
+      time.elapse(const Duration(minutes: 1));
+      // They come back one by one.
+      show(['ben']);
+      time.elapse(const Duration(seconds: 5));
+      show(['ben', 'cem']);
+      expect(played(time), isEmpty);
+      show(['ben', 'cem', 'dee']);
+      expect(played(time), [Tone.arrive]);
+    });
+  });
+
+  test('nobody is announced to someone who is deafened', () {
+    run((time) {
+      show([], isDeafened: true);
+      expect(played(time), [Tone.deafen]);
+      show(['ben'], isDeafened: true);
+      show([], isDeafened: true, gone: {'ben'});
+      expect(played(time), isEmpty);
+    });
+  });
+
+  test('the sounds for joining stay when those for muting are off', () {
+    run((time) {
+      voice.change(voice.settings.withSounds(false));
+      show(['ben']);
+      expect(played(time), [Tone.arrive]);
+    });
   });
 
   test('muting and unmuting sound different', () {

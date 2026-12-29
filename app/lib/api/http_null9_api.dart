@@ -3,12 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../call/voice_sound.dart';
 import '../notifications/notification_settings.dart';
 import 'host_info.dart';
 import '../permissions/http_permission_api.dart';
 import '../permissions/models.dart';
 import '../profiles/picture_format.dart';
+import '../sounds/join_sounds.dart' show maxJoinSoundBytes;
 import '../permissions/permission_api.dart';
+import '../two_factor/models.dart';
 import '../updates/server_version.dart';
 import 'models.dart';
 import 'null9_api.dart';
@@ -48,8 +51,8 @@ class HttpNull9Api implements Null9Api {
   /// The app asks this of servers that the person has not joined.
   static const _largestAbout = 16 * 1024;
 
-  /// A little more than the server allows for sending one.
-  static const _longestPicture = Duration(seconds: 40);
+  /// A little more than the server allows for sending a picture, a sound or a theme.
+  static const _longestSend = Duration(seconds: 40);
 
   Future<Object?> _ask(
     String method,
@@ -158,14 +161,26 @@ class HttpNull9Api implements Null9Api {
           'not_found' => ApiProblem.notFound,
           'too_many_requests' => ApiProblem.tooFast,
           'conflict' => ApiProblem.conflict,
+          'two_factor_needed' => ApiProblem.codeNeeded,
+          'two_factor_wrong' => ApiProblem.codeWrong,
+          'security_key_wrong' => ApiProblem.keyWrong,
           _ => ApiProblem.refused,
         },
         message,
         roleId: _idIn(error, 'role_id'),
         userId: _idIn(error, 'user_id'),
+        secondStep: _secondStepIn(error),
       );
     }
     throw ApiException.notNull9;
+  }
+
+  static SecondStep? _secondStepIn(Json error) {
+    try {
+      return SecondStep.read(error['second_step']);
+    } on TypeError {
+      throw ApiException.notNull9;
+    }
   }
 
   static String? _idIn(Json error, String name) => switch (error[name]) {
@@ -223,6 +238,7 @@ class HttpNull9Api implements Null9Api {
   Future<SignedIn> signIn({
     required String username,
     required String password,
+    Proof? proof,
   }) => readAnswer(
     _ask(
       'POST',
@@ -230,6 +246,7 @@ class HttpNull9Api implements Null9Api {
       body: {
         'username': username,
         'password': password,
+        ...?proof?.toJson(),
         'device_name': _deviceName,
       },
     ),
@@ -291,17 +308,21 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<Account> setPicture(Uint8List picture) => readAnswer(() async {
+  Future<Account> setPicture(Uint8List picture) =>
+      readAnswer(_send('PUT', '/me/picture', picture), Account.fromJson);
+
+  /// Sends a small file as it is.
+  Future<Object?> _send(String method, String path, Uint8List file) async {
     final (status, text) = await _guard((request) async {
       final response = await request(
-        'PUT',
-        '/me/picture',
-        content: (size: picture.length, parts: Stream.value(picture)),
-      ).timeout(_longestPicture);
+        method,
+        path,
+        content: (size: file.length, parts: Stream.value(file)),
+      ).timeout(_longestSend);
       return (response.statusCode, await _read(response).timeout(timeout));
     });
     return _answer(status, text);
-  }(), Account.fromJson);
+  }
 
   @override
   Future<Account> removePicture() =>
@@ -326,12 +347,133 @@ class HttpNull9Api implements Null9Api {
       _ask('POST', '/me/delete', body: {'password': password});
 
   @override
+  Future<TwoFactorStatus> twoFactor() =>
+      readAnswer(_ask('GET', '/me/two-factor'), TwoFactorStatus.fromJson);
+
+  /// The body of a change to the second step.
+  static Json _proven(String password, Proof? proof) => {
+    'password': password,
+    ...?proof?.toJson(),
+  };
+
+  @override
+  Future<AuthenticatorKey> startTwoFactor(String password, {Proof? proof}) =>
+      readAnswer(
+        _ask('POST', '/me/two-factor', body: _proven(password, proof)),
+        AuthenticatorKey.fromJson,
+      );
+
+  @override
+  Future<List<String>> confirmTwoFactor(
+    String code, {
+    required bool signOutOthers,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/me/two-factor/confirm',
+      body: {'code': code, 'sign_out_others': signOutOthers},
+    ),
+    readRecoveryCodes,
+  );
+
+  @override
+  Future<List<String>> newRecoveryCodes(String password, {Proof? proof}) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/me/two-factor/recovery-codes',
+          body: _proven(password, proof),
+        ),
+        readRecoveryCodes,
+      );
+
+  @override
+  Future<void> turnOffTwoFactor(String password, {Proof? proof}) =>
+      _ask('POST', '/me/two-factor/off', body: _proven(password, proof));
+
+  @override
+  Future<void> removeAuthenticatorApp(String password, {Proof? proof}) =>
+      _ask('POST', '/me/two-factor/app/remove', body: _proven(password, proof));
+
+  @override
+  Future<KeyChallenge> startSecurityKey(String password, {Proof? proof}) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/me/two-factor/security-keys',
+          body: _proven(password, proof),
+        ),
+        KeyChallenge.fromJson,
+      );
+
+  @override
+  Future<List<String>> confirmSecurityKey(
+    KeyProof answer, {
+    required String name,
+    required bool signOutOthers,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/me/two-factor/security-keys/confirm',
+      body: {
+        'challenge_id': answer.challengeId,
+        'credential': answer.credential,
+        'name': name,
+        'sign_out_others': signOutOthers,
+      },
+    ),
+    readRecoveryCodes,
+  );
+
+  @override
+  Future<void> removeSecurityKey(
+    String keyId,
+    String password, {
+    Proof? proof,
+  }) => _ask(
+    'POST',
+    '/me/two-factor/security-keys/$keyId/remove',
+    body: _proven(password, proof),
+  );
+
+  @override
   Future<List<ServerSummary>> servers() =>
       readAnswers(_ask('GET', '/servers'), ServerSummary.fromJson);
 
   @override
   Future<ServerDetails> server(String serverId) =>
       readAnswer(_ask('GET', '/servers/$serverId'), ServerDetails.fromJson);
+
+  @override
+  Future<List<ServerTheme>?> serverThemes(String serverId) async {
+    try {
+      return await readAnswers(
+        _ask('GET', '/servers/$serverId/themes'),
+        ServerTheme.fromJson,
+      );
+    } on ApiException catch (error) {
+      if (error.problem == ApiProblem.notFound) return null;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ServerTheme> shareTheme(String serverId, Uint8List theme) =>
+      readAnswer(
+        _send('POST', '/servers/$serverId/themes', theme),
+        ServerTheme.fromJson,
+      );
+
+  @override
+  Future<Uint8List> readServerTheme(
+    String serverId,
+    String themeId, {
+    required int limit,
+  }) => _readAll('/servers/$serverId/themes/$themeId', limit);
+
+  @override
+  Future<void> removeServerTheme(String serverId, String themeId) =>
+      _ask('DELETE', '/servers/$serverId/themes/$themeId');
 
   @override
   Future<Set<String>> viewers(String channelId) => readAnswer(
@@ -403,6 +545,7 @@ class HttpNull9Api implements Null9Api {
     required ChannelKind kind,
     String? groupId,
     List<PermissionOverride> overrides = const [],
+    VoiceSound? sound,
     bool addsToGroup = false,
   }) => readAnswer(
     _ask(
@@ -414,6 +557,7 @@ class HttpNull9Api implements Null9Api {
         'group_id': ?groupId,
         if (overrides.isNotEmpty)
           'overrides': [for (final entry in overrides) entry.toJson()],
+        'sound': ?sound?.toJson(),
         // A server that can't do this refuses, so the channel is never too open.
         if (addsToGroup) 'follows_group': true,
       },
@@ -478,6 +622,34 @@ class HttpNull9Api implements Null9Api {
     ),
     ThreadPage.fromJson,
   );
+
+  @override
+  Future<StreamList> streams(String serverId, {int? before}) => readAnswer(
+    _ask(
+      'GET',
+      '/servers/$serverId/streams',
+      query: {if (before != null) 'before': '$before'},
+    ),
+    StreamList.fromJson,
+  );
+
+  @override
+  Future<StartedStream> startStream(
+    String channelId, {
+    required String title,
+    required String nonce,
+  }) => readAnswer(
+    _ask(
+      'POST',
+      '/channels/$channelId/streams',
+      body: {'title': title, 'nonce': nonce},
+    ),
+    StartedStream.fromJson,
+  );
+
+  @override
+  Future<void> endStream(String streamId) =>
+      _ask('POST', '/streams/$streamId/end');
 
   @override
   Future<void> follow(String rootId, {required bool isFollowing}) =>
@@ -611,6 +783,18 @@ class HttpNull9Api implements Null9Api {
   Future<Uint8List> readPicture(String pictureId) =>
       _readAll('/pictures/$pictureId', maxPictureBytes);
 
+  @override
+  Future<Account> setJoinSound(Uint8List sound) =>
+      readAnswer(_send('PUT', '/me/join-sound', sound), Account.fromJson);
+
+  @override
+  Future<Account> removeJoinSound() =>
+      readAnswer(_ask('DELETE', '/me/join-sound'), Account.fromJson);
+
+  @override
+  Future<Uint8List> readJoinSound(String soundId) =>
+      _readAll('/join-sounds/$soundId', maxJoinSoundBytes);
+
   Future<Uint8List> _readAll(String path, int limit) async {
     final bytes = BytesBuilder(copy: false);
     await _receive(path, (parts) async {
@@ -684,10 +868,37 @@ class HttpNull9Api implements Null9Api {
   );
 
   @override
-  Future<ShareGrant> shareInCall(String channelId) => readAnswer(
-    _ask('POST', '/channels/$channelId/share'),
+  Future<ShareGrant> shareInCall(String channelId, {bool withSound = false}) =>
+      readAnswer(
+        _ask(
+          'POST',
+          '/channels/$channelId/share',
+          query: withSound ? {'sound': 'true'} : null,
+        ),
+        ShareGrant.fromJson,
+      );
+
+  @override
+  Future<ShareGrant> watchCall(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/watch'),
     ShareGrant.fromJson,
   );
+
+  @override
+  Future<ShareGrant> speakToViewers(String channelId) => readAnswer(
+    _ask('POST', '/channels/$channelId/share-voice'),
+    ShareGrant.fromJson,
+  );
+
+  @override
+  Future<String> sessionId() async {
+    final all = await readAnswers(
+      _ask('GET', '/me/sessions'),
+      (json) => (id: json['id'] as String, isThis: json['current'] == true),
+    );
+    final here = all.where((one) => one.isThis).firstOrNull;
+    return here?.id ?? (throw ApiException.notNull9);
+  }
 
   @override
   Future<void> testUpload(
