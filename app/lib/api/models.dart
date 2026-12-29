@@ -170,6 +170,12 @@ class ServerDetails extends ServerSummary {
     return rows;
   }
 
+  /// The same without temporary channels, which take no part in the order and stay last.
+  List<ListRow> lastingRowsOf(ChannelKind kind, String? groupId) => [
+    for (final row in rowsOf(kind, groupId))
+      if (row is! Channel || row.temporary == null) row,
+  ];
+
   /// How many followed threads have unread replies, and unread mentions.
   final int unreadThreads;
   final int mentionedThreads;
@@ -252,6 +258,34 @@ class Group {
 
 enum ChannelKind { text, voice }
 
+/// What a channel has that goes away by itself, 5 minutes after the last person leaves.
+@immutable
+class Temporary {
+  const Temporary({this.madeBy, this.maxPeople});
+
+  Temporary.fromJson(Json json)
+    : madeBy = json['made_by'] as String?,
+      maxPeople = json['max_people'] as int?;
+
+  /// Null once they have deleted their account.
+  final String? madeBy;
+
+  /// Null without a limit.
+  final int? maxPeople;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Temporary &&
+      other.madeBy == madeBy &&
+      other.maxPeople == maxPeople;
+
+  @override
+  int get hashCode => Object.hash(madeBy, maxPeople);
+
+  @override
+  String toString() => 'Temporary($madeBy, $maxPeople)';
+}
+
 /// Something in the list of channels, below a heading.
 abstract interface class ListRow {
   String get id;
@@ -319,6 +353,7 @@ class Channel implements ListRow {
     this.groupId,
     this.position = 0,
     this.followsGroup = false,
+    this.temporary,
     this.isMutedHere = false,
     this.isTakenOut = false,
     this.readSeq = 0,
@@ -341,6 +376,10 @@ class Channel implements ListRow {
       groupId = json['group_id'] as String?,
       position = json['position'] as int? ?? 0,
       followsGroup = json['follows_group'] as bool,
+      temporary = switch (json['temporary']) {
+        final Json about => Temporary.fromJson(about),
+        _ => null,
+      },
       isMutedHere = json['muted'] as bool? ?? false,
       isTakenOut = json['removed'] as bool? ?? false,
       readSeq = json['read_seq'] as int,
@@ -371,6 +410,9 @@ class Channel implements ListRow {
   /// Whether it uses its group's permissions instead of its own.
   final bool followsGroup;
 
+  /// Null for a channel that stays.
+  final Temporary? temporary;
+
   /// Whether a moderator muted this person in calls here.
   final bool isMutedHere;
 
@@ -396,6 +438,7 @@ class Channel implements ListRow {
     groupId: groupId,
     position: position,
     followsGroup: followsGroup,
+    temporary: temporary,
     isMutedHere: isMutedHere,
     isTakenOut: isTakenOut,
     readSeq: readSeq ?? this.readSeq,
