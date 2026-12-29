@@ -443,6 +443,36 @@ void main() {
       expect(isEnabled(tester, 'Save'), isFalse);
     });
 
+    testDesktop('words typed while it saves stay', (tester) async {
+      await openEditor(tester);
+      it.api.holdMembers = Completer();
+      await tester.enterText(field('Display name'), 'Annie');
+      await tester.enterText(field('About you'), 'Hi');
+      await tester.pump();
+      await tester.tap(button('Save'));
+      await tester.pump();
+      await tester.enterText(field('About you'), 'Hi there');
+      it.api.holdMembers!.complete();
+      await tester.pumpAndSettle();
+      expect(it.session.account.about, 'Hi');
+      expect(find.text('Annie'), findsOneWidget);
+      expect(find.text('Hi there'), findsOneWidget);
+      expect(find.text('Saved'), findsNothing);
+      expect(isEnabled(tester, 'Save'), isTrue);
+    });
+
+    testDesktop('can be closed while it saves', (tester) async {
+      await openEditor(tester);
+      it.api.holdMembers = Completer();
+      await tester.enterText(field('Display name'), 'Annie');
+      await tester.pump();
+      await tester.tap(button('Save'));
+      await tester.pumpWidget(const SizedBox());
+      it.api.holdMembers!.complete();
+      await tester.pumpAndSettle();
+      expect(it.session.account.displayName, 'Annie');
+    });
+
     testDesktop('words stay when saving fails', (tester) async {
       await openEditor(tester);
       it.api.failure = ApiException.offline;
