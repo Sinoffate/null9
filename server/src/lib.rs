@@ -26,6 +26,8 @@ pub mod auth;
 mod away;
 mod batches;
 mod calls;
+mod certificates;
+mod challenges;
 mod channels;
 mod color;
 pub mod config;
@@ -69,6 +71,7 @@ mod threads;
 mod timeouts;
 pub mod two_factor;
 mod typing;
+mod updates;
 mod upload_test;
 mod version;
 mod voice;
@@ -105,6 +108,7 @@ pub struct Shared {
     talkers: watch::Sender<Arc<talking::Everywhere>>,
     voice_states: voice_state::Said,
     security_keys: security_keys::SecurityKeys,
+    certificates: certificates::Certificates,
     started: Instant,
 }
 
@@ -130,6 +134,7 @@ impl App {
             seats: temporary::Seats::default(),
             keys: keys::Calls::new(config.calls.as_ref().and_then(|calls| calls.signing_key)),
             security_keys: security_keys::SecurityKeys::new(config.domain.as_deref()),
+            certificates: certificates::Certificates::new(config.domain.as_deref()),
             config,
             limits: limits::Limits::default(),
             password_slots: Arc::new(Semaphore::new(4)),
@@ -193,6 +198,7 @@ fn router(app: App) -> Router {
     let api = Router::new()
         .route("/about", get(about::show))
         .route("/version", get(version::show))
+        .route("/version/update", post(updates::start))
         .route("/setup", post(setup::set_up))
         .route("/register", post(accounts::register))
         .route("/sign-in", post(accounts::sign_in))
@@ -211,6 +217,9 @@ fn router(app: App) -> Router {
         .route("/me/two-factor/security-keys", post(security_keys::start))
         .route("/me/two-factor/security-keys/confirm", post(security_keys::confirm))
         .route("/me/two-factor/security-keys/{key}/remove", post(security_keys::remove))
+        .route("/me/two-factor/certificates", post(certificates::start))
+        .route("/me/two-factor/certificates/confirm", post(certificates::confirm))
+        .route("/me/two-factor/certificates/{certificate}/remove", post(certificates::remove))
         .route("/me/sessions", get(accounts::sessions))
         .route("/me/sessions/{session}", delete(accounts::delete_session))
         .route("/me/notifications", get(notifications::get))

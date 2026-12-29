@@ -65,7 +65,9 @@ cd "$(dirname "$0")"
 umask 077
 is_new=true
 [ ! -s secrets/livekit-keys.yaml ] || is_new=false
-mkdir -p secrets files
+mkdir -p secrets files update/request update/status
+# The Null9 server looks through the first and reads the second, whoever made them.
+chmod 755 update update/status
 random() { od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; }
 # Keys are renamed once complete, so that a run cut short can't leave half of one behind.
 if [ ! -s secrets/livekit-keys.yaml ]; then
@@ -101,6 +103,7 @@ printf %s "${keys#*: }" > secrets/livekit-api-secret
 if [ "$(id -u)" -eq 0 ]; then
     chown 65532:65532 secrets/*
     chown -R 65532:65532 files
+    chown 65532:65532 update/request
 fi
 # The containers run as other users, and some systems make new files private.
 chmod a+r Caddyfile livekit.yaml database-setup.sh

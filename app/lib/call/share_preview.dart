@@ -17,7 +17,7 @@ class PreviewPicture {
   final Uint8List pixels;
 
   /// The largest that there is, as in the share part's `previews.rs`.
-  static const mostWidth = 960, mostHeight = 540;
+  static const mostWidth = 1920, mostHeight = 1080;
 }
 
 /// Shows the person what [screen] captures. It is silent, and nothing of it leaves the
@@ -66,7 +66,7 @@ class _CapturePreviewState extends State<CapturePreview> {
     final LocalVideoTrack track;
     try {
       track = await widget.open(
-        ScreenShareCaptureOptions(sourceId: widget.sourceId, maxFrameRate: 10),
+        ScreenShareCaptureOptions(sourceId: widget.sourceId, maxFrameRate: 30),
       );
     } catch (_) {
       if (mounted) setState(() => _hasFailed = true);
@@ -96,23 +96,37 @@ class _CapturePreviewState extends State<CapturePreview> {
 
 /// Shows the small pictures of the share part. It makes them only while someone listens.
 class PartPreview extends StatefulWidget {
-  const PartPreview({super.key, required this.pictures});
+  const PartPreview({super.key, required this.pictures, required this.onSize});
 
   final Stream<PreviewPicture> pictures;
+
+  /// Told how many pixels of the screen there are for them. Pictures of just that size are
+  /// sharp, because nothing scales them again.
+  final void Function(int width, int height) onSize;
 
   @override
   State<PartPreview> createState() => _PartPreviewState();
 }
 
 class _PartPreviewState extends State<PartPreview> {
-  late final StreamSubscription<PreviewPicture> _pictures;
+  StreamSubscription<PreviewPicture>? _pictures;
+  Size? _size;
+  Timer? _resizing;
   ui.Image? _shown;
   var _isDrawing = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _pictures = widget.pictures.listen(_draw);
+  void _fit(Size size) {
+    if (size == _size || size.isEmpty || !size.isFinite) return;
+    _size = size;
+    void tell() => widget.onSize(size.width.round(), size.height.round());
+    _resizing?.cancel();
+    if (_pictures == null) {
+      tell();
+      _pictures = widget.pictures.listen(_draw);
+    } else {
+      // Not for each step while someone drags the edge of a window.
+      _resizing = Timer(const Duration(milliseconds: 200), tell);
+    }
   }
 
   void _draw(PreviewPicture picture) {
@@ -136,20 +150,26 @@ class _PartPreviewState extends State<PartPreview> {
 
   @override
   void dispose() {
-    unawaited(_pictures.cancel());
+    _resizing?.cancel();
+    unawaited(_pictures?.cancel());
     _shown?.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => switch (_shown) {
-    final image? => SizedBox.expand(
-      child: RawImage(
-        image: image,
-        fit: BoxFit.contain,
-        filterQuality: FilterQuality.medium,
-      ),
-    ),
-    null => const SizedBox.shrink(),
-  };
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, space) {
+      _fit(space.biggest * MediaQuery.devicePixelRatioOf(context));
+      return switch (_shown) {
+        final image? => SizedBox.expand(
+          child: RawImage(
+            image: image,
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+          ),
+        ),
+        null => const SizedBox.expand(),
+      };
+    },
+  );
 }
