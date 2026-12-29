@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:null9/api/models.dart';
 import 'package:null9/call/call_service.dart';
 import 'package:null9/permissions/models.dart';
-import 'package:null9/permissions/person_menu.dart';
 
 import 'open_app.dart';
 
@@ -108,7 +107,8 @@ void main() {
   group('A moderator', () {
     testDesktop('mutes someone, and ends it', (tester) async {
       await join(tester);
-      expect(find.byType(PersonMenu), findsOneWidget, reason: 'Not for Ann');
+      expect(menu, findsOneWidget);
+      expect(find.byTooltip('Options for Ann'), findsNothing);
       await tapOn(tester, menu);
       await tapOn(tester, find.text('Mute for everyone'));
       expect(it.api.log, contains('set mute den tess'));
@@ -185,7 +185,7 @@ void main() {
     it.permissions.limits = const [CallLimit('vee', isTakenOut: true)];
     await join(tester);
     await tapOn(tester, menu);
-    expect(find.byType(MenuItemButton), findsOneWidget);
+    expect(find.byType(MenuItemButton), findsNothing);
     expect(find.text('Volume for you'), findsOneWidget);
     expect(find.text('Kept out or muted'), findsNothing);
   });

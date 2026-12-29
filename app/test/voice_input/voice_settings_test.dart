@@ -47,7 +47,26 @@ void main() {
     final saved = jsonEncode(const VoiceSettings().withTones(tones).toJson());
     final json = jsonDecode(saved) as Map<String, Object?>;
     expect(VoiceSettings.fromJson(json).tones, tones);
+    const off = ToneChoice(volume: 0);
+    final quiet = VoiceSettings.fromJson(
+      const VoiceSettings().withTones({
+        for (final tone in Tone.values) tone: off,
+      }).toJson(),
+    ).tones;
+    expect(quiet[Tone.arrive]!.volume, 0);
+    expect(quiet[Tone.join]!.volume, 0);
+    expect(quiet[Tone.unmute]!.volume, 0.1, reason: 'never silent');
     expect(VoiceSettings.fromJson({...json, 'tones': 7}).tones, isEmpty);
+  });
+
+  test('the volume of join sounds is kept, and damage gives the usual one', () {
+    double read(Object? saved) =>
+        VoiceSettings.fromJson({'joinSounds': saved}).joinSounds;
+    final json = const VoiceSettings().withJoinSounds(0).toJson();
+    expect(VoiceSettings.fromJson(json).joinSounds, 0);
+    for (final damaged in [null, 'x', -1, 2, double.nan]) {
+      expect(read(damaged), 0.5);
+    }
   });
 
   test(

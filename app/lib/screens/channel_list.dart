@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -11,19 +10,28 @@ import '../call/call_service.dart';
 import '../call/encryption_status.dart';
 import '../permissions/call_moderation.dart';
 import '../permissions/models.dart';
+import '../permissions/navigation.dart';
 import '../permissions/place_dialogs.dart';
 import '../permissions/ranks.dart';
 import '../permissions/server_settings.dart';
 import '../profiles/person_picture.dart';
+import '../state/call_volumes.dart';
+import '../state/closed.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'arrange_channels.dart';
+import 'caller_menu.dart';
 import 'channel_drag.dart';
 import 'channel_look.dart';
 import 'priority_parts.dart';
+import 'closed_sign.dart';
+import 'parts.dart' show flatIconButton, hasLargeText;
+import 'channel_settings.dart';
+import 'menu_gestures.dart';
 import 'server_dialogs.dart';
 import 'spacers.dart';
 import 'trust_sign.dart';
+import 'watch_parts.dart';
 
 /// Channels under one heading. New ones made there have its [kind] and [group].
 typedef ChannelSection = ({
@@ -64,16 +72,21 @@ class ChannelList extends StatefulWidget {
   const ChannelList({
     super.key,
     required this.session,
+    required this.volumes,
     required this.onSelected,
     required this.onShown,
     required this.onThreads,
+    required this.onStreams,
     required this.onSettings,
+    this.onBeside,
     this.onPeople,
     this.isInThreads = false,
+    this.isInStreams = false,
     this.showSelection = true,
   });
 
   final Session session;
+  final CallVolumes volumes;
 
   /// Called when a channel is clicked, which joins the call in a voice channel.
   final void Function(Channel channel) onSelected;
@@ -84,12 +97,19 @@ class ChannelList extends StatefulWidget {
   /// Opens the list of followed threads.
   final VoidCallback onThreads;
 
+  /// Opens the list of streams.
+  final VoidCallback onStreams;
+
   /// Opens the settings of the server.
   final VoidCallback onSettings;
+
+  /// Opens a channel beside the one on screen. Null where there is no room for two.
+  final void Function(Channel channel)? onBeside;
 
   /// Shows who is on the server. Null where another button does that.
   final VoidCallback? onPeople;
   final bool isInThreads;
+  final bool isInStreams;
   final bool showSelection;
 
   @override
@@ -195,6 +215,8 @@ class _ChannelListState extends State<ChannelList> {
     final isInCall = channel.id == session.callChannel?.id;
     final state = session.calls.state.value;
     return _CallerRow(
+      session: session,
+      volumes: widget.volumes,
       id: id,
       name: name,
       colour: context.palette.roleOnList(session.colourRoleOf(id)?.color),
@@ -205,6 +227,8 @@ class _ChannelListState extends State<ChannelList> {
           id != session.account.id &&
           state.isPriorityHeard &&
           !caller.isPriority,
+      isTalking: session.isTalkingIn(channel.id, id),
+      closed: session.closedIn(channel.id, id),
       sign: _signOf(channel, id),
     );
   }
@@ -212,6 +236,7 @@ class _ChannelListState extends State<ChannelList> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final isTouch = Theme.of(context).platform == TargetPlatform.android;
     final server = session.server;
     if (server == null) {
       return Center(
@@ -305,16 +330,23 @@ class _ChannelListState extends State<ChannelList> {
       Group? group,
     ) => [
       if (channel.may('manage_channels')) ...[
+        (
+          'Settings for ${channel.name}',
+          () => unawaited(
+            showChannelSettings(
+              context,
+              session,
+              channel,
+              open: ServerNavigation.of(context),
+            ),
+          ),
+        ),
         ...arrangers(Place.channel(channel.id), channel.name),
         if (server.groups.isNotEmpty)
           (
             'Move ${channel.name} to a group',
             () => _arrange((it) => it.chooseGroup(channel)),
           ),
-        (
-          'Change the look of ${channel.name}',
-          () => unawaited(showChannelLook(context, session, channel)),
-        ),
       ],
       ...makers(group),
       if (maySpace(group))
@@ -382,7 +414,7 @@ class _ChannelListState extends State<ChannelList> {
           CustomSemanticsAction(label: text): action,
       },
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 18, 12, 6),
+        padding: EdgeInsets.fromLTRB(12, palette.headingTop, 12, 4),
         child: Text(
           text,
           style: TextStyle(fontSize: 14, color: palette.listMuted),
@@ -407,6 +439,7 @@ class _ChannelListState extends State<ChannelList> {
                 isSelected:
                     widget.showSelection &&
                     !widget.isInThreads &&
+                    !widget.isInStreams &&
                     channel.id == session.channel?.id,
                 isInCall: channel.id == session.callChannel?.id,
                 isJoining: session.isJoining(channel),
@@ -414,6 +447,11 @@ class _ChannelListState extends State<ChannelList> {
                 moves: session.callChannel != null,
                 onTap: () => widget.onSelected(channel),
                 onShown: () => widget.onShown(channel),
+                onBeside: switch (widget.onBeside) {
+                  final onBeside? when channel.id != session.channel?.id =>
+                    () => onBeside(channel),
+                  _ => null,
+                },
                 actions: channelActions(channel, group),
                 deleter: channel.may('manage_channels')
                     ? deleter(Place.channel(channel.id), channel.name)
@@ -421,9 +459,11 @@ class _ChannelListState extends State<ChannelList> {
               ),
               for (final (id, name, caller) in _callersOf(channel))
                 ListenableBuilder(
+                  // An open menu stays with its person when others come and go.
+                  key: ValueKey(id),
                   listenable: Listenable.merge([
                     session.codeChecks,
-                    session.calls.state,
+                    session.talking,
                   ]),
                   builder: (context, _) =>
                       _callerRow(context, channel, id, name, caller),
@@ -515,12 +555,13 @@ class _ChannelListState extends State<ChannelList> {
                 children: [
                   Expanded(child: heading(title, first, group)),
                   Padding(
-                    padding: const EdgeInsets.only(top: 10),
+                    padding: EdgeInsets.only(top: palette.headingTop - 6),
                     child: IconButton(
                       tooltip: group == null
                           ? maker('', kind, null).$1
                           : 'Make a channel in $title',
                       color: palette.listText,
+                      style: isTouch ? null : flatIconButton,
                       focusNode: group == null
                           ? null
                           : _focusOf(Place.group(group.id)),
@@ -552,7 +593,29 @@ class _ChannelListState extends State<ChannelList> {
     final list = ListView(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       children: [
-        const SizedBox(height: 12),
+        SizedBox(height: palette.headingTop / 2),
+        // An older server has none.
+        if (session.streams.of(server.id) case StreamList(:final running))
+          ListButton(
+            icon: Icons.podcasts,
+            text: 'Streams',
+            label: [
+              'Streams',
+              if (running.isNotEmpty) '${running.length} live',
+            ].join(', '),
+            isBold: widget.isInStreams || running.isNotEmpty,
+            isSelected: widget.isInStreams,
+            colour: widget.isInStreams || running.isNotEmpty
+                ? palette.listText
+                : palette.listMuted,
+            trailing: running.isEmpty
+                ? null
+                : Text(
+                    '${running.length} live',
+                    style: TextStyle(fontSize: 13, color: palette.listMuted),
+                  ),
+            onTap: widget.onStreams,
+          ),
         ListButton(
           icon: Icons.forum_outlined,
           text: 'Threads',
@@ -591,7 +654,7 @@ class _ChannelListState extends State<ChannelList> {
             onTap: onPeople,
           ),
         ...channelSections(server).expand(section),
-        const SizedBox(height: 18),
+        SizedBox(height: palette.headingTop),
         if (session.serverPlaces.isNotEmpty)
           ListButton(
             icon: Icons.settings_outlined,
@@ -639,6 +702,7 @@ class _ChannelRow extends StatelessWidget {
     required this.moves,
     required this.onTap,
     required this.onShown,
+    required this.onBeside,
     required this.actions,
     this.deleter,
     this.focusNode,
@@ -654,6 +718,7 @@ class _ChannelRow extends StatelessWidget {
   final bool moves;
   final VoidCallback onTap;
   final VoidCallback onShown;
+  final VoidCallback? onBeside;
 
   /// What someone who manages channels can do here.
   final List<(String, VoidCallback)> actions;
@@ -696,7 +761,12 @@ class _ChannelRow extends StatelessWidget {
                 : moves
                 ? 'Move to'
                 : 'Join'} ${channel.name}',
-      menu: [if (joins) ('Open without joining', onShown), ...actions],
+      menu: [
+        if (joins) ('Open without joining', onShown),
+        if (onBeside case final onBeside?)
+          ('Open beside the open channel', onBeside),
+        ...actions,
+      ],
       deleter: deleter,
       focusNode: focusNode,
       onTap: onTap,
@@ -784,15 +854,21 @@ typedef _CallerSign = ({DeviceTrust? trust, bool isBlocked, String words});
 /// Someone in the call in a voice channel.
 class _CallerRow extends StatelessWidget {
   const _CallerRow({
+    required this.session,
+    required this.volumes,
     required this.id,
     required this.name,
     required this.colour,
     required this.caller,
     required this.channel,
     this.isQuieter = false,
+    required this.isTalking,
+    required this.closed,
     this.sign,
   });
 
+  final Session session;
+  final CallVolumes volumes;
   final String id;
   final String name;
 
@@ -800,6 +876,10 @@ class _CallerRow extends StatelessWidget {
   final Color? colour;
   final Caller caller;
   final Channel channel;
+  final bool isTalking;
+
+  /// By themselves.
+  final Closed closed;
 
   /// While a priority speaker talks, on this device.
   final bool isQuieter;
@@ -808,30 +888,66 @@ class _CallerRow extends StatelessWidget {
   final _CallerSign? sign;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => id == session.account.id
+      ? _row(context)
+      : CallerMenu(
+          session: session,
+          userId: id,
+          channel: channel,
+          volumes: volumes,
+          child: Builder(
+            builder: (context) =>
+                _row(context, onOpen: MenuController.maybeOf(context)?.open),
+          ),
+        );
+
+  /// [onOpen] opens their menu for people who can't point at anything.
+  Widget _row(BuildContext context, {VoidCallback? onOpen}) {
     final palette = context.palette;
     final isLeaving = caller.isBeingRemoved && CallLimits.isFor(channel);
-    Widget sign(IconData icon) =>
-        Icon(icon, size: 16, color: palette.listMuted);
-    return Semantics(
+    final about = Semantics(
       container: true,
       label: [
         name,
         'in ${channel.name}',
         if (caller.isPriority) 'priority speaker',
         if (isQuieter) 'quieter for now',
-        ?this.sign?.words,
+        if (isTalking) 'talking',
+        ?sign?.words,
         if (caller.isSharing) 'sharing a screen',
-        if (caller.isMuted) 'muted by a moderator',
+        ?switch (closed) {
+          Closed.everything when caller.isMuted =>
+            'muted by a moderator and deafened',
+          _ when caller.isMuted => 'muted by a moderator',
+          Closed.everything => 'muted and deafened',
+          Closed.microphone => 'muted',
+          Closed.nothing => null,
+        },
         if (isLeaving) 'not yet removed',
       ].join(', '),
+      customSemanticsActions: {
+        CustomSemanticsAction(label: 'Options for $name'): ?onOpen,
+      },
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(38, 3, 12, 3),
+        padding: const EdgeInsets.fromLTRB(35, 0, 8, 0),
         child: Row(
-          spacing: 8,
+          spacing: 5,
           children: [
-            PersonPicture(id: id, name: name, size: 22),
+            // The ring takes its room all the time, so that nothing moves.
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border.all(
+                  width: 2,
+                  color: isTalking ? palette.listAccent : Colors.transparent,
+                ),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(3),
+                child: PersonPicture(id: id, name: name, size: 22),
+              ),
+            ),
             Expanded(
               child: Row(
                 spacing: 6,
@@ -846,8 +962,7 @@ class _CallerRow extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (this.sign
-                      case (:final trust, :final isBlocked, :final words)?)
+                  if (sign case (:final trust, :final isBlocked, :final words)?)
                     if (trust == null && !isBlocked)
                       // It gives way to what stands at the end of the row.
                       Flexible(
@@ -881,11 +996,38 @@ class _CallerRow extends StatelessWidget {
                 'Quieter',
                 style: TextStyle(fontSize: 13, color: palette.listMuted),
               ),
-            if (caller.isSharing) sign(Icons.screen_share_outlined),
-            if (caller.isMuted) sign(Icons.mic_off_outlined),
+            ...closedSigns(
+              closed,
+              isMutedByModerator: caller.isMuted,
+              colour: palette.listMuted,
+              moderatorColour: palette.listDanger,
+            ),
           ],
         ),
       ),
+    );
+    final watch = WatchButton(
+      session: session,
+      channelId: channel.id,
+      userId: id,
+      place: SignPlace.list,
+    );
+    // Large text leaves no room for the name beside it.
+    if (hasLargeText(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          about,
+          Padding(padding: const EdgeInsets.only(left: 35), child: watch),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: about),
+        watch,
+        const SizedBox(width: 12),
+      ],
     );
   }
 }
@@ -966,25 +1108,9 @@ class ActionMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (actions.isEmpty) return builder(context);
-    final child = GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      // The things that can be pressed have their own ways in.
-      excludeFromSemantics: true,
-      onSecondaryTapUp: (details) => _openAt(context, details.globalPosition),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        excludeFromSemantics: true,
-        // A mouse that waits before it drags opens nothing. It has a right button.
-        supportedDevices: {
-          for (final kind in PointerDeviceKind.values)
-            if (kind != PointerDeviceKind.mouse) kind,
-        },
-        onLongPressStart: (details) {
-          unawaited(Feedback.forLongPress(context));
-          unawaited(_openAt(context, details.globalPosition));
-        },
-        child: builder(context),
-      ),
+    final child = MenuGestures(
+      onOpen: (position) => _openAt(context, position),
+      child: builder(context),
     );
     if (!hasKeys) return child;
     return CallbackShortcuts(

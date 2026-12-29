@@ -21,6 +21,11 @@ pub enum Error {
         role_id: Option<Uuid>,
         user_id: Option<Uuid>,
     },
+    /// The password was right, but the account also asks for a second step. Says which kinds
+    /// it has.
+    TwoFactorNeeded(serde_json::Value),
+    TwoFactorWrong,
+    SecurityKeyWrong,
     /// Also used for things the caller may not know exist.
     NotFound,
     Conflict(&'static str),
@@ -37,6 +42,7 @@ pub fn invalid<T>(message: impl Into<String>) -> Result<T> {
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let mut about = (None, None);
+        let mut second_step = None;
         let (status, code, message) = match self {
             Error::Invalid(m) => (StatusCode::BAD_REQUEST, "invalid", m),
             Error::Unauthorized(m) => (StatusCode::UNAUTHORIZED, "unauthorized", m.into()),
@@ -45,6 +51,27 @@ impl IntoResponse for Error {
                 about = (role_id, user_id);
                 (StatusCode::FORBIDDEN, "forbidden", message.into())
             }
+            Error::TwoFactorNeeded(kinds) => {
+                second_step = Some(kinds);
+                (
+                    StatusCode::FORBIDDEN,
+                    "two_factor_needed",
+                    // Shown by apps from before this existed.
+                    "This account also needs a security key or a code. If you can't use yours \
+                     here, update Null9."
+                        .into(),
+                )
+            }
+            Error::TwoFactorWrong => (
+                StatusCode::FORBIDDEN,
+                "two_factor_wrong",
+                "That code is not right, or it was already used.".into(),
+            ),
+            Error::SecurityKeyWrong => (
+                StatusCode::FORBIDDEN,
+                "security_key_wrong",
+                "That security key was not accepted. Try again.".into(),
+            ),
             Error::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found.".into()),
             Error::Conflict(m) => (StatusCode::CONFLICT, "conflict", m.into()),
             Error::Gone(m) => (StatusCode::GONE, "gone", m.into()),
@@ -68,6 +95,9 @@ impl IntoResponse for Error {
             if let Some(id) = id {
                 body["error"][name] = json!(id);
             }
+        }
+        if let Some(kinds) = second_step {
+            body["error"]["second_step"] = kinds;
         }
         (status, Json(body)).into_response()
     }

@@ -3,6 +3,9 @@ name: Share part
 on:
   pull_request:
     paths: &paths
+      - "app/native/hdr_share/**"
+      - "app/native/hw_share/**"
+      - "app/native/share_sound/**"
       - "app/share_part/**"
       - ".github/workflows/share-part.yml"
   push:
@@ -51,8 +54,47 @@ jobs:
         run: python3 -I prepare_kit.py
       - name: Check for mistakes
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Start a sound server
+        run: |
+          sudo apt-get install --yes --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=test
       - name: Test
         run: cargo test --locked
+
+  windows:
+    name: Share part tests on Windows
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: app/share_part
+    env:
+      LIVEKIT_VERSION: 1.14.1
+      LIVEKIT_SHA256: e97e314cde8907ed0a99aebca43f569f9e1ddb0a04e995c37bd04c4acf202734
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get the media server
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o livekit.zip "https://github.com/livekit/livekit/releases/download/v$LIVEKIT_VERSION/livekit_${LIVEKIT_VERSION}_windows_amd64.zip"
+          echo "$LIVEKIT_SHA256  livekit.zip" | sha256sum --check
+          # The Windows machine has no unzip.
+          cmake -E tar xf livekit.zip livekit-server.exe
+          echo "LIVEKIT_SERVER=$(cygpath -m "$PWD/livekit-server.exe")" >> "$GITHUB_ENV"
+      - name: Install Rust
+        run: rustup toolchain install
+      - name: Get the patched kit and WebRTC
+        run: python3 -I prepare_kit.py
+      - name: Check for mistakes
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # A test that hangs would otherwise use up all of the time above.
+      - name: Test
+        timeout-minutes: 20
+        run: cargo test --locked --no-fail-fast --features test_encoder
 
   dependencies:
     name: Share part dependencies

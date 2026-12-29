@@ -16,3 +16,7 @@ decision, and what follows from it.
 | [0006](0006-signed-updates.md) | Sign every release, and let the app install updates | Accepted |
 | [0007](0007-deleted-accounts-leave-no-stand-in.md) | Leave no stand-in for a deleted account | Accepted |
 | [0008](0008-saved-device-key-and-person-code.md) | Fix the saved device key and the person code | Proposed |
+| [0009](0009-test-versions.md) | Publish test versions that people get in the app | Accepted |
+| [0010](0010-second-step-at-sign-in.md) | Offer codes from any authenticator app as a second step | Proposed |
+| [0011](0011-own-build-of-the-media-library.md) | Build the media library ourselves, and decode in a program without keys | Accepted |
+| [0013](0013-security-keys-at-sign-in.md) | Take security keys as a second step, bound to the server's name | Proposed |

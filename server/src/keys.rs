@@ -25,10 +25,10 @@ use uuid::Uuid;
 
 use self::{
     call::{Call, Device, Saved},
-    watch::{Answer, Watching},
+    watch::{Answer, Start, Watching},
     whisper::{Answers, Question, Whispers},
     wire::{
-        Ask, Bytes, Code, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp, WatchSay,
+        Ask, Code, FromApp, Reason, Say, ToApp, WatchAsk, WatchEnd, WatchFromApp, WatchSay,
         WatchToApp, WhisperAsk, WhisperEnd, WhisperFromApp, WhisperSay, WhisperToApp,
     },
 };
@@ -38,9 +38,10 @@ use crate::{
     error::{Error, Result},
     limits::Limits,
     permissions::Permissions,
+    streams,
 };
 
-pub use self::group::ServerKey;
+pub use self::{group::ServerKey, wire::Bytes};
 
 /// Messages that may wait for one slow app before it has to connect again.
 const QUEUE: usize = 256;
@@ -129,6 +130,27 @@ impl Calls {
     pub fn is_sharer(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
         let device = Device { user, session };
         self.watching.as_ref().is_some_and(|all| lock(all).is_sharer(device, channel_id))
+    }
+
+    /// True while this device shares a stream here that does not need the call.
+    pub fn streams(&self, (user, session): (Uuid, Uuid), channel_id: Uuid) -> bool {
+        let device = Device { user, session };
+        self.watching.as_ref().is_some_and(|all| lock(all).streams(device, channel_id))
+    }
+
+    /// The channel, stream, user and watch group of every stream.
+    pub fn running_streams(&self) -> Vec<(Uuid, Uuid, Uuid, Uuid)> {
+        self.watching.as_ref().map(|all| lock(all).running()).unwrap_or_default()
+    }
+
+    /// Ends what is shared of these streams.
+    pub fn end_streams(&self, ids: &[Uuid]) {
+        self.watch(|all| all.end_streams(ids));
+    }
+
+    /// What apps check the server's signatures with.
+    pub fn server_key(&self) -> Option<Bytes> {
+        self.server.as_ref().map(|server| server.public().to_vec().into())
     }
 
     /// The channel, user and watch group of everyone who shares a screen.
@@ -381,14 +403,25 @@ async fn handle_watch(app: &App, line: &Line, message: WatchFromApp) -> Result<(
     }
     let keys = &app.keys;
     let done = match ask {
-        WatchAsk::WatchStart { channel_id, group_info, without } => {
+        WatchAsk::WatchStart { channel_id, group_info, without, stream_id, outside } => {
             let rights = find_rights(app, channel_id, &[device]).await.map_err(unavailable)?;
             let own = rights.and_then(|rights| rights.of(device));
             if !own.is_some_and(|own| own.contains(Permissions::SHARE_IN_CALL)) {
                 return Err(Code::Forbidden);
             }
-            let about = (group_id, channel_id);
-            keys.watch(|all| all.start(from, device, about, &group_info, without, now))
+            if outside && stream_id.is_none() {
+                return Err(Code::Invalid);
+            }
+            if let Some(id) = stream_id
+                && !streams::is_running(&app.db, id, (device.user, device.session), channel_id)
+                    .await
+                    .map_err(unavailable)?
+            {
+                return Err(Code::Forbidden);
+            }
+            let info = &group_info;
+            let new = Start { group_id, channel_id, info, taken_out: without, stream_id, outside };
+            keys.watch(|all| all.start(from, device, new, now))
         }
         WatchAsk::WatchAsk { key_package } => {
             return ask_to_watch(app, line, group_id, key_package).await;
@@ -831,6 +864,8 @@ mod tests {
             files: None,
             about: Default::default(),
             setup_code: None,
+            two_factor_key: None,
+            domain: None,
         };
         let app = App::new(db, config);
         let (mut line, mut answers) = app.keys.connect(Uuid::now_v7(), Uuid::now_v7());

@@ -1,3 +1,7 @@
 # The copy that prepare_kit.py checked, so that the build downloads nothing unchecked.
 [env]
 LK_CUSTOM_WEBRTC = { value = "kit/webrtc", relative = true }
+
+# As the WebRTC library for Windows was built.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -618,8 +618,7 @@ void main() {
 
   group('verified people', () {
     Future<void> openPage(WidgetTester tester) async {
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tapOn(tester, find.text('Verified people').first);
     }
 
@@ -684,8 +683,7 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await open(tester, size: const Size(390, 844));
       await verified('vee', 'Vee', 'v1');
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tester.ensureVisible(find.text('Verified people'));
       await tester.pumpAndSettle();
       await tapOn(tester, find.text('Verified people'));
@@ -744,8 +742,7 @@ void main() {
       expect(known.leftBehind, isEmpty);
       expect(known.kept.single.username, 'rin');
 
-      await tapOn(tester, find.byTooltip('You'));
-      await tapOn(tester, find.text('Settings'));
+      await tapOn(tester, find.byTooltip('Null9 settings'));
       await tapOn(tester, find.text('Verified people').first);
       expect(words('1 list from another account'), findsOneWidget);
       await tapOn(tester, button('Delete'));

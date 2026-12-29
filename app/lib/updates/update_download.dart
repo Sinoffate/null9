@@ -16,10 +16,12 @@ class UpdateException implements Exception {
   final String message;
 }
 
-/// Answers whether one of the keys that came with the app signed [list].
+/// Answers whether one of the keys that came with the app signed [list]. The keys for
+/// test versions count for nothing else, and the others not for test versions.
 typedef SignatureCheck = Future<bool> Function({
   required Uint8List list,
   required String signature,
+  required bool isTest,
 });
 
 /// A downloaded file that passed every check.
@@ -119,14 +121,23 @@ class UpdateDownload {
   /// Fetches the newest of [releases] that is newer than [installed] and signed
   /// with a key this app knows. An app that missed the release which replaced a
   /// key finds that release first, and can go on from there.
+  ///
+  /// With [backTo], for someone who leaves the test versions, stable versions from that
+  /// one on count too, even if [installed] is newer.
   Future<CheckedUpdate> fetch(
     List<AppVersion> releases, {
     required AppVersion installed,
+    AppVersion? backTo,
     void Function(double part)? onProgress,
   }) async {
     final newer = [
       for (final version in releases)
-        if (version.compareTo(installed) > 0) version,
+        if (version.compareTo(installed) > 0 ||
+            backTo != null &&
+                installed.isTest &&
+                !version.isTest &&
+                version.compareTo(backTo) >= 0)
+          version,
     ]..sort((a, b) => b.compareTo(a));
     if (newer.isEmpty) {
       throw const UpdateException('No newer version is out.');
@@ -169,7 +180,11 @@ class UpdateDownload {
     );
     if (list == null || signature == null) return null;
     try {
-      if (!await isSigned(list: list, signature: utf8.decode(signature))) {
+      if (!await isSigned(
+        list: list,
+        signature: utf8.decode(signature),
+        isTest: version.isTest,
+      )) {
         return null;
       }
       return UpdateFile.parse(

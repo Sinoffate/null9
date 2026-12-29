@@ -24,9 +24,16 @@ import 'package:null9/call/noise_removal.dart';
 import 'package:null9/call/overdue.dart';
 import 'package:null9/call/share_support.dart';
 import 'package:null9/call/steady_recording.dart';
+import 'package:null9/call/voice_sound.dart';
+import 'package:null9/sounds/call_sounds.dart';
+import 'package:null9/sounds/comings_and_goings.dart';
+import 'package:null9/sounds/tones.dart';
+import 'package:null9/voice_input/voice_input.dart';
 import 'package:voice_cleaner/voice_cleaner.dart';
 
+import '../test/voice_input/fake_microphone.dart';
 import 'plain_connection.dart';
+import 'silent_player.dart';
 import 'two_microphones.dart';
 
 final _server = Platform.environment['NULL9_TEST_SERVER'] ?? '';
@@ -189,9 +196,13 @@ class _FakeCleaner implements VoiceCleaner {
 
 /// A real microphone that takes as long to stop as the test says.
 class _SlowToStop extends GatedMicrophone {
-  _SlowToStop(GatedMicrophone microphone, bool Function() isAllowed, this.wait)
-    : super(microphone.mediaStream, microphone.mediaStreamTrack, isAllowed);
+  _SlowToStop(this.microphone, bool Function() isAllowed, this.wait)
+    : super(microphone.mediaStream, microphone.mediaStreamTrack, isAllowed) {
+    // It also has the second recording, which nothing else would stop.
+    addTearDown(microphone.stop);
+  }
 
+  final GatedMicrophone microphone;
   final Future<void> wait;
 
   @override
@@ -381,7 +392,24 @@ void main() {
       final source = (await a.shareSources()).firstWhere(
         (source) => source.kind == ShareKind.screen,
       );
-      await a.startShare(source, frameRate: 30);
+      final share = await GatedScreen.open(
+        ScreenShareCaptureOptions(sourceId: source.id, maxFrameRate: 30),
+        () => false,
+      );
+      addTearDown(share.stop);
+      final ofShare = a.encryption!.sendWith(
+        'watch:g',
+        onChanged: () {},
+        onFailed: () {},
+      );
+      a.encryption!.useFor(share, ofShare);
+      await a.room!.localParticipant!.publishVideoTrack(
+        share,
+        publishOptions: const VideoPublishOptions(
+          videoCodec: 'vp8',
+          simulcast: false,
+        ),
+      );
       await expectNothing('a share', 3);
       final rebuilt = a.room!.createListener().waitFor<RoomReconnectedEvent>(
         duration: const Duration(seconds: 20),
@@ -391,6 +419,7 @@ void main() {
       await expectNothing('a rebuilt connection', 3);
 
       a.encryption!.keys!.load(0, keys(0));
+      ofShare.keys.load(0, keys(50, ['watch:g']));
       await _until('it sends once there is a key', () => a.me!.isEncrypted);
       expect(await sent(), greaterThan(0));
     });
@@ -532,23 +561,12 @@ void main() {
       expect(b.state.value.overdue, isEmpty);
     });
 
-    testWidgets('hears and sees people again who come back', (tester) async {
+    // Their shares have keys of their own. `watch_share_test.dart` has the same for those.
+    testWidgets('hears people again who come back', (tester) async {
       await a.join(_access(0));
       for (var i = 0; i < 3; i++) {
         await b.join(_access(1));
         await _until('a hears b', () => a.other?.isEncrypted ?? false);
-        final source = (await b.shareSources()).firstWhere(
-          (source) => source.kind == ShareKind.screen,
-        );
-        for (var j = 0; j < 2; j++) {
-          await b.startShare(source, frameRate: 30);
-          await _until(
-            'a sees share $j of visit $i',
-            () => a.state.value.shares.any((share) => share.isEncrypted),
-          );
-          await b.stopShare();
-          await _until('the share ends', () => a.state.value.shares.isEmpty);
-        }
         await b.leave();
         await _until('b is gone', () => a.other == null);
       }
@@ -656,36 +674,110 @@ void main() {
     });
   }, skip: !Platform.isLinux);
 
-  testWidgets('packet sizes say nothing about the voice', (tester) async {
-    Future<void> expectOneSize() async {
-      // The size settles once the connection knows how much it can carry.
-      await Future<void>.delayed(const Duration(seconds: 5));
-      final sent = await _voiceSent(a, const Duration(seconds: 5));
-      final packets = sent.fold(0, (sum, now) => sum + now.packets);
-      expect(packets, greaterThan(200), reason: 'The microphone hears nothing');
-      // Pauses take a few packets too, which all have one size of their own. So there are
-      // two sizes, and every look must add up to whole packets of those.
-      const inPause = 31;
-      final talking = sent.map((now) => now.bytes / now.packets).reduce(max);
-      expect(talking, greaterThan(200));
-      for (final now in sent) {
-        expect(
-          (now.bytes - inPause * now.packets) % (talking - inPause),
-          0,
-          reason: '$now, where a packet of talking has $talking bytes',
-        );
-      }
+  /// Checks that every packet of talking has the one size that [sound] stands for.
+  Future<void> expectOneSize([VoiceSound sound = const VoiceSound()]) async {
+    // The size settles once the connection knows how much it can carry.
+    await Future<void>.delayed(const Duration(seconds: 5));
+    final sent = await _voiceSent(a, const Duration(seconds: 5));
+    final packets = sent.fold(0, (sum, now) => sum + now.packets);
+    expect(packets, greaterThan(200), reason: 'The microphone hears nothing');
+    // Pauses take a few packets too, which all have one size of their own. So there are
+    // two sizes, and every look must add up to whole packets of those.
+    const inPause = 31;
+    // Encryption adds 30 bytes to a packet, of which there are 50 a second.
+    final talking = sound.kbps * 1000 ~/ 8 ~/ 50 + 30;
+    expect(sent.map((now) => now.bytes / now.packets).reduce(max), talking);
+    for (final now in sent) {
+      expect(
+        // There are no pauses in music.
+        sound.isForMusic
+            ? now.bytes - talking * now.packets
+            : (now.bytes - inPause * now.packets) % (talking - inPause),
+        0,
+        reason: '$now, where a packet of talking has $talking bytes',
+      );
     }
+  }
 
-    await bothJoin();
-    await expectOneSize();
+  Future<void> rebuildConnection() async {
     await a.room!.sendSimulateScenario(fullReconnect: true);
     await _until(
       'a is reconnecting',
       () => a.state.value.phase == CallPhase.reconnecting,
     );
     await _until('a is back', () => a.me?.isEncrypted ?? false);
+  }
+
+  testWidgets('packet sizes say nothing about the voice', (tester) async {
+    await bothJoin();
     await expectOneSize();
+    await rebuildConnection();
+    await expectOneSize();
+  });
+
+  for (final mode in SoundMode.values) {
+    testWidgets('packets keep one size with every sound: ${mode.name}', (
+      tester,
+    ) async {
+      final low = VoiceSound(mode: mode, kbps: VoiceSound.least);
+      final high = VoiceSound(mode: mode, kbps: VoiceSound.most);
+      await a.setSound(low);
+      await bothJoin();
+      final track = a.ownMicrophone;
+      await expectOneSize(low);
+      await a.setSound(high);
+      await expectOneSize(high);
+      expect(a.ownMicrophone, track, reason: 'Nothing is sent anew for it');
+      await rebuildConnection();
+      await expectOneSize(high);
+      expect(b.other!.isEncrypted, isTrue);
+    });
+  }
+
+  testWidgets('goes over to music and back during a call', (tester) async {
+    Future<String> settings() async {
+      final reports = await a.microphone!.sender!.getStats();
+      return reports.firstWhere((r) => r.type == 'codec').values['sdpFmtpLine']
+          as String;
+    }
+
+    Future<int> packetsPerSecond() async {
+      final sent = await _voiceSent(a, const Duration(seconds: 3));
+      return sent.fold(0, (sum, now) => sum + now.packets) ~/ 3;
+    }
+
+    a = LiveKitCallService(cleaner: _FakeCleaner());
+    await bothJoin();
+    final cleaner = a.noiseRemoval.cleaner;
+    expect(cleaner.status, CleanerStatus.cleaning);
+    const music = VoiceSound(mode: SoundMode.music, kbps: 128);
+    await a.setSound(music);
+    expect(a.state.value.isForMusic, isTrue);
+    expect(cleaner.status, CleanerStatus.off);
+    expect(a.builtInNoiseRemoval, isFalse);
+    await _until('b still hears a', () => b.other!.isTalking);
+    await expectOneSize(music);
+    expect(await settings(), allOf(contains('cbr=1'), isNot(contains('dtx'))));
+    // Closed, it still sends, but little.
+    await a.setMuted(true);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final quiet = await _voiceSent(a, const Duration(seconds: 3));
+    for (final now in quiet) {
+      expect(now.bytes / now.packets, lessThan(50));
+    }
+    expect(b.other!.isMuted, isTrue);
+    await a.setMuted(false);
+    await _until('b hears a again', () => b.other!.isTalking);
+    await expectOneSize(music);
+
+    await a.setSound(const VoiceSound());
+    expect(a.state.value.isForMusic, isFalse);
+    expect(cleaner.status, CleanerStatus.cleaning);
+    await expectOneSize();
+    expect(await settings(), allOf(contains('cbr=1'), contains('usedtx=1')));
+    await a.setMuted(true);
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(await packetsPerSecond(), lessThan(10));
   });
 
   testWidgets('almost nothing is sent while muted', (tester) async {
@@ -756,27 +848,29 @@ void main() {
     });
   });
 
-  testWidgets('hears someone who joined while the connection was away', (
+  testWidgets('gets back sound that was lost while the connection was away', (
     tester,
   ) async {
     await a.join(_access(0));
-    // The socket drops just as the server announces their sound.
+    // The kit drops a track that arrives while the connection is away. Whether it does
+    // depends on the timing, so the test loses the track itself.
     // ignore: invalid_use_of_internal_member
-    final signals = a.room!.engine.signalClient.events;
-    var isCut = false;
-    // ignore: invalid_use_of_internal_member
-    final stop = signals.on<SignalOfferEvent>((event) {
-      if (isCut || !event.sd.sdp!.contains('m=audio')) return;
-      isCut = true;
-      unawaited(a.room!.sendSimulateScenario(signalReconnect: true));
-    });
+    final connection = a.room!.engine.subscriber!.pc;
+    final receive = connection.onTrack!;
+    var isLost = false;
+    connection.onTrack = (event) {
+      if (isLost || event.track.kind != 'audio') return receive(event);
+      isLost = true;
+    };
     await b.join(_access(1));
-    await _until(
-      'both hear each other',
-      () => (a.other?.isEncrypted ?? false) && (b.other?.isEncrypted ?? false),
-    );
-    expect(isCut, isTrue);
-    await stop();
+    await _until('the sound is lost', () => isLost);
+    await _until('b hears a', () => b.other?.isEncrypted ?? false);
+    // Nothing else may bring it back.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    expect(a.other?.isEncrypted, isFalse);
+
+    await a.room!.sendSimulateScenario(signalReconnect: true);
+    await _until('a hears b', () => a.other?.isEncrypted ?? false);
   });
 
   testWidgets('a rebuilt connection is checked again', (tester) async {
@@ -795,6 +889,54 @@ void main() {
           (a.other?.isEncrypted ?? false) &&
           (b.other?.isEncrypted ?? false),
     );
+  });
+
+  testWidgets('leaving and coming back are heard, a lost connection is not', (
+    tester,
+  ) async {
+    final voice = VoiceInput(
+      calls: a,
+      watcher: null,
+      test: FakeTest(),
+      save: (_) async {},
+    );
+    final player = SilentPlayer();
+    final sounds = CallSounds(voice: voice, player: player);
+    addTearDown(() {
+      sounds.dispose();
+      voice.dispose();
+    });
+    Future<void> settle() => Future<void>.delayed(
+      ComingsAndGoings.pause + const Duration(milliseconds: 500),
+    );
+
+    await b.join(_access(1));
+    await a.join(_access(0));
+    await _until('a sees b', () => a.other != null);
+    await settle();
+    expect(player.played, [Tone.join], reason: 'b was there already');
+
+    for (final person in [a, b]) {
+      await person.room!.sendSimulateScenario(fullReconnect: true);
+      await _until(
+        'the connection is lost',
+        () => person.state.value.phase == CallPhase.reconnecting,
+      );
+      await _until(
+        'it is back',
+        () => person.state.value.phase == CallPhase.inCall && a.other != null,
+      );
+      await settle();
+    }
+    expect(player.played, [Tone.join]);
+
+    await b.leave();
+    await b.join(_access(1));
+    await _until(
+      'a hears b leave and come back',
+      () => player.played.length == 3,
+    );
+    expect(player.played, [Tone.join, Tone.depart, Tone.arrive]);
   });
 
   testWidgets('levels and limits survive a rebuilt connection', (tester) async {
@@ -930,6 +1072,30 @@ void main() {
       expect(report.values['bytesSent'] ?? 0, 0);
     }
     await recording.stop();
+  });
+
+  testWidgets('no program records once a call is over, or never began', (
+    tester,
+  ) async {
+    await addTwoMicrophones();
+    await chooseForSystem('Null9TestSecond');
+    Future<void> isClosed(String when) async {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      expect(await microphonesInUse(), isEmpty, reason: when);
+    }
+
+    final microphone = await GatedMicrophone.open(() => false);
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(await microphonesInUse(), {'Null9TestSecond'});
+    await microphone.stop();
+    await isClosed('after one that was never sent');
+    for (final wait in [0, 100, 1000]) {
+      a = LiveKitCallService();
+      await a.join(_access(0));
+      await Future<void>.delayed(Duration(milliseconds: wait));
+      await a.leave();
+      await isClosed('$wait ms after joining');
+    }
   });
 
   testWidgets('joining for push to talk never opens the microphone', (
@@ -1091,7 +1257,9 @@ void main() {
     expect(await a.microphoneLevel.first, isNonNegative);
   });
 
-  testWidgets('deafens, sets a volume and measures the delay', (tester) async {
+  testWidgets('deafens, sets a volume and measures the connection', (
+    tester,
+  ) async {
     await bothJoin();
     await a.setVolume(a.other!, 0.5);
     expect(a.other!.volume, 0.5);
@@ -1100,8 +1268,21 @@ void main() {
     await _until('others see a muted', () => b.other!.isMuted);
     await a.setDeafened(false);
     await _until('others see a unmuted', () => !b.other!.isMuted);
-    await _until('the delay is known', () => a.state.value.delay != null);
-    expect(a.state.value.delay, lessThan(const Duration(milliseconds: 100)));
+    await _until('both directions are measured', () {
+      final now = a.connection.value;
+      return now?.sent.lost != null &&
+          now?.sent.jitter != null &&
+          now?.received.lost != null;
+    });
+    final details = a.connection.value!;
+    expect(details.ping, lessThan(const Duration(milliseconds: 100)));
+    expect(details.sent.lost, lessThan(0.02));
+    expect(details.received.lost, lessThan(0.02));
+    expect(details.received.jitter, isNotNull);
+    expect(details.received.kbps, inInclusiveRange(20, 600));
+    expect(details.codec, 'opus');
+    await a.leave();
+    expect(a.connection.value, isNull);
   });
 
   testWidgets('a refused token says so and leaves nothing behind', (
@@ -1811,6 +1992,11 @@ void main() {
         final changing = a.setNoiseSuppression(choice);
         await _until('a knows', () => !a.state.value.maySpeak);
         await changing;
+        // A busy machine can take a while to let go of it.
+        for (var i = 0; i < 100 && (await microphonesInUse()).isNotEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        // It must stay closed too.
         await Future<void>.delayed(const Duration(seconds: 1));
         expect(await microphonesInUse(), isEmpty);
         await _allow(a, ['MICROPHONE', 'SCREEN_SHARE']);

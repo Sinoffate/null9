@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/models.dart';
-import '../screens/parts.dart';
+import '../screens/channel_settings.dart';
 import '../state/session.dart';
 import '../theme/palette.dart';
 import 'confirm_change.dart';
@@ -87,7 +87,7 @@ Future<bool> deletePlace(BuildContext context, Session session, Place place) {
   );
 }
 
-/// Renaming, moving and deleting a channel or group.
+/// Changing, moving and deleting a channel or group.
 class PlaceMenu extends StatelessWidget {
   const PlaceMenu({super.key, required this.session, required this.place});
 
@@ -95,26 +95,21 @@ class PlaceMenu extends StatelessWidget {
   final Place place;
 
   Future<void> _rename(BuildContext context) async {
-    final channel = session.channelOf(place.id);
-    final api = session.api.permissions;
-    if (channel == null) {
-      await askName(
-        context,
-        session,
-        title: 'Rename this group',
-        label: 'Group name',
-        action: 'Save',
-        initial: session.nameOfPlace(place) ?? '',
-        onName: (name) async {
-          await api.renameGroup(session.serverId!, place.id, name);
-          await session.reload();
-        },
-      );
-      return;
-    }
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _ChannelNameDialog(session: session, channel: channel),
+    await askName(
+      context,
+      session,
+      title: 'Rename this group',
+      label: 'Group name',
+      action: 'Save',
+      initial: session.nameOfPlace(place) ?? '',
+      onName: (name) async {
+        await session.api.permissions.renameGroup(
+          session.serverId!,
+          place.id,
+          name,
+        );
+        await session.reload();
+      },
     );
   }
 
@@ -132,10 +127,21 @@ class PlaceMenu extends StatelessWidget {
     final channel = session.channelOf(place.id);
     return MenuAnchor(
       menuChildren: [
-        MenuItemButton(
-          onPressed: () => _rename(context),
-          child: Text(channel == null ? 'Rename' : 'Change name and topic'),
-        ),
+        if (channel == null)
+          MenuItemButton(
+            onPressed: () => _rename(context),
+            child: const Text('Rename'),
+          )
+        else
+          MenuItemButton(
+            onPressed: () => showChannelSettings(
+              context,
+              session,
+              channel,
+              open: ServerNavigation.of(context),
+            ),
+            child: const Text('Channel settings'),
+          ),
         if (channel != null && session.server!.groups.isNotEmpty)
           MenuItemButton(
             onPressed: () => moveToGroup(context, session, channel),
@@ -157,48 +163,6 @@ class PlaceMenu extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ChannelNameDialog extends StatefulWidget {
-  const _ChannelNameDialog({required this.session, required this.channel});
-
-  final Session session;
-  final Channel channel;
-
-  @override
-  State<_ChannelNameDialog> createState() => _ChannelNameDialogState();
-}
-
-class _ChannelNameDialogState extends State<_ChannelNameDialog> {
-  late final _name = TextEditingController(text: widget.channel.name);
-  late final _topic = TextEditingController(text: widget.channel.topic);
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _topic.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ActionDialog(
-    session: widget.session,
-    title: 'Change ${widget.channel.name}',
-    action: 'Save',
-    onAction: () async {
-      final name = _name.text.trim();
-      if (name.isEmpty) throw const FormatException('Type a name first.');
-      await widget.session.api.permissions.saveChannel(
-        widget.channel.id,
-        ChannelChange(name: name, topic: _topic.text.trim()),
-      );
-      await widget.session.reload();
-    },
-    children: [
-      LabelledField(label: 'Channel name', controller: _name, autofocus: true),
-      LabelledField(label: 'What it is for', controller: _topic),
-    ],
-  );
 }
 
 class _MoveDialog extends StatefulWidget {

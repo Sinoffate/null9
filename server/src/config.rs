@@ -13,6 +13,10 @@ pub struct Config {
     pub about: About,
     /// Lets its owner make the first account in the app.
     pub setup_code: Option<Code>,
+    /// Encrypts the keys of people's authenticator apps in the database.
+    pub two_factor_key: Option<[u8; 32]>,
+    /// Where apps find this server. People's security keys are bound to it.
+    pub domain: Option<String>,
 }
 
 #[derive(Clone)]
@@ -63,7 +67,7 @@ impl Config {
                     return Err("LIVEKIT_URL must start with http://".into());
                 }
                 let url = url.trim_end_matches('/').to_owned();
-                let signing_key = signing_key()?;
+                let signing_key = key("NULL9_CALL_SIGNING_KEY")?;
                 Some(CallConfig { public_url, url, api_key, api_secret, signing_key })
             }
             (None, None, None) => None,
@@ -88,7 +92,18 @@ impl Config {
             })
             .transpose()?;
         let about = About::read(setting)?;
-        Ok(Self { listen, trusted_proxies, calls, files, about, setup_code })
+        let two_factor_key = key("NULL9_TWO_FACTOR_KEY")?;
+        let domain = setting("NULL9_DOMAIN")?;
+        Ok(Self {
+            listen,
+            trusted_proxies,
+            calls,
+            files,
+            about,
+            setup_code,
+            two_factor_key,
+            domain,
+        })
     }
 }
 
@@ -103,16 +118,15 @@ pub fn database_url() -> Result<String> {
     setting("DATABASE_URL")?.ok_or_else(|| "Set DATABASE_URL or DATABASE_URL_FILE".into())
 }
 
-fn signing_key() -> Result<Option<[u8; 32]>> {
-    const NAME: &str = "NULL9_CALL_SIGNING_KEY";
-    let Some(value) = setting(NAME)? else { return Ok(None) };
+fn key(name: &str) -> Result<Option<[u8; 32]>> {
+    let Some(value) = setting(name)? else { return Ok(None) };
     let digits = value.as_bytes().chunks(2).map(|pair| {
         let pair = str::from_utf8(pair).ok().filter(|_| pair.iter().all(u8::is_ascii_hexdigit))?;
         u8::from_str_radix(pair, 16).ok()
     });
     let key = digits.collect::<Option<Vec<u8>>>().filter(|_| value.len() == 64);
     let key = key.and_then(|key| key.try_into().ok());
-    key.map(Some).ok_or_else(|| format!("{NAME} must be 64 hexadecimal digits"))
+    key.map(Some).ok_or_else(|| format!("{name} must be 64 hexadecimal digits"))
 }
 
 fn amount(name: &str, default: i64) -> Result<i64> {

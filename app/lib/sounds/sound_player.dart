@@ -1,7 +1,12 @@
+import 'dart:async';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
+
+import 'phone_tones.dart';
 import 'pulse_audio.dart';
 import 'tones.dart';
 import 'windows_audio.dart';
@@ -12,25 +17,114 @@ abstract interface class SoundPlayer {
   static SoundPlayer? forThisSystem() =>
       Platform.isLinux || Platform.isWindows ? const _SystemPlayer() : null;
 
-  /// Plays [samples], one channel at [toneRate], on the speaker that the call calls [speakerId], or on the system's own
-  /// choice if that is null or gone. Never throws: a missing sound must not break a call.
+  /// Also plays on phones, for what other people want heard.
+  static SoundPlayer forJoinSounds() =>
+      Platform.isAndroid ? const _PhonePlayer() : const _SystemPlayer();
+
+  /// Plays [samples], one channel at [toneRate], on the speaker that the call
+  /// calls [speakerId], or on the system's own choice if that is null or gone. Never throws: a missing sound must not break a call.
   Future<void> play(Int16List samples, {String? speakerId});
+
+  /// Plays one channel of 16-bit samples at [toneRate], in the same way. The system shows
+  /// [name] beside its volume.
+  SoundPlayback start(
+    Int16List samples, {
+    required String name,
+    String? speakerId,
+  });
+}
+
+/// A sound that plays to the person.
+abstract interface class SoundPlayback {
+  /// Completes when it has ended or was stopped.
+  Future<void> get done;
+  void stop();
 }
 
 class _SystemPlayer implements SoundPlayer {
   const _SystemPlayer();
 
   @override
-  Future<void> play(Int16List samples, {String? speakerId}) async {
+  Future<void> play(Int16List samples, {String? speakerId}) =>
+      start(samples, name: 'Call sounds', speakerId: speakerId).done;
+
+  @override
+  SoundPlayback start(
+    Int16List samples, {
+    required String name,
+    String? speakerId,
+  }) => _SystemPlayback(samples, name, speakerId);
+}
+
+class _SystemPlayback implements SoundPlayback {
+  _SystemPlayback(Int16List samples, String name, String? speakerId) {
+    done = _play(samples, name, speakerId, _isStopped.address).whenComplete(() {
+      _isOver = true;
+      calloc.free(_isStopped);
+    });
+  }
+
+  /// The other thread looks here. Isolates share no other memory.
+  final Pointer<Int32> _isStopped = calloc<Int32>();
+  bool _isOver = false;
+
+  @override
+  late final Future<void> done;
+
+  @override
+  void stop() {
+    if (!_isOver) _isStopped.value = 1;
+  }
+
+  static Future<void> _play(
+    Int16List samples,
+    String name,
+    String? speakerId,
+    int stopped,
+  ) async {
     try {
       // The system's functions wait until the sound has ended.
-      await Isolate.run(
-        () => Platform.isWindows
-            ? playOnWindows(samples, toneRate, speakerId)
-            : playOnPulseAudio(samples, toneRate, speakerId),
-      );
+      await Isolate.run(() {
+        final flag = Pointer<Int32>.fromAddress(stopped);
+        bool isStopped() => flag.value != 0;
+        return Platform.isWindows
+            ? playOnWindows(samples, toneRate, speakerId, isStopped)
+            : playOnPulseAudio(samples, toneRate, speakerId, name, isStopped);
+      });
     } on Object {
       // There is no speaker, or no sound system.
     }
+  }
+}
+
+/// A phone plays one sound at a time, wherever the call is heard.
+class _PhonePlayer implements SoundPlayer {
+  const _PhonePlayer();
+
+  @override
+  Future<void> play(Int16List samples, {String? speakerId}) =>
+      start(samples, name: '').done;
+
+  @override
+  SoundPlayback start(
+    Int16List samples, {
+    required String name,
+    String? speakerId,
+  }) => _PhonePlayback(samples);
+}
+
+class _PhonePlayback implements SoundPlayback {
+  _PhonePlayback(Int16List samples) {
+    done = playOnPhone(samples).whenComplete(() => _isOver = true);
+  }
+
+  bool _isOver = false;
+
+  @override
+  late final Future<void> done;
+
+  @override
+  void stop() {
+    if (!_isOver) unawaited(stopOnPhone());
   }
 }

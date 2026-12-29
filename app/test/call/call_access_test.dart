@@ -118,8 +118,8 @@ void main() {
         server: 'wss://a.org',
         token: 'a',
         keys: _NoChannel(),
-        askToShare: () async => answer,
-      ).askToShare!();
+        askToShare: ({required withSound}) async => answer,
+      ).askToShare!(withSound: false);
       const good = (server: 'wss://b.org', token: 'b');
       expect(await ask(good), good);
       expect(await ask(null), isNull);

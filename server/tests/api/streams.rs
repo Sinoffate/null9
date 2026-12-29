@@ -1,8 +1,16 @@
+use std::time::Duration;
+
 use reqwest::Method;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use crate::common::{Client, TestServer, text};
+use crate::{
+    common::{Client, TestServer, text},
+    permissions::claims,
+    presence::{Media, device},
+    shares::share_of,
+    watch::End,
+};
 
 async fn start(who: &Client, channel: &str, title: &str) -> Value {
     who.post(&format!("/channels/{channel}/streams"), stream(title)).await.ok(201)
@@ -30,7 +38,10 @@ struct Scene {
 
 impl Scene {
     async fn new(db: PgPool) -> Self {
-        let server = TestServer::start(db).await;
+        Self::on(TestServer::start(db).await).await
+    }
+
+    async fn on(server: TestServer) -> Self {
         let ann = server.admin("ann").await;
         let (id, _) = ann.create_server().await;
         let lounge = ann.voice_channel(&id).await;
@@ -211,4 +222,180 @@ async fn a_stream_is_deleted_only_once_it_has_ended(db: PgPool) {
     assert_eq!(list["ended"][0]["body"], "");
     let older = format!("/servers/{}/streams?before={}", s.id, list["ended"][0]["seq"]);
     assert_eq!(s.bob.get(&older).await.ok(200)["ended"], json!([]));
+}
+
+/// Bob streams and is in no call.
+struct Outside {
+    s: Scene,
+    media: Media,
+    url: String,
+    stream: Value,
+    sharer: End,
+    /// His own connection to the call, and that of his stream.
+    bobs: Value,
+    share: Value,
+}
+
+impl Outside {
+    async fn new(db: PgPool) -> Self {
+        let (media, url) = Media::start().await;
+        let server = TestServer::start_with_media(db, &url).await;
+        let s = Scene::on(server).await;
+        let stream = start(&s.bob, &s.lounge, "Late raid").await;
+        let mut sharer = End::new(&s.bob, s.bob.live(json!({})).await).await;
+        sharer.start_with(&s.lounge, outside(&stream)).await;
+        sharer.hear_of("watch_started").await;
+        let bobs = device(&s.bob, json!([])).await;
+        let share = share_of(&bobs);
+        media.set(json!({ (s.lounge.as_str()): [share] }));
+        Self { s, media, url, stream, sharer, bobs, share }
+    }
+
+    async fn token(&self, who: &Client) -> u16 {
+        who.post(&format!("/channels/{}/share", self.s.lounge), Value::Null).await.status
+    }
+
+    async fn wait_for(&self, people: &[&Value]) {
+        self.media.wait_for(&self.s.lounge, people).await;
+    }
+
+    /// Longer than it takes the server to look around.
+    async fn assert_stays(&self) {
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        self.wait_for(&[&self.share]).await;
+    }
+}
+
+fn outside(stream: &Value) -> Value {
+    json!({ "stream_id": stream["id"], "outside": true })
+}
+
+#[sqlx::test]
+async fn someone_streams_without_being_in_the_call(db: PgPool) {
+    let mut o = Outside::new(db).await;
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]).verifying_key();
+    assert_eq!(o.stream["server_key"], crate::keys::base64(key.to_bytes()));
+    let path = format!("/channels/{}/share", o.s.lounge);
+    let share = o.s.bob.post(&path, Value::Null).await.ok(200);
+    assert!(share["screen_limits"].is_object());
+    let rights = json!({
+        "room": o.s.lounge, "roomJoin": true, "canSubscribe": false, "canPublish": true,
+        "canPublishData": false, "canPublishSources": ["screen_share"],
+    });
+    assert_eq!(claims(&share)["video"], rights);
+    // Only for the device that streams.
+    assert_eq!(o.token(&o.s.ann).await, 409);
+    assert_eq!(o.token(&o.s.server.sign_in("bob").await).await, 409);
+    o.assert_stays().await;
+
+    // Everyone who sees the channel can find it, but not in the call.
+    let mut live = o.s.ann.live(json!({})).await;
+    let running = json!({ (text(&o.stream["id"])): {
+        "user_id": o.s.bob.id, "watch_group": o.sharer.group,
+    } });
+    loop {
+        let heard = live.next_presence().await;
+        if !heard["streams"].is_null() {
+            assert_eq!(heard["streams"], json!({ (o.s.lounge.as_str()): running }));
+            assert_eq!(heard["calls"], json!({}));
+            break;
+        }
+    }
+    let mut viewer = End::new(&o.s.ann, live).await;
+    viewer.ask(&o.sharer.group).await;
+    o.sharer.let_in().await;
+    o.sharer.commit(false).await;
+    viewer.welcome(&o.sharer).await;
+
+    assert_eq!(end(&o.s.bob, &o.stream).await, 204);
+    assert_eq!(viewer.ended().await, "over");
+    o.wait_for(&[]).await;
+    assert_eq!(o.token(&o.s.bob).await, 409);
+}
+
+#[sqlx::test]
+async fn a_stream_does_not_care_about_the_call(db: PgPool) {
+    let o = Outside::new(db).await;
+    let room = |people: &[&Value]| o.media.set(json!({ (o.s.lounge.as_str()): people }));
+    room(&[&o.bobs, &o.share]);
+    o.wait_for(&[&o.bobs, &o.share]).await;
+    room(&[&o.share]);
+    o.assert_stays().await;
+
+    // Being moved to another call is about the call only.
+    room(&[&o.bobs, &o.share]);
+    let body = json!({ "name": "other", "kind": "voice" });
+    let other = o.s.ann.post(&format!("/servers/{}/channels", o.s.id), body).await.ok(201);
+    let path = format!("/channels/{}/call/members/{}/move", o.s.lounge, o.s.bob.id);
+    let to = json!({ "channel_id": other["id"] });
+    o.s.ann.post(&path, to.clone()).await.ok(204);
+    o.assert_stays().await;
+    o.s.ann.post(&path, to).await.ok(409);
+    o.assert_stays().await;
+
+    // It never keeps a right that it should not have.
+    let mut wrong = o.share.clone();
+    wrong["permission"]["can_publish_sources"] = json!(["SCREEN_SHARE", "MICROPHONE"]);
+    room(&[&wrong]);
+    o.wait_for(&[]).await;
+}
+
+#[sqlx::test]
+async fn losing_a_permission_ends_a_stream_outside_the_call(db: PgPool) {
+    let mut o = Outside::new(db).await;
+    for denied in ["share_screen", "connect"] {
+        o.s.deny(json!([denied])).await;
+        assert_eq!(o.sharer.ended().await, "removed");
+        o.wait_for(&[]).await;
+        assert_eq!(o.token(&o.s.bob).await, 403);
+        o.s.deny(json!([])).await;
+        // An old token lets nobody back in.
+        o.media.set(json!({ (o.s.lounge.as_str()): [o.share] }));
+        o.wait_for(&[]).await;
+
+        o.sharer.start_with(&o.s.lounge, outside(&o.stream)).await;
+        o.sharer.hear_of("watch_started").await;
+        o.media.set(json!({ (o.s.lounge.as_str()): [o.share] }));
+        o.assert_stays().await;
+    }
+    // Taken out by a moderator.
+    let path = format!("/channels/{}/call/members/{}/removal", o.s.lounge, o.s.bob.id);
+    o.s.ann.put(&path, Value::Null).await.ok(204);
+    assert_eq!(o.sharer.ended().await, "removed");
+    o.wait_for(&[]).await;
+}
+
+#[sqlx::test]
+async fn sharing_outside_the_call_needs_a_stream_of_ones_own(db: PgPool) {
+    let mut o = Outside::new(db).await;
+    let anns = start(&o.s.ann, &o.s.lounge, "").await;
+    let ended = start(&o.s.bob, &o.s.lounge, "").await;
+    assert_eq!(o.sharer.ended().await, "over", "a new stream ends the one before");
+    assert_eq!(end(&o.s.bob, &ended).await, 204);
+    let none = json!({ "outside": true });
+    for (body, code) in [
+        (none, "invalid"),
+        (outside(&anns), "forbidden"),
+        (outside(&ended), "forbidden"),
+        (json!({ "stream_id": anns["id"] }), "forbidden"),
+    ] {
+        o.sharer.start_with(&o.s.lounge, body).await;
+        assert_eq!(o.sharer.hear_of("watch_refused").await["code"], code);
+    }
+}
+
+#[sqlx::test]
+async fn a_restart_lets_a_stream_go_on_but_gives_no_token(db: PgPool) {
+    let mut o = Outside::new(db.clone()).await;
+    let anns = share_of(&device(&o.s.ann, json!([])).await);
+    o.s.server.stop().await;
+    let server = TestServer::start_with_media(db, &o.url).await;
+    let bob = o.s.bob.on(&server);
+    o.assert_stays().await;
+    assert_eq!(o.token(&bob).await, 409);
+    // Someone without a stream gets no such time.
+    o.media.set(json!({ (o.s.lounge.as_str()): [o.share, anns] }));
+    o.wait_for(&[&o.share]).await;
+    assert_eq!(end(&bob, &o.stream).await, 204);
+    o.wait_for(&[]).await;
 }

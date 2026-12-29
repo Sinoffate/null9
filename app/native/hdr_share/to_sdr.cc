@@ -171,7 +171,7 @@ void ToSdr::Resize(int width, int height) {
   height_ = height;
 }
 
-void ToSdr::Draw(ID3D11PixelShader* shader, ID3D11ShaderResourceView* from, int width, int height,
+void ToSdr::Fill(ID3D11PixelShader* shader, ID3D11ShaderResourceView* from, int width, int height,
                  ID3D11RenderTargetView* const* to, int count) {
   // The picture that was drawn last is read next, and can't be both at once.
   ID3D11ShaderResourceView* const nothing = nullptr;
@@ -184,25 +184,39 @@ void ToSdr::Draw(ID3D11PixelShader* shader, ID3D11ShaderResourceView* from, int 
   context_->Draw(3, 0);
 }
 
+void ToSdr::Prepare() {
+  context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  context_->VSSetShader(whole_picture_.Get(), nullptr, 0);
+  context_->PSSetConstantBuffers(0, 1, settings_.GetAddressOf());
+  context_->PSSetSamplers(0, 1, between_pixels_.GetAddressOf());
+}
+
 void ToSdr::Convert(ID3D11Texture2D* picture, int width, int height, Brightness brightness,
                     const std::function<void(const Planes&)>& take) {
+  Draw(picture, width, height, brightness);
+  Read(take);
+}
+
+OnCard ToSdr::Draw(ID3D11Texture2D* picture, int width, int height, Brightness brightness) {
   Resize(width, height);
 
   const Settings settings = {80.0f / brightness.white, brightness.peak / brightness.white,
                              1.0f / static_cast<float>(width), 1.0f / static_cast<float>(height)};
   context_->UpdateSubresource(settings_.Get(), 0, nullptr, &settings, 0, 0);
-  context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-  context_->VSSetShader(whole_picture_.Get(), nullptr, 0);
-  context_->PSSetConstantBuffers(0, 1, settings_.GetAddressOf());
-  context_->PSSetSamplers(0, 1, between_pixels_.GetAddressOf());
-
   ComPtr<ID3D11ShaderResourceView> hdr;
   check_hresult(device_->CreateShaderResourceView(picture, nullptr, &hdr));
-  Draw(to_sdr_.Get(), hdr.Get(), width, height, sdr_target_.GetAddressOf(), 1);
-  Draw(to_y_.Get(), sdr_view_.Get(), width, height, y_.view.GetAddressOf(), 1);
-  ID3D11RenderTargetView* const uv[] = {u_.view.Get(), v_.view.Get()};
-  Draw(to_uv_.Get(), sdr_view_.Get(), (width + 1) / 2, (height + 1) / 2, uv, 2);
+  Prepare();
+  Fill(to_sdr_.Get(), hdr.Get(), width, height, sdr_target_.GetAddressOf(), 1);
   // Do not hold on to the captured picture. Windows needs it for the next one.
+  context_->ClearState();
+  return {width, height, device_.Get(), sdr_view_.Get()};
+}
+
+void ToSdr::Read(const std::function<void(const Planes&)>& take) {
+  Prepare();
+  Fill(to_y_.Get(), sdr_view_.Get(), width_, height_, y_.view.GetAddressOf(), 1);
+  ID3D11RenderTargetView* const uv[] = {u_.view.Get(), v_.view.Get()};
+  Fill(to_uv_.Get(), sdr_view_.Get(), (width_ + 1) / 2, (height_ + 1) / 2, uv, 2);
   context_->ClearState();
 
   for (const Target* target : {&y_, &u_, &v_}) {
@@ -211,7 +225,7 @@ void ToSdr::Convert(ID3D11Texture2D* picture, int width, int height, Brightness 
   const Mapped y(context_.Get(), y_.readable.Get());
   const Mapped u(context_.Get(), u_.readable.Get());
   const Mapped v(context_.Get(), v_.readable.Get());
-  take({width, height, y.bytes(), u.bytes(), v.bytes(), y.stride(), u.stride(), v.stride()});
+  take({width_, height_, y.bytes(), u.bytes(), v.bytes(), y.stride(), u.stride(), v.stride()});
 }
 
 }  // namespace hdr_share
