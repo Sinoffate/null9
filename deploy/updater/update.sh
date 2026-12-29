@@ -38,7 +38,8 @@ tell() {
 
 log() { echo "$(date -u +%FT%TZ) $*" >&2; }
 clear_work() { rm -rf "${work:?}"; }
-compose() { docker compose --project-directory "$dir" -f "$dir/compose.yaml" "$@"; }
+# Without -f, because only then the owner's compose.override.yaml counts too.
+compose() { docker compose --project-directory "$dir" "$@"; }
 in_database() { compose exec -T database "$@"; }
 setting() { sed -n "s/^$1=//p" "$dir/.env" | tail -n 1; }
 label() { docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$1"; }

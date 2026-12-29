@@ -34,7 +34,7 @@ GOOD = "0.3.0-test.7"
 BAD = "0.3.0-test.8"
 SITE = "http://127.0.0.1:18480/api/v1"
 PASSWORD = "only for this test"
-LEFT = ("secrets", "files", "update", "backups", ".env", "settings.env")
+LEFT = ("secrets", "files", "update", "backups", ".env", "settings.env", "compose.override.yaml")
 KEYS = DEPLOY / "updater/test-keys"
 
 
@@ -211,6 +211,12 @@ def main(work):
     build(IMAGE, f'FROM null9-server:{GOOD}\nLABEL org.opencontainers.image.version=""\n')
     run("./setup.sh", "--proxy-port", "18480", "localhost", cwd=DEPLOY)
     compose("up", "-d", "--no-build", "--quiet-pull")
+    (DEPLOY / "compose.override.yaml").write_text("services: {server: {labels: {kept: yes-it-is}}}\n")
+
+    def keeps_override():
+        label = run("docker", "inspect", "--format", '{{index .Config.Labels "kept"}}', f"{PROJECT}-server-1")
+        check("the owner's compose.override.yaml still counts", label == "yes-it-is", label)
+
     server = Server()
     server.wait()
     code = (DEPLOY / "secrets/setup-code").read_text().strip()
@@ -295,6 +301,7 @@ def main(work):
     server.wait()
     check("nobody has to sign in again, and all is there", server.ask("GET", "/servers")[0]["name"] == "Kept")
     check("the server knows its version", server.ask("GET", "/version")["version"] == GOOD)
+    keeps_override()
     said = (DEPLOY / "from-the-update").read_text()
     check("the new setup.sh reaches neither Docker nor the helper", said == "ran\n", said)
     check("the owner's settings, keys and helper stay", (DEPLOY / "app-updates.sh").read_bytes() == kept and
@@ -321,6 +328,7 @@ def main(work):
         check("the database, files and version are back", server.ask("GET", "/servers")[0]["name"] == "Kept" and
               server.ask("GET", "/version")["version"] == GOOD and "stranger" in (DEPLOY / "Caddyfile").read_text() and
               files == {name: (DEPLOY / name).read_bytes() for name in files})
+        keeps_override()
 
     is_back("a version that does not start is undone", update(server), "did-not-start")
     # As when the machine stops: while it starts the new version, and while it goes back.
